@@ -5,6 +5,8 @@ import { memo, useCallback } from 'react';
 
 import { getAdminRuns, type AdminRunFilters, type AdminRunsPage } from '@/lib/api/adminRuns';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Bone } from '@/components/ui/Bone';
 
 import { RunStatus } from './RunStatus';
 import { RunsTableScroll } from './RunsTableScroll';
@@ -303,11 +305,11 @@ function LoadingTable() {
       <div className="divide-y divide-border">
         {Array.from({ length: SKELETON_ROWS }, (_, row) => (
           <div key={row} className="flex items-center gap-5 px-3 py-3">
-            <div className="h-3.5 w-1/4 animate-pulse rounded bg-surface-muted" />
-            <div className="h-3.5 w-1/6 animate-pulse rounded bg-surface-muted" />
-            <div className="h-3.5 w-16 animate-pulse rounded bg-surface-muted" />
-            <div className="h-3.5 flex-1 animate-pulse rounded bg-surface-muted" />
-            <div className="h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
+            <Bone className="h-3.5 w-1/4" />
+            <Bone className="h-3.5 w-1/6" />
+            <Bone className="h-3.5 w-16" />
+            <Bone className="h-3.5 flex-1" />
+            <Bone className="h-3.5 w-20" />
           </div>
         ))}
       </div>
@@ -317,9 +319,9 @@ function LoadingTable() {
 
 function EmptyRuns() {
   return (
-    <p className="text-sm text-secondary">
+    <EmptyState>
       No turns match these filters. Widen the time window or adjust the filters.
-    </p>
+    </EmptyState>
   );
 }
 

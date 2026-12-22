@@ -17,6 +17,8 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import ComputeConnectionForm from './ComputeConnectionForm';
 import {
@@ -294,7 +296,7 @@ function ConnectionList({
           {loadError}
         </Notice>
       );
-    return <p className="text-sm text-secondary">Loading accounts and SSH keys…</p>;
+    return <LoadingLine>Loading accounts and SSH keys…</LoadingLine>;
   }
   // Accounts, then keys, each in the order the control plane lists them.
   const accounts = saved.connections.filter((item) => item.provider_id !== SSH);
@@ -424,7 +426,7 @@ function ConnectionList({
         ))}
       </ul>
     ) : (
-      <p className="text-sm text-secondary">{empty}</p>
+      <EmptyState>{empty}</EmptyState>
     );
 
   return (

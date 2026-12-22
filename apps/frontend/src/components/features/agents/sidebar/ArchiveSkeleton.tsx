@@ -1,6 +1,5 @@
 import type { SkeletonPhase } from '@/lib/useSkeleton';
-
-const BONE = 'block rounded-md bg-surface-hover motion-safe:animate-pulse';
+import { Bone } from '@/components/ui/Bone';
 
 /**
  * The page's load, for `useSkeleton`: the outline drawn at the click goes on as the list's, and
@@ -17,13 +16,13 @@ function RowBone() {
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 sm:flex-nowrap">
       <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
         <span className="flex h-4 items-center">
-          <span className={`${BONE} h-3 w-3/5`} />
+          <Bone className="h-3 w-3/5" />
         </span>
         <span className="mt-1 flex h-[18px] items-center">
-          <span className={`${BONE} h-2.5 w-2/5`} />
+          <Bone className="h-2.5 w-2/5" />
         </span>
       </div>
-      <span className={`${BONE} ml-auto h-8 w-24 !rounded-lg`} />
+      <Bone className="ml-auto h-8 w-24 !rounded-lg" />
     </div>
   );
 }
@@ -83,7 +82,7 @@ export function ArchiveListSkeleton({
   return (
     <div>
       <div aria-hidden="true" className={`mb-2 flex h-8 items-center ${look}`}>
-        <span className={`${BONE} h-3.5 w-40`} />
+        <Bone className="h-3.5 w-40" />
       </div>
       <div
         className={`rounded-xl border border-gray-200 bg-white px-3 sm:px-4 dark:border-white/10 dark:bg-gray-900 ${look}`}

@@ -8,6 +8,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { listAccounts, type AccountEntry } from '@/lib/api/accounts';
 import type { ErasureResult } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { HEAD_ACTIONS, Notice, PAGE_HEAD, PAGE_STACK } from '../console';
@@ -137,7 +138,7 @@ function Rows({
     );
   if (accounts.length === 0)
     return (
-      <p className="px-4 py-12 text-center text-sm text-secondary">{t('adminAccounts.empty')}</p>
+      <EmptyState className="px-4 py-12 text-center text-sm">{t('adminAccounts.empty')}</EmptyState>
     );
   return table;
 }

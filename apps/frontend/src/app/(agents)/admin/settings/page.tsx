@@ -17,6 +17,8 @@ import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import AgentVersions, { agentName } from './AgentVersions';
 import {
@@ -151,11 +153,7 @@ function hostsApplicationSettings(settings: ApplicationSettingsState, tab: strin
 /** Where a tab's own cards go, while they are read. */
 function CardsLoading({ when }: { when: boolean }) {
   if (!when) return null;
-  return (
-    <p role="status" className={NOTICE_MUTED}>
-      Loading settings…
-    </p>
-  );
+  return <LoadingLine className={NOTICE}>Loading settings…</LoadingLine>;
 }
 
 /** The application settings a tab shows beside its own cards. */
@@ -568,7 +566,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                   );
                 })}
                 {applicationSettings.snapshot && applicationCategories.length === 0 && (
-                  <p className={NOTICE_MUTED}>No application settings are available.</p>
+                  <EmptyState className={NOTICE}>No application settings are available.</EmptyState>
                 )}
               </Outlined>
             </div>
@@ -655,7 +653,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                       }
                     />
                   ) : (
-                    <p className={NOTICE_MUTED}>No sandbox settings are available.</p>
+                    <EmptyState className={NOTICE}>No sandbox settings are available.</EmptyState>
                   ))}
                 {archiveSettings && (
                   <SandboxArchiveSettingsCard

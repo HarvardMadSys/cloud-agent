@@ -8,6 +8,7 @@ import type { AgentAttemptTelemetryApi, AttemptResourcesApi } from '@/lib/api/ag
 import { getAdminAttemptResources } from '@/lib/api/adminRuns';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 import { countOf } from '../hosts/format';
 import { turnSummaryRows } from './presentTurnResources';
@@ -85,9 +86,7 @@ export function Resources({
         />
       )}
       {loading ? (
-        <p role="status" className="text-sm text-muted">
-          Loading resources…
-        </p>
+        <LoadingLine>Loading resources…</LoadingLine>
       ) : (
         telemetry &&
         (telemetry.resources ? (

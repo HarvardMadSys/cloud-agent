@@ -11,6 +11,7 @@ import { getAdminRun, type AdminAttempt, type AdminRunDetail } from '@/lib/api/a
 import { conversationHref } from '@/lib/api/adminConversations';
 import { conversationLink } from '../../conversations/filters';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
@@ -193,11 +194,7 @@ function RunDetails({ jobId }: { jobId: string }) {
         />
         <AdminNavigation current="runs" />
         {error && <Notice error>{error}</Notice>}
-        {loading && !detail && (
-          <p role="status" className="text-sm text-muted">
-            Loading turn…
-          </p>
-        )}
+        {loading && !detail && <LoadingLine>Loading turn…</LoadingLine>}
         {detail && (
           <div className={DETAIL_COLUMN}>
             <div className="flex min-w-0 flex-col gap-5">

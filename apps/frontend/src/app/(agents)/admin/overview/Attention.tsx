@@ -7,11 +7,13 @@
 import Link from 'next/link';
 
 import type { AdminOverview, AdminSecurityChecks } from '@/lib/api/adminOverview';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
-import { DETAIL_LINK, FINE_PRINT, Notice, Section, Status } from '../console';
+import { DETAIL_LINK, FINE_PRINT, Section, Status } from '../console';
 import type { ServerSummary } from '../hosts/serverStatus';
 import { attentionItems, type AttentionItem } from './attention';
-import { EMPTY_LINE, type AreaRead } from './OverviewSection';
+import { type AreaRead } from './OverviewSection';
 
 const HEADING_ID = 'overview-attention';
 
@@ -45,9 +47,9 @@ export function Attention(reads: Reads) {
           ))}
         </ul>
       ) : waiting.length > 0 ? (
-        <Notice>Loading…</Notice>
+        <LoadingLine className="text-sm leading-6">Loading…</LoadingLine>
       ) : unread.length === 0 ? (
-        <p className={EMPTY_LINE}>Nothing needs attention.</p>
+        <EmptyState className="text-sm leading-6">Nothing needs attention.</EmptyState>
       ) : null}
       {unread.length > 0 && (
         <p className={`${FINE_PRINT} ${items.length > 0 ? 'mt-2' : ''}`}>

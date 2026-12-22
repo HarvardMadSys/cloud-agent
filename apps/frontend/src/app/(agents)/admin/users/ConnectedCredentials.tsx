@@ -15,6 +15,8 @@ import {
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { EMPTY_VALUE, Section, Status, Notice } from '../console';
 
 /** The kinds in the order the page lists them, each under its own heading. */
@@ -158,12 +160,10 @@ export function ConnectedCredentials({ accountId }: { accountId: string }) {
         </div>
       )}
       {!credentials && !error && (
-        <p role="status" className="mt-3 text-sm text-muted">
-          {t('adminAccounts.credentials.loading')}
-        </p>
+        <LoadingLine className="mt-3 text-sm">{t('adminAccounts.credentials.loading')}</LoadingLine>
       )}
       {credentials?.length === 0 && (
-        <p className="mt-3 text-sm text-secondary">{t('adminAccounts.credentials.none')}</p>
+        <EmptyState className="mt-3 text-sm">{t('adminAccounts.credentials.none')}</EmptyState>
       )}
       {groups.map(({ kind, label, items }) => (
         <div key={kind} className="mt-5">

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { LoadingDialogExit } from '@/components/ui/dialogMotion';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 /** Own focus and Escape while an optional dialog's code is downloading. */
 export function ComposerDialogLoading({
@@ -45,11 +46,7 @@ export function ComposerDialogLoading({
             {t('skills.cancel')}
           </button>
         </div>
-        {children ?? (
-          <p role="status" className="mt-4 text-sm text-gray-500 dark:text-gray-400">
-            {t('common.loading')}
-          </p>
-        )}
+        {children ?? <LoadingLine className="mt-4 text-sm">{t('common.loading')}</LoadingLine>}
       </div>
       <LoadingDialogExit />
     </div>,

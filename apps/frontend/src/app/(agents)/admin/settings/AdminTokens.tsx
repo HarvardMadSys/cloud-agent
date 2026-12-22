@@ -15,6 +15,8 @@ import {
 } from '@/lib/api/adminTokens';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import { adminUserHref } from '../adminLinks';
 import { FINE_PRINT, SECTION_HEADING, Status } from '../console';
@@ -228,13 +230,9 @@ export default function AdminTokensSettings({
           onRetry={list ? undefined : () => void load()}
         />
       )}
-      {!list && !error && (
-        <p role="status" className="mt-4 text-sm text-muted">
-          Loading…
-        </p>
-      )}
+      {!list && !error && <LoadingLine className="mt-4 text-sm">Loading…</LoadingLine>}
       {list && list.tokens.length === 0 && (
-        <p className="mt-4 text-sm text-secondary">No admin tokens yet.</p>
+        <EmptyState className="mt-4 text-sm">No admin tokens yet.</EmptyState>
       )}
       {list && list.tokens.length > 0 && (
         <ul className="mt-4 divide-y divide-border/60 border-t border-border">

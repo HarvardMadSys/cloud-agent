@@ -15,6 +15,7 @@ import {
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
 import { DETAIL_COLUMN, PAGE_STACK, Section, BackLink, DetailHead, Notice } from '../../console';
@@ -170,9 +171,7 @@ function MailList({ reload }: { reload: number }) {
       }
     >
       {error && <Notice error>{error}</Notice>}
-      {entries?.length === 0 && (
-        <p className="text-sm text-secondary">{t('adminAccounts.mail.none')}</p>
-      )}
+      {entries?.length === 0 && <EmptyState>{t('adminAccounts.mail.none')}</EmptyState>}
       <ul>
         {shown?.map((entry) => (
           <li

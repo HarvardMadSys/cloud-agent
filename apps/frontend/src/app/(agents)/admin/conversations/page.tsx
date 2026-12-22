@@ -15,6 +15,9 @@ import {
   type AdminConversationsPage,
 } from '@/lib/api/adminConversations';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Bone } from '@/components/ui/Bone';
 import { ActivityFilters } from './ActivityFilters';
 import { queryFromSelection, selectionFromQuery, type ActivitySelection } from './filters';
 
@@ -114,7 +117,7 @@ function ConversationsSkeleton() {
   return (
     <div className="min-w-0 flex-1">
       <section className={ADMIN_PAGE}>
-        <div className="h-64 animate-pulse rounded-lg bg-surface-muted" />
+        <Bone className="h-64" />
       </section>
     </div>
   );
@@ -241,14 +244,12 @@ function SessionResults({
         />
       )}
       {loading ? (
-        <p role="status" className="text-sm text-muted">
-          Loading sessions…
-        </p>
+        <LoadingLine>Loading sessions…</LoadingLine>
       ) : (
         page && (
           <>
             {page.conversations.length === 0 ? (
-              <p className="text-sm text-secondary">No sessions match these filters.</p>
+              <EmptyState>No sessions match these filters.</EmptyState>
             ) : (
               <ConversationsTable page={page} filters={filters} onUser={onUser} />
             )}

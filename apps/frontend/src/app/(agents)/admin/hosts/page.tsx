@@ -55,6 +55,7 @@ import {
 } from '@/lib/api/admin';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import CapacityPanel from './CapacityPanel';
 import ComputeResources from './ComputeResources';
@@ -602,7 +603,7 @@ function HostsView() {
         {loading && pool === null ? (
           <TableSkeleton />
         ) : scopedVisible.length === 0 ? (
-          <p className="mt-4 text-sm text-secondary">No servers available.</p>
+          <EmptyState className="mt-4 text-sm">No servers available.</EmptyState>
         ) : (
           <div className="mt-4">
             <table className={`${hostStyles.table} w-full text-left text-sm`}>

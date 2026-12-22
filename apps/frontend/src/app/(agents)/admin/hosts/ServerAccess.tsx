@@ -10,6 +10,7 @@ import {
   type ComputeConnection,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import ComputeConnectionForm from './ComputeConnectionForm';
 import { credentialLabel } from './ComputeCredentials';
@@ -172,9 +173,9 @@ export default function ServerAccess({
             </p>
           )}
           {ids.length === 0 && (
-            <p className="py-3.5 text-sm text-secondary">
+            <EmptyState className="py-3.5 text-sm">
               No saved access settings for this server.
-            </p>
+            </EmptyState>
           )}
         </div>
       )}

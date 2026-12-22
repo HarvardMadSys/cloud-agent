@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { ReviewChangesDialog, type ReviewOutcome } from '../settings/ReviewChangesDialog';
@@ -248,9 +249,7 @@ export default function CloudLabAutoscaling({
     return (
       <>
         {header(false)}
-        <p role="status" className="text-sm text-muted">
-          Loading auto-scaling settings…
-        </p>
+        <LoadingLine>Loading auto-scaling settings…</LoadingLine>
       </>
     );
   }

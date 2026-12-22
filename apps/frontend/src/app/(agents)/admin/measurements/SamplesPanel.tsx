@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/adminMeasurements';
 import { useOpenedAfterMount } from '@/lib/useOpenedAfterMount';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import {
   DATA_TABLE,
@@ -219,11 +220,11 @@ export function SamplesPanel({
         data && (
           <>
             {rows.length === 0 ? (
-              <p className="text-sm text-secondary" title={data.empty_reason}>
+              <EmptyState title={data.empty_reason}>
                 {narrowed
                   ? 'No samples match these filters.'
                   : 'No samples yet. Turn measurement on, then use a sandbox, open a terminal or browse files.'}
-              </p>
+              </EmptyState>
             ) : (
               <div className={TABLE_SCROLL}>
                 <table className={`${DATA_TABLE} min-w-[680px]`}>

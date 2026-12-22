@@ -7,15 +7,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { useSkeleton } from '@/lib/useSkeleton';
+import { Bone } from '@/components/ui/Bone';
 
 import { DATA_TABLE, DATA_TD, DATA_TH } from './console';
-
-/** One grey bar. `className` gives its size: `h-3 w-24`. */
-export function Bone({ className }: { className: string }) {
-  return (
-    <span className={`block rounded bg-surface-hover motion-safe:animate-pulse ${className}`} />
-  );
-}
 
 /**
  * An outline over the block that took its place. It fades from the moment the block is there and

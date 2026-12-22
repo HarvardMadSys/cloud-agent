@@ -8,6 +8,7 @@ import {
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { accessDenied } from '../shared';
 
@@ -102,11 +103,7 @@ export function DatabaseBackupNotes({ backup }: { backup: DatabaseBackupState })
         It holds every account, conversation and setting: keep it as safe as the database itself.
         Saved secrets stay encrypted under the settings root key, which it does not include.
       </p>
-      {!status && !error && (
-        <p role="status" className="text-sm text-secondary">
-          Checking backup download…
-        </p>
-      )}
+      {!status && !error && <LoadingLine>Checking backup download…</LoadingLine>}
       {status && !status.enabled && (
         <p role="status" className="text-sm text-secondary">
           Backup download is turned off. Turn on <strong>Allow database backup download</strong>{' '}

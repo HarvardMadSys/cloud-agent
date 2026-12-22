@@ -11,6 +11,9 @@ import type {
 } from '@/lib/api/admin';
 import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Callout } from '@/components/ui/Callout';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
@@ -114,17 +117,13 @@ export default function AdminAuditLogPage() {
             <RetryNotice className="text-sm" message={error} label="Retry" onRetry={reload} />
           )}
 
-          {loading && (
-            <p role="status" className="text-sm text-muted">
-              Loading…
-            </p>
-          )}
+          {loading && <LoadingLine>Loading…</LoadingLine>}
           {entries?.length === 0 && (
-            <p className="text-sm text-secondary">
+            <EmptyState>
               {isFiltered(filters)
                 ? 'Nothing recorded matches these filters.'
                 : 'Nothing recorded here yet.'}
-            </p>
+            </EmptyState>
           )}
           {!!entries?.length && (
             <Entries entries={entries} userId={userId} definitions={definitions} />
@@ -175,10 +174,7 @@ function ScopeNotice({
 
 function WriteFailures({ failures }: { failures: AdminAuditLogResponse['write_failures'] }) {
   return (
-    <p
-      role="status"
-      className="rounded-lg border border-status-warning/30 bg-status-warning/10 px-4 py-3 text-sm text-foreground"
-    >
+    <Callout as="p" role="status">
       {failures.count === 1 ? 'One action' : `${failures.count} actions`} in the last 7 days could
       not be recorded here; they went ahead anyway
       {failures.latest_at && (
@@ -187,7 +183,7 @@ function WriteFailures({ failures }: { failures: AdminAuditLogResponse['write_fa
         </>
       )}
       . The control plane’s log has each one as <code>agent_admin_audit_write_failed</code>.
-    </p>
+    </Callout>
   );
 }
 

@@ -2,6 +2,7 @@ import Link from 'next/link';
 
 import { conversationHref } from '@/lib/api/adminConversations';
 import type { AdminSandboxMember } from '@/lib/api/adminSandboxes';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import { AccountName } from '../../accountNames';
 import {
@@ -93,7 +94,7 @@ export function MemberSessions({
           </table>
         </div>
       ) : (
-        <p className="text-sm text-secondary">No member sessions are currently attached.</p>
+        <EmptyState>No member sessions are currently attached.</EmptyState>
       )}
     </Section>
   );

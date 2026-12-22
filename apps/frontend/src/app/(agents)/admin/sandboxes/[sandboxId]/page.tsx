@@ -6,6 +6,7 @@ import { useMemo } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
@@ -123,11 +124,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
         <div className="flex flex-col gap-3 empty:hidden">
           {loadError && <Notice error>{loadError}</Notice>}
           {actionError && <Notice error>{actionError}</Notice>}
-          {loading && !trajectory && (
-            <p role="status" className="text-sm text-muted">
-              Loading sandbox trajectory…
-            </p>
-          )}
+          {loading && !trajectory && <LoadingLine>Loading sandbox trajectory…</LoadingLine>}
           {sandbox && <DeletionNotices sandbox={sandbox} />}
         </div>
 

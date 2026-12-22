@@ -1,4 +1,5 @@
 import type { AdminSandboxTrajectoryEvent } from '@/lib/api/adminSandboxes';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import { AccountName } from '../../accountNames';
 import { Section } from '../../console';
@@ -57,7 +58,7 @@ export function TrajectorySection({
           ))}
         </ol>
       ) : (
-        <p className="text-sm text-secondary">No lifecycle events are recorded for this sandbox.</p>
+        <EmptyState>No lifecycle events are recorded for this sandbox.</EmptyState>
       )}
       {more && (
         <div className="mt-4">

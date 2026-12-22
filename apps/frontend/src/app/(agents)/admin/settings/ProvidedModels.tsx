@@ -12,6 +12,9 @@ import {
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { say, type Message } from '@/lib/i18n/translate';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Callout } from '@/components/ui/Callout';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { ProvidedConnectionCard } from './ProvidedConnectionCard';
@@ -46,12 +49,9 @@ function DeploymentNotices({ list }: { list: OperatorModelConnectionList }) {
         </p>
       )}
       {list.relay_hosts === 0 ? (
-        <p
-          role="alert"
-          className="mt-4 border-l-2 border-status-warning pl-4 text-sm leading-6 text-status-warning"
-        >
+        <Callout as="p" role="alert" className="mt-4 text-sm leading-6">
           {t('adminModels.noRelayHosts')}
-        </p>
+        </Callout>
       ) : null}
     </>
   );
@@ -151,9 +151,9 @@ export default function ProvidedModelsSettings({
           onRetry={list ? undefined : () => void load()}
         />
       ) : null}
-      <div role="status" aria-live="polite">
-        {loading && !list ? <p className="mt-4 text-sm text-muted">{t('common.loading')}</p> : null}
-      </div>
+      {loading && !list ? (
+        <LoadingLine className="mt-4 text-sm">{t('common.loading')}</LoadingLine>
+      ) : null}
       {idle ? (
         <button
           type="button"
@@ -175,7 +175,7 @@ export default function ProvidedModelsSettings({
         />
       ) : null}
       {idle && connections.length === 0 ? (
-        <p className="mt-4 text-sm text-secondary">{t('adminModels.empty')}</p>
+        <EmptyState className="mt-4 text-sm">{t('adminModels.empty')}</EmptyState>
       ) : null}
       <div className="mt-4 divide-y divide-border/60 border-t border-border empty:hidden">
         {connections.map((connection) => (

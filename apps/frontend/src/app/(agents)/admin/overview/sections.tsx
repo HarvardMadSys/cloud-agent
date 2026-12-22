@@ -4,6 +4,7 @@ import Link from 'next/link';
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
 import type { AdminOverview, AdminOverviewTopUsers } from '@/lib/api/adminOverview';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import { AccountName } from '../accountNames';
 import {
@@ -23,13 +24,7 @@ import type { ServerSummary } from '../hosts/serverStatus';
 import { SERVERS_HREF } from '../serverName';
 import { dateTime, number, timeTitle } from '../shared';
 import { compactCount, notFinal, reportedTokens } from '../usage/dashboard';
-import {
-  EMPTY_LINE,
-  LIST_HEADING,
-  LIST_ROW,
-  OverviewSection,
-  type AreaRead,
-} from './OverviewSection';
+import { LIST_HEADING, LIST_ROW, OverviewSection, type AreaRead } from './OverviewSection';
 import {
   AUDIT_HREF,
   auditEventHref,
@@ -62,7 +57,7 @@ export function PendingApplicationsSection({ read, onRetry }: AreaProps<AdminOve
     >
       {({ pending_applications: pending }) =>
         pending.count === 0 ? (
-          <p className={EMPTY_LINE}>No applications are waiting.</p>
+          <EmptyState className="text-sm leading-6">No applications are waiting.</EmptyState>
         ) : (
           <Facts>
             <Fact label="Waiting for review">{number(pending.count)}</Fact>
@@ -101,7 +96,9 @@ export function FailedTurnsSection({ read, onRetry }: AreaProps<AdminOverview>) 
     >
       {({ failed_turns: failed }) =>
         failed.count === 0 ? (
-          <p className={EMPTY_LINE}>No turn created in the last 24 hours has failed.</p>
+          <EmptyState className="text-sm leading-6">
+            No turn created in the last 24 hours has failed.
+          </EmptyState>
         ) : (
           <>
             <Facts>
@@ -129,7 +126,7 @@ export function ServersSection({ read, onRetry }: AreaProps<ServerSummary[]>) {
     >
       {(servers) =>
         servers.length === 0 ? (
-          <p className={EMPTY_LINE}>No servers yet.</p>
+          <EmptyState className="text-sm leading-6">No servers yet.</EmptyState>
         ) : (
           <Servers servers={servers} />
         )
@@ -214,7 +211,9 @@ export function TopUsersSection({ read, onRetry }: AreaProps<AdminOverviewTopUse
     >
       {(usage) =>
         usage.summary.run_count === 0 ? (
-          <p className={EMPTY_LINE}>No turns were created in the last {USAGE_DAYS} days.</p>
+          <EmptyState className="text-sm leading-6">
+            No turns were created in the last {USAGE_DAYS} days.
+          </EmptyState>
         ) : (
           <TopUsers usage={usage} />
         )
@@ -302,7 +301,7 @@ export function SensitiveActionsSection({
     >
       {({ sensitive_events: events }) =>
         events.length === 0 ? (
-          <p className={EMPTY_LINE}>No sensitive actions recorded.</p>
+          <EmptyState className="text-sm leading-6">No sensitive actions recorded.</EmptyState>
         ) : (
           <ul>
             {events.map((entry) => (

@@ -18,6 +18,7 @@ import { Badge, TeamBadge, TestBadge, variableCount } from './EnvironmentStatus'
 import { useLoadWhen } from '@/lib/onDemand';
 import { ExitGhost } from '@/lib/exitGhost';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 export interface EnvironmentSelection {
   environment_id: string | null;
@@ -255,11 +256,7 @@ export function EnvironmentPicker({
         </div>
         <div className="min-h-0 space-y-4 overflow-y-auto px-6 pb-5 text-sm">
           {errorNotice}
-          {!globals && !error ? (
-            <p role="status" className="text-muted">
-              {t('environment.loading')}
-            </p>
-          ) : null}
+          {!globals && !error ? <LoadingLine>{t('environment.loading')}</LoadingLine> : null}
           {temporary ? (
             globals ? (
               <EffectiveConfiguration globals={globals} />

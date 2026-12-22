@@ -12,6 +12,7 @@ import { updateAccount, type AccountAction, type AccountEntry } from '@/lib/api/
 import { eraseAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { EmptyState } from '@/components/ui/EmptyState';
 import {
   DETAIL_COLUMN,
   Section,
@@ -202,7 +203,7 @@ export function ActionEditor({
         </div>
         <div className="space-y-3 pt-3">
           {actions.length === 0 ? (
-            <p className="text-sm text-secondary">{t('adminAccounts.erasedNothing')}</p>
+            <EmptyState>{t('adminAccounts.erasedNothing')}</EmptyState>
           ) : (
             <div>
               <div className={FORM_STACK}>

@@ -8,6 +8,7 @@ import {
   type ComputeOperation,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import { Notice, Status } from '../console';
 import { Time } from '../shared';
@@ -174,9 +175,9 @@ export function OperationList({
         </button>
       </div>
       {operations.length === 0 && (
-        <p className="py-6 text-center text-sm text-secondary">
+        <EmptyState className="py-6 text-center text-sm">
           No {showAll ? 'recent' : 'active'} operations.
-        </p>
+        </EmptyState>
       )}
       <ul>
         {operations.map((operation) => (
@@ -200,7 +201,7 @@ export function ServerActivity({
 }) {
   const own = operations.filter((operation) => operation.allocation_id === allocationId);
   if (!own.length) {
-    return <p className="py-6 text-sm text-secondary">No operations for this server.</p>;
+    return <EmptyState className="py-6 text-sm">No operations for this server.</EmptyState>;
   }
   return own.map((operation) => (
     <OperationEntry key={operation.id} operation={operation} onOpen={onOpen} />

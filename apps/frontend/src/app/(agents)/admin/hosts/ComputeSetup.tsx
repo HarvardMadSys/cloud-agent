@@ -18,6 +18,7 @@ import {
   type ComputeProvider,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 import { FINE_PRINT, Notice } from '../console';
 import {
@@ -484,11 +485,7 @@ function AutomaticComputeSetup({
       }}
     >
       <AutomaticSetupIntro hasConnections={oneKey !== undefined} canAddKey={Boolean(sshProvider)} />
-      {!status && !error && (
-        <p role="status" className="text-sm text-muted">
-          Checking automatic setup availability…
-        </p>
-      )}
+      {!status && !error && <LoadingLine>Checking automatic setup availability…</LoadingLine>}
       {status && !status.available && (
         <div role="alert" className={`space-y-2 ${WARNING_TEXT}`}>
           <p>Automatic setup is unavailable for this control-plane deployment.</p>

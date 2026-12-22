@@ -20,6 +20,8 @@ import {
 } from '@/lib/api/adminTeams';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import { AccountName } from '../../accountNames';
 import { AdminNavigation } from '../../AdminNavigation';
@@ -217,11 +219,9 @@ function AdminTeams() {
         )}
 
         {teams === null ? (
-          <p role="status" className="text-sm text-muted">
-            Loading…
-          </p>
+          <LoadingLine>Loading…</LoadingLine>
         ) : teams.length === 0 ? (
-          !error && <p className="text-sm text-secondary">{nothingFound(state, query)}</p>
+          !error && <EmptyState>{nothingFound(state, query)}</EmptyState>
         ) : (
           <div className={TABLE_SCROLL}>
             <table className={`${DATA_TABLE} min-w-[720px]`}>

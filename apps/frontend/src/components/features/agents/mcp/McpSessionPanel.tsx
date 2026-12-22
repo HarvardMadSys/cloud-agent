@@ -26,6 +26,8 @@ import { McpInvocationCard } from './McpInvocationCard';
 
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { Callout } from '@/components/ui/Callout';
 
 /** Agents run without tool approvals. */
 const POLICIES: Array<{ value: McpPolicy; label: string }> = [
@@ -634,9 +636,7 @@ function McpSessionPanelContent({ jobId, threadId }: McpSessionPanelProps) {
           </ErrorText>
         ) : null}
         {loading && !loaded ? (
-          <p role="status" className="mt-3 text-sm text-gray-500 dark:text-gray-400">
-            Loading servers…
-          </p>
+          <LoadingLine className="mt-3 text-sm">Loading servers…</LoadingLine>
         ) : null}
         {loaded && bindings.length === 0 ? (
           <div className="mt-4 rounded-xl border border-dashed border-gray-200 p-5 text-center dark:border-white/10">
@@ -678,12 +678,12 @@ function McpSessionPanelContent({ jobId, threadId }: McpSessionPanelProps) {
                 />
               </div>
               {!binding.available ? (
-                <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                <Callout as="p" className="mt-2 text-xs leading-5">
                   {binding.error ?? 'This server is currently unavailable.'}{' '}
                   <Link href="/settings/plugins" className="underline">
                     Manage connection
                   </Link>
-                </p>
+                </Callout>
               ) : null}
               {binding.capabilities.length && binding.location === 'sandbox' ? (
                 <McpProgramTools capabilities={binding.capabilities} />

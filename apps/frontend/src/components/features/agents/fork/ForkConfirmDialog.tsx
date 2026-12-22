@@ -6,6 +6,7 @@ import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { ForkIcon, RewindIcon } from '../conversation/messageIcons';
 import { ExitGhost } from '@/lib/exitGhost';
+import { Callout } from '@/components/ui/Callout';
 
 export type ForkKind = 'fork' | 'rewind';
 
@@ -53,10 +54,10 @@ export function ForkConfirmDialog({
         </h2>
         <div id={`${id}-body`} className="mt-3 space-y-2 text-sm leading-relaxed text-secondary">
           <p>{t(rewind ? 'fork.dialog.rewindBody' : 'fork.dialog.forkBody')}</p>
-          <div className="space-y-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-900 ring-1 ring-inset ring-amber-600/15 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-400/20">
+          <Callout className="space-y-2">
             <p>{t('fork.dialog.shared')}</p>
             {rewind ? <p>{t('fork.dialog.rewindFiles')}</p> : null}
-          </div>
+          </Callout>
         </div>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <button

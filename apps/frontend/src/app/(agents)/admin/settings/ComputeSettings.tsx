@@ -12,6 +12,7 @@ import {
   type ComputeConnection,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 import CloudLabAutoscaling from '../hosts/CloudLabAutoscaling';
 import ComputeSetup from '../hosts/ComputeSetup';
@@ -151,7 +152,7 @@ export default function ComputeSettings({
                 onSaved={accountsChanged}
               />
             ) : (
-              <p className="text-sm text-muted">Loading SSH keys…</p>
+              <LoadingLine>Loading SSH keys…</LoadingLine>
             )}
           </Section>
           <Section
@@ -187,7 +188,7 @@ export default function ComputeSettings({
                 onChanged={() => void reload()}
               />
             ) : (
-              <p className="text-sm text-secondary">Loading accounts and SSH keys…</p>
+              <LoadingLine>Loading accounts and SSH keys…</LoadingLine>
             )}
           </Section>
         </>

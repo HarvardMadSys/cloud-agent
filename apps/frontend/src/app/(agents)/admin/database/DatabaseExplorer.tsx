@@ -12,6 +12,9 @@ import {
 import { Select } from '@/components/ui/Select';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Bone } from '@/components/ui/Bone';
 import {
   DATA_ROW,
   DATA_TABLE,
@@ -22,7 +25,7 @@ import {
   RemoveIcon,
   TABLE_SCROLL,
 } from '../console';
-import { Below, Bone, Outlined } from '../outlines';
+import { Below, Outlined } from '../outlines';
 import { accessDenied, BUTTON, ICON_BUTTON } from '../shared';
 
 const INPUT = 'ui-input disabled:opacity-50';
@@ -295,9 +298,9 @@ export function DatabaseExplorer({
                 <span className={ROW_NAME}>{filters.length === 0 ? 'Where' : ''}</span>
                 <div className={ROW_CONTROLS}>
                   {filters.length === 0 && (
-                    <p className="flex min-h-8 items-center text-xs text-secondary [@media(pointer:coarse)]:min-h-11">
+                    <EmptyState className="flex min-h-8 items-center text-xs [@media(pointer:coarse)]:min-h-11">
                       No filters. Query all rows.
-                    </p>
+                    </EmptyState>
                   )}
                   <button
                     type="button"
@@ -384,11 +387,7 @@ export function DatabaseExplorer({
               content and credential fields are excluded. All filters must match.
             </p>
           </form>
-          {querying && (
-            <p role="status" className="text-sm text-secondary">
-              Running query…
-            </p>
-          )}
+          {querying && <LoadingLine>Running query…</LoadingLine>}
           {queryError && (
             <RetryNotice
               className="text-sm"
@@ -455,9 +454,7 @@ function Explorer({
           />
         )}
         {!error && none && (
-          <p role="status" className="text-sm text-secondary">
-            No tables are available to browse.
-          </p>
+          <EmptyState role="status">No tables are available to browse.</EmptyState>
         )}
         {children}
       </Outlined>

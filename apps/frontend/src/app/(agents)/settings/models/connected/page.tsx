@@ -14,6 +14,7 @@ import {
 import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
 import { finishModelSignIn, type ModelSignInResult } from '@/lib/api/modelConnections';
 import { failure, say, type Message } from '@/lib/i18n/translate';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 type CallbackProblem =
   | 'modelSignIn.denied'
@@ -108,9 +109,7 @@ function ConnectedInner() {
 
   return (
     <div className="flex h-full items-center justify-center p-4">
-      <p role="status" className="text-sm text-secondary">
-        {t('modelSignIn.finishing')}
-      </p>
+      <LoadingLine>{t('modelSignIn.finishing')}</LoadingLine>
     </div>
   );
 }

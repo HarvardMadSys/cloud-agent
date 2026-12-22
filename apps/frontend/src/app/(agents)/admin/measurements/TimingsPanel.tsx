@@ -4,6 +4,8 @@ import { useCallback } from 'react';
 
 import { Select } from '@/components/ui/Select';
 import { summarizeProfilingRun, type ProfilingRun } from '@/lib/api/adminMeasurements';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Bone } from '@/components/ui/Bone';
 
 import {
   DATA_ROW,
@@ -86,7 +88,7 @@ export function TimingsPanel({
         data && (
           <>
             {rows.length === 0 ? (
-              <p className="text-sm text-secondary">No samples stored for this run yet.</p>
+              <EmptyState>No samples stored for this run yet.</EmptyState>
             ) : (
               <div className={TABLE_SCROLL}>
                 <table className={`${DATA_TABLE} min-w-[680px]`}>
@@ -170,7 +172,7 @@ function RowsOutline() {
       <div className="h-9 border-b border-border" />
       {LISTED_OPERATIONS.map((operation) => (
         <div key={operation} className={`${DATA_TD} last:border-b-0`}>
-          <div className="h-5 animate-pulse rounded-lg bg-surface-muted" />
+          <Bone className="h-5" />
         </div>
       ))}
     </div>

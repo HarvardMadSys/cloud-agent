@@ -38,6 +38,7 @@ import {
 } from '@/lib/api/teams';
 import { APIError } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 import {
   DANGER,
   DETAILS,
@@ -140,11 +141,7 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
     );
   }
   if (members === null) {
-    return (
-      <p role="status" className="text-[13px] leading-5 text-muted">
-        {t('teams.loading')}
-      </p>
-    );
+    return <LoadingLine className="text-[13px] leading-5">{t('teams.loading')}</LoadingLine>;
   }
 
   return (

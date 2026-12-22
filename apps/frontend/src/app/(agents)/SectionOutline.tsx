@@ -11,6 +11,7 @@ import { SettingsPage } from '@/components/features/settings/SettingsPage';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useSkeleton } from '@/lib/useSkeleton';
+import { Bone } from '@/components/ui/Bone';
 import { ADMIN_PAGE, AdminPageHeader } from './admin/AdminPageHeader';
 
 /** What a settings page's header says, and the action beside it where it has one. */
@@ -136,10 +137,7 @@ function AdminOutline({ path }: { path: string }) {
           <Waiting name={`admin:${key}`}>
             <div className="mt-6 space-y-2">
               {[0, 1, 2, 3].map((row) => (
-                <div
-                  key={row}
-                  className="h-7 rounded-lg bg-surface-muted motion-safe:animate-pulse"
-                />
+                <Bone key={row} className="h-7" />
               ))}
             </div>
           </Waiting>

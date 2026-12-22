@@ -11,6 +11,7 @@ import type {
 } from '@/lib/api/adminUsage';
 import { formatUsd, formatUsdCost } from '@/lib/money';
 import { saveFile } from '@/lib/saveFile';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import { AccountName, useAccountNames } from '../accountNames';
 import {
@@ -129,7 +130,7 @@ export function Ranking(props: RankingProps) {
         </table>
       </div>
       {rows.length === 0 ? (
-        <p className="px-2 py-2 text-sm text-secondary">No {noun}s.</p>
+        <EmptyState className="px-2 py-2 text-sm">No {noun}s.</EmptyState>
       ) : (
         <DownloadRows ranking={props} rows={rows} />
       )}

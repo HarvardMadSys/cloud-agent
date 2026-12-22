@@ -4,6 +4,8 @@
 // placeholder so the two keep the same columns, and the note above the table
 // when a refresh fails.
 
+import { Bone } from '@/components/ui/Bone';
+
 import { Time } from '../shared';
 
 /** Said above the table while it shows an older read, with when that read was. */
@@ -49,14 +51,14 @@ export function TableSkeleton() {
           {[0, 1].map((row) => (
             <tr key={row}>
               <td className="px-6 py-4">
-                <div className="h-4 w-28 animate-pulse rounded bg-surface-muted" />
+                <Bone className="h-4 w-28" />
               </td>
               <td className="px-3 py-4">
-                <div className="h-5 w-16 animate-pulse rounded-full bg-surface-muted" />
+                <Bone className="h-5 w-16 !rounded-full" />
               </td>
               {[0, 1, 2, 3, 4, 5].map((cell) => (
                 <td key={cell} className="px-3 py-4">
-                  <div className="h-4 w-20 animate-pulse rounded bg-surface-muted" />
+                  <Bone className="h-4 w-20" />
                 </td>
               ))}
             </tr>

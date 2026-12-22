@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/adminOperatorModels';
 import { formatUsdCost } from '@/lib/money';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import { AccountName } from '../accountNames';
 import { number } from '../shared';
@@ -212,7 +213,7 @@ export function ProvidedModelUsage({
         </ErrorText>
       ) : null}
       {usage && usage.rows.length === 0 ? (
-        <p className="mt-2 text-sm text-secondary">{t('adminModels.usage.empty')}</p>
+        <EmptyState className="mt-2 text-sm">{t('adminModels.usage.empty')}</EmptyState>
       ) : null}
       {usage && usage.rows.length > 0 ? <UsageTable usage={usage} /> : null}
       {usage?.truncated ? (

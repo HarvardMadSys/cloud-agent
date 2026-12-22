@@ -19,6 +19,7 @@ import { FleetSummary, LiveBatchSandboxManagement } from './SandboxLiveValues';
 import { defaultSortDirection, selectSandboxes, type SandboxSortKey } from './inventory';
 import { useAccountNames } from '../accountNames';
 import type { ServerName } from '@/lib/api/serverNames';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { useServerNames } from '../serverNames';
 
 type FilterSetter = (change: FilterChange<SandboxFilters>) => void;
@@ -263,11 +264,11 @@ export function SandboxResults({
         )}
         {snapshot &&
           (snapshot.sandboxes.length === 0 ? (
-            <p className="text-sm text-secondary">
+            <EmptyState>
               {stateFilter === 'running' ? 'No running sandboxes.' : 'No sandboxes.'}
-            </p>
+            </EmptyState>
           ) : visibleSandboxes.length === 0 ? (
-            <p className="text-sm text-secondary">No sandboxes match your filters.</p>
+            <EmptyState>No sandboxes match your filters.</EmptyState>
           ) : (
             <SandboxesTable
               sandboxes={visibleSandboxes}

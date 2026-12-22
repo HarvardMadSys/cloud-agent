@@ -4,6 +4,7 @@
 // system prompt on the wire, and the System Prompt tab says so.
 
 import { useT } from '@/components/providers';
+import { Callout } from '@/components/ui/Callout';
 import {
   DetailRow,
   DetailRows,
@@ -65,17 +66,14 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
           <ToolNames harness={harness} />
         </DetailSection>
         {harness.toolsTruncated ? (
-          <p
-            role="note"
-            className="rounded bg-amber-50 px-2 py-1 text-[12px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
-          >
+          <Callout as="p" role="note" className="text-[12px]">
             {t(
               harness.tools.length === 1
                 ? 'stepDetails.toolsTruncated.one'
                 : 'stepDetails.toolsTruncated.other',
               { count: harness.tools.length },
             )}
-          </p>
+          </Callout>
         ) : null}
         {harness.mcpServers.length ? (
           <DetailSection title={t('stepDetails.mcpServers')}>

@@ -4,6 +4,8 @@ import { useState, type ReactNode } from 'react';
 
 import { Select } from '@/components/ui/Select';
 import type { ComputeAllocation, ComputeCatalog, ComputeServerSnapshot } from '@/lib/api/compute';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Bone } from '@/components/ui/Bone';
 
 import {
   DATA_ROW,
@@ -17,7 +19,7 @@ import {
   Status,
   TABLE_SCROLL,
 } from '../console';
-import { Bone, Outlined, TableOutline } from '../outlines';
+import { Outlined, TableOutline } from '../outlines';
 import { timeTitle } from '../shared';
 import { SideScroll } from '../SideScroll';
 import { buttonClass, inputClass, remainingTime } from './compute-ui';
@@ -360,13 +362,13 @@ export default function ComputeServerList({
         )}
       </ListControls>
       {shownAllocations.length + shownExisting.length === 0 ? (
-        <p className="border-y border-border/60 py-10 text-center text-sm text-secondary">
+        <EmptyState className="border-y border-border/60 py-10 text-center text-sm">
           {search || providerFilter
             ? 'No matching servers.'
             : releasedCount > 0 && !showReleased
               ? 'No active servers. Released servers are hidden.'
               : 'Add your first server to run sandboxes.'}
-        </p>
+        </EmptyState>
       ) : (
         <SideScroll className={TABLE_SCROLL}>
           <table aria-label="Server inventory" className={`${DATA_TABLE} min-w-[880px]`}>

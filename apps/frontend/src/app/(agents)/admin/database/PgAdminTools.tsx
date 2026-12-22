@@ -5,6 +5,7 @@ import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { getDatabaseTools, setupPgAdmin, type DatabaseTools } from '@/lib/api/adminDatabase';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 import { settingsChanged, settingsChangeFailed } from '../adminReads';
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { accessDenied } from '../shared';
@@ -90,11 +91,7 @@ export function PgAdminNotes({
     <section className="flex max-w-3xl flex-col gap-2 border-t border-border pt-5">
       <h2 className={SECTION_HEADING}>pgAdmin</h2>
       <p className={FINE_PRINT}>Open pgAdmin for SQL queries and PostgreSQL server management.</p>
-      {loading && (
-        <p role="status" className="text-sm text-secondary">
-          Checking pgAdmin…
-        </p>
-      )}
+      {loading && <LoadingLine>Checking pgAdmin…</LoadingLine>}
       {error && (
         <ErrorText role="alert" className="text-sm">
           {error}

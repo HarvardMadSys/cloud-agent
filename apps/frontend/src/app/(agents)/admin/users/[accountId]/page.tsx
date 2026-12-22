@@ -12,6 +12,8 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { getAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
 import { DETAIL_COLUMN, PAGE_STACK, BackLink, DetailHead, NAME_MARK, Notice } from '../../console';
@@ -88,11 +90,9 @@ function AccountView() {
           </div>
         )}
         {error && <Notice error>{error}</Notice>}
-        {missing && <p className="text-sm text-secondary">{t('adminAccounts.missing')}</p>}
+        {missing && <EmptyState>{t('adminAccounts.missing')}</EmptyState>}
         {!account && !missing && !error && (
-          <p role="status" className="text-sm text-muted">
-            {t('adminAccounts.loadingAccount')}
-          </p>
+          <LoadingLine>{t('adminAccounts.loadingAccount')}</LoadingLine>
         )}
         {account && (
           <div className={DETAIL_COLUMN}>

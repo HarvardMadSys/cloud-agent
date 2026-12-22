@@ -23,6 +23,8 @@ import {
 } from '@/lib/api/adminTeams';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import { AccountName } from '../../../accountNames';
 import { AdminNavigation } from '../../../AdminNavigation';
@@ -166,7 +168,7 @@ function JoinRequests({ detail, waiting }: { detail: AdminTeamDetail; waiting: n
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-secondary">No open requests.</p>
+        <EmptyState>No open requests.</EmptyState>
       )}
       {listed > 0 && waiting > listed && (
         <p className={`pt-2 ${FINE_PRINT}`}>
@@ -263,12 +265,8 @@ export default function AdminTeamPage() {
             onRetry={() => void load()}
           />
         )}
-        {missing && <p className="text-sm text-secondary">There is no team with this id.</p>}
-        {!detail && !missing && !error && (
-          <p role="status" className="text-sm text-muted">
-            Loading…
-          </p>
-        )}
+        {missing && <EmptyState>There is no team with this id.</EmptyState>}
+        {!detail && !missing && !error && <LoadingLine>Loading…</LoadingLine>}
 
         {detail && team && (
           <div className={DETAIL_COLUMN}>
@@ -317,7 +315,7 @@ export default function AdminTeamPage() {
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm text-secondary">Nothing recorded yet.</p>
+                <EmptyState>Nothing recorded yet.</EmptyState>
               )}
               {nextBefore !== null && (
                 <div className="pt-3">

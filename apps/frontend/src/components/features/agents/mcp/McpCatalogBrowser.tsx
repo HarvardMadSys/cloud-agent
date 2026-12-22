@@ -10,6 +10,7 @@ import {
   type McpCatalogEntryApi,
   type McpConnectionApi,
 } from '@/lib/api/mcp';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 const FIELD =
   'mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm dark:border-white/10';
@@ -233,9 +234,7 @@ export function McpCatalogBrowser({
         </p>
       ) : null}
       {loading ? (
-        <p role="status" className="py-4 text-sm text-gray-500 dark:text-gray-400">
-          Loading servers…
-        </p>
+        <LoadingLine className="py-4 text-sm">Loading servers…</LoadingLine>
       ) : error || !available ? (
         <div>
           <div

@@ -10,6 +10,7 @@ import type {
 } from '@/lib/api/adminArchiveSettings';
 import { SANDBOX_ARCHIVE_PREFIX } from '@/lib/api/adminArchiveSettings';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { Callout } from '@/components/ui/Callout';
 
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { AdvancedSettings, SettingsSection } from '../SettingsSection';
@@ -322,17 +323,14 @@ export default function SandboxArchiveSettingsCard({
         }}
       >
         {stale && (
-          <div
-            role="alert"
-            className="mb-4 border-l-2 border-status-warning pl-4 text-sm leading-6 text-status-warning"
-          >
+          <Callout role="alert" className="mb-4 text-sm leading-6">
             These settings changed while you were editing. Your draft is preserved, but it cannot be
             saved over the newer revision.{' '}
             <button type="button" onClick={loadLatest} className="font-medium underline">
               Discard the draft and load the latest settings
             </button>
             .
-          </div>
+          </Callout>
         )}
 
         <SettingsSection

@@ -12,6 +12,7 @@ import {
   type AdminConversationDetail,
 } from '@/lib/api/adminConversations';
 import type { AdminRunFilters } from '@/lib/api/adminRuns';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
@@ -122,11 +123,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
         />
         <AdminNavigation current="activity" />
         {error && <Notice error>{error}</Notice>}
-        {loading && (
-          <p role="status" className="text-sm text-muted">
-            Loading session…
-          </p>
-        )}
+        {loading && <LoadingLine>Loading session…</LoadingLine>}
         {page && (
           <div className={DETAIL_COLUMN}>
             <SessionFacts conversation={page.conversation} />

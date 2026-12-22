@@ -14,6 +14,7 @@ import { announce } from '@/lib/announce';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatBytes } from '@/lib/metricFormat';
 import { saveFile } from '@/lib/saveFile';
+import { Callout } from '@/components/ui/Callout';
 import { isTruncatedPayload } from './payload';
 import type { StepStatus } from './trajectorySteps';
 
@@ -147,12 +148,9 @@ export function TruncationNote({
   const bytes = payload.original_payload_bytes;
   const size = typeof bytes === 'number' ? formatBytes(bytes) : null;
   return (
-    <p
-      role="note"
-      className={`rounded bg-amber-50 px-2 py-1 text-[12px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300 ${className}`}
-    >
+    <Callout as="p" role="note" className={`text-[12px] ${className}`}>
       {size ? t('stepDetails.truncatedAt', { size }) : t('stepDetails.truncated')}
-    </p>
+    </Callout>
   );
 }
 

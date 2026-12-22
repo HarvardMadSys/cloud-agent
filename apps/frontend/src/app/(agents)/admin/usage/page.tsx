@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/adminUsage';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { EmptyState } from '@/components/ui/EmptyState';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
@@ -337,7 +338,7 @@ function Dashboard({
 }) {
   const summary = usage.summary;
   if (summary.run_count === 0) {
-    return <p className="text-sm text-secondary">No turns were created in this window.</p>;
+    return <EmptyState>No turns were created in this window.</EmptyState>;
   }
   const cost = usage.provided_cost;
   const priced = showsCost(cost);

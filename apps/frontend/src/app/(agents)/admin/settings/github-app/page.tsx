@@ -17,6 +17,7 @@ import {
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 import { readAdminSettings, settingsChanged } from '../../adminReads';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
@@ -115,9 +116,7 @@ function CreateForm() {
         {error}
       </ErrorText>
     ) : (
-      <p role="status" className="text-sm text-muted">
-        Loading settings…
-      </p>
+      <LoadingLine>Loading settings…</LoadingLine>
     );
   }
 
@@ -279,11 +278,7 @@ function Finish({ code, state }: { code: string; state: string }) {
     );
   }
   if (!created) {
-    return (
-      <p role="status" className="text-sm text-muted">
-        Saving the GitHub App…
-      </p>
-    );
+    return <LoadingLine>Saving the GitHub App…</LoadingLine>;
   }
   return (
     <Section id="github-app-result-heading" title={`${created.name} is set up`}>
