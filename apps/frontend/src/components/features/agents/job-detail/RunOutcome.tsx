@@ -302,7 +302,7 @@ function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSig
         <button
           type="button"
           onClick={signIn.onSignIn}
-          className="rounded-md bg-gray-900 dark:bg-gray-100 px-3 py-1.5 text-[13px] font-medium text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white"
+          className="ui-button bg-gray-900 dark:bg-gray-100 text-[13px] text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white"
         >
           {t('subscription.signIn', { account: signIn.account })}
         </button>

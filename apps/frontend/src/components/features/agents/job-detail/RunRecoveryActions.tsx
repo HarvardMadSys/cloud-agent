@@ -33,7 +33,7 @@ function RecoveryButton({
         onClick={() => {
           if (!inactive) action.run();
         }}
-        className="rounded-md bg-white dark:bg-gray-900 px-3 py-1.5 text-[13px] font-medium text-gray-700 dark:text-gray-300 shadow-sm ring-1 ring-inset ring-gray-200 dark:ring-white/10 hover:bg-gray-50 dark:hover:bg-white/5 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-white dark:aria-disabled:hover:bg-gray-900"
+        className="ui-button ui-button-secondary ui-button-held text-[13px]"
       >
         {t(action.busy ? busyLabel : label)}
       </button>
