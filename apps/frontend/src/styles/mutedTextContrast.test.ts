@@ -156,7 +156,7 @@ const underLeastSize = (classes: string[]) =>
  */
 const SMALL = [
   {
-    path: 'components/features/agents/sidebar/SidebarRows.tsx',
+    path: 'components/features/agents/sidebar/ConversationStatusIcon.tsx',
     classes: 'h-3.5 w-3.5 rounded-full text-[10px] font-bold text-status-warning',
     mark: "a sidebar row's review mark, a ! in a 14px circle, hidden from assistive technology",
   },
