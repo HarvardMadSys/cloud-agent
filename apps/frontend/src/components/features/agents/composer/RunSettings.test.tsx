@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest';
 import { RunSetting, RunSettingColumns, RunSettings } from './RunSettings';
 import { PickerList } from './PickerList';
-import { SegmentedChoice } from './SegmentedChoice';
+import { ChoiceRows } from './ChoiceRows';
 
 afterEach(cleanup);
 
@@ -23,13 +23,11 @@ function Settings({ models, unseen = 0 }: { models: string[]; unseen?: number })
     >
       <RunSettingColumns>
         <RunSetting name="agent">
-          <SegmentedChoice
+          <ChoiceRows
             name="agent"
             label="Agent"
             value={agent}
             options={['claude-code', 'codex', 'pi']}
-            manual
-            layout="list"
             onChange={setAgent}
           />
         </RunSetting>

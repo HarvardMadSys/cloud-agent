@@ -200,8 +200,8 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   const queryTab = useSearchParams().get('tab');
   const content = useRef<HTMLDivElement>(null);
   const [searchTarget, setSearchTarget] = useState<string | null>(null);
-  const tabButtons = useRef<(HTMLButtonElement | null)[]>([]);
-  const focusedTab = useRef<HTMLButtonElement | null>(null);
+  const sectionNav = useRef<HTMLElement>(null);
+  const focusedTab = useRef<HTMLElement | null>(null);
   const [pool, setPool] = useState<AgentRunnerHostPool | null>(null);
   const [archiveSettings, setArchiveSettings] = useState<SandboxArchiveSettings | null>(null);
   const [archiveEditorReset, setArchiveEditorReset] = useState(0);
@@ -271,7 +271,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
 
   useLayoutEffect(() => {
     if (focusedTab.current && !focusedTab.current.isConnected) {
-      tabButtons.current[selectedTabIndex]?.focus();
+      sectionNav.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
     }
   });
 
@@ -486,7 +486,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               tabs={settingsTabs}
               selected={selectedTab}
               onSelect={selectTab}
-              tabButtons={tabButtons}
+              nav={sectionNav}
               focusedTab={focusedTab}
             />
           </div>

@@ -127,15 +127,6 @@ export function Stat({
   );
 }
 
-/** The row a page's view tabs sit in, with a hairline under it. */
-export const VIEW_TABS = 'flex flex-wrap gap-x-5 border-b border-border';
-/**
- * One view tab. The current one is marked by `aria-current="page"` on a link
- * or `aria-selected="true"` on a tab, and takes the underline from either.
- */
-export const VIEW_TAB =
-  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-[current=page]:border-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-selected:border-accent aria-selected:font-medium aria-selected:text-foreground';
-
 /** A quiet filter chip, for a quick view with its count. Pressed when chosen. */
 export const QUICK_VIEW =
   'ui-press inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-secondary hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11 aria-pressed:bg-surface-muted aria-pressed:font-medium aria-pressed:text-foreground';

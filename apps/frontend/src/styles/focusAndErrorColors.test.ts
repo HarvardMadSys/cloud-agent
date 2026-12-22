@@ -108,9 +108,6 @@ function strayRuleColors(rule: postcss.Rule): string[] {
   return stray;
 }
 
-/** Admin pages still drawn with focus or open-state colours of their own. The list only shrinks. */
-const ADMIN_PENDING = ['app/(agents)/admin/settings/SettingsSectionNav.tsx'];
-
 describe('focus and error colours', () => {
   it('draws the focus ring at 3:1 or more on every surface, in both themes', () => {
     for (const theme of THEMES) {
@@ -221,9 +218,7 @@ describe('focus and error colours', () => {
       const found = strayFocusClasses(read(path));
       if (found.length) stray.set(path, found);
     }
-    const outsideAdmin = [...stray].filter(([path]) => !ADMIN_PENDING.includes(path));
-    expect(Object.fromEntries(outsideAdmin)).toEqual({});
-    expect(ADMIN_PENDING.filter((path) => !stray.has(path))).toEqual([]);
+    expect(Object.fromEntries(stray)).toEqual({});
   });
 
   it('finds a focus or open state in another colour however the class spells it', () => {

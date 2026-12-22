@@ -9,11 +9,7 @@ import toast from 'react-hot-toast';
 import { useT } from '@/components/providers';
 import { useCopy } from '@/components/ui/CopyFeedback';
 import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
-import {
-  SLIDING_INDICATOR,
-  SLIDING_STRIP,
-  useSlidingIndicator,
-} from '@/components/ui/useSlidingIndicator';
+import { TabStrip } from '@/components/ui/TabStrip';
 import { announce } from '@/lib/announce';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatBytes } from '@/lib/metricFormat';
@@ -294,7 +290,7 @@ export function DownloadButton({ text, filename }: { text: string; filename: str
   );
 }
 
-export function TabStrip<T extends string>({
+export function StepTabs<T extends string>({
   idPrefix,
   tabs,
   active,
@@ -306,53 +302,17 @@ export function TabStrip<T extends string>({
   onSelect: (tab: T) => void;
 }) {
   const t = useT();
-  // One rule slides under the tabs, which another step can have others of.
-  const rule = useSlidingIndicator<HTMLDivElement>(
-    active,
-    tabs.map((tab) => t(tab.label)).join('\n'),
-  );
   return (
-    <div
-      ref={rule.strip}
-      role="tablist"
-      aria-label={t('stepDetails.views')}
-      className={`flex gap-1 overflow-x-auto border-b border-gray-200 px-3 dark:border-white/10 ${SLIDING_STRIP}`}
-      onKeyDown={(event) => {
-        const keys = tabs.map((tab) => tab.key);
-        const index = keys.indexOf(active);
-        let next = -1;
-        if (event.key === 'ArrowRight') next = (index + 1) % keys.length;
-        if (event.key === 'ArrowLeft') next = (index - 1 + keys.length) % keys.length;
-        if (event.key === 'Home') next = 0;
-        if (event.key === 'End') next = keys.length - 1;
-        if (next < 0) return;
-        event.preventDefault();
-        onSelect(keys[next]);
-        const target = document.getElementById(`${idPrefix}-tab-${keys[next]}`);
-        target?.focus();
-      }}
-    >
-      {tabs.map((tab) => (
-        <button
-          key={tab.key}
-          id={`${idPrefix}-tab-${tab.key}`}
-          type="button"
-          role="tab"
-          aria-selected={active === tab.key}
-          aria-controls={`${idPrefix}-panel-${tab.key}`}
-          tabIndex={active === tab.key ? 0 : -1}
-          onClick={() => onSelect(tab.key)}
-          className="ui-tab ui-press-wide shrink-0 px-2.5 py-2 text-[12px] aria-selected:font-medium group-data-[sliding]/strip:aria-selected:border-b-transparent"
-        >
-          {t(tab.label)}
-        </button>
-      ))}
-      <span
-        ref={rule.indicator}
-        aria-hidden="true"
-        className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-accent`}
-      />
-    </div>
+    <TabStrip
+      kind="tab"
+      size="sm"
+      idPrefix={idPrefix}
+      label={t('stepDetails.views')}
+      items={tabs.map((tab) => ({ value: tab.key, label: t(tab.label) }))}
+      current={active}
+      onChange={onSelect}
+      className="px-3"
+    />
   );
 }
 
