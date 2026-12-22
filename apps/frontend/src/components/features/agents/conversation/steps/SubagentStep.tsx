@@ -12,7 +12,7 @@ import type { LiveTool } from '../../trajectory/agentLiveStatus';
 import { runClock } from '../../runState';
 import type { ToolUseEvent } from '../../types';
 import { ToolIcon } from '../activityIcons';
-import { subagentReturn, subagentStatus } from '../activityOverview';
+import { subagentReturn } from '../activityOverview';
 import { OverlaidAnchors } from '../StatusRows';
 import { SubagentSwitch } from '../SubagentSwitch';
 import {
@@ -31,6 +31,7 @@ import {
 import { callDuration, callFailed, toolResultLabel } from '../callOutcome';
 import { toolSummary } from '../toolSummary';
 import { useRowDisclosure } from './rowDisclosure';
+import { endedByItself, failedSteps, recordedStatus } from './rowOutcome';
 import { TrajectoryLink } from './StepEvidence';
 import {
   EVIDENCE_GROUND,
@@ -50,21 +51,6 @@ type Delegation = Extract<ToolActivity, { kind: 'delegation' }>;
 function delegationOf(event: ToolUseEvent): Delegation | undefined {
   const activity = parseToolActivity(event.tool, event.input, event.mcpServer);
   return activity?.kind === 'delegation' ? activity : undefined;
-}
-
-/** Calls whose own ending says more than a state read from their result. */
-function endedByItself(event: ToolUseEvent): boolean {
-  return (
-    event.stoppedByOwner === true ||
-    event.resultState === 'skipped' ||
-    event.resultState === 'unknown'
-  );
-}
-
-/** The subagent's recorded state; one sent to the background records its end on its call. */
-function recordedStatus({ call: { event }, agent }: SubagentChatRow): string | undefined {
-  if (endedByItself(event)) return undefined;
-  return (agent && subagentStatus(agent)) ?? event.backgroundEnd;
 }
 
 /**
@@ -100,7 +86,7 @@ function readSubagent(row: SubagentChatRow, t: Translator): SubagentReading {
   const { event } = row.call;
   const delegation = delegationOf(event);
   const status = recordedStatus(row);
-  const failed = callFailed(event) || status === 'failed' || status === 'errored';
+  const failed = failedSteps(row) > 0;
   const reply = row.agent?.reply;
   return {
     title:
@@ -144,7 +130,10 @@ function RowMark({ failed, running }: { failed: boolean; running: boolean }) {
   );
 }
 
-/** How the subagent stands: its recorded state, or else how its call ended. */
+/**
+ * How the subagent stands: its recorded state, or else how its call ended. That a result came says
+ * nothing of the subagent.
+ */
 function outcomeWords(
   { call: { event }, agent }: SubagentChatRow,
   status: string | undefined,
@@ -154,7 +143,7 @@ function outcomeWords(
   if (!endedByItself(event) && agent?.reply?.state === 'background') {
     return t('subagentStep.background');
   }
-  return toolResultLabel(event, t);
+  return event.resultState === 'received' ? undefined : toolResultLabel(event, t);
 }
 
 /** Its type, its calls and how it stands, as one line of words like any other step's result. */
@@ -294,7 +283,12 @@ function SubagentStepView(props: SubagentStepProps) {
           tooltip={`${toolSummary(event)} · ${toolResultLabel(event, t)}`}
           mark={<RowMark failed={reading.failed} running={reading.running} />}
           title={title}
-          result={<RowResult row={row} reading={reading} />}
+          result={
+            <>
+              {' '}
+              <RowResult row={row} reading={reading} />{' '}
+            </>
+          }
           time={rowTime(event, reading.duration)}
           actions={
             <SwitchTarget>

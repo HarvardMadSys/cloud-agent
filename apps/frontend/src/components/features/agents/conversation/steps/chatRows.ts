@@ -5,7 +5,6 @@ import type { AgentEvent, ToolUseEvent } from '../../types';
 import { subagentLaunches, type SubagentLaunch } from '../activityOverview';
 import { eventBlockKey } from '../conversationTurnNavigation';
 import { parseToolActivity } from '../toolActivity';
-import { callFailed } from '../callOutcome';
 import { readToolCall } from '../toolCallReading';
 import type { TranscriptPresentation } from '../transcriptPresentation';
 import {
@@ -16,6 +15,7 @@ import {
   setupRun,
   type LifecycleEvent,
 } from '../transcriptStatus';
+import { failedSteps, rowSteps } from './rowOutcome';
 import type {
   ChatBlock,
   ChatRow,
@@ -224,12 +224,6 @@ export function standardRows(rows: readonly ChatRow[]): ChatRow[] {
   return drawn;
 }
 
-/** The main agent's own calls a row stands for. */
-function ownCalls(row: ChatRow): ToolUseEvent[] {
-  const calls = row.kind === 'step' ? row.calls : row.kind === 'subagent' ? [row.call] : [];
-  return calls.flatMap(({ event }) => (event.parentToolUseId ? [] : [event]));
-}
-
 /** Words of the agent's to the reader. */
 function isSpoken(row: ChatRow): boolean {
   return row.kind === 'event' && row.event.kind === 'message' && row.event.text.trim() !== '';
@@ -238,66 +232,91 @@ function isSpoken(row: ChatRow): boolean {
 /**
  * Where the final answer is: every message after the last step, or in a completed turn without one
  * its last message. A running turn's newest message is one too, so an answer shows as it is
- * written.
+ * written. An attempt that was replaced did not answer, unless none after it worked or spoke.
  */
 function answerRows(rows: readonly ChatRow[], completed: boolean): Set<number> {
-  const lastStep = rows.findLastIndex((row) => ownCalls(row).length > 0);
+  const last = rows.findLast((row) => rowSteps(row) > 0 || isSpoken(row));
+  const isAnswer = (row: ChatRow) => isSpoken(row) && row.attemptNo === last?.attemptNo;
   const answer = new Set<number>();
-  for (let index = lastStep + 1; index < rows.length; index += 1) {
-    if (isSpoken(rows[index])) answer.add(index);
+  for (let index = rows.length - 1; index >= 0 && rowSteps(rows[index]) === 0; index -= 1) {
+    if (isAnswer(rows[index])) answer.add(index);
   }
-  if (completed && answer.size === 0) answer.add(rows.findLastIndex(isSpoken));
+  if (completed && answer.size === 0) answer.add(rows.findLastIndex(isAnswer));
   return answer;
 }
 
-/** What the owner said, what needs them or says why the run stopped, and what still goes on. */
-function staysInView(row: ChatRow, live: boolean): boolean {
-  if (row.kind === 'setup') return row.state === 'running';
+/** What the owner said, and what needs them or says why the run stopped. */
+function staysInView(row: ChatRow): boolean {
   if (row.kind !== 'event') return false;
   const { event } = row;
-  if (event.kind === 'user_message') return true;
-  if (event.kind === 'model_retry') return live && row.newest === true;
   return (
-    event.kind === 'lifecycle' && (lifecycleStaysInView(event) || isUnfinishedSetupPhase(event))
+    event.kind === 'user_message' ||
+    (event.kind === 'lifecycle' && (lifecycleStaysInView(event) || isUnfinishedSetupPhase(event)))
   );
 }
 
-/** What a stretch without a step still has to read. */
-function isNote(row: ChatRow): boolean {
-  if (row.kind === 'step' || row.kind === 'subagent') return true;
-  return isSpoken(row) || (row.kind === 'event' && row.event.kind === 'tool_result');
+/** What the running turn waits for, which folds once it goes on. */
+function stillWaits(row: ChatRow, live: boolean): boolean {
+  if (row.kind === 'setup') return row.state === 'running';
+  return live && row.kind === 'event' && row.event.kind === 'model_retry' && row.newest === true;
 }
 
 function stretchOf(rows: ChatRow[]): WorkStretchBlock {
-  const calls = rows.flatMap(ownCalls);
+  const sum = (count: (row: ChatRow) => number) =>
+    rows.reduce((total, row) => total + count(row), 0);
+  const steps = sum(rowSteps);
+  const isNote = (row: ChatRow) =>
+    isSpoken(row) || (row.kind === 'event' && row.event.kind === 'tool_result');
   return {
     kind: 'stretch',
-    // Not its first row's own key, under which that row's disclosure is remembered.
-    key: `stretch:${rows[0].key}`,
+    key: `stretch:part:${rows[0].key}`,
     rows,
-    steps: calls.length,
-    failed: calls.filter(callFailed).length,
-    ...(calls.length === 0 && rows.some(isNote) ? { notes: true } : {}),
+    steps,
+    failed: sum(failedSteps),
+    ...(steps === 0 && rows.some(isNote) ? { notes: true } : {}),
   };
+}
+
+/**
+ * Names the stretches between two rows that stay in view, `first` being the key of the first row
+ * there. A message or a retry can part them only until the next step, so the one with something to
+ * say, or else the newest, has the name the whole will have: a reader who opened it keeps it open.
+ * No name is a row's own key, under which that row's disclosure is remembered.
+ */
+function nameStretches(stretches: readonly WorkStretchBlock[], first: string): void {
+  const main = stretches.find(({ steps, notes }) => steps > 0 || notes) ?? stretches.at(-1);
+  if (main) main.key = `stretch:${first}`;
 }
 
 function compactBlocks(rows: readonly ChatRow[], live: boolean, completed: boolean): ChatBlock[] {
   const answer = answerRows(rows, completed);
   const blocks: ChatBlock[] = [];
   let folded: ChatRow[] = [];
+  let first = 0;
+  let stretches: WorkStretchBlock[] = [];
   const fold = () => {
-    if (folded.length > 0) blocks.push(stretchOf(folded));
+    if (folded.length === 0) return;
+    const stretch = stretchOf(folded);
+    blocks.push(stretch);
+    stretches.push(stretch);
     folded = [];
   };
+  const endPart = (next: number) => {
+    fold();
+    if (stretches.length > 0) nameStretches(stretches, rows[first].key);
+    stretches = [];
+    first = next;
+  };
   rows.forEach((row, index) => {
-    if (!answer.has(index) && !staysInView(row, live)) {
+    if (staysInView(row)) endPart(index + 1);
+    else if (answer.has(index) || stillWaits(row, live)) fold();
+    else {
       folded.push(row);
       return;
     }
-    fold();
     blocks.push({ kind: 'row', row });
   });
-  fold();
+  endPart(rows.length);
   return blocks;
 }
 

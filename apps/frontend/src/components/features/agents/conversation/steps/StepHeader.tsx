@@ -56,7 +56,7 @@ export function StepHeader({
         onClick={onToggle}
         className={`ui-focus-ring ui-press-wide grid min-h-[38px] min-w-0 flex-1 items-center gap-x-2.5 gap-y-0.5 rounded-lg px-2.5 py-1.5 text-left text-[14px] leading-5 [@media(pointer:coarse)]:min-h-11 ${COLUMNS}`}
       >
-        <span className="flex h-5 w-4 items-center justify-center">{mark}</span>{' '}
+        <span className="flex h-5 w-4 items-center justify-center">{mark}</span>
         <span
           // Without a result to its right, a title may take its room.
           className={`min-w-0 truncate font-medium text-foreground ${
@@ -64,8 +64,9 @@ export function StepHeader({
           }`}
         >
           {title}
-        </span>{' '}
-        {result} {time ? <span className={TIME}>{time}</span> : null}
+        </span>
+        {result}
+        {time ? <span className={TIME}>{time}</span> : null}
       </button>
       {actions}
     </div>
