@@ -138,7 +138,7 @@ describe('compact Command executions card', () => {
     );
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Command executions could not be read.');
-    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(await screen.findByRole('list', { name: 'Command executions' })).toBeInTheDocument();
   });

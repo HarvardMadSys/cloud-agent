@@ -17,6 +17,7 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RowMenu } from '@/components/ui/RowMenu';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import AddComputeServer from './AddComputeServer';
 import ConfirmNothingCreated from './ConfirmNothingCreated';
@@ -26,7 +27,7 @@ import ServersHead from './ServersHead';
 import { OperationList } from './ServerOperations';
 import ComputeServerList, { State, type ComputeServerGroup } from './ComputeServerList';
 import { addServerBlocked, NO_SECRET_STORE } from './InventoryActions';
-import { buttonClass, ErrorNotice, Field, inputClass, OperationDetails, Panel } from './compute-ui';
+import { buttonClass, Field, inputClass, OperationDetails, Panel } from './compute-ui';
 import { allocationHosts, serverStatus } from './serverStatus';
 import { FINE_PRINT, Notice, PAGE_STACK, Status } from '../console';
 import { useDrawn } from '../outlines';
@@ -316,9 +317,9 @@ export default function ComputeResources({
 
   if (denied)
     return (
-      <p className="mt-6" role="alert">
+      <ErrorText className="mt-6 text-sm" role="alert">
         Resource management access was revoked.
-      </p>
+      </ErrorText>
     );
 
   return (
@@ -334,8 +335,8 @@ export default function ComputeResources({
       {removalNotice && <Notice>{removalNotice}</Notice>}
       <SecretStoreNotice catalog={catalog} drawn={drawn} />
       {error && (
-        <div className="[&>[role=alert]]:my-0">
-          <ErrorNotice error={error} />
+        <div>
+          <Notice error>{error}</Notice>
           <p className={FINE_PRINT}>
             Last updated <Time value={readAt} fallback="Not observed" />. Displayed data may be
             stale.
@@ -563,7 +564,9 @@ export default function ComputeResources({
                 </button>
               ))}
           </div>
-          <ErrorNotice error={error} />
+          <Notice error className="my-3">
+            {error}
+          </Notice>
         </Panel>
       )}
     </section>

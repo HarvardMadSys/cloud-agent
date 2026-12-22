@@ -18,14 +18,13 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { EMPTY_VALUE, Fact, Facts, FINE_PRINT, Stat, StatStrip } from '../console';
+import { EMPTY_VALUE, Fact, Facts, FINE_PRINT, Notice, Stat, StatStrip } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import { Time } from '../shared';
 import {
   buttonClass,
   CHECK_ROW,
   confirmDangerClass,
-  ErrorNotice,
   Field,
   inputClass,
   neverCreated,
@@ -544,7 +543,9 @@ export default function ComputeResourcePanel({
           {notice}
         </p>
       )}
-      <ErrorNotice error={error} />
+      <Notice error className="my-3">
+        {error}
+      </Notice>
     </div>
   );
 }

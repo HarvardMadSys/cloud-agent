@@ -9,6 +9,7 @@
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import { MAX_HOST_SLOTS, MIN_HOST_SLOTS } from '@/lib/api/admin';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import hostStyles from './host-controls.module.css';
 import {
@@ -240,9 +241,9 @@ function SlotsCell({
           </form>
         )}
         {concurrency.launchError !== null && (
-          <span role="alert" className="mt-1 block text-xs text-status-error">
+          <ErrorText as="span" role="alert" className="mt-1 block text-xs">
             {concurrency.launchError}
-          </span>
+          </ErrorText>
         )}
       </div>
     </td>

@@ -18,10 +18,9 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { FINE_PRINT } from '../console';
+import { FINE_PRINT, Notice } from '../console';
 import {
   buttonClass,
-  ErrorNotice,
   Field,
   inputClass,
   PRESSED_TAB,
@@ -585,7 +584,9 @@ function AutomaticComputeSetup({
           </Field>
         </div>
       </fieldset>
-      {error && <ErrorNotice error={error} />}
+      <Notice error className="my-3">
+        {error}
+      </Notice>
       {pending && (
         <div className="space-y-2 text-sm leading-6 text-secondary">
           <p>Resume the previous setup with these settings, or start a new setup.</p>
@@ -754,7 +755,9 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
           ))}
         </div>
       </Disclosure>
-      {error && <ErrorNotice error={error} />}
+      <Notice error className="my-3">
+        {error}
+      </Notice>
       <div className="flex justify-end border-t border-border pt-4">
         <button className={primaryClass} disabled={busy || !bundle} type="submit">
           {busy ? 'Encrypting and saving…' : 'Save server setup'}

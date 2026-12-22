@@ -17,7 +17,7 @@ export const attachmentsEn = {
   'attach.mcpPermissionsHint':
     'Agents call these tools without asking. Deny a tool to keep the agent from calling it.',
   'attach.mcpPermissionsClose': 'Close',
-  'attach.mcpRetry': 'Try again',
+  'attach.mcpRetry': 'Retry',
   'attach.mcpManage': 'Manage connection',
   'attach.mcpDisabled': 'turned off',
   'attach.mcpDraft': 'not finished',
@@ -28,7 +28,7 @@ export const attachmentsEn = {
   'attach.ssh': 'SSH servers',
   'attach.sshEmpty': 'No SSH servers yet.',
   'attach.sshManage': 'Manage SSH connections',
-  'attach.sshRetry': 'Try again',
+  'attach.sshRetry': 'Retry',
   'attach.skills': 'Skills',
   'attach.skillsDefaults': 'defaults',
   'attach.uploading': 'uploading…',

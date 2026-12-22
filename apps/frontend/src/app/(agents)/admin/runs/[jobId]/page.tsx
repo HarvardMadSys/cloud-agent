@@ -21,13 +21,14 @@ import { TurnFacts } from '../TurnFacts';
 import { TurnFailure } from '../TurnFailure';
 import { duration, sampleResult } from '../../measurements/present';
 import { EMPTY_SELECTION, MEASUREMENTS_PATH, selectionHref } from '../../measurements/selection';
-import { accessDenied, AdminRequired, BUTTON, dateTime, ErrorNotice } from '../../shared';
+import { accessDenied, AdminRequired, BUTTON, dateTime } from '../../shared';
 import {
-  DETAIL_COLUMN,
-  PAGE_STACK,
   BackLink,
+  DETAIL_COLUMN,
   DETAIL_LINK,
   DetailHead,
+  Notice,
+  PAGE_STACK,
   WARNING_TEXT,
 } from '../../console';
 import { RunStatus } from '../RunStatus';
@@ -170,7 +171,7 @@ function RunDetails({ jobId }: { jobId: string }) {
   if (denied) return <AdminRequired />;
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK} [&_[role=alert]]:my-0`}>
+      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <TurnHead
           back={
             <BackLink href={sessionHref ?? '/admin/activity'}>
@@ -191,7 +192,7 @@ function RunDetails({ jobId }: { jobId: string }) {
           }
         />
         <AdminNavigation current="runs" />
-        {error && <ErrorNotice>{error}</ErrorNotice>}
+        {error && <Notice error>{error}</Notice>}
         {loading && !detail && (
           <p role="status" className="text-sm text-muted">
             Loading turn…

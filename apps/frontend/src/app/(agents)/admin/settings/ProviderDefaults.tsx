@@ -10,15 +10,16 @@ import {
 } from 'react';
 
 import { getErrorMessage } from '@/lib/utils/errors';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { providerSettingsSection } from '../hosts/ComputeCredentials';
 import { parseStringList } from '../hosts/compute-ui';
-import { accessDenied, RetryAlert } from '../shared';
+import { accessDenied } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
 import { changedRows, type ReviewField } from './reviewRows';
-import { FieldRow, NOTICE_MUTED, SETTING_GROUP, SETTINGS_VIEW } from './settingRows';
+import { FieldRow, NOTICE, NOTICE_MUTED, SETTING_GROUP, SETTINGS_VIEW } from './settingRows';
 
 const INPUT = 'ui-input w-full';
 
@@ -163,7 +164,14 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
         <h2 className={SECTION_HEADING}>{title}</h2>
       </CardHeading>
       <p className={`pt-2 ${FINE_PRINT}`}>{description}</p>
-      {error && <RetryAlert onRetry={draft ? undefined : () => void load()}>{error}</RetryAlert>}
+      {error && (
+        <RetryNotice
+          className={NOTICE}
+          message={error}
+          label="Retry"
+          onRetry={draft ? undefined : () => void load()}
+        />
+      )}
       {notice && (
         <p role="status" className={NOTICE_MUTED}>
           {notice}

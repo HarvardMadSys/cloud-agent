@@ -22,6 +22,7 @@ import {
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { AccountName } from '../../../accountNames';
 import { AdminNavigation } from '../../../AdminNavigation';
@@ -45,7 +46,7 @@ import {
   BackLink,
   DetailHead,
 } from '../../../console';
-import { accessDenied, AdminRequired, ErrorNotice, LoadMore, Time } from '../../../shared';
+import { accessDenied, AdminRequired, LoadMore, Time } from '../../../shared';
 
 /** A cell of the members table that stays on one line; the table scrolls sideways instead. */
 const CELL = `${DATA_TD} whitespace-nowrap`;
@@ -255,12 +256,12 @@ export default function AdminTeamPage() {
         <OwnerNotice detail={detail} />
 
         {error && (
-          <ErrorNotice>
-            {error}{' '}
-            <button type="button" className="font-medium underline" onClick={() => void load()}>
-              Retry
-            </button>
-          </ErrorNotice>
+          <RetryNotice
+            className="text-sm"
+            message={error}
+            label="Retry"
+            onRetry={() => void load()}
+          />
         )}
         {missing && <p className="text-sm text-secondary">There is no team with this id.</p>}
         {!detail && !missing && !error && (

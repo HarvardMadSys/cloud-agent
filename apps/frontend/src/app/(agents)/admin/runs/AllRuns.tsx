@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { memo, useCallback } from 'react';
 
 import { getAdminRuns, type AdminRunFilters, type AdminRunsPage } from '@/lib/api/adminRuns';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { RunStatus } from './RunStatus';
 import { RunsTableScroll } from './RunsTableScroll';
@@ -17,7 +18,7 @@ import { useAccounts } from '../accountNames';
 import { serverTitle } from '../serverName';
 import { DATA_TABLE, DATA_TD, DATA_TH, NUMERIC, Status, type StatusTone } from '../console';
 import { RowRoom, useRowSteps } from '../rowSteps';
-import { ago, ErrorNotice, LoadMore, number, timeTitle } from '../shared';
+import { ago, LoadMore, number, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 
 // The column set is fixed: this list is metadata only, so every cell maps to a
@@ -80,14 +81,12 @@ export function TurnResults({
   return (
     <>
       {error && (
-        <ErrorNotice>
-          {error}
-          {!page && (
-            <button type="button" className="ml-3 underline" onClick={reload}>
-              Retry
-            </button>
-          )}
-        </ErrorNotice>
+        <RetryNotice
+          className="text-sm"
+          message={error}
+          label="Retry"
+          onRetry={page ? undefined : reload}
+        />
       )}
       {loading ? (
         <LoadingTable />

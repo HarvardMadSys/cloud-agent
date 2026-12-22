@@ -12,6 +12,7 @@ import {
   type RenewalPolicy,
 } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { ReviewChangesDialog, type ReviewOutcome } from '../settings/ReviewChangesDialog';
@@ -39,7 +40,6 @@ import AutoscalingSlotSizing from './AutoscalingSlotSizing';
 import AutoscalingStatus from './AutoscalingStatus';
 import ChameleonLeaseSettings from './ChameleonLeaseSettings';
 import CloudLabExperimentSettings from './CloudLabExperimentSettings';
-import { buttonClass, ErrorNotice } from './compute-ui';
 
 /** The card's title and Edit; the form stays read-only until Edit. */
 function AutoscalingHeader({
@@ -258,12 +258,12 @@ export default function CloudLabAutoscaling({
     return (
       <>
         {header(false)}
-        <div>
-          <ErrorNotice error={error ?? 'Auto-scaling settings are unavailable.'} />
-          <button className={buttonClass} type="button" onClick={() => void load(true)}>
-            Try again
-          </button>
-        </div>
+        <RetryNotice
+          className="text-sm"
+          message={error ?? 'Auto-scaling settings are unavailable.'}
+          label="Retry"
+          onRetry={() => void load(true)}
+        />
       </>
     );
   }

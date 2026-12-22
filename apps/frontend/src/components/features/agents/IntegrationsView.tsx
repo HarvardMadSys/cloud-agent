@@ -33,7 +33,7 @@ import {
 import { GitHubMark } from './composer/GitHubMark';
 import { forgetComposerConfig } from './composer/keptComposerConfig';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
-import { ErrorIcon } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import '@/lib/i18n/dictionaries/integrations';
 import '@/lib/i18n/dictionaries/settings';
 
@@ -394,20 +394,11 @@ export function IntegrationsView({
         </p>
       ) : null}
       {error ? (
-        <div
-          className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-status-error"
-          role="alert"
-        >
-          <span className="min-w-0 break-words">
-            <ErrorIcon className="mr-1.5 align-[-0.15em]" />
-            {say(t, error.message)}
-          </span>
-          {error.reload ? (
-            <button type="button" onClick={() => void load()} className={`${QUIET} shrink-0`}>
-              {t('integrations.tryAgain')}
-            </button>
-          ) : null}
-        </div>
+        <RetryNotice
+          className="mt-6 text-[13px] leading-5"
+          message={say(t, error.message)}
+          onRetry={error.reload ? () => void load() : undefined}
+        />
       ) : null}
 
       <SettingsSection id="source-control-heading" title={t('integrations.sourceControl')}>

@@ -680,7 +680,7 @@ describe('ContextView through a change of language', () => {
     vi.mocked(getAgentThreadContext).mockRejectedValueOnce('offline');
     showSwitchable();
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toBe('Could not load this task’s context.Try again');
+    expect(alert.textContent).toBe('Could not load this task’s context.Retry');
 
     await switchToChinese();
 

@@ -23,19 +23,14 @@ import {
   scratchJobIds,
 } from './ArchiveControls';
 import { ArchiveAutoLoad } from './ArchiveAutoLoad';
-import {
-  ArchiveEmpty,
-  ArchiveLoadFailed,
-  ArchiveNotice,
-  TEXT_BUTTON,
-  type Notice,
-} from './ArchiveMessages';
+import { ArchiveEmpty, ArchiveLoadFailed, ArchiveNotice, type Notice } from './ArchiveMessages';
 import { ArchiveFilters, ArchivePage } from './ArchivePage';
 import { ArchiveProjectSection, type ArchiveProject } from './ArchiveProjectSection';
 import { ARCHIVE_LOAD, ArchiveListSkeleton } from './ArchiveSkeleton';
 import { projectTitle } from './conversations';
 import type { ConversationState } from '../types';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 const GROUPS_PER_PAGE = 6;
 const BULK_PAGE_SIZE = 100;
@@ -372,16 +367,11 @@ export function ArchivedTasksView() {
         </ErrorText>
       ) : null}
       {error && hasCurrentIndex ? (
-        <div role="alert" className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-          <ErrorText>{t('archive.refreshFailed')}</ErrorText>
-          <button
-            type="button"
-            onClick={() => setRevision((current) => current + 1)}
-            className={TEXT_BUTTON}
-          >
-            {t('archive.retry')}
-          </button>
-        </div>
+        <RetryNotice
+          className="mt-4 text-xs"
+          message={t('archive.refreshFailed')}
+          onRetry={() => setRevision((current) => current + 1)}
+        />
       ) : null}
       {busy === 'prepare-delete' ? (
         <p role="status" className="mt-4 text-xs text-secondary">

@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { Children, type ReactNode } from 'react';
 
+import { StatusLine } from '@/components/ui/ErrorText';
+
 import { CopyableId } from './CopyableId';
 import styles from './StatStrip.module.css';
 
@@ -262,23 +264,31 @@ export const WARNING_TEXT = 'text-sm leading-6 text-status-warning';
 
 /**
  * What a page, a form or a list says about a read or a change, as text on the
- * page: an error in the error ink and announced at once, a warning in the
- * warning ink, anything else quietly.
+ * page: an error in the error ink, with its mark, and announced at once, a
+ * warning in the warning ink, anything else quietly. With nothing to say it
+ * draws nothing.
  */
 export function Notice({
-  error,
+  error = false,
   warning,
+  className = '',
   children,
 }: {
   error?: boolean;
   warning?: boolean;
+  /** Its margins, where the page around it leaves no gap. */
+  className?: string;
   children: ReactNode;
 }) {
-  const ink = error ? 'text-status-error' : warning ? 'text-status-warning' : 'text-secondary';
+  if (!children) return null;
   return (
-    <p role={error ? 'alert' : 'status'} className={`break-words text-sm leading-6 ${ink}`}>
+    <StatusLine
+      error={error}
+      quietClassName={warning ? 'text-status-warning' : 'text-secondary'}
+      className={`break-words text-sm leading-6 ${className}`}
+    >
       {children}
-    </p>
+    </StatusLine>
   );
 }
 

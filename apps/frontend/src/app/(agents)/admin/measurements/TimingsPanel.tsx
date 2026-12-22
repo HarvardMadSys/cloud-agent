@@ -12,10 +12,11 @@ import {
   DATA_TH,
   FILTER_ROW,
   FINE_PRINT,
+  Notice,
   NUMERIC,
   TABLE_SCROLL,
 } from '../console';
-import { ErrorNotice, INPUT, number } from '../shared';
+import { INPUT, number } from '../shared';
 import {
   LISTED_OPERATIONS,
   MIN_PERCENTILE_SAMPLES,
@@ -73,10 +74,10 @@ export function TimingsPanel({
       </div>
 
       {error && (
-        <ErrorNotice>
+        <Notice error>
           {error}
           {stale && ' Couldn’t refresh; showing the previous read.'}
-        </ErrorNotice>
+        </Notice>
       )}
 
       {loading && !data ? (

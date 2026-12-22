@@ -3,7 +3,6 @@ import { english } from '../english';
 export const usageEn = english({
   'settings.usage.loading': 'Loading usage…',
   'settings.usage.loadError': 'Could not load usage.',
-  'settings.usage.retry': 'Try again',
   'settings.usage.containers': 'Containers',
   'settings.usage.total': 'Total',
   'settings.usage.cpuNow': 'CPU now',

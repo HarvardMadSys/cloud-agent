@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/adminOperatorModels';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { say, type Message } from '@/lib/i18n/translate';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { ProvidedConnectionCard } from './ProvidedConnectionCard';
@@ -53,20 +54,6 @@ function DeploymentNotices({ list }: { list: OperatorModelConnectionList }) {
         </p>
       ) : null}
     </>
-  );
-}
-
-function LoadProblem({ error, onRetry }: { error: Message; onRetry?: () => void }) {
-  const t = useT();
-  return (
-    <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm">
-      <span className="text-status-error">{say(t, error)}</span>
-      {onRetry ? (
-        <button type="button" className="ui-button ui-button-secondary" onClick={onRetry}>
-          {t('common.retry')}
-        </button>
-      ) : null}
-    </div>
   );
 }
 
@@ -157,7 +144,13 @@ export default function ProvidedModelsSettings({
       </h2>
       <p className={FINE_PRINT}>{t('adminModels.description')}</p>
       {list ? <DeploymentNotices list={list} /> : null}
-      {error ? <LoadProblem error={error} onRetry={list ? undefined : () => void load()} /> : null}
+      {error ? (
+        <RetryNotice
+          className="mt-4 text-sm"
+          message={say(t, error)}
+          onRetry={list ? undefined : () => void load()}
+        />
+      ) : null}
       <div role="status" aria-live="polite">
         {loading && !list ? <p className="mt-4 text-sm text-muted">{t('common.loading')}</p> : null}
       </div>

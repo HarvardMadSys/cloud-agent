@@ -2,6 +2,7 @@
 
 import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import { useCopy } from '@/components/ui/CopyFeedback';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 /**
  * The ID stays selectable for a browser whose clipboard is unavailable (plain HTTP) or refuses it.
@@ -25,9 +26,9 @@ export function CopyableId({ value, name }: { value: string; name: string }) {
         {state === 'copied' ? `${name} copied` : ''}
       </span>
       {state === 'failed' && (
-        <span role="alert" className="basis-full text-status-error">
+        <ErrorText as="span" role="alert" className="basis-full">
           Could not copy. Select the ID and copy it.
-        </span>
+        </ErrorText>
       )}
     </div>
   );

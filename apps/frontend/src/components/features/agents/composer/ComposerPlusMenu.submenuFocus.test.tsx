@@ -110,7 +110,7 @@ describe('focus in the MCP list', () => {
 
   it('comes back to the list after a retry removed the button that asked for it', () => {
     const update = openList({ error: 'Could not read the servers.' });
-    screen.getByRole('button', { name: 'Try again' }).focus();
+    screen.getByRole('button', { name: 'Retry' }).focus();
     update({ loading: true });
     expect(back()).toHaveFocus();
     update({ choices: servers(1) });

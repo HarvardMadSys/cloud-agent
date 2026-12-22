@@ -690,7 +690,7 @@ describe('IntegrationsView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('GitHub did not answer in time.');
-    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     expect(screen.getByText(/^Disconnect GitHub\?/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
@@ -842,7 +842,7 @@ describe('IntegrationsView in Chinese', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
     expect(screen.getByRole('alert')).toHaveTextContent('GitHub did not answer in time.');
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(mockedGetIntegrations).toHaveBeenCalledTimes(2);
   });
 });

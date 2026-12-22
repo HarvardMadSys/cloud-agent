@@ -136,7 +136,7 @@ it('leaves loading on failure and recovers through retry without silently droppi
   expect(await screen.findByRole('alert')).toHaveTextContent('Temporary outage');
   expect(status).toHaveBeenLastCalledWith('error');
   expect(change).toHaveBeenLastCalledWith(null);
-  fireEvent.click(screen.getByRole('button', { name: 'environment.retry' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(status).toHaveBeenLastCalledWith('ready'));
   await waitFor(() =>
     expect(change).toHaveBeenLastCalledWith(

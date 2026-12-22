@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/adminDatabase';
 import { Select } from '@/components/ui/Select';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import {
   DATA_ROW,
   DATA_TABLE,
@@ -30,7 +31,6 @@ const BUILDER_ROW = 'flex flex-wrap items-start gap-2';
 const ROW_CONTROLS = 'flex min-w-0 flex-1 flex-wrap items-start gap-2';
 const ROW_NAME =
   'flex min-h-8 w-14 shrink-0 items-center text-sm text-secondary [@media(pointer:coarse)]:min-h-11';
-const ERROR = 'text-sm text-status-error';
 const MAX_OFFSET = 100_000;
 const MAX_FILTERS = 12;
 const OPERATORS: [DatabaseFilterOperator, string][] = [
@@ -390,20 +390,14 @@ export function DatabaseExplorer({
             </p>
           )}
           {queryError && (
-            <div>
-              <p role="alert" className={ERROR}>
-                {queryError}
-              </p>
-              <button
-                type="button"
-                className={`${BUTTON} mt-3`}
-                onClick={() => {
-                  if (lastQuery.current) void runQuery(lastQuery.current);
-                }}
-              >
-                Retry query
-              </button>
-            </div>
+            <RetryNotice
+              className="text-sm"
+              message={queryError}
+              label="Retry query"
+              onRetry={() => {
+                if (lastQuery.current) void runQuery(lastQuery.current);
+              }}
+            />
           )}
           {!result && !querying && !queryError && (
             <p className="text-sm text-secondary">Choose filters and run a query to view rows.</p>
@@ -453,14 +447,12 @@ function Explorer({
         className={PAGE_STACK}
       >
         {error && (
-          <div>
-            <p role="alert" className={ERROR}>
-              {error}
-            </p>
-            <button type="button" className={`${BUTTON} mt-3`} onClick={onRetry}>
-              Retry loading tables
-            </button>
-          </div>
+          <RetryNotice
+            className="text-sm"
+            message={error}
+            label="Retry loading tables"
+            onRetry={onRetry}
+          />
         )}
         {!error && none && (
           <p role="status" className="text-sm text-secondary">

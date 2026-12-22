@@ -7,6 +7,7 @@ import { useModalDialog } from '@/components/ui/useModalDialog';
 
 import { SettingsIcon } from './SettingsIcon';
 import { ExitGhost } from '@/lib/exitGhost';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 const BUTTON_CLASS = 'ui-button ui-button-secondary';
 
@@ -99,9 +100,9 @@ export function ReviewChangesDialog({
           ))}
         </div>
         {(stale ?? refusal) && (
-          <p role="alert" className="mx-5 mb-5 text-sm text-status-error sm:mx-6">
+          <ErrorText role="alert" className="mx-5 mb-5 text-sm sm:mx-6">
             {stale ?? refusal}
-          </p>
+          </ErrorText>
         )}
         <div className="flex flex-wrap justify-end gap-2 border-t border-border bg-surface-muted/50 px-5 py-4 sm:px-6">
           <button

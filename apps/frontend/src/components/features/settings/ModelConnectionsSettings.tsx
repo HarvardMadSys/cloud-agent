@@ -1,7 +1,6 @@
 'use client';
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
-import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
@@ -16,6 +15,7 @@ import { ModelConnectionForm } from './ModelConnectionForm';
 import { ModelSignInCard } from './ModelSignInButton';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { APIError } from '@/lib/utils/errors';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SettingsGroup, SettingsLoading, SettingsRow, SettingsSection } from './layout';
 import {
   MODEL_CONNECTIONS_ANCHOR,
@@ -118,16 +118,11 @@ function ListState({
   return (
     <>
       {failed ? (
-        <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 text-[13px] leading-5">
-          <ErrorText as="span">{t('connections.loadError')}</ErrorText>
-          <button
-            type="button"
-            className="ui-button ui-button-secondary min-h-8 [@media(pointer:coarse)]:min-h-11"
-            onClick={onRetry}
-          >
-            {t('common.retry')}
-          </button>
-        </div>
+        <RetryNotice
+          className="mt-3 text-[13px] leading-5"
+          message={t('connections.loadError')}
+          onRetry={onRetry}
+        />
       ) : null}
       {loading ? <SettingsLoading>{t('common.loading')}</SettingsLoading> : null}
       {unavailable ? (

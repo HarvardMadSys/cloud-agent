@@ -1,12 +1,12 @@
 'use client';
 
-import { ErrorText } from '@/components/ui/ErrorText';
 import { useEffect, useState, type RefObject } from 'react';
 import { useLocale } from '@/components/providers';
 import { APIError } from '@/lib/utils/errors';
 import { USAGE_RANGE_PRESETS, type UsageRange, type UsageRangePreset } from '@/lib/api/ownerUsage';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { Select } from '@/components/ui/Select';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { rangeSpan } from './usagePresent';
 
 const RANGE_LABEL: Record<UsageRangePreset, TranslationKey> = {
@@ -140,21 +140,11 @@ export function useFocusAdded(list: RefObject<HTMLElement>) {
 export function LoadError({ error, onRetry }: { error: TranslationKey; onRetry: () => void }) {
   const { t } = useLocale();
   return (
-    <div
-      role="alert"
-      className="flex min-h-[3.25rem] flex-wrap items-center justify-between gap-x-3 gap-y-2 bg-surface px-4 py-2.5"
-    >
-      <ErrorText as="span" className="min-w-0 break-words text-[13px] leading-5">
-        {t(error)}
-      </ErrorText>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="ui-button ui-button-secondary min-h-8 shrink-0 [@media(pointer:coarse)]:min-h-11"
-      >
-        {t('settings.usage.retry')}
-      </button>
-    </div>
+    <RetryNotice
+      className="min-h-[3.25rem] justify-between bg-surface px-4 py-2.5 text-[13px] leading-5"
+      message={t(error)}
+      onRetry={onRetry}
+    />
   );
 }
 

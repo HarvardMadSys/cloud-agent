@@ -16,6 +16,7 @@ import {
 } from '@/lib/api/adminGitHubApp';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import { readAdminSettings, settingsChanged } from '../../adminReads';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
@@ -110,9 +111,9 @@ function CreateForm() {
 
   if (!current) {
     return error ? (
-      <p role="alert" className="text-sm text-status-error">
+      <ErrorText role="alert" className="text-sm">
         {error}
-      </p>
+      </ErrorText>
     ) : (
       <p role="status" className="text-sm text-muted">
         Loading settings…
@@ -219,9 +220,9 @@ function CreateForm() {
           </label>
         </div>
         {error && (
-          <p role="alert" className="mt-2 text-sm text-status-error">
+          <ErrorText role="alert" className="mt-2 text-sm">
             {error}
-          </p>
+          </ErrorText>
         )}
         <div className={ACTIONS}>
           <button

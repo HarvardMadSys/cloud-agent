@@ -78,9 +78,9 @@ it('offers another try when the list could not be read, and none when it is too 
   vi.mocked(listAgentJobGitChanges).mockRejectedValueOnce(
     new APIError('workspace_unavailable', 'output is too large', 413),
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('Too many files changed to list them here.')).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
 });
 
 it('keeps the last list while the next is read, and never shows another conversation’s', async () => {

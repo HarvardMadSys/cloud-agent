@@ -11,17 +11,18 @@ import {
 } from '@/lib/api/adminSettings';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { adminSettingsQuery, readAdminSettings, saveAdminSettings } from '../adminReads';
 import { AdvancedSettings, usePendingEditors } from '../SettingsSection';
 import { accessDenied } from '../shared';
 import { ApplicationSettingGroup } from './ApplicationSettingGroup';
-import { NOTICE, NOTICE_ERROR, NOTICE_MUTED } from './settingRows';
+import { NOTICE, NOTICE_MUTED } from './settingRows';
 import { SettingsIcon } from './SettingsIcon';
 import { applicationCategory, compareCategories, organizeCategory } from './settingsOrganization';
 import { GOVERNING_SETTINGS, inactiveSettingGovernor, settingReader } from './settingsVisibility';
 
-const BUTTON_CLASS = 'ui-button ui-button-secondary';
 const ADVANCED_DESCRIPTION =
   'Timeouts, intervals, rate limits and other tuning that most deployments keep at their defaults.';
 
@@ -314,20 +315,13 @@ export function ApplicationSettingsFeedback({ settings }: { settings: Applicatio
   return (
     <>
       {loadError && (
-        <div
-          role="alert"
-          className={`${NOTICE_ERROR} flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between`}
-        >
-          <span className="min-w-0 break-words">{loadError}</span>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void load()}
-            className={`${BUTTON_CLASS} shrink-0`}
-          >
-            Retry application settings
-          </button>
-        </div>
+        <RetryNotice
+          className={NOTICE}
+          message={loadError}
+          label="Retry application settings"
+          busy={busy}
+          onRetry={() => void load()}
+        />
       )}
       {notice && (
         <p role="status" className={`${NOTICE} text-status-success`}>
@@ -474,12 +468,9 @@ export default function ApplicationSettings(options: ApplicationSettingsOptions)
   const { denied, snapshot, groups, currentCategory } = settings;
   if (denied) {
     return (
-      <p
-        role="alert"
-        className="mt-6 rounded-xl border border-status-error/20 bg-status-error/5 p-4 text-sm text-status-error"
-      >
+      <ErrorText role="alert" className="mt-6 text-sm">
         Admin access required.
-      </p>
+      </ErrorText>
     );
   }
 

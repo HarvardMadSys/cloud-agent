@@ -5,6 +5,7 @@ import { useMemo, useRef, useState, type RefObject } from 'react';
 import type { RuntimeUpgradeItem, RuntimeVersions } from '@/lib/api/adminRuntimeUpgrades';
 import { Select } from '@/components/ui/Select';
 import type { SelectItem } from '@/components/ui/selectModel';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import DinoProgress from './DinoProgress';
 import { ReviewChangesDialog, type ReviewOutcome } from './ReviewChangesDialog';
@@ -165,10 +166,10 @@ export function UpdateControls({
         : `Updating to ${upgrade.version} failed${kept}.`;
     return (
       <div className="mt-3 space-y-2">
-        <p role="alert" className="break-words text-xs leading-5 text-status-error">
+        <ErrorText role="alert" className="break-words text-xs leading-5">
           {failure}
           {upgrade.error ? ` ${upgrade.error}` : ''}
-        </p>
+        </ErrorText>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -176,7 +177,7 @@ export function UpdateControls({
             onClick={() => onUpdate(item.runtime, upgrade.version)}
             className="ui-button ui-button-primary"
           >
-            Try again
+            Retry
           </button>
           {upgrade.kind !== 'selection' && rollback}
         </div>
@@ -511,9 +512,9 @@ export default function AgentVersions({
         className=""
       >
         {updateError && (
-          <p role="alert" className="mt-4 break-words text-sm text-status-error">
+          <ErrorText role="alert" className="mt-4 break-words text-sm">
             {updateError}
-          </p>
+          </ErrorText>
         )}
         <RegistryWaitingNote waitingOn={registryWaitingOn} servers={servers} />
         {entries.size === 0 ? (
