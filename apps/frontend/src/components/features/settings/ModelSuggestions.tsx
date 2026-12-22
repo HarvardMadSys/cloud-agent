@@ -108,7 +108,7 @@ export function ModelSuggestions({
       <p
         role="status"
         aria-live="polite"
-        className="text-[13px] leading-5 text-secondary empty:hidden"
+        className="mt-2 text-[13px] leading-5 text-secondary empty:hidden"
       >
         <Status
           suggestions={suggestions}

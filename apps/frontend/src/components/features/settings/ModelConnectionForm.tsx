@@ -237,7 +237,7 @@ export function ModelConnectionForm({
         {/* The fields are read-only while the connection is saved, not
           disabled, and Save is only marked aria-disabled: Enter in a field
           submits the form, and a browser takes focus from a disabled control. */}
-        <fieldset className="space-y-4">
+        <fieldset className="flex flex-col gap-4">
           <legend className="sr-only">
             {t(connection ? 'connections.edit' : 'connections.add')}
           </legend>
