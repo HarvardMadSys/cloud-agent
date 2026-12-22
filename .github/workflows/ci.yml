@@ -394,12 +394,13 @@ jobs:
 
   # The checks that need a real Docker, systemd or the sandbox's own CLI, beside
   # pytest and once per commit. Only when `backend` changed: they read no docs
-  # or web app file.
+  # or web app file. Hosted on every event: its tests limit how long a container
+  # may take, and one pool machine's Docker stalls past that.
   test-docker:
     name: Real Docker checks
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
+    runs-on: [ubuntu-24.04]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
