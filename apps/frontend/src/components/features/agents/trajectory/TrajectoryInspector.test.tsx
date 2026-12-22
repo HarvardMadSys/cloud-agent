@@ -616,6 +616,22 @@ describe('TrajectoryInspector', () => {
     render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'summary' }} />);
 
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Summary', 'Raw']);
+    expect(screen.queryByText(/reported no system prompt/)).not.toBeInTheDocument();
+  });
+
+  it('says a session start that reported no harness is why the view is absent', () => {
+    const events = [
+      event({
+        id: 1,
+        event_type: 'lifecycle',
+        payload: { phase: 'init', session_id: 'pi-a' },
+      }),
+    ];
+    const key = buildTrajectorySteps(events)[0].key;
+    render(<Harness events={events} initial={{ kind: 'step', stepKey: key, tab: 'summary' }} />);
+
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Summary', 'Raw']);
+    expect(screen.getByText(/reported no system prompt and no tool list/)).toBeInTheDocument();
   });
 });
 

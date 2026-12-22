@@ -277,6 +277,8 @@ export const trajectoryEn = {
   'stepDetails.thinkingBlocks.one': '{count} recorded thinking block — open Preview to read them.',
   'stepDetails.thinkingBlocks.other':
     '{count} recorded thinking blocks — open Preview to read them.',
+  'stepDetails.initWithoutHarness':
+    'The runtime reported no system prompt and no tool list when this session started, so this step has no System prompt or Tools tab.',
   'stepDetails.noHarness': 'This step recorded no harness report.',
   'stepDetails.noTools': 'The runtime named no tools.',
   'stepDetails.toolsReported': 'Names the CLI listed ({count})',
