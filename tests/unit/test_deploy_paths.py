@@ -49,6 +49,9 @@ _NOT_OUR_PATHS = {
     # reference.
     "deploy/host/.env",
     "deploy/control-plane/.env",
+    # What `npm ci` and `tsc` write, which the workflows cache between runs.
+    "apps/frontend/node_modules",
+    "apps/frontend/tsconfig.tsbuildinfo",
 }
 
 _PATH_TAIL = r"/[A-Za-z0-9._/*-]*[A-Za-z0-9_/*-]"

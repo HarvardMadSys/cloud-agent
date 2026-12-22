@@ -177,6 +177,9 @@ npm run type-check
 npm run test
 ```
 
+`npm run type-check` first generates the route types that `next build` checks
+(`next typegen`), then runs `tsc`.
+
 CI also runs two build guards. Run the matching one when you change
 server-only imports or runtime site configuration:
 
@@ -184,6 +187,11 @@ server-only imports or runtime site configuration:
 node scripts/check-server-only-guard.mjs
 node scripts/check-runtime-site-config.mjs
 ```
+
+`next build` lints the app and checks its types before it compiles it. With
+`CLOUD_AGENT_BUILD_SKIP_CHECKS=1` it skips both. CI and `make ci-frontend` set
+it for the builds these checks make, since they lint and type-check
+separately; a release image and a plain `npm run build` keep both.
 
 Browser recovery tests run the production Next.js build in Chromium:
 
@@ -208,7 +216,11 @@ containers. Any other failure fails at once (`apps/frontend/e2e/network-change.t
 Failures keep screenshots and traces in `apps/frontend/test-results/` and an
 HTML report in `apps/frontend/playwright-report/`. After a successful build,
 `CLOUD_AGENT_E2E_SKIP_BUILD=1 npm run test:browser` reruns the specs without
-rebuilding; rebuild after app changes.
+rebuilding; rebuild after app changes. `node e2e/server.mjs --build-only`
+builds and verifies the root variant without starting it. It builds without a
+site identity, as `scripts/check-runtime-site-config.mjs` does, so the suite
+can also run in the root artifact that check leaves; the fixture's name and
+control-plane URL reach the app only when it starts.
 
 ### Run CI locally
 
@@ -267,23 +279,63 @@ hours. Later pushes need the same jobs, so nothing is released meanwhile
 either way, but a push that fixes CI itself waits too: cancel the waiting run
 with `gh run cancel <run-id>`, and the newest push's run starts.
 
-Every run splits the default tier, the PostgreSQL tier and the frontend unit
-tests over two hosted VMs each (`Tests (1/2)` and so on).
-`scripts/ci_shard.py` deals whole test files to the pytest shards; vitest uses
-`--shard`. To run one shard locally:
+Every run splits the default tier, the PostgreSQL tier, the frontend unit
+tests and `Web builds` over two runners each (`Tests (1/2)` and so on): hosted
+VMs for a pull request, and the general jobs' runners (see Runners and forks
+below) for a push or a manual dispatch. `scripts/ci_shard.py` deals whole test
+files to the pytest shards; Vitest and Playwright use `--shard`. Each
+`Web builds` shard runs one of the two build guards and half of the browser
+tests. To run one shard locally:
 
 ```bash
 uv run pytest -m "not external and not dbtest" \
   $(uv run python scripts/ci_shard.py --shard 1/2 -- -m "not external and not dbtest")
 ```
 
+Within those jobs, a pull request runs only what its changes can affect.
+`scripts/ci_affected.py` decides this in `Classify Changes`, and prints each
+choice with its reason in the job log and the run summary. When every change is
+under `docs/` or `apps/frontend/`, the default tier runs on one VM
+(`Tests (1/1)`) and only the test files that read those directories: the ones
+listed in `tests/reads_docs_or_web.txt`, every test file whose source names
+either directory or imports a module under `tests/` that does, and every test
+file below a `conftest.py` that does. The web unit tests are the files that
+import a changed module, directly or through other modules
+(`apps/frontend/scripts/affected-unit-tests.mjs`), and ESLint and Prettier
+check only the changed files their ignore files do not name. `Web builds` is
+skipped when the web app's changes are only unit tests, Markdown, the ESLint
+ratchets or the OpenAPI snapshot. TypeScript always checks the whole program.
+
+Everything runs whenever these rules cannot tell what a change affects: for a
+push to `dev` or `main`, a manual dispatch, a change to CI itself (the
+workflows, the selection scripts and the list), a change to the web app's
+manifest, lock or configuration files, the test setup, a stylesheet, a deleted
+module, or a diff CI cannot read. ESLint checks every file when its
+configuration changes at any depth, from the repository root down, a ratchet's
+shared limit changes, or a page is added, and Prettier when its own
+configuration or `.editorconfig` changes.
+
+Every run of the whole default tier records which test files read `docs/` or
+`apps/frontend/` (`tests/support/repository_reads.py`), and fails when one of
+them is not selected for such changes. Add the file it names to
+`tests/reads_docs_or_web.txt`. To see what a branch would run:
+
+```bash
+python3 scripts/ci_affected.py plan --event pull_request --base origin/dev --head HEAD --web true
+node apps/frontend/scripts/affected-unit-tests.mjs $(git diff --name-only origin/dev -- apps/frontend)
+```
+
 Of the 15 real-CLI MCP cases, Kilo's three run as separate
 `MCP conformance (kilo, …)` jobs and the other twelve in the sandbox image job,
 on hosted VMs for every event. Pull requests only read the Actions cache.
 After each push to `dev`, the optional `pr-caches.yml` workflow refills the uv,
-npm and sandbox-image layer caches under the `dev` scope. It runs apart from CI
-and cannot fail it, but CI's sandbox builds import its layers on every event,
-`dev` pushes included, and without them build from scratch, more slowly.
+npm and sandbox-image layer caches under the `dev` scope, and saves the web
+app's `node_modules` and TypeScript build info. A pull request's web jobs
+restore that `node_modules` instead of running `npm ci` when the manifest,
+lock, Node version and platform match, and its TypeScript check starts from
+the newest build info. The workflow runs apart from CI and cannot fail it, but
+CI's sandbox builds import its layers on every event, `dev` pushes included,
+and without them build from scratch, more slowly.
 
 #### Runners and forks
 

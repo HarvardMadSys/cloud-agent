@@ -361,6 +361,58 @@ def test_warmed_dependency_caches_use_the_paths_pull_requests_restore() -> None:
     )
 
 
+def _uses(step: dict, action: str) -> bool:
+    return step.get("uses", "").startswith(f"{action}@")
+
+
+def test_only_the_warmer_saves_the_web_caches_and_only_pull_requests_restore_them() -> None:
+    """A pull request cannot write an entry another one restores, and a push restores none.
+
+    The warmer saves under the key the pull-request jobs restore, from the
+    same path; any other key or path would never hit.
+    """
+    jobs = _document()["jobs"]
+    warmer = _cache_document()["jobs"][CACHE_WARMER]["steps"]
+    for job in jobs.values():
+        for step in job.get("steps", []):
+            assert not _uses(step, "actions/cache"), "actions/cache saves after the job"
+            assert not _uses(step, "actions/cache/save"), "only the warmer saves"
+            if _uses(step, "actions/cache/restore"):
+                assert step["if"].startswith("github.event_name == 'pull_request'"), step
+
+    def restores(job: str, path: str) -> list[dict]:
+        return [
+            step["with"]
+            for step in jobs[job]["steps"]
+            if _uses(step, "actions/cache/restore") and step["with"]["path"] == path
+        ]
+
+    lookup = next(step for step in warmer if step.get("name") == "Look up node_modules")
+    assert lookup["with"]["lookup-only"] is True
+    save = next(step for step in warmer if step.get("name") == "Save node_modules")
+    assert save["with"] == {
+        "path": "apps/frontend/node_modules",
+        "key": "${{ steps.node-modules.outputs.cache-primary-key }}",
+    }
+    names = [step.get("name") for step in warmer]
+    assert names.index("Fill the npm cache and node_modules") < names.index("Save node_modules")
+    for job in ("check", "web-build"):
+        (restored,) = restores(job, "apps/frontend/node_modules")
+        assert restored == {"path": lookup["with"]["path"], "key": lookup["with"]["key"]}
+        assert "restore-keys" not in restored, "only an exact match is that tree"
+        install = next(
+            step for step in jobs[job]["steps"] if step.get("name") == "Install dependencies"
+        )
+        assert install["if"] == "steps.node-modules.outputs.cache-hit != 'true'"
+        assert install["run"] == "npm ci"
+
+    saved = next(step for step in warmer if step.get("name") == "Save TypeScript's build info")
+    (restored,) = restores("check", "apps/frontend/tsconfig.tsbuildinfo")
+    assert saved["with"]["path"] == restored["path"]
+    assert saved["with"]["key"] == "web-tsbuildinfo-${{ github.sha }}"
+    assert restored["restore-keys"] == "web-tsbuildinfo-"
+
+
 def test_pr_workflow_has_only_read_permissions_and_no_privileged_event_trigger() -> None:
     document = _document()
     triggers = document.get("on") or document[True]
@@ -947,15 +999,17 @@ def test_no_self_hosted_step_can_call_sudo_or_use_a_fixed_name_in_the_shared_tmp
         assert guarded > 0
 
 
+@pytest.mark.parametrize("build", ["true", "false"])
 @pytest.mark.parametrize("environment", ["github-hosted", "self-hosted"])
 def test_only_a_hosted_runner_installs_the_browser_system_packages(
-    tmp_path: Path, environment: str
+    tmp_path: Path, environment: str, build: str
 ) -> None:
     """`playwright install --with-deps` apt-installs Chromium's libraries through sudo.
 
     A persistent runner has them provisioned and no sudo to install them with,
     so it downloads the browser alone. The step runs here with recorders in place
-    of npx, npm and sudo, as each kind of runner would run it.
+    of npx, npm, node and sudo, as each kind of runner would run it. They are
+    programs on PATH, since `timeout` and the build's own shell run them.
     """
     steps = {
         id(step): step
@@ -968,13 +1022,25 @@ def test_only_a_hosted_runner_installs_the_browser_system_packages(
     script = re.sub(r"\$\{\{\s*runner\.environment\s*\}\}", environment, step["run"])
     assert "${{" not in script
     commands = tmp_path / "commands"
-    recorders = "\n".join(
-        f'{tool}() {{ printf "%s\\n" "{tool} $*" >> {shlex.quote(str(commands))}; }}'
-        for tool in ("npx", "npm", "sudo")
-    )
+    recorders = tmp_path / "bin"
+    recorders.mkdir()
+    for tool in ("npx", "npm", "node", "sudo"):
+        recorder = recorders / tool
+        recorder.write_text(
+            f'#!/bin/sh\nprintf "%s\\n" "{tool} $*" >> {shlex.quote(str(commands))}\n'
+        )
+        recorder.chmod(0o755)
     env = {key: value for key, value in os.environ.items() if key != "BASH_ENV"}
-    subprocess.run(["bash", "-c", f"{recorders}\n{script}"], cwd=tmp_path, env=env, check=True)
+    # The first shard builds the app while the browser downloads.
+    env |= {
+        "BUILD": build,
+        "RUNNER_TEMP": str(tmp_path),
+        "PATH": f"{recorders}{os.pathsep}{env['PATH']}",
+    }
+    subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, check=True)
     recorded = commands.read_text().splitlines()
+    builds = [line for line in recorded if line.startswith("node ")]
+    assert builds == (["node e2e/server.mjs --build-only"] if build == "true" else [])
     installs = [line for line in recorded if line.startswith("npx playwright install")]
     assert installs == [
         "npx playwright install --with-deps chromium"

@@ -1,7 +1,8 @@
 """Sharded CI jobs still run every test exactly once per commit.
 
-Every event splits the slow tiers over two hosted VMs. The split itself is `scripts/ci_shard.py`'s
-and is tested there. What is pinned here is the wiring around it: each shard
+Every event splits the slow tiers over two hosted VMs, except a pull request
+whose default tier is only the few test files that read docs/ or the web app.
+The split itself is `scripts/ci_shard.py`'s and is tested there. What is pinned here is the wiring around it: each shard
 asks for the tier that its pytest then runs, the steps that must run once per
 commit run in one shard or in a job without shards, and a shard cannot report
 checks it skipped as green. Each step that builds a node image first builds the
@@ -13,10 +14,12 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 import yaml
+from scripts import ci_affected
 from tests.external.test_host_move_out_two_nodes import (
     NODE_CONTEXT as MOVE_CONTEXT,
     NODE_IMAGE as MOVE_IMAGE,
@@ -27,7 +30,7 @@ from tests.external.test_host_release_real_docker import (
 )
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
-SHARDED = ("test", "test-db", "check")
+SHARDED = ("test", "test-db", "check", "web-build")
 SHARDS = [1, 2]
 SHARD = "${{ matrix.shard }}/2"
 
@@ -40,13 +43,40 @@ def _step(job: str, name: str) -> dict:
     return next(step for step in _jobs()[job]["steps"] if step.get("name") == name)
 
 
+#: The default tier's shards come from `changes`, with two when that says nothing.
+TEST_SHARDS = "${{ fromJSON(needs.changes.outputs.pytest_shards || '[1, 2]') }}"
+
+
 @pytest.mark.parametrize("job", SHARDED)
 def test_every_event_splits_the_slow_jobs(job: str) -> None:
     definition = _jobs()[job]
     assert definition["strategy"]["fail-fast"] is False
-    assert definition["strategy"]["matrix"]["shard"] == SHARDS
-    assert definition["env"]["SHARD"] == SHARD
+    if job == "test":
+        assert definition["strategy"]["matrix"]["shard"] == TEST_SHARDS
+        assert definition["env"]["SHARD"] == "${{ matrix.shard }}/${{ strategy.job-total }}"
+        assert definition["env"]["PYTEST_SELECTION"] == "${{ needs.changes.outputs.pytest }}"
+    else:
+        assert definition["strategy"]["matrix"]["shard"] == SHARDS
+        assert definition["env"]["SHARD"] == SHARD
     assert "${{ matrix.shard }}" in definition["name"], "each shard needs its own check name"
+
+
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch", "pull_request"])
+def test_the_default_tier_splits_unless_only_the_readers_run(event: str) -> None:
+    """Two shards for the whole tier on every event; one for the readers alone."""
+    whole = ci_affected.plan(
+        [("M", "apps/backend/cloud_agent/__init__.py")],
+        event=event,
+        web=False,
+        read_base=lambda _: None,
+        read_head=lambda _: None,
+        exists=lambda _: True,
+    )
+    assert whole.outputs()["pytest"] == "all"
+    assert whole.outputs()["pytest_shards"] == "[1,2]"
+    assert ci_affected.Plan().outputs()["pytest_shards"] == "[1,2]"
+    readers = ci_affected.Plan(pytest="readers").outputs()
+    assert readers["pytest_shards"] == "[1]"
 
 
 @pytest.mark.parametrize(("job", "step"), [("test", "Pytest"), ("test-db", "Pytest (dbtest tier)")])
@@ -70,7 +100,7 @@ def test_each_shard_asks_for_its_pytest_tier_and_never_falls_back_to_the_whole_s
     log = tmp_path / "commands"
     completed = subprocess.run(
         ["bash", "-c", 'uv() { echo "$*" >> "$COMMAND_LOG"; return 1; }\n' + script],
-        env={**os.environ, "SHARD": "2/2", "COMMAND_LOG": str(log)},
+        env={**os.environ, "SHARD": "2/2", "COMMAND_LOG": str(log), "PYTEST_SELECTION": "all"},
         capture_output=True,
         text=True,
         check=False,
@@ -102,6 +132,164 @@ def test_once_per_commit_steps_run_in_the_shard_the_gate_expects(
         f"{name}={owner}" for name, (_, owner) in WEB_QUICK_CHECKS.items()
     ]
     assert f"{check}=${{{{ steps.{check}.outcome }}}}" in gate["env"]["RESULTS"]
+
+
+#: The build checks in `Web builds`, by step id and name, and the shard each runs in.
+WEB_BUILD_CHECKS = {
+    "server-only": ("Server-only guard", 1),
+    "runtime-config": ("Runtime site config", 2),
+}
+
+
+@pytest.mark.parametrize(("check", "step", "shard"), [(k, *v) for k, v in WEB_BUILD_CHECKS.items()])
+def test_each_build_check_runs_in_the_shard_the_gate_expects(
+    check: str, step: str, shard: int
+) -> None:
+    definition = _step("web-build", step)
+    assert definition["id"] == check
+    assert definition["if"] == f"matrix.shard == {shard}"
+    gate = _step("web-build", "Every check passed")
+    assert gate["env"]["CHECK_SHARDS"].split() == [
+        f"{name}={owner}" for name, (_, owner) in WEB_BUILD_CHECKS.items()
+    ]
+    assert f"{check}=${{{{ steps.{check}.outcome }}}}" in gate["env"]["RESULTS"]
+
+
+def test_the_browser_suite_is_split_over_the_build_shards() -> None:
+    """Each shard runs its half, shard 2 in the runtime check's artifact, shard 1 in its own."""
+    install = _step("web-build", "Install the browser")
+    assert install["env"]["BUILD"] == "${{ matrix.shard == 1 }}"
+    assert "node e2e/server.mjs --build-only" in install["run"]
+    browser = _step("web-build", "Browser recovery regressions")
+    assert browser["run"] == 'npm run test:browser -- --shard="${SHARD}"'
+    assert browser["env"]["CLOUD_AGENT_E2E_SKIP_BUILD"] == "1"
+    evidence = _step("web-build", "Browser failure evidence")
+    assert evidence["with"]["name"] == "browser-recovery-failure-${{ matrix.shard }}"
+    gate = _step("web-build", "Every check passed")
+    for check in ("browser-install", "browser"):
+        assert f"{check}=${{{{ steps.{check}.outcome }}}}" in gate["env"]["RESULTS"]
+    names = [step.get("name") for step in _jobs()["web-build"]["steps"]]
+    assert names.index("Runtime site config") < names.index("Install the browser")
+    assert names.index("Server-only guard") < names.index("Install the browser")
+
+
+def _gone(pid: int) -> bool:
+    """Whether a process has exited (and, once orphaned, been reaped)."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+@pytest.mark.parametrize("download", ["fails", "hangs"])
+def test_a_download_that_fails_or_hangs_stops_the_build(tmp_path: Path, download: str) -> None:
+    """Shard 1 builds while the browser downloads; no build outlives the step.
+
+    The download has a time limit of its own, far below the job's, so a hung
+    one fails the step at once. Here the limit is a second, the build a
+    program that waits, and the download one that waits for the build to
+    start and then fails or hangs.
+    """
+    script = _step("web-build", "Install the browser")["run"]
+    limits = re.findall(r"timeout (\S+) npx playwright install", script)
+    assert limits == ["5m", "5m"]
+    script = script.replace("${{ runner.environment }}", "self-hosted")
+    script = script.replace("timeout 5m", "timeout 1s")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    pid = tmp_path / "build.pid"
+    (tools / "node").write_text(f"#!/bin/sh\necho $$ > {pid}\nexec sleep 300\n")
+    (tools / "npx").write_text(
+        f"#!/bin/sh\nwhile [ ! -s {pid} ]; do sleep 0.1; done\n"
+        + ("exit 1\n" if download == "fails" else "exec sleep 300\n")
+    )
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    env = {key: value for key, value in os.environ.items() if key != "BASH_ENV"}
+    env |= {"BUILD": "true", "PATH": f"{tools}{os.pathsep}{env['PATH']}"}
+    step = subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, timeout=60, check=False)
+    assert step.returncode == (1 if download == "fails" else 124)
+    assert _gone(int(pid.read_text()))
+
+
+def test_a_cancelled_step_stops_the_build(tmp_path: Path) -> None:
+    """A cancel sends the step SIGTERM mid-download: the build stops with it."""
+    script = _step("web-build", "Install the browser")["run"]
+    script = script.replace("${{ runner.environment }}", "self-hosted")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    build = tmp_path / "build.pid"
+    fetch = tmp_path / "download.pid"
+    (tools / "node").write_text(f"#!/bin/sh\necho $$ > {build}\nexec sleep 300\n")
+    (tools / "npx").write_text(f"#!/bin/sh\necho $$ > {fetch}\nexec sleep 300\n")
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    env = {key: value for key, value in os.environ.items() if key != "BASH_ENV"}
+    env |= {"BUILD": "true", "PATH": f"{tools}{os.pathsep}{env['PATH']}"}
+    step = subprocess.Popen(["bash", "-c", script], cwd=tmp_path, env=env)
+    deadline = time.monotonic() + 30
+    while not (build.exists() and fetch.exists()) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    step.terminate()
+    assert step.wait(timeout=30) == 143
+    assert _gone(int(build.read_text()))
+    assert _gone(int(fetch.read_text()))
+
+
+@pytest.mark.parametrize(
+    ("shard", "outcomes", "passes"),
+    [
+        # What each shard really reports: its own check ran, the other skipped.
+        ("1/2", {"server-only": "success", "runtime-config": "skipped"}, True),
+        ("2/2", {"server-only": "skipped", "runtime-config": "success"}, True),
+        # A shard skipping the check it owns hides that check from both.
+        ("1/2", {"server-only": "skipped", "runtime-config": "success"}, False),
+        ("2/2", {"server-only": "success", "runtime-config": "skipped"}, False),
+        ("2/2", {"server-only": "skipped", "runtime-config": "failure"}, False),
+        # Every shard runs its half of the browser suite.
+        (
+            "1/2",
+            {"server-only": "success", "runtime-config": "skipped", "browser": "failure"},
+            False,
+        ),
+        (
+            "1/2",
+            {"server-only": "success", "runtime-config": "skipped", "browser": "skipped"},
+            False,
+        ),
+        (
+            "2/2",
+            {"server-only": "skipped", "runtime-config": "success", "browser-install": "failure"},
+            False,
+        ),
+    ],
+)
+def test_a_build_shard_cannot_report_checks_it_skipped(
+    shard: str, outcomes: dict[str, str], passes: bool
+) -> None:
+    step = _step("web-build", "Every check passed")
+    outcomes = {"browser-install": "success", "browser": "success", **outcomes}
+    results = " ".join(
+        f"{name}={outcomes[name]}"
+        for name in ("server-only", "runtime-config", "browser-install", "browser")
+    )
+    completed = subprocess.run(
+        ["bash", "-c", step["run"]],
+        env={
+            **os.environ,
+            "RESULTS": results,
+            "CHECK_SHARDS": step["env"]["CHECK_SHARDS"],
+            "SHARD": shard,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (completed.returncode == 0) is passes, completed.stdout
 
 
 DOCKER_CHECKS = (
@@ -256,7 +444,13 @@ def test_one_shard_skips_duplicate_collection_but_split_runs_keep_it(
     """
     subprocess.run(
         ["bash", "-c", uv_double + script],
-        env={**os.environ, "SHARD": shard, "COMMAND_LOG": str(log), "RUNNER_TEMP": str(tmp_path)},
+        env={
+            **os.environ,
+            "SHARD": shard,
+            "COMMAND_LOG": str(log),
+            "RUNNER_TEMP": str(tmp_path),
+            "PYTEST_SELECTION": "all",
+        },
         check=True,
         capture_output=True,
         text=True,
@@ -264,8 +458,53 @@ def test_one_shard_skips_duplicate_collection_but_split_runs_keep_it(
     commands = log.read_text().splitlines()
     assert len(commands) == (1 if shard == "1/1" else 2)
     assert commands[-1].startswith("run pytest ")
+    if job == "test":
+        # The whole tier records what each test file reads for the check after it.
+        assert commands[-1].startswith("run pytest -p tests.support.repository_reads ")
     if shard == "1/1":
         assert commands[-1].endswith(" tests")
     else:
         assert f"ci_shard.py --shard {shard}" in commands[0]
         assert commands[-1].endswith(" tests/integration/example.py tests/unit/example.py")
+
+
+def test_the_readers_alone_run_in_one_shard_without_recording(tmp_path: Path) -> None:
+    """Only the selected files, with the tier's marker, and no shard split of them."""
+    log = tmp_path / "commands"
+    uv_double = r"""
+    uv() {
+      printf "%s\n" "$*" >> "$COMMAND_LOG"
+      if [ "$2" = python ]; then
+        printf '%s\n' tests/unit/test_reads_docs.py "tests/unit/test_reads web.py"
+      fi
+    }
+    """
+    subprocess.run(
+        ["bash", "-c", uv_double + _step("test", "Pytest")["run"]],
+        env={
+            **os.environ,
+            "SHARD": "1/1",
+            "COMMAND_LOG": str(log),
+            "RUNNER_TEMP": str(tmp_path),
+            "PYTEST_SELECTION": "readers",
+        },
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    commands = log.read_text().splitlines()
+    assert commands[0] == "run python scripts/ci_affected.py readers"
+    assert commands[1] == (
+        "run pytest -n 4 --dist loadfile -q -m not external and not dbtest "
+        "tests/unit/test_reads_docs.py tests/unit/test_reads web.py"
+    )
+    assert len(commands) == 2
+
+
+def test_the_reads_check_follows_every_whole_tier() -> None:
+    """Skipped only when the readers alone ran, so a push always checks."""
+    names = [step.get("name") for step in _jobs()["test"]["steps"]]
+    check = _step("test", "Every test that reads docs or the web app is selected for them")
+    assert names.index(check["name"]) == names.index("Pytest") + 1
+    assert check["if"] == "needs.changes.outputs.pytest != 'readers'"
+    assert "ci_affected.py readers-check" in check["run"]

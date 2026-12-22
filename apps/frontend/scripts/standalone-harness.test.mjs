@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildEnvironmentForVariant,
+  productionBuildEnvironment,
   sanitizeRuntimeSiteEnvironment,
   startStandalone,
   waitForResponse,
@@ -61,6 +62,20 @@ describe('standalone environment policy', () => {
         UNRELATED: 'kept',
       }),
     ).toEqual({ UNRELATED: 'kept' });
+  });
+
+  it('builds without the deployment identity, whoever builds', () => {
+    const ambient = {
+      AGENT_WEB_APP_NAME: 'Browser Regression Fixture',
+      AGENT_CONTROL_PLANE_URL: '',
+      NODE_ENV: 'test',
+      UNRELATED: 'kept',
+    };
+    expect(productionBuildEnvironment(ambient)).toEqual({
+      NODE_ENV: 'production',
+      NEXT_TELEMETRY_DISABLED: '1',
+      UNRELATED: 'kept',
+    });
   });
 });
 

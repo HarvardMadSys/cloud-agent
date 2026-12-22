@@ -1,0 +1,27 @@
+# The default-tier test files that read the docs or the web app.
+#
+# A pull request whose changes are all under docs/ or apps/frontend/ runs
+# these from the default tier, with every test file whose source names one of
+# those directories, and no other test file (scripts/ci_affected.py). The
+# others import and read backend code alone.
+#
+# Each full CI run records what every test file reads
+# (tests/support/repository_reads.py) and fails when one that read either
+# directory is missing here. Add the file it names.
+tests/unit/deploy/test_artifacts_workflow.py
+tests/unit/test_account_settings_groups.py
+tests/unit/test_audit_registry.py
+tests/unit/test_ci_image_matrix.py
+tests/unit/test_compat_markers.py
+tests/unit/test_compute_setup_tunnels.py
+tests/unit/test_credential_separation.py
+tests/unit/test_deploy_config.py
+tests/unit/test_distribution_neutrality.py
+tests/unit/test_docs_translation_check.py
+tests/unit/test_env_classification.py
+tests/unit/test_environment_inventory.py
+tests/unit/test_frontend_session_cookie.py
+tests/unit/test_migration_hygiene.py
+tests/unit/test_no_committed_credentials.py
+tests/unit/test_prompt_rewrite.py
+tests/unit/test_setting_help.py

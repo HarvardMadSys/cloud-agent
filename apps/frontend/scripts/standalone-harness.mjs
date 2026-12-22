@@ -24,6 +24,18 @@ export function sanitizeRuntimeSiteEnvironment(env) {
   );
 }
 
+/**
+ * The environment of every production build here: the caller's, without the deployment identity,
+ * which the artifact takes at run time. So each check can test what another one built.
+ */
+export function productionBuildEnvironment(env = process.env) {
+  return {
+    ...sanitizeRuntimeSiteEnvironment(env),
+    NODE_ENV: 'production',
+    NEXT_TELEMETRY_DISABLED: '1',
+  };
+}
+
 export function buildEnvironmentForVariant(variant, env = process.env) {
   return {
     ...env,

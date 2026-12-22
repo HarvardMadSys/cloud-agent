@@ -12,7 +12,7 @@
     "lint": "eslint src e2e scripts playwright.config.ts test-discovery-guard.node-test.mjs test-discovery.mjs \"**/*.{test,spec}.{js,jsx,ts,tsx,cjs,cjsx,cts,ctsx,mjs,mjsx,mts,mtsx}\" --ext .js,.jsx,.ts,.tsx,.cjs,.cjsx,.cts,.ctsx,.mjs,.mjsx,.mts,.mtsx --max-warnings 0",
     "format": "prettier --write \"src/**/*.{ts,tsx,js,jsx,json,css,md}\" \"e2e/**/*.{ts,mjs}\" \"scripts/**/*.{js,mjs}\" playwright.config.ts test-discovery-guard.node-test.mjs test-discovery.mjs",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,js,jsx,json,css,md}\" \"e2e/**/*.{ts,mjs}\" \"scripts/**/*.{js,mjs}\" playwright.config.ts test-discovery-guard.node-test.mjs test-discovery.mjs",
-    "type-check": "tsc --noEmit",
+    "type-check": "next typegen && tsc --noEmit",
     "pretest": "node --test test-discovery-guard.node-test.mjs",
     "test": "vitest run",
     "test:browser": "node scripts/run-browser-tests.mjs"
