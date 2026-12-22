@@ -3,10 +3,8 @@
 import { useT } from '@/components/providers';
 
 /**
- * Where a completed turn's reply would be, when it ended without one
- * (`endedWithoutReply`): said plainly, so the reader knows the answer is not
- * still to come. `followUp` adds the way on, for a turn the reader can still
- * answer.
+ * Where a completed turn's reply would be, when it ended without one (`endedWithoutReply`).
+ * `followUp` adds the way on, for a turn the reader can still answer.
  */
 export function NoReplyNotice({ followUp }: { followUp: boolean }) {
   const t = useT();

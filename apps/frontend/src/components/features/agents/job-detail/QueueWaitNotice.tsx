@@ -4,18 +4,16 @@ import { useT } from '@/components/providers';
 import { getQueueStatus, type OwnerQueueStatus } from '@/lib/api/queueStatus';
 import { useEffect, useState } from 'react';
 
-/** How often a waiting turn asks again; the server answers from a 15 s look. */
+/** The server answers from a 15 s look. */
 export const QUEUE_STATUS_POLL_MS = 30_000;
 
 const NOTHING_KNOWN: OwnerQueueStatus = { stalled: null, at_running_turn_cap: false };
 
 /**
- * Why turn `jobId` is not starting, asked while `waiting` and forgotten after.
- *
- * A failed read keeps the last answer rather than claiming an outage: the
- * reason is only shown when the server says it.
+ * Why turn `jobId` is not starting, asked while `waiting`. A failed read keeps the last answer
+ * rather than claiming an outage.
  */
-export function useQueueStatus(jobId: string, waiting: boolean): OwnerQueueStatus {
+function useQueueStatus(jobId: string, waiting: boolean): OwnerQueueStatus {
   const [status, setStatus] = useState(NOTHING_KNOWN);
   useEffect(() => {
     setStatus(NOTHING_KNOWN);
@@ -45,10 +43,8 @@ const STALL_TEXT = {
 } as const;
 
 /**
- * The queued turn's "Waiting to start" line, with the reason when there is one.
- *
- * Turns stalled for everyone are a warning. An owner whose other turns take
- * all their places is ordinary, so it only changes the line's words.
+ * The queued turn's "Waiting to start" line, with the reason when there is one. Only turns stalled
+ * for everyone are a warning.
  */
 export function QueueWaitNotice({ jobId, waiting }: { jobId: string; waiting: boolean }) {
   const t = useT();

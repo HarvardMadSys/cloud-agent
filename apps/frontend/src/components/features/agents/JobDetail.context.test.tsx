@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// First, so the hoisted mock of the API client can use it.
-import { agentConfig } from '@/test/connectionConfig';
+import { answerQueue } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -8,136 +8,50 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import {
   createAgentJob,
-  getAgentFileActivity,
-  getAgentFileOperations,
   getAgentJobUsage,
   getAgentThreadContext,
+  getThreadContextCommands,
   type ThreadContextApi,
 } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/job-a',
-}));
-
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  cancelAgentJob: vi.fn(),
-  createAgentJob: vi.fn(),
-  getAgentConfig: vi.fn().mockResolvedValue(
-    agentConfig({
-      repos: ['owner/repository'],
-      runtimes: ['claude-code'],
-      github_connected: true,
-    }),
-  ),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  getAgentThreadContext: vi.fn(),
-  getThreadContextCommands: vi.fn().mockResolvedValue({
-    thread_id: 'thread-a',
-    generated_at: '2026-10-29T12:00:00Z',
-    slow_cutoff_ms: 10_000,
-    summary: {
-      total: 0,
-      settled: 0,
-      failed: 0,
-      failure_rate: null,
-      running: 0,
-      unknown: 0,
-      cumulative_ms: 0,
-      durations_known: 0,
-      durations_missing: 0,
-      duration_basis: 'none',
-      background: 0,
-    },
-    coverage: {
-      executions_total: 0,
-      executions_covered: 0,
-      truncated: false,
-      turns: 0,
-      attempts: 0,
-      copied_jobs_excluded: 0,
-      unsupported_runtimes: [],
-      results_partial: false,
-    },
-    counts: { all: 0, failed: 0, slow: 0, background: 0 },
-    attention: { slowest: null, failing: null, repeats: null, background: 0 },
-    programs: [],
-    executions: [],
-    page: { total: 0, returned: 0, limit: 100, next_cursor: null },
-    filter: 'all',
-    sort: 'latest',
-    q: '',
-    program: null,
-  }),
-  getRequestComposition: vi.fn().mockResolvedValue(null),
-  // The workspace's own panels read nothing here: unavailable is enough.
-  getAgentJobGit: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentJobGitMetadata: vi.fn().mockRejectedValue(new Error('offline')),
-  getThreadContextTiming: vi.fn().mockResolvedValue(null),
-  getThreadContextDna: vi.fn().mockResolvedValue(null),
-  // The File Activity section reads its own page; absent is enough here.
-  getAgentFileActivity: vi.fn().mockResolvedValue(null),
-  getAgentFileOperations: vi.fn().mockResolvedValue(null),
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [], attempt_id: 1 }),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue([]) }));
-
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  submitThreadMessage: vi.fn(),
-  getThreadQueue: vi.fn().mockResolvedValue({
-    thread_id: 'thread-a',
-    pending_messages: [],
-    queue_paused_reason: null,
-    latest_job_id: 'job-a',
-    latest_turn_no: 1,
-    latest_job_state: 'succeeded',
-    mid_turn_input_supported: true,
-  }),
-}));
+answerQueue('job-a', 'succeeded', { mid_turn_input_supported: true });
+vi.mocked(getThreadContextCommands).mockResolvedValue({
+  slow_cutoff_ms: 10_000,
+  summary: {
+    total: 0,
+    settled: 0,
+    failed: 0,
+    failure_rate: null,
+    cumulative_ms: 0,
+    durations_known: 0,
+    durations_missing: 0,
+    background: 0,
+  },
+  coverage: {
+    executions_total: 0,
+    executions_covered: 0,
+    truncated: false,
+    copied_jobs_excluded: 0,
+    unsupported_runtimes: [],
+    results_partial: false,
+  },
+  counts: { all: 0, failed: 0, slow: 0, background: 0 },
+  attention: { slowest: null, failing: null, repeats: null, background: 0 },
+  programs: [],
+  executions: [],
+  page: { total: 0, next_cursor: null },
+  program: null,
+});
 
 function job(id: string, threadId: string): AgentJob {
-  return {
+  return displayJob({
     id,
     threadId,
     title: `Task ${threadId}`,
-    prompt: 'Fix the issue',
-    state: 'done',
-    conversationState: 'idle',
-    repo: 'owner/repository',
-    baseRef: 'dev',
-    baseSha: 'abcdef1',
-    branch: 'agent/task',
-    runtime: 'claude-code',
-    model: 'qwen-test',
-    sandbox: 'container',
-    attempts: [{ no: 1, status: 'finished' }],
-    currentAttemptNo: 1,
-    turnNo: 1,
-    events: [],
-    diffFiles: [],
-    diffStat: { add: 0, del: 0 },
-    gates: [],
-  };
+  });
 }
 
 /** A conversation's view whose largest request names the conversation. */
@@ -185,9 +99,6 @@ beforeEach(() => {
   vi.mocked(getAgentThreadContext).mockImplementation(async (jobId: string) =>
     jobId === 'job-b' ? contextOf('thread-b', 8_765) : contextOf('thread-a', 4_321),
   );
-  // The File Activity section reads its own page; absent is enough here.
-  vi.mocked(getAgentFileActivity).mockResolvedValue(null);
-  vi.mocked(getAgentFileOperations).mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -196,7 +107,6 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-/** The main Context view's button, beside Chat and Trajectory. */
 function contextView(): HTMLElement {
   return within(screen.getByRole('navigation', { name: 'Run views' })).getByRole('button', {
     name: 'context',
@@ -211,16 +121,13 @@ it('/context opens the main Context view and sends nothing', async () => {
   render(<JobDetail job={job('job-a', 'thread-a')} />);
   const box = await screen.findByLabelText('Add a follow-up');
   fireEvent.change(box, { target: { value: '/context' } });
-  // The menu offers it with the other commands.
   expect(screen.getByRole('option', { name: /Context/ })).toBeInTheDocument();
   fireEvent.keyDown(box, { key: 'Enter' });
 
   expect(contextView()).toHaveAttribute('aria-current', 'page');
   expect(await screen.findAllByText('4.3k')).not.toHaveLength(0);
-  // It is the main view, not a workspace tab: the workspace stays closed.
   expect(workspacePane()).toHaveAttribute('hidden');
   expect(document.getElementById('workspace-panel-context')).toBeNull();
-  // An app command: no message, no new turn, and the token is gone.
   expect(submitThreadMessage).not.toHaveBeenCalled();
   expect(createAgentJob).not.toHaveBeenCalled();
   expect(box).toHaveValue('');
@@ -269,7 +176,6 @@ it('leaves an open workspace on its own tab, which has no Context entry', async 
   fireEvent.keyDown(box, { key: 'Enter' });
   expect(contextView()).toHaveAttribute('aria-current', 'page');
   expect(await screen.findAllByText('4.3k')).not.toHaveLength(0);
-  // The workspace is not opened, closed or switched by it.
   expect(workspacePane()).not.toHaveAttribute('hidden');
   expect(within(tabs).getByRole('tab', { name: 'Terminal' })).toHaveAttribute(
     'aria-selected',
@@ -316,6 +222,5 @@ it('shows the run’s reported tokens in Context, named by its run, and not unde
   expect(usage).toHaveTextContent(
     /^Run 2 usage48\.9k input tokens · 474 output tokensReported by agent\.$/,
   );
-  // The page's one read serves Context too.
   expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
 });

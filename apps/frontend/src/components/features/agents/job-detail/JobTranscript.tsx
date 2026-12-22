@@ -48,35 +48,21 @@ import type { RunRecovery } from './runRecovery';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /**
- * Every stored turn. Its size is remembered whenever it is laid out
- * (`contain-intrinsic-size: auto`), for when the browser skips it (below).
- *
- * A turn the browser may skip is contained, which keeps its children's margins
- * from merging with the neighbouring turns'. So every turn carries the 16px
- * below itself (its footer's), and the opening's own top margin is dropped,
- * since it only ever merged into that gap. The first turn keeps its opening's
- * margin, which had no neighbour to merge with. Every row sits where it did,
- * contained or not. The clip margin keeps focus rings at a contained turn's
- * edges whole.
+ * Every stored turn. `contain-intrinsic-size: auto` remembers its size for when the browser skips
+ * it. A skipped turn is contained, so its margins no longer merge with its neighbours': every turn
+ * carries the 16px below itself, and the opening's top margin is dropped. The clip margin keeps
+ * focus rings at the edges whole.
  */
 const STORED_TURN_CLASS =
   '[contain-intrinsic-size:auto_1000px] [overflow-clip-margin:8px] mb-4 [&>:last-child]:mb-0 [&:not(:first-child)>:first-child]:mt-0';
 
 /**
- * A stored turn the browser may skip laying out while it is far from the view.
- * It then holds the size it last had, or a guess before it was first laid out.
- * Find in page, focus and assistive technology still reach it;
- * `useConversationScroll` holds the reader still while it takes its real size.
- *
- * Not the newest stored turn. A moment ago that was the live turn, now mounted
- * afresh with no size to remember: a guess would shrink the page under a reader
- * following the end, for the frame before the browser lays it out. It can also
- * still be running behind a queued turn. It is laid out until a newer turn
- * arrives, by which time its size is remembered.
+ * A stored turn the browser may skip laying out while it is far from the view; find in page, focus
+ * and assistive technology still reach it. Not the newest one: just mounted afresh, it has no size
+ * to remember, and a guess would shrink the page under a reader following the end.
  */
 const SKIPPABLE_TURN_CLASS = `[content-visibility:auto] ${STORED_TURN_CLASS}`;
 
-/** A stored turn of the transcript, with the results it recorded. */
 function StoredTurnView({
   outputs,
   onOpenFile,
@@ -100,8 +86,6 @@ function StoredTurnView({
   onOpenDiff: () => void;
 }) {
   const { turn } = props;
-  // A settled turn keeps the workspace actions it offered as the newest turn,
-  // in the same footer; they read the workspace as it is now.
   const actions =
     hasSettledTurn(turn.state) && (workspaceChanges || workspaceDownload) ? (
       <StoredTurnActions
@@ -138,17 +122,13 @@ function StoredTurnView({
   );
 }
 
-// A stored turn does not change while the current one streams or the owner
-// types, so it is drawn again only when its own description or actions do.
+// Drawn again only when its own description or actions change, not while the current turn streams.
 const StoredTurn = memo(StoredTurnView);
 
 /**
- * How the newest turn ends: its measurements, the results it recorded, its
- * card and the footer every turn has. While the shown attempt runs, its
- * measurements are a line of the footer, where its actions will be; once it
- * settles they sit above its results. The header's status pill and the
- * transcript's status line say what state the run is in. What the reader
- * opened in the measurements is kept here, so it stays open when they move.
+ * How the newest turn ends: its measurements, results, card and footer. While the shown attempt
+ * runs, its measurements are a line of the footer; once it settles they sit above its results.
+ * `disclosure` is kept here so it stays open when they move.
  */
 function CurrentTurnEnd({
   job,
@@ -198,22 +178,17 @@ function CurrentTurnEnd({
 }
 
 /**
- * The runner's note on a turn that is still queued or running, such as one
- * retried after an interruption. A failed or stopped turn's card says why it
- * ended (`OutcomeCard`); said above its activity too, the reason read twice.
+ * The runner's note on a turn still queued or running, such as one retried after an interruption.
+ * A failed or stopped turn's card says why it ended.
  */
 function noteAboveActivity(job: AgentJob): string | undefined {
   return job.state === 'failed' || job.state === 'cancelled' ? undefined : ownerRunNote(job);
 }
 
 /**
- * Where the current turn's usage line goes: in Chat, the note that a provided
- * model ran the turn (its tokens are in the Context tab). Once the turn has
- * settled it sits under the turn's last reply. While the turn runs its usage
- * arrives and changes as the reader follows the turn's end, so it sits below
- * the turn instead: under a reply it moved the rows added after it, such as a
- * call's toggle the reader was about to click. A turn with no reply also has
- * it below.
+ * Where the current turn's usage line goes. While the turn runs it sits below the turn, since
+ * growing under a reply it would move the rows after it, such as a toggle the reader is about to
+ * click.
  */
 function placeUsage(
   usageFooter: ReactNode,
@@ -225,13 +200,8 @@ function placeUsage(
 }
 
 /**
- * Where the shown turn's reply would be, when it completed without one
- * (`endedWithoutReply`, which reads the turn's own pull request, not the
- * conversation's `job.prUrl`). An earlier attempt's rows are not what the
- * turn ended with. It says to try again while the reader can answer the turn
- * here: not when its session is lost (its card says to start a new task), the
- * task is archived, or the page shows an earlier turn of a conversation that
- * has gone on.
+ * Where the shown turn's reply would be, when it completed without one. It says to try again only
+ * while the reader can answer the turn here.
  */
 function CurrentTurnNoReply({
   job,
@@ -248,7 +218,6 @@ function CurrentTurnNoReply({
   return <NoReplyNotice followUp={!hasLostContext(job) && !job.archivedAt && !laterTurn} />;
 }
 
-/** Renders conversation turns; navigation and mutations remain with the page. */
 export function JobTranscript({
   panels,
   job,
@@ -297,19 +266,17 @@ export function JobTranscript({
   signIn?: OutcomeSignIn;
   /** The shown turn's rows the subagent pane shows instead, while it is open. */
   inPane?: (event: AgentEvent) => boolean;
-  /** The page shows an earlier turn at its own URL: the conversation has a later one. */
+  /** The page shows an earlier turn at its own URL. */
   laterTurn: boolean;
-  /** What the shown turn's card offers when it stopped or failed (`runRecovery`). */
   recovery?: RunRecovery;
-  /** A sent message whose turn the page does not show yet, drawn where that turn will start. */
+  /** A sent message whose turn the page does not show yet. */
   outgoing?: OutgoingMessageView | null;
-  /** Where the run stands (`runState`), which the status line at the transcript's end says. */
   run: RunState;
 }) {
   const t = useT();
   const { inspectTranscriptEvent, openRecordedFile, openRun, openWorkspace } = panels;
-  // Stored turns are memoized, so their actions keep one identity and reach
-  // the latest state through this ref instead of changing with every render.
+  // Stored turns are memoized, so their actions keep one identity and read the latest state through
+  // this ref.
   const storedTurnActions = useRef({
     forkFrom,
     inspectTranscriptEvent,
@@ -346,8 +313,6 @@ export function JobTranscript({
   const selectedAttempt = job.attempts.find((attempt) => attempt.no === attemptNo);
   const runNote = noteAboveActivity(job);
   const isSuccessful = isSuccessfulState(job.state);
-  // Where a message offers Fork from here or Edit & rewind. A control that
-  // cannot fork yet stays, unavailable, and says why (`messageForkBlocked`).
   const forkWorkspace = hasForkWorkspace(job);
   const forkCurrent = offersCurrentFork(job);
   const currentReplyId = [...threadMessages]
@@ -544,7 +509,6 @@ export function JobTranscript({
               />
             )}
           />
-          {/* What the agent is doing now, where its next output will appear. */}
           <LiveAgentStatus job={job} run={run} inline hidden={!statusShown} />
           <CurrentTurnNoReply
             job={job}
@@ -573,8 +537,6 @@ export function JobTranscript({
           signIn={signIn}
           laterTurn={laterTurn}
           recovery={recovery}
-          // The inspector's Run details open on the turn the reader is
-          // looking at, which is this one.
           onOpenRun={() => openRun(job.id, job.turnNo)}
         />
         {usage.belowTurn ? <div className="mt-2">{usage.belowTurn}</div> : null}

@@ -7,9 +7,8 @@ import { ExitGhost } from '@/lib/exitGhost';
 const INSET = 12;
 
 /**
- * How many steps arrived below the view since the reader left the list's end,
- * as a button that goes there. It floats over the list and takes no height of
- * its own, so it moves no row when it comes or goes.
+ * How many steps arrived below the view since the reader left the list's end, as a button that
+ * goes there.
  */
 export function NewSteps({
   count,

@@ -10,24 +10,19 @@ import { GoalIcon } from './GoalIcon';
 import { writeGoal } from './goalApi';
 import { useGoalWrite } from './useGoalWrite';
 import { GoalActionsMenu } from './GoalActionsMenu';
-import type { GoalLimitsApi } from '@/lib/api/agents';
+import type { GoalLimitsApi, GoalPauseReason } from '@/lib/api/agents';
 import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-/** What the band needs that the goal row does not carry. */
+const BUTTON =
+  'inline-flex min-h-8 items-center rounded-lg px-3 py-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
+const PLAIN_BUTTON = `${BUTTON} text-gray-600 hover:bg-gray-200/60 dark:text-gray-300 dark:hover:bg-white/10`;
+
 interface GoalBandState {
-  /** A turn of this conversation is queued or running right now. */
   live: boolean;
-  /** The turn in flight is a repair round rather than work. */
   repairing: boolean;
 }
 
-/**
- * The objective leads the composer; status and round accounting sit beneath it.
- * Pause/resume stays visible, while editing and clearing share the action menu.
- * The editor keeps its draft across reloads and only closes once a write lands;
- * clearing asks first, on the band, and names the revision it is clearing.
- */
 export function GoalBar({
   threadId,
   goal,
@@ -39,14 +34,11 @@ export function GoalBar({
 }: {
   threadId: string;
   goal: AgentGoal;
-  /** What /config advertises; until it answers, only the server bounds the objective. */
+  /** Until /config answers, only the server bounds the objective. */
   limits?: GoalLimitsApi;
   state: GoalBandState;
-  /** Re-read the authoritative thread goal after a write or revision conflict. */
   onChanged: () => void;
-  /** Return focus to the message box when clearing removes this component. */
   onCleared?: () => void;
-  /** Share the message box's outer surface instead of drawing a separate card. */
   attached?: boolean;
 }) {
   const t = useT();
@@ -68,7 +60,7 @@ export function GoalBar({
   const complete = goal.state === 'complete';
   const needsInput = paused && goal.pauseReason === 'needs_input';
   const waiting = goal.state === 'active' && !state.live;
-  const spent = goal.maxRounds != null && goal.roundsUsed >= goal.maxRounds;
+  const spent = goal.maxRounds !== null && goal.roundsUsed >= goal.maxRounds;
   const activeStatus = state.repairing
     ? 'goal.activeRepairing'
     : waiting
@@ -80,7 +72,7 @@ export function GoalBar({
       ? t(needsInput ? 'goal.needsInput' : 'goal.paused')
       : t(activeStatus);
   const reason = paused
-    ? `${t(goal.pauseReason === 'fork' ? 'goal.pausedFork' : pauseKey(goal.pauseReason))}${goal.pauseDetail ? ` · ${goal.pauseDetail}` : ''}`
+    ? [t(pauseKey(goal.pauseReason)), goal.pauseDetail].filter(Boolean).join(' · ')
     : complete && goal.completionBasis === 'model_reported'
       ? t('goal.completeReported')
       : null;
@@ -183,8 +175,7 @@ export function GoalBar({
         </div>
       </div>
       {confirmingClear ? (
-        // Asked in place, like the other destructive rows. Escape belongs to
-        // the question here: unhandled, it would reach the page's Stop.
+        // Escape belongs to the question here: unhandled, it would reach the page's Stop.
         <div
           role="group"
           aria-labelledby={clearPrompt}
@@ -207,7 +198,7 @@ export function GoalBar({
             autoFocus
             disabled={busy}
             onClick={cancelClear}
-            className="inline-flex min-h-8 items-center rounded-lg px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-200/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-white/10 [@media(pointer:coarse)]:min-h-11"
+            className={PLAIN_BUTTON}
           >
             {t('goal.editCancel')}
           </button>
@@ -215,15 +206,14 @@ export function GoalBar({
             type="button"
             disabled={busy}
             onClick={() => {
-              // The revision on screen is the goal the owner agreed to remove;
-              // one changed from another tab since is refused, not cleared.
+              // A goal changed from another tab since is refused, not cleared.
               void run(() => clearAgentGoal(threadId, goal.revision)).then((landed) => {
                 setConfirmingClear(false);
                 if (landed) onCleared?.();
                 else trigger.current?.focus();
               });
             }}
-            className="inline-flex min-h-8 items-center rounded-lg bg-status-error px-3 py-1.5 text-xs font-medium text-white hover:bg-status-error/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+            className={`${BUTTON} bg-status-error font-medium text-white hover:bg-status-error/90`}
           >
             {t('goal.clear')}
           </button>
@@ -241,8 +231,6 @@ export function GoalBar({
               setEditing(false);
             }}
             onSave={(objective) => {
-              // A reload may update the revision, but the mounted editor owns
-              // its draft until the server accepts it or the owner cancels.
               void run(() => writeGoal(threadId, objective, goal.revision)).then((landed) => {
                 if (landed) setEditing(false);
               });
@@ -260,14 +248,8 @@ export function GoalBar({
 }
 
 /**
- * Editing the objective, on the row it is already on.
- *
- * Mounted only while editing, which is what makes the draft survive everything
- * that can happen during a write: a compare-and-set refusal re-reads the
- * conversation and moves `goal.objective` under this component, and because the
- * draft is this component's own state, seeded once, the other tab's words never
- * land in the box the owner is typing in. Unmounting — Cancel, Escape, or a
- * write that landed — is how a draft is abandoned.
+ * Mounted only while editing. The draft is seeded once, so a refused write that re-reads the goal
+ * never puts another tab's words in the box.
  */
 function GoalEditor({
   initial,
@@ -293,7 +275,6 @@ function GoalEditor({
     const control = field.current;
     if (!control) return;
     control.focus();
-    // Keep the caret at the end so the owner can append to the current goal.
     control.setSelectionRange(control.value.length, control.value.length);
   }, []);
 
@@ -328,10 +309,9 @@ function GoalEditor({
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
           // An IME's Escape cancels the candidate it is showing, not the edit.
-          // The composers' own guard reads the same two fields for Enter.
           if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-          // The objective is prose and may run to several lines, so Enter is a
-          // newline here. Cmd+Enter (Ctrl+Enter off Apple platforms) saves.
+          // The objective may run to several lines, so Enter is a newline and Cmd/Ctrl+Enter
+          // saves.
           if (event.key === 'Enter' && hasPrimaryModifier(event)) {
             event.preventDefault();
             if (canSave) onSave(trimmed);
@@ -340,19 +320,14 @@ function GoalEditor({
         className="block w-full resize-y rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-base leading-relaxed text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:bg-gray-900 dark:text-gray-100 sm:text-sm"
       />
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onCancel}
-          className="inline-flex min-h-8 items-center rounded-lg px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-200/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-300 dark:hover:bg-white/10 [@media(pointer:coarse)]:min-h-11"
-        >
+        <button type="button" disabled={busy} onClick={onCancel} className={PLAIN_BUTTON}>
           {t('goal.editCancel')}
         </button>
         <button
           type="button"
           disabled={!canSave}
           onClick={() => onSave(trimmed)}
-          className="inline-flex min-h-8 items-center rounded-lg bg-crimson px-3 py-1.5 text-xs font-medium text-white hover:bg-crimson-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+          className={`${BUTTON} bg-crimson font-medium text-white hover:bg-crimson-dark`}
         >
           {busy ? t('goal.editSaving') : t('goal.editSave')}
         </button>
@@ -371,18 +346,11 @@ function GoalEditor({
   );
 }
 
-/**
- * How many rounds this goal has run, as a sentence.
- *
- * A count, and a total only when the owner stated one. The band used to read
- * "3/10" for every goal, which reported a limit nobody had set and made the
- * absence of a limit unrepresentable.
- */
 function roundsText(
   t: ReturnType<typeof useT>,
   goal: Pick<AgentGoal, 'roundsUsed' | 'maxRounds'>,
 ): string {
-  if (goal.maxRounds === null || goal.maxRounds === undefined) {
+  if (goal.maxRounds === null) {
     return goal.roundsUsed === 1
       ? t('goal.roundsRunOne')
       : t('goal.roundsRun', { used: goal.roundsUsed });
@@ -390,7 +358,6 @@ function roundsText(
   return t('goal.roundsBounded', { used: goal.roundsUsed, max: goal.maxRounds });
 }
 
-/** One icon control, named for assistive technology and explained for a pointer. */
 function GoalAction({
   children,
   onClick,
@@ -483,10 +450,9 @@ function StatusIcon({ kind }: { kind: 'active' | 'waiting' | 'paused' | 'complet
   );
 }
 
-/** The dictionary key for a pause reason the server recorded. */
-const PAUSE_KEYS: Record<string, TranslationKey> = {
+const PAUSE_KEYS: Record<GoalPauseReason, TranslationKey> = {
   user: 'goal.pauseUser',
-  fork: 'goal.pauseFork',
+  fork: 'goal.pausedFork',
   needs_input: 'goal.pauseNeedsInput',
   round_limit: 'goal.pauseRoundLimit',
   execution_failed: 'goal.pauseExecutionFailed',
@@ -502,7 +468,7 @@ const PAUSE_KEYS: Record<string, TranslationKey> = {
 };
 
 /** An unrecognised reason is still a reason: say it stopped, not what it was. */
-function pauseKey(reason: string | null | undefined): TranslationKey {
+function pauseKey(reason: GoalPauseReason | undefined): TranslationKey {
   // Own entries only: a reason named `constructor` must not find Object.prototype's.
   return reason && Object.hasOwn(PAUSE_KEYS, reason) ? PAUSE_KEYS[reason] : 'goal.pauseUnknown';
 }

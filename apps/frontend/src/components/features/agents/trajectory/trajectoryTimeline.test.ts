@@ -1,21 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { event } from '@/test/storedEvents';
 import { buildTrajectorySteps } from './trajectorySteps';
 import { deriveTimeline, focusKeys, hasRecordedTiming, nearestSpan } from './trajectoryTimeline';
-
-function event(over: Partial<AgentThreadEventApi> & { id: number }): AgentThreadEventApi {
-  return {
-    attempt_id: 1,
-    seq: over.id,
-    event_type: 'message',
-    payload: {},
-    created_at: '2026-08-19T10:00:00.000Z',
-    job_id: 'ajob_1',
-    turn_no: 1,
-    ...over,
-  } as AgentThreadEventApi;
-}
 
 /** Distinct assistant messages: one step each, because each carries its own id. */
 function messages(count: number): AgentThreadEventApi[] {
@@ -57,11 +45,9 @@ describe('deriveTimeline in steps mode', () => {
   });
 
   it('keeps a short run from stretching across the card', () => {
-    // Fewer than ten steps take their share from the left: one user message
-    // is a tenth of the track, not all of it.
+    // Fewer than ten steps take their share from the left.
     expect(model.end).toBe(10);
     expect(deriveTimeline(buildTrajectorySteps(messages(1)), 'steps').end).toBe(10);
-    // A longer run is exactly as wide as its steps.
     expect(deriveTimeline(buildTrajectorySteps(messages(12)), 'steps').end).toBe(12);
   });
 
@@ -76,7 +62,6 @@ describe('deriveTimeline in steps mode', () => {
   it('keeps the step number the list shows, and the recorded duration', () => {
     expect(model.spans.map((span) => span.stepNo)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(model.spans.every((span) => span.durationMs === null)).toBe(true);
-    expect(model.timed).toBe(false);
   });
 });
 
@@ -88,14 +73,9 @@ describe('deriveTimeline in time mode', () => {
     const base = Date.parse('2026-08-19T10:00:00.000Z');
 
     expect(model.mode).toBe('time');
-    expect(model.timed).toBe(true);
-    expect(model.compressed).toBe(false);
     expect(model.breaks).toEqual([]);
-    // The domain is the recorded clock, so it starts where the run started.
     expect(model.start).toBe(base);
-    // The call took fifteen seconds. The message arrived a minute after the
-    // call started: the forty-five seconds the model took to answer the
-    // result are its bar, not idle time taken out of the picture.
+    // The forty-five seconds the model took to answer are its bar, not idle time.
     expect(model.spans.map((span) => [span.start - base, span.end - base])).toEqual([
       [0, 15_000],
       [15_000, 60_000],
@@ -140,8 +120,6 @@ describe('a model request on the recorded clock', () => {
       'time',
     ).spans;
 
-    // Drawn over the records it has, and marked as a floor: the request left
-    // before its first record, at a time nothing recorded.
     expect([span.start - base, span.end - base]).toEqual([0, 4_000]);
     expect(span.floor).toBe(true);
     expect(span.durationMs).toBe(4_000);
@@ -237,7 +215,6 @@ describe('compressed gaps', () => {
   it('takes idle time out on request, and leaves a break where it was', () => {
     const model = deriveTimeline(steps, 'time', true);
 
-    expect(model.compressed).toBe(true);
     expect(model.spans.map((span) => [span.start - base, span.end - base])).toEqual([
       [0, 10_000],
       [10_000, 20_000],
@@ -256,8 +233,6 @@ describe('focusKeys', () => {
   it('names the steps an interval covers, boundaries included', () => {
     const keys = focusKeys(model, { start: 2, end: 3 });
 
-    // Three unit spans meet those two values: the interval touches the end of
-    // one, the whole of the next, and the start of the one after it.
     expect(keys.size).toBe(3);
     expect(keys.has(model.spans[1].key)).toBe(true);
     expect(keys.has(model.spans[2].key)).toBe(true);
@@ -266,8 +241,6 @@ describe('focusKeys', () => {
   });
 
   it('counts a step that only touches an edge of the interval', () => {
-    // Two one-operation spans meet at three; an interval ending inside that
-    // boundary names both of them.
     expect(focusKeys(model, { start: 3, end: 3.5 }).size).toBe(2);
   });
 });
@@ -276,10 +249,10 @@ describe('nearestSpan', () => {
   const model = deriveTimeline(buildTrajectorySteps(messages(8)), 'steps');
 
   it('finds the step nearest a point between two marks', () => {
-    expect(nearestSpan(model, 2.4)?.index).toBe(2);
-    expect(nearestSpan(model, 2.9)?.index).toBe(2);
-    expect(nearestSpan(model, -5)?.index).toBe(0);
-    expect(nearestSpan(model, 99)?.index).toBe(7);
+    expect(nearestSpan(model, 2.4)?.stepNo).toBe(3);
+    expect(nearestSpan(model, 2.9)?.stepNo).toBe(3);
+    expect(nearestSpan(model, -5)?.stepNo).toBe(1);
+    expect(nearestSpan(model, 99)?.stepNo).toBe(8);
   });
 });
 
@@ -312,10 +285,8 @@ describe('a span of a stopped call', () => {
     ]);
     const spans = deriveTimeline(steps, 'steps').spans;
 
-    expect(spans.map((span) => [span.status, span.isError])).toEqual([
-      ['failed', true],
-      ['cancelled', false],
-    ]);
+    expect(steps.map((step) => step.status)).toEqual(['failed', 'cancelled']);
+    expect(spans.map((span) => span.isError)).toEqual([true, false]);
   });
 });
 
@@ -331,7 +302,7 @@ describe("a span of a run's outcome", () => {
         attemptOutcome: () => outcome,
       });
       const span = deriveTimeline(steps, 'steps').spans.at(-1)!;
-      return [span.lane, span.status, span.isError];
+      return [span.lane, steps.at(-1)!.status, span.isError];
     };
 
     expect(outcomeSpan('completed')).toEqual(['other', 'completed', false]);

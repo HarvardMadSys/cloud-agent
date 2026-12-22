@@ -1,15 +1,7 @@
-// The plan in a conversation's steps: which steps ran while one to-do was in
-// progress, and each run's to-do list.
-//
-// Both come from the recorded task calls alone, applied one by one by the
-// projection behind the To-dos and subagents window (`activityOverviewTasks`).
-// A step belongs to a to-do only when it was the one to-do in progress. With
-// none in progress, or several, the records do not say whose step it is, so it
-// belongs to none.
-//
-// The agent keeps one list through a conversation: a later run resumes its
-// session, and numbers go on. So names and statuses carry over from run to run,
-// but a run's steps belong to a to-do only once that run says it is on it.
+// The plan in a conversation's steps: which steps ran while one to-do was in progress, and each
+// run's to-do list, both from the recorded task calls alone. With no to-do in progress, or several,
+// a step belongs to none. Names and statuses carry over from run to run, since a later run resumes
+// the session, but a run's steps belong to a to-do only once that run says it is on it.
 
 import {
   applyTaskPatches,
@@ -23,7 +15,7 @@ import type { TrajectoryStep } from './trajectorySteps';
 
 /** Consecutive steps that ran while one to-do was in progress. */
 export interface TodoSection {
-  /** Stable while steps are added after it: from the key of its first step. */
+  /** From the key of its first step, so it is stable while steps are added after it. */
   key: string;
   jobId: string;
   /** The to-do's recorded number or id, when the runtime gave it one. */
@@ -33,7 +25,6 @@ export interface TodoSection {
   steps: TrajectoryStep[];
 }
 
-/** A run's to-do list as its calls left it. */
 export interface PlanTodos {
   tasks: ActivityTask[];
   /** Every to-do on the agent's list is here. False while the loaded calls leave some out. */
@@ -120,7 +111,6 @@ function addCreated(known: KnownList, call: RecordedCall, scope: string): void {
   }
 }
 
-/** Apply a call that names one to-do by its id. */
 function applyNamed(known: KnownList, call: RecordedCall, named: readonly ActivityTask[]): void {
   applyTaskPatches(known.list, call);
   for (const { id } of [...named, ...known.list.tasks.values()]) {
@@ -128,7 +118,6 @@ function applyNamed(known: KnownList, call: RecordedCall, named: readonly Activi
   }
 }
 
-/** Replace the list with the whole one a call recorded. */
 function replaceList(
   known: KnownList,
   activity: Parameters<typeof applyTaskSnapshot>[1],
@@ -164,8 +153,8 @@ function numberOfKey(key: string): number {
 }
 
 /**
- * Apply `step` to the agent's to-do list when it is an accepted task call of
- * the main agent. Returns whether it was one.
+ * Apply `step` to the agent's to-do list when it is an accepted task call of the main agent.
+ * Returns whether it was one.
  */
 function applyStep(known: KnownList, step: TrajectoryStep, index: number, scope: string): boolean {
   if (step.kind !== 'tool' || !step.toolName || step.payloadValue === undefined) return false;
@@ -194,10 +183,7 @@ function applyStep(known: KnownList, step: TrajectoryStep, index: number, scope:
   return true;
 }
 
-/**
- * When `step` begins an attempt, no to-do is in progress until a call of that
- * attempt says so.
- */
+/** When `step` begins an attempt, no to-do is in progress until a call of that attempt says so. */
 function beginAttempt(known: KnownList, last: TrajectoryStep, step: TrajectoryStep): void {
   if (last.jobId === step.jobId && last.attemptId === step.attemptId) return;
   // A run between them is not loaded, and may have changed the list.
@@ -219,8 +205,8 @@ function todosOf(known: KnownList): PlanTodos {
 }
 
 /**
- * What tells one to-do from another: its id, or without one its words and
- * which of the to-dos with those words it is, in the list's order.
+ * What tells one to-do from another: its id, or its words and its place among the to-dos with
+ * those words.
  */
 function identityOf(task: ActivityTask, list: TaskList): string {
   const { id, subject } = task;
@@ -231,7 +217,7 @@ function identityOf(task: ActivityTask, list: TaskList): string {
   return JSON.stringify([subject, alike.indexOf(task)]);
 }
 
-/** The one to-do in progress and what tells it from the others; null with none or several. */
+/** The one to-do in progress and its identity; null with several. */
 function onlyInProgress(list: TaskList): { task: ActivityTask; todo: string } | 'none' | null {
   const active = [...list.tasks.values()].filter((task) => task.status === 'in_progress');
   if (active.length > 1) return null;
@@ -249,8 +235,8 @@ const SECTION = 'section:';
 type InProgress = ReturnType<typeof onlyInProgress>;
 
 /**
- * The to-do `step` ran for: the one in progress before it, or the one its own
- * call put in progress when none was (`started`), which begins that to-do.
+ * The to-do `step` ran for: the one in progress before it, or the one its own call put in progress
+ * when none was (`started`).
  */
 function stepTodo(before: InProgress, after: InProgress, step: TrajectoryStep) {
   const started = before === 'none';
@@ -259,7 +245,6 @@ function stepTodo(before: InProgress, after: InProgress, step: TrajectoryStep) {
   return { ...found, started };
 }
 
-/** The section steps are being added to, and the attempt and to-do it is for. */
 interface OpenSection {
   section: TodoSection;
   scope: string;
@@ -267,8 +252,8 @@ interface OpenSection {
 }
 
 /**
- * A section that begins at `step`. Right after the message whose call `step`
- * is, when that call started the to-do, it begins with the message.
+ * A section that begins at `step`, or at the message whose call `step` is, when that call started
+ * the to-do.
  */
 function startSection(
   step: TrajectoryStep,
@@ -327,8 +312,8 @@ export function failedCount({ steps }: Pick<TodoSection, 'steps'>): number {
 }
 
 /**
- * How long the section took: from its first step's recorded start to its last
- * recorded end. Null when the records do not carry both.
+ * From its first step's recorded start to its last recorded end. Null when the records do not
+ * carry both.
  */
 export function sectionDuration({ steps }: Pick<TodoSection, 'steps'>): number | null {
   const start = Date.parse(steps[0].timing.startedAt ?? steps[0].at ?? '');
@@ -340,8 +325,8 @@ export function sectionDuration({ steps }: Pick<TodoSection, 'steps'>): number |
 }
 
 /**
- * The run's last words from the main agent: its latest message with text, and
- * whether it is final, with no call after it. Null when it wrote none.
+ * The run's last words from the main agent, and whether they are final, with no call after them.
+ * Null when it wrote none.
  */
 export function lastMessage(
   steps: readonly TrajectoryStep[],

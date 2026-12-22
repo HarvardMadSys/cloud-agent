@@ -52,6 +52,7 @@ import AdminSettingsPage from './page';
 import { applicationSnapshot, sandboxArchiveSettings, upgrades } from './settingsTestFixtures';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
 import { applyChanges } from '@/test/reviewedSettings';
+import { deferred } from '@/test/deferred';
 import { followAddressBar } from '../searchParamsTestFixtures';
 
 const list = vi.mocked(getAgentRunnerHosts);
@@ -82,16 +83,6 @@ async function advancedField(label: string) {
   expect(shown).not.toBeVisible();
   fireEvent.click(within(shown.closest('details')!).getByText('Advanced'));
   return editField(label);
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
 }
 
 const definitions: HostSettingDefinition[] = [

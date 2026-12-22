@@ -1,9 +1,7 @@
 'use client';
 
-// The files a sent prompt carried, as chips over its bubble: each file's name
-// and size, a folder upload as one chip with its file count. The agent reads
-// them under the sandbox's `/uploads`, which the workspace browser does not
-// list, so a chip names that path on hover and opens nothing.
+// The files a sent prompt carried, as chips over its bubble. The workspace browser does not list
+// `/uploads`, so a chip names the path on hover and opens nothing.
 
 import { useT } from '@/components/providers';
 import { formatBytes } from '@/lib/attachmentLimits';
@@ -21,7 +19,6 @@ interface SentChip {
   folder: boolean;
 }
 
-/** One chip per plain file and one per uploaded folder, in the order they were sent. */
 export function sentChips(files: AttachedFile[]): SentChip[] {
   const chips: SentChip[] = [];
   const folders = new Map<string, SentChip>();
@@ -60,9 +57,8 @@ export function sentChips(files: AttachedFile[]): SentChip[] {
 }
 
 /**
- * The files `message` carried: the turn's files when it is the transcript's
- * copy of the turn's prompt, the first user message that did not arrive
- * mid-turn. A turn that shows its prompt as a separate card puts them there.
+ * The files `message` carried: the turn's files when it is the transcript's copy of the turn's
+ * prompt.
  */
 export function filesSentWith(
   turn: Pick<ConversationTurnDescription, 'promptCard' | 'messages' | 'attachments'>,

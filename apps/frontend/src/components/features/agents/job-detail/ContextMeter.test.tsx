@@ -79,7 +79,6 @@ it.each([
   if (word) {
     expect(button).toHaveAccessibleName(new RegExp(`${word}$`));
     expect(button).toHaveTextContent(word);
-    // On a phone the word gives way to a mark whose shape differs too.
     const mark = word === 'High' ? 'high' : 'nearlyFull';
     expect(button.querySelector('svg')).toHaveAttribute('data-level', mark);
     expect(button).toHaveAccessibleDescription(/may compact the conversation/);
@@ -112,7 +111,6 @@ it('waits for the whole history, then keeps its number through a later read', ()
   rerender(meter(all));
   rerender(meter(all, { loading: true }));
   expect(screen.getByRole('button', { name: /38\.8k/ })).toBeInTheDocument();
-  // Another conversation starts empty again.
   rerender(meter([request(3, 50_000)], { loading: true, thread: 'b' }));
   expect(screen.queryByRole('button')).toBeNull();
 });
@@ -122,7 +120,6 @@ it('shows nothing from the first pages of a history whose read failed', () => {
   expect(screen.queryByRole('button')).toBeNull();
   const all = [request(1, 9_000), request(2, 38_800)];
   rerender(meter(all));
-  // A later read that fails leaves the whole history it had.
   rerender(meter(all, { failed: true }));
   expect(screen.getByRole('button', { name: /38\.8k/ })).toBeInTheDocument();
 });

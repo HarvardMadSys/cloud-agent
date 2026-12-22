@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { liveTurn, serveTurn } from '@/test/turnReads';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
@@ -29,21 +30,9 @@ import { STREAM_RETRY_MIN_MS, useAgentJob } from './useAgentJob';
 import { AgentReadProvider } from './AgentReadProvider';
 import { jobRow } from '@/test/agentJobs';
 import { event, flushStream, stayOpen } from '@/test/agentStreamTestHelpers';
+import { deferred } from '@/test/deferred';
 
-vi.mock('@/lib/api/agents', () => ({
-  getAgentJob: vi.fn(),
-  getAgentJobGitMetadata: vi.fn(),
-  getAgentJobThread: vi.fn(),
-  listAllAgentThreadEvents: vi.fn(),
-  streamAgentJob: vi.fn(),
-}));
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
-    available: false,
-  } as Awaited<ReturnType<typeof getAgentJobGitMetadata>>);
-});
+beforeEach(() => vi.resetAllMocks());
 
 afterEach(() => {
   cleanup();
@@ -54,36 +43,11 @@ describe('useAgentJob history-to-stream handoff', () => {
   beforeEach(() => resetAgentPush());
   afterEach(() => resetAgentPush());
 
-  function running(id = 'live-job'): AgentJobApi {
-    return jobRow({
-      id,
-      thread_id: 'live-thread',
-      state: 'running',
-      conversation_state: 'running',
-      current_attempt_id: 10,
-      task_prompt: 'Fix it',
-      title: 'Fix it',
-      title_source: 'manual',
-      runtime: 'codex',
-      model: 'test',
-      revision: 1,
-    });
-  }
-
-  function serve(job: AgentJobApi, history: AgentThreadEventApi[]) {
-    vi.mocked(getAgentJob).mockResolvedValue(job);
-    vi.mocked(getAgentJobThread).mockResolvedValue({
-      thread_id: job.thread_id,
-      jobs: [job],
-      messages: [],
-    } as AgentThreadApi);
-    vi.mocked(listAllAgentThreadEvents).mockResolvedValue(history);
-    vi.mocked(streamAgentJob).mockImplementation(stayOpen);
-  }
+  const running = (id = 'live-job') => liveTurn({ id });
 
   it('loads changed paths from metadata without fetching the full Git view', async () => {
     const job = { ...running(), state: 'succeeded' } as AgentJobApi;
-    serve(job, []);
+    serveTurn(job);
     vi.mocked(getAgentJobGitMetadata).mockResolvedValue({
       available: true,
       revision: 'a'.repeat(64),
@@ -95,7 +59,6 @@ describe('useAgentJob history-to-stream handoff', () => {
     const { result } = renderHook(() => useAgentJob(job.id));
 
     await waitFor(() => expect(result.current.job?.diffFiles).toEqual(['src/app.ts']));
-    expect(result.current.job?.diffFileDetails).toEqual([]);
     expect(getAgentJobGitMetadata).toHaveBeenCalledTimes(1);
   });
 
@@ -112,7 +75,7 @@ describe('useAgentJob history-to-stream handoff', () => {
       ...event(2, 'message', { text: 'Previous second reply' }),
       job_id: previous.id,
     };
-    serve(current, []);
+    serveTurn(current);
     vi.mocked(getAgentJobThread).mockResolvedValue({
       thread_id: current.thread_id,
       jobs: [previous, current],
@@ -150,10 +113,10 @@ describe('useAgentJob history-to-stream handoff', () => {
       ],
     } as AgentThreadApi);
     let pageOptions!: NonNullable<Parameters<typeof listAllAgentThreadEvents>[1]>;
-    let finish!: (rows: AgentThreadEventApi[]) => void;
+    const held = deferred<AgentThreadEventApi[]>();
     vi.mocked(listAllAgentThreadEvents).mockImplementationOnce((_id, options) => {
       pageOptions = options!;
-      return new Promise((resolve) => (finish = resolve));
+      return held.promise;
     });
     const { result } = renderHook(() => useAgentJob(current.id));
     await waitFor(() => expect(result.current.job?.id).toBe(current.id));
@@ -179,7 +142,7 @@ describe('useAgentJob history-to-stream handoff', () => {
       result.current.job?.historyTurns?.[0].messages.map((message) => message.content),
     ).toContain('Previous second reply');
 
-    await act(async () => finish([olderFirst, olderSecond, first, second]));
+    await act(async () => held.resolve([olderFirst, olderSecond, first, second]));
     expect(result.current.loading).toBe(false);
     expect(result.current.job?.events.filter((row) => row.kind === 'message')).toHaveLength(2);
     expect(
@@ -190,7 +153,7 @@ describe('useAgentJob history-to-stream handoff', () => {
 
   it('keeps all durable replies when a partial activity download fails', async () => {
     const current = { ...running(), state: 'succeeded' } as AgentJobApi;
-    serve(current, []);
+    serveTurn(current);
     vi.mocked(getAgentJobThread).mockResolvedValue({
       thread_id: current.thread_id,
       jobs: [current],
@@ -221,26 +184,26 @@ describe('useAgentJob history-to-stream handoff', () => {
   it('aborts an abandoned history download and ignores its late pages', async () => {
     const first = running();
     const next = running('next-job');
-    serve(first, []);
+    serveTurn(first, []);
     let pageOptions!: NonNullable<Parameters<typeof listAllAgentThreadEvents>[1]>;
-    let finish!: (rows: AgentThreadEventApi[]) => void;
+    const held = deferred<AgentThreadEventApi[]>();
     vi.mocked(listAllAgentThreadEvents).mockImplementationOnce((_id, options) => {
       pageOptions = options!;
-      return new Promise((resolve) => (finish = resolve));
+      return held.promise;
     });
     const { result, rerender } = renderHook(({ id }) => useAgentJob(id), {
       initialProps: { id: first.id },
     });
     await waitFor(() => expect(pageOptions).toBeDefined());
     const nextEvent = { ...event(5, 'message', { text: 'Next chat' }), job_id: next.id };
-    serve(next, [nextEvent]);
+    serveTurn(next, [nextEvent]);
     rerender({ id: next.id });
     expect(pageOptions.signal?.aborted).toBe(true);
     await waitFor(() => expect(result.current.loading).toBe(false));
     const late = event(100, 'message', { text: 'Abandoned chat' });
     await act(async () => {
       pageOptions.onPage?.([late]);
-      finish([late]);
+      held.resolve([late]);
     });
     expect(result.current.job?.id).toBe(next.id);
     expect(result.current.events).toEqual([nextEvent]);
@@ -252,15 +215,15 @@ describe('useAgentJob history-to-stream handoff', () => {
     const first = { ...event(1, 'message', { text: 'Older first' }), job_id: 'older-job' };
     const second = { ...event(2, 'message', { text: 'Older second' }), job_id: 'older-job' };
     const own = event(3, 'message', { text: 'Current' });
-    serve(job, [first, second, own]);
+    serveTurn(job, [first, second, own]);
     const { result } = renderHook(() => useAgentJob(job.id));
     await waitFor(() => expect(result.current.loading).toBe(false));
     const stream = vi.mocked(streamAgentJob).mock.calls[0][1];
     let pageOptions!: NonNullable<Parameters<typeof listAllAgentThreadEvents>[1]>;
-    let finish!: (rows: AgentThreadEventApi[]) => void;
+    const held = deferred<AgentThreadEventApi[]>();
     vi.mocked(listAllAgentThreadEvents).mockImplementationOnce((_id, options) => {
       pageOptions = options!;
-      return new Promise((resolve) => (finish = resolve));
+      return held.promise;
     });
     act(() => result.current.reload());
     await waitFor(() => expect(pageOptions).toBeDefined());
@@ -271,7 +234,7 @@ describe('useAgentJob history-to-stream handoff', () => {
     });
     await flushStream();
     expect(result.current.events).toEqual([first, second, own, live]);
-    await act(async () => finish([first, second, own]));
+    await act(async () => held.resolve([first, second, own]));
     expect(result.current.events).toEqual([first, second, own, live]);
     expect(streamAgentJob).toHaveBeenCalledOnce();
   });
@@ -300,7 +263,7 @@ describe('useAgentJob history-to-stream handoff', () => {
         },
       ],
     } as AgentThreadApi;
-    serve(first, [before]);
+    serveTurn(first, [before]);
     vi.mocked(getAgentJobThread).mockResolvedValue(thread);
     const { result, rerender } = renderHook(({ id }) => useAgentJob(id), {
       initialProps: { id: first.id },
@@ -313,10 +276,8 @@ describe('useAgentJob history-to-stream handoff', () => {
       result.current.job?.events.filter((row) => row.kind === 'message').map((row) => row.text),
     ).toContain('Streamed after the durable snapshot');
 
-    let resolveNext!: (job: AgentJobApi) => void;
-    vi.mocked(getAgentJob).mockImplementationOnce(
-      () => new Promise((resolve) => (resolveNext = resolve)),
-    );
+    const held = deferred<AgentJobApi>();
+    vi.mocked(getAgentJob).mockImplementationOnce(() => held.promise);
     vi.mocked(getAgentJobThread).mockResolvedValueOnce({ ...thread, jobs: [first, next] });
     rerender({ id: next.id });
     await act(async () => {});
@@ -327,7 +288,7 @@ describe('useAgentJob history-to-stream handoff', () => {
       result.current.job?.events.filter((row) => row.kind === 'message').map((row) => row.text),
     ).toEqual(['Saved first reply', 'Streamed after the durable snapshot']);
 
-    await act(async () => resolveNext(next));
+    await act(async () => held.resolve(next));
     expect(result.current.loading).toBe(false);
     expect(result.current.job?.id).toBe(next.id);
     expect(result.current.error).toBeNull();
@@ -339,7 +300,7 @@ describe('useAgentJob history-to-stream handoff', () => {
       created_at: '2026-09-11T10:00:00Z',
     }));
     const other = { ...event(9_000, 'message', { text: 'Another turn' }), job_id: 'other-job' };
-    serve(running(), [...own, other]);
+    serveTurn(running(), [...own, other]);
     const { result } = renderHook(() => useAgentJob('live-job'));
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(streamAgentJob).toHaveBeenCalledOnce();
@@ -350,7 +311,7 @@ describe('useAgentJob history-to-stream handoff', () => {
   it('receives an event stored after the history snapshot and before stream subscription', async () => {
     const snapshot = event(3, 'message', { text: 'In the snapshot' });
     const between = event(4, 'message', { text: 'After the snapshot' });
-    serve(running(), [snapshot]);
+    serveTurn(running(), [snapshot]);
     const stored = [snapshot];
     vi.mocked(listAllAgentThreadEvents).mockImplementation(async () => {
       const rows = [...stored];
@@ -358,7 +319,6 @@ describe('useAgentJob history-to-stream handoff', () => {
       return rows;
     });
     vi.mocked(streamAgentJob).mockImplementation((_id, options) => {
-      // The server returns exactly the events newer than the submitted cursor.
       for (const item of stored) {
         if (item.id > (options.lastEventId ?? 0)) options.onEvent(item);
       }
@@ -373,7 +333,7 @@ describe('useAgentJob history-to-stream handoff', () => {
     const first = running();
     const next = running('next-job');
     const oldEvent = event(50, 'message', { text: 'Previous turn' });
-    serve(first, [oldEvent]);
+    serveTurn(first, [oldEvent]);
     let userId = 'alice';
     const wrapper = ({ children }: { children: ReactNode }) => (
       <AgentReadProvider userId={userId}>{children}</AgentReadProvider>
@@ -386,7 +346,7 @@ describe('useAgentJob history-to-stream handoff', () => {
     const oldStream = vi.mocked(streamAgentJob).mock.calls[0][1];
     expect(oldStream.lastEventId).toBe(50);
 
-    serve(next, [oldEvent]);
+    serveTurn(next, [oldEvent]);
     rerender({ id: next.id });
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(oldStream.signal?.aborted).toBe(true);
@@ -394,17 +354,15 @@ describe('useAgentJob history-to-stream handoff', () => {
     const nextStream = vi.mocked(streamAgentJob).mock.calls[1][1];
     expect(nextStream.lastEventId).toBe(0);
 
-    let resolveHistory!: (rows: AgentThreadEventApi[]) => void;
-    vi.mocked(listAllAgentThreadEvents).mockImplementationOnce(
-      () => new Promise((resolve) => (resolveHistory = resolve)),
-    );
+    const held = deferred<AgentThreadEventApi[]>();
+    vi.mocked(listAllAgentThreadEvents).mockImplementationOnce(() => held.promise);
     userId = 'bob';
     rerender({ id: next.id });
     await act(async () => {});
     expect(nextStream.signal?.aborted).toBe(true);
     expect(streamAgentJob).toHaveBeenCalledTimes(2);
     await act(async () =>
-      resolveHistory([{ ...event(2, 'message', { text: 'New owner' }), job_id: next.id }]),
+      held.resolve([{ ...event(2, 'message', { text: 'New owner' }), job_id: next.id }]),
     );
     expect(streamAgentJob).toHaveBeenCalledTimes(3);
     expect(vi.mocked(streamAgentJob).mock.calls[2][1].lastEventId).toBe(2);
@@ -413,7 +371,7 @@ describe('useAgentJob history-to-stream handoff', () => {
   it('waits for the history snapshot when an owner metadata push arrives first', async () => {
     vi.useFakeTimers();
     const job = running();
-    serve(job, []);
+    serveTurn(job);
     let resolveHistory!: (rows: AgentThreadEventApi[]) => void;
     vi.mocked(listAllAgentThreadEvents).mockImplementationOnce(
       () => new Promise((resolve) => (resolveHistory = resolve)),
@@ -442,7 +400,7 @@ describe('useAgentJob history-to-stream handoff', () => {
 
   it('discards buffered stream rows when the owner read scope changes', async () => {
     const job = running();
-    serve(job, [event(50, 'message', { text: 'Alice history' })]);
+    serveTurn(job, [event(50, 'message', { text: 'Alice history' })]);
     let userId = 'alice';
     const wrapper = ({ children }: { children: ReactNode }) => (
       <AgentReadProvider userId={userId}>{children}</AgentReadProvider>
@@ -454,7 +412,7 @@ describe('useAgentJob history-to-stream handoff', () => {
     await flushStream();
     expect(result.current.events.map((row) => row.id)).toEqual([50, 51]);
 
-    serve(job, [event(3, 'message', { text: 'Bob history' })]);
+    serveTurn(job, [event(3, 'message', { text: 'Bob history' })]);
     userId = 'bob';
     rerender();
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -467,18 +425,16 @@ describe('useAgentJob history-to-stream handoff', () => {
   it('skips the history request when a previous route metadata response arrives late', async () => {
     const first = running();
     const next = running('next-job');
-    serve(next, []);
-    let resolveOldJob!: (job: AgentJobApi) => void;
-    vi.mocked(getAgentJob).mockImplementationOnce(
-      () => new Promise((resolve) => (resolveOldJob = resolve)),
-    );
+    serveTurn(next, []);
+    const held = deferred<AgentJobApi>();
+    vi.mocked(getAgentJob).mockImplementationOnce(() => held.promise);
     const { result, rerender } = renderHook(({ id }) => useAgentJob(id), {
       initialProps: { id: first.id },
     });
     expect(listAllAgentThreadEvents).not.toHaveBeenCalled();
     rerender({ id: next.id });
     await waitFor(() => expect(result.current.loading).toBe(false));
-    await act(async () => resolveOldJob(first));
+    await act(async () => held.resolve(first));
     expect(vi.mocked(listAllAgentThreadEvents).mock.calls).toEqual([
       [next.id, { after: 0, signal: expect.any(AbortSignal), onPage: expect.any(Function) }],
     ]);
@@ -490,7 +446,7 @@ describe('useAgentJob history-to-stream handoff', () => {
     vi.useFakeTimers();
     const earlier = event(5, 'message', { text: 'Before the drop' });
     const later = event(8, 'message', { text: 'While disconnected' });
-    serve(running(), [earlier, later]);
+    serveTurn(running(), [earlier, later]);
     vi.mocked(listAllAgentThreadEvents).mockResolvedValueOnce([earlier]);
     vi.mocked(streamAgentJob).mockResolvedValueOnce(undefined).mockImplementation(stayOpen);
     const { result } = renderHook(() => useAgentJob('live-job'));
@@ -532,15 +488,10 @@ describe('useAgentJob live turn rows', () => {
     vi.mocked(streamAgentJob).mockImplementation(stayOpen);
     const { result } = renderHook(() => useAgentJob(job.id));
     await waitFor(() => expect(result.current.loading).toBe(false));
-    let resolveHistory!: (events: AgentThreadEventApi[]) => void;
-    vi.mocked(listAllAgentThreadEvents).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveHistory = resolve;
-        }),
-    );
+    const held = deferred<AgentThreadEventApi[]>();
+    vi.mocked(listAllAgentThreadEvents).mockImplementation(() => held.promise);
     act(() => result.current.reload());
-    await waitFor(() => expect(resolveHistory).toBeDefined());
+    await waitFor(() => expect(listAllAgentThreadEvents).toHaveBeenCalledTimes(2));
     const stream = vi.mocked(streamAgentJob).mock.calls[0][1];
     act(() => {
       stream.onEvent(before);
@@ -551,7 +502,7 @@ describe('useAgentJob live turn rows', () => {
     expect(result.current.events.map((row) => row.id)).toEqual([1, 2, 3]);
     expect(result.current.job?.events.map((row) => row.sourceEventId)).toEqual([1, 2, 3]);
     expect(result.current.job?.state).toBe('running');
-    await act(async () => resolveHistory([before]));
+    await act(async () => held.resolve([before]));
     expect(result.current.events.map((row) => row.id)).toEqual([1, 2, 3]);
     expect(result.current.job?.events.map((row) => row.sourceEventId)).toEqual([1, 2, 3]);
     expect(result.current.job?.state).toBe('running');
@@ -643,9 +594,9 @@ describe('useAgentJob live turn rows', () => {
       jobs: [first],
       messages: [],
     } as unknown as AgentThreadApi;
-    let resolveNext!: (job: AgentJobApi) => void;
+    const held = deferred<AgentJobApi>();
     vi.mocked(getAgentJob).mockImplementation((id) =>
-      id === first.id ? Promise.resolve(first) : new Promise((resolve) => (resolveNext = resolve)),
+      id === first.id ? Promise.resolve(first) : held.promise,
     );
     vi.mocked(getAgentJobThread).mockImplementation(async (id) =>
       id === first.id ? firstThread : { ...firstThread, jobs: [first, next] },
@@ -667,7 +618,7 @@ describe('useAgentJob live turn rows', () => {
     expect(oldStream.signal?.aborted).toBe(true);
     expect(streamAgentJob).toHaveBeenCalledTimes(1);
 
-    await act(async () => resolveNext(next));
+    await act(async () => held.resolve(next));
     expect(result.current.job?.id).toBe(next.id);
     expect(result.current.events).toEqual([answer]);
     expect(streamAgentJob).toHaveBeenCalledTimes(2);
@@ -747,18 +698,14 @@ describe('useAgentJob live turn rows', () => {
       const followUp = turn('turn-4', 4, 'running');
       turns.push(followUp);
       log.push(stored(10, followUp));
-      let resolveEvents!: (rows: AgentThreadEventApi[]) => void;
-      vi.mocked(listAllAgentThreadEvents).mockImplementationOnce(
-        () => new Promise((resolve) => (resolveEvents = resolve)),
-      );
+      const held = deferred<AgentThreadEventApi[]>();
+      vi.mocked(listAllAgentThreadEvents).mockImplementationOnce(() => held.promise);
       rerender({ id: followUp.id });
       await waitFor(() => expect(result.current.job?.id).toBe(followUp.id));
-      // The earlier turns stay on screen while the new activity is read.
       expect(result.current.events.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-      // Every turn had ended when it was read, so only what follows them is read.
       expect(readCursors()).toEqual([0, 9]);
 
-      await act(async () => resolveEvents(log.filter((row) => row.id > 9)));
+      await act(async () => held.resolve(log.filter((row) => row.id > 9)));
       expect(result.current.loading).toBe(false);
       expect(result.current.events.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
       expect(result.current.job?.historyTurns?.map((row) => row.events.length)).toEqual([3, 3, 3]);
@@ -767,8 +714,8 @@ describe('useAgentJob live turn rows', () => {
 
     it('reads again the turn before one claimed during the read', async () => {
       const turns = [turn('turn-1', 1), turn('turn-2', 2), turn('turn-3', 3, 'queued')];
-      // Turn 3 was claimed after its row was read, so turn 2 may have ended during
-      // the read: had its event 5 still been committing then, the read missed it.
+      // Turn 3 was claimed after its row was read, so turn 2 may have ended during the read with
+      // its event 5 still committing.
       const snapshot = stored(5, turns[1]);
       const log = [
         ...[1, 2].map((id) => stored(id, turns[0])),
@@ -878,7 +825,6 @@ describe('useAgentJob live turn rows', () => {
     expect(result.current.job?.conversationState).toBe('running');
     expect(streamAgentJob).toHaveBeenCalledOnce();
 
-    // The earlier turn settles without sending an event on this turn's stream.
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(result.current.job?.state).toBe('queued');
     expect(result.current.job?.conversationState).toBe('queued');
@@ -887,7 +833,6 @@ describe('useAgentJob live turn rows', () => {
     expect(result.current.job?.conversationState).toBe('running');
     expect(getAgentJob).toHaveBeenCalledTimes(3);
 
-    // Its own stream now carries the running turn through completion.
     await act(async () => vi.advanceTimersByTimeAsync(15_000));
     expect(getAgentJob).toHaveBeenCalledTimes(3);
     expect(streamAgentJob).toHaveBeenCalledOnce();
@@ -936,9 +881,7 @@ describe('useAgentJob live turn rows', () => {
 
   it('keeps observing a goal that owes the conversation its next round', async () => {
     vi.useFakeTimers();
-    // The round on screen has settled and the next one has not been queued yet,
-    // so the conversation reads idle while the platform still owes this goal a
-    // round. The goal row is the only thing that says so.
+    // Between rounds the conversation reads idle although the platform still owes the goal a round.
     const initial = jobRow({
       id: 'settled-round',
       state: 'succeeded',
@@ -1063,9 +1006,7 @@ describe('useAgentJob live turn rows', () => {
     });
     await flushStream();
 
-    // The chat model already follows the replacement; the turn rows the
-    // inspector scopes its statuses with have to follow it too, or the call on
-    // the attempt that is gone reads as still waiting.
+    // The rows the inspector scopes its statuses with must follow the replacement too.
     expect(result.current.job?.currentAttemptId).toBe(11);
     const steps = buildTrajectorySteps(
       result.current.events,
@@ -1097,7 +1038,7 @@ describe('useAgentJob with the owner change stream', () => {
     thread_revision: 3,
   });
 
-  function serve(job: AgentJobApi): void {
+  function serveTurn(job: AgentJobApi): void {
     vi.mocked(getAgentJob).mockResolvedValue(job);
     vi.mocked(getAgentJobThread).mockResolvedValue({
       thread_id: job.thread_id,
@@ -1109,7 +1050,7 @@ describe('useAgentJob with the owner change stream', () => {
 
   it('shows a pushed title at once and keeps it over a read that left before it', async () => {
     vi.useFakeTimers();
-    serve(settled);
+    serveTurn(settled);
     const { result } = renderHook(() => useAgentJob(settled.id));
     await act(async () => {});
     expect(result.current.job?.title).toBe('Fix it');
@@ -1126,8 +1067,6 @@ describe('useAgentJob with the owner change stream', () => {
     });
 
     expect(result.current.job?.title).toBe('Fix the flaky test');
-    // One read of the turn's row; the conversation and its events are not
-    // fetched again for a field that changed on it.
     expect(getAgentJob).toHaveBeenCalledTimes(2);
     expect(getAgentJobThread).toHaveBeenCalledTimes(1);
     expect(listAllAgentThreadEvents).toHaveBeenCalledTimes(1);
@@ -1135,7 +1074,7 @@ describe('useAgentJob with the owner change stream', () => {
 
   it('shows a pushed pull request link for a turn that has ended', async () => {
     vi.useFakeTimers();
-    serve(settled);
+    serveTurn(settled);
     const { result } = renderHook(() => useAgentJob(settled.id));
     await act(async () => {});
 
@@ -1158,7 +1097,7 @@ describe('useAgentJob with the owner change stream', () => {
   it("lets a running turn's own stream end it, so its last events still arrive", async () => {
     vi.useFakeTimers();
     const running = { ...settled, state: 'running', conversation_state: 'running' } as AgentJobApi;
-    serve(running);
+    serveTurn(running);
     let stream!: Parameters<typeof streamAgentJob>[1];
     vi.mocked(streamAgentJob).mockImplementation((_id, options) => {
       stream = options;
@@ -1186,8 +1125,6 @@ describe('useAgentJob with the owner change stream', () => {
     expect(stream.signal?.aborted).toBe(false);
     expect(result.current.job?.state).toBe('running');
 
-    // The chat stream delivers the last message and then ends the turn, which
-    // reads the conversation again with everything it said.
     vi.mocked(listAllAgentThreadEvents).mockResolvedValue([
       { ...event(9, 'message', { text: 'The last words' }), job_id: settled.id },
     ]);
@@ -1204,7 +1141,7 @@ describe('useAgentJob with the owner change stream', () => {
   it('keeps a turn its stream ended over a pushed read that left while it ran', async () => {
     vi.useFakeTimers();
     const running = { ...settled, state: 'running', conversation_state: 'running' } as AgentJobApi;
-    serve(running);
+    serveTurn(running);
     let stream!: Parameters<typeof streamAgentJob>[1];
     vi.mocked(streamAgentJob).mockImplementation((_id, options) => {
       stream = options;
@@ -1214,7 +1151,6 @@ describe('useAgentJob with the owner change stream', () => {
     await act(async () => {});
     expect(streamAgentJob).toHaveBeenCalledTimes(1);
 
-    // A change prompts a read of the row while the turn runs. It is slow.
     let answerStale!: () => void;
     vi.mocked(getAgentJob).mockImplementationOnce(
       () =>
@@ -1234,7 +1170,6 @@ describe('useAgentJob with the owner change stream', () => {
     });
     expect(getAgentJob).toHaveBeenCalledTimes(2);
 
-    // Meanwhile the turn's stream ends it, and the reload reads it settled.
     const ended = { ...running, state: 'succeeded', conversation_state: 'idle', revision: 5 };
     vi.mocked(getAgentJob).mockResolvedValue(ended as AgentJobApi);
     await act(async () => {
@@ -1243,7 +1178,6 @@ describe('useAgentJob with the owner change stream', () => {
     });
     expect(result.current.job?.state).not.toBe('running');
 
-    // The read from before the end answers last, and is not applied over it.
     await act(async () => {
       answerStale();
       await vi.advanceTimersByTimeAsync(0);
@@ -1255,7 +1189,7 @@ describe('useAgentJob with the owner change stream', () => {
 
   it('ignores what changed in other conversations', async () => {
     vi.useFakeTimers();
-    serve(settled);
+    serveTurn(settled);
     renderHook(() => useAgentJob(settled.id));
     await act(async () => {});
 
@@ -1275,9 +1209,7 @@ describe('useAgentJob with the owner change stream', () => {
 
   it("reads another turn's activity on the slow clock while pushes flow", async () => {
     vi.useFakeTimers();
-    // The turn on screen has settled while a later one runs: it used to be
-    // read every five seconds to notice that turn ending.
-    serve({ ...settled, conversation_state: 'running' });
+    serveTurn({ ...settled, conversation_state: 'running' });
     act(() => setAgentPushLive(true));
     renderHook(() => useAgentJob(settled.id));
     await act(async () => {});

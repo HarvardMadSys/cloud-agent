@@ -14,6 +14,7 @@ import {
 import { openTask, resetTaskOpenings } from './taskOpening';
 import { useAgentJob } from './useAgentJob';
 import { jobRow } from '@/test/agentJobs';
+import { deferred } from '@/test/deferred';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentJob: vi.fn(),
@@ -41,14 +42,6 @@ const thread = {
   jobs: [finished],
   messages: [],
 } as AgentThreadApi;
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((yes) => {
-    resolve = yes;
-  });
-  return { promise, resolve };
-}
 
 beforeEach(() => {
   resetTaskOpenings();

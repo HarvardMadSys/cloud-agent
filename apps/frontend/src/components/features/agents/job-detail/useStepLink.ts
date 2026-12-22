@@ -1,12 +1,8 @@
 'use client';
 
-// The step in the inspector, in the page's address: `#run-2/step-tool:1:toolu_x`.
-// Selecting a step writes its fragment, closing the inspector clears it, and an
-// address that names a step opens the Trajectory tab and selects it once the
-// page has read its run. The fragment survives the page moving to a newer run
-// (`showTurn` keeps it), and a run number names the same run on every turn's
-// address, so a link keeps working after more runs. Once the page has read
-// every step, a fragment that names none of them is taken out, with a note.
+// The step in the inspector, in the page's address: `#run-2/step-tool:1:toolu_x`. An address that
+// names a step opens the Trajectory tab and selects it once the page has read its run. A run number
+// names the same run on every turn's address, so a link keeps working after more runs.
 
 import { useCallback, useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
@@ -16,10 +12,7 @@ import type { InspectorSelection } from '../trajectory/trajectoryInspectorTabs';
 import { isStepAnchor, stepAnchor, stepFromAnchor } from '../trajectory/trajectoryNavigation';
 import type { TrajectoryStep } from '../trajectory/trajectorySteps';
 
-/**
- * Put `fragment` in the address, or take a step's fragment out, in place:
- * selecting steps adds no history entries for Back to walk through.
- */
+/** Replaces in place, so selecting steps adds no history entries for Back to walk through. */
 function showFragment(fragment: string): void {
   const { pathname, search, hash } = window.location;
   const next = fragment ? `#${fragment}` : '';
@@ -35,7 +28,7 @@ export function useStepLink({
   selectStep,
 }: {
   inspector: InspectorSelection | null;
-  /** The built steps: empty until the Trajectory tab or the inspector needs them. */
+  /** Empty until the Trajectory tab or the inspector needs them. */
   steps: TrajectoryStep[];
   /** `steps` are built from every event of the conversation: no more are on their way. */
   complete: boolean;
@@ -43,8 +36,7 @@ export function useStepLink({
   selectStep: (key: string) => void;
 }): void {
   const t = useT();
-  // A fragment the address named and the page has not selected yet: its run
-  // may still be loading.
+  // A fragment the address named and the page has not selected yet: its run may still be loading.
   const pending = useRef<string | null>(null);
   const missing = t('trajectory.linkMissing');
   const latest = useRef({ steps, complete, openTrajectory, selectStep, missing });
@@ -58,7 +50,7 @@ export function useStepLink({
       pending.current = null;
       latest.current.selectStep(step.key);
     } else if (latest.current.complete) {
-      // Every step is read and none is the one named: a stale or mistyped link.
+      // A stale or mistyped link.
       pending.current = null;
       showFragment('');
       toast(latest.current.missing);

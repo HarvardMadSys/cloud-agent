@@ -3,7 +3,6 @@ import type { AgentGitWorkspaceMetadataApi } from '@/lib/api/agents';
 import type { AgentDiffFile, AgentJob, AgentWorkspaceGitChange } from '../types';
 
 export interface WorkspaceGitOptions {
-  patch?: string | null;
   gitMetadata?: AgentGitWorkspaceMetadataApi | null;
   gitMetadataPending?: boolean;
 }
@@ -34,13 +33,11 @@ function changedPaths(changes: AgentWorkspaceGitChange[] | undefined): string[] 
   return paths;
 }
 
-export function workspaceGitProjection(
-  parsedFiles: string[],
-  options: WorkspaceGitOptions,
-): WorkspaceGitProjection {
+/** The workspace's Git status as the job's fields. */
+export function workspaceGitProjection(options: WorkspaceGitOptions): WorkspaceGitProjection {
   const metadata = options.gitMetadata;
   return {
-    diffFiles: typeof options.patch === 'string' ? parsedFiles : changedPaths(metadata?.changes),
+    diffFiles: changedPaths(metadata?.changes),
     ...(metadata ? { workspaceGitChanges: metadata.changes } : {}),
     ...(metadata?.revision ? { workspaceGitRevision: metadata.revision } : {}),
     ...(options.gitMetadataPending ? { workspaceGitMetadataPending: true } : {}),

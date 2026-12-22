@@ -4,12 +4,8 @@ import { useT } from '@/components/providers';
 import type { ResizablePane } from './useResizablePane';
 
 /**
- * The draggable seam between two panes.
- *
- * The hit area is 5px wide with a 1px line drawn inside it, so the seam still
- * reads as the panel border it replaces while being wide enough to grab. It is
- * a focusable `separator`, which is what makes the width reachable by keyboard
- * (arrows nudge, Home/End jump, double-click resets).
+ * The draggable seam between two panes: a 5px hit area with a 1px line in it, focusable so the
+ * width is reachable by keyboard.
  */
 export function PaneResizer({
   pane,

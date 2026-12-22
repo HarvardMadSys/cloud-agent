@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
-import { terminalListing } from '@/test/terminals';
+import { answerQueue } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -9,87 +9,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cancelAgentJob, getAgentJobFiles } from '@/lib/api/agents';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { JobDetail } from './JobDetail';
-import type { AgentJob } from './types';
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/ajob_full',
-}));
-
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  cancelAgentJob: vi.fn(),
-  getAgentConfig: vi.fn().mockResolvedValue(
-    agentConfig({
-      repos: ['owner/repository'],
-      runtimes: ['claude-code'],
-      ...offering(['qwen-test']),
-      github_connected: true,
-    }),
-  ),
-  getAgentJob: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentJobGit: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentJobGitMetadata: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentTrajectoryTimings: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentAttemptTelemetry: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
-  getAgentJobFiles: vi.fn(),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [] }),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  getThreadQueue: vi.fn().mockImplementation(async (threadId: string) => ({
-    thread_id: threadId,
-    pending_messages: [],
-    queue_paused_reason: null,
-    latest_job_id: 'ajob_full',
-    latest_turn_no: 1,
-    latest_job_state: 'running',
-  })),
-}));
-
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue([]) }));
+answerQueue('ajob_full', 'running');
 
 /** A run still working, so an Escape that reaches the page would stop it. */
-const RUNNING: AgentJob = {
+const RUNNING = displayJob({
   id: 'ajob_full',
-  threadId: 'ajob_full',
-  turnNo: 1,
   title: 'Write the schema notes',
   prompt: 'Write the schema notes',
   state: 'running',
-  conversationState: 'running',
-  repo: 'owner/repository',
-  baseRef: 'dev',
-  baseSha: 'abcdef1',
-  branch: 'agent/ajob_full',
-  runtime: 'claude-code',
-  model: 'qwen-test',
-  modelConnectionId: TEST_CONNECTION,
-  sandbox: 'container',
-  attempts: [{ no: 1, status: 'live' }],
-  currentAttemptNo: 1,
-  events: [],
-  diffFiles: [],
-  diffStat: { add: 0, del: 0 },
-  gates: [],
-};
+});
 
 beforeEach(() => {
   vi.mocked(cancelAgentJob).mockReset().mockResolvedValue({ id: 'ajob_full' });
@@ -125,7 +54,6 @@ describe('the workspace in full screen', () => {
     expect(workspace).toHaveAttribute('data-full-screen', 'true');
     expect(workspace).toHaveClass('fixed', 'inset-0');
     expect(workspace).not.toHaveClass('lg:w-[var(--job-workspace-width)]');
-    // A pane that fills the window has no width to drag.
     expect(screen.queryByRole('separator', { name: 'Resize workspace' })).not.toBeInTheDocument();
     const exit = within(workspace).getByRole('button', { name: 'Exit full screen' });
     expect(exit).toHaveAttribute('title', 'Exit full screen · Esc');
@@ -149,7 +77,6 @@ describe('the workspace in full screen', () => {
       name: 'Repository-relative file or folder path',
     });
 
-    // Escape in a text box belongs to the box: the workspace stays.
     pathBox.focus();
     fireEvent.keyDown(pathBox, { key: 'Escape' });
     expect(workspace).toHaveAttribute('data-full-screen', 'true');
@@ -171,7 +98,6 @@ describe('the workspace in full screen', () => {
     const workspace = openWorkspace();
     showFiles(workspace);
     const files = await within(workspace).findByLabelText('Workspace files');
-    // It has no height or frame of its own: the panel's edges are its edges.
     expect(files).toHaveClass('h-full');
     expect(files).not.toHaveClass('h-[36rem]', 'rounded-xl', 'border');
 
@@ -208,7 +134,6 @@ describe('the workspace beside the conversation', () => {
     toggle.focus();
     fireEvent.click(toggle);
     const workspace = screen.getByRole('region', { name: 'Task workspace' });
-    // Opening it puts the reader on its views; Escape there is about the pane.
     const git = within(workspace).getByRole('tab', { name: /^Git/ });
     git.focus();
     fireEvent.keyDown(git, { key: 'Escape' });
@@ -220,7 +145,6 @@ describe('the workspace beside the conversation', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(cancelAgentJob).not.toHaveBeenCalled();
 
-    // With no panel left open, Escape is the run's Stop again.
     fireEvent.keyDown(screen.getByRole('button', { name: 'Open workspace' }), { key: 'Escape' });
     await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledTimes(1));
   });
@@ -237,7 +161,6 @@ describe('the workspace beside the conversation', () => {
       'true',
     );
     expect(await within(workspace).findByText('No files yet')).toBeVisible();
-    // The Git view, with no repository to show, is not even drawn.
     expect(within(workspace).queryByLabelText('Git workspace')).not.toBeInTheDocument();
   });
 });

@@ -25,9 +25,8 @@ function subagent(result: Partial<ToolUse> = {}): OverviewSubagent {
 
 const replied: Partial<ToolUse> = { resultState: 'received', output: ['No dead code found.'] };
 
-// The subagent's own records: one call and no message, so its box shows the
-// reply the main agent received. The same array throughout, as the transcript
-// cache keeps it while only the main agent's records change.
+// The same array throughout, as the transcript cache keeps it while only the main agent's records
+// change.
 const own: AgentEvent[] = [
   {
     kind: 'tool_use',

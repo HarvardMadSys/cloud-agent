@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
-import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
-import { terminalListing } from '@/test/terminals';
+import { answerQueue } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAgentConfig, getAgentJobFiles, getAgentJobGit } from '@/lib/api/agents';
-import { getThreadQueue } from '@/lib/api/pendingMessages';
+import { getAgentJobFiles, getAgentJobGit } from '@/lib/api/agents';
 
 import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
@@ -36,7 +35,6 @@ vi.mock('./conversation/ChatMessages', async (importOriginal) => {
   };
 });
 
-// Every tool chip drawn reads its call's summary.
 vi.mock('./conversation/toolSummary', async (importOriginal) => {
   const original = await importOriginal<typeof import('./conversation/toolSummary')>();
   return {
@@ -59,7 +57,6 @@ vi.mock('./workspace/WorkspaceTabBar', async (importOriginal) => {
   };
 });
 
-// Every drawn workspace link reads its path.
 vi.mock('@/lib/workspaceLink', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/workspaceLink')>();
   return {
@@ -81,50 +78,6 @@ vi.mock('./conversation/activityOverview', async (importOriginal) => {
     },
   };
 });
-
-const navigation = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => navigation,
-  usePathname: () => '/job-live',
-}));
-
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getAgentConfig: vi.fn(),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
-  getAgentJobFiles: vi.fn(),
-  getAgentJobGit: vi.fn(),
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [], attempt_id: 1 }),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue({ skills: [] }) }));
-
-vi.mock('@/lib/api/attachments', () => ({
-  uploadAttachment: vi.fn(),
-  deleteAttachment: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  getThreadQueue: vi.fn(),
-  submitThreadMessage: vi.fn(),
-  sendPendingMessageNow: vi.fn(),
-}));
 
 const JOB_ID = 'job-live';
 const THREAD_ID = 'thread-live';
@@ -196,34 +149,19 @@ const DIFF_FILES = [LOCKFILE.path, SOURCE.path];
 const DIFF_DETAILS = [LOCKFILE, SOURCE];
 
 function conversation(streamed: AgentEvent[] = []): AgentJob {
-  return {
+  return displayJob({
     id: JOB_ID,
     threadId: THREAD_ID,
-    title: 'Current task',
     prompt: 'Keep going',
     state: 'running',
-    conversationState: 'running',
-    repo: 'owner/repository',
-    baseRef: 'dev',
-    baseSha: 'abcdef1',
-    branch: 'agent/task',
-    runtime: 'claude-code',
-    model: 'qwen-test',
-    modelConnectionId: TEST_CONNECTION,
-    sandbox: 'container',
-    attempts: [{ no: 1, status: 'live' }],
-    currentAttemptNo: 1,
     turnNo: STORED.length + 1,
     historyTurns: STORED,
     events: [...CURRENT, ...streamed],
     diffFiles: DIFF_FILES,
     diffFileDetails: DIFF_DETAILS,
-    diffStat: { add: 4002, del: 0 },
-    gates: [],
-  };
+  });
 }
 
-/** The same conversation once the current turn has finished and a follow-up started. */
 function followedUp(): AgentJob {
   const finished: AgentHistoryTurn = {
     jobId: JOB_ID,
@@ -251,7 +189,6 @@ function resetCounts() {
   drawn.toolChips.clear();
 }
 
-/** A stored call of the current turn, as the trajectory reads it. */
 function storedCall(id: number): AgentThreadEventApi {
   return {
     id,
@@ -265,11 +202,9 @@ function storedCall(id: number): AgentThreadEventApi {
   };
 }
 
-/** Open the workspace on its Git tab, wait for it, and close it again. */
 async function retainWorkspace() {
   fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
   const git = await screen.findByLabelText('Git workspace');
-  // No host has the workspace here: the chip says it is not ready.
   await waitFor(() => expect(git).toHaveTextContent('Workspace not ready'));
   fireEvent.click(screen.getByRole('button', { name: 'Close workspace' }));
   expect(git).not.toBeVisible();
@@ -280,24 +215,10 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.clearAllMocks();
   drawn.storedEvents = new Set(STORED.flatMap((turn) => turn.events));
-  vi.mocked(getAgentConfig).mockResolvedValue(
-    agentConfig({
-      repos: ['owner/repository'],
-      runtimes: ['claude-code'],
-      ...offering(['qwen-test']),
-      github_connected: true,
-      github_install_url: null,
-    }),
-  );
-  vi.mocked(getThreadQueue).mockImplementation(async (threadId) => ({
-    thread_id: threadId,
-    pending_messages: [],
-    queue_paused_reason: null,
-    latest_job_id: JOB_ID,
+  answerQueue(JOB_ID, 'running', {
     latest_turn_no: STORED.length + 1,
-    latest_job_state: 'running',
     mid_turn_input_supported: true,
-  }));
+  });
   vi.mocked(getAgentJobGit).mockResolvedValue({
     available: false,
   } as Awaited<ReturnType<typeof getAgentJobGit>>);
@@ -335,7 +256,6 @@ describe('job page rendering work', () => {
     }
 
     expect(composer).toHaveValue('hello');
-    // The composer itself still follows the text: a running turn takes it next.
     expect(screen.getByRole('button', { name: 'Queue' })).toBeEnabled();
     expect(drawn).toMatchObject({
       currentTurn: 0,
@@ -360,13 +280,11 @@ describe('job page rendering work', () => {
     expect(screen.getByTitle(/^Bash: npm test -- streamed-2 · /)).toBeInTheDocument();
     expect(drawn.currentTurn).toBeGreaterThan(0);
     expect(drawn).toMatchObject({ workspace: 0, links: 0, storedSubagentLookups: 0 });
-    // The retained panels still answer, with the stream's latest state.
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
     expect(screen.getByLabelText('Git workspace')).toBeVisible();
   });
 
   it("draws only a streamed call's own chip, not the current turn's settled calls", async () => {
-    // The stored record of the current turn's own command.
     let stored = [storedCall(101)];
     const view = render(<JobDetail job={conversation()} userId={OWNER} events={stored} />);
     await screen.findByLabelText('Model for this run');
@@ -384,7 +302,6 @@ describe('job page rendering work', () => {
     expect([...drawn.toolChips].every((event) => streamed.includes(event as AgentEvent))).toBe(
       true,
     );
-    // Inspecting reads the trajectory as it is now, through the same rows.
     fireEvent.click(
       within(screen.getByRole('region', { name: 'Run 5' })).getByRole('button', {
         name: 'Inspect Bash: npm test -- current',
@@ -396,8 +313,7 @@ describe('job page rendering work', () => {
   });
 
   it('still opens a subagent from a settled turn after the conversation has moved on', async () => {
-    // Standard draws a settled turn's calls; Compact, the level of an account
-    // with no choice, folds them.
+    // Compact, the default, folds a settled turn's calls.
     localStorage.setItem(transcriptPresentationDefaultKey(OWNER), 'standard');
     const view = render(<JobDetail job={conversation()} userId={OWNER} />);
     view.rerender(<JobDetail job={conversation([command('streamed', 200)])} userId={OWNER} />);
@@ -418,7 +334,6 @@ describe('job page rendering work', () => {
     const files = await screen.findByLabelText('Workspace files');
     await waitFor(() => expect(getAgentJobFiles).toHaveBeenCalledWith(JOB_ID, 'src/app.ts'));
 
-    // Asked again once the workspace was closed, the link reopens the same file.
     fireEvent.click(screen.getByRole('button', { name: 'Close workspace' }));
     expect(files).not.toBeVisible();
     vi.mocked(getAgentJobFiles).mockClear();
@@ -452,15 +367,12 @@ describe('job page rendering work', () => {
     const turn = (no: number) => screen.getByRole('region', { name: `Run ${no}` });
     const skippable = (no: number) => turn(no).classList.contains('[content-visibility:auto]');
 
-    // Every stored turn remembers its size whenever it is laid out. The newest
-    // was the live turn a moment ago, so it is laid out, not skipped.
+    // The newest was the live turn a moment ago, so it is laid out, not skipped.
     for (const no of [1, 2, 3, 4]) {
       expect(turn(no)).toHaveClass('[contain-intrinsic-size:auto_1000px]');
     }
     expect([1, 2, 3, 4, 5].map(skippable)).toEqual([true, true, true, false, false]);
 
-    // Once the next turn starts, the turn that was newest may be skipped, at
-    // the size it remembered, and the turn that just finished is laid out.
     const newest = turn(4);
     view.rerender(<JobDetail job={followedUp()} userId={OWNER} />);
     await screen.findByRole('region', { name: 'Run 6' });

@@ -16,6 +16,7 @@ import {
 } from '@/lib/api/adminSandboxes';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import { APIError } from '@/lib/utils/errors';
+import { deferred } from '@/test/deferred';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
@@ -73,16 +74,6 @@ function observation(id: string, overrides: Partial<AdminSandbox> = {}): Sandbox
     serverObservedAt: observedAt,
   };
 }
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
-
 const onDenied = vi.fn();
 const onChanged = vi.fn();
 const onCompleted = vi.fn();

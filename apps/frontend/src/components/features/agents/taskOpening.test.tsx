@@ -36,15 +36,12 @@ describe('the task being opened', () => {
     expect(destination.result.current?.title).toBe('Other task');
     destination.rerender({ settled: true });
     expect(destination.result.current).toBeNull();
-    // The next page to open this task, by any other way, knows nothing of it.
     const later = page('job-b', false);
     expect(later.result.current).toBeNull();
   });
 
   it('is not shown by a page it did not lead to', () => {
     act(() => openTask({ jobId: 'job-b', title: 'Other task' }));
-    // The reader went somewhere else before the route answered, and came to
-    // another task by a link that says nothing.
     const elsewhere = page('job-d', false);
     expect(elsewhere.result.current).toBeNull();
   });

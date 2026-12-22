@@ -13,11 +13,7 @@ import { APIError } from '@/lib/utils/errors';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
 
-// What the Changes panel says when it has no file to draw: that there are
-// none only once a read of the workspace found none. A read that failed, is
-// still on its way, or could not reach the workspace says so instead. The
-// panel once said "No changes yet." under every one of them, beside a header
-// count of thousands.
+// "No changes yet." is said only once a read of the workspace found none.
 
 vi.mock('../workspace/workspaceGitCache', () => ({ loadWorkspaceGit: vi.fn() }));
 
@@ -61,7 +57,6 @@ describe('Git panel without a file to draw', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/workspace command output/i)).not.toBeInTheDocument();
     expect(screen.queryByText('No changes yet.')).not.toBeInTheDocument();
-    // The notice says why; a chip saying only "Unavailable" adds nothing.
     expect(screen.queryByText('Unavailable')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Files' }));
@@ -139,7 +134,7 @@ describe('Git panel without a file to draw', () => {
 });
 
 describe('Git panel without a file to draw, in Chinese', () => {
-  // Chinese loads on demand, and these tests read it synchronously.
+  // Loaded first: these tests read Chinese synchronously.
   beforeAll(async () => {
     await loadDictionary('zh-CN');
   });

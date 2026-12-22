@@ -92,7 +92,6 @@ describe('every box’s transcript', () => {
     expect(result.current[0].events).toBe(first.events);
     expect(files(result.current[1].events)).toEqual(['src/second.py']);
 
-    // A record that is neither's leaves both as they were.
     const unchanged = result.current;
     rerender(props([...arrived, stored(20, 'message', { text: 'The main agent’s own' })]));
     expect(result.current[0].events).toBe(unchanged[0].events);

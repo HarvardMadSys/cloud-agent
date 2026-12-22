@@ -1,5 +1,6 @@
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { toDiffFileDetails } from '../adapt/diff';
+import { isActiveJobState } from '../conversationJob';
 import type { AgentJobState, DiffLine } from '../types';
 
 /** A file from a recorded native diff, never the shared workspace's live Git view. */
@@ -37,13 +38,7 @@ interface RecordedOutputsSelector {
 }
 
 export function hasSettledTurn(state: AgentJobState | AgentJobApi['state'] | undefined): boolean {
-  return (
-    state === 'done' ||
-    state === 'needs_review' ||
-    state === 'succeeded' ||
-    state === 'failed' ||
-    state === 'cancelled'
-  );
+  return state !== undefined && !isActiveJobState(state);
 }
 
 export function recordedResultUrl(value: string | null | undefined): string | undefined {
@@ -56,7 +51,7 @@ export function recordedResultUrl(value: string | null | undefined): string | un
   }
 }
 
-/** Validate hunk sizes so a clipped native diff cannot advertise complete line counts. */
+/** A clipped native diff must not advertise complete line counts. */
 function hasCompleteHunks(lines: DiffLine[]): boolean {
   let remainingOld: number | undefined;
   let remainingNew: number | undefined;
@@ -84,9 +79,8 @@ function hasCompleteHunks(lines: DiffLine[]): boolean {
 
 function recordedFiles(payload: AgentJobEventApi['payload']): RecordedTurnFile[] {
   const text = payload?.text;
-  // Native adapters clip diff previews at 4,000 characters, sometimes without
-  // a flag. At that boundary we cannot prove the final file or hunk survived.
-  // Other runtimes emit a change marker or JSON rather than a unified diff.
+  // Native adapters clip diff previews at 4,000 characters, sometimes without a flag, so at that
+  // boundary the final file or hunk may be cut. Other runtimes emit a change marker or JSON.
   if (
     typeof text !== 'string' ||
     text.length >= 4000 ||
@@ -104,8 +98,8 @@ function recordedFiles(payload: AgentJobEventApi['payload']): RecordedTurnFile[]
   ) {
     return [];
   }
-  // A path containing " b/" can confuse an unquoted diff header. The new-file
-  // marker, when present, must agree before we advertise a selectable path.
+  // A path containing " b/" can confuse an unquoted diff header, so the new-file marker must
+  // agree.
   if (
     files.some((file) =>
       file.lines.some((line) => line.text.startsWith('+++ b/') && line.text.slice(6) !== file.path),
@@ -171,10 +165,8 @@ interface CachedOutputs {
 }
 
 /**
- * One selector belongs to one mounted conversation. Index the event log once
- * per selection, then reuse historical results while unrelated events stream.
- * Event objects are immutable snapshots: replacing an event, even with the
- * same stored id, invalidates its parsed diff. Removed jobs leave the cache.
+ * One selector belongs to one mounted conversation: historical results are reused while unrelated
+ * events stream, and replacing an event object invalidates its parsed diff.
  */
 export function createRecordedOutputsSelector(): RecordedOutputsSelector {
   let cachedOutputs = new Map<string, CachedOutputs>();
@@ -195,7 +187,6 @@ export function createRecordedOutputsSelector(): RecordedOutputsSelector {
         }
         const diff = { event, seq: event.seq, order };
         const previous = attempts.get(event.attempt_id);
-        // Equal stored sequences retain the first event in the input log.
         if (!previous || diff.seq > previous.seq) attempts.set(event.attempt_id, diff);
       }
 

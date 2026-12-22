@@ -15,15 +15,13 @@ import type { AgentJob } from '../types';
 export function AttemptTurnFooter({
   job,
   attemptNo,
-  variant = 'settled',
+  variant,
   disclosure,
 }: {
   job: AgentJob;
   attemptNo: number;
-  /** Whether the shown attempt is still running (see `TurnFooter`). */
-  variant?: TurnFooterVariant;
-  /** What the reader opened in it, kept by a parent it moves under. */
-  disclosure?: FooterDisclosure;
+  variant: TurnFooterVariant;
+  disclosure: FooterDisclosure;
 }) {
   const t = useT();
   const attemptId = job.attempts.find((attempt) => attempt.no === attemptNo)?.id;
@@ -58,8 +56,7 @@ export function AttemptTurnFooter({
     };
   }, [key, job.id, attemptId]);
 
-  // Matching the key during render also prevents one frame of stale data when
-  // switching attempts, before the old effect's cleanup has run.
+  // Matching the key during render prevents one frame of stale data when switching attempts.
   const result = loaded?.key === key ? loaded : null;
   const data = result?.data;
   let selectedJob = job;

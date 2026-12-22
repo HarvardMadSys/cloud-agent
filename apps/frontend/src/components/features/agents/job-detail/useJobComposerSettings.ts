@@ -18,9 +18,8 @@ import type { AgentJob } from '../types';
 import { useComposerConfig } from '../composer/useComposerConfig';
 
 /**
- * What a follow-up inherits when it names nothing: the thread's newest turn as
- * the API last listed it, when that is newer than the turn on screen, else the
- * turn on screen. Both carry the model's source.
+ * What a follow-up inherits when it names nothing: the thread's newest turn, when that is later
+ * than the turn on screen, else the turn on screen.
  */
 export function inheritedFrom(parentTurn: AgentJobApi | undefined, job: AgentJob): InheritedModel {
   if (!parentTurn) {
@@ -38,11 +37,8 @@ export function inheritedFrom(parentTurn: AgentJobApi | undefined, job: AgentJob
 }
 
 /**
- * Load deployment options, and the model and effort the next message runs on.
- *
- * `inherited` holds the model, its source and the effort of the turn a
- * follow-up inherits from: the thread's latest, which need not be the one on
- * screen. A model or effort the owner has not picked is that turn's.
+ * Load deployment options, and the model and effort the next message runs on: the owner's pick, or
+ * the `inherited` turn's.
  */
 export function useJobComposerSettings(job: AgentJob, inherited: InheritedModel) {
   const t = useT();
@@ -51,8 +47,7 @@ export function useJobComposerSettings(job: AgentJob, inherited: InheritedModel)
   // The model and effort the owner picked; `null` inherits the latest turn's.
   const [chosenModel, setChosenModel] = useState<ModelChoice | null>(null);
   const [chosenEffort, setChosenEffort] = useState<string | null>(null);
-  // Unsent composer choices belong to the conversation, including when a PR
-  // action advances it to another turn without sending the owner's draft.
+  // Unsent choices belong to the conversation, also when a PR action advances it to another turn.
   useEffect(() => {
     setChosenModel(null);
     setChosenEffort(null);
@@ -71,10 +66,8 @@ export function useJobComposerSettings(job: AgentJob, inherited: InheritedModel)
     useSignedInAccount(),
   );
 
-  // The parent's model leads even when this deployment has stopped offering
-  // it, so the control cannot show one model while the turn would run another.
-  // A personal one that can no longer run is marked so, and is still never
-  // swapped for another source's model of the same name.
+  // The parent's model leads even when this deployment has stopped offering it, so the control
+  // never shows another model than the turn would run.
   const modelPickerProps = turnModelPicker(
     config,
     job.runtime,
@@ -83,22 +76,17 @@ export function useJobComposerSettings(job: AgentJob, inherited: InheritedModel)
     t,
     inheritedChoice,
   );
-  // An explicitly selected source can also disappear while Settings is open.
-  // Keep its identity, refuse every submit path, and never substitute a same-name model.
+  // A selected source can disappear while Settings is open. Refuse every submit path, and never
+  // substitute a same-name model.
   const choiceUnavailable = isModelUnavailable(config, job.runtime, choice, refreshing);
 
-  // Against the model this turn would run — the switched-to one, or the
-  // inherited one — because a pair offered last turn need not be offered now.
   const offer = useMemo(
     () => effortOffer(config, job.runtime, choice.model, choice.connectionId),
     [config, job.runtime, choice.model, choice.connectionId],
   );
-  // The chosen level leads, then the inherited one. One the model this turn
-  // would run does not offer is shown and sent as Auto (`"auto"`, since the
-  // parent's would otherwise be inherited) and named in `effortDropped`; never
-  // replaced by another level. Only once the config has arrived: before that
-  // nothing is *known*, and acting on it would wipe the inherited level a
-  // moment before the answer lands.
+  // A level the model does not offer is shown and sent as Auto (`"auto"`, since the parent's would
+  // otherwise be inherited) and named in `effortDropped`. Only once the config has arrived, so the
+  // inherited level is not wiped before.
   const wantedEffort = chosenEffort ?? inherited.reasoningEffort ?? '';
   const fits = !config || effortFits(offer, wantedEffort);
   const effort = fits ? wantedEffort : '';

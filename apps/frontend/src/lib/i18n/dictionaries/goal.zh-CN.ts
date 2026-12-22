@@ -34,7 +34,6 @@ export const goalZhCN: Record<keyof typeof goalEn, string> = {
   'goal.editCancel': '取消',
   'goal.needsObjective': '补上什么算完成——例如 /goal 让单元测试全绿',
   'goal.pauseUser': '你暂停了它',
-  'goal.pauseFork': '这个任务是分叉出来的',
   'goal.pauseNeedsInput': 'Agent 需要你补充信息',
   'goal.pauseRoundLimit': '轮次已用完',
   'goal.pauseExecutionFailed': '有一轮失败了',

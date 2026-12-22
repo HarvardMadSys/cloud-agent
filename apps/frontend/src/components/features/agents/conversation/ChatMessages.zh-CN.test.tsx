@@ -36,7 +36,6 @@ describe('a finished turn in Chinese', () => {
             fallbackResponses: [],
             promptCard: 'Check the tests.',
             forkable: true,
-            toolCalls: 0,
             prompt: 'Check the tests.',
             lastResponse: 'The change is ready.',
             isCurrent: false,
@@ -91,12 +90,7 @@ describe("the run's own status in Chinese", () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     render(
       <LocaleProvider>
-        <EventList
-          events={events}
-          jobId="ajob_1"
-          live={live}
-          renderEvent={(event, _index, blockKey) => <EventRow event={event} blockKey={blockKey} />}
-        />
+        <EventList events={events} jobId="ajob_1" live={live} />
       </LocaleProvider>,
     );
   }

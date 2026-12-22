@@ -30,6 +30,7 @@ import {
   type TranslationKey,
   type Translator,
 } from '@/lib/i18n/translate';
+import { GitHubMark } from './composer/GitHubMark';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
 import { ErrorIcon } from '@/components/ui/ErrorText';
 
@@ -42,17 +43,9 @@ const QUIET = `ui-button ui-button-ghost min-h-8 ${COARSE}`;
 /** What `disconnecting` holds while the whole GitHub connection is going. */
 const GITHUB_ACCOUNT = 'github-account';
 
-/** Providers shown, but not yet offered to connect.
- *
- * GitLab's OAuth half works and would list projects — but agent jobs and merge
- * requests do not, so connecting it buys a user nothing they came here for and
- * costs them a token grant to a source-control account. "Coming soon" is the
- * honest state; the alternative was a Connect button whose result was a
- * sentence explaining what it could not do.
- */
+/** Shown but not offered: GitLab's OAuth works, but agent jobs and merge requests on it do not. */
 const COMING_SOON: AgentIntegrationProvider[] = ['gitlab'];
 
-/** Each provider's name, which is the same in every language, and what it is for. */
 const PROVIDER_COPY: Record<
   AgentIntegrationProvider,
   { name: string; description: TranslationKey }
@@ -75,9 +68,7 @@ function emptyProvider(provider: AgentIntegrationProvider): AgentIntegrationProv
 
 function ProviderIcon({ provider }: { provider: AgentIntegrationProvider }) {
   return provider === 'github' ? (
-    <svg className="h-4 w-4 shrink-0" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-      <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
-    </svg>
+    <GitHubMark className="h-4 w-4 shrink-0" />
   ) : (
     <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="m12 21.5-4.42-13.6h8.84L12 21.5Zm0 0L3.4 15.25l4.18-7.35L12 21.5Zm0 0 8.6-6.25-4.18-7.35L12 21.5ZM3.4 15.25l-1.1-3.38a.76.76 0 0 1 .03-.55L5.27 3.5a.38.38 0 0 1 .72.04L7.58 7.9 3.4 15.25Zm17.2 0 1.1-3.38a.76.76 0 0 0-.03-.55L18.73 3.5a.38.38 0 0 0-.72.04L16.42 7.9l4.18 7.35Z" />
@@ -90,16 +81,13 @@ function connectedDescription(
   t: Translator,
   locale: Locale,
 ): string {
-  // Listed as the language lists names: "a, b" in English, "a、b" in Chinese.
-  // Narrow, without the "and": these are labels in a status line.
   const accounts = new Intl.ListFormat(locale, { type: 'conjunction', style: 'narrow' }).format(
     provider.accounts.map((account) => account.label).filter(Boolean),
   );
   const repositoryCount = provider.repositories.length;
 
-  // The connection is intact; the deployment cannot use it right now. Not
-  // "Connected" with no repositories, which reads as access that was lost:
-  // the row's status says "Temporarily unavailable" beside the accounts.
+  // The connection is intact but unusable right now, so do not say "Connected" with no
+  // repositories, which reads as access that was lost.
   if (provider.load_status === 'unavailable') {
     return accounts || t(PROVIDER_COPY[provider.provider].description);
   }
@@ -117,17 +105,12 @@ function connectedDescription(
     .join(' · ');
 }
 
-/** What an unconnected provider offers: a connection, or why it cannot. */
 function disconnectedAction(integration: AgentIntegrationProviderApi, t: Translator) {
-  // Before the `configured` check: whether an operator has set the OAuth app
-  // up is not something a user can act on while the feature is not offered,
-  // and "Admin setup required" reads as "ask someone and you can have it".
+  // Before `configured`: "Admin setup required" would read as "ask someone and you can have it".
   if (COMING_SOON.includes(integration.provider)) {
     return <StatusText>{t('integrations.comingSoon')}</StatusText>;
   }
-  // Before the `configured` check, which is also false while the App is
-  // unavailable: that one means nobody set the provider up, and sends an
-  // operator to check configuration that is already correct.
+  // Also before `configured`, which is false while the App is unavailable too.
   if (integration.load_status === 'unavailable') {
     return <StatusText tone="warning">{t('integrations.temporarilyUnavailable')}</StatusText>;
   }
@@ -156,12 +139,10 @@ function ProviderActions({
   integration,
   disconnecting,
   onDisconnect,
-  onDisconnectAll,
 }: {
   integration: AgentIntegrationProviderApi;
   disconnecting: string | null;
   onDisconnect: (connectionId: string, label: string) => void;
-  onDisconnectAll: () => void;
 }) {
   const t = useT();
   const copy = PROVIDER_COPY[integration.provider];
@@ -177,8 +158,7 @@ function ProviderActions({
     placement: { gap: 6, width: 224, maxWidth: 280, preferredHeight: 120, maxHeight: 320 },
   });
 
-  // An unconnected provider has nothing to manage; hooks above stay
-  // unconditional so the row can turn connected without remounting.
+  // After the hooks, so the row can turn connected without remounting.
   if (!integration.connected) return disconnectedAction(integration, t);
 
   const choose = (action: () => void) => {
@@ -187,6 +167,11 @@ function ProviderActions({
     trigger.current?.focus();
   };
 
+  // GitHub has one way out: removing one installation would last only until the next connection.
+  const disconnectable =
+    integration.provider === 'github'
+      ? [{ id: GITHUB_ACCOUNT, label: copy.name }]
+      : integration.accounts;
   const manageLabel = t('integrations.manageProvider', { name: copy.name });
   return (
     <>
@@ -195,10 +180,7 @@ function ProviderActions({
       ) : (
         <StatusText tone="success">{t('integrations.connected')}</StatusText>
       )}
-      {/* Out of the menu. It is the one way to add repositories — installing
-          the App on a personal account or another organization — and a member
-          of an organization that already had the App never saw it: connecting
-          found that installation, so GitHub's install page was skipped. */}
+      {/* Out of the menu: it is the one way to add repositories. */}
       {integration.manage_url ? (
         <a href={integration.manage_url} className={ACTION}>
           {t('integrations.configureRepositories')}
@@ -232,12 +214,6 @@ function ProviderActions({
           className={`${MENU_ACTIONS} ${MENU_POSITIONED} w-56 max-w-[calc(100vw-3rem)]`}
           onKeyDown={popup.onKeyDown}
         >
-          {/* GitHub has one way out and nothing else here. Reauthorizing only
-              mattered for an installation made outside this page, which
-              disconnecting and connecting again also picks up; removing one
-              installation lasted only until the next connection, which makes
-              the grants whatever GitHub reports. Which repositories the App
-              may use is changed on GitHub, through Configure repositories. */}
           {integration.provider !== 'github' && integration.connect_url ? (
             <a
               role="menuitem"
@@ -249,41 +225,24 @@ function ProviderActions({
               {t('integrations.reauthorize', { name: copy.name })}
             </a>
           ) : null}
-          {(integration.provider === 'github' ? [] : integration.accounts).map((account) => (
+          {disconnectable.map(({ id: connectionId, label }) => (
             <button
-              key={account.id}
+              key={connectionId}
               type="button"
               role="menuitem"
               tabIndex={-1}
-              disabled={disconnecting === account.id}
-              onClick={() => choose(() => onDisconnect(account.id, account.label))}
-              className={disconnecting === account.id ? MENU_ROW : MENU_ROW_DESTRUCTIVE}
+              disabled={disconnecting === connectionId}
+              onClick={() => choose(() => onDisconnect(connectionId, label))}
+              className={disconnecting === connectionId ? MENU_ROW : MENU_ROW_DESTRUCTIVE}
             >
               {t(
-                disconnecting === account.id
+                disconnecting === connectionId
                   ? 'integrations.disconnecting'
                   : 'integrations.disconnectAccount',
-                { name: account.label },
+                { name: label },
               )}
             </button>
           ))}
-          {integration.provider === 'github' ? (
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              disabled={disconnecting === GITHUB_ACCOUNT}
-              onClick={() => choose(onDisconnectAll)}
-              className={disconnecting === GITHUB_ACCOUNT ? MENU_ROW : MENU_ROW_DESTRUCTIVE}
-            >
-              {t(
-                disconnecting === GITHUB_ACCOUNT
-                  ? 'integrations.disconnecting'
-                  : 'integrations.disconnectAccount',
-                { name: copy.name },
-              )}
-            </button>
-          ) : null}
         </div>
       ) : null}
     </>
@@ -298,29 +257,24 @@ export function IntegrationsView({
   const { t, locale } = useLocale();
   const [providers, setProviders] = useState<AgentIntegrationProviderApi[]>([]);
   const [loading, setLoading] = useState(true);
-  // What went wrong, and whether it was reading the page: only a failed read
-  // offers to read again. A failed disconnect is tried again from its
-  // confirmation, which stays open; reading the page again would only clear
-  // its error, as if the disconnect had been handled.
+  // `reload`: reading the page failed, so offer to read again. A failed disconnect is retried from
+  // its confirmation instead.
   const [error, setError] = useState<{ message: Message; reload: boolean } | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
-  // The disconnect waiting to be confirmed under its provider's row; `id` is
-  // `GITHUB_ACCOUNT` for the whole GitHub connection.
+  // The disconnect waiting to be confirmed; `id` is `GITHUB_ACCOUNT` for the whole GitHub
+  // connection.
   const [confirming, setConfirming] = useState<{
     provider: AgentIntegrationProvider;
     id: string;
     label: string;
   } | null>(null);
   const connectedNoticeChecked = useRef(false);
-  // Which request the page is waiting for. Only the most recently *sent*
-  // answer may land: a re-check sent before a disconnect can arrive after the
-  // reload that followed it, and would put the removed account back.
+  // Only the most recently sent request's answer may land: a re-check sent before a disconnect
+  // could put the removed account back.
   const latestLoad = useRef(0);
 
-  // `quiet` is the background re-check below: it replaces the rows when the
-  // answer arrives and otherwise leaves the page as it is — no skeleton, and
-  // no error banner for a check the user did not ask for.
+  // `quiet` is the background re-check below: it shows no skeleton and no error.
   const load = useCallback(
     async ({ quiet = false }: { quiet?: boolean } = {}) => {
       const request = ++latestLoad.current;
@@ -347,14 +301,10 @@ export function IntegrationsView({
           setError({ message: failure(cause, 'integrations.loadFailed'), reload: true });
         }
       } finally {
-        // The latest request ends the loading state, quiet or not: a load it
-        // superseded must not clear the skeleton early, nor leave it on.
+        // The latest request ends the loading state, quiet or not, for the load it superseded too.
         if (request === latestLoad.current) setLoading(false);
       }
     },
-    // Not `t`: a change of language re-renders the page from what it holds,
-    // and loading it again would flash the skeleton, clear an error and
-    // restart the re-check. What the page says is translated as it is shown.
     [connectedProvider],
   );
 
@@ -362,9 +312,8 @@ export function IntegrationsView({
     void load();
   }, [load]);
 
-  // The service reloads a GitHub App that failed to load, so a page showing
-  // "Temporarily unavailable" looks again until it is back. GitLab is not
-  // retried by the service, so looking again could not change its answer.
+  // The control plane reloads a GitHub App that failed to load, so look again until it is back. It
+  // does not retry GitLab.
   const githubUnavailable = providers.some(
     (provider) => provider.provider === 'github' && provider.load_status === 'unavailable',
   );
@@ -381,8 +330,7 @@ export function IntegrationsView({
     setDisconnecting(GITHUB_ACCOUNT);
     setError(null);
     setNotice(null);
-    // The answer is the page's whole state; a check already on its way must
-    // not land on top of it.
+    // The answer is the page's whole state; a check already on its way must not land on top of it.
     const request = ++latestLoad.current;
     try {
       const response = await disconnectGitHubAccount();
@@ -401,8 +349,6 @@ export function IntegrationsView({
       });
     } finally {
       setDisconnecting(null);
-      // As in `load`: the latest request ends the loading state, and this one
-      // overtook any reload still on its way, which will not clear it.
       if (request === latestLoad.current) setLoading(false);
     }
   }
@@ -481,11 +427,10 @@ export function IntegrationsView({
                     ? t('integrations.loadingStatus')
                     : statusUnavailable
                       ? t('integrations.statusUnavailable')
-                      : integration.error
-                        ? integration.error
-                        : integration.connected
+                      : integration.error ||
+                        (integration.connected
                           ? connectedDescription(integration, t, locale)
-                          : t(copy.description)
+                          : t(copy.description))
                 }
                 details={
                   confirming?.provider === provider ? (
@@ -525,9 +470,6 @@ export function IntegrationsView({
                     disconnecting={disconnecting}
                     onDisconnect={(connectionId, label) =>
                       setConfirming({ provider, id: connectionId, label })
-                    }
-                    onDisconnectAll={() =>
-                      setConfirming({ provider, id: GITHUB_ACCOUNT, label: copy.name })
                     }
                   />
                 )}

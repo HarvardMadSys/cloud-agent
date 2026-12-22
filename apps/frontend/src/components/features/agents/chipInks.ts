@@ -1,18 +1,8 @@
 /**
- * The chips that tell kinds apart by hue: a file's kind and its read, write,
- * search and image counts in the context's file activity, and a background
- * command in the commands list. One rule for every hue: the hue's 500 at 15%
- * as the tint, its 800 as the ink in light mode and its 300 in dark mode.
- * Each reads at AA on its tint over every surface, a hovered row's included
- * (5.6:1 or more in light, 6.8:1 or more in dark);
- * `chipInkContrast.test.ts` holds them to it.
- *
- * Slate is the neutral chip, for a text file, a file of no known kind and a
- * read. Its dark tint is the 400 at 20%: slate's 500 at 15% hardly shows on
- * the dark grey surfaces.
- *
- * Each entry is written out in full so that Tailwind finds its classes, and
- * so that the ink test reads each ink beside its own tint.
+ * The chips that tell kinds apart by hue: the hue's 500 at 15% as the tint, its 800 as the ink in
+ * light mode and its 300 in dark mode, which reads at AA on every surface
+ * (`chipInkContrast.test.ts`). Slate's dark tint is the 400 at 20%, since its 500 at 15% hardly
+ * shows. Entries are written out in full so that Tailwind finds the classes.
  */
 export const CHIP = {
   sky: 'bg-sky-500/15 text-sky-800 dark:text-sky-300',
@@ -24,11 +14,7 @@ export const CHIP = {
   slate: 'bg-slate-500/15 text-slate-800 dark:bg-slate-400/20 dark:text-slate-300',
 } as const;
 
-/**
- * A chip's ink without its tint, for a figure in a chip's hue drawn on a
- * surface, such as the command summary's total time and background count:
- * one hue, one shade. The same ink as `CHIP`'s entry, as the test checks.
- */
+/** A chip's ink without its tint, for a figure in a chip's hue drawn on a surface. */
 export const CHIP_INK = {
   sky: 'text-sky-800 dark:text-sky-300',
   amber: 'text-amber-800 dark:text-amber-300',

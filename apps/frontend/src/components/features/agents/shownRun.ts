@@ -1,12 +1,7 @@
 'use client';
 
-// The open task page's turn, as the page reads it, for the sidebar row of the
-// same conversation. The page follows its turn's own event stream and reads
-// the turn's row when the stream ends, while the sidebar reads its list when
-// a change is pushed or its clock runs, so the two used to show a run's end at
-// different moments. The row of the conversation the page shows takes the
-// page's state instead (`ConversationStatusIcon`), unless its list has read a
-// later turn than the page shows.
+// The open task page's turn, for the sidebar row of the same conversation, so that both show a
+// run's end at the same moment.
 
 import { useEffect, useSyncExternalStore } from 'react';
 
@@ -42,7 +37,6 @@ export function showRun(run: ShownRun): () => void {
   };
 }
 
-/** Publish the page's turn while the page shows it. */
 export function useShowRun({
   id,
   threadId,
@@ -58,10 +52,9 @@ export function useShowRun({
 }
 
 /**
- * The turn a sidebar row's icon reads: the open page's, when the page shows
- * this conversation at the row's turn or a later one, or the row's own. Of the
- * same turn, the copy that has it ended wins, so a page whose stream stalled
- * cannot keep the row's spinner once the list has read the turn's end.
+ * The turn a sidebar row's icon reads: the open page's, when it is at the row's turn or a later
+ * one, or the row's own. Of the same turn, the copy that has it ended wins, so a page whose stream
+ * stalled cannot keep the row's spinner.
  */
 export function useRowRun<T extends ShownRun>(job: T): ShownRun {
   const run = useSyncExternalStore(

@@ -23,12 +23,12 @@ export function offersDownload(job: Pick<AgentJob, 'repo' | 'sandboxId' | 'diffF
   return isTemporaryWorkspace(job.repo) && workspaceStarted(job);
 }
 
-/** The pull request to show for this turn: its own, or the workspace's latest. */
+/** Its own pull request, or the workspace's latest. */
 function turnPullRequestUrl(job: AgentJob): string | undefined {
   return job.prUrl ?? job.workspacePrUrl;
 }
 
-/** What lost a chat's session, in the words the card says it with (`lostContextCause`). */
+/** What lost a chat's session, by `lostContextCause`. */
 const LOST_SESSION_NOTES = {
   stop: 'outcome.lostAtStop',
   run: 'outcome.lostAtEnd',
@@ -39,13 +39,12 @@ const LOST_SESSION_NOTES = {
 function RunGuidance({ job, laterTurn }: { job: AgentJob; laterTurn: boolean }) {
   const t = useT();
   const lost = lostContextCause(job, laterTurn);
-  // Says what happened; the message box below offers the way on, a new task.
   if (lost) {
     return (
       <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{t(LOST_SESSION_NOTES[lost])}</p>
     );
   }
-  // Stopped before a host took it: nothing ran, so there is nothing to continue from.
+  // Stopped before a host took it, so there is nothing to continue from.
   if (job.state === 'cancelled' && !workspaceStarted(job)) {
     return <p className="mt-1 text-xs text-secondary">{t('outcome.stoppedBeforeStart')}</p>;
   }
@@ -96,7 +95,6 @@ export function WatchPullRequestButton({ onWatchPr }: { onWatchPr?: () => void }
   );
 }
 
-/** Opens the workspace's Git view: the changes from the conversation's base, as they are now. */
 function ViewChangesButton({
   onOpenDiff,
   describedBy,
@@ -117,7 +115,6 @@ function ViewChangesButton({
   );
 }
 
-/** Whether a settled turn has anything for `RunActions` to draw. */
 function hasRunActions(job: AgentJob): boolean {
   return job.diffFiles.length > 0 || Boolean(turnPullRequestUrl(job)) || offersDownload(job);
 }
@@ -133,9 +130,8 @@ function WorkspaceNowNote({ id }: { id: string }) {
 }
 
 /**
- * A settled turn's actions, in the order every turn's footer shows them. When
- * a later turn exists (the page shows an earlier turn at its own URL), the
- * Git view and download carry the note `StoredTurnActions` gives them.
+ * A settled turn's actions, in the order every turn's footer shows them. When a later turn exists,
+ * the Git view and download carry the note `StoredTurnActions` gives them.
  */
 function RunActions({
   job,
@@ -183,10 +179,8 @@ function RunActions({
 }
 
 /**
- * A stored turn's workspace actions, in the places `RunActions` gives them.
- * Its Git view and download read the conversation's workspace as it is now,
- * not as this turn left it, and a later turn has run or is about to: the note
- * says so, and the Git view's button names it as its description.
+ * A stored turn's workspace actions, in the places `RunActions` gives them. They read the
+ * workspace as it is now, which the note says.
  */
 export function StoredTurnActions({
   jobId,
@@ -195,9 +189,8 @@ export function StoredTurnActions({
   onOpenDiff,
 }: {
   jobId: string;
-  /** Whether the workspace has changes to show. */
   changes: boolean;
-  /** Whether the workspace's files can be downloaded (`offersDownload`). */
+  /** `offersDownload`, read for the conversation. */
   download: boolean;
   onOpenDiff: () => void;
 }) {
@@ -212,9 +205,8 @@ export function StoredTurnActions({
 }
 
 /**
- * The first pull request someone gets: where it is, that merging is theirs,
- * and that the conversation goes on. Said once; later turns get the plain
- * actions. The actions themselves are in the turn's footer, under the card.
+ * The first pull request someone gets: where it is, that merging is theirs, and that the
+ * conversation goes on.
  */
 function FirstRunOutcome() {
   const t = useT();
@@ -244,11 +236,7 @@ function FirstRunOutcome() {
   );
 }
 
-/**
- * A turn the site's own setup made impossible. An alert rather than a run
- * outcome: the owner cannot fix it, and a follow-up fails the same way until
- * an admin finishes setting up the site, which the reason says.
- */
+/** A turn the site's own setup made impossible: an alert, since only an admin can fix it. */
 function SiteMisconfiguredAlert({ note }: { note: string | undefined }) {
   const t = useT();
   return (
@@ -268,13 +256,12 @@ function SiteMisconfiguredAlert({ note }: { note: string | undefined }) {
   );
 }
 
-/** The sign-in a turn that failed for want of it offers on its card. */
 export interface OutcomeSignIn {
   agent: string;
   account: string;
   /**
-   * What becomes of the message: sent again by itself once the owner is
-   * signed in, or left for them to send again, with its files when it had any.
+   * What becomes of the message: sent again by itself once the owner is signed in, or left for
+   * them to send again, with its files when it had any.
    */
   resend: 'auto' | 'manual' | 'files';
   onSignIn: () => void;
@@ -287,15 +274,12 @@ const RESEND_NOTES = {
 } as const;
 
 /**
- * A turn whose agent was not signed in to its owner's own subscription: on a
- * task's first turn, the sign-in that starts it. The card offers the sign-in
- * itself, which opens the task's Terminal tab with the agent's own login
- * running, and says what then becomes of the message.
+ * A turn whose agent was not signed in to its owner's own subscription. The button opens the
+ * task's Terminal tab with the agent's own login running.
  */
 function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSignIn }) {
   const t = useT();
-  // A task's first turn is where its agent's session starts: signing in is its
-  // first step, not something that went wrong.
+  // On a task's first turn signing in is its first step, not something that went wrong.
   const starting = job.turnNo === 1;
   return (
     <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
@@ -327,11 +311,7 @@ function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSig
   );
 }
 
-/**
- * A turn that failed or was stopped: why, and what the owner can do next.
- * Its changes are the workspace's: the Git view shows every change in it, and
- * the card says so where the turn offers that view.
- */
+/** A turn that failed or was stopped: why, and what the owner can do next. */
 function StoppedOutcome({
   job,
   signIn,
@@ -369,7 +349,6 @@ function StoppedOutcome({
   );
 }
 
-/** What a settled turn's card says above its footer, if anything. */
 function OutcomeNotice({
   job,
   signIn,
@@ -396,9 +375,8 @@ function OutcomeNotice({
 }
 
 /**
- * How the newest turn ends: a settled turn's card, when it has something to
- * say, then the footer every turn has (`TurnActionRow`). While the turn runs
- * the footer shows `status` instead of actions.
+ * How the newest turn ends: a settled turn's card, when it has something to say, then the footer
+ * every turn has.
  */
 export function OutcomeCard({
   job,
@@ -419,18 +397,15 @@ export function OutcomeCard({
   /** The sign-in a turn that failed for want of it offers, when this chat can. */
   signIn?: OutcomeSignIn;
   firstRun?: boolean;
-  /** What the turn is doing, while it runs. */
+  /** Shown in the footer in place of actions while the turn runs. */
   status?: ReactNode;
-  /** Opens the inspector's Run details on this turn. */
   onOpenRun?: () => void;
   /** A later turn exists, so the workspace may have changed since this one. */
   laterTurn?: boolean;
-  /** What a turn that stopped or failed offers on its card (`runRecovery`). */
   recovery?: RunRecovery;
 }) {
   const settled = !isActiveJobState(job.state);
-  // A pull request is reviewed or watched from a turn that finished; a turn
-  // that stopped or failed still links it, with both offers disabled.
+  // A turn that stopped or failed still links its pull request, with both offers disabled.
   const successful = isSuccessfulState(job.state);
   return (
     <>

@@ -1,29 +1,22 @@
 // @vitest-environment jsdom
-import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
-import { terminalListing } from '@/test/terminals';
+import { answerQueue } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Profiler, startTransition, useMemo } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAgentConfig } from '@/lib/api/agents';
-import { getThreadQueue } from '@/lib/api/pendingMessages';
-
 import { JobDetail } from './JobDetail';
 import type { AgentEvent, AgentJob } from './types';
 
-// Typing a follow-up while the turn streams. In production, React refuses an
-// update once more than 50 commits in a row each leave an update behind
-// (error #185, "Maximum update depth exceeded"). A keystroke that scheduled a
-// second render left one behind every time, so the 51st keystroke in a row
-// was refused, and its character vanished from the box.
+// React refuses an update once more than 50 commits in a row each leave an update behind (error
+// #185): a keystroke that scheduled a second render had the 51st refused and its character lost.
 
 const draftNotices = vi.hoisted(() => ({ withheld: false }));
 
-// The draft as the page holds it, except that a test can withhold the change
-// notices of one keystroke: React then never draws that keystroke, as when it
-// refused the update in production.
+// A test can withhold one keystroke's change notices: React then never draws it, as when it refused
+// the update.
 vi.mock('./composer/useComposerDraft', async (importOriginal) => {
   const original = await importOriginal<typeof import('./composer/useComposerDraft')>();
   return {
@@ -44,42 +37,6 @@ vi.mock('./composer/useComposerDraft', async (importOriginal) => {
   };
 });
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/job-live',
-}));
-
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getAgentConfig: vi.fn(),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [], attempt_id: 1 }),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue({ skills: [] }) }));
-
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  getThreadQueue: vi.fn(),
-  submitThreadMessage: vi.fn(),
-  sendPendingMessageNow: vi.fn(),
-}));
-
 const JOB_ID = 'job-live';
 const OWNER = 'owner';
 const TEXT = 'keep sleeping and do not stop';
@@ -98,31 +55,15 @@ function command(index: number): AgentEvent {
 }
 
 function running(streamed: number): AgentJob {
-  return {
+  return displayJob({
     id: JOB_ID,
     threadId: 'thread-live',
-    title: 'Current task',
     prompt: 'Sleep for a while',
     state: 'running',
-    conversationState: 'running',
-    repo: 'owner/repository',
-    baseRef: 'dev',
-    baseSha: 'abcdef1',
-    branch: 'agent/task',
-    runtime: 'claude-code',
-    model: 'qwen-test',
-    modelConnectionId: TEST_CONNECTION,
-    sandbox: 'container',
-    attempts: [{ no: 1, status: 'live' }],
-    currentAttemptNo: 1,
-    turnNo: 1,
     historyTurns: [],
     events: Array.from({ length: streamed }, (_, index) => command(index)),
-    diffFiles: [],
     diffFileDetails: [],
-    diffStat: { add: 0, del: 0 },
-    gates: [],
-  };
+  });
 }
 
 /** One typed character, as the browser reports it: the box's new text, then `input`. */
@@ -137,24 +78,7 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.clearAllMocks();
   draftNotices.withheld = false;
-  vi.mocked(getAgentConfig).mockResolvedValue(
-    agentConfig({
-      repos: ['owner/repository'],
-      runtimes: ['claude-code'],
-      ...offering(['qwen-test']),
-      github_connected: true,
-      github_install_url: null,
-    }),
-  );
-  vi.mocked(getThreadQueue).mockImplementation(async (threadId) => ({
-    thread_id: threadId,
-    pending_messages: [],
-    queue_paused_reason: null,
-    latest_job_id: JOB_ID,
-    latest_turn_no: 1,
-    latest_job_state: 'running',
-    mid_turn_input_supported: true,
-  }));
+  answerQueue(JOB_ID, 'running', { mid_turn_input_supported: true });
 });
 
 afterEach(() => cleanup());
@@ -173,7 +97,6 @@ describe('typing a follow-up while the turn streams', () => {
 
     const drawsPerKeystroke: number[] = [];
     [...TEXT].forEach((character, index) => {
-      // A streamed frame lands between two keystrokes, as the page commits them.
       act(() => startTransition(() => view.rerender(page(index + 1))));
       const before = commits;
       type(box, character);
@@ -200,7 +123,6 @@ describe('typing a follow-up while the turn streams', () => {
     });
 
     expect(box).toHaveValue(TEXT);
-    // The keystrokes after it drew the composer again, with the whole text.
     expect(screen.getByRole('button', { name: 'Queue' })).toBeEnabled();
     view.rerender(<JobDetail job={running(2)} userId={OWNER} />);
     expect(box).toHaveValue(TEXT);
