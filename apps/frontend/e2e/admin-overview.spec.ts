@@ -2,7 +2,7 @@ import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 
 // The admin Overview in the production build: the header's Admin link opens
-// it, and its cards sit two to a row beside the task list on a screen about
+// it, and its areas sit two to a row beside the task list on a screen about
 // 1,100px wide and one to a row on a phone, none spilling sideways. The
 // security checklist and the sensitive actions take the whole width, and a
 // check's link opens the setting that fixes it, one link per reason.
@@ -179,7 +179,7 @@ const usage = {
   by_model: { group_count: 0, groups: [], other: null },
 };
 
-/** What the Overview's top token users card reads. */
+/** What the Overview's top token users area reads. */
 const topUsers = {
   since: iso(now - 7 * 24 * 3_600_000),
   until: iso(now),
@@ -258,7 +258,7 @@ async function boxes(page: Page) {
   return found;
 }
 
-/** How far a card's content runs past its own edge; 0 when nothing spills. */
+/** How far an area's content runs past its own edge; 0 when nothing spills. */
 async function spill(page: Page) {
   return page.evaluate(() =>
     Math.max(
@@ -300,7 +300,7 @@ test.describe('beside the task list at 1,100px', () => {
     expect(await sections.evaluate((strip) => strip.scrollWidth - strip.clientWidth)).toBe(0);
   });
 
-  test('the cards sit two to a row, and the checklist and sensitive actions take the whole width', async ({
+  test('the areas sit two to a row, and the checklist and sensitive actions take the whole width', async ({
     page,
   }) => {
     await page.goto('/admin');
@@ -422,7 +422,7 @@ async function captchaSettings(page: Page, secretSaved: boolean) {
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 404, height: 760 } });
 
-  test('the cards are one to a row, none spilling sideways', async ({ page }) => {
+  test('the areas are one to a row, none spilling sideways', async ({ page }) => {
     await page.goto('/admin');
     const found = await boxes(page);
     for (const [index, box] of found.entries()) {
