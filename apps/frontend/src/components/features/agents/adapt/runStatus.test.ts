@@ -1,7 +1,3 @@
-// The run's own status as Chat reads it from the log: a model provider's
-// refusals and the CLI's retries, and the diagnostics only the Detailed view
-// lists. The events are shaped as the host records them.
-
 import { describe, expect, it } from 'vitest';
 
 import type { AgentJobEventApi } from '@/lib/api/agents';
@@ -162,7 +158,7 @@ describe('diagnostics', () => {
       diagnostic: true,
       sourceEventId: 7,
     });
-    // The host now counts in real plurals; both forms are the same diagnostic.
+    // Older hosts recorded one form for every count.
     for (const detail of ['1 tool call failed', '3 tool calls failed']) {
       expect(toDisplayEvent(event(9, 'error', { detail, first: 'exit 1' }))).toEqual({
         kind: 'lifecycle',

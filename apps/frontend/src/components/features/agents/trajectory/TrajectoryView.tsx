@@ -1,22 +1,17 @@
 'use client';
 
-// The trajectory: every stored event of the conversation, projected into the
-// steps a reader can inspect.
-//
-// Tool results join their calls; runtime records stay out of the execution
-// overview entirely, reachable per turn through Run details. Unknown events
-// remain visible; export keeps every row.
-// Selecting a row no longer opens an inline panel: the detail goes to the
-// right-hand inspector, so the list keeps its place while a step is read.
+// The trajectory: every stored event of the conversation, projected into the steps a reader can
+// inspect. Runtime records are reachable per turn through Run details; unknown events remain
+// visible.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { useT } from '@/components/providers';
-import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentJobApi } from '@/lib/api/agents';
 import { isLiveRunState } from '../runState';
 import { MovingList } from './MovingList';
 import { NewSteps } from './NewSteps';
-import type { TrajectoryStep } from './trajectorySteps';
+import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
 import { executionSteps, filterSteps } from './trajectoryStepText';
 import { copyText } from './StepDetailParts';
 import { TrajectoryKeysDialog } from './TrajectoryKeysDialog';
@@ -90,7 +85,7 @@ export function TrajectoryView({
   onOpenFile,
   singleKeys = true,
 }: {
-  events: (AgentJobEventApi | AgentThreadEventApi)[];
+  events: StoredEvent[];
   steps: TrajectoryStep[];
   query: string;
   onQueryChange: (value: string) => void;
@@ -109,16 +104,14 @@ export function TrajectoryView({
   subagentFilter?: string;
   onSubagentFilterChange?: (value: string) => void;
   /**
-   * A fork's inherited steps, which `steps` starts with: drawn faded, above a
-   * divider that says where the fork came from. Absent for a task that is not
-   * a fork.
+   * A fork's inherited steps, which `steps` starts with: drawn faded, above a divider that says
+   * where the fork came from.
    */
   inherited?: InheritedSteps;
   /** The newest run: while it goes on, the list ends with what it is doing. */
   live?: TrajectoryLive;
-  /** The page is still reading the conversation's events. */
   loading?: boolean;
-  /** The outputs each settled run recorded, by job id, and how to open one of its files. */
+  /** The outputs each settled run recorded, by job id. */
   outputs?: RunResults['outputs'];
   onOpenFile?: RunResults['onOpenFile'];
   /** The account has keys pressed alone on. */
@@ -196,11 +189,8 @@ export function TrajectoryView({
     if (node) bringIntoView(node);
   }, [focusJobId, bringIntoView]);
 
-  // A selection can come from the overview, from a hierarchy link, or from the
-  // chat's "View execution"; in every case the row must end up on screen once.
-  // The filter is a dependency only so a row the search was hiding is reached
-  // when it comes back: a step arriving over SSE must not drag a reader who has
-  // scrolled somewhere else back to the selection.
+  // The selected row must end up on screen once, wherever the selection came from. `drawn` is a
+  // dependency only so a row the search was hiding is reached when it comes back.
   const scrolledKey = useRef<string | null>(null);
   useEffect(() => {
     if (!selectedKey) {
@@ -209,18 +199,14 @@ export function TrajectoryView({
     }
     if (scrolledKey.current === selectedKey) return;
     const node = document.querySelector<HTMLElement>(`[data-step-key="${escapeKey(selectedKey)}"]`);
-    // Not in the list right now: a search is hiding it. Leave the record unset
-    // so the row is still brought into view if the filter stops hiding it.
+    // A search is hiding it: leave the record unset so the row is still reached later.
     if (!node) return;
     bringIntoView(node);
     scrolledKey.current = selectedKey;
   }, [selectedKey, drawn, bringIntoView]);
 
-  // An interval selected on the picture is a reading position in the list: the
-  // first step inside it comes into view, and the rows outside it step back.
-  // Only a newly committed interval moves the list: an event arriving over SSE
-  // rebuilds the focus set and would otherwise pull a reader who has scrolled
-  // elsewhere back to an interval they already read.
+  // The first step inside an interval selected on the picture comes into view. Only a newly
+  // committed interval moves the list, not an event arriving over SSE.
   const scrolledRange = useRef<DomainRange | null>(null);
   useEffect(() => {
     if (range === null || focused === null || focused.size === 0) {
@@ -231,10 +217,7 @@ export function TrajectoryView({
     const first = steps.find((step) => focused.has(step.key));
     if (first === undefined) return;
     const node = document.querySelector<HTMLElement>(`[data-step-key="${escapeKey(first.key)}"]`);
-    // Hidden by the search right now: leave the interval unhandled so its first
-    // row is still reached when the filter stops hiding it. `drawn` is a
-    // dependency for exactly that: the query is what brings the row back, and
-    // the steps it filters are memoized by the caller.
+    // Hidden by the search: leave the interval unhandled so its first row is still reached later.
     if (node === null) return;
     bringIntoView(node);
     scrolledRange.current = range;
@@ -315,16 +298,15 @@ export function TrajectoryView({
             onModeChange: (next) => {
               if (next === mode) return;
               setMode(next);
-              // The two projections count different things — operations and
-              // milliseconds — so an interval chosen in one means nothing in
-              // the other and must not survive the switch.
+              // The projections count operations and milliseconds, so an interval must not survive
+              // the switch.
               setRange(null);
             },
             compressed,
             onCompressedChange: (next) => {
               setCompressed(next);
-              // Compressing moves every span after a gap, so an interval
-              // chosen before it no longer covers the same steps.
+              // Compressing moves every span after a gap, so an earlier interval no longer covers
+              // the same steps.
               setRange(null);
             },
             timed,
@@ -363,8 +345,8 @@ export function TrajectoryView({
         onClose={() => setKeysOpen(false)}
       />
 
-      {/* A container, so a list the open inspector narrows gives its durations'
-          room to the summaries rather than cutting both short. */}
+      {/* A container, so a list the open inspector narrows gives its durations' room to the
+          summaries. */}
       <div className="[container-type:inline-size]">
         <MovingList ref={list} filter={filter}>
           <TrajectoryList

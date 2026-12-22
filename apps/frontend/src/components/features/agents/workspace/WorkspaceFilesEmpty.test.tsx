@@ -26,11 +26,9 @@ const SCRATCH: AgentJob = {
   branch: 'main',
   runtime: 'claude-code',
   model: 'model',
-  sandbox: '',
   attempts: [],
   events: [],
   diffFiles: [],
-  gates: [],
 };
 
 function serve(tree: Record<string, AgentJobFileEntryApi[]>) {

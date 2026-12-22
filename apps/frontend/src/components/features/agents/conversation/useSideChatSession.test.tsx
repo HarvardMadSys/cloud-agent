@@ -246,8 +246,7 @@ describe('native side chat session', () => {
   });
 
   it('becomes ready from a fork that finishes after the panel was hidden and shown again', async () => {
-    // #1691: the fork was made, but the side chat must still open without a
-    // reload when the run that issued it was disposed before its answer came.
+    // The run that issued the fork was disposed before its answer came.
     let resolve!: (job: AgentJobApi) => void;
     vi.mocked(forkAgentJob).mockReturnValueOnce(
       new Promise((r) => {
@@ -273,8 +272,7 @@ describe('native side chat session', () => {
   });
 
   it('becomes ready when its own announcement of the new fork arrives while it opens', async () => {
-    // The fork's announcement reaches this hook's own listener inside the
-    // lock; the wake it causes must not replace or drop the open in progress.
+    // The fork's announcement reaches this hook's own listener inside the lock.
     const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(result.current.session).toMatchObject({ jobId: copied.id, threadId: 'side' });

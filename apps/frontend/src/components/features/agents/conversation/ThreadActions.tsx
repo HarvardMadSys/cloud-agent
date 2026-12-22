@@ -21,7 +21,6 @@ import type { AgentJob } from '../types';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { ExitGhost } from '@/lib/exitGhost';
 
-/** Conversation actions, with Escape reserved for dismissing their own overlays. */
 export function ThreadActions({
   job,
   forkBlocked,
@@ -31,7 +30,6 @@ export function ThreadActions({
   onEnvironment,
 }: {
   job: AgentJob;
-  /** Why Fork cannot fork the shown turn, or null when it can. */
   forkBlocked: TranslationKey | null;
   forking: boolean;
   onFork: () => void;
@@ -56,8 +54,8 @@ export function ThreadActions({
   const mutation = useRef(false);
   const download = useRef<AbortController | null>(null);
 
-  // Opening another conversation remounts this menu: an unfinished read for the
-  // one left behind must not save a file the reader has stopped waiting for.
+  // Opening another conversation remounts this menu: an unfinished read must not save a file the
+  // reader has stopped waiting for.
   useEffect(() => () => download.current?.abort(), []);
 
   useEffect(() => setPinned(Boolean(job.pinnedAt)), [job.pinnedAt]);
@@ -83,7 +81,6 @@ export function ThreadActions({
     input.current?.select();
   }, [renaming]);
 
-  // Renaming is a small form of its own; Escape belongs to it while it is open.
   useEffect(() => {
     if (!renaming) return;
     const escape = (event: KeyboardEvent) => {
@@ -144,9 +141,8 @@ export function ThreadActions({
   }
 
   /**
-   * Save every turn's stored events as the Trajectory view's session log does.
-   * Read from the server, not this page, so the file holds the whole thread
-   * whatever the page has loaded.
+   * Read from the server, not this page, so the file holds the whole thread whatever the page has
+   * loaded.
    */
   async function downloadSessionLog() {
     if (download.current) return;
@@ -162,7 +158,6 @@ export function ThreadActions({
     } catch (cause) {
       if (controller.signal.aborted) return;
       const reason = failure(cause, 'taskActions.downloadLogFailed');
-      // The menu shows the reason while it is open; once dismissed, it would not.
       if (openRef.current) setError(reason);
       else toast.error(say(t, reason));
     } finally {
@@ -261,7 +256,6 @@ export function ThreadActions({
             onClick={() => void downloadSessionLog()}
           >
             {t(downloading ? 'taskActions.downloadingLog' : 'taskActions.downloadLog')}
-            {/* After the words, so they line up with the other items, which have no icon. */}
             <DownloadIcon className="ml-auto h-3.5 w-3.5 text-muted" />
           </button>
           {error && (

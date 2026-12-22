@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { stored } from '@/test/storedEvents';
 import type { TrajectoryStep } from './trajectorySteps';
 import {
   attachUsage,
@@ -9,25 +10,6 @@ import {
   numberSteps,
   settleSteps,
 } from './trajectoryStepPasses';
-
-function stored(
-  id: number,
-  event_type: string,
-  payload: Record<string, unknown>,
-  over: Partial<AgentThreadEventApi> = {},
-): AgentThreadEventApi {
-  return {
-    id,
-    job_id: 'job-1',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: id,
-    event_type,
-    payload,
-    created_at: null,
-    ...over,
-  };
-}
 
 /** A step with the fields every step has, and whatever a test sets. */
 function step(key: string, over: Partial<TrajectoryStep> = {}): TrajectoryStep {

@@ -1,7 +1,6 @@
 'use client';
 
-// A run's last message on its outcome card: a few lines, and the rest behind
-// Show more when there is more.
+// A run's last message on its outcome card: a few lines, and the rest behind Show more.
 
 import { useEffect, useId, useRef, useState } from 'react';
 

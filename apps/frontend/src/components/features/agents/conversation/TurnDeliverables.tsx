@@ -17,7 +17,6 @@ interface TurnDeliverablesProps {
   onOpenFile: (selection: RecordedFileSelection) => void;
 }
 
-/** Compact actions for a settled turn's explicitly recorded outputs. */
 export function TurnDeliverables({ job, outputs, onOpenFile }: TurnDeliverablesProps) {
   const t = useT();
   const detailsId = useId();

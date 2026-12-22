@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import '@/test/turnReads';
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -13,17 +14,9 @@ import {
 import { useAgentJob } from './useAgentJob';
 import { jobRow } from '@/test/agentJobs';
 
-vi.mock('@/lib/api/agents', () => ({
-  getAgentJob: vi.fn(),
-  getAgentJobGit: vi.fn(),
-  getAgentJobGitMetadata: vi.fn(),
-  getAgentJobThread: vi.fn(),
-  listAllAgentThreadEvents: vi.fn(),
-  streamAgentJob: vi.fn(),
-}));
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
 const job = (turn: number) =>

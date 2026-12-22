@@ -1,10 +1,7 @@
 'use client';
 
-// The execution overview folded to one line, which is the run's summary:
-// Elapsed first and largest, the step count, its marks drawn small, and the
-// button that opens the full card. Elapsed's tooltip names its parts, which
-// the card draws. A click anywhere on the picture opens the card too. The line
-// has no frame: it is the page's heading for the list under it.
+// The execution overview folded to one line: Elapsed, the step count, its marks drawn small, and
+// the button that opens the full card.
 
 import type { Ref } from 'react';
 
@@ -15,10 +12,8 @@ import type { TimelineModel } from './trajectoryTimeline';
 import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
 /**
- * The lanes' tones, for the strip's small marks, the card's and the filter
- * chips': blue for the user, violet for the assistant and amber for tools, the
- * colours the list's rows name their steps in (`ACTOR_INK`). Red is left for a
- * failed step alone.
+ * The lanes' tones, for every drawing of them: the colours the list's rows name their steps in
+ * (`ACTOR_INK`). Red is left for a failed step alone.
  */
 export const LANE_TONE: Record<TrajectoryLane, string> = {
   input: 'bg-sky-400',
@@ -42,7 +37,6 @@ export function LiveDot() {
   );
 }
 
-/** The chevron of the overview's heading button: right when folded, down when open. */
 export function OverviewChevron({ open }: { open: boolean }) {
   return (
     <svg

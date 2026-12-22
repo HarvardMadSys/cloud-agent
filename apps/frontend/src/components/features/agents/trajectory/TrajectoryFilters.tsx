@@ -1,10 +1,7 @@
 'use client';
 
-// The chips that narrow the step list to failed steps or to one lane, and the
-// overview's lane names, which apply the chip of their lane. A lane and its
-// chip have one name, so the overview, the chips and the list's badges use the
-// same words. A chip is a status filter, beside the search and not part of it:
-// a failed step matches Errors whatever its text says.
+// The chips that narrow the step list to failed steps or to one lane, and the overview's lane
+// names, which apply the chip of their lane.
 
 import { useT } from '@/components/providers';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -14,10 +11,8 @@ import { STEP_FILTERS, filterName, type StepFilter } from './trajectoryNavigatio
 
 const CHIP = 'ui-focus-ring inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[12px]';
 
-/** A chip's look: pressed, an error count to notice, or at rest. */
 function chipTone(filter: StepFilter, pressed: boolean, count: number): string {
-  // No frame: a pressed chip is a filled one, and Errors is red while there is
-  // one to find, so the row reads as words until one of them is on.
+  // Errors is red while there is one to find.
   const ink = filter === 'errors' && count > 0 ? 'text-status-error' : '';
   if (pressed) return `bg-surface-hover font-medium ${ink || 'text-foreground'}`;
   return `hover:bg-surface-hover ${ink || 'text-muted hover:text-foreground'}`;
@@ -95,10 +90,7 @@ export function ShowKeysButton({
   );
 }
 
-/**
- * One lane's name and count beside the overview. Each lane has a chip of its
- * own, so its name is a button that applies it, and says when it is on.
- */
+/** One lane's name and count beside the overview, as a button that applies the lane's chip. */
 export function LaneLabel({
   lane,
   tone,

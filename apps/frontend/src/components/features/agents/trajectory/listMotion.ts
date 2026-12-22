@@ -10,13 +10,14 @@
 import {
   afterLayout,
   clipWhileMoving,
+  crossed,
   fadeAway,
+  fadeInPlace,
   glideShift,
   ownShift,
-  settleIn,
   slideFrom,
 } from '@/lib/glide';
-import { fadeAllowed, motionAllowed, UI_SHIFT_SM_PX } from '@/lib/motion';
+import { fadeAllowed, motionAllowed } from '@/lib/motion';
 import { headerBottom, scrollerOf } from './listGeometry';
 
 /** Everything the list draws one above the other. */
@@ -213,7 +214,7 @@ function rowsAway(now: readonly Row[], { rows, view }: NotedRows) {
   return { gone, pushed };
 }
 
-function play({ list, exits }: MovingRows, noted: NotedRows, settle: number) {
+function play({ list, exits }: MovingRows, noted: NotedRows) {
   const scroller = scrollerOf(list);
   if (!scroller || !list.isConnected || performance.now() - noted.at > STALE_MS) return;
   // Everything is read before anything is set moving: a read after each would
@@ -227,7 +228,7 @@ function play({ list, exits }: MovingRows, noted: NotedRows, settle: number) {
   );
   const page = scroller.getBoundingClientRect();
 
-  for (const { element } of fresh) settleIn(element, settle);
+  for (const row of fresh) fadeInPlace(row.element, crossed(boxOf(row), moves));
   if (!motionAllowed(list)) return;
   for (const { element, by } of moves) slideFrom(element, by);
   let root: HTMLElement = list;
@@ -240,14 +241,10 @@ function play({ list, exits }: MovingRows, noted: NotedRows, settle: number) {
 }
 
 /** Draws the change made since `noted`, once it is laid out and before it is painted. */
-export function moveRows(
-  rows: MovingRows,
-  noted: NotedRows,
-  { opened, done }: { opened: boolean; done: () => void },
-) {
+export function moveRows(rows: MovingRows, noted: NotedRows, done: () => void) {
   // The scroll that holds the reader's place is written first (`useTrajectoryScroll`).
   afterLayout(rows.list, () => {
     done();
-    play(rows, noted, opened ? -UI_SHIFT_SM_PX : 0);
+    play(rows, noted);
   });
 }

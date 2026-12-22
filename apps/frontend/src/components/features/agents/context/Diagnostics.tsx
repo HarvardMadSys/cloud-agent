@@ -5,8 +5,7 @@
 
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
-import { glideAround, settleIn } from '@/lib/glide';
-import { UI_SHIFT_SM_PX } from '@/lib/motion';
+import { fadeInPlace, glideAround } from '@/lib/glide';
 
 const OPEN_KEY = 'agents.context.diagnostics.open';
 
@@ -36,7 +35,7 @@ export function Diagnostics({ children }: { children: ReactNode }) {
   };
   // Only what a press opens fades in: a view that starts open is simply there.
   useLayoutEffect(() => {
-    if (pressed.current && open && body.current) settleIn(body.current, -UI_SHIFT_SM_PX);
+    if (pressed.current && open && body.current) fadeInPlace(body.current);
   }, [open]);
   return (
     <div data-context-section="" className="min-w-0">

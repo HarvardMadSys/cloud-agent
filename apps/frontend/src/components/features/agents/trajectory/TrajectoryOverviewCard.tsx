@@ -1,16 +1,13 @@
 'use client';
 
-// The execution overview above the step list: a one-line strip until the
-// reader opens it, then the full card with its lanes and time breakdown. The
-// choice is remembered (`overviewPreference`), so a reader who keeps it open
-// finds it open on the next task.
+// The execution overview above the step list: a one-line strip until the reader opens it, then the
+// full card with its lanes and time breakdown.
 
 import { useEffect, useId, useLayoutEffect, useRef, type ComponentProps, type Ref } from 'react';
 
 import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
-import { glideAround, settleIn } from '@/lib/glide';
-import { UI_SHIFT_SM_PX } from '@/lib/motion';
+import { fadeInPlace, glideAround } from '@/lib/glide';
 import { ExecutionOverview } from './ExecutionOverview';
 import { OverviewChevron, OverviewStrip } from './OverviewStrip';
 import { useOverviewExpanded } from './overviewPreference';
@@ -47,16 +44,15 @@ export function TrajectoryOverviewCard({
   };
   useLayoutEffect(() => {
     const shown = shell.current?.firstElementChild;
-    if (toggled.current && shown instanceof HTMLElement) settleIn(shown, -UI_SHIFT_SM_PX);
+    // The toolbar slides down across the card, and up to just below the strip.
+    if (toggled.current && shown instanceof HTMLElement) fadeInPlace(shown, expanded);
   }, [expanded]);
 
-  // The strip and the card each have their own heading button, so the one the
-  // reader pressed is gone once it has worked: focus goes to the other.
+  // The heading button the reader pressed is gone once it has worked: focus goes to the other one.
   useEffect(() => {
     if (!toggled.current) return;
     toggled.current = false;
-    // The list's header is always in view. Scrolled to where it is drawn on its way in,
-    // the list would creep.
+    // The list's header is always in view: nothing is to scroll for it.
     headingRef.current?.focus({ preventScroll: true });
   }, [expanded]);
 

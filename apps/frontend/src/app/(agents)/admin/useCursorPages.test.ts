@@ -4,6 +4,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { APIError } from '@/lib/utils/errors';
+import { deferred } from '@/test/deferred';
 
 import { useCursorPages } from './useCursorPages';
 
@@ -13,16 +14,6 @@ interface Page {
 }
 
 type First = (signal: AbortSignal) => Promise<Page>;
-
-function deferred() {
-  let resolve!: (value: Page) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<Page>((accept, fail) => {
-    resolve = accept;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
 
 function rejectsOnAbort(signal: AbortSignal): Promise<Page> {
   return new Promise((_resolve, reject) =>
@@ -82,7 +73,7 @@ describe('useCursorPages', () => {
 
   it("appends the next page, read from the last page's cursor", async () => {
     const { result, next, onLoading } = await mountWithPage(page(['a'], 'c1'));
-    const more = deferred();
+    const more = deferred<Page>();
     next.mockReturnValueOnce(more.promise);
 
     act(() => void result.current.loadMore());
@@ -127,7 +118,7 @@ describe('useCursorPages', () => {
       loading: false,
     });
 
-    const more = deferred();
+    const more = deferred<Page>();
     next.mockReturnValueOnce(more.promise);
     act(() => void result.current.loadMore());
     expect(result.current.error).toBeNull();
@@ -155,7 +146,7 @@ describe('useCursorPages', () => {
   });
 
   it('starts over when the first read changes and ignores the old response', async () => {
-    const stale = deferred();
+    const stale = deferred<Page>();
     const firstA = vi.fn().mockReturnValue(stale.promise);
     const firstB = vi.fn().mockResolvedValue(page(['b']));
     const { result, rerender } = mount(firstA);
@@ -174,11 +165,11 @@ describe('useCursorPages', () => {
 
   it('abandons a later page in flight when it starts over', async () => {
     const { result, next, rerender } = await mountWithPage(page(['a'], 'c1'));
-    const more = deferred();
+    const more = deferred<Page>();
     next.mockReturnValueOnce(more.promise);
     act(() => void result.current.loadMore());
 
-    const restarted = deferred();
+    const restarted = deferred<Page>();
     rerender({ first: vi.fn().mockReturnValue(restarted.promise) });
     expect(next.mock.calls[0][2].aborted).toBe(true);
     expect(result.current).toMatchObject({ page: null, loading: true, moreLoading: false });
@@ -190,7 +181,7 @@ describe('useCursorPages', () => {
   });
 
   it('neither shows nor stops loading for an abandoned first page that fails on abort', async () => {
-    const restarted = deferred();
+    const restarted = deferred<Page>();
     const { result, rerender } = mount(vi.fn(rejectsOnAbort));
 
     rerender({ first: vi.fn().mockReturnValue(restarted.promise) });
@@ -206,7 +197,7 @@ describe('useCursorPages', () => {
     next.mockImplementationOnce((_cursor, _last, signal) => rejectsOnAbort(signal));
     act(() => void result.current.loadMore());
 
-    rerender({ first: vi.fn().mockReturnValue(deferred().promise) });
+    rerender({ first: vi.fn().mockReturnValue(deferred<Page>().promise) });
     await act(async () => {});
     expect(result.current).toMatchObject({
       page: null,
@@ -218,12 +209,12 @@ describe('useCursorPages', () => {
 
   it('keeps loading the current later page when an abandoned one settles', async () => {
     const { result, next, rerender } = await mountWithPage(page(['a'], 'c1'));
-    const abandoned = deferred();
+    const abandoned = deferred<Page>();
     next.mockReturnValueOnce(abandoned.promise);
     act(() => void result.current.loadMore());
     rerender({ first: vi.fn().mockResolvedValue(page(['b'], 'c2')) });
     await waitFor(() => expect(result.current.page).toEqual(page(['b'], 'c2')));
-    next.mockReturnValueOnce(deferred().promise);
+    next.mockReturnValueOnce(deferred<Page>().promise);
     act(() => void result.current.loadMore());
 
     await act(async () => abandoned.resolve(page(['stale'])));
@@ -231,7 +222,7 @@ describe('useCursorPages', () => {
   });
 
   it('abandons the first page in flight when unmounted', () => {
-    const first = vi.fn().mockReturnValue(deferred().promise);
+    const first = vi.fn().mockReturnValue(deferred<Page>().promise);
     const { unmount } = mount(first);
 
     unmount();
@@ -240,7 +231,7 @@ describe('useCursorPages', () => {
 
   it('abandons a later page in flight when unmounted', async () => {
     const { result, next, unmount } = await mountWithPage(page(['a'], 'c1'));
-    next.mockReturnValueOnce(deferred().promise);
+    next.mockReturnValueOnce(deferred<Page>().promise);
     act(() => void result.current.loadMore());
 
     unmount();

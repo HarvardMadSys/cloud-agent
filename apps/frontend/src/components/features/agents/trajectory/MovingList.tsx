@@ -28,14 +28,14 @@ export class MovingList extends Component<MovingListProps> {
   private waiting = false;
 
   /** For the press that opens or folds something in the list or above it, before it does. */
-  expectFold = () => this.follow(this.note(), true);
+  expectFold = () => this.follow(this.note());
 
   getSnapshotBeforeUpdate(previous: MovingListProps): NotedRows | null {
     return previous.filter === this.props.filter ? null : this.note();
   }
 
   componentDidUpdate(_previous: MovingListProps, _state: unknown, noted: NotedRows | null) {
-    this.follow(noted, false);
+    this.follow(noted);
   }
 
   /** A second change before the first is drawn is drawn with it, from what the reader last saw. */
@@ -43,14 +43,13 @@ export class MovingList extends Component<MovingListProps> {
     return this.waiting ? null : noteRows(this.list.current);
   }
 
-  private follow(noted: NotedRows | null, opened: boolean) {
+  private follow(noted: NotedRows | null) {
     const list = this.list.current;
     if (!noted || !list) return;
     this.waiting = true;
-    const done = () => {
+    moveRows({ list, exits: this.exits.current }, noted, () => {
       this.waiting = false;
-    };
-    moveRows({ list, exits: this.exits.current }, noted, { opened, done });
+    });
   }
 
   render(): ReactNode {

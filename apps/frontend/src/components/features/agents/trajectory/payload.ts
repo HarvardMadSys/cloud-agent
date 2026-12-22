@@ -1,19 +1,17 @@
 // Readers for a stored event's payload, whose fields the API leaves untyped.
 
-/** Whether a value is a record: an object that is neither null nor an array. */
+/** An object that is neither null nor an array. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** The value when it is a record, and an empty record otherwise. */
 export function asRecord(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {};
 }
 
 /**
- * A string parsed as JSON, and any other value as it is. A string that is not
- * JSON reads as undefined: tool inputs and outputs arrive either way, and a
- * caller asks for a record or an array, never for the failed text.
+ * A string parsed as JSON, and any other value as it is. A string that is not JSON reads as
+ * undefined.
  */
 export function parseJsonText(value: unknown): unknown {
   if (typeof value !== 'string') return value;
@@ -35,9 +33,8 @@ export function firstText(...values: unknown[]): string | undefined {
 }
 
 /**
- * A string as it is, a number or boolean spelled out, and any other value as
- * JSON. Null, undefined and a value `JSON.stringify` throws on, such as a
- * cycle, read as empty.
+ * A string as it is, a number or boolean spelled out, and any other value as JSON; empty when
+ * there is none or it cannot be serialized.
  */
 export function asText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -50,7 +47,6 @@ export function asText(value: unknown): string {
   }
 }
 
-/** Whether a payload says its content was cut short. */
 export function isTruncatedPayload(payload: Record<string, unknown>): boolean {
   return payload.truncated === true || typeof payload.truncation_notice === 'string';
 }

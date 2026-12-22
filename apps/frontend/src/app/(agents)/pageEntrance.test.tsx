@@ -19,7 +19,6 @@ type FakeAnimation = {
   options: KeyframeAnimationOptions;
   startTime: number | null;
   state: 'running' | 'cancelled' | 'finished';
-  /** What the code under test was given. */
   api: Animation;
 };
 

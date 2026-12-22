@@ -1,6 +1,3 @@
-// The icons of the transcript's activity: the chevron that opens a disclosure,
-// the kind of tool a call used, the mark of how it ended, and a subagent.
-
 import type { ReactNode } from 'react';
 
 import type { ToolKind } from './toolSummary';
@@ -63,10 +60,8 @@ export type CallOutcome =
   | 'not_recorded'
   | 'unknown';
 
-// Each ink reads at AA on a chip's ground in both themes, its tint included:
-// `text-muted` is 4.8:1 or more on gray-100, violet-50, rose-50 and amber-50,
-// rose-700 5.7:1 and amber-700 4.6:1. A stopped, cancelled or skipped call is
-// grey: stopping one is not a fault, and neither is an edit with nothing to change.
+// Each ink reads at AA on a chip's ground in both themes, its tint included. A stopped, cancelled
+// or skipped call is grey: none of them is a fault.
 const OUTCOME_TONES: Record<CallOutcome, string> = {
   received: 'text-muted',
   failed: 'text-rose-700 dark:text-rose-400',
@@ -78,7 +73,7 @@ const OUTCOME_TONES: Record<CallOutcome, string> = {
   unknown: 'text-muted',
 };
 
-/** Each outcome's mark; a received result has none, since receiving one says nothing of success. */
+/** A received result has no mark, since receiving one says nothing of success. */
 const OUTCOME_GLYPHS: Record<Exclude<CallOutcome, 'received'>, ReactNode> = {
   failed: (
     <>
@@ -86,21 +81,18 @@ const OUTCOME_GLYPHS: Record<Exclude<CallOutcome, 'received'>, ReactNode> = {
       <path d="m9.25 9.25 5.5 5.5m0-5.5-5.5 5.5" />
     </>
   ),
-  // Skip forward: the call had nothing to do.
   skipped: (
     <>
       <circle cx="12" cy="12" r="8.5" />
       <path d="m9.5 9 3 3-3 3M14.5 9v6" />
     </>
   ),
-  // A ring with a turning arc; it holds still for a reader who asked for less motion.
   waiting: (
     <g className="origin-center animate-spin motion-reduce:animate-none">
       <circle cx="12" cy="12" r="8" className="opacity-25" />
       <path d="M12 4a8 8 0 0 1 8 8" />
     </g>
   ),
-  // The square of the Stop button, in the ring every ending has.
   stopped: (
     <>
       <circle cx="12" cy="12" r="8.5" />
@@ -123,8 +115,8 @@ const OUTCOME_GLYPHS: Record<Exclude<CallOutcome, 'received'>, ReactNode> = {
 };
 
 /**
- * The mark of how a call ended, with its words: shown beside the mark, or read
- * only by assistive technology where the mark says enough.
+ * The words are shown beside the mark, or read only by assistive technology where the mark says
+ * enough.
  */
 export function OutcomeMark({
   outcome,
@@ -132,7 +124,6 @@ export function OutcomeMark({
   showLabel = false,
 }: {
   outcome: CallOutcome;
-  /** The words for the outcome, in the reader's language. */
   label: string;
   showLabel?: boolean;
 }) {

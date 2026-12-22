@@ -4,14 +4,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
 
 /**
- * A task being opened: what is known about it before its page has read it.
- *
- * Opening a task from the sidebar, or after Run, is a navigation to its
- * address, and the page on screen stays until the route's own request has
- * answered and the new page has read the conversation. Meanwhile the page
- * draws this instead (`TaskOpeningView`): the task's title, which the sidebar
- * row or the created turn already has, and, for a task just created, the
- * message that started it.
+ * A task being opened: what is known about it before its page has read it. Until then the page
+ * draws this (`TaskOpeningView`).
  */
 export interface TaskOpening {
   /** The turn the address names. */
@@ -45,9 +39,8 @@ export function openTask(opening: Omit<TaskOpening, 'seq'>): void {
 }
 
 /**
- * The opening of a task its creation just answered with, created from the
- * text `sent`. Until the task has a title of its own it is named, as its page
- * names it, by the first line of that text, which `firstMessage` also draws.
+ * The opening of a task just created from the text `sent`. Until it has a title it is named by
+ * that text's first line, which `firstMessage` also draws.
  */
 export function openCreatedTask(
   job: AgentJobApi,
@@ -98,17 +91,9 @@ export function resetTaskOpenings(): void {
 }
 
 /**
- * What a task's page draws in place of its conversation, or null.
- *
- * Two openings concern a page. One that began after it mounted is a move to
- * another task: the page shows that task's opening until the route changes,
- * rather than leave the previous task on screen and in reach. One that began
- * before is the move that led here, when it names the turn the page opened
- * on: it shows until the page has `settled` (its conversation was read, or
- * failed to be), and is then forgotten.
- *
- * A page mounts afresh for each task it opens (`turnAddress.ts`), so the
- * opening counter at mount tells the two apart.
+ * What a task's page draws in place of its conversation, or null. An opening that began after the
+ * page mounted is a move to another task, shown until the route changes. One that began before is
+ * the move that led here: it shows until the page has `settled`, and is then forgotten.
  */
 export function useShownTaskOpening(jobId: string, settled: boolean): TaskOpening | null {
   const opening = useTaskOpening();

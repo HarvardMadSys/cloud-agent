@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
+import type { ComponentProps } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 // No user-event dependency in this repo; fireEvent is the house click.
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,23 +9,24 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { toDisplayJob } from '../adapt/jobAdapter';
 import { toTurnResources } from '../adapt/resources';
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
-import { TurnFooter, toolTimings } from './TurnFooter';
+import { TurnFooter as Footer, toolTimings } from './TurnFooter';
+import { useFooterDisclosure } from './useFooterDisclosure';
 import type { AgentEvent, AgentJob, TurnResources } from '../types';
 import { jobRow } from '@/test/agentJobs';
 import { soleTurnConversationState } from '@/test/conversationState';
 
 afterEach(cleanup);
 
+/** The footer with its disclosure kept as the transcript keeps it. */
+function TurnFooter(props: Partial<ComponentProps<typeof Footer>> & { job: AgentJob }) {
+  return <Footer variant="settled" {...props} disclosure={useFooterDisclosure('turn')} />;
+}
+
 const RESOURCES: TurnResources = {
   cpuUsec: 18_200_000,
   memPeakBytes: 1_288_490_188,
-  memAvgBytes: 600_000_000,
-  ioReadBytes: 1024,
-  ioWriteBytes: 2048,
   netRxBytes: 35_651_584,
   netTxBytes: 2_097_152,
-  sampleCount: 42,
-  samplerVersion: '2',
   coverage: 1,
   toolTimeMs: null,
   toolCalls: [],
@@ -44,11 +46,9 @@ function job(overrides: Partial<AgentJob> = {}): AgentJob {
     branch: 'agent/t',
     runtime: 'claude-code',
     model: 'glm-4.6',
-    sandbox: '',
     attempts: [],
     events: [],
     diffFiles: [],
-    gates: [],
     ...overrides,
   };
 }
@@ -189,8 +189,6 @@ describe('TurnFooter', () => {
       { kind: 'tool_use', tool: 'Bash', detail: 'npm test', id: 't1', at: '2026-08-19T10:00:00Z' },
     ];
     const { rerender } = render(<TurnFooter job={job({ events, durationMs: 32_500 })} />);
-    // Settled, the run's line is not a box. Its time and tool calls are the
-    // task's status line's on top of the composer, so it leaves them out.
     const settled = screen.getByRole('button', { name: 'Tool call measurements' });
     expect(settled.closest('section')).not.toHaveClass('border');
     expect(settled.closest('section')).toHaveTextContent(/^Tool call measurements$/);
@@ -229,7 +227,6 @@ describe('TurnFooter', () => {
       <TurnFooter
         attemptNo={1}
         job={job({
-          continuityMode: 'warm_native',
           durationMs: 9_000,
           resources: second,
           attempts: [
@@ -237,7 +234,6 @@ describe('TurnFooter', () => {
               no: 1,
               status: 'superseded',
               telemetry: {
-                contextStatus: 'lost',
                 durationMs: 3_000,
                 resources: first,
               },
@@ -246,8 +242,6 @@ describe('TurnFooter', () => {
               no: 2,
               status: 'finished',
               telemetry: {
-                continuityMode: 'warm_native',
-                contextStatus: 'restored',
                 durationMs: 9_000,
                 resources: second,
               },
@@ -262,29 +256,28 @@ describe('TurnFooter', () => {
     expect(screen.queryByText('7s')).toBeNull();
   });
 
-  it.each<Partial<AgentJob>>([
-    { contextStatus: 'restored', continuityMode: 'warm_native' },
-    { contextStatus: 'lost' },
-    { continuityMode: 'hot' },
-  ])('keeps resources without internal session badges: %j', (telemetry) => {
-    const { container, rerender } = render(
-      <TurnFooter job={job({ ...telemetry, durationMs: 42_000, resources: RESOURCES })} />,
-    );
+  it.each<Partial<AgentJob>>([{ contextStatus: 'restored' }, { contextStatus: 'lost' }])(
+    'keeps resources without internal session badges: %j',
+    (telemetry) => {
+      const { container, rerender } = render(
+        <TurnFooter job={job({ ...telemetry, durationMs: 42_000, resources: RESOURCES })} />,
+      );
 
-    // The run's time is the task status line's on top of the composer.
-    expect(screen.queryByText('42s')).toBeNull();
-    expect(screen.getByText('18.2s')).toBeInTheDocument();
-    expect(screen.getByText('1.2GB')).toBeInTheDocument();
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(container.querySelector('[title]')).toBeNull();
-    expect(
-      screen.queryByText(/^(new|context live|restored|context lost|hot|warm|cold|replay)$/),
-    ).toBeNull();
+      // The run's time is the task status line's on top of the composer.
+      expect(screen.queryByText('42s')).toBeNull();
+      expect(screen.getByText('18.2s')).toBeInTheDocument();
+      expect(screen.getByText('1.2GB')).toBeInTheDocument();
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(container.querySelector('[title]')).toBeNull();
+      expect(
+        screen.queryByText(/^(new|context live|restored|context lost|hot|warm|cold|replay)$/),
+      ).toBeNull();
 
-    // Session telemetry alone must not leave an empty footer behind.
-    rerender(<TurnFooter job={job(telemetry)} />);
-    expect(container).toBeEmptyDOMElement();
-  });
+      // Session telemetry alone must not leave an empty footer behind.
+      rerender(<TurnFooter job={job(telemetry)} />);
+      expect(container).toBeEmptyDOMElement();
+    },
+  );
 
   it('closes a resource explanation when its chip is clicked again', () => {
     render(<TurnFooter job={job({ resources: { ...RESOURCES, coverage: 0.4 } })} />);
@@ -301,13 +294,8 @@ describe('TurnFooter', () => {
     const unmeasured: TurnResources = {
       cpuUsec: null,
       memPeakBytes: null,
-      memAvgBytes: null,
-      ioReadBytes: null,
-      ioWriteBytes: null,
       netRxBytes: null,
       netTxBytes: null,
-      sampleCount: 0,
-      samplerVersion: 'shared-member-v1',
       coverage: 0,
       toolTimeMs: null,
       toolCalls: [],
@@ -376,10 +364,8 @@ describe('TurnFooter', () => {
 });
 
 describe('the per-tool table on real data', () => {
-  // The adapter folds a tool_result into its tool_use row and drops the
-  // result, so a footer that paired the two itself found nothing to pair and
-  // rendered every call as unfinished — in production, while every test that
-  // hand-built both rows passed. These go through the real adapter.
+  // Through the real adapter, which folds a tool_result into its tool_use row and drops the
+  // result.
   const apiJob = jobRow({
     id: 'ajob_1',
     repo: 'o/r',
@@ -433,9 +419,8 @@ describe('the per-tool table on real data', () => {
 });
 
 describe('per-call resources, through both real adapters', () => {
-  // Events go through `toDisplayJob` and resources through `toTurnResources`,
-  // because both are where a field is silently lost: a footer fed hand-built
-  // objects passes while the shipped one renders nothing.
+  // Events go through `toDisplayJob` and resources through `toTurnResources`, where a field can be
+  // silently lost.
   const apiJob = jobRow({
     id: 'ajob_1',
     repo: 'o/r',
@@ -544,10 +529,7 @@ describe('per-call resources, through both real adapters', () => {
 
   const tinyProcess = {
     process_seq: 1,
-    uid: 11001,
     pid: 412,
-    tgid: 412,
-    ppid: 41,
     comm: 'tiny',
     executable: '/bin/tiny',
     started_offset_ms: 12,
@@ -592,8 +574,7 @@ describe('per-call resources, through both real adapters', () => {
 
     expect(screen.getByText('4.4s')).toBeInTheDocument();
     expect(screen.getByText('270MB')).toBeInTheDocument();
-    // CPU and memory are unmeasured; process counts are also unknown because
-    // this fixture has no guest observer. None of those is a measured 0.
+    // Nothing unmeasured is a measured 0.
     expect(screen.getAllByText('—')).toHaveLength(4);
     expect(screen.getAllByTitle('Not available').length).toBeGreaterThan(0);
     expect(screen.queryByText('0s')).toBeNull();
@@ -660,8 +641,6 @@ describe('per-call resources, through both real adapters', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Tool call measurements' }));
 
-    // The most explanatory number on the footer: on the production turns this
-    // was built against, the sandbox was busy for about 1% of the wall clock.
     expect(screen.getByText(/on other work/)).toBeInTheDocument();
     expect(screen.getByText('49.6s')).toBeInTheDocument();
   });
@@ -701,16 +680,16 @@ describe('per-call resources, through both real adapters', () => {
             toolCalls: [
               {
                 toolUseId: 'duplicate',
-                toolName: 'Bash',
                 timingSource: 'exact',
                 durationMs: 10,
                 sampleCount: 0,
-                overlapN: 1,
-                measuredSpanMs: null,
                 cpuUsec: null,
                 memPeakBytes: null,
                 exclusive: false,
                 processCount: 0,
+                processCpuUsec: null,
+                processMemPeakBytes: null,
+                processResourcesPartial: false,
               },
             ],
           },
@@ -930,8 +909,8 @@ describe('per-call resources, through both real adapters', () => {
   });
 
   it('treats every charged call as a floor when the census lost events', () => {
-    // The host marks this too; the adapter repeats it so a wrong row can
-    // never present an exit-accounted total beside a lossy census.
+    // The adapter repeats the host's mark, so a wrong row can never present an exit-accounted
+    // total beside a lossy census.
     openTable(
       withCalls(
         [
@@ -1022,8 +1001,6 @@ describe('attempt scoping', () => {
             { no: 1, status: 'superseded' },
             { no: 2, status: 'finished' },
           ],
-          telemetryAttemptNo: 2,
-          continuityMode: 'hot',
           contextStatus: 'live',
           durationMs: 42_000,
           resources: RESOURCES,
@@ -1032,7 +1009,6 @@ describe('attempt scoping', () => {
       />,
     );
 
-    expect(screen.queryByText('hot')).not.toBeInTheDocument();
     expect(screen.queryByText('context live')).not.toBeInTheDocument();
     expect(screen.queryByText('42s')).not.toBeInTheDocument();
     expect(screen.queryByText('18.2s')).not.toBeInTheDocument();

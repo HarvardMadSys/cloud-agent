@@ -12,7 +12,6 @@ import type { AgentJob } from '../types';
 import type { OutcomeSignIn } from './RunOutcome';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
-/** The failed message a sign-in sends again once it succeeds. */
 interface Resend {
   threadId: string;
   jobId: string;
@@ -25,12 +24,10 @@ export function signInResendRequestId(threadId: string, jobId: string): string {
 }
 
 /**
- * What becomes of a failed turn's message once its owner signs in. It goes
- * again by itself only as the conversation's latest turn with nothing waiting
- * behind it, and only when it is the owner's own words: a goal round's prompt
- * is the platform's. Its files cannot go with it: each upload belongs to the
- * one message it was attached to. Nor can a transcript page's bounded copy of
- * the turn send it: that copy may have lost the prompt's end and its files.
+ * What becomes of a failed turn's message once its owner signs in. It goes again by itself only as
+ * the conversation's latest turn with nothing waiting, only when it is the owner's own words, and
+ * only whole: a transcript page's bounded copy may be cut, and each upload belongs to the one
+ * message it was attached to.
  */
 function resendOf(job: AgentJob, queue: PendingQueue): OutcomeSignIn['resend'] {
   if (job.threadPreview) return 'manual';
@@ -40,11 +37,9 @@ function resendOf(job: AgentJob, queue: PendingQueue): OutcomeSignIn['resend'] {
 }
 
 /**
- * The one-click sign-in on a turn that failed because the chat's agent was not
- * signed in to its owner's own subscription. It opens the chat's Terminal tab
- * with the agent's own login running; once that login succeeds, the failed
- * message goes again as the conversation's next turn, with the model, effort
- * and skills it had, and only if nothing has come after it meanwhile.
+ * The one-click sign-in on a turn that failed because its agent was not signed in to its owner's
+ * own subscription. It opens the Terminal tab with the agent's own login running; once that
+ * succeeds, the failed message goes again as the next turn, if nothing has come after it.
  */
 export function useSignInAgain({
   job,
@@ -60,15 +55,13 @@ export function useSignInAgain({
   onError: (message: string) => void;
 }): { outcome: OutcomeSignIn | undefined; signedIn: () => void } {
   const t = useT();
-  // Armed by the card's button. It outlives a login that fails: the card says
-  // the message goes once its owner is signed in, so a later sign-in in this
-  // chat that succeeds still sends it. The server sends nothing if the
-  // conversation has moved on meanwhile.
+  // Armed by the card's button. It outlives a login that fails, so a later sign-in that succeeds
+  // still sends the message.
   const resend = useRef<Resend | null>(null);
   const latest = useRef({ threadId: job.threadId, queue, onError, t });
   latest.current = { threadId: job.threadId, queue, onError, t };
-  // A sign-in started in one conversation sends nothing in another, and a
-  // message that is no longer the latest turn is the owner's to send again.
+  // A sign-in started in one conversation sends nothing in another, nor a message that is no longer
+  // the latest turn.
   useEffect(() => {
     resend.current = null;
   }, [job.threadId]);
@@ -109,11 +102,8 @@ export function useSignInAgain({
 }
 
 /**
- * Sign-in comes before the agent's session: a turn this page watched start,
- * that ended because its agent was not signed in and whose message goes again
- * by itself, opens the sign-in at once, as its card's button would. Only once
- * per turn, and never for a turn that had already ended when the page opened
- * it, so going back to an old chat does not open its Terminal tab.
+ * Opens the sign-in at once for a turn this page watched start. Once per turn, and never for one
+ * that had already ended when the page opened it.
  */
 function useSignInFirst(job: AgentJob, ready: boolean, start: () => void): void {
   const watched = useRef(new Set<string>());
@@ -129,8 +119,8 @@ function useSignInFirst(job: AgentJob, ready: boolean, start: () => void): void 
 }
 
 /**
- * Send the failed message again, as an idle-only action bound to the failed
- * turn: the server refuses it if any turn or waiting message has come since.
+ * Idle-only and bound to the failed turn: the server refuses it if any turn or waiting message has
+ * come since.
  */
 async function sendAgain(
   pending: Resend,

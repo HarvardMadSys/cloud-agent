@@ -3,9 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { buildTrajectorySteps } from './trajectorySteps';
 
-// What the projection hands the views for a call: a key they say in the
-// reader's language, or the name the record carries. The parsers read
-// `toolName`, so only a recorded name may fill it.
 function call(payload: Record<string, unknown>): AgentThreadEventApi {
   return {
     id: 1,

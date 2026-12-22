@@ -16,7 +16,6 @@ vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
   getThreadQueue: vi.fn(),
 }));
 
-/** The turn on screen: only what the hook reads. */
 function turn(no: number): AgentJob {
   return {
     id: `job-${no}`,
@@ -36,7 +35,6 @@ const WAITING = {
   prompt: 'Now handle empty input',
 } satisfies PendingMessageApi;
 
-/** What a queue read answers: the waiting messages and the newest turn. */
 function queue(latest: number, waiting: PendingMessageApi[] = []): ThreadQueueApi {
   return {
     thread_id: 'thread',
@@ -71,8 +69,8 @@ it.each([
     });
     await waitFor(() => expect(result.current.messages).toHaveLength(1));
 
-    // Turn 1 ends and its message becomes turn 2. In a hidden tab the queue is
-    // not read, and the conversation read hands the page off to turn 2 first.
+    // In a hidden tab the queue is not read, and the conversation read hands the page to turn 2
+    // first.
     if (handOff) {
       window.history.replaceState(null, '', '/job-2');
       rerender({ job: turn(2) });
@@ -82,7 +80,6 @@ it.each([
     expect(window.location.pathname).toBe('/job-2');
     rerender({ job: turn(2) });
 
-    // The reader asked for this turn, so the page follows its output.
     expect(followLatest).toHaveBeenCalledOnce();
   },
 );
@@ -99,7 +96,6 @@ it.each([
   vi.mocked(getThreadQueue).mockResolvedValue(queue(2));
   await act(() => result.current.refresh());
 
-  // As the hand-off does: a reload then opens the same view of the newer turn.
   expect(window.location.pathname).toBe('/job-2');
   expect(window.location.search).toBe('?view=context');
   expect(window.location.hash).toBe('#latest');

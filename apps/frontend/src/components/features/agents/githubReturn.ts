@@ -1,15 +1,7 @@
 /**
- * Coming back from GitHub to where the owner left.
- *
- * Connecting GitHub or giving the App a repository is a round trip through
- * github.com, which would otherwise end on the integrations settings, away
- * from a task half written in the composer. Before leaving, the composer
- * notes where it was and what was in it; the callback page returns there, and
- * the composer puts the draft back.
- *
- * Session storage, per tab, because the round trip happens in this tab. The
- * draft is the owner's own unsent text and choices — never a credential — and
- * expires, so an abandoned trip does not surface in a task started much later.
+ * Coming back from GitHub to where the owner left: the composer notes its page and unsent draft
+ * before the round trip, and the callback page returns there. Kept in session storage, per tab,
+ * and expires.
  */
 
 import { safeReturnTo } from '@/lib/auth/signin';
@@ -20,12 +12,11 @@ const draftKey = (userId?: string) =>
   userId ? `${DRAFT_KEY}:${encodeURIComponent(userId)}` : DRAFT_KEY;
 const MAX_AGE_MS = 30 * 60 * 1000;
 
-/** What the composer had when the owner left it. */
 interface ComposerDraft {
   task: string;
   repo: string;
   runtime: string;
-  /** Picked by the owner, never a model the server filled in; see TaskComposer. */
+  /** Picked by the owner, never a model the server filled in. */
   chosenModel: string;
   /** The connection `chosenModel` was picked from. */
   chosenModelConnectionId: string;
@@ -35,8 +26,7 @@ function write(key: string, value: unknown): void {
   try {
     window.sessionStorage.setItem(key, JSON.stringify({ value, savedAt: Date.now() }));
   } catch {
-    // Storage can be unavailable (private mode, quota). The trip still works;
-    // it just ends on the integrations settings.
+    // Without storage the trip still works; it ends on the integrations settings.
   }
 }
 
@@ -58,22 +48,17 @@ function read<T>(key: string): T | null {
 function remove(key: string): void {
   try {
     window.sessionStorage.removeItem(key);
-  } catch {
-    // Nothing to clean up if storage is unavailable.
-  }
+  } catch {}
 }
 
 /**
- * A path inside this app, and nothing that could leave it: what sign-in
- * accepts as a return path. `router.replace` resolves the path as a URL, where
- * a backslash reads as a slash and a tab or newline is dropped, so `/\host`
- * and `/<tab>/host` would leave for `host` as surely as `//host`.
+ * A path inside this app, as sign-in accepts one: `router.replace` reads a backslash as a slash
+ * and drops a tab or newline, so `/\host` would leave for `host`.
  */
 function isAppPath(path: unknown): path is string {
   return typeof path === 'string' && safeReturnTo(path) === path;
 }
 
-/** Note where to come back to, and the composer's draft if there is one. */
 export function rememberReturn(path: string, draft?: ComposerDraft, userId?: string): void {
   if (!isAppPath(path)) return;
   write(RETURN_KEY, path);
@@ -81,7 +66,7 @@ export function rememberReturn(path: string, draft?: ComposerDraft, userId?: str
   else remove(draftKey(userId));
 }
 
-/** Where the callback should go, once. `null` sends it to its usual place. */
+/** Where the callback should go, once. */
 export function takeReturnPath(): string | null {
   const path = read<string>(RETURN_KEY);
   remove(RETURN_KEY);
@@ -89,41 +74,29 @@ export function takeReturnPath(): string | null {
 }
 
 /**
- * The draft to restore, without consuming it: a component may be rendered
- * twice before it commits, and only the one that applies it should clear it.
+ * The draft to restore, without consuming it: a component may be rendered twice before it commits.
  */
 export function peekComposerDraft(userId?: string): ComposerDraft | null {
   const draft = read<ComposerDraft>(draftKey(userId));
   const fields = ['task', 'repo', 'runtime', 'chosenModel', 'chosenModelConnectionId'] as const;
-  if (!draft || !fields.every((field) => typeof draft[field] === 'string')) return null;
-  return {
-    task: draft.task,
-    repo: draft.repo,
-    runtime: draft.runtime,
-    chosenModel: draft.chosenModel,
-    chosenModelConnectionId: draft.chosenModelConnectionId,
-  };
+  return draft && fields.every((field) => typeof draft[field] === 'string') ? draft : null;
 }
 
 const USED_KEY = 'agents.oauth.usedStates';
 
 /**
- * A callback this tab has already completed. Its code and state work once, so
- * the same page opened again — Back from GitHub's install page, a refresh —
- * would send them again and be refused, showing an error for a connection that
- * in fact succeeded.
+ * A callback this tab has already completed. Its code and state work once, so opening the same
+ * page again would show an error for a connection that succeeded.
  */
 export function callbackAlreadyUsed(state: string): boolean {
   return (read<string[]>(USED_KEY) ?? []).includes(state);
 }
 
-/** Remember a completed callback, keeping only the last few. */
 export function markCallbackUsed(state: string): void {
   const used = (read<string[]>(USED_KEY) ?? []).filter((entry) => entry !== state);
   write(USED_KEY, [...used, state].slice(-10));
 }
 
-/** The draft has been put back, or the owner came back some other way. */
 export function forgetComposerDraft(userId?: string): void {
   remove(draftKey(userId));
   remove(RETURN_KEY);
@@ -132,12 +105,8 @@ export function forgetComposerDraft(userId?: string): void {
 const GITHUB_ACCESS_REQUEST = 'agents:github-access-request';
 
 /**
- * Hand a trip to GitHub to the new-task composer, when one is on screen.
- *
- * The composer is what holds the owner's draft, so a trip started elsewhere on
- * the page — the sidebar's getting-started step — goes through it, and the
- * task written so far comes back with the owner. Whether a composer took the
- * trip; when none did, the caller makes it.
+ * Hand a trip to GitHub to the new-task composer, when one is on screen, so the owner's draft
+ * comes back with them. Returns whether a composer took it.
  */
 export function requestGitHubAccess(kind: 'connect' | 'manage'): boolean {
   const request = new CustomEvent(GITHUB_ACCESS_REQUEST, { detail: kind, cancelable: true });
@@ -147,10 +116,8 @@ export function requestGitHubAccess(kind: 'connect' | 'manage'): boolean {
 /** Take the trips to GitHub asked for elsewhere on the page. Returns the unsubscribe. */
 export function onGitHubAccessRequest(take: (kind: 'connect' | 'manage') => void): () => void {
   const listener = (request: Event) => {
-    const kind = (request as CustomEvent<unknown>).detail;
-    if (kind !== 'connect' && kind !== 'manage') return;
     request.preventDefault();
-    take(kind);
+    take((request as CustomEvent<'connect' | 'manage'>).detail);
   };
   window.addEventListener(GITHUB_ACCESS_REQUEST, listener);
   return () => window.removeEventListener(GITHUB_ACCESS_REQUEST, listener);

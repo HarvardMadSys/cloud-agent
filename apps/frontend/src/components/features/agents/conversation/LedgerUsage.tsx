@@ -2,20 +2,15 @@
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import {
-  getAgentJobUsage,
-  type AgentJobUsageApi,
-  type AgentUsageTotalsApi,
-} from '@/lib/api/agents';
+import { getAgentJobUsage, type AgentJobUsageApi } from '@/lib/api/agents';
 import { formatTokens } from '@/lib/metricFormat';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 
 import { useT } from '@/components/providers';
-import type { TranslationKey } from '@/lib/i18n/translate';
 import type { AgentJob } from '../types';
 import { isActiveJobState } from '../conversationJob';
 import { usageSourceKey } from '../composer/providedModels';
-import { reportedInput } from './reportedInput';
+import { counted, reportedInput } from './reportedInput';
 import {
   isOlderUsage,
   onAgentRecordsChanged,
@@ -33,78 +28,26 @@ interface LoadedUsage {
   failed: boolean;
 }
 
-type DisplayTotals = AgentUsageTotalsApi;
-
-function known(value: number | null | undefined): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
-
-function count(value: number): string {
-  return value.toLocaleString('en-US');
-}
-
-function runtimeTotals(runtime: AgentJobUsageApi['runtime'] | undefined): DisplayTotals | null {
-  if (!runtime) return null;
-  const input = reportedInput(runtime);
-  return {
-    calls: null,
-    // Input tokens with the cache, as every screen counts them; none without.
-    tokens_in: input?.withCache ? input.tokens : null,
-    tokens_out: runtime.output_tokens,
-    cache_read: runtime.cache_read_tokens,
-    cache_write: runtime.cache_write_tokens ?? null,
-    reasoning: runtime.reasoning_tokens ?? null,
-    // Agents report no cost: the owner's provider bills the turn.
-    spent_usd: null,
-  };
-}
-
-function UsageSummary({
-  totals,
-  label,
-  className,
-}: {
-  totals: DisplayTotals;
-  label: string;
-  className?: string;
-}) {
+function UsageSummary({ input, output }: { input: number | null; output: number | null }) {
   const t = useT();
-  // Each count's words hold the count, so a language puts it where it reads.
-  const values: Array<{ value: number; key: TranslationKey; tip?: TranslationKey }> = [];
-  if (known(totals.calls)) {
-    values.push({
-      value: totals.calls,
-      key:
-        totals.calls === 1
-          ? 'conversationPage.modelCalls.one'
-          : 'conversationPage.modelCalls.other',
-    });
-  }
-  if (known(totals.tokens_in))
-    values.push({
-      value: totals.tokens_in,
-      key: 'conversationPage.inputTokens',
-      tip: 'metric.inputTokensCount',
-    });
-  if (known(totals.tokens_out))
-    values.push({ value: totals.tokens_out, key: 'conversationPage.outputTokens' });
-  if (values.length === 0) return null;
   return (
-    <p aria-label={label} className={className}>
-      {values.map((item, index) => (
-        <span key={item.key}>
-          {index > 0 ? ' · ' : ''}
-          <span title={t(item.tip ?? item.key, { count: count(item.value) })}>
-            {t(item.key, { count: formatTokens(item.value) })}
-          </span>
+    <p aria-label={t('conversationPage.runUsage')}>
+      {input === null ? null : (
+        <span title={t('metric.inputTokensCount', { count: input.toLocaleString('en-US') })}>
+          {t('conversationPage.inputTokens', { count: formatTokens(input) })}
         </span>
-      ))}
+      )}
+      {input === null || output === null ? null : ' · '}
+      {output === null ? null : (
+        <span title={t('conversationPage.outputTokens', { count: output.toLocaleString('en-US') })}>
+          {t('conversationPage.outputTokens', { count: formatTokens(output) })}
+        </span>
+      )}
     </p>
   );
 }
 
-// Owned by the job view (`RunUsageProvider`), independently of which message
-// or tab shows it.
+// Owned by the job view (`RunUsageProvider`), independently of which message or tab shows it.
 export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
   const [loaded, setLoaded] = useState<LoadedUsage | null>(null);
   const latest = useRef<Pick<LoadedUsage, 'jobId' | 'data'> | null>(null);
@@ -124,8 +67,7 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
       setLoaded({ jobId: job.id, data: kept, loading: false, failed: false });
     }
 
-    // One read at a time, and none while the page is hidden. A running turn
-    // is read again on the clock; a settled one when a push asks.
+    // A running turn is read again on the clock; a settled one when a push asks.
     const poll = pollWhileVisible(async (signal) => {
       setLoaded((previous) => ({
         jobId: job.id,
@@ -147,14 +89,13 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
           loading: false,
           failed: true,
         }));
-        // Network errors may clear without user action. Retry reads with a
-        // capped rate while the job is displayed, including for completed runs.
+        // Retry reads with a capped rate, for completed runs too.
         failures = Math.min(failures + 1, 3);
         return Math.min(POLL_INTERVAL_MS * 2 ** (failures - 1), MAX_RETRY_INTERVAL_MS);
       }
     });
     const unsubscribe = onAgentRecordsChanged((change) => {
-      // A changed job (it may have ended) is read whole: its usage depends on it.
+      // A changed job may have ended: its usage is read again.
       const reread = change.resync || change.jobs.some((pushed) => pushed.id === job.id);
       const pushed = change.usageValues[job.id];
       if (pushed && !reread) show(pushed);
@@ -172,10 +113,7 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
 
 const USAGE_CLASS = 'text-xs leading-5 text-gray-500 dark:text-gray-400';
 
-/**
- * The shown turn's usage (the latest run's), read once for the page (`useLedgerUsage`): Chat's
- * note under the turn's reply and the Context tab's token line both show it.
- */
+/** The shown turn's usage, read once for the page (`useLedgerUsage`). */
 const RunUsage = createContext<LoadedUsage | null>(null);
 
 export function RunUsageProvider({ job, children }: { job: AgentJob; children: ReactNode }) {
@@ -187,36 +125,29 @@ export function useRunUsage(): LoadedUsage | null {
   return useContext(RunUsage);
 }
 
-/**
- * Chat's line under the shown turn's reply, while the shown attempt is the
- * current one: that a turn on a provided model ran on this deployment's key,
- * or nothing. The turn's tokens are in the Context tab (`LedgerUsage`), not
- * under every answer.
- */
+/** That a turn on a provided model ran on this deployment's key, or nothing. */
 export function useUsageNote(shown: boolean): ReactNode {
   const usage = useRunUsage();
-  return shown && usageSourceKey(usage?.data) ? <UsageSourceNote usage={usage} /> : undefined;
-}
-
-function UsageSourceNote({ usage }: { usage: LoadedUsage | null }) {
   const t = useT();
-  const sourceKey = usageSourceKey(usage?.data);
-  return (
+  const sourceKey = shown ? usageSourceKey(usage?.data) : null;
+  return sourceKey ? (
     <section aria-label={t('conversationPage.usage')} className={USAGE_CLASS}>
-      {sourceKey ? t(sourceKey) : null}
+      {t(sourceKey)}
     </section>
-  );
+  ) : undefined;
 }
 
 /**
- * The runtime's counters for one turn, and, for a turn on a provided model,
- * that this deployment ran it. With `turnNo` it starts with the run it counts,
- * as the Context tab shows it beside the whole conversation's totals.
+ * With `turnNo` it starts with the run it counts, as the Context tab shows it beside the whole
+ * conversation's totals.
  */
 export function LedgerUsage({ usage, turnNo }: { usage: LoadedUsage | null; turnNo?: number }) {
   const t = useT();
-  const totals = runtimeTotals(usage?.data?.runtime);
-  const hasValues = totals && (known(totals.tokens_in) || known(totals.tokens_out));
+  const runtime = usage?.data?.runtime;
+  const reported = reportedInput(runtime);
+  const input = reported?.withCache ? reported.tokens : null;
+  const output = counted(runtime?.output_tokens) ? runtime.output_tokens : null;
+  const hasValues = input !== null || output !== null;
   const sourceKey = usageSourceKey(usage?.data);
   if (!hasValues && !sourceKey) return null;
   return (
@@ -229,9 +160,9 @@ export function LedgerUsage({ usage, turnNo }: { usage: LoadedUsage | null; turn
           {t('runDetails.usageTitle', { number: turnNo })}
         </span>
       ) : null}
-      {totals && hasValues ? (
+      {hasValues ? (
         <>
-          <UsageSummary totals={totals} label={t('conversationPage.runUsage')} />
+          <UsageSummary input={input} output={output} />
           <span title={t('conversationPage.reportedByAgentTitle')}>
             {t('conversationPage.reportedByAgent')}
           </span>

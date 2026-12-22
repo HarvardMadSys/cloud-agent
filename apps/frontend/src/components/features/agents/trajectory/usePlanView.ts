@@ -1,7 +1,6 @@
 'use client';
 
-// The step list's to-do sections as the view shows them: the items it draws,
-// the steps with a row, and what opens and folds a section.
+// The step list's to-do sections as the view shows them.
 
 import { useCallback, useMemo, useRef, type MutableRefObject } from 'react';
 
@@ -17,7 +16,7 @@ import { useCallGroups, type CallGroupFolds } from './useCallGroups';
 import { useSectionFolds, type SectionFolds } from './useSectionFolds';
 import type { TrajectoryScroll } from './useTrajectoryScroll';
 
-export interface PlanView {
+interface PlanView {
   plan: TrajectoryPlan;
   items: ListItem[];
   /** The fork's divider goes after the list. */
@@ -54,7 +53,6 @@ export function usePlanView({
   shown: TrajectoryStep[];
   context: ReadonlySet<string>;
   inherited?: InheritedSteps;
-  /** The search and filter that are on, as one text; null without either. */
   narrowing: string | null;
   live?: TrajectoryLive;
   loading: boolean;
@@ -105,7 +103,6 @@ export function usePlanView({
   return { plan, items, dividerAfter, drawn, liveKey, folds, groups, topKey };
 }
 
-/** The header of a section on screen. */
 function headerOf(sectionKey: string): HTMLElement | undefined {
   const headers = document.querySelectorAll<HTMLElement>('[data-section-key]');
   return [...headers].find((node) => node.dataset.sectionKey === sectionKey);
@@ -141,9 +138,9 @@ export function useSectionToggles(
   );
 
   /**
-   * The section of the focused row or header; of the selected step while its
-   * row or its header is in view; or else the one at the top of the view, or
-   * the first below it with its header in view. None once the view is past them.
+   * The section of the focused row or header; of the selected step while its row or its header is
+   * in view; or else the one at the top of the view, or the first below it with its header in
+   * view.
    */
   const current = (focus: Element | null): TodoSection | undefined => {
     const focused = focus

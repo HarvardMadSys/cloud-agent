@@ -112,18 +112,21 @@ export function arriveInOrder(rows: readonly HTMLElement[]) {
 }
 
 /**
- * Fades `element` in, settling from `from` px below its place (negative:
- * above). With reduced motion it only fades, over `UI_DURATION_FAST_MS`.
+ * Fades `element` in where it stands. One that something slides across waits
+ * for that to pass, so that the two are not drawn over each other: the spring
+ * has done most of its way by then. With reduced motion nothing slides, and it
+ * fades at once, over `UI_DURATION_FAST_MS`.
  */
-export function settleIn(element: HTMLElement, from = 0) {
+export function fadeInPlace(element: HTMLElement, crossed = false) {
   if (!fadeAllowed(element)) return;
   const moves = motionAllowed(element);
   // To whatever opacity it has: a row outside a selected interval is faint.
   element.animate([{ opacity: 0, offset: 0 }], {
     duration: moves ? UI_DURATION_ENTER_MS : UI_DURATION_FAST_MS,
     easing: UI_EASE,
+    delay: moves && crossed ? UI_DURATION_FAST_MS : 0,
+    fill: 'backwards',
   });
-  if (moves && from !== 0) slideFrom(element, from);
 }
 
 interface Box {
@@ -311,12 +314,12 @@ export function fadeAway(
     .finished.then(remove, remove);
 }
 
-/** Fades in what the change put beside `element`, at each level up to `root`. */
+/** Fades in what the change put beside `element`, in its place, at each level up to `root`. */
 function bringIn(
   element: Element,
   root: Element,
   known: ReadonlySet<Element>,
-  slides: Slide[],
+  slides: readonly Slide[],
   view: Box,
 ) {
   const added: { node: HTMLElement; box: Box }[] = [];
@@ -328,21 +331,16 @@ function bringIn(
       if (box.height > 0 && inView(box, view)) added.push({ node: sibling, box });
     }
   }
-  for (const { node, box } of added) {
-    node.animate([{ opacity: 0 }, { opacity: 1 }], {
-      duration: UI_DURATION_ENTER_MS,
-      easing: UI_EASE,
-    });
-    // It keeps its distance from what slides just above it, which would
-    // otherwise pass over it on the way up.
-    const above = slides
-      .filter(({ to }) => to.top + to.height <= box.top + 1)
-      .reduce<Slide | null>((last, one) => (last && last.to.top > one.to.top ? last : one), null);
-    if (above && !placedApart(node)) {
-      slideFrom(node, above.by);
-      slides.push({ target: node, to: box, by: above.by });
-    }
-  }
+  for (const { node, box } of added) fadeInPlace(node, crossed(box, slides));
+}
+
+/** Whether one of `slides` passes over `box` on its way. */
+export function crossed(box: Box, slides: readonly Omit<Slide, 'target'>[]): boolean {
+  return slides.some(({ to, by }) => {
+    const top = to.top + Math.min(by, 0);
+    const bottom = to.top + to.height + Math.max(by, 0);
+    return top < box.top + box.height && bottom > box.top;
+  });
 }
 
 /**

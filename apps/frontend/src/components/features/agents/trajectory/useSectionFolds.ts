@@ -1,12 +1,9 @@
 'use client';
 
-// Which to-do sections of the step list are open. A section starts folded,
-// except the one a live run is on. It then changes only when the reader folds
-// or opens it, or when something reaches a step inside: a run that ends, or
-// moves on to its next to-do, folds nothing under the reader.
-//
-// A search or filter shows its matches in open sections, with folds of its own
-// that last until it changes.
+// Which to-do sections of the step list are open. A section starts folded, except the one a live
+// run is on, and changes only when the reader folds or opens it, or when something reaches a step
+// inside. A search or filter shows its matches in open sections, with folds of its own that last
+// until it changes.
 
 import { useCallback, useState, type RefObject } from 'react';
 
@@ -56,8 +53,8 @@ export function useSectionFolds({
   });
   const [revealed, setRevealed] = useState<string | null>(null);
 
-  // Each of these follows from what changed, so it is settled while rendering:
-  // the list's place is kept from the rows of one commit to those of the next.
+  // Settled while rendering: the list's place is kept from the rows of one commit to those of the
+  // next.
   if (!loading && liveKey !== null && !folds.has(liveKey)) {
     setFolds((current) => withOpen(current, [liveKey], true));
   }

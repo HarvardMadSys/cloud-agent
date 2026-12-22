@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
-import { soleTurnConversationState } from '@/test/conversationState';
+import { answerQueue, navigation } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
 import { jobRow } from '@/test/agentJobs';
 import '@testing-library/jest-dom/vitest';
 
@@ -10,108 +10,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forkAgentJob, getAgentJob, listAllAgentThreadEvents } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { APIError } from '@/lib/utils/errors';
+import { deferred } from '@/test/deferred';
 import { composerDraftStorageKey } from './composer/useComposerDraft';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
-// Fork and Edit & rewind on the task page: the confirmation that says the
-// fork shares this task's workspace, the progress on the control that asked,
-// why a Fork control is unavailable, and what a fork shows of the task it came
-// from.
+answerQueue('ajob_1', 'succeeded');
 
-const navigation = vi.hoisted(() => ({ push: vi.fn() }));
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => navigation,
-  usePathname: () => '/ajob_1',
-}));
-
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  forkAgentJob: vi.fn(),
-  getAgentJob: vi.fn(),
-  listAllAgentThreadEvents: vi.fn(),
-  getAgentConfig: vi.fn().mockResolvedValue(
-    agentConfig({
-      repos: ['owner/repository'],
-      runtimes: ['claude-code'],
-      ...offering(['qwen-test']),
-      github_connected: true,
-    }),
-  ),
-  getAgentAttemptTelemetry: vi.fn().mockRejectedValue(new Error('offline')),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  getAgentTrajectoryTimings: vi.fn().mockRejectedValue(new Error('offline')),
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [], attempt_id: 1 }),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue([]) }));
-
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  getThreadQueue: vi.fn().mockResolvedValue({
-    thread_id: 'ajob_1',
-    pending_messages: [],
-    queue_paused_reason: null,
-    latest_job_id: 'ajob_1',
-    latest_turn_no: 1,
-    latest_job_state: 'succeeded',
-  }),
-}));
-
-/** A settled turn whose session can be forked. */
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
-  return {
-    id: 'ajob_1',
-    threadId: 'ajob_1',
-    turnNo: 1,
-    title: 'Current task',
+  return displayJob({
     prompt: 'Current task\nwith all of its detail.',
-    state: 'done',
-    conversationState: soleTurnConversationState(overrides.state ?? 'done'),
-    repo: 'owner/repository',
-    baseRef: 'dev',
-    baseSha: 'abcdef1',
-    branch: 'agent/ajob_1',
-    runtime: 'claude-code',
-    model: 'qwen-test',
-    modelConnectionId: TEST_CONNECTION,
-    sandbox: 'container',
     sandboxId: 'asbx_1',
     workspaceShared: true,
     nativeForkAvailable: true,
-    attempts: [{ no: 1, status: 'finished' }],
-    currentAttemptNo: 1,
     events: [{ kind: 'message', text: 'I found the **cause**.', attemptNo: 1 }],
-    diffFiles: [],
-    diffStat: { add: 0, del: 0 },
-    gates: [],
     ...overrides,
-  };
+  });
 }
 
 const HISTORY = [
-  { id: 1, role: 'user' as const, content: 'Earlier question', jobId: 'ajob_0', createdAt: null },
+  { id: 1, role: 'user' as const, content: 'Earlier question', jobId: 'ajob_0' },
   {
     id: 2,
     role: 'assistant' as const,
     content: 'Earlier answer',
     jobId: 'ajob_0',
-    createdAt: null,
   },
 ];
 
@@ -165,8 +88,8 @@ describe('confirming a fork', () => {
   });
 
   it('forks the settled current native session', async () => {
-    let finish!: (fork: unknown) => void;
-    vi.mocked(forkAgentJob).mockReturnValue(new Promise((resolve) => (finish = resolve)) as never);
+    const held = deferred<unknown>();
+    vi.mocked(forkAgentJob).mockReturnValue(held.promise as never);
     const { rerender } = render(
       <JobDetail
         job={makeJob({
@@ -183,8 +106,6 @@ describe('confirming a fork', () => {
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork' }));
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_1'));
 
-    // The control that asked shows the fork being created; the menu's Fork
-    // waits and says so.
     const working = screen.getByRole('button', { name: 'Creating fork…' });
     expect(working).toHaveAttribute('aria-busy', 'true');
     fireEvent.click(working);
@@ -195,9 +116,8 @@ describe('confirming a fork', () => {
     );
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
 
-    await act(async () => finish({ id: 'ajob_fork', thread_id: 'thread-fork' }));
+    await act(async () => held.resolve({ id: 'ajob_fork', thread_id: 'thread-fork' }));
     expect(navigation.push).toHaveBeenCalledWith('/ajob_fork');
-    // Until the fork replaces this page, nothing asks for a second one.
     fireEvent.click(screen.getByRole('button', { name: 'Creating fork…' }));
     expect(forkAgentJob).toHaveBeenCalledTimes(1);
 
@@ -284,9 +204,13 @@ describe('Edit & rewind', () => {
     ['failed', 'Run 2', 'Retry this failed prompt'],
     ['current', 'Run 3', 'Current task\nwith all of its detail.'],
   ])('rewinds the %s turn from the nearest successful boundary', async (_turn, label, prompt) => {
-    vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_rewind_failed' } as never);
+    vi.mocked(forkAgentJob).mockResolvedValue({
+      id: 'ajob_rewind_failed',
+      thread_id: 'thread-rewind',
+    } as never);
     render(
       <JobDetail
+        userId="alice"
         job={makeJob({
           turnNo: 3,
           historyTurns: [
@@ -309,14 +233,12 @@ describe('Edit & rewind', () => {
                   role: 'user',
                   content: 'Retry this failed prompt',
                   jobId: 'ajob_failed',
-                  createdAt: null,
                 },
                 {
                   id: 4,
                   role: 'assistant',
                   content: 'Partial failed output',
                   jobId: 'ajob_failed',
-                  createdAt: null,
                 },
               ],
               events: [{ kind: 'message', text: 'Partial failed output', attemptNo: 1 }],
@@ -338,44 +260,12 @@ describe('Edit & rewind', () => {
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork and edit' }));
 
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_success'));
-    expect(sessionStorage.getItem('agent-rewind-draft-ajob_rewind_failed')).toBe(prompt);
+    expect(
+      JSON.parse(localStorage.getItem(composerDraftStorageKey('alice', 'thread-rewind'))!).value,
+    ).toBe(prompt);
   });
 
-  it('forks before a user prompt and carries it to the child as a one-shot edit draft', async () => {
-    vi.mocked(forkAgentJob).mockResolvedValue({ id: 'ajob_rewind' } as never);
-    const historicalTurn = {
-      jobId: 'ajob_0',
-      turnNo: 1,
-      state: 'done' as const,
-      forkable: true,
-      messages: HISTORY,
-      events: [{ kind: 'message' as const, text: 'Earlier answer', attemptNo: 1 }],
-    };
-    const { rerender } = render(
-      <JobDetail
-        job={makeJob({ turnNo: 2, threadMessages: HISTORY, historyTurns: [historicalTurn] })}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Edit & rewind' }));
-    fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork and edit' }));
-
-    await waitFor(() => expect(forkAgentJob).toHaveBeenCalledWith('ajob_0'));
-    expect(sessionStorage.getItem('agent-rewind-draft-ajob_rewind')).toBe(
-      'Current task\nwith all of its detail.',
-    );
-    expect(navigation.push).toHaveBeenCalledWith('/ajob_rewind');
-
-    rerender(<JobDetail job={makeJob({ id: 'ajob_rewind', turnNo: 1 })} />);
-    await waitFor(() =>
-      expect(screen.getByRole('textbox', { name: 'Add a follow-up' })).toHaveValue(
-        'Current task\nwith all of its detail.',
-      ),
-    );
-    expect(sessionStorage.getItem('agent-rewind-draft-ajob_rewind')).toBeNull();
-  });
-
-  it('keeps the edited message as the new task’s draft, so it is there after a reload', async () => {
+  it('forks before a user prompt and keeps the edited message as the new task’s draft', async () => {
     vi.mocked(forkAgentJob).mockResolvedValue({
       id: 'ajob_rewind',
       thread_id: 'thread-rewind',
@@ -397,11 +287,9 @@ describe('Edit & rewind', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit & rewind' }));
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Fork and edit' }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/ajob_rewind'));
-    expect(localStorage.getItem(composerDraftStorageKey('alice', 'thread-rewind'))).not.toBeNull();
+    expect(forkAgentJob).toHaveBeenCalledWith('ajob_0');
 
-    // A reload: the one-shot copy for this tab is gone, the saved draft is not.
     cleanup();
-    sessionStorage.clear();
     render(
       <JobDetail
         job={makeJob({ id: 'ajob_rewind', threadId: 'thread-rewind', turnNo: 1 })}
@@ -506,7 +394,6 @@ describe('a Fork control that cannot fork', () => {
   });
 
   it('offers no Fork from here or Edit & rewind at a turn the server cannot fork for a lasting reason', () => {
-    // The task menu's Fork gives the reason for the turn on screen.
     render(<JobDetail job={makeJob({ turnNo: 2, historyTurns: [storedTurn('runtime')] })} />);
     const earlier = within(screen.getByLabelText('Run 1'));
     expect(earlier.queryByRole('button', { name: 'Fork from here' })).not.toBeInTheDocument();

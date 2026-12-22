@@ -1,14 +1,11 @@
 // @vitest-environment jsdom
-// What a tab holds from the owner's change stream. The cases that matter are
-// the ones where a wrong answer shows the owner something older than they were
-// already shown: a late or repeated push replacing a newer one, or an API read
-// that left before a change putting the old title back after its push.
 import { act, renderHook } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentJobApi, AgentJobUsageApi } from '@/lib/api/agents';
 import { streamAgentChanges, type StreamAgentChangesOptions } from '@/lib/api/agentChanges';
+import { deferred } from '@/test/deferred';
 
 import {
   type AgentRecordsChange,
@@ -159,13 +156,11 @@ describe('pushed records', () => {
     push(2, 5);
     push(3, 6);
     expect(activityOnly()).toEqual(['athr_1']);
-    // A new title is a change, and so is a push whose activity time stayed:
-    // what changed is something the push leaves out.
+    // A push whose activity time stayed is a change the push leaves out.
     push(4, 9, 'Renamed');
     expect(activityOnly()).toEqual([]);
     push(5, 9, 'Renamed');
     expect(activityOnly()).toEqual([]);
-    // A change among answers in one batch makes it a change.
     push(6, 12, 'Renamed');
     push(7, 13, 'Renamed again');
     push(8, 14, 'Renamed again');
@@ -208,8 +203,7 @@ describe('pushed records', () => {
     expect(activityOnly()).toEqual([]);
     push(4, 3, 1);
     expect(activityOnly()).toEqual(['athr_1']);
-    // Two revisions on: an answer and a write the push leaves out, such as the
-    // queue resumed while the turn runs, were sent as one push.
+    // Two revisions on: an answer and a write the push leaves out went as one push.
     push(6, 4, 1);
     expect(activityOnly()).toEqual([]);
     push(7, 5, 1);
@@ -319,7 +313,6 @@ describe('the tab stream', () => {
     return seen;
   }
 
-  /** Hold the stream in this tab, which settles with `result`. */
   function holdStream(result = new Promise<'aborted' | 'unavailable'>(() => undefined)) {
     let options!: StreamAgentChangesOptions;
     vi.mocked(streamAgentChanges).mockImplementation((opts) => {
@@ -381,7 +374,6 @@ describe('the tab stream', () => {
     act(() => vi.advanceTimersByTime(1));
     expect(live).toEqual([false, true, false]);
 
-    // Retries that go on failing change nothing more; the next hello does.
     act(() => options.onDisconnect());
     act(() => vi.advanceTimersByTime(2 * PUSH_LIVE_GRACE_MS));
     expect(live).toEqual([false, true, false]);
@@ -391,8 +383,8 @@ describe('the tab stream', () => {
 
   it('stops being live at once when hello says nothing is pushed, or the stream gives up', async () => {
     const live = watchLive();
-    let giveUp!: (result: 'unavailable') => void;
-    const { options } = holdStream(new Promise((resolve) => (giveUp = resolve)));
+    const held = deferred<'unavailable'>();
+    const { options } = holdStream(held.promise);
     act(() => options.onSync(true));
 
     act(() => options.onDisconnect());
@@ -401,9 +393,8 @@ describe('the tab stream', () => {
 
     act(() => options.onSync(true));
     act(() => options.onDisconnect());
-    await act(async () => giveUp('unavailable'));
+    await act(async () => held.resolve('unavailable'));
     expect(live).toEqual([false, true, false, true, false]);
-    // Neither leaves the grace running.
     act(() => vi.advanceTimersByTime(PUSH_BATCH_MS));
     expect(vi.getTimerCount()).toBe(0);
   });

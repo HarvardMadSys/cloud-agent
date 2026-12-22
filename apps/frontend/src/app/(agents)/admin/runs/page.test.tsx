@@ -61,6 +61,7 @@ import { getAdminRun, getAdminAttemptResources } from '@/lib/api/adminRuns';
 import { listMeasurements } from '@/lib/api/adminMeasurements';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AccountEntry } from '@/lib/api/accounts';
+import { deferred } from '@/test/deferred';
 import AdminRunPage from './[jobId]/page';
 
 function run(overrides: Partial<AdminRun> = {}): AdminRun {
@@ -250,14 +251,6 @@ function turnSummary(overrides: Partial<TurnResourceSummaryApi> = {}): TurnResou
     },
     ...overrides,
   };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
 }
 
 beforeEach(() => {

@@ -18,6 +18,7 @@ import { applyChanges, startEditing } from '@/test/reviewedSettings';
 
 import CloudLabAutoscaling from './CloudLabAutoscaling';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { deferred } from '@/test/deferred';
 
 vi.mock('@/lib/api/compute', () => ({
   getCloudLabAutoscaling: vi.fn(),
@@ -265,16 +266,6 @@ function save() {
   fireEvent.click(reviewButton());
   const review = screen.queryByRole('dialog', { name: 'Review changes' });
   if (review) applyChanges(review);
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
 }
 
 beforeEach(() => {

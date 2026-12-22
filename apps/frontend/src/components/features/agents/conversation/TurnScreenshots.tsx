@@ -1,9 +1,7 @@
 'use client';
 
-// The screenshots a turn's tools saved, shown under the turn. Browser tools
-// save them under the workspace's artifacts directory (the Playwright preset
-// does with --output-dir), so the turn shows the images written there while
-// it ran, and the agent is not asked to say anything about them.
+// The images written under the workspace's artifacts directory, where browser tools save
+// screenshots, while the turn ran.
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -41,12 +39,11 @@ function conversationImages(scope: string, jobId: string): Promise<AgentWorkspac
   return promise;
 }
 
-/** For tests: forget every conversation's listing. */
+/** For tests. */
 export function clearScreenshotListings(): void {
   listings.clear();
 }
 
-/** The images written while a turn ran, oldest first. */
 export function turnImages(
   images: readonly AgentWorkspaceImageApi[],
   startedAt: string,
@@ -166,8 +163,8 @@ function ScreenshotDialog({
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useModalDialog(panel, { onClose, initialFocus: 'button[data-close]' });
-  // Drawn at the document's root: a stored turn is contained (see
-  // `JobTranscript`), and would confine a fixed overlay to its own box.
+  // Drawn at the document's root: a stored turn is contained (see `JobTranscript`), and would
+  // confine a fixed overlay to its own box.
   return createPortal(
     <div className="ui-scrim fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/60 p-4 dark:bg-black/70">
       <div

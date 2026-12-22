@@ -51,6 +51,7 @@ vi.mock('@/lib/api/adminSandboxes', () => ({
 import AdminSandboxesPage from './page';
 import { getServerNames } from '@/lib/api/serverNames';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { deferred } from '@/test/deferred';
 
 type InventoryPage = Awaited<ReturnType<typeof getAdminSandboxes>>;
 const observedAt = '2026-10-10T10:00:00Z';
@@ -126,14 +127,6 @@ function page(rows = [sandbox()], next: string | null = null, total = rows.lengt
 function detail(value: AdminSandbox): AdminSandboxDetail {
   return { sandbox: value, members: [], observed_at: observedAt, deletion_attempts: [] };
 }
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
 function inventoryTitles(): (string | null)[] {
   return within(screen.getByRole('table'))
     .getAllByRole('rowheader')

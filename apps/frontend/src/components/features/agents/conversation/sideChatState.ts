@@ -17,10 +17,7 @@ export function sideChatBusy(submitting: boolean, active: boolean, status: strin
   return submitting || (active && status === 'preparing');
 }
 
-/**
- * The side chat's running turn, whose newest status is current. The pane
- * always shows its newest turn's latest attempt, which is the live one.
- */
+/** The pane always shows its newest turn's latest attempt, which is the live one. */
 export function liveTurnOf(
   current: AgentJob | null,
   turns: readonly ConversationTurnDescription[],
@@ -30,9 +27,8 @@ export function liveTurnOf(
 }
 
 /**
- * The loaded turn the side chat shows, and what it can do with it. A loaded
- * job is the side chat's own (`belongsToSide`) when it is in the session's
- * conversation and sandbox, and that sandbox is the source's.
+ * A loaded job is the side chat's own (`belongsToSide`) when it is in the session's conversation
+ * and sandbox, and that sandbox is the source's.
  */
 export function sideChatTurnState({
   session,
@@ -64,9 +60,8 @@ export function sideChatTurnState({
 }
 
 /**
- * Whether the side chat shows its code review's fix button
- * (`completedReview`: the review it sent is its newest turn and succeeded) and
- * whether the button can start a fix now (`canFixReview`).
+ * Whether the review the side chat sent is its newest turn and succeeded (`completedReview`), and
+ * whether its fix can start now (`canFixReview`).
  */
 export function sideChatReview({
   tab,

@@ -13,10 +13,9 @@ import { toDisplayJob } from '../adapt/jobAdapter';
 import type { AgentJob } from '../types';
 import { OutcomeCard, StoredTurnActions } from './RunOutcome';
 
-// The card under a turn that stopped or failed says so, why, and what to do
-// next, in the reader's language. `../JobDetail.test.tsx` covers the English.
+// `../JobDetail.test.tsx` covers the English.
 
-// Chinese loads on demand, and these tests read it synchronously.
+// Loaded first: these tests read Chinese synchronously.
 beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
@@ -27,7 +26,6 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-/** A turn in `state` that changed a file, with no reason of its own recorded. */
 function turn(state: 'cancelled' | 'failed', extra: Partial<AgentJob> = {}): AgentJob {
   return {
     ...toDisplayJob(

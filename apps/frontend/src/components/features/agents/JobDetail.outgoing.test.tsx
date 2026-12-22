@@ -1,103 +1,42 @@
 // @vitest-environment jsdom
-import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
-import { terminalListing } from '@/test/terminals';
-import { soleTurnConversationState } from '@/test/conversationState';
+import { threadQueue } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAgentConfig } from '@/lib/api/agents';
 import {
   getThreadQueue,
   submitThreadMessage,
   type PendingMessageApi,
   type ThreadMessageResultApi,
-  type ThreadQueueApi,
 } from '@/lib/api/pendingMessages';
 
 import { composerDraftStorageKey } from './composer/useComposerDraft';
 import { JobDetail } from './JobDetail';
 import type { AgentJob } from './types';
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/job-1',
-}));
-
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getAgentConfig: vi.fn(),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
-  getAgentJobFiles: vi.fn().mockResolvedValue({ path: '', kind: 'directory', entries: [] }),
-  getAgentJobGit: vi.fn().mockResolvedValue({ available: false }),
-  getAgentJobGitMetadata: vi.fn().mockResolvedValue({ available: false, changes: [] }),
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [], attempt_id: 1 }),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue({ skills: [] }) }));
-
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  getThreadQueue: vi.fn(),
-  submitThreadMessage: vi.fn(),
-}));
-
 const PROMPT = 'Now handle empty input';
 
 function turn(no: number, overrides: Partial<AgentJob> = {}): AgentJob {
-  return {
+  return displayJob({
     id: `job-${no}`,
     turnNo: no,
     threadId: 'thread',
     title: 'Parser',
     prompt: 'Write the parser',
-    state: 'done',
-    conversationState: soleTurnConversationState(overrides.state ?? 'done'),
-    repo: 'owner/repository',
-    baseRef: 'dev',
-    baseSha: 'abcdef1',
-    branch: 'agent/task',
-    runtime: 'claude-code',
-    model: 'qwen-test',
-    modelConnectionId: TEST_CONNECTION,
-    sandbox: 'container',
-    attempts: [{ no: 1, status: 'finished' }],
-    currentAttemptNo: 1,
-    events: [],
-    diffFiles: [],
-    diffStat: { add: 0, del: 0 },
-    gates: [],
     ...overrides,
-  };
+  });
 }
 
-function queue(state: string): ThreadQueueApi {
-  return {
+const queue = (state: string) =>
+  threadQueue({
     thread_id: 'thread',
-    pending_messages: [],
-    queue_paused_reason: null,
     latest_job_id: 'job-1',
     latest_turn_no: 1,
     latest_job_state: state,
-    mid_turn_input_supported: false,
-  };
-}
+  });
 
 /** A send the test answers when it chooses. */
 function heldSend() {
@@ -134,15 +73,6 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   vi.clearAllMocks();
-  vi.mocked(getAgentConfig).mockResolvedValue(
-    agentConfig({
-      repos: ['owner/repository'],
-      runtimes: ['claude-code'],
-      ...offering(['qwen-test']),
-      github_connected: true,
-      github_install_url: null,
-    }),
-  );
   vi.mocked(getThreadQueue).mockReset();
   vi.mocked(submitThreadMessage).mockReset();
   window.history.replaceState(null, '', '/job-1');
@@ -175,7 +105,6 @@ describe('a follow-up that starts the next turn', () => {
     expect(box).toHaveValue('');
     expect(savedDraft()).toBe('');
 
-    // The page has read the new turn: its own message replaces this one.
     rerender(
       <JobDetail job={turn(2, { prompt: PROMPT, state: 'queued', attempts: [] })} userId="alice" />,
     );

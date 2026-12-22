@@ -3,13 +3,15 @@
 import { render } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { glideAround, GlideOnChange, glideShift } from './glide';
+import { UI_DURATION_FAST_MS } from '@/lib/motion';
+import { clipWhileMoving, fadeInPlace, glideAround, GlideOnChange, glideShift } from './glide';
 
 /** Where each element is drawn, by its id: jsdom lays nothing out. */
 const tops = new Map<string, number>();
 let laidOut: (() => void)[] = [];
 let animated: { id: string; from: string }[] = [];
 let cancelled: string[] = [];
+let faded: { id: string; delay?: number }[] = [];
 
 class Observer {
   constructor(private readonly callback: () => void) {}
@@ -30,6 +32,7 @@ beforeEach(() => {
   laidOut = [];
   animated = [];
   cancelled = [];
+  faded = [];
   vi.stubGlobal('CSS', { escape: (text: string) => text });
   vi.stubGlobal('ResizeObserver', Observer);
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
@@ -37,7 +40,7 @@ beforeEach(() => {
     this: HTMLElement,
   ) {
     const top = tops.get(this.id) ?? 0;
-    return { top, left: 0, width: 100, height: 20 } as DOMRect;
+    return { top, bottom: top + 20, left: 0, width: 100, height: 20 } as DOMRect;
   });
   Object.defineProperty(HTMLElement.prototype, 'checkVisibility', {
     configurable: true,
@@ -46,10 +49,12 @@ beforeEach(() => {
     },
   });
   HTMLElement.prototype.getAnimations = () => [];
-  HTMLElement.prototype.animate = function (this: HTMLElement, frames: unknown) {
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: unknown, timing: unknown) {
     const [first] = frames as { transform?: string }[];
     let end = () => {};
     if (first.transform) animated.push({ id: this.id, from: first.transform });
+    else if (this.id)
+      faded.push({ id: this.id, delay: (timing as KeyframeAnimationOptions).delay });
     return {
       playState: 'finished',
       cancel: () => {
@@ -128,17 +133,20 @@ describe('glideAround', () => {
     expect(cancelled).toEqual(['after']);
   });
 
-  it('brings in a new section with what slides above it', () => {
+  it('fades a new section in where it stands, once what slides across it has passed', () => {
     const box = page();
     glideAround(box);
-    const added = document.createElement('p');
-    added.id = 'added';
-    document.getElementById('after')!.after(added);
-    tops.set('after', 10).set('added', 60);
+    for (const id of ['crossed', 'clear']) {
+      const added = document.createElement('p');
+      added.id = id;
+      document.getElementById('page')!.append(added);
+    }
+    tops.set('after', 10).set('crossed', 35).set('clear', 200);
     layOut();
-    expect(animated).toEqual([
-      { id: 'after', from: 'translateY(30px)' },
-      { id: 'added', from: 'translateY(30px)' },
+    expect(animated).toEqual([{ id: 'after', from: 'translateY(30px)' }]);
+    expect(faded).toEqual([
+      { id: 'crossed', delay: UI_DURATION_FAST_MS },
+      { id: 'clear', delay: 0 },
     ]);
   });
 
@@ -150,6 +158,36 @@ describe('glideAround', () => {
 
   it('reads no shift where nothing is moving', () => {
     expect(glideShift(page())).toBe(0);
+  });
+});
+
+describe('clipWhileMoving', () => {
+  it('cuts a page only for what starts past its end', () => {
+    page();
+    const root = document.getElementById('page')!;
+    // The page is drawn from 0 to 20.
+    const at = (top: number, by: number) => ({ to: { top, left: 0, width: 100, height: 5 }, by });
+    clipWhileMoving(root, [at(10, 3), at(0, -40)]);
+    expect(root.dataset.gliding).toBeUndefined();
+    // Something is on its way, or the cut would end at once.
+    glideAround(document.getElementById('box'));
+    tops.set('after', 140);
+    layOut();
+    clipWhileMoving(root, [at(10, 40)]);
+    expect(root.dataset.gliding).toBe('');
+  });
+});
+
+describe('fadeInPlace', () => {
+  it('waits for what slides across it, and not with reduced motion', () => {
+    page();
+    const row = document.getElementById('row')!;
+    fadeInPlace(row);
+    fadeInPlace(row, true);
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    fadeInPlace(row, true);
+    expect(faded.map(({ delay }) => delay)).toEqual([0, UI_DURATION_FAST_MS, 0]);
+    expect(animated).toEqual([]);
   });
 });
 

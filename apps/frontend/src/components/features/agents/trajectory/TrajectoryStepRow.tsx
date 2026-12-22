@@ -1,8 +1,5 @@
 'use client';
 
-// One step of the trajectory list, as one line that selects the step, and the
-// header the list draws above the first step of each turn.
-
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
@@ -23,9 +20,8 @@ const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
 };
 
 /**
- * The state a row ends with: failed, skipped, or still waiting. A run's outcome
- * names the state itself, so its row does not say it twice. A skipped call, such
- * as an edit that had nothing to change, did no harm, so it says so in grey.
+ * The state a row ends with. A run's outcome names the state itself. A skipped call did no harm,
+ * so it is grey.
  */
 function stateNote(step: TrajectoryStep, t: Translator) {
   if (step.runOutcome) return null;
@@ -55,10 +51,8 @@ function durationTone(inspectorOpen: boolean): string {
 }
 
 /**
- * A row's background. A failed step keeps a red left edge and a light red
- * tint, selected or not, so it stands out from a scan of the list. A run's
- * outcome row has its run's status (`OUTCOME_STATUS`), so only a failed run's
- * row is red; a run that recovered from tool errors is not.
+ * A failed step keeps a red left edge and a light red tint, selected or not. Only a failed run's
+ * outcome row is red (`OUTCOME_STATUS`).
  */
 function rowTone(step: TrajectoryStep, open: boolean): string {
   if (step.status !== 'failed') {
@@ -70,8 +64,8 @@ function rowTone(step: TrajectoryStep, open: boolean): string {
 }
 
 /**
- * A row's words when no call reading draws them: a task call in words, an
- * assistant step that only made calls as a muted note, or the recorded line.
+ * A row's words when no call reading draws them: a task call in words, an assistant step that only
+ * made calls as a muted note, or the recorded line.
  */
 function RowText({ step, wrap }: { step: TrajectoryStep; wrap: boolean }) {
   const t = useT();
@@ -132,9 +126,8 @@ function frameTone(grouped: boolean, range?: 'inside' | 'outside'): string {
 }
 
 /**
- * The ink a step's role is named in, which the overview's lanes and the filter
- * chips share (`LANE_TONE`). Each clears AA on the page and on a
- * hovered row, which amber-700 does not: a tool's name is orange-700.
+ * Each clears AA on the page and on a hovered row, which amber-700 does not: a tool's name is
+ * orange-700.
  */
 const ACTOR_INK: Record<TrajectoryStep['actor'], string> = {
   user: 'text-sky-700 dark:text-sky-400',
@@ -146,10 +139,8 @@ const ACTOR_INK: Record<TrajectoryStep['actor'], string> = {
   workspace: 'text-muted',
 };
 
-/** A call's tool in the tools' ink; another event's name in the text's. */
 export const TOOL_INK = ACTOR_INK.tool;
 
-/** Whose step it is, with its steer and delegation marks and its label. */
 function StepName({ step }: { step: TrajectoryStep }) {
   const t = useT();
   const labelTone =
@@ -157,10 +148,8 @@ function StepName({ step }: { step: TrajectoryStep }) {
     (step.kind === 'tool' ? TOOL_INK : 'text-gray-800 dark:text-gray-200');
   return (
     <>
-      {/* Whose step it is, in one quiet column. A call is named by its tool,
-          which starts where a message's words do, so its role is for screen
-          readers and the column stays empty: calls read as indented under the
-          message that made them. */}
+      {/* A call is named by its tool, so its role is for screen readers and the column stays
+          empty: calls read as indented under the message that made them. */}
       <span className="w-[68px] shrink-0 truncate" data-role-slot>
         <span
           data-actor={step.actor}
@@ -203,7 +192,6 @@ export function TrajectoryStepRow({
   onSelect,
 }: {
   row: TrajectoryRow;
-  /** The step is the one in the inspector. */
   open: boolean;
   /** The inspector is open, for any step, and narrows the list. */
   inspectorOpen: boolean;
@@ -211,7 +199,7 @@ export function TrajectoryStepRow({
   range?: 'inside' | 'outside';
   /** The step is the one in progress: from when its time counts. */
   running?: { startedAt?: string };
-  /** A run's prompt above its to-dos: up to three lines of it, not one. */
+  /** A run's prompt above its to-dos: up to three lines of it. */
   wrap?: boolean;
   /** One of an open group of repeated calls, under the group's line. */
   grouped?: boolean;
@@ -256,8 +244,8 @@ export function TrajectoryStepRow({
         ) : null}
         {stateNote(step, t)}
         {running ? (
-          // The list's status line reads the time to screen readers: here it
-          // would change the button's name every second.
+          // The list's status line reads the time to screen readers: here it would change the
+          // button's name every second.
           <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-muted">
             <RunningDot />
             <ActivityTimer key={running.startedAt} startedAt={running.startedAt} />

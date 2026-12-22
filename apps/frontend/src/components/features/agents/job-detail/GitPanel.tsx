@@ -11,7 +11,7 @@ import { DiffFileFacts } from '../workspace/DiffFileFacts';
 import { diffDisplay } from '../workspace/diffDisplay';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
-import { ChangedFilesStack } from './ChangedFilesStack';
+import { ChangedFilesStack, LineCounts } from './ChangedFilesStack';
 import {
   GitReadChip,
   GitReadNotice,
@@ -22,7 +22,7 @@ import {
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
-/** Rows drawn at once, as in the file preview: a lockfile's diff runs to tens of thousands. */
+/** Rows drawn at once: a lockfile's diff runs to tens of thousands. */
 const MAX_DIFF_LINES = 4000;
 
 const DIFF_LINE_CLASS = {
@@ -34,25 +34,20 @@ const DIFF_LINE_CLASS = {
 
 type GitView = 'preview' | 'diff' | 'review' | 'commits';
 
-/** A conversation with a repository: its diff first, then the pull request and commits. */
 const REPOSITORY_VIEWS: GitView[] = ['diff', 'review', 'commits'];
-// Without a repository nothing goes to GitHub, so there is no pull request to
-// review, and the changed files read better as files than as a diff.
+// Without a repository there is no pull request to review.
 const SCRATCH_VIEWS: GitView[] = ['preview', 'diff', 'commits'];
 
-/** About how tall a file's diff is drawn: a row for each line, up to the first rows drawn. */
+/** About how tall a file's diff is drawn. */
 const diffHeight = (file: AgentDiffFile) =>
   `${(Math.min(file.lines.length, MAX_DIFF_LINES) * 1.22).toFixed(2)}rem`;
-/** How tall a text file's preview is drawn, at most. */
-const previewHeight = () => 'min(28rem, 60vh)';
+const PREVIEW_HEIGHT = 'min(28rem, 60vh)';
 
 function DiffLinesView({ file }: { file: AgentDiffFile }) {
   const t = useT();
   const region = useRef<HTMLPreElement>(null);
-  // Git's header lines are left out: what they said shows as labels above.
   const { lines, facts } = diffDisplay(file);
-  // Rows the owner has asked to see, MAX_DIFF_LINES more at a time. A new
-  // diff of the file starts again from its first rows.
+  // Rows the owner has asked to see. A new diff of the file starts again from its first rows.
   const [drawn, setDrawn] = useState({ file, rows: MAX_DIFF_LINES });
   const current = drawn.file === file;
   if (!current) setDrawn({ file, rows: MAX_DIFF_LINES });
@@ -108,13 +103,12 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
   );
 }
 
-// A file's lines, drawn again only when its diff changes or more of it is
-// asked for: not for a refresh, a view switch, or the page around the panel.
+// Drawn again only when its diff changes or more of it is asked for.
 const DiffLines = memo(DiffLinesView);
 
 /**
- * What the changes belong to: a repository and its branch, or a temporary
- * workspace, which is on no branch anyone pushes and offers its download.
+ * What the changes belong to: a repository and its branch, or a temporary workspace, which offers
+ * its download.
  */
 function GitHeading({
   job,
@@ -177,7 +171,6 @@ export function GitPanel({
   active: boolean;
   onReview?: () => void;
   onWatchPr?: () => void;
-  /** Open a workspace file a previewed document links to. */
   onOpenFile?: (path: string) => void;
   /** Open the Files tab, where a change too large to show here is listed. */
   onShowFiles?: () => void;
@@ -188,8 +181,7 @@ export function GitPanel({
   const gitId = useId();
   const [live, setLive] = useState<AgentGitWorkspaceApi | null>(null);
   const [loading, setLoading] = useState(true);
-  // Translated as it is shown, so the read below needs no `t`: a change of
-  // language re-renders the panel and does not read the workspace again.
+  // Translated as it is shown, so a change of language does not read the workspace again.
   const [error, setError] = useState<GitReadFailure | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const appliedRefresh = useRef(0);
@@ -254,8 +246,7 @@ export function GitPanel({
     () => (live?.available ? toDiffFileDetails(live.patch) : (job.diffFileDetails ?? [])),
     [job.diffFileDetails, live],
   );
-  // The file the stack brings into view next: one chosen from its list, or
-  // the one whose preview offered its diff.
+  // The file the stack brings into view next.
   const [reveal, setReveal] = useState<{ path: string } | null>(null);
   const stat = useMemo(
     () =>
@@ -287,8 +278,6 @@ export function GitPanel({
       </header>
 
       <div
-        // The panel's second level of tabs: filled, where the bar above
-        // underlines, so the two levels do not read as one.
         className="-mx-1 flex items-center gap-1"
         role="tablist"
         aria-label={t('gitPanel.views')}
@@ -329,10 +318,7 @@ export function GitPanel({
           </button>
         ))}
         {view === 'diff' && files.length ? (
-          <span className="ml-auto pr-1 font-mono text-[12px]">
-            <span className={CHANGE_INK.added}>+{stat.add}</span>{' '}
-            <span className={CHANGE_INK.deleted}>−{stat.del}</span>
-          </span>
+          <LineCounts of={stat} className="ml-auto pr-1 text-[12px]" />
         ) : null}
       </div>
 
@@ -356,10 +342,7 @@ export function GitPanel({
                   })}
                 </p>
               </div>
-              <p className="ml-auto font-mono text-xs">
-                <span className={CHANGE_INK.added}>+{stat.add}</span>{' '}
-                <span className={CHANGE_INK.deleted}>−{stat.del}</span>
-              </p>
+              <LineCounts of={stat} className="ml-auto text-xs" />
             </div>
             {files.length ? (
               <ul className="divide-y divide-gray-100 dark:divide-white/5 border-y border-gray-100 dark:border-white/5">
@@ -368,8 +351,7 @@ export function GitPanel({
                     <span className="min-w-0 flex-1 truncate text-gray-600 dark:text-gray-400">
                       {file.path}
                     </span>
-                    <span className={CHANGE_INK.added}>+{file.add}</span>
-                    <span className={CHANGE_INK.deleted}>−{file.del}</span>
+                    <LineCounts of={file} />
                   </li>
                 ))}
               </ul>
@@ -423,7 +405,7 @@ export function GitPanel({
             label={changedFiles}
             reveal={reveal}
             onReveal={(path) => setReveal({ path })}
-            height={(file) => (view === 'preview' ? previewHeight() : diffHeight(file))}
+            height={(file) => (view === 'preview' ? PREVIEW_HEIGHT : diffHeight(file))}
           >
             {(file) =>
               view === 'preview' ? (

@@ -1,8 +1,5 @@
 'use client';
 
-// What a run with to-dos starts and ends with in the step list: the checklist
-// below its prompt, and how it ended, with its last message and changed files.
-
 import { useMemo } from 'react';
 
 import { useT } from '@/components/providers';

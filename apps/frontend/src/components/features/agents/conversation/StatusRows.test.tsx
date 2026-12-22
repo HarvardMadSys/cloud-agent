@@ -7,21 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJobEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
 import { displayEvents } from '../adapt/transcriptFold';
-import type { AgentEvent } from '../types';
-import { EventList, EventRow } from './ChatMessages';
+import { EventList } from './ChatMessages';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { hiddenRows, showsLiveStatus } from './transcriptStatus';
 
-// The run's own status in Chat: the sandbox getting ready and a model
-// provider's refusals each read as one row that changes in place, diagnostics
-// wait in the Detailed view, and a cancelled call is grey. Rows come from logs
-// shaped as the host records them, folded as the page folds them.
-
 const jobId = 'ajob_1';
-const renderEvent = (event: AgentEvent, _index: number, blockKey: string) => (
-  <EventRow event={event} blockKey={blockKey} />
-);
-
 /** Seconds into the run, as a recorded time. */
 const at = (seconds: number) => `2026-12-19T10:00:${String(seconds).padStart(2, '0')}Z`;
 
@@ -74,7 +64,7 @@ function list(
   options: { live?: boolean; presentation?: TranscriptPresentation; firstRun?: boolean } = {},
 ) {
   const events = displayEvents(log, RUNNING_JOB);
-  return <EventList events={events} jobId={jobId} renderEvent={renderEvent} {...options} />;
+  return <EventList events={events} jobId={jobId} {...options} />;
 }
 
 const anchor = (id: number) => document.querySelector(`[data-block-key="${jobId}:e${id}"]`);
@@ -366,14 +356,7 @@ describe('diagnostics and recovered tool errors', () => {
       RUNNING_JOB,
     );
     const view = (presentation: TranscriptPresentation) => (
-      <EventList
-        events={events}
-        jobId={jobId}
-        presentation={presentation}
-        renderEvent={(row, _index, blockKey) => (
-          <EventRow event={row} blockKey={blockKey} presentation={presentation} />
-        )}
-      />
+      <EventList events={events} jobId={jobId} presentation={presentation} />
     );
     const { rerender } = render(view('standard'));
     expect(anchor(1)).toHaveTextContent(/^Reached maximum number of turns \(8\)$/);

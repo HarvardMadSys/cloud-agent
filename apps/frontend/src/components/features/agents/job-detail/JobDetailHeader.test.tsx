@@ -12,7 +12,7 @@ import type { AgentJob } from '../types';
 import { JobDetailHeader } from './JobDetailHeader';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
-// Chinese loads on demand, and these tests read it synchronously.
+// Loaded first: these tests read Chinese synchronously.
 beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
@@ -26,7 +26,6 @@ function panelsOn(tab: JobDetailPanels['tab'], wideLayout = true) {
     workspaceOpen: false,
     toggleWorkspace: vi.fn(),
     workspaceShortcut: null,
-    // A wide window by default, where the subagents have a pane of their own.
     wideLayout,
   } as unknown as JobDetailPanels;
 }
@@ -44,15 +43,12 @@ const job: AgentJob = {
   branch: 'agent/task',
   runtime: 'claude-code',
   model: 'qwen-test',
-  sandbox: 'container',
   attempts: [],
   turnNo: 1,
   events: [],
   diffFiles: ['src/app.ts'],
-  gates: [],
 };
 
-/** The turn's to-dos and subagents, as the header is handed them. */
 interface Lists {
   wideLayout?: boolean;
   activity?: Partial<ComponentProps<typeof JobDetailHeader>['activity']>;
@@ -134,9 +130,7 @@ it('says the run’s state and time in one pill, and offers Stop until the run h
 
   const pill = screen.getByRole('group', { name: 'Run status' });
   expect(pill).toHaveTextContent(/^Finishing·1m 1[56]s$/);
-  // A pulse while live, which reduced motion turns off.
   expect(pill.firstElementChild).toHaveClass('ui-pulse', 'motion-reduce:animate-none');
-  // Stop is a secondary button with a square for its icon, and keeps its Esc hint.
   const stop = screen.getByRole('button', { name: 'Stop' });
   expect(stop).toHaveClass('ui-button-secondary');
   expect(stop).not.toHaveClass('bg-gray-900');
@@ -153,19 +147,15 @@ it('says the run’s state and time in one pill, and offers Stop until the run h
 });
 
 it('shows the whole title on one line, cut by the width it has, with the title as its tooltip', () => {
-  // An automatic title is up to 80 characters; the header has room for most of it.
   const title = 'Take a look at this rattle-lang.org/…/examples and list what is missing';
   render(header(title));
 
   const heading = screen.getByRole('heading', { level: 1 });
   expect(heading.textContent).toBe(title);
   expect(heading).toHaveAttribute('title', title);
-  // Tailwind's `truncate`: one line, hidden overflow and an ellipsis, so the
-  // width decides where the title is cut rather than a character count.
   expect(heading).toHaveClass('truncate');
 });
 
-// A workspace whose Git lists generated files can change thousands of them.
 it('rounds a count of thousands of changes, and gives the exact count as its description', async () => {
   const many = { ...job, diffFiles: Array.from({ length: 2464 }, (_, index) => `log/${index}`) };
   render(header('Fix the issue', many));
@@ -193,12 +183,10 @@ it('gives a count under a thousand as it is', () => {
 it('keeps the places of Activity, the to-dos toggle and Stop where none of them applies', () => {
   const { rerender } = render(header(undefined, { ...job, diffFiles: [] }, 'done', 'trajectory'));
 
-  // Activity and the to-dos' toggle are Chat's, and the run has ended.
   const controls = [/^Activity/, /^Show to-dos/, /^Stop/];
   for (const name of controls) {
     expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
-    // The control stays in its place, unseen, untouchable and unread, so the
-    // controls beside it do not move when it comes back.
+    // The control keeps its place, unseen and inert, so the controls beside it do not move.
     const place = screen.getByRole('button', { name, hidden: true }).parentElement!;
     expect(place).toHaveAttribute('aria-hidden', 'true');
     expect(place).toHaveAttribute('inert');
@@ -266,10 +254,8 @@ it('holds Stop’s place for the wider of Stop and Stopping…, and Changes’ f
   ];
   const stop = standIns(screen.getByRole('button', { name: 'Stop' }));
   expect(stop.map((standIn) => standIn.textContent)).toEqual(['StopEsc', 'Stopping…']);
-  // Below 42rem, where Stop drops its Esc hint, its place holds Stop alone.
   expect(stop[1].firstElementChild).toHaveClass('agent-conversation-stopping-size');
   const changes = standIns(screen.getByRole('button', { name: /^Changes/ }));
-  // A count of hundreds: a place for thousands left a gap before the word.
   expect(changes.map((standIn) => standIn.textContent)).toEqual(['Changes999']);
 });
 
@@ -290,15 +276,11 @@ it('keeps the places of the to-dos and subagent toggles, for counts of two digit
     expect(place).toHaveAttribute('data-shown', 'false');
     expect(place.lastElementChild).toHaveAttribute('inert');
   }
-  // Unseen stand-ins set each place's width: a count of to-dos done and in
-  // all, and the subagent pane's toggle, which has a border.
   const standIn = (place: HTMLElement) =>
     place.querySelector(':scope > [aria-hidden="true"].invisible')!;
   expect(places().map((place) => standIn(place).textContent)).toEqual(['88', '88/88']);
   expect(standIn(places()[0]).firstElementChild).toHaveClass('border');
 
-  // To-dos come, and subagents in a window too narrow for their pane: each
-  // takes its place, the subagents' first.
   const narrow = {
     wideLayout: false,
     activity: { hasTodos: true, todosDone: 1, todosTotal: 3, hasSubagents: true, subagentCount: 4 },
@@ -313,7 +295,6 @@ it('keeps the places of the to-dos and subagent toggles, for counts of two digit
   expect(places()[0]).toContainElement(subagents);
   expect(places()[1]).toContainElement(todos);
   expect(subagents).toHaveAttribute('data-activity-toggle', 'subagents');
-  // Borderless, filled only while its list shows.
   expect(subagents).not.toHaveClass('border');
   expect(subagents).toHaveClass('text-muted');
 });
@@ -325,7 +306,6 @@ it('draws every view tab in the regular weight, the current one too', () => {
     'button',
   );
   expect(views[0]).toHaveAttribute('aria-current', 'page');
-  // The current one is marked by its ink and its rule alone.
   for (const view of [screen.getByRole('navigation', { name: 'Run views' }), ...views]) {
     expect(view.className).not.toMatch(/font-(medium|semibold|bold)/);
   }
@@ -338,7 +318,7 @@ it('moves focus from a control as it goes to the next control that shows, not to
 
   rerender(header(undefined, job, 'done'));
 
-  // Focus left before the place became inert, so it never sat in a hidden one.
+  // Focus left before the place became inert.
   expect(stop.parentElement).toHaveAttribute('inert');
   expect(screen.getByRole('button', { name: 'Show to-dos' })).toHaveFocus();
 });
@@ -375,6 +355,20 @@ it('holds Stop while it stops, keeping its focus, and ignores it until Stop goes
 
   rerender(header(undefined, job, 'stopped', 'chat', false, onStop));
   expect(screen.getByRole('button', { name: 'Show to-dos' })).toHaveFocus();
+});
+
+it('keeps saying Stopping… while Stop fades, and says Stop for the next run', () => {
+  const { container, rerender } = render(header(undefined, job, 'stopping', 'chat', true));
+  const stop = screen.getByRole('button', { name: 'Stopping…' });
+
+  // The run is over and nothing is stopping any more, all in one update.
+  rerender(header(undefined, job, 'stopped', 'chat', false));
+  expect(stop).toHaveTextContent('Stopping…');
+  expect(stop).toHaveAttribute('aria-disabled', 'true');
+  expect(container).toContainElement(stop);
+
+  rerender(header(undefined, job, 'thinking', 'chat', false));
+  expect(screen.getByRole('button', { name: 'Stop' })).toBe(stop);
 });
 
 it('leaves focus the reader took elsewhere where it is when a control goes', () => {

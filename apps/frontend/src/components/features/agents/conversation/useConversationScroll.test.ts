@@ -1,10 +1,3 @@
-// Tests for the scroll arithmetic behind the rail.
-//
-// The DOM shell around these functions needs a real browser to mean anything —
-// jsdom reports every box as zero-height — so what is pinned here is the part
-// that decides where a click lands and which mark is current, which is exactly
-// the part a regression would move silently.
-
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -61,9 +54,8 @@ describe('reading line', () => {
 describe('activeTurnKey', () => {
   it('picks the last turn that started above the line', () => {
     expect(activeTurnKey(TURNS, 500, false)).toBe('t2');
-    // A long turn stays current after its own question scrolls away: reading
-    // deep inside turn 2, its opening is far above the line, and the next turn
-    // has not started yet.
+    // Deep inside turn 2, its opening is far above the line, and the next turn has not started
+    // yet.
     expect(activeTurnKey(TURNS, 1100, false)).toBe('t2');
   });
 
@@ -73,8 +65,7 @@ describe('activeTurnKey', () => {
   });
 
   it('picks the newest turn at the end, however short the page is', () => {
-    // Short content cannot be scrolled far enough to line a turn up under the
-    // reading line; sitting at the end is the honest answer.
+    // Short content cannot be scrolled far enough to line a turn up under the reading line.
     expect(activeTurnKey(TURNS, 5, true)).toBe('t3');
   });
 

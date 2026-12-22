@@ -1,24 +1,11 @@
-// Where each step sits on the recorded clock, for the overview's time projection.
-//
-// A tool call is drawn from its call record to its result record, as its own
-// timing says. A model request has no record of its own: the platform stores
-// what the model sent back, each block once it is complete, and nothing when
-// the request left. So a model step is drawn from the last record its attempt
-// stored before the step's first record (what the model was answering) to the
-// step's last output record. Both ends are receipt times, so the width is
-// approximate and includes the harness's time between records, as the
-// time breakdown's "Other work" does. The platform records no first token, so
-// none is marked.
-//
-// A model step with no earlier record in its attempt has no recorded start,
-// and one still being written has no recorded end: either width is a floor.
-// Nothing here invents a time; a step whose records carry none has no
-// start on the clock.
+// Where each step sits on the recorded clock, for the overview's time projection. A tool call is
+// drawn from its call record to its result record. A model request has no record of its own, so a
+// model step is drawn from the last record its attempt stored before the step's first record to the
+// step's last output record. Both ends are receipt times, so the width is approximate.
 
 import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
 import { scopeOf } from './trajectoryStepIdentity';
 
-/** A step's place on the recorded clock, in epoch milliseconds. */
 export interface StepClock {
   /** Null when no record of the step carries a time. */
   start: number | null;
@@ -89,9 +76,8 @@ function modelClock(step: TrajectoryStep, records: Map<string, Received[]>): Ste
   if (times.length === 0) return null;
   const first = Math.min(...times);
   const last = Math.max(...times);
-  // Looked up by the key `recordsByAttempt` filed the step's own records
-  // under. `step.jobId` can differ: a build given one turn stamps it on steps
-  // whose stored records carry no job id.
+  // The key `recordsByAttempt` filed the step's own records under. `step.jobId` can differ: a build
+  // given one turn stamps it on steps whose stored records carry no job id.
   const scope = scopeOf(step.sourceEvents[0]);
   const previous = previousRecord(records.get(scope) ?? [], first, step.key);
   const start = previous ?? first;
@@ -116,7 +102,7 @@ function recordedClock(step: TrajectoryStep): StepClock {
   };
 }
 
-/** A step's place on the recorded clock; `records` is `recordsByAttempt` of the same steps. */
+/** `records` is `recordsByAttempt` of the same steps. */
 export function stepClock(step: TrajectoryStep, records: Map<string, Received[]>): StepClock {
   return (step.kind === 'assistant' && modelClock(step, records)) || recordedClock(step);
 }
