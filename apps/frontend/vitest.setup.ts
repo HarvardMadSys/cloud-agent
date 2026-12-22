@@ -4,7 +4,6 @@
  */
 import { configure } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
-import { forgetComposerConfig } from './src/components/features/agents/composer/keptComposerConfig';
 import { clearAccountResources } from './src/components/features/profile/accountResource';
 import { resetAccountNames } from './src/app/(agents)/admin/accountNames';
 import { resetServerReach } from './src/lib/api/serverReach';
@@ -40,8 +39,6 @@ function blockedFetch(input: RequestInfo | URL): never {
 
 beforeEach(() => {
   clearAccountResources();
-  // A config one test's composer read must not answer the next test's.
-  forgetComposerConfig();
   resetAccountNames();
   // An outage one test reported must not reach the next, and no test asks the liveness check.
   resetServerReach(async () => false);

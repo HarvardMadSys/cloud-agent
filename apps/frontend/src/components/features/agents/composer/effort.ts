@@ -60,7 +60,7 @@ export function effortFits(offer: ModelEffortOfferApi | null, effort: string): b
 /**
  * The level a composer holds, kept honest as its model changes: a level the newly chosen pair does
  * not offer is set back to Auto, and `dropped` names it. Waits for the config and a chosen model
- * before judging.
+ * before judging, and for the read that confirms a `provisional` config.
  */
 export function useOfferedEffort(
   config: AgentConfigApi | null,
@@ -69,6 +69,7 @@ export function useOfferedEffort(
   connectionId: string | null,
   effort: string,
   setEffort: (effort: string) => void,
+  provisional = false,
 ) {
   const offer = useMemo(
     () => effortOffer(config, runtime, model, connectionId),
@@ -76,10 +77,10 @@ export function useOfferedEffort(
   );
   const [dropped, setDropped] = useState('');
   useEffect(() => {
-    if (!config || !model || effortFits(offer, effort)) return;
+    if (!config || provisional || !model || effortFits(offer, effort)) return;
     setDropped(effort);
     setEffort('');
-  }, [config, model, offer, effort, setEffort]);
+  }, [config, provisional, model, offer, effort, setEffort]);
   return {
     offer,
     dropped,

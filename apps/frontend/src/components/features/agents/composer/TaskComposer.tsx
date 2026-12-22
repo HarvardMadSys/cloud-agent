@@ -54,6 +54,7 @@ import { readNewTaskDraft } from './newTaskDraft';
 import { newTaskRequest } from './newTaskRequest';
 import { pluginGate } from './pluginGate';
 import { useBranchChoice, useBranchList } from './useBranchChoice';
+import { useRepositoryChoice } from './useRepositoryChoice';
 import { useRepositoryRequest } from './useRepositoryRequest';
 import { FirstVisitSteps } from './FirstVisitSteps';
 import { NewTaskContextBar, useEnvironmentSummary } from './NewTaskContextBar';
@@ -62,6 +63,7 @@ import { NewTaskFrame, NewTaskHeading, NewTaskSkeleton } from './NewTaskHeading'
 import { NewTaskNotices } from './NewTaskNotices';
 import { SourceControlNotice } from './SourceControlNotice';
 import { canRunInRepository, selectableRepos } from './repositoryChoice';
+import { forgetComposerConfig } from './keptComposerConfig';
 import { ComposerModeNotices, PlanHint } from './SubscriptionMode';
 import { useFocusOnArrival } from './useFocusOnArrival';
 import { useComposerMode } from './useComposerMode';
@@ -106,7 +108,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     return saved ?? (returning ? { ...returning, effort: '', branch: '', plugins: [] } : null);
   });
   const [task, setTask] = useState(() => draft?.task ?? '');
-  const skillLibrary = useSkillLibrary();
+  const skillLibrary = useSkillLibrary(userId);
   const [chosenSkills, setChosenSkills] = useState<SelectedSkillApi[] | null>(null);
   const selectedSkills =
     chosenSkills ?? skillLibrary.skills.filter((skill) => skill.default_enabled);
@@ -125,10 +127,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   useAutoGrow(taskBox, task, 3);
   const insertSuggestion = useStarterInsert(taskBox, setTask);
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
-  // Empty until the owner picks one: a task changes a real repository, so where it runs is never a
-  // default. Only the temporary workspace, which changes none, is chosen when there is no
-  // repository on offer.
-  const [repo, setRepo] = useState(draft?.repo ?? '');
+  // The config is the account's last answer, and the read that confirms it is on its way.
+  const [provisional, setProvisional] = useState(false);
+  const repository = useRepositoryChoice(draft?.repo, config, provisional, initialRepo);
+  const { repo, setRepo } = repository;
   const temporary = repo === TEMPORARY_WORKSPACE;
   // Loading until the picker reports for this repository, not the last one.
   const [environmentStatus, setEnvironmentStatus] = useEnvironmentStatus(repo);
@@ -148,7 +150,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const keyboardHintId = useId();
   const { newcomer: firstVisit, configRead } = useFirstRun();
   const branchChoice = useBranchChoice(draft);
-  const { branches, branch, setBranch, branchOptionsRepo } = branchChoice;
+  const { branches, branch, branchOptionsRepo } = branchChoice;
   const modes = useComposerMode(config, draft);
   const { mode, runtime, setRuntime } = modes;
   const composerModel = useComposerModel(draft, runtime, mode, modes.switchMode);
@@ -161,7 +163,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const attachments = useAttachments(t, config?.attachment_limits);
-  const mcp = useComposerMcp(t);
+  const mcp = useComposerMcp(t, userId);
   const ssh = useComposerSsh();
   const saveDraft = draftStore.setValue;
   const savedBranch =
@@ -177,7 +179,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       branch: savedBranch,
       plugins,
     });
-  const draftValue = draftFor(repo);
+  const draftValue = draftFor(repository.held);
   useEffect(() => saveDraft(draftValue), [saveDraft, draftValue]);
   const goalCommand = useGoalCommand({
     value: task,
@@ -194,10 +196,13 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   tRef.current = t;
 
   const applyConfig = useCallback(
-    (cfg: AgentConfigApi) => {
+    (cfg: AgentConfigApi, kept = false) => {
       setConfig(cfg);
+      setProvisional(kept);
+      adoptModels(cfg, kept);
+      // What a kept answer does not offer may have been added since: it takes no choice away.
+      if (kept) return;
       configRead(cfg);
-      adoptModels(cfg);
       // A re-read keeps every choice still on offer and drops only the others.
       const repos = selectableRepos(cfg);
       setRepo((current) =>
@@ -209,15 +214,17 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       );
       setRuntime((current) => (current && cfg.runtimes.includes(current) ? current : ''));
     },
-    [adoptModels, configRead, setRuntime],
+    [adoptModels, configRead, setRepo, setRuntime],
   );
 
   useRepositoryRequest({
     initialRepo,
     config,
+    provisional,
+    chosen: repository.chosen,
     draft,
     setRuntime,
-    setRepo,
+    setRepo: repository.applyRepo,
     setUnavailableRepo,
     setRepoPickerFromTask,
     setRepoPickerOpen,
@@ -237,14 +244,27 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   } = useComposerConfig(
     applyConfig,
     (cause) => {
+      setProvisional(false);
       setConfig((current) => (current?.github_load_status === 'unavailable' ? current : null));
       setError(say(tRef.current, failure(cause, 'composer.loadConfigFailed')));
     },
     locked,
+    userId,
+    // However recent, the kept answer can predate the owner's newest turn, whose model a new task
+    // starts on.
+    true,
   );
 
   // A switch to a pair without the chosen level puts it back on Auto.
-  const effortChoice = useOfferedEffort(config, runtime, model, connectionId, effort, setEffort);
+  const effortChoice = useOfferedEffort(
+    config,
+    runtime,
+    model,
+    connectionId,
+    effort,
+    setEffort,
+    provisional,
+  );
 
   useBranchList(branchChoice, repo, temporary, config, draft);
 
@@ -290,6 +310,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     try {
       const url = await githubAccessUrl(kind);
       if (url) {
+        // The trip changes what the account's last answer says.
+        forgetComposerConfig();
         leaveFor(url);
         return;
       }
@@ -311,7 +333,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   }
 
   function chooseRepository(next: string) {
-    setRepo(next);
+    repository.pickRepo(next);
     setUnavailableRepo(null);
   }
 
@@ -582,7 +604,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                   label={t('composer.branch')}
                   value={branch}
                   options={branches}
-                  onChange={setBranch}
+                  onChange={(next) => branchChoice.pickBranch(repo, next)}
                 />
               )}
               <TaskRunSettings

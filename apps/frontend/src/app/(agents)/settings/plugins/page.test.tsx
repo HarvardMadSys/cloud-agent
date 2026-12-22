@@ -13,6 +13,7 @@ vi.mock('@/components/features/agents/environment/EnvironmentManager', () => ({
 
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'settings-owner' } } }),
+  useSignedInAccount: () => 'settings-owner',
 }));
 
 const navigation = vi.hoisted(() => ({ search: '' }));

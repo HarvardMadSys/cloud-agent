@@ -406,8 +406,10 @@ export function AgentsSidebar({
           className={`relative min-h-0 flex-1 overflow-y-auto px-2 pb-2 ${headerAction ? '' : 'pt-2'}`}
         >
           <ActiveRowSlide on={activeKey} list={scrollRef} />
+          {/* Prefetched in full, page and all, so the click does not wait for the server. */}
           <Link
             href="/"
+            prefetch
             onNavigate={() => returnToPage('/')}
             aria-current={sectionPath === '/' ? 'page' : undefined}
             className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md bg-surface-raised px-2 text-[13.5px] font-medium leading-5 text-foreground shadow-xs ring-1 ring-inset ring-border transition-[background-color,box-shadow] hover:ring-border-control active:bg-surface-hover [@media(pointer:coarse)]:min-h-11"

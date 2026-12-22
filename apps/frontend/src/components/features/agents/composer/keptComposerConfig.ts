@@ -1,42 +1,45 @@
-// The last good `/config` answer, for a composer that mounts soon after it
-// (`useComposerConfig`'s `reuseFor`). Each task's page mounts its own follow-up
-// composer, so moving through tasks read `/config` once per task although it
-// is the account's and had not changed. Kept per account, dropped when a
-// connection changes in this tab or another, and when the latest read fails.
+// The last good `/config` answer, for a composer that mounts after it
+// (`useComposerConfig`'s `reuseFor`). New task and each task's page mount a
+// composer of their own, so without it each one waited for an answer that is
+// the account's and had seldom changed.
 //
-// On its own, importing only types and the event's name, so the test setup can
-// forget it between tests without loading the modules tests mock.
+// It is dropped when a model connection changes in this tab or another, when
+// GitHub is disconnected in this tab, when the latest read fails, and with
+// everything else of the account when the session changes
+// (`clearAccountResources()`). Any other change reaches the composer with its
+// next read.
+//
+// It has a key of its own, not `useAgentConfig`'s: the cache stamps that
+// entry when its answer lands, and a composer has to know when the read was
+// sent.
 
 import type { AgentConfigApi } from '@/lib/api/agents';
-import { MODEL_CONNECTIONS_CHANGED } from './modelConnectionEvents';
+import { appQueryClient } from '@/lib/query/appQueryClient';
+import { onModelConnectionsChanged } from './modelConnectionEvents';
 
 export interface KeptComposerConfig {
-  /** The signed-in account the answer was read for. */
-  account: string;
   config: AgentConfigApi;
   /** When the read behind it was sent (epoch milliseconds). */
   sentAt: number;
 }
 
-let kept: KeptComposerConfig | null = null;
+const KEY = 'composer-config';
 
-export function keptComposerConfig(): KeptComposerConfig | null {
-  return kept;
+// Nothing observes the entry between two composers, and a reader can stay on a task for hours.
+appQueryClient.setQueryDefaults([KEY], { gcTime: Infinity });
+
+export function keptComposerConfig(account: string): KeptComposerConfig | null {
+  return appQueryClient.getQueryData<KeptComposerConfig>([KEY, account]) ?? null;
 }
 
-export function keepComposerConfig(answer: KeptComposerConfig): void {
-  kept = answer;
+export function keepComposerConfig(account: string, answer: KeptComposerConfig): void {
+  appQueryClient.setQueryData<KeptComposerConfig>([KEY, account], answer);
 }
 
-/** Forget the kept answer, so the next composer reads. */
+/** Forget the kept answer, so the next composer waits for its own. */
 export function forgetComposerConfig(): void {
-  kept = null;
+  appQueryClient.removeQueries({ queryKey: [KEY] });
 }
 
-if (typeof window !== 'undefined') {
-  // No composer may be mounted when a connection changes, in Settings for one.
-  window.addEventListener(MODEL_CONNECTIONS_CHANGED, forgetComposerConfig);
-  window.addEventListener('storage', (event) => {
-    if (event.key === MODEL_CONNECTIONS_CHANGED) forgetComposerConfig();
-  });
-}
+// No composer may be mounted when a connection changes, in Settings for one.
+if (typeof window !== 'undefined') onModelConnectionsChanged(forgetComposerConfig);

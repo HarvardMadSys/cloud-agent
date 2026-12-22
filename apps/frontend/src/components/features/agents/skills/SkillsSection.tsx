@@ -4,7 +4,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useEffect, useState } from 'react';
-import { useT } from '@/components/providers';
+import { useSignedInAccount, useT } from '@/components/providers';
 import { say } from '@/lib/i18n/translate';
 import {
   deleteSkill,
@@ -229,7 +229,7 @@ type DialogState =
 
 export function SkillsSection() {
   const t = useT();
-  const { skills, setSkills, loading, error, reload } = useSkillLibrary();
+  const { skills, setSkills, loading, error, reload } = useSkillLibrary(useSignedInAccount());
   const [dialog, setDialog] = useState<DialogState>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);

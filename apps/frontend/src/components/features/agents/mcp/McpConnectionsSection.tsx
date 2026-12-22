@@ -2,7 +2,9 @@
 
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { McpAddDialog } from './McpAddDialog';
+import { keepMcpConnections } from './keptMcpConnections';
 import {
   authorizeMcpConnection,
   disconnectMcpConnection,
@@ -150,6 +152,7 @@ export function McpConnectionsSection({
 }: {
   authorizationResult?: McpAuthorizationResult;
 }) {
+  const account = useSignedInAccount();
   const [data, setData] = useState<McpConnectionsApi | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -169,8 +172,9 @@ export function McpConnectionsSection({
   const load = useCallback(async () => {
     const response = await listMcpConnections();
     setData(response);
+    keepMcpConnections(account, response);
     return response;
-  }, []);
+  }, [account]);
 
   const check = useCallback(
     async (connections: McpConnectionApi[]) => {

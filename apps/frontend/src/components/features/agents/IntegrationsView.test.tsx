@@ -16,6 +16,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { setPageHidden } from '@/test/pageVisibility';
 import { IntegrationsView } from './IntegrationsView';
+import { keepComposerConfig, keptComposerConfig } from './composer/keptComposerConfig';
 import { KeyboardShortcutsSettingsView } from '../settings/KeyboardShortcutsSettingsView';
 import { MemorySettingsView } from '../settings/MemorySettingsView';
 import { ModelsSettingsView } from '../settings/ModelsSettingsView';
@@ -628,13 +629,17 @@ describe('IntegrationsView', () => {
       ],
     });
 
+    keepComposerConfig('settings-owner', { config: agentConfig(), sentAt: Date.now() });
     render(<IntegrationsView />);
     await screen.findByText('Connected as HarvardMadSys · 2 repositories');
     fireEvent.click(screen.getByRole('button', { name: 'Manage GitHub' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect GitHub' }));
+    expect(keptComposerConfig('settings-owner')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
 
     expect(await screen.findByRole('status')).toHaveTextContent('GitHub disconnected.');
+    // The next New task must not open on repositories the account has just given up.
+    expect(keptComposerConfig('settings-owner')).toBeNull();
     expect(screen.queryByText(/Connected as/)).not.toBeInTheDocument();
     expect(mockedDisconnect).not.toHaveBeenCalled();
     expect(mockedGetIntegrations).toHaveBeenCalledTimes(1);

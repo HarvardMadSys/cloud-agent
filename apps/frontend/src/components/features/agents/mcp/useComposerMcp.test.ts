@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { McpConnectionApi } from '@/lib/api/mcp';
 import { getMcpConnectionCapabilities, listMcpConnections } from '@/lib/api/mcp';
 import { translate, type Translator } from '@/lib/i18n/translate';
+import { clearAccountResources } from '@/components/features/profile/accountResource';
+import { deferred } from '@/test/deferred';
+import { keepMcpConnections } from './keptMcpConnections';
 import { mcpBlockedReason, useComposerMcp } from './useComposerMcp';
 
 vi.mock('@/lib/api/mcp', async (original) => ({
@@ -64,7 +67,7 @@ describe('useComposerMcp', () => {
       templates: [],
     } as Awaited<ReturnType<typeof listMcpConnections>>);
 
-    const { result } = renderHook(() => useComposerMcp(t));
+    const { result } = renderHook(() => useComposerMcp(t, 'alice'));
     await waitFor(() => expect(result.current.loading).toBe(false));
 
     const byLabel = Object.fromEntries(
@@ -79,7 +82,7 @@ describe('useComposerMcp', () => {
     vi.mocked(listMcpConnections).mockResolvedValue(listing([program]));
     vi.mocked(getMcpConnectionCapabilities).mockResolvedValue([]);
 
-    const { result } = renderHook(() => useComposerMcp(t));
+    const { result } = renderHook(() => useComposerMcp(t, 'alice'));
     await waitFor(() => expect(result.current.loading).toBe(false));
     await act(() => result.current.toggle(program, true));
 
@@ -94,7 +97,7 @@ describe('useComposerMcp', () => {
     vi.mocked(listMcpConnections).mockResolvedValue(listing([service]));
     vi.mocked(getMcpConnectionCapabilities).mockResolvedValue([]);
 
-    const { result } = renderHook(() => useComposerMcp(t));
+    const { result } = renderHook(() => useComposerMcp(t, 'alice'));
     await waitFor(() => expect(result.current.loading).toBe(false));
     await act(() => result.current.toggle(service, true));
 
@@ -103,6 +106,66 @@ describe('useComposerMcp', () => {
       error: 'attach.mcpNoTools',
     });
     expect(result.current.bindings).toEqual([]);
+  });
+});
+
+describe("the account's last answer", () => {
+  const service = connection({ id: 1, label: 'Service', status: 'active' });
+
+  async function open() {
+    const view = renderHook(() => useComposerMcp(t, 'alice'));
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    return view;
+  }
+
+  it('is offered at once, and one chosen that the next answer has lost is not sent', async () => {
+    vi.mocked(listMcpConnections).mockResolvedValue(listing([service, program]));
+    vi.mocked(getMcpConnectionCapabilities).mockResolvedValue([]);
+    (await open()).unmount();
+
+    const now = deferred<Awaited<ReturnType<typeof listMcpConnections>>>();
+    vi.mocked(listMcpConnections).mockReturnValue(now.promise);
+    const { result } = renderHook(() => useComposerMcp(t, 'alice'));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.choices).toHaveLength(2);
+    await act(() => result.current.toggle(program, true));
+    expect(result.current.count).toBe(1);
+
+    await act(async () => now.resolve(listing([service])));
+    await waitFor(() => expect(result.current.choices).toHaveLength(1));
+    expect(result.current.count).toBe(0);
+    expect(result.current.bindings).toEqual([]);
+  });
+
+  it('is what Settings read last, whatever an earlier read answers later', async () => {
+    const early = deferred<Awaited<ReturnType<typeof listMcpConnections>>>();
+    vi.mocked(listMcpConnections).mockReturnValue(early.promise);
+    renderHook(() => useComposerMcp(t, 'alice')).unmount();
+    keepMcpConnections('alice', listing([program]));
+    await act(async () => early.resolve(listing([service])));
+
+    vi.mocked(listMcpConnections).mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useComposerMcp(t, 'alice'));
+    expect(result.current.choices.map((choice) => choice.connection.label)).toEqual(['Playwright']);
+  });
+
+  it('is not shown to another account, nor after the session has ended', async () => {
+    vi.mocked(listMcpConnections).mockResolvedValue(listing([service]));
+    (await open()).unmount();
+    vi.mocked(listMcpConnections).mockReturnValue(new Promise(() => {}));
+    expect(renderHook(() => useComposerMcp(t, 'bob')).result.current.choices).toEqual([]);
+    clearAccountResources();
+    expect(renderHook(() => useComposerMcp(t, 'alice')).result.current.choices).toEqual([]);
+  });
+
+  it('gives way to the error of a failed read, which a retry clears', async () => {
+    vi.mocked(listMcpConnections).mockRejectedValueOnce(new Error('down'));
+    const { result } = renderHook(() => useComposerMcp(t, 'alice'));
+    await waitFor(() => expect(result.current.error).toBe('down'));
+    vi.mocked(listMcpConnections).mockResolvedValue(listing([service]));
+    await act(() => result.current.reload());
+    await waitFor(() => expect(result.current.choices).toHaveLength(1));
+    expect(result.current.error).toBeNull();
   });
 });
 

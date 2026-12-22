@@ -31,6 +31,7 @@ import {
   type Translator,
 } from '@/lib/i18n/translate';
 import { GitHubMark } from './composer/GitHubMark';
+import { forgetComposerConfig } from './composer/keptComposerConfig';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
 import { ErrorIcon } from '@/components/ui/ErrorText';
 import '@/lib/i18n/dictionaries/integrations';
@@ -336,6 +337,7 @@ export function IntegrationsView({
     const request = ++latestLoad.current;
     try {
       const response = await disconnectGitHubAccount();
+      forgetComposerConfig();
       if (request === latestLoad.current) setProviders(response.providers);
       setConfirming((current) => (current?.id === GITHUB_ACCOUNT ? null : current));
       setNotice({
@@ -365,6 +367,7 @@ export function IntegrationsView({
     setNotice(null);
     try {
       await disconnectAgentIntegration(provider, connectionId);
+      forgetComposerConfig();
       setConfirming((current) => (current?.id === connectionId ? null : current));
       setNotice({ key: 'integrations.disconnectedNotice', vars: { name: label } });
       await load();

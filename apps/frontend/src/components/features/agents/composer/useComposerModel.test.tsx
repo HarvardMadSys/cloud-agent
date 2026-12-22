@@ -53,3 +53,30 @@ describe('a provided model a new owner starts on', () => {
     }
   });
 });
+
+describe('the default model of a config that is still to be confirmed', () => {
+  /** `loaded()` once the owner's newest turn ran on another model. */
+  const newer = { ...loaded(), default_model: 'model-2' };
+
+  function opened() {
+    const view = renderHook(() => useComposerModel(null, 'codex', 'models', () => {}));
+    act(() => view.result.current.adoptModels(loaded(), true));
+    expect(view.result.current.choice).toEqual(PROVIDED);
+    return view;
+  }
+
+  it('gives way to the one the server resolves now, once', () => {
+    const { result } = opened();
+    act(() => result.current.adoptModels(newer));
+    expect(result.current.choice.model).toBe('model-2');
+    act(() => result.current.adoptModels(loaded()));
+    expect(result.current.choice.model).toBe('model-2');
+  });
+
+  it('leaves a model the owner chose meanwhile', () => {
+    const { result } = opened();
+    act(() => result.current.picker.onChange(result.current.picker.value));
+    act(() => result.current.adoptModels(newer));
+    expect(result.current.choice).toEqual(PROVIDED);
+  });
+});
