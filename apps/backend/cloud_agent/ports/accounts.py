@@ -273,7 +273,14 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         tos_accepted: bool = False,
         purpose: str | None = None,
     ) -> bool:
-        """Create an email-and-password account; ``False`` if the email is taken."""
+        """Create an email-and-password account; ``False`` if the email is taken.
+
+        The email starts unverified, or verified by ``policy`` (verification
+        is off: accepted, not proven) or ``operator`` (made on the command
+        line). ``purpose`` submits the Agent application at once, as a
+        signup that waits for approval does; otherwise the account has not
+        applied yet.
+        """
         ...
 
     async def create_login_name_account(
@@ -291,7 +298,7 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         tos_accepted: bool,
         purpose: str | None,
     ) -> bool:
-        """Create an account proven by a phone code; ``False`` if the number is taken."""
+        """Create an account proven by a phone code, without a password; ``False`` if taken."""
         ...
 
     async def import_account(
@@ -303,13 +310,24 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         user_name: str | None,
         actor_id: str,
     ) -> bool:
-        """Create an approved, imported account; ``False`` if any of its identifiers is taken."""
+        """Create an approved, imported account; ``False`` if any of its identifiers is taken.
+
+        Created and approved in one audited transaction, so a run that stops
+        part way leaves each account either absent or approved, never waiting.
+        """
         ...
 
     async def create_provider_account(
         self, *, account_id: str, subject: str, identity_key: str
     ) -> bool:
-        """Create an account proven by the identity provider; ``False`` if it is linked."""
+        """Create an account proven by the identity provider, without a password.
+
+        The identity is verified by ``provider``, so the account may sign in at
+        once. The Terms are recorded as accepted: the button that starts the
+        sign-in says that continuing accepts them. It has not applied for Agent
+        use; approving it is the caller's choice. ``False`` if the provider
+        account is linked to an account already.
+        """
         ...
 
     async def find_provider_account(self, identity_key: str) -> AccountRecord | None:
@@ -321,7 +339,7 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ...
 
     async def find_login(self, kind: IdentifierKind, normalized: str) -> PasswordLogin | None:
-        """The account an identifier signs in to, or ``None``."""
+        """The account an identifier signs in to, with its password hash if it has one."""
         ...
 
     async def get_account(self, account_id: str) -> AccountRecord | None:
@@ -347,32 +365,62 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         sort: str = "created",
         team_id: str | None = None,
     ) -> tuple[list[AccountRecord], int]:
-        """Return one page of accounts and the filtered total."""
+        """Return one page of accounts and the filtered total.
+
+        ``sort`` is ``created`` (newest first, the default) or ``last_login``
+        (most recently signed in first, never-signed-in last), as
+        HybridInference's account list sorts. ``team_id`` keeps the team's
+        active members only.
+        """
         ...
 
     async def promote_listed_admin(self, *, account_id: str, actor_id: str) -> AccountRecord | None:
-        """Make an account with a configured admin email an administrator."""
+        """Make an account whose verified email is a configured admin address an administrator.
+
+        HybridInference's ``ADMIN_EMAILS`` seed: the account is approved (when
+        it is not yet) and granted administration, each audited as
+        ``actor_id``, in one transaction. ``None`` when nothing changed: not
+        active, no proven email (one accepted because verification is off
+        does not count), already an administrator, or an earlier
+        revocation's cleanup is still open.
+        """
         ...
 
     async def set_locale(
         self, *, account_id: str, locale: str, chosen_at: datetime
     ) -> tuple[str | None, datetime | None]:
-        """Store the interface language if it is the newest choice; the one kept."""
+        """Store the interface language if it is the most recent choice; the one kept.
+
+        A choice made earlier than the stored one (on another browser
+        meanwhile) is not written, in the same statement as the comparison,
+        so overlapping requests cannot leave the older choice.
+        """
         ...
 
     async def account_counts(self) -> dict[str, int]:
         """Accounts per ``status:<s>``, ``admission:<a>`` and their pairs, and ``all``.
 
-        A pair is keyed ``admission:<a>,status:<s>``.
+        A pair is keyed ``admission:<a>,status:<s>``: access withdrawn from an
+        account that is still active is one, which no single state counts.
         """
         ...
 
     async def last_activity(self, account_ids: list[str]) -> dict[str, datetime]:
-        """When each listed account last signed in, started a turn or made an audited change."""
+        """When each listed account last signed in, started a turn or made an audited change.
+
+        An account with none of the three is left out.
+        """
         ...
 
     async def same_name_accounts(self, account_ids: list[str]) -> dict[str, dict[str, Any]]:
-        """For each listed account whose name others have: ``total`` and the first few ``accounts``."""
+        """The other accounts that have each listed account's name, for its review.
+
+        Names are compared without case and with white space collapsed. Each
+        listed account that shares its name maps to ``total``, how many others
+        have it, and ``accounts``, the first :data:`SAME_NAME_LISTED` of them
+        (administrators first) with the identifier each signs in with. An
+        account without a name, or whose name no other account has, is left out.
+        """
         ...
 
     async def issue_email_token(
@@ -388,16 +436,23 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
     ) -> None:
         """Store a new token, consuming every earlier open one of the same purpose.
 
-        ``code_hash`` is a verification link's code, which its mail shows.
+        A ``bind_email`` token carries the address it will bind, which is what
+        a link sent to that address proves. A ``verify_email`` token may carry
+        ``code_hash``, the hash of the code its mail shows
+        (:meth:`verify_email_code`).
         """
         ...
 
     async def consume_email_tokens(self, *, account_id: str, purpose: EmailTokenPurpose) -> None:
-        """Consume every open token of one purpose, so no link already sent for it works."""
+        """Consume every open token of one purpose: no link already sent for it works any more."""
         ...
 
     async def open_email_token(self, *, token_hash: bytes) -> tuple[EmailTokenPurpose, str] | None:
-        """The purpose and account of an open token, or ``None``; nothing is consumed."""
+        """The purpose and account of an open token, or ``None``; nothing is consumed.
+
+        Read before a link is redeemed, to ask who redeems it first; the
+        redemption still decides single use.
+        """
         ...
 
     async def verify_email(self, *, token_hash: bytes) -> str | None:
@@ -407,17 +462,33 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
     async def verify_email_code(
         self, *, account_id: str, code_hash: bytes, max_attempts: int, max_failures: int
     ) -> EmailCodeCheck:
-        """Spend one check of the open verification link's code; what it came to.
+        """Spend one check of the code of the account's open verification link; what it came to.
 
-        A match consumes the link and marks the email verified, as the link
-        does. Every check counts, and a code checked ``max_attempts`` times
-        matches nothing more. Every wrong code also counts against the
-        account for good, and once ``max_failures`` have, no code is checked.
+        A match consumes the link, and so its code, and marks the email
+        verified, as following the link does. Every check counts, right or
+        wrong, committed with it, and a code checked ``max_attempts`` times
+        matches nothing more: its link still works. Only the link mailed last
+        is open, so only its code can match.
+
+        A wrong code also counts against the account, on its own row, where it
+        outlasts the link and the sweep of expired links. Once the account has
+        entered ``max_failures`` wrong codes, ``exhausted`` answers every check
+        and no code is compared: a resend and a new day give no more guesses,
+        and only a link proves the address.
         """
         ...
 
     async def bind_email(self, *, token_hash: bytes) -> EmailBinding | None:
-        """Consume a binding token and make its address the account's email."""
+        """Make a proven address the account's email; ``None`` for an unusable link.
+
+        The address the token carries replaces the current email, verified,
+        or becomes the account's first one. Reset links sent to the old
+        address are consumed with it: the notice tells that address so.
+
+        Raises:
+            IdentifierTaken: Another account signs in with the address now.
+                Nothing is consumed: the link stays usable once it is free.
+        """
         ...
 
     async def reset_password(
@@ -425,18 +496,38 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
     ) -> PasswordReset | None:
         """Consume a reset token, set the password and end every session.
 
-        A reset that proves an address accepted unproven also removes the
-        claimant's phone number and sign-in provider link, and forgets the
-        vendor sign-ins kept for the account's chats (``reclaimed``).
+        The link proves control of the mailbox, so it verifies the email too;
+        :attr:`PasswordReset.verified_identity` says whether that made the
+        identity verified only now.
+
+        An email accepted unproven while verification was off may have been
+        claimed by someone other than its holder. The reset is the holder
+        taking the account back (:attr:`PasswordReset.reclaimed`): what the
+        claimant wrote goes with the claimant's password and sessions (the
+        display name, language, Terms acceptance and application text), as do
+        the phone number and the sign-in provider link, which would otherwise
+        still sign the claimant in, and the vendor sign-ins kept for the
+        account's chats, which would sign the holder's chats in to the
+        claimant's vendor accounts. A pending application returns to not
+        applied for the holder to make, and the reclaim is audited with the
+        kinds of identity it removed and the agents whose kept sign-in it
+        forgot. Decisions an administrator already made stay, as does the
+        sign-in history, which records the claimant. A reset of an address
+        already proven takes nothing: its phone, link and kept sign-ins are
+        the holder's own.
         """
         ...
 
     async def rehash_password(self, *, account_id: str, old_hash: str, new_hash: str) -> bool:
-        """Replace an outdated hash if it is still the stored one; whether this call did."""
+        """Replace a hash made with older parameters, if it is still the stored one.
+
+        Returns whether this call replaced it. ``False`` means another sign-in
+        (or a password change) already did; the caller re-reads the stored hash.
+        """
         ...
 
     async def stored_password_hash(self, account_id: str) -> str | None:
-        """The account's current password hash, or ``None``."""
+        """The account's current password hash, or ``None`` if it has no password."""
         ...
 
     async def change_password(
@@ -447,23 +538,69 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         new_hash: str,
         keep_session_id: str | None,
     ) -> bool:
-        """Set a new password at the hash the owner proved; end every other session."""
+        """Set a new password if the stored one is still the one the owner proved.
+
+        ``expected_hash`` is the hash the current password was verified
+        against, or ``None`` when the account had no password (a phone account
+        confirming with a code). Every other session ends, as with a reset;
+        ``keep_session_id`` stays signed in. Open reset links are consumed,
+        and so are links to change the email, which whoever held the old
+        password could have requested to an address of their own: each would
+        be another way back in. ``False`` when the password changed meanwhile,
+        or the account is no longer active.
+        """
         ...
 
     async def bind_phone(self, *, account_id: str, phone: str) -> bool:
-        """Bind a proven phone number to an active account that has none."""
+        """Bind a phone number proven by a code, to an active account without one.
+
+        As HybridInference, binding never replaces or merges: an account that
+        already has a different number keeps it (``False``), and so does one
+        that is not active. The caller confirmed the owner: a number is
+        another way into the account.
+
+        Raises:
+            IdentifierTaken: Another account signs in with the number.
+        """
         ...
 
     async def link_provider(self, *, account_id: str, subject: str, identity_key: str) -> bool:
-        """Link a proven identity provider account to an active account that has none."""
+        """Link an identity provider account its token proved to an active account without one.
+
+        As a phone binding, linking never replaces or merges: an account linked
+        to another provider account keeps it (``False``), and so does one that
+        is not active.
+
+        Raises:
+            IdentifierTaken: Another account is linked to the provider account.
+        """
         ...
 
     async def unlink_provider(self, *, account_id: str, keep_session_id: str | None) -> str:
-        """Remove the provider link while another way to sign in remains; end other sessions."""
+        """Remove the account's identity provider link; what happened, as one word.
+
+        ``unlinked``; ``not_linked`` when it has none; ``last_method`` when it
+        would be left with no other way to sign in (a phone, or a password with
+        a login name or a verified email); ``unavailable`` when it is not
+        active. Every other session ends, as with a password change: a session
+        the provider opened cannot be told from the rest, and unlinking is
+        what an owner does when that account is no longer theirs alone.
+        ``keep_session_id`` stays signed in. The caller confirmed the owner.
+        """
         ...
 
     async def remove_phone(self, *, account_id: str, keep_session_id: str | None) -> str:
-        """Remove the phone number while another way to sign in remains; end other sessions."""
+        """Remove the account's phone number; what happened, as one word.
+
+        ``removed``; ``not_bound`` when it has none; ``last_method`` when it
+        would be left with no other way to sign in (the provider link, or a
+        password with a login name or a verified email); ``unavailable`` when
+        it is not active. Every other session ends, as when the provider is
+        unlinked: a session the number's codes opened cannot be told from the
+        rest, and an owner removes a number that may no longer be theirs
+        alone. ``keep_session_id`` stays signed in. The caller confirmed the
+        owner.
+        """
         ...
 
     async def identifier_owner(self, kind: str, normalized: str) -> str | None:
@@ -481,7 +618,16 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         phone: str | None = None,
         provider_key: str | None = None,
     ) -> AccountRecord | None:
-        """Open a session if the account may still sign in with the proof it gave."""
+        """Open a session if the account may still sign in with the proof it gave.
+
+        The proof is exactly one of: the password hash the sign-in verified
+        (still the stored one), the phone number whose code it spent (still
+        the account's), or the identity provider link its token named (still
+        linked to it). The account row is share-locked, so a suspension,
+        deletion, password change or unlinking that commits first is seen
+        here, and one that starts later waits for this session to exist before
+        it revokes every session.
+        """
         ...
 
     async def revoke_session(self, token_hash: bytes, *, reason: str) -> None:
@@ -489,7 +635,7 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ...
 
     async def browser_state(self, token_hash: bytes) -> BrowserState | None:
-        """The live browser a cookie names, with its accounts."""
+        """The live browser a cookie names, with every account signed in on it."""
         ...
 
     async def create_browser(self, *, browser_id: str, token_hash: bytes, ttl_s: float) -> None:
@@ -506,21 +652,38 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         new_token_hash: bytes,
         ttl_s: float,
     ) -> bool:
-        """Add a session to a live browser, make it active and rotate the cookie value."""
+        """Add a fresh session to a live browser, make its account active and rotate the cookie.
+
+        A session the account already held here is revoked: its place is
+        taken. ``False`` when the browser has ended meanwhile; the caller then
+        starts a new one.
+
+        Raises:
+            BrowserFull: The browser already holds ``max_accounts`` other accounts.
+        """
         ...
 
     async def set_browser_active(self, *, browser_id: str, account_id: str) -> bool:
-        """Make a signed-in account active; ``False`` if it is not on the browser."""
+        """Make a signed-in account the browser's active one; ``False`` if it is not here."""
         ...
 
     async def detach_browser_account(
         self, *, browser_id: str, account_id: str, reason: str = "signed_out"
     ) -> int | None:
-        """Sign one account out of a browser; how many remain."""
+        """Sign one account out of a browser; how many remain, or ``None`` if it was not here.
+
+        The browser itself ends with its last account, in the same
+        transaction, so a sign-in in another tab cannot land in between.
+        """
         ...
 
     async def revoke_browser(self, *, browser_id: str) -> None:
-        """Sign every account out of a browser and end it."""
+        """Sign every account out of a browser and end it.
+
+        The browser row first, then its sessions: the order a sign-in and a
+        deletion take (each after its account row, which this never waits
+        for), so signing out everywhere cannot deadlock against either.
+        """
         ...
 
     async def submit_application(self, *, account_id: str, purpose: str) -> AccountRecord:
@@ -538,11 +701,21 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         actor_account_id: str | None,
         admin_ip: str,
     ) -> AdminActionResult:
-        """Apply one administrator action and audit it, at the version the admin read."""
+        """Apply one administrator action and audit it, at the version the admin read.
+
+        Refused (``listed_admin_address``) for what the configured
+        administrator address list would grant back, checked on the locked
+        account, so every caller is held to it.
+        """
         ...
 
     async def approve_by_policy(self, *, account_id: str, actor_id: str) -> AccountRecord | None:
-        """Approve an account the signup policy admits, if it still may be."""
+        """Approve a verified, active account the signup policy admits; ``None`` if it may not.
+
+        The automatic counterpart of an administrator's approval, in its own
+        audited transaction: refused (``None``) unless the account is active,
+        verified, not yet approved and has no open termination.
+        """
         ...
 
     async def annotate_account(
@@ -557,7 +730,7 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         actor_account_id: str | None,
         admin_ip: str,
     ) -> AccountRecord:
-        """Set the administrator's note and the suspension message."""
+        """Set the administrator's note and/or the message a suspended account is shown."""
         ...
 
     async def set_running_turns_cap(
@@ -573,7 +746,8 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Give the account a cap on running turns of its own, or take it away.
 
         ``None`` takes it away, so the deployment's cap applies again; ``0``
-        is a cap of its own that sets no limit.
+        is a cap of its own that sets no limit. A deleted account keeps its cap
+        in case it is resumed; an erased one keeps nothing, so it is refused.
         """
         ...
 
@@ -584,13 +758,37 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
     async def delete_own_account(
         self, *, account_id: str, expected_version: int, admin_ip: str
     ) -> AccountRecord:
-        """Delete the caller's account at the version its owner confirmed."""
+        """Delete the caller's account at the version its owner confirmed.
+
+        Raises:
+            AccountVersionConflict: It changed after the owner confirmed.
+            SelfDeleteRefused: An administrator, or not active.
+        """
         ...
 
     async def erase_account(
         self, *, account_id: str, actor_id: str, actor_account_id: str | None, admin_ip: str
     ) -> ErasureResult:
-        """Erase a deleted, stopped account and all its Agent data."""
+        """Erase a deleted account and all its Agent data; its id stays as a tombstone.
+
+        Refused (``erase_blocked``) until the account is deleted, its
+        termination is acknowledged, none of its turns is queued, running or
+        resident and every sandbox it owns is deleted, or when erasing would
+        touch another owner's row; (``host_cleanup_pending``) while a host
+        still has to clean up one of its environment runs; and
+        (``team_transfer_required``) while it owns a team other members use.
+        Then, in one transaction, its teams are settled and every row of its
+        Agent data goes (:mod:`cloud_agent.storage._sql.local_erasure`), with
+        its identifiers (freed for new accounts), password, sessions,
+        browsers, links, codes, sign-in events and mail recipients. The
+        account row stays, erased: it signs in nowhere and cannot be resumed,
+        and its id never names anything again. The admin audit trail keeps
+        every row about it, with the names they were written with, and a
+        fresh row records the erasure.
+
+        Raises:
+            AccountTransitionRefused: The codes above.
+        """
         ...
 
     async def hit_rate_limit(
@@ -600,15 +798,31 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ...
 
     def termination_lock(self, account_id: str) -> AbstractAsyncContextManager[bool]:
-        """Hold the account's termination lock for one pass; yields ``False`` if taken."""
+        """Hold the account's termination lock for a whole pass; ``False`` if another holds it.
+
+        Session-level, on a connection kept for the pass, so it spans the host
+        calls between the pass's transactions. At most
+        :data:`TERMINATION_CONCURRENCY` passes hold one at a time, so the
+        queries a pass makes on other connections always find one free. The
+        lock is released however the pass ends, cancellation included, and a
+        connection whose release is uncertain is reset or closed rather than
+        returned to the pool holding it.
+        """
         ...
 
     async def reopen_termination(self, account_id: str) -> bool:
-        """Open a termination at the current version if the account has no access."""
+        """Open (or reopen) a termination at the account's version, if it has no access.
+
+        For work that outlived a pass: a terminal opened by a request admitted
+        before the revocation. The open record is what the enforcement pass
+        retries, and what keeps re-approval waiting until it is cleaned up.
+        Each reopen bumps the record's revision, so a pass already under way,
+        which read the earlier revision, cannot close it.
+        """
         ...
 
     async def open_terminations(self, *, limit: int) -> list[tuple[str, int]]:
-        """Revocations whose cleanup is not yet acknowledged: ``(account, generation)``."""
+        """Revocations whose cleanup is not yet acknowledged, oldest first: ``(account, generation)``."""
         ...
 
     async def termination_revision(self, *, account_id: str, generation: int) -> int | None:
@@ -618,7 +832,12 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
     async def record_termination_attempt(
         self, *, account_id: str, generation: int, revision: int, complete: bool, outcome: str
     ) -> bool:
-        """Count one attempt; close the record only at ``revision``. Whether it closed."""
+        """Count one cleanup attempt; close the record only at the revision the pass read.
+
+        The comparison is made under the row's lock in the UPDATE itself, so a
+        reopen that commits first is seen here and a later one reopens a
+        closed record. Returns whether the record is now closed.
+        """
         ...
 
     async def accounts_with_ended_access(self, *, limit: int) -> list[str]:
@@ -636,15 +855,25 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         expire_s: int,
         cooldown_s: int,
     ) -> int | None:
-        """Reserve an inactive code; seconds to wait, or ``None`` when refused."""
+        """Reserve an inactive code; seconds to wait if the number is cooling down.
+
+        ``None`` refuses the request outright: the account it names is gone,
+        deleted or (for an account purpose) not active. Any earlier open code
+        for the same (number, purpose, account) is replaced.
+        """
         ...
 
     async def activate_phone_code(self, challenge_id: str) -> bool:
-        """Activate the code the provider accepted."""
+        """Activate only the code whose message the provider accepted."""
         ...
 
     async def invalidate_phone_code(self, challenge_id: str) -> None:
-        """Drop a code whose message was not sent."""
+        """Make a code that was not sent, or not eligible, unusable, without touching a newer one.
+
+        The row stays, inactive and spent, so it still counts toward the
+        number's cooldown: a request answers the same whether or not the
+        number has an account, as HybridInference's attempts table makes it.
+        """
         ...
 
     async def consume_phone_code(
@@ -656,7 +885,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         code_hash: bytes,
         max_attempts: int,
     ) -> bool:
-        """Spend one check of the open code; whether it matched."""
+        """Spend one check of the open code; whether it matched (and is now consumed).
+
+        The attempt counts whether or not it matches, committed with the check.
+        """
         ...
 
     async def record_account_audit(
@@ -686,27 +918,27 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ip: str,
         user_agent: str | None,
     ) -> None:
-        """Record one sign-in attempt."""
+        """Record one sign-in attempt. The identifier is as normalized, never a password."""
         ...
 
     async def login_events(self, *, account_id: str, limit: int) -> list[dict[str, Any]]:
-        """An account's most recent sign-in events."""
+        """An account's most recent sign-in events, newest first."""
         ...
 
     async def purge_login_events(
         self, *, older_than_days: int | None = None, account_id: str | None = None
     ) -> int:
-        """Delete sign-in events by age or for one account."""
+        """Delete sign-in events by age or for one account; how many were deleted."""
         ...
 
     async def list_signup_domains(self) -> list[SignupDomain]:
-        """Every allowed signup domain."""
+        """Every allowed domain, alphabetically."""
         ...
 
     async def add_signup_domain(
         self, *, domain: str, is_wildcard: bool, actor_id: str, admin_ip: str
     ) -> bool:
-        """Allow a domain; ``False`` if listed already."""
+        """Allow a domain; ``False`` if it is already listed."""
         ...
 
     async def remove_signup_domain(
@@ -716,15 +948,27 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ...
 
     async def signup_domain_policy(self, domain: str) -> tuple[bool, bool]:
-        """``(allowlist empty, domain allowed)``."""
+        """``(allowlist is empty, domain is allowed)`` in one read.
+
+        Exact rows match the domain; wildcard rows match any subdomain of
+        theirs, never the bare domain itself.
+        """
         ...
 
     async def setup_code(self, candidate: str) -> str | None:
-        """The pending setup code, or ``None`` once setup is complete."""
+        """The pending setup code, created from ``candidate`` on first sight; ``None`` once done.
+
+        Setup creates the first administrator. A database that already has
+        one is set up: the marker is written on sight, so an upgrade, or an
+        administrator the operator made with the command line, never shows
+        the setup page. Unlike HybridInference, sign-up is not refused while
+        setup is pending: a signed-up account is never an administrator here,
+        so it cannot take the deployment, and it does not close setup either.
+        """
         ...
 
     async def setup_pending(self) -> bool:
-        """Whether first-run setup is still open; reads only."""
+        """Whether first-run setup is still open, without writing anything."""
         ...
 
     async def complete_setup(
@@ -736,7 +980,15 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         user_name: str | None,
         admin_ip: str,
     ) -> AccountRecord | None:
-        """Create the first administrator and close setup; ``None`` if already done."""
+        """Create the first administrator and close setup, atomically; ``None`` if already done.
+
+        Raises:
+            IdentifierTaken: The login name already signs in to an account.
+
+        The account signs in by login name and is verified, approved and an
+        administrator. Of two concurrent requests with the right code exactly
+        one succeeds: both take the setup lock and re-check it is pending.
+        """
         ...
 
 
