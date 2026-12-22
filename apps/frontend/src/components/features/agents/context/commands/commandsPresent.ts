@@ -44,7 +44,7 @@ export function statusTone(status: CommandExecutionApi['status']): {
 } {
   if (status === 'running') return { glyph: '◐', className: 'text-sky-600 dark:text-sky-400' };
   if (status === 'completed') {
-    return { glyph: '✓', className: 'text-emerald-600 dark:text-emerald-400' };
+    return { glyph: '✓', className: 'text-status-success' };
   }
   if (status === 'failed') return { glyph: '✕', className: 'text-rose-600 dark:text-rose-400' };
   return { glyph: '⊘', className: 'text-muted' };

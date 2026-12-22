@@ -156,7 +156,7 @@ describe('TreeLevel', () => {
     );
     expect(screen.getByRole('button', { name: 'added.ts' })).not.toHaveAttribute('aria-current');
     expect(screen.getByTitle('added')).toHaveTextContent('a');
-    expect(screen.getByTitle('added')).toHaveClass('text-emerald-700');
+    expect(screen.getByTitle('added')).toHaveClass('text-status-success');
     expect(screen.getByTitle('deleted')).toHaveTextContent('d');
     expect(screen.queryByTitle('modified')).not.toBeInTheDocument();
   });

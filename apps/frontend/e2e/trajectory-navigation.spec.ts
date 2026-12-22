@@ -134,7 +134,7 @@ test('a failed step’s row has a red left edge and tint, and Errors keeps only 
     .getByRole('group', { name: 'Show only' })
     .getByRole('button', { name: 'Errors 2' })
     .click();
-  await expect(page.locator('[data-step-key]')).toHaveCount(2);
+  await expect(page.locator('[data-step-key]:not([data-context-row])')).toHaveCount(2);
   await expect(page.getByText('2 of 28')).toBeVisible();
 });
 

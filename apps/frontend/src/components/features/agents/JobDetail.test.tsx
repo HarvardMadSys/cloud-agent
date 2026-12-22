@@ -1714,7 +1714,7 @@ describe('JobDetail', () => {
     expect(screen.queryByRole('textbox', { name: 'Add a follow-up' })).toBeNull();
   });
 
-  it('shows live agent activity while reading either chat or trajectory', () => {
+  it('shows live agent activity while reading either chat or trajectory', async () => {
     const job = makeJob({ liveNote: 'Running tool call' });
     const { rerender } = render(<JobDetail job={job} />);
 
@@ -1722,7 +1722,7 @@ describe('JobDetail', () => {
       'Running tool call',
     );
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
-    expect(screen.getByRole('status', { name: 'Agent status' })).toBeVisible();
+    expect(await screen.findByRole('status', { name: 'Agent status' })).toBeVisible();
 
     rerender(<JobDetail job={{ ...job, liveNote: 'Waiting for LLM response' }} />);
     expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Thinking…');

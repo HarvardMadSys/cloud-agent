@@ -158,12 +158,20 @@ describe("the agent's live status", () => {
     expect(screen.getByText('The model provider was busy. Retried 2 times.')).toBeVisible();
   });
 
-  it('is said once, above the composer, in the views without a transcript', () => {
+  it('is said once in each view without a transcript: the list’s end, or above the composer', async () => {
     render(<JobDetail job={running(ANSWERING)} />);
-    fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
+    const composer = () => screen.getByLabelText('Add a follow-up').closest('[data-composer-dock]');
 
-    expect(screen.getAllByRole('status', { name: 'Agent status' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
+    const inList = await screen.findByRole('status', { name: 'Agent status' });
+    expect(composer()).not.toContainElement(inList);
+    expect(inList.closest('[data-live-row="own"]')).not.toBeNull();
     expect(screen.queryByLabelText('Agent activity')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'context' }));
+    await waitFor(() =>
+      expect(composer()).toContainElement(screen.getByRole('status', { name: 'Agent status' })),
+    );
   });
 });
 

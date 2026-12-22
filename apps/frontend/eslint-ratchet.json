@@ -119,8 +119,7 @@
     {
       "files": [
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
-        "src/components/features/agents/conversation/ToolActivityDetails.tsx",
-        "src/components/features/agents/trajectory/TrajectoryView.tsx"
+        "src/components/features/agents/conversation/ToolActivityDetails.tsx"
       ],
       "rules": {
         "complexity": ["error", 23]

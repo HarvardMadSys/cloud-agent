@@ -27,6 +27,8 @@ function renderChat() {
         threadJobs={[]}
         presentation={{ mode: 'standard' }}
         subagentView={{ openSubagent: null, subagentOfCall: null } as unknown as OpenSubagent}
+        run="done"
+        eventsLoading={false}
         transcript={<p>The transcript</p>}
       />
       <textarea aria-label="Composer" />

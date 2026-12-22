@@ -266,7 +266,7 @@ describe('a filter chip that hides the open step', () => {
     const chips = within(screen.getByRole('group', { name: 'Show only' }));
     fireEvent.click(chips.getByRole('button', { name: /^Assistant/ }));
     expect(within(inspector()).getByRole('note')).toHaveTextContent(
-      'The Assistant filter hides this step in the list.',
+      'This step does not match the Assistant filter.',
     );
 
     fireEvent.click(within(inspector()).getByRole('button', { name: 'Show all steps' }));

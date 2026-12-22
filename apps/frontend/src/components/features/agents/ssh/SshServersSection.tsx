@@ -359,7 +359,7 @@ export function SshServersSection({ heading }: { heading?: RefObject<HTMLHeading
                   <span
                     className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                       server.status === 'ready'
-                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+                        ? 'bg-emerald-50 text-status-success dark:bg-emerald-500/10'
                         : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
                     }`}
                   >

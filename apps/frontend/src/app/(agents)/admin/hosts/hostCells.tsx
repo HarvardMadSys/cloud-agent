@@ -10,7 +10,7 @@ import { hostStatusLabel } from './format';
 
 const STATUS_STYLES: Record<string, string> = {
   online:
-    'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 ring-emerald-600/20 dark:ring-emerald-500/25',
+    'bg-emerald-50 dark:bg-emerald-500/10 text-status-success ring-emerald-600/20 dark:ring-emerald-500/25',
   draining:
     'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 ring-amber-600/20 dark:ring-amber-500/25',
   enrolling:

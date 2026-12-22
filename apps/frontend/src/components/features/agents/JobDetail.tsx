@@ -321,6 +321,8 @@ export function JobDetail({
                 presentation={presentation}
                 subagentView={subagentView}
                 lineage={lineage}
+                run={run}
+                eventsLoading={eventsLoading}
                 transcript={
                   <JobTranscript
                     panels={panels}
@@ -385,6 +387,7 @@ export function JobDetail({
                   loading: eventsLoading,
                 }}
                 view={showingSubagent ? 'subagent' : tab}
+                oneAgent={subagentView.openSubagent !== undefined}
                 commands={commands}
                 run={run}
                 backToBottom={
