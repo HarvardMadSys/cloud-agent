@@ -98,6 +98,44 @@ async def test_ownership_is_answered_as_the_full_job_read_answers_it(
     assert await conversation_queries.owns_job(job_id=job["id"], user_id=_OWNER) is False
 
 
+async def test_the_running_turn_cap_counts_only_the_owners_turns_that_run(
+    conversation_store, conversation_queries: PostgresConversationQueries, conversation_db
+) -> None:
+    """Every other state is left out; a turn asked to stop runs until it ends."""
+    states = ["running", "running", "queued", "succeeded", "failed", "cancelled"]
+    jobs = [await _create_job(conversation_store, user_id=_OWNER) for _ in states]
+    theirs = await _create_job(conversation_store, user_id=_OTHER)
+    async with conversation_db.acquire() as conn:
+        for job, state in zip([*jobs, theirs], [*states, "running"], strict=True):
+            await conn.execute(
+                "UPDATE agent_jobs SET state = $2, native_turn_no = turn_no WHERE id = $1",
+                job["id"],
+                state,
+            )
+        await conn.execute(
+            "UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", jobs[0]["id"]
+        )
+
+    async def counted(user_id: str, except_job_id: str | None = None) -> int:
+        """The turns counted: the highest cap they reach."""
+        reached = [
+            await conversation_queries.at_running_turn_cap(
+                user_id=user_id, default_cap=cap, except_job_id=except_job_id
+            )
+            for cap in (1, 2, 3)
+        ]
+        assert reached == sorted(reached, reverse=True)
+        return sum(reached)
+
+    assert await counted(_OWNER) == 2
+    assert await counted(_OTHER) == 1
+    assert await counted("user-without-turns") == 0
+    # One turn left out; a queued one or another owner's was never counted.
+    assert [await counted(_OWNER, job["id"]) for job in (jobs[1], jobs[2], theirs)] == [1, 2, 2]
+    # No limit.
+    assert not await conversation_queries.at_running_turn_cap(user_id=_OWNER, default_cap=0)
+
+
 async def test_the_job_list_is_scoped_to_its_owner(
     conversation_store, conversation_queries: PostgresConversationQueries
 ) -> None:

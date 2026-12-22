@@ -65,6 +65,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'jobPage.openWorkspace': '打开工作区',
   'jobPage.closeWorkspace': '关闭工作区',
   'jobPage.waitingToStart': '等待开始',
+  'jobPage.waitingForOwnTasks': '正在等待你的某个其他任务结束',
   'jobPage.queueStall.title': '暂未开始。',
   'jobPage.queueStall.executionUnconfigured':
     '管理员在「管理 › 设置」中完成配置之前，本服务无法把任务交给服务器。你的任务会继续排队，恢复后即开始。',

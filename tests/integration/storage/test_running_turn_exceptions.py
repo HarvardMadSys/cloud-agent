@@ -27,6 +27,7 @@ from cloud_agent.accounts import config as account_config
 from cloud_agent.domain.accounts import AccountTransitionRefused, AccountVersionConflict
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories.attempt_commands import claims as attempt_claims
+from cloud_agent.storage.repositories.conversation_queries import PostgresConversationQueries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -356,6 +357,37 @@ async def test_an_older_follow_up_takes_a_place_of_its_owners_own_cap(
         running_turn_exceptions=True,
     )
     assert seen["runnable_new_group_jobs"] == demand
+
+
+@pytest.mark.parametrize(
+    ("own", "at_cap"),
+    [
+        (None, {0: False, 1: True, 2: True, 3: False}),
+        (0, {0: False, 1: False, 2: False, 3: False}),
+        (1, {0: True, 1: True, 2: True, 3: True}),
+        (2, {0: True, 1: True, 2: True, 3: True}),
+        (3, {0: False, 1: False, 2: False, 3: False}),
+    ],
+)
+async def test_an_owner_is_at_the_cap_by_their_own_or_else_the_default(
+    job_pool, job_store, own, at_cap
+):
+    """With two turns running, for each of the deployment's caps."""
+    await _two_hosts(job_store)
+    owner = await _owner(job_store)
+    first, *_ = await _queue(job_store, owner, 3)
+    assert await _started(job_store, default=0, most=2) == [owner, owner]
+    if own is not None:
+        await _set_cap(job_store, owner, own)
+    queries = PostgresConversationQueries(job_pool)
+    assert {
+        default: await queries.at_running_turn_cap(user_id=owner, default_cap=default)
+        for default in at_cap
+    } == at_cap
+    # Without one of the two, a cap of two is not reached.
+    assert await queries.at_running_turn_cap(user_id=owner, default_cap=2, except_job_id=first) is (
+        own == 1
+    )
 
 
 async def test_a_deleted_account_keeps_its_cap_and_an_erased_one_loses_it(job_store):

@@ -32,6 +32,7 @@ from cloud_agent.storage._sql.sessions import (
     session_query,
 )
 from cloud_agent.storage._sql.thread_history import read_message_chunk, read_thread_page
+from cloud_agent.storage._sql.turn_caps import owner_at_running_cap
 from cloud_agent.storage.notification_state import read_notification_state
 
 if TYPE_CHECKING:
@@ -181,6 +182,15 @@ class PostgresConversationQueries:
                 user_id,
             )
         return bool(owned)
+
+    async def at_running_turn_cap(
+        self, *, user_id: str, default_cap: int, except_job_id: str | None = None
+    ) -> bool:
+        """Whether this owner's running turns, but for one, have reached their effective cap."""
+        async with self._pool.acquire() as conn:
+            return await owner_at_running_cap(
+                conn, user_id, default=default_cap, except_job_id=except_job_id
+            )
 
     async def owner_changes(
         self, *, user_id: str, job_ids: list[str], thread_ids: list[str]

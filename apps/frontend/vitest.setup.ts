@@ -32,7 +32,7 @@ vi.mock('@/lib/api/serverNames', () => ({
 // A waiting turn and every admin page ask whether turns are starting. Tests
 // see that they are unless they say otherwise.
 vi.mock('@/lib/api/queueStatus', () => ({
-  getQueueStatus: vi.fn(async () => ({ stalled: null })),
+  getQueueStatus: vi.fn(async () => ({ stalled: null, at_running_turn_cap: false })),
   getAdminQueueStatus: vi.fn(async () => ({ alarm: '', queue: {}, checked_at: '' })),
 }));
 

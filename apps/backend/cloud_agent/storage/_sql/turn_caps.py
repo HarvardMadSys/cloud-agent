@@ -58,6 +58,15 @@ SELECT ({effective_running_cap("$1::text", "$2")} <= (
 )) IS NOT TRUE
 """
 
+#: Whether the owner ``$1`` runs as many turns as the cap allows, or more,
+#: without the turn ``$3``. ``FALSE`` for an owner without a limit.
+_OWNER_AT_CAP_SQL = f"""
+SELECT ({effective_running_cap("$1::text", "$2")} <= (
+    SELECT COUNT(*) FROM agent_jobs
+    WHERE user_id = $1 AND state = 'running' AND id IS DISTINCT FROM $3::text
+)) IS TRUE
+"""
+
 _RUNNING_PLACES_SQL = f"""
 SELECT o.user_id, {effective_running_cap("o.user_id", "$2")} AS cap, (
     SELECT COUNT(*) FROM agent_jobs j WHERE j.user_id = o.user_id AND j.state = 'running'
@@ -69,6 +78,13 @@ FROM unnest($1::text[]) AS o (user_id)
 async def owner_has_running_place(conn: Any, owner: str, *, default: int) -> bool:
     """Whether ``owner``'s effective cap leaves room for one more running turn now."""
     return bool(await conn.fetchval(OWNER_HAS_RUNNING_PLACE_SQL, owner, default))
+
+
+async def owner_at_running_cap(
+    conn: Any, owner: str, *, default: int, except_job_id: str | None
+) -> bool:
+    """Whether ``owner``'s running turns, but for one, have reached their effective cap."""
+    return bool(await conn.fetchval(_OWNER_AT_CAP_SQL, owner, default, except_job_id))
 
 
 async def running_places(
@@ -85,6 +101,7 @@ async def running_places(
 __all__ = [
     "OWNER_HAS_RUNNING_PLACE_SQL",
     "effective_running_cap",
+    "owner_at_running_cap",
     "owner_has_running_place",
     "owners_at_running_cap",
     "running_places",
