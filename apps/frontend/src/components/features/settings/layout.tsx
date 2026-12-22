@@ -1,6 +1,7 @@
 'use client';
 
 import { useId } from 'react';
+import { Disclosing } from '@/components/ui/Disclosing';
 
 /**
  * The parts every settings page is laid out with.
@@ -69,7 +70,7 @@ export function SettingsGroup({
   return (
     <Tag
       {...rest}
-      className={`mt-3 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface ${className}`}
+      className={`ui-rows mt-3 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface ${className}`}
     >
       {children}
     </Tag>
@@ -78,10 +79,11 @@ export function SettingsGroup({
 
 /**
  * One row of a group: what it is on the left, its state and controls on the
- * right. `details` is drawn under the row, inside it, for what opens in place.
+ * right. `details` is drawn under the row, inside it, for what opens in place;
+ * the rows after it slide as it comes and goes.
  */
 export function SettingsRow({
-  as: Tag = 'div',
+  as = 'div',
   title,
   titleId,
   description,
@@ -91,6 +93,7 @@ export function SettingsRow({
   badge,
   children,
   details,
+  disclosed = false,
   className = '',
 }: {
   as?: 'div' | 'li';
@@ -107,13 +110,20 @@ export function SettingsRow({
   /** State and controls, laid out on the right. */
   children?: React.ReactNode;
   details?: React.ReactNode;
+  /** The row itself is what a control above it opens, inside a `Disclosing`. */
+  disclosed?: boolean;
   className?: string;
 }) {
   const titleClass = mono
     ? 'font-mono text-[13px] leading-5'
     : `text-sm leading-5 ${plain ? '' : 'font-medium'}`;
   return (
-    <Tag className={`bg-surface ${className}`}>
+    <Disclosing
+      as={as}
+      open={Boolean(details)}
+      data-disclosure-body={disclosed ? '' : undefined}
+      className={`bg-surface ${className}`}
+    >
       <div className="flex min-h-[3.25rem] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
         <div className="min-w-0 flex-[1_1_14rem]">
           {title ? (
@@ -137,8 +147,12 @@ export function SettingsRow({
           <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">{children}</div>
         ) : null}
       </div>
-      {details ? <div className="px-4 pb-4">{details}</div> : null}
-    </Tag>
+      {details ? (
+        <div data-disclosure-body="" className="px-4 pb-4">
+          {details}
+        </div>
+      ) : null}
+    </Disclosing>
   );
 }
 

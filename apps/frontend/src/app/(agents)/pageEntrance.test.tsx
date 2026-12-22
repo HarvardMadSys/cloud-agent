@@ -113,13 +113,17 @@ function Workspace({ page, dialog = false }: { page: string; dialog?: boolean })
 const elementsOf = (list: FakeAnimation[]) => list.map((animation) => animation.element.tagName);
 
 describe('usePageIdentity', () => {
-  it('names the section below the layout, and on a task page the task', () => {
+  it('names the section below the layout, each page of the settings, and on a task page the task', () => {
     const view = render(<Identity />);
     expect(identity()).toBe('');
 
     segments = ['settings', 'models'];
     view.rerender(<Identity />);
-    expect(identity()).toBe('settings');
+    expect(identity()).toBe('settings/models');
+
+    segments = ['settings', 'account'];
+    view.rerender(<Identity />);
+    expect(identity()).toBe('settings/account');
 
     segments = ['admin'];
     view.rerender(<Identity />);
@@ -198,13 +202,26 @@ describe('usePageEntrance', () => {
     expect(PAGE_ENTRANCE.at(-1)).toEqual({ opacity: 1, transform: 'none' });
   });
 
-  it('keeps a section still while the reader moves between its tabs', () => {
+  it('fades each settings page in, and a second click goes straight to the newest', () => {
     segments = ['settings', 'models'];
     const view = render(<Workspace page="models" />);
     segments = ['settings', 'account'];
     view.rerender(<Workspace page="account" />);
-    expect(animations).toEqual([]);
+    expect(elementsOf(animations)).toEqual(['HEADER', 'SECTION']);
 
+    segments = ['settings', 'memory'];
+    view.rerender(<Workspace page="memory" />);
+    expect(animations.map((animation) => animation.state)).toEqual([
+      'cancelled',
+      'cancelled',
+      'running',
+      'running',
+    ]);
+  });
+
+  it('keeps Admin still while the reader moves between its sections', () => {
+    segments = ['settings', 'models'];
+    const view = render(<Workspace page="models" />);
     segments = ['admin', 'users'];
     view.rerender(<Workspace page="users" />);
     expect(elementsOf(animations)).toEqual(['HEADER', 'SECTION']);

@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import {
   DARK_MEDIA_QUERY,
   DEFAULT_THEME_PREFERENCE,
+  THEME_STORAGE_KEY,
   applyTheme,
   readStoredTheme,
   resolveTheme,
@@ -54,6 +55,20 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return () => media.removeEventListener('change', onChange);
   }, []);
 
+  // The preference belongs to the browser, not to this tab. Without this, a tab
+  // open while another one changed it kept the old theme and took the new one
+  // only on its next full reload, as if the reload had changed it. `storage`
+  // is sent to every tab but the one that wrote; `key` is null when the whole
+  // store was cleared.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === THEME_STORAGE_KEY)
+        setPreferenceState(readStoredTheme());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   const resolved = useMemo(() => resolveTheme(preference, prefersDark), [preference, prefersDark]);
 
   useEffect(() => {
@@ -78,9 +93,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
  *
  * Styling should come from Tailwind's `dark:` variants, which are pure CSS and
  * therefore correct during SSR and hydration. Reach for this hook only where a
- * colour has to be handed to something that is not CSS — the terminal emulator
- * and the toast library both take a JS palette — and where the component only
- * mounts on the client anyway.
+ * colour has to be handed to something that is not CSS, as the terminal
+ * emulator takes a JS palette, and where the component only mounts on the
+ * client anyway.
  */
 export function useTheme(): ThemeContextValue {
   return useContext(ThemeContext);

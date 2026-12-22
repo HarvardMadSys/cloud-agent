@@ -1,0 +1,385 @@
+import { type Page, type Route } from '@playwright/test';
+import { chatOnly, connectionList, connectionView, refusedStatus } from './modelConnectionFixtures';
+import { settled } from './motion';
+import { expect, test } from './network-change';
+
+// How the pages around a task answer: Copy's check, where toasts stand and
+// how long they stay, what a load that is slow or fast draws meanwhile, and
+// the settings sections that open in place.
+
+test.beforeEach(async ({ request, page }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
+});
+test.afterEach(async ({ request }) => {
+  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
+});
+
+/** Answer `navigator.clipboard`, or refuse it, whatever this page may do. */
+async function clipboard(page: Page, works: boolean) {
+  await page.addInitScript((allowed) => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: () => (allowed ? Promise.resolve() : Promise.reject(new Error('refused'))),
+      },
+    });
+  }, works);
+}
+
+/** Open the fixture's task, with the pointer on its first message's Copy. */
+async function openMessage(page: Page) {
+  await page.goto('/source');
+  const copy = page.getByRole('button', { name: 'Copy message' }).first();
+  await expect(copy).toBeAttached();
+  await settled(page.locator('body'));
+  return copy;
+}
+
+const toasts = (page: Page) => page.locator('[data-toasts] .ui-toast');
+
+/** Read `measure` after each painted frame for `ms`. */
+function frames<T>(page: Page, ms: number, measure: string) {
+  return page.evaluate(
+    ([length, source]) =>
+      new Promise<unknown[]>((resolve) => {
+        const read = new Function(`return (${source})`) as () => unknown;
+        const seen: unknown[] = [];
+        const channel = new MessageChannel();
+        const began = performance.now();
+        channel.port1.onmessage = () => {
+          seen.push(read());
+          if (performance.now() - began > Number(length)) resolve(seen);
+          else requestAnimationFrame(() => channel.port2.postMessage(null));
+        };
+        requestAnimationFrame(() => channel.port2.postMessage(null));
+      }),
+    [String(ms), measure] as const,
+  ) as Promise<T[]>;
+}
+
+test('Copy turns into a check for 1.5 s, which a second press starts again', async ({ page }) => {
+  await clipboard(page, true);
+  const copy = await openMessage(page);
+  const mark = copy.locator('[data-copied]');
+  await copy.click();
+  const first = Date.now();
+  await expect(mark).toHaveCount(1);
+  await expect(page.getByRole('status').filter({ hasText: 'Message copied' })).toBeAttached();
+
+  await page.waitForTimeout(1000);
+  await copy.click();
+  // Past the first press's 1.5 s, within the second's.
+  await page.waitForTimeout(Math.max(0, first + 1900 - Date.now()));
+  await expect(mark).toHaveCount(1);
+  await expect(mark).toHaveCount(0);
+  expect(Date.now() - first).toBeGreaterThan(2300);
+  await expect(toasts(page)).toHaveCount(0);
+});
+
+test('toasts stand under the header, slide as others come, and wait under the pointer', async ({
+  page,
+}) => {
+  await clipboard(page, false);
+  const copy = await openMessage(page);
+  const header = (await page.locator('.agent-conversation-header').boundingBox())!;
+
+  await copy.click();
+  await expect(toasts(page)).toHaveCount(1);
+  await settled(page.locator('[data-toasts]'));
+  const first = (await toasts(page).boundingBox())!;
+  expect(first.y).toBeGreaterThanOrEqual(header.y + header.height);
+
+  // By keyboard: the toast stands over this first message.
+  await copy.press('Enter');
+  await expect(toasts(page)).toHaveCount(2);
+  // The older one is still where it was, and on its way down.
+  const place = page.locator('.ui-toast-place').last();
+  expect(
+    await place.evaluate((element) =>
+      element.getAnimations().map((a) => (a as CSSTransition).transitionProperty),
+    ),
+  ).toEqual(['transform']);
+  await settled(page.locator('[data-toasts]'));
+  const [newer, older] = await Promise.all([
+    toasts(page).first().boundingBox(),
+    toasts(page).last().boundingBox(),
+  ]);
+  expect(newer!.y).toBeCloseTo(first.y, 0);
+  expect(older!.y).toBeCloseTo(newer!.y + newer!.height + 8, 0);
+
+  await toasts(page).last().hover();
+  await page.waitForTimeout(4500);
+  await expect(toasts(page)).toHaveCount(2);
+  await page.mouse.move(5, 5);
+  await expect(toasts(page)).toHaveCount(0);
+});
+
+test('with reduced motion a toast fades where it stands, and Copy swaps at once', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await clipboard(page, false);
+  const copy = await openMessage(page);
+  await copy.click();
+  const toast = toasts(page);
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveCSS('transform', 'none');
+  await expect(toast).toHaveCSS('transition-property', 'opacity');
+  await expect(toast).toHaveCSS('transition-duration', '0.16s');
+  await expect(copy.locator('svg').first()).toHaveCSS('transition-property', 'none');
+});
+
+/** Hold the conversation's read, once, for `ms`. */
+async function slowTask(page: Page, ms: number) {
+  await page.route('**/api/v1/agent/jobs/other/thread**', async (route: Route) => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    await route.continue();
+  });
+}
+
+/** What the task's outline looks like now: null without one. */
+const OUTLINE = `(() => {
+  const bone = document.querySelector('#agents-workspace section:is([data-task-opening], [data-exit-ghost]) [class*="animate-pulse"]');
+  if (!bone) return null;
+  const view = bone.closest('section');
+  return {
+    seen: getComputedStyle(bone).visibility === 'visible',
+    over: view.hasAttribute('data-exit-ghost'),
+    inert: view.hasAttribute('inert'),
+    opacity: Number(getComputedStyle(view).opacity),
+    composer: Boolean(document.querySelector('[aria-label="Add a follow-up"]')),
+  };
+})()`;
+
+interface Outline {
+  seen: boolean;
+  over: boolean;
+  inert: boolean;
+  opacity: number;
+  composer: boolean;
+}
+
+test('a task that is slow to open shows its outline after a moment, then fades it out', async ({
+  page,
+}) => {
+  await openMessage(page);
+  await slowTask(page, 260);
+  const seen = frames<Outline | null>(page, 1300, OUTLINE);
+  await page.locator('#agents-sidebar').getByRole('link', { name: 'Other conversation' }).click();
+  const all = await seen;
+  const drawn = all.filter((frame): frame is Outline => frame !== null);
+  // Its place is kept unseen, then it is drawn, and it goes once the task is here.
+  expect(drawn[0].seen).toBe(false);
+  expect(drawn.some((frame) => frame.seen && !frame.over)).toBe(true);
+  const over = drawn.filter((frame) => frame.over);
+  expect(over.length).toBeGreaterThan(5);
+  // The conversation is on the page and in reach under it.
+  expect(over.every((frame) => frame.inert && frame.composer)).toBe(true);
+  expect(over.some((frame) => frame.opacity > 0.05 && frame.opacity < 0.95)).toBe(true);
+  expect(all.at(-1)).toBeNull();
+  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
+});
+
+test('leaving a task as it opens takes its outline along', async ({ page }) => {
+  await openMessage(page);
+  await slowTask(page, 2000);
+  const sidebar = page.locator('#agents-sidebar');
+  await sidebar.getByRole('link', { name: 'Other conversation' }).click();
+  await expect(page.locator('[data-task-opening]')).toBeVisible();
+  await page.waitForTimeout(250);
+  await page.getByRole('link', { name: 'New task' }).first().click();
+  await expect(page.locator('#new-task-prompt')).toBeVisible();
+  await expect(page.locator('#agents-workspace section[data-exit-ghost]')).toHaveCount(0);
+});
+
+const REPO = 'fixture/repository';
+
+/** The archive with `count` tasks in it, each answer held for `ms`. */
+async function archive(page: Page, count: number, ms = 0) {
+  let left = Array.from({ length: count }, (_, index) => index + 1);
+  const job = await (await page.request.get('/api/v1/agent/jobs/other')).json();
+  await page.route('**/api/v1/agent/sessions?**', async (route) => {
+    const url = new URL(route.request().url());
+    if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
+    await route.fulfill({
+      json: {
+        sessions: left.slice(0, Number(url.searchParams.get('limit') ?? 50)).map((id) => ({
+          thread_id: `archived-${id}`,
+          title: `Archived task ${id}`,
+          archived_at: '2026-12-01T00:00:00Z',
+          can_delete: true,
+          job: { ...job, id: `archived-${id}`, repo: REPO, thread_id: `archived-${id}` },
+        })),
+        total: left.length,
+        next_cursor: null,
+        projects: left.length ? [{ repo: REPO, count: left.length }] : [],
+      },
+    });
+  });
+  await page.route('**/api/v1/agent/sessions/archive', async (route) => {
+    const { thread_ids: ids } = route.request().postDataJSON() as { thread_ids: string[] };
+    left = left.filter((id) => !ids.includes(`archived-${id}`));
+    await route.fulfill({
+      json: { sessions: ids.map((id) => ({ thread_id: id, archived_at: null })) },
+    });
+  });
+}
+
+test('the archive draws three rows while it is read, and its rows close the gap one leaves', async ({
+  page,
+}) => {
+  await archive(page, 5, 400);
+  await page.goto('/archived');
+  const outline = page.locator('[data-archive-skeleton="shown"]').first();
+  await expect(outline).toBeVisible();
+  await expect(outline.locator('> div')).toHaveCount(3);
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Loading archived tasks…' }).first(),
+  ).toBeAttached();
+  await expect(page.getByRole('link', { name: /Archived task 5/ })).toBeVisible();
+  await expect(page.locator('[data-archive-skeleton]')).toHaveCount(0);
+
+  const row = page.locator('[data-flip-key="archived-3"]');
+  const drawn =
+    'document.querySelector(\'[data-flip-key="archived-3"]\')?.getBoundingClientRect().top';
+  const before = (await row.boundingBox())!.y;
+  await page.getByRole('button', { name: 'Unarchive Archived task 2' }).click();
+  await expect(page.locator('[data-flip-key="archived-2"]')).toHaveCount(0);
+  const tops = await frames<number>(page, 500, drawn);
+  await expect(page.getByText('1 task returned to its original project')).toBeVisible();
+  // It moved through places between the two, and no row said it was loading.
+  const after = tops.at(-1)!;
+  expect(Math.abs(after - before)).toBeGreaterThan(3);
+  expect(new Set(tops.map(Math.round)).size).toBeGreaterThan(3);
+  await expect(page.getByText('Loading archived tasks…')).toHaveCount(0);
+});
+
+test('an archive read at once draws no outline', async ({ page }) => {
+  await archive(page, 2);
+  await page.goto('/source');
+  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { shown: number }).shown = 0;
+    new MutationObserver(() => {
+      if (document.querySelector('[data-archive-skeleton="shown"]'))
+        (window as unknown as { shown: number }).shown += 1;
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  await page.locator('#agents-sidebar a[href="/archived"]').click();
+  await expect(page.getByRole('link', { name: /Archived task 2/ })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { shown: number }).shown)).toBe(0);
+});
+
+async function openModels(page: Page) {
+  await page.route('**/api/v1/agent/model-connections', (route) =>
+    route.fulfill({
+      json: connectionList([
+        connectionView({
+          id: 'mconn_a',
+          name: 'Fixture provider',
+          base_url: 'https://api.example.com/v1',
+          model_status: [chatOnly('model-one'), chatOnly('model-two'), chatOnly('model-three')],
+        }),
+        connectionView({
+          id: 'mconn_b',
+          name: 'Second provider',
+          base_url: 'https://api.example.org/v1',
+          model_status: [refusedStatus('model-four', 'It cannot call tools.')],
+        }),
+      ]),
+    }),
+  );
+  await page.goto('/settings/models');
+  await expect(page.getByText('model-two', { exact: true })).toBeVisible();
+  await settled(page.locator('body'));
+}
+
+const SECOND_ROW =
+  "[...document.querySelectorAll('li')].find((row) => row.textContent.startsWith('model-two'))?.getBoundingClientRect().top";
+
+test('a model’s details open and close with the rows under them moving', async ({ page }) => {
+  await openModels(page);
+  const details = page.getByRole('button', { name: /model-one/ });
+  const [closed] = await frames<number>(page, 0, SECOND_ROW);
+
+  const opening = frames<number>(page, 700, SECOND_ROW);
+  await details.click();
+  const down = await opening;
+  await expect(details).toHaveAttribute('aria-expanded', 'true');
+  const open = down.at(-1)!;
+  expect(open).toBeGreaterThan(closed + 40);
+  expect(down.some((top) => top > closed + 5 && top < open - 5)).toBe(true);
+  // Never past either end by more than a pixel: the spring does not bounce.
+  expect(Math.max(...down)).toBeLessThanOrEqual(open + 1);
+
+  // Closing, the rows come up from below the list's edge, which lets them show.
+  const uncut = frames<string>(
+    page,
+    120,
+    "getComputedStyle(document.querySelector('.ui-rows')).overflowY",
+  );
+  await details.click();
+  expect(await uncut).toContain('visible');
+  await expect(page.locator('.ui-rows').first()).toHaveCSS('overflow-y', 'hidden');
+  await details.click();
+  await settled(page.locator('body'));
+
+  // Pressed twice in a row, it turns round from where it is and ends where it began.
+  const twice = frames<number>(page, 900, SECOND_ROW);
+  await details.click();
+  await page.waitForTimeout(90);
+  await details.click();
+  const back = await twice;
+  expect(back.at(-1)!).toBeCloseTo(open, 0);
+  const steps = back.slice(1).map((top, index) => Math.abs(top - back[index]));
+  expect(Math.max(...steps)).toBeLessThan((open - closed) * 0.75);
+  await expect(page.locator('[data-exit-ghost]')).toHaveCount(0);
+});
+
+test('Add connection makes room for its form, and Cancel gives it back', async ({ page }) => {
+  // Tall enough that reaching Cancel does not scroll the page.
+  await page.setViewportSize({ width: 1280, height: 1400 });
+  await openModels(page);
+  const first =
+    "[...document.querySelectorAll('li')].find((row) => row.textContent.startsWith('model-one'))?.getBoundingClientRect().top";
+  const [closed] = await frames<number>(page, 0, first);
+  const opening = frames<number>(page, 700, first);
+  await page.getByRole('button', { name: 'Add connection', exact: true }).click();
+  const down = await opening;
+  expect(down.at(-1)!).toBeGreaterThan(closed + 200);
+  expect(down.some((top) => top > closed + 20 && top < down.at(-1)! - 20)).toBe(true);
+  await expect(page.getByLabel('Connection name', { exact: true })).toBeFocused();
+
+  const closing = frames<number>(page, 700, first);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const up = await closing;
+  expect(up.at(-1)!).toBeCloseTo(closed, 0);
+  expect(up.some((top) => top > closed + 20 && top < down.at(-1)! - 20)).toBe(true);
+  await expect(page.getByRole('button', { name: 'Add connection', exact: true })).toBeFocused();
+});
+
+test('with reduced motion details are laid out at once and only fade', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openModels(page);
+  const details = page.getByRole('button', { name: /model-one/ });
+  const [closed] = await frames<number>(page, 0, SECOND_ROW);
+  const opening = frames<number>(page, 400, SECOND_ROW);
+  await details.click();
+  const tops = new Set((await opening).map(Math.round));
+  expect([...tops].filter((top) => top !== Math.round(closed))).toHaveLength(1);
+  await details.click();
+  await expect(page.locator('[data-exit-ghost]')).toHaveCount(0);
+});
+
+test('a theme chosen in one tab reaches the others without a reload', async ({ page, context }) => {
+  await page.goto('/settings/my-settings');
+  await page.evaluate(() => localStorage.setItem('agents.theme', 'light'));
+  await page.reload();
+  const html = page.locator('html');
+  await expect(html).not.toHaveClass(/dark/);
+  const other = await context.newPage();
+  await other.goto('/settings/my-settings');
+  await other.evaluate(() => localStorage.setItem('agents.theme', 'dark'));
+  await expect(html).toHaveClass(/dark/);
+  await other.close();
+});

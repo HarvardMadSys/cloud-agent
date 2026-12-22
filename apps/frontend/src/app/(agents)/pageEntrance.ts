@@ -43,8 +43,9 @@ const OVERLAY = '[aria-modal="true"]';
 /**
  * Which page the workspace shows: the section of the route below this layout
  * (the new-task page, Archived, Admin, My settings), or, on a task's page, the
- * task it draws. A section's own tabs, such as Admin's or My settings', are
- * one page here, so moving between them keeps their tab strip still.
+ * task it draws. Each of the settings pages is a page here: their list is in
+ * the sidebar, which does not move. Admin's sections are one, so moving
+ * between them keeps the page still.
  *
  * The route is the router's, which a move to another turn of the
  * conversation leaves alone (`showTurn` changes only the address). A task
@@ -62,6 +63,7 @@ export function usePageIdentity(): string {
   const [arrival, setArrival] = useState({ route, seq: opening?.seq ?? 0 });
   if (arrival.route !== route) setArrival({ route, seq: opening?.seq ?? 0 });
   const [section = ''] = segments;
+  if (section === 'settings') return segments.slice(0, 2).join('/');
   if (segments.length !== 1 || AGENTS_GROUP_PAGES.has(section)) return section;
   // A task's page: its one segment is the task's id.
   const task = section;

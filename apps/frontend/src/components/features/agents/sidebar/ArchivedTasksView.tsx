@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useLocale } from '@/components/providers';
@@ -15,6 +14,8 @@ import {
   type AgentSessionListOptions,
 } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { FLIP_KEY, useFlipRows } from '@/lib/useFlipRows';
+import { useSkeleton } from '@/lib/useSkeleton';
 import { projectKey } from '@/lib/temporaryWorkspace';
 import { APIError, failureText } from '@/lib/utils/errors';
 import { pollWhileVisible } from '@/lib/visiblePolling';
@@ -26,7 +27,15 @@ import {
   scratchJobIds,
 } from './ArchiveControls';
 import { ArchiveAutoLoad } from './ArchiveAutoLoad';
-import { ArchiveProjectSection, type ArchiveProject } from './ArchiveProjectSection';
+import {
+  ArchiveEmpty,
+  ArchiveLoadFailed,
+  ArchiveNotice,
+  TEXT_BUTTON,
+  type Notice,
+} from './ArchiveMessages';
+import { ARCHIVE_LOAD, ArchiveProjectSection, type ArchiveProject } from './ArchiveProjectSection';
+import { ArchiveListSkeleton } from './ArchiveSkeleton';
 import { projectTitle } from './conversations';
 import { CONVERSATION_STATE_KEYS } from './conversationState';
 import type { ConversationState } from '../types';
@@ -35,8 +44,6 @@ import { ErrorText } from '@/components/ui/ErrorText';
 const FILTER_SELECT = 'ui-input flex min-w-0 py-2.5 text-xs';
 const GROUPS_PER_PAGE = 6;
 const BULK_PAGE_SIZE = 100;
-const SOFT_BUTTON = `inline-flex items-center justify-center gap-1.5 rounded-lg bg-gray-100 px-3 py-2 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-200 disabled:opacity-50 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10 ${ARCHIVE_FOCUS}`;
-const TEXT_BUTTON = `rounded px-1 py-1 text-xs font-medium ui-link disabled:opacity-50 ${ARCHIVE_FOCUS}`;
 
 interface DeleteSnapshot {
   sessions: AgentSessionApi[];
@@ -44,12 +51,6 @@ interface DeleteSnapshot {
   scope: string;
 }
 
-type Notice =
-  | { kind: 'unarchived'; ids: string[]; href: string }
-  | { kind: 'deleted'; count: number }
-  | { kind: 'undone' };
-
-/** Grouped archive management. Bulk actions use a complete, explicit ID snapshot. */
 export function ArchivedTasksView() {
   const { t } = useLocale();
   useDocumentTitle({ key: 'archive.title' });
@@ -108,12 +109,6 @@ export function ArchivedTasksView() {
     [query, repo, state],
   );
 
-  useEffect(() => {
-    setShownGroups(GROUPS_PER_PAGE);
-    setShownCounts({});
-    setLiveGroups({});
-  }, [filters]);
-
   const hasLiveSessions = Object.values(liveGroups).some(Boolean);
   useEffect(() => {
     if (!hasLiveSessions || busy || pendingDelete) return;
@@ -141,6 +136,11 @@ export function ArchivedTasksView() {
           result.projects.map((project) => ({ ...project, repo: projectKey(project.repo) })),
         );
         setTotal(result.total);
+        if (loadedFilters.current !== filters) {
+          setShownGroups(GROUPS_PER_PAGE);
+          setShownCounts({});
+          setLiveGroups({});
+        }
         loadedFilters.current = filters;
         setLoading(false);
         setRefreshing(false);
@@ -159,7 +159,18 @@ export function ArchivedTasksView() {
   const filterPending = search.trim() !== query;
   const filtersDisabled = Boolean(busy || pendingDelete);
   const controlsDisabled = filtersDisabled || refreshing;
-  const matchingProjects = projects.filter((project) => !repo || project.repo === repo);
+  const outline = useSkeleton(loading, ARCHIVE_LOAD);
+  // The list last read stays, under its own filters, until the next one's
+  // outline is due: most answers come before that, and then nothing blinks.
+  const listFilters = (!hasCurrentIndex && loadedFilters.current) || filters;
+  const listShown = !loading || (outline.phase === 'waiting' && loadedFilters.current !== null);
+  // An outline that was shown is not swapped for the empty message in a flash.
+  const outlined = !listShown || (total === 0 && outline.phase === 'shown');
+  const page = useRef<HTMLElement>(null);
+  useFlipRows(page, outline.phase === 'gone');
+  const matchingProjects = projects.filter(
+    (project) => !listFilters.repo || project.repo === listFilters.repo,
+  );
   const displayedProjects = matchingProjects.slice(0, shownGroups);
   const showNextProjects = useCallback(() => {
     setShownGroups((count) => count + GROUPS_PER_PAGE);
@@ -178,19 +189,6 @@ export function ArchivedTasksView() {
       current[project] === value ? current : { ...current, [project]: value },
     );
   }, []);
-  let noticeText = '';
-  if (notice?.kind === 'unarchived') {
-    noticeText = t(notice.ids.length === 1 ? 'archive.unarchivedOne' : 'archive.unarchived', {
-      count: notice.ids.length,
-    });
-  } else if (notice?.kind === 'deleted') {
-    noticeText = t(notice.count === 1 ? 'archive.deletedOne' : 'archive.deleted', {
-      count: notice.count,
-    });
-  } else if (notice?.kind === 'undone') {
-    noticeText = t('archive.undone');
-  }
-
   function clearFilters() {
     setSearch('');
     setQuery('');
@@ -355,7 +353,8 @@ export function ArchivedTasksView() {
 
   return (
     <section
-      className="mx-auto w-full max-w-5xl px-4 py-4 sm:px-5 lg:px-6"
+      ref={page}
+      className="relative mx-auto w-full max-w-5xl px-4 py-4 sm:px-5 lg:px-6"
       aria-labelledby="archive-page-title"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -376,7 +375,7 @@ export function ArchivedTasksView() {
             type="button"
             disabled={controlsDisabled || loading || error || filterPending}
             onClick={() => void prepareDelete()}
-            className={`ml-auto inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 transition-colors hover:bg-red-100 disabled:opacity-40 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20 ${ARCHIVE_FOCUS}`}
+            className={`ml-auto inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 ui-press hover:bg-red-100 disabled:opacity-40 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20 ${ARCHIVE_FOCUS}`}
           >
             <ArchiveIcon name="delete" />
             {t(filtered ? 'archive.deleteFiltered' : 'archive.deleteAll')}
@@ -385,36 +384,12 @@ export function ArchivedTasksView() {
       </div>
 
       {notice ? (
-        <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-white/10 dark:bg-white/5">
-          <ArchiveIcon name="check" className="h-4 w-4 shrink-0 text-status-success" />
-          <p role="status" className="min-w-0 flex-1 text-xs text-gray-700 dark:text-gray-200">
-            {noticeText}
-          </p>
-          {notice.kind === 'unarchived' ? (
-            <>
-              <Link href={notice.href} className={TEXT_BUTTON}>
-                {t('archive.view')}
-              </Link>
-              <button
-                type="button"
-                disabled={controlsDisabled}
-                onClick={() => void undo()}
-                className={TEXT_BUTTON}
-              >
-                {t('archive.undo')}
-              </button>
-            </>
-          ) : null}
-          <button
-            type="button"
-            aria-label={t('archive.dismiss')}
-            disabled={controlsDisabled}
-            onClick={() => setNotice(null)}
-            className={`rounded-md p-1.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground ${ARCHIVE_FOCUS}`}
-          >
-            <ArchiveIcon name="close" />
-          </button>
-        </div>
+        <ArchiveNotice
+          notice={notice}
+          disabled={controlsDisabled}
+          onUndo={() => void undo()}
+          onDismiss={() => setNotice(null)}
+        />
       ) : null}
       {actionError ? (
         <ErrorText role="alert" className="mt-4 text-xs">
@@ -439,7 +414,10 @@ export function ArchivedTasksView() {
         </p>
       ) : null}
 
-      <div className="my-7 grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(130px,auto)_minmax(140px,auto)]">
+      <div
+        {...{ [FLIP_KEY]: 'filters' }}
+        className="my-7 grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(130px,auto)_minmax(140px,auto)]"
+      >
         <label className="col-span-2 flex min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-secondary focus-within:border-focus focus-within:ring-1 focus-within:ring-focus sm:col-span-1">
           <ArchiveIcon name="search" className="h-4 w-4 shrink-0" />
           <span className="sr-only">{t('archive.search')}</span>
@@ -490,52 +468,27 @@ export function ArchivedTasksView() {
       </div>
 
       {loading ? (
-        <p role="status" className="py-8 text-center text-xs text-gray-500 dark:text-gray-400">
+        <p role="status" className="sr-only">
           {t('archive.loading')}
         </p>
-      ) : error && !hasCurrentIndex ? (
-        <div
-          role="alert"
-          className="rounded-xl border border-red-100 p-6 text-center dark:border-red-500/20"
-        >
-          <ErrorText className="text-xs">{t('archive.loadFailed')}</ErrorText>
-          <button
-            type="button"
-            onClick={() => setRevision((current) => current + 1)}
-            className={`mt-3 ${SOFT_BUTTON}`}
-          >
-            {t('archive.retry')}
-          </button>
-        </div>
+      ) : null}
+      {outlined ? (
+        <ArchiveListSkeleton phase={outline.phase} />
+      ) : error && !loading && !hasCurrentIndex ? (
+        <ArchiveLoadFailed onRetry={() => setRevision((current) => current + 1)} />
       ) : total === 0 ? (
-        <div className="rounded-xl border border-dashed border-gray-200 px-5 py-16 text-center dark:border-white/10">
-          <ArchiveIcon
-            name={filtered ? 'search' : 'archive'}
-            className="mx-auto mb-4 h-7 w-7 text-gray-300 dark:text-gray-600"
-          />
-          <h2 className="text-sm font-medium text-gray-700 dark:text-gray-200">
-            {t(filtered ? 'archive.noResults' : 'archive.empty')}
-          </h2>
-          <p className="mt-2 text-xs text-secondary">
-            {t(filtered ? 'archive.noResultsHint' : 'archive.emptyHint')}
-          </p>
-          {filtered ? (
-            <button type="button" onClick={clearFilters} className={`mt-3 ${TEXT_BUTTON}`}>
-              {t('archive.clearFilters')}
-            </button>
-          ) : null}
-        </div>
+        <ArchiveEmpty filtered={filtered} onClear={clearFilters} />
       ) : (
         <>
           <div className="space-y-5">
             {displayedProjects.map((project) => (
               <ArchiveProjectSection
-                key={`${query}\u0000${state}\u0000${project.repo}`}
+                key={`${listFilters.search ?? ''}\u0000${listFilters.state ?? ''}\u0000${project.repo}`}
                 project={project}
-                filters={filters}
+                filters={listFilters}
                 revision={revision}
                 removed={removed}
-                disabled={controlsDisabled || filterPending}
+                disabled={controlsDisabled || filterPending || loading}
                 busy={busy}
                 onUnarchive={(session) => void unarchive(session)}
                 onDelete={(session) => void prepareDelete(session)}
@@ -549,7 +502,10 @@ export function ArchivedTasksView() {
           {matchingProjects.length > shownGroups ? (
             <ArchiveAutoLoad key={shownGroups} onLoad={showNextProjects} />
           ) : null}
-          <div className="mt-6 flex flex-wrap justify-between gap-2 text-[12px] text-gray-500 dark:text-gray-400">
+          <div
+            {...{ [FLIP_KEY]: 'summary' }}
+            className="mt-6 flex flex-wrap justify-between gap-2 text-[12px] text-gray-500 dark:text-gray-400"
+          >
             <span>{t('archive.showing', { count: shownTotal, total })}</span>
             <span>{t('archive.order')}</span>
           </div>

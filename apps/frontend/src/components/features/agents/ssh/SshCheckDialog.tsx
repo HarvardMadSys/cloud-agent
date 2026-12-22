@@ -6,6 +6,9 @@ import { scanSshServer, verifySshServer, type SshServerApi } from '@/lib/api/ssh
 import { getErrorMessage } from '@/lib/utils/errors';
 import { BUTTON, PRIMARY, SshDialogFrame, WAITING } from './SshDialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { useCopy } from '@/components/ui/CopyFeedback';
+import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
+import { announce } from '@/lib/announce';
 
 /** Where each host key type lives on a stock OpenSSH server. */
 const HOST_KEY_FILES: Record<string, string> = {
@@ -48,7 +51,7 @@ export function SshCheckDialog({
   const [busy, setBusy] = useState<'scan' | 'verify' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { state: copyState, copy } = useCopy();
   const rotating = server.pending_install_command !== null;
   const command = server.pending_install_command ?? server.install_command;
   const pinnedRotation = rotating && server.host_key !== null;
@@ -79,14 +82,8 @@ export function SshCheckDialog({
     }
   }
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      setCopied(false);
-    }
+  async function copyCommand() {
+    if (await copy(command)) announce(t('ssh.copied'));
   }
 
   return (
@@ -118,8 +115,10 @@ export function SshCheckDialog({
               <code className="min-w-0 flex-1 break-all rounded-lg bg-gray-50 px-3 py-2 font-mono text-xs text-gray-800 dark:bg-white/5 dark:text-gray-200">
                 {command}
               </code>
-              <button type="button" onClick={() => void copy()} className={BUTTON}>
-                {copied ? t('ssh.copied') : t('ssh.copy')}
+              <button type="button" onClick={() => void copyCommand()} className={BUTTON}>
+                <CrossfadeLabel id={copyState === 'copied' ? 'copied' : 'copy'}>
+                  {copyState === 'copied' ? t('ssh.copied') : t('ssh.copy')}
+                </CrossfadeLabel>
               </button>
             </div>
           </section>

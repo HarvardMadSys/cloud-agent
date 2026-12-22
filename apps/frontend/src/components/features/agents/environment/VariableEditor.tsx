@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useT } from '@/components/providers';
+import { Disclosing } from '@/components/ui/Disclosing';
 import { Select } from '@/components/ui/Select';
 import type { EnvironmentPhase, EnvironmentVariable, VariableEdit } from '@/lib/api/environments';
 import type { Translator } from '@/lib/i18n/translate';
@@ -124,7 +125,7 @@ export function VariableEditor({
             const open = expanded.has(index);
             const label = value.name || t('environment.variableName');
             return (
-              <div key={index} className="space-y-2 p-2">
+              <Disclosing key={index} open={open} className="space-y-2 p-2">
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_7rem_auto]">
                   {/* A saved variable keeps its name: renaming is removing and adding. */}
                   {value.original_name ? (
@@ -200,7 +201,10 @@ export function VariableEditor({
                   <p className="px-1 text-xs text-secondary">{t(PHASE_LABELS[value.phase])}</p>
                 ) : null}
                 {open ? (
-                  <div className="space-y-1 rounded-md bg-surface-muted p-2">
+                  <div
+                    data-disclosure-body=""
+                    className="space-y-1 rounded-md bg-surface-muted p-2"
+                  >
                     <label className="flex flex-wrap items-center gap-2 text-sm">
                       <span className="text-secondary">{t('environment.phase')}</span>
                       <Select<EnvironmentPhase>
@@ -218,7 +222,7 @@ export function VariableEditor({
                     <p className="text-xs text-secondary">{t('environment.phaseHelp')}</p>
                   </div>
                 ) : null}
-              </div>
+              </Disclosing>
             );
           })}
           {fromGlobal.map((v) => (

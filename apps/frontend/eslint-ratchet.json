@@ -34,7 +34,6 @@
       "files": [
         "src/app/(agents)/admin/settings/settingValues.ts",
         "src/components/features/agents/mcp/McpSessionPanel.tsx",
-        "src/components/features/agents/sidebar/ArchiveProjectSection.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
         "src/components/features/agents/trajectory/trajectory.ts",
         "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
@@ -180,7 +179,7 @@
     {
       "files": ["src/components/features/agents/sidebar/ArchivedTasksView.tsx"],
       "rules": {
-        "complexity": ["error", 33]
+        "complexity": ["error", 31]
       }
     },
     {

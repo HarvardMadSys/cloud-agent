@@ -4,7 +4,9 @@
 // accounts with the same name, and its full id with a Copy button. The card
 // follows its name in the document, so Tab moves from the name into the card.
 import Link from 'next/link';
-import { useEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
+import { type CSSProperties, type Ref } from 'react';
+import { useCopy } from '@/components/ui/CopyFeedback';
+import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import type { Translator } from '@/lib/i18n/translate';
 import { shortId } from '@/lib/shortId';
 import { adminUserHref } from './adminLinks';
@@ -64,29 +66,8 @@ export function Initial({ text }: { text: string | null }) {
 }
 
 function CopyId({ id, t }: { id: string; t: Translator }) {
-  const [copied, setCopied] = useState<boolean | 'failed'>(false);
-  const reset = useRef<number | undefined>(undefined);
-  // The card can close while the clipboard is still writing: what the write
-  // says afterwards is for a card no longer there.
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      window.clearTimeout(reset.current);
-    };
-  }, []);
-  const copy = async () => {
-    window.clearTimeout(reset.current);
-    try {
-      await navigator.clipboard.writeText(id);
-      if (!mounted.current) return;
-      setCopied(true);
-      reset.current = window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      if (mounted.current) setCopied('failed');
-    }
-  };
+  // The card can close while the clipboard is still writing, which `useCopy` allows for.
+  const { state, copy } = useCopy();
   return (
     <>
       <span className="mt-0.5 flex items-start gap-2">
@@ -94,16 +75,20 @@ function CopyId({ id, t }: { id: string; t: Translator }) {
         <button
           type="button"
           aria-label={t('adminAccounts.identity.copyId')}
-          onClick={() => void copy()}
+          onClick={() => void copy(id)}
           className="ui-focus-ring -my-0.5 inline-flex min-h-6 shrink-0 items-center rounded px-1 font-medium text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
         >
-          {t(copied === true ? 'adminAccounts.identity.copied' : 'adminAccounts.identity.copy')}
+          <CrossfadeLabel id={state === 'copied' ? 'copied' : 'copy'}>
+            {t(
+              state === 'copied' ? 'adminAccounts.identity.copied' : 'adminAccounts.identity.copy',
+            )}
+          </CrossfadeLabel>
         </button>
       </span>
       <span role="status" className="sr-only">
-        {copied === true ? t('adminAccounts.identity.copiedId') : ''}
+        {state === 'copied' ? t('adminAccounts.identity.copiedId') : ''}
       </span>
-      {copied === 'failed' && (
+      {state === 'failed' && (
         <span role="alert" className="mt-1 block text-status-error">
           {t('adminAccounts.identity.copyFailed')}
         </span>

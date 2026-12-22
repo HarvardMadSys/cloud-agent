@@ -33,9 +33,6 @@ export function Providers({
 }) {
   return (
     <SiteConfigProvider config={siteConfig}>
-      {/* Theme wraps the toaster because `react-hot-toast` is styled with a
-          JS palette rather than classes, so it has to read the resolved
-          scheme from context. */}
       <ThemeProvider>
         <LocaleProvider initialLocale={locale} strings={strings}>
           <AuthProvider sessionCookie={sessionCookie}>

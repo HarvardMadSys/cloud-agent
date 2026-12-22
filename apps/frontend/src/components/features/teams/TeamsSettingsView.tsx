@@ -1,5 +1,6 @@
 'use client';
 
+import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth, useLocale, useT } from '@/components/providers';
@@ -88,21 +89,23 @@ function Teams() {
         </button>
       }
     >
-      {creating ? (
-        <CreateTeam
-          id={createFormId}
-          onCancel={() => {
-            setCreating(false);
-            createButton.current?.focus();
-          }}
-          onCreated={(team) => {
-            setCreating(false);
-            createButton.current?.focus();
-            setOpenTeamId(team.id);
-            refresh();
-          }}
-        />
-      ) : null}
+      <DisclosingSlot>
+        {creating ? (
+          <CreateTeam
+            id={createFormId}
+            onCancel={() => {
+              setCreating(false);
+              createButton.current?.focus();
+            }}
+            onCreated={(team) => {
+              setCreating(false);
+              createButton.current?.focus();
+              setOpenTeamId(team.id);
+              refresh();
+            }}
+          />
+        ) : null}
+      </DisclosingSlot>
 
       {pending.length ? (
         <SettingsSection title={t('teams.pendingTitle')}>
@@ -154,13 +157,13 @@ function Teams() {
           {teams.map((team) => {
             const open = openTeamId === team.id;
             return (
-              <li key={team.id}>
+              <Disclosing as="li" open={open} key={team.id}>
                 <button
                   type="button"
                   aria-expanded={open}
                   aria-controls={`team-${team.id}`}
                   onClick={() => setOpenTeamId(open ? null : team.id)}
-                  className="ui-focus-ring flex min-h-14 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md py-3 text-left"
+                  className="ui-focus-ring ui-press-wide flex min-h-14 w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-md py-3 text-left"
                 >
                   <span className="min-w-0 break-words text-[15px] font-semibold leading-6 text-foreground">
                     {team.name}
@@ -176,11 +179,11 @@ function Teams() {
                   </span>
                 </button>
                 {open ? (
-                  <div id={`team-${team.id}`} className="pb-10">
+                  <div id={`team-${team.id}`} data-disclosure-body="" className="pb-10">
                     <TeamDetails team={team} onChanged={refresh} />
                   </div>
                 ) : null}
-              </li>
+              </Disclosing>
             );
           })}
         </ul>

@@ -180,7 +180,7 @@ test('a page that fits the workspace keeps it unscrollable while it fades in', a
   expect(Math.max(...overflow)).toBeLessThanOrEqual(0);
 });
 
-test('moving between tabs of My settings keeps the page still', async ({ page }) => {
+test('each settings page fades in, and the list of them stays still', async ({ page }) => {
   await page.route('**/api/v1/agent/teams', (route) => route.fulfill({ json: { teams: [] } }));
   await page.goto('/settings/my-settings');
   const tabs = page.getByRole('navigation', { name: 'Settings', exact: true });
@@ -190,7 +190,14 @@ test('moving between tabs of My settings keeps the page still', async ({ page })
   await tabs.getByRole('link', { name: 'Environments', exact: true }).click();
   await page.waitForURL('**/settings/environments');
   await expect(page.getByRole('button', { name: 'New environment', exact: true })).toBeVisible();
-  expect(await entrances(page)).toEqual([]);
+  const seen = await entrances(page);
+  expect(new Set(seen.map((entrance) => entrance.path))).toEqual(
+    new Set(['/settings/keyboard-shortcuts', '/settings/environments']),
+  );
+  for (const entrance of seen) expect(entrance).toMatchObject(FIRST_FRAME);
+  // Only the page's own column: the list is in the sidebar, outside the workspace.
+  expect(await tabs.evaluate((list) => list.closest('#agents-workspace'))).toBeNull();
+  await expect.poll(() => entering(page)).toBe(false);
 });
 
 test('a task opened from the sidebar fades in at the click, once', async ({ page }) => {
