@@ -129,7 +129,7 @@ test('Fork from here stays on the reply and says why while a fork is being made'
   await expect(page.getByRole('tooltip')).toHaveText(reason);
 });
 
-for (const width of [1440, 1280]) {
+for (const width of [1440, 1280, 1000, 768]) {
   test(`at ${width}px the view tabs are at one height in a fork and in any other task`, async ({
     page,
     request,
@@ -137,9 +137,10 @@ for (const width of [1440, 1280]) {
     await page.setViewportSize({ width, height: 720 });
     const long =
       'Move the billing exports onto the new queue and retire the old cron jobs this week';
-    const fork = { forked_from_job_id: 'other', fork_anchor_job_id: 'other' };
+    const repo = 'fixture-owner/fixture-repository';
+    const fork = { repo, forked_from_job_id: 'other', fork_anchor_job_id: 'other' };
     const heights: number[] = [];
-    for (const fields of [{}, { title: long }, fork, { title: long, ...fork }]) {
+    for (const fields of [{ repo }, { repo, title: long }, fork, { title: long, ...fork }]) {
       await request.post('/__fixture/reset');
       await configure(request, { jobs: { source: fields } });
       // The fixture's thread does not say where a fork came from.
@@ -155,7 +156,7 @@ for (const width of [1440, 1280]) {
       if ('forked_from_job_id' in fields) {
         await expect(header.getByRole('note', { name: 'Shared workspace' })).toBeVisible();
         const link = await header.getByText(/^Forked from/).boundingBox();
-        expect(link!.width).toBeGreaterThanOrEqual(150);
+        expect(link!.width).toBeGreaterThanOrEqual(width < 1280 ? 90 : 150);
       }
       const tabs = page.getByRole('navigation', { name: 'Run views' });
       heights.push((await tabs.boundingBox())!.y);

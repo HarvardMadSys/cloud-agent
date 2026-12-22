@@ -389,10 +389,12 @@ the header to two rows, and it takes one again only where the title has its
 10rem. The header judges its rows again when fonts finish loading or the root
 font size changes. The outline shown while a task loads has the rows its header
 will have. In two rows the title's row is two lines tall whether it needs the
-second one or not, so the view tabs are at one height in a fork, whose source
-is named beside or under the title, and in any other task; only a header as
-narrow as a phone's can need a third line. The view tabs are plain words; the current one is drawn in the
-foreground's ink with a rule under it. All three have one weight, so a tab
+second one or not, so the view tabs are at one height in a fork and in any
+other task. The repository, a fork's source and its badge are one line, beside
+the title or under it, and the names are cut short where they do not fit; only
+in a header narrower than 26rem, a phone's, do they wrap onto more lines. The
+view tabs are plain words; the current one is drawn in the foreground's ink
+with a rule under it. All three have one weight, so a tab
 keeps its width when it becomes current. With forced colours (Windows High
 Contrast), which drop the rule's fill, the rule is drawn in the system's
 highlight colour.
@@ -601,9 +603,9 @@ starts writing ([Idle sandboxes](#idle-sandboxes-and-tasks-that-cant-continue)).
 
 With the turn rail, **Back to bottom** sits under it, 16px above the
 composer, in the 2.5rem the column leaves the rail at its right. Without the
-rail it has the same place from 53rem of Chat (848px), where the column's own
-margin holds it (`backToBottomBeside` in `TranscriptOverlays.tsx`). In both it
-covers neither the text nor a row's **Show tool call** and **View execution**
+rail it has the same place from 53rem of Chat (848px at the default root font
+size), where the column's own margin holds it (`backToBottomBeside` in
+`TranscriptOverlays.tsx`). In both it covers neither the text nor a row's **Show tool call** and **View execution**
 at the right edge. In a narrower Chat it sits over the transcript, at the right
 end of the composer's top edge, above the status line; the text beside it shows
 down to the composer and can be pressed, and the column keeps its full width.
@@ -1114,8 +1116,8 @@ a task with no workspace offers neither on any message. For the turn on
 screen, the task menu's Fork says why.
 
 A fork's header has a **Shared workspace** badge, whose tooltip names the task
-it came from; in a header of one row the badge shows only its icon. A
-fork copies its source's turns but not their events, so its Trajectory reads
+it came from; in a header of one row, or one of 26rem to 56rem, the badge shows
+only its icon. A fork copies its source's turns but not their events, so its Trajectory reads
 them from the tasks that ran them:
 `GET /v1/agent/jobs/{job_id}/thread/events` for the turn it was forked from
 (`fork_anchor_job_id`), then up a chain of forks, at most

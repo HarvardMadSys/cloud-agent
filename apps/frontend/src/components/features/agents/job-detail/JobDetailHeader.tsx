@@ -130,16 +130,18 @@ export function JobDetailHeader({
             >
               {title}
             </h1>
-            {!isTemporaryWorkspace(job.repo) && (
-              <span
-                className="agent-conversation-repo min-w-0 truncate text-xs text-secondary"
-                title={job.repo}
-              >
-                {job.repo}
-              </span>
-            )}
-            <ForkedFrom source={job.forkedFrom} />
-            <SharedWorkspaceBadge shared={Boolean(job.workspaceShared)} />
+            <span className="agent-conversation-details">
+              {!isTemporaryWorkspace(job.repo) && (
+                <span
+                  className="agent-conversation-repo min-w-0 truncate text-xs text-secondary"
+                  title={job.repo}
+                >
+                  {job.repo}
+                </span>
+              )}
+              <ForkedFrom source={job.forkedFrom} />
+              <SharedWorkspaceBadge shared={Boolean(job.workspaceShared)} />
+            </span>
           </div>
           <ContextMeter onOpen={() => setTab('context')} />
           <RunStatusPill job={job} run={run} />
