@@ -554,8 +554,9 @@ up holds the reader's place, and so does opening a step, from a link too. The
 button **N new steps** then counts the listed steps that arrived below, and
 goes to the end; pressing it, or scrolling there, follows again. Reading the
 conversation again, choosing another agent's steps or a completed answer makes
-no known step new. A search without a match keeps the place, and following. A
-list whose run has ended opens where the page's scroller is, and until the
+no known step new. Steps the other agents take while one subagent's list is
+read are new once every agent's list is back. A search without a match keeps
+the place, and following. A list whose run has ended opens where the page's scroller is, and until the
 reader scrolls or opens a step, a fork's inherited steps join above without
 moving it.
 

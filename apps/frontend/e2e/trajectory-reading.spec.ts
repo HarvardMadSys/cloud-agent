@@ -251,17 +251,35 @@ test.describe('while a run is live', () => {
       await openTrajectory(page);
       await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
       await leaveEnd(page);
-      // Past the time in which a scroll counts as the wheel's, as the shorter list's own would.
-      await page.waitForTimeout(600);
       await choose(page, /Read the parser/);
       await expect(row(page, 24)).toHaveCount(0);
-      await emit(request, call(CALLS));
-      // The page has the step, which this list leaves out: it is the task's 43rd call.
-      await expect(page.getByRole('button', { name: /43 tool calls$/ })).toBeVisible();
 
       await choose(page, 'All agents');
-      await expect(row(page, CALLS)).toBeAttached();
+      await expect(row(page, CALLS - 1)).toBeAttached();
       await expect(newSteps(page)).toHaveCount(0);
+      // The shorter list took the view to its end, and that is no scroll of the reader's.
+      expect(await fromEnd(page)).toBeGreaterThan(100);
+      await emit(request, call(CALLS));
+      await expect(newSteps(page)).toHaveText(/1 new step$/);
+      expect(await fromEnd(page)).toBeGreaterThan(100);
+    });
+
+    test('the steps others took while it was read are new in all agents’ list', async ({
+      page,
+      request,
+    }) => {
+      await openTrajectory(page);
+      await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+      await leaveEnd(page);
+      await choose(page, /Read the parser/);
+      await expect(row(page, 24)).toHaveCount(0);
+      for (let index = CALLS; index < CALLS + 10; index += 1) await emit(request, call(index));
+      // The page has the steps, which this list leaves out: 42 calls, and these ten.
+      await expect(page.getByRole('button', { name: /52 tool calls$/ })).toBeVisible();
+      await expect(newSteps(page)).toHaveCount(0);
+
+      await choose(page, 'All agents');
+      await expect(newSteps(page)).toHaveText(/10 new steps$/);
     });
 
     test('its list leaves the run’s status to the line above the composer', async ({ page }) => {
@@ -293,6 +311,24 @@ test.describe('while a run is live', () => {
     await search.fill('');
     await expect(row(page, 26)).toBeInViewport();
     expect((await box(row(page, 26))).y).toBeCloseTo(before.y, 0);
+  });
+
+  test('a filter whose list fits the window leaves the steps it hides new', async ({
+    page,
+    request,
+  }) => {
+    await openTrajectory(page);
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    await leaveEnd(page);
+    await emit(request, [...call(CALLS), ...call(CALLS + 1)]);
+    await expect(newSteps(page)).toHaveText(/2 new steps$/);
+
+    await chip(page, /^Errors 2$/).click();
+    await expect(page.locator('[data-step-key]')).toHaveCount(6);
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    await expect(newSteps(page)).toHaveCount(0);
+    await chip(page, /^Errors 2$/).click();
+    await expect(newSteps(page)).toHaveText(/2 new steps$/);
   });
 
   test('a streamed answer that completes keeps the count of new steps', async ({
@@ -391,43 +427,68 @@ test.describe('with a filter on', () => {
   });
 });
 
-test('a fork opens at its first inherited step, which is read after its own', async ({
-  page,
-  request,
-}) => {
-  // A fork of the conversation's turn, and the turn that then ran in the fork.
-  await request.post('/api/v1/agent/jobs/source/fork', { data: {} });
-  const own = history().map((event) => ({
-    ...event,
-    id: event.id + 1000,
-    job_id: 'own',
-    turn_no: 2,
-  }));
-  await configure(request, {
-    jobs: { own: { thread_id: 'thread-fork-1', parent_job_id: 'fork-1', turn_no: 2 } },
-    threadEvents: { source: history(), own },
-  });
-  // The source's events answer late, once the fork's own steps are on screen.
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route('**/jobs/source/thread/events*', async (route) => {
-    await held;
-    await route.continue();
-  });
-  await openTrajectory(page, '/own');
-  await expect(page.locator('[data-step-key^="tool:own:"]')).toHaveCount(CALLS);
-  expect(await view(page).evaluate((node) => node.scrollTop)).toBe(0);
-  const inherited = page.locator('[data-step-key^="tool:source:"]');
-  await expect(inherited).toHaveCount(0);
+/** What a reader may do before the inherited steps are there, without scrolling the list. */
+const BEFORE_INHERITED: [string, (page: Page) => Promise<void>][] = [
+  ['', async () => {}],
+  [
+    ', after a wheel turn that scrolls nothing',
+    async (page) => {
+      await wheel(page, -200);
+    },
+  ],
+  [
+    ', after a search that was cleared',
+    async (page) => {
+      const search = page.getByRole('searchbox', { name: 'Search steps' });
+      await search.fill('zzz');
+      await expect(page.locator('[data-step-key]')).toHaveCount(0);
+      await search.fill('');
+      await expect(page.locator('[data-step-key]').first()).toBeInViewport();
+    },
+  ],
+];
+for (const [when, act] of BEFORE_INHERITED) {
+  test(`a fork opens at its first inherited step, which is read after its own${when}`, async ({
+    page,
+    request,
+  }) => {
+    // A fork of the conversation's turn, and the turn that then ran in the fork.
+    await request.post('/api/v1/agent/jobs/source/fork', { data: {} });
+    const own = history().map((event) => ({
+      ...event,
+      id: event.id + 1000,
+      job_id: 'own',
+      turn_no: 2,
+    }));
+    await configure(request, {
+      jobs: { own: { thread_id: 'thread-fork-1', parent_job_id: 'fork-1', turn_no: 2 } },
+      threadEvents: { source: history(), own },
+    });
+    // The source's events answer late, once the fork's own steps are on screen.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/jobs/source/thread/events*', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await openTrajectory(page, '/own');
+    await expect(page.locator('[data-step-key^="tool:own:"]')).toHaveCount(CALLS);
+    expect(await view(page).evaluate((node) => node.scrollTop)).toBe(0);
+    const inherited = page.locator('[data-step-key^="tool:source:"]');
+    await expect(inherited).toHaveCount(0);
 
-  release();
-  await expect(inherited).toHaveCount(CALLS);
-  await expect(inherited.first()).toBeInViewport();
-  expect(await view(page).evaluate((node) => node.scrollTop)).toBe(0);
-  await expect(newSteps(page)).toHaveCount(0);
-});
+    await act(page);
+    expect(await view(page).evaluate((node) => node.scrollTop)).toBe(0);
+
+    release();
+    await expect(inherited).toHaveCount(CALLS);
+    await expect(inherited.first()).toBeInViewport();
+    expect(await view(page).evaluate((node) => node.scrollTop)).toBe(0);
+    await expect(newSteps(page)).toHaveCount(0);
+  });
+}
 
 test('the open overview takes at most 160px and leaves the list most of the room', async ({
   page,

@@ -32,6 +32,14 @@ export function leftListEnd(seen: ListEnd | null, now: ListEnd): boolean {
   return now.top < Math.min(seen.max, now.max) - END_SLACK_PX;
 }
 
+/**
+ * Whether the view moved up only because the list got shorter than where it
+ * stood: the browser takes it to the new end, and no reader asked for that.
+ */
+export function clampedToEnd(seen: ListEnd | null, now: ListEnd): boolean {
+  return seen !== null && now.max < seen.max && now.top < seen.top && atListEnd(now);
+}
+
 /** The first of `count` rows, in order down the page, that ends below `edge`. */
 export function topRowIndex(
   count: number,
@@ -66,7 +74,7 @@ export function shownAnchor(
 }
 
 /**
- * Which steps are news to the reader. Both sets hold `identityOf`, and a step
+ * Which steps are news to the reader. The sets hold `identityOf`, and a step
  * the list leaves out for now keeps its place in them.
  */
 export interface StepNews {
@@ -74,9 +82,11 @@ export interface StepNews {
   seen: ReadonlySet<string>;
   /** Steps that arrived below them since they left the list's end. */
   fresh: ReadonlySet<string>;
+  /** Every agent's steps, as last listed. One agent's list leaves them as they were. */
+  full: ReadonlySet<string>;
 }
 
-export const NO_NEWS: StepNews = { seen: new Set(), fresh: new Set() };
+export const NO_NEWS: StepNews = { seen: new Set(), fresh: new Set(), full: new Set() };
 
 /**
  * What a step is known by. An answer's key changes when its complete message
@@ -91,31 +101,34 @@ function identityOf(step: TrajectoryStep): string {
  * The news after `steps` changed: the steps that joined the list's end. Steps
  * that joined further up, such as those a fork inherited, are not news, and
  * neither is a list with no step in common with what was known. Nothing is
- * while `quiet`: the page is first read, or shows another agent's steps.
+ * while `quiet`: the page is first read, or turns to one agent's steps
+ * (`oneAgent`). Back to every agent's, what joined that list's end since it was
+ * last shown is news, unless it was read in the one agent's.
  */
 export function stepsArrived(
   news: StepNews,
   steps: readonly TrajectoryStep[],
-  quiet: boolean,
+  { quiet, oneAgent }: { quiet: boolean; oneAgent: boolean },
 ): StepNews {
   const ids = steps.map(identityOf);
   const known = (id: string) => news.seen.has(id) || news.fresh.has(id);
-  const last = ids.findLastIndex(known);
-  const added = ids.map((id, index) => ({ id, index })).filter(({ id }) => !known(id));
-  if (added.length === 0) return news;
+  const last = ids.findLastIndex(oneAgent ? known : (id) => news.full.has(id));
+  const full = oneAgent ? news.full : new Set(ids);
   const seen = new Set(news.seen);
   const fresh = new Set(news.fresh);
-  for (const { id, index } of added) (quiet || last < 0 || index < last ? seen : fresh).add(id);
-  return { seen, fresh };
+  ids.forEach((id, index) => {
+    if (!known(id)) (quiet || last < 0 || index < last ? seen : fresh).add(id);
+  });
+  return { seen, fresh, full };
 }
 
-/** The news once the reader is at the end of `steps`. */
-export function stepsSeen(news: StepNews, steps: readonly TrajectoryStep[]): StepNews {
+/** The news once the reader is at the end of a list that shows `shown`. */
+export function stepsSeen(news: StepNews, shown: readonly TrajectoryStep[]): StepNews {
   if (news.fresh.size === 0) return news;
-  const ids = steps.map(identityOf);
-  const here = new Set(ids);
+  const here = new Set(shown.map(identityOf));
   return {
-    seen: new Set([...news.seen, ...ids]),
+    ...news,
+    seen: new Set([...news.seen, ...here]),
     fresh: new Set([...news.fresh].filter((id) => !here.has(id))),
   };
 }

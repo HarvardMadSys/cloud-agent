@@ -150,6 +150,7 @@ export function TrajectoryView({
     source: subagentFilter,
     opensElsewhere: Boolean(focusJobId) || opensOnStep(),
   });
+  const { bringIntoView } = scroll;
   const divider = inherited ? <TrajectoryForkDivider inherited={inherited} /> : null;
   const model = useMemo(() => deriveTimeline(steps, mode, compressed), [steps, mode, compressed]);
   const timed = useMemo(() => hasRecordedTiming(steps), [steps]);
@@ -162,8 +163,8 @@ export function TrajectoryView({
   useEffect(() => {
     if (!focusJobId) return;
     const node = document.querySelector<HTMLElement>(`[data-turn-job="${focusJobId}"]`);
-    node?.scrollIntoView?.({ block: 'nearest' });
-  }, [focusJobId]);
+    if (node) bringIntoView(node);
+  }, [focusJobId, bringIntoView]);
 
   // A selection can come from the overview, from a hierarchy link, or from the
   // chat's "View execution"; in every case the row must end up on screen once.
@@ -181,9 +182,9 @@ export function TrajectoryView({
     // Not in the list right now: a search is hiding it. Leave the record unset
     // so the row is still brought into view if the filter stops hiding it.
     if (!node) return;
-    node.scrollIntoView?.({ block: 'nearest' });
+    bringIntoView(node);
     scrolledKey.current = selectedKey;
-  }, [selectedKey, visible]);
+  }, [selectedKey, visible, bringIntoView]);
 
   // An interval selected on the picture is a reading position in the list: the
   // first step inside it comes into view, and the rows outside it step back.
@@ -205,9 +206,9 @@ export function TrajectoryView({
     // dependency for exactly that: the query is what brings the row back, and
     // the steps it filters are memoized by the caller.
     if (node === null) return;
-    node.scrollIntoView?.({ block: 'nearest' });
+    bringIntoView(node);
     scrolledRange.current = range;
-  }, [focused, range, steps, visible]);
+  }, [focused, range, steps, visible, bringIntoView]);
 
   useTrajectoryKeys({
     all: steps,
