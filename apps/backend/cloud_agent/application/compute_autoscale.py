@@ -36,6 +36,9 @@ _NEEDS_RESOLUTION = frozenset({"blocked", "unknown", "failed"})
 _PROVIDER_LABELS = {"cloudlab": "CloudLab", "chameleon": "Chameleon"}
 _LIVE_MEMBER_STATES = frozenset({"provisioning", "active", "retiring", "blocked"})
 _CAPACITY_MEMBER_STATES = frozenset({"provisioning", "active", "blocked"})
+#: Refusals of a queued action that only mean the autoscaler's view was stale:
+#: the policy or its runtime moved on, and the next pass decides again.
+_STALE_VIEW = frozenset({ConflictCode.AUTOSCALING_RUNTIME_CONFLICT, ConflictCode.REVISION_CONFLICT})
 
 
 def desired_slots_v1(snapshot: object) -> tuple[int | None, str | None]:
@@ -495,7 +498,7 @@ class CloudLabAutoscaler:
                 cooldown_seconds=int(_seconds(policy, "cooldown_seconds")),
             )
         except ValueError as exc:
-            await self._record_action_refusal(runtime, str(exc))
+            await self._record_action_refusal(runtime, exc)
 
     async def _queue_scale_down(
         self,
@@ -530,18 +533,12 @@ class CloudLabAutoscaler:
                 cooldown_seconds=int(_seconds(policy, "cooldown_seconds")),
             )
         except ValueError as exc:
-            await self._record_action_refusal(runtime, str(exc))
+            await self._record_action_refusal(runtime, exc)
 
-    async def _record_action_refusal(self, runtime: Mapping[str, Any], raw_code: str) -> None:
-        if raw_code in {
-            "autoscaling_revision_conflict",
-            "autoscaling_generation_conflict",
-            "autoscaling_runtime_conflict",
-            "revision_conflict",
-            "generation_conflict",
-        }:
+    async def _record_action_refusal(self, runtime: Mapping[str, Any], refused: ValueError) -> None:
+        if isinstance(refused, StorageConflict) and refused.code in _STALE_VIEW:
             return
-        code = re.sub(r"[^a-z0-9_]+", "_", raw_code.lower()).strip("_")[:64] or "action_refused"
+        code = re.sub(r"[^a-z0-9_]+", "_", str(refused).lower()).strip("_")[:64] or "action_refused"
         await self._update_runtime(
             runtime,
             {
