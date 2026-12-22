@@ -32,6 +32,21 @@ async function topAt(page: Page, locator: Locator) {
   );
 }
 
+/**
+ * How many elements the page made inert, leaving out the header's hidden
+ * controls, which are inert of their own while they are not shown
+ * (`HeaderSlot`).
+ */
+function madeInert(page: Page) {
+  return page.evaluate(
+    () =>
+      [...document.querySelectorAll('[inert]')].filter(
+        (element) =>
+          !element.parentElement?.matches('.agent-conversation-slot[data-shown="false"]'),
+      ).length,
+  );
+}
+
 /** Tab through the page `count` times; every stop is in the sheet, or the browser's own UI. */
 async function expectFocusHeldBy(page: Page, count: number) {
   for (let step = 0; step < count; step += 1) {
@@ -93,7 +108,7 @@ test.describe('at 884 px', () => {
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
     await expect(toggle).toBeFocused();
-    expect(await page.locator('[inert]').count()).toBe(0);
+    expect(await madeInert(page)).toBe(0);
   });
 
   test('a click on the dimmed page closes the sheet', async ({ page }) => {
@@ -168,7 +183,7 @@ test.describe('at 1280 px', () => {
     const beside = await box(conversation);
     expect(beside.x + beside.width).toBeLessThanOrEqual(pane.x);
     expect(await page.locator('[data-sheet-scrim]').count()).toBe(0);
-    expect(await page.locator('[inert]').count()).toBe(0);
+    expect(await madeInert(page)).toBe(0);
   });
 });
 

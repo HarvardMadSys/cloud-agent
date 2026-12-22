@@ -246,8 +246,11 @@ it('closes the step inspector before an Escape in the empty message box stops th
 it('reads as stopping from the server, after a reload, until the turn has ended', () => {
   const view = render(<JobDetail job={{ ...job, cancelRequested: true }} />);
 
+  // Held rather than disabled, so it keeps focus; a press does nothing.
   const stopping = screen.getByRole('button', { name: 'Stopping…' });
-  expect(stopping).toBeDisabled();
+  expect(stopping).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(stopping);
+  fireEvent.keyDown(stopping, { key: 'Escape' });
   fireEvent.keyDown(messageBox(), { key: 'Escape' });
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(cancelAgentJob).not.toHaveBeenCalled();

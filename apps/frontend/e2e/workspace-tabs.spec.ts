@@ -86,3 +86,127 @@ test('the Environment view shows the workspace’s environment', async ({ page }
   await expect(panel).toBeVisible();
   await expect(panel).toContainText('No environment');
 });
+
+test('the current view is marked by its underline alone, and no view changes width when picked', async ({
+  page,
+}) => {
+  const views = await openAt(page, 560);
+  const widths = () =>
+    views
+      .getByRole('tab')
+      .evaluateAll((tabs) => tabs.map((tab) => tab.getBoundingClientRect().width));
+  const before = await widths();
+  const git = view(views, 'Git');
+  await expect(git).toHaveAttribute('aria-selected', 'true');
+
+  await view(views, 'Terminal').click();
+  await expect(view(views, 'Terminal')).toHaveAttribute('aria-selected', 'true');
+  expect(await widths()).toEqual(before);
+  // The picked tab has the bar's ground, not a fill of its own; its underline
+  // is drawn and the others' are not, once the colours have moved.
+  const look = (tab: Locator) =>
+    tab.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { ground: style.backgroundColor, underline: style.borderBottomColor };
+    });
+  const none = 'rgba(0, 0, 0, 0)';
+  await expect.poll(() => look(git)).toEqual({ ground: none, underline: none });
+  const picked = await look(view(views, 'Terminal'));
+  expect(picked.ground).toBe(none);
+  expect(picked.underline).not.toBe(none);
+});
+
+test.describe('with forced colours', () => {
+  test.use({ forcedColors: 'active' });
+
+  test('only the current view has an underline, in the highlight colour', async ({ page }) => {
+    const views = await openAt(page, 560);
+    // Forced colours draw a transparent border in the text's colour, which
+    // would underline every view.
+    const underlines = () =>
+      views.evaluate((bar) => {
+        const probe = document.createElement('span');
+        bar.append(probe);
+        const colour = (name: string) => {
+          probe.style.color = name;
+          return getComputedStyle(probe).color;
+        };
+        const highlight = colour('Highlight');
+        const canvas = colour('Canvas');
+        probe.remove();
+        return [...bar.querySelectorAll('[role="tab"]')].map((tab) => {
+          const underline = getComputedStyle(tab).borderBottomColor;
+          return underline === highlight
+            ? 'highlight'
+            : underline === canvas
+              ? 'canvas'
+              : underline;
+        });
+      });
+    await expect.poll(underlines).toEqual(['highlight', 'canvas', 'canvas', 'canvas']);
+
+    await view(views, 'Terminal').click();
+    await expect.poll(underlines).toEqual(['canvas', 'highlight', 'canvas', 'canvas']);
+  });
+
+  // Git's and Files' own tabs mark the current one with a fill, which forced
+  // colours drop.
+  test('the current tab of Git and of Files is outlined in the highlight colour', async ({
+    page,
+  }) => {
+    // A workspace of one file, which Files lists beside its tabs.
+    await page.route('**/api/v1/agent/jobs/source/files**', (route) =>
+      route.fulfill({
+        json: {
+          source: 'workspace',
+          path: '',
+          kind: 'directory',
+          entries: [{ name: 'NOTES.md', path: 'NOTES.md', kind: 'file', size: 5 }],
+        },
+      }),
+    );
+    const views = await openAt(page, 560);
+    const workspace = page.getByRole('region', { name: 'Task workspace' });
+    /**
+     * Each tab of `list`, with how it is outlined: inside its edge in the
+     * highlight colour, the current tab's mark, or outside it, the focus ring.
+     */
+    const outlined = (list: Locator) =>
+      list.evaluate((element) => {
+        const probe = document.createElement('span');
+        probe.style.color = 'Highlight';
+        element.append(probe);
+        const highlight = getComputedStyle(probe).color;
+        probe.remove();
+        return [...element.querySelectorAll('[role="tab"]')].map((tab) => {
+          const style = getComputedStyle(tab);
+          const name = tab.textContent?.trim();
+          if (style.outlineStyle !== 'solid') return name;
+          if (style.outlineOffset === '2px') return `${name} (focus ring)`;
+          const marked = style.outlineOffset === '-2px' && style.outlineColor === highlight;
+          return `${name} (${marked ? 'outlined' : style.outlineColor})`;
+        });
+      });
+
+    const git = workspace.getByRole('tablist', { name: 'Git views' });
+    const tabs = await git.getByRole('tab').allTextContents();
+    const marked = (current: number, mark = 'outlined') =>
+      tabs.map((name, index) => (index === current ? `${name} (${mark})` : name));
+    const picked = await git
+      .getByRole('tab')
+      .evaluateAll((all) => all.findIndex((tab) => tab.getAttribute('aria-selected') === 'true'));
+    expect(picked).toBeGreaterThanOrEqual(0);
+    await expect.poll(() => outlined(git)).toEqual(marked(picked));
+    await git.getByRole('tab').nth(1).click();
+    await expect.poll(() => outlined(git)).toEqual(marked(1));
+    // Reached from the keyboard, the current tab shows its focus ring instead.
+    await page.keyboard.press('ArrowLeft');
+    await expect(git.getByRole('tab').nth(0)).toBeFocused();
+    await expect.poll(() => outlined(git)).toEqual(marked(0, 'focus ring'));
+
+    await view(views, 'Files').click();
+    const files = workspace.getByRole('tablist', { name: 'File list' });
+    await expect(files.getByRole('tab', { name: 'All files' })).toBeVisible();
+    await expect.poll(() => outlined(files)).toEqual(['All files (outlined)', 'Changes']);
+  });
+});

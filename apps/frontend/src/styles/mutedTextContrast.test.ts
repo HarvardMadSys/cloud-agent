@@ -386,7 +386,7 @@ const SMALL = [
     mark: "the colored dot beside a file's operation count, whose words only a screen reader gets",
   },
   {
-    path: 'components/features/agents/job-detail/JobDetailHeader.tsx',
+    path: 'components/features/agents/job-detail/HeaderControls.tsx',
     classes: 'rounded bg-surface-muted px-1 text-[10px] text-muted',
     mark: "the Stop button's Esc key, hidden from assistive technology",
   },
