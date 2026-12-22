@@ -213,9 +213,10 @@ test.describe('at a laptop width', () => {
     await menu.getByRole('menuitem', { name: 'Admin', exact: true }).click();
     await expect(page).toHaveURL(/\/admin$/);
 
-    // One click back to the tasks: the app's name, or New task under it.
+    // One click back to the tasks: the app's name, or Back to tasks under it.
+    // The admin sections stand where the task list was.
     const list = page.locator('#agents-sidebar');
-    await expect(list.getByRole('link', { name: 'New task', exact: true })).toHaveAttribute(
+    await expect(list.getByRole('link', { name: 'Back to tasks', exact: true })).toHaveAttribute(
       'href',
       '/',
     );
