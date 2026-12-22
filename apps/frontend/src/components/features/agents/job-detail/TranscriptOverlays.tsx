@@ -30,13 +30,16 @@ const RAIL_BAND_BOTTOM = BACK_TO_BOTTOM_INSET + BACK_TO_BOTTOM_SIZE;
  */
 export const CHAT_COLUMN_MAX_WIDTH = 'max-w-[48rem]';
 
-// From this width of Chat (the 48rem column and 2.5rem on each side) the column's own margin holds
-// Back to bottom, with 4px to spare on each side.
-const BACK_TO_BOTTOM_BESIDE_FROM = 53 * 16;
+// From this width of Chat in rem (the 48rem column and 2.5rem on each side) the column's own margin
+// holds Back to bottom.
+const BACK_TO_BOTTOM_BESIDE_FROM_REM = 53;
 
 /** Whether Back to bottom has a place beside the text: the rail's gutter or the column's margin. */
-export function backToBottomBeside(showRail: boolean, chatWidth: number): boolean {
-  return showRail || chatWidth >= BACK_TO_BOTTOM_BESIDE_FROM;
+export function backToBottomBeside(
+  showRail: boolean,
+  { width, rem }: Pick<ConversationScroll['viewport'], 'width' | 'rem'>,
+): boolean {
+  return showRail || width >= BACK_TO_BOTTOM_BESIDE_FROM_REM * rem;
 }
 
 // From this width of Chat the column has at least 8rem free on its right, and the rail sits beside
@@ -154,7 +157,7 @@ export function BackToBottomOverlay({
           {navigationNotice}
         </p>
       </div>
-      {scroll.awayFromBottom && backToBottomBeside(showRail, scroll.viewport.width) ? (
+      {scroll.awayFromBottom && backToBottomBeside(showRail, scroll.viewport) ? (
         // Over the page and taking no room, so it can grow in and fade out.
         <div
           className="ui-pop absolute bottom-0 origin-bottom"
@@ -187,7 +190,7 @@ export function ComposerBackToBottom({
 }) {
   if (tab !== 'chat' || !scroll.awayFromBottom) return null;
   // `BackToBottomOverlay` has it.
-  if (backToBottomBeside(showRail, scroll.viewport.width)) return null;
+  if (backToBottomBeside(showRail, scroll.viewport)) return null;
   return (
     <div className="ui-enter pointer-events-none absolute inset-x-0 bottom-full flex justify-end px-1">
       <BackToBottom hasNewContent={scroll.hasNewContent} onReturn={scroll.returnToBottom} />

@@ -2,6 +2,7 @@
 
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { rootRem } from '@/lib/rootRem';
 import { SidebarMotionSignal, type ListMotion } from '../sidebar/sidebarMotionSignal';
 
 /**
@@ -70,8 +71,6 @@ function cutWidth(title: HTMLElement | null): number | undefined {
   if (!title || title.scrollWidth <= title.clientWidth) return undefined;
   return title.getBoundingClientRect().width;
 }
-
-const rootRem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 
 /**
  * The header's rows, and the elements they are measured on. Only `probeRef`, as wide as the header
