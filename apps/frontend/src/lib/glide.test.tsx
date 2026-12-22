@@ -3,6 +3,7 @@
 import { render } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UI_DURATION_FAST_MS } from '@/lib/motion';
 import { glideAround, GlideOnChange, glideShift } from './glide';
 
 /** Where each element is drawn, by its id: jsdom lays nothing out. */
@@ -10,6 +11,7 @@ const tops = new Map<string, number>();
 let laidOut: (() => void)[] = [];
 let animated: { id: string; from: string }[] = [];
 let cancelled: string[] = [];
+let faded: { id: string; delay?: number }[] = [];
 
 class Observer {
   constructor(private readonly callback: () => void) {}
@@ -30,6 +32,7 @@ beforeEach(() => {
   laidOut = [];
   animated = [];
   cancelled = [];
+  faded = [];
   vi.stubGlobal('CSS', { escape: (text: string) => text });
   vi.stubGlobal('ResizeObserver', Observer);
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
@@ -46,10 +49,12 @@ beforeEach(() => {
     },
   });
   HTMLElement.prototype.getAnimations = () => [];
-  HTMLElement.prototype.animate = function (this: HTMLElement, frames: unknown) {
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: unknown, timing: unknown) {
     const [first] = frames as { transform?: string }[];
     let end = () => {};
     if (first.transform) animated.push({ id: this.id, from: first.transform });
+    else if (this.id)
+      faded.push({ id: this.id, delay: (timing as KeyframeAnimationOptions).delay });
     return {
       playState: 'finished',
       cancel: () => {
@@ -128,17 +133,20 @@ describe('glideAround', () => {
     expect(cancelled).toEqual(['after']);
   });
 
-  it('brings in a new section with what slides above it', () => {
+  it('fades a new section in where it stands, once what slides across it has passed', () => {
     const box = page();
     glideAround(box);
-    const added = document.createElement('p');
-    added.id = 'added';
-    document.getElementById('after')!.after(added);
-    tops.set('after', 10).set('added', 60);
+    for (const id of ['crossed', 'clear']) {
+      const added = document.createElement('p');
+      added.id = id;
+      document.getElementById('page')!.append(added);
+    }
+    tops.set('after', 10).set('crossed', 35).set('clear', 200);
     layOut();
-    expect(animated).toEqual([
-      { id: 'after', from: 'translateY(30px)' },
-      { id: 'added', from: 'translateY(30px)' },
+    expect(animated).toEqual([{ id: 'after', from: 'translateY(30px)' }]);
+    expect(faded).toEqual([
+      { id: 'crossed', delay: UI_DURATION_FAST_MS },
+      { id: 'clear', delay: 0 },
     ]);
   });
 
