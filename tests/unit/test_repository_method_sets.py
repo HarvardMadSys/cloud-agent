@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import FunctionType
+from typing import Generic
 
 from cloud_agent.storage.repositories.attempt_commands import PostgresAttemptCommands
 from cloud_agent.storage.repositories.environments import PostgresEnvironmentRepository
@@ -11,12 +12,19 @@ from cloud_agent.storage.repositories.mcp import PostgresMcpConnectionRepository
 
 
 def _owners(cls: type) -> dict[str, list[str]]:
-    """Each method name, and every class in the MRO whose body defines it."""
+    """Each method name, and every implementing class in the MRO whose body defines it.
+
+    A port's Protocol declares the contract rather than a body that could run,
+    so it is skipped, as is the ``__subclasshook__`` that ``typing.Protocol``
+    sets on every class derived from one.
+    """
     owners: dict[str, list[str]] = {}
     for klass in cls.__mro__:
-        if klass is object:
+        if klass is object or klass is Generic or getattr(klass, "_is_protocol", False):
             continue
         for name, value in vars(klass).items():
+            if name == "__subclasshook__":
+                continue
             if isinstance(value, FunctionType | staticmethod | classmethod):
                 owners.setdefault(name, []).append(klass.__qualname__)
     return owners
