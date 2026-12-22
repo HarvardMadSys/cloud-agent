@@ -307,4 +307,24 @@ test.describe('on a phone', () => {
     await expect(page).toHaveURL(/\/admin\/usage/);
     await expect(sections(page)).toBeHidden();
   });
+
+  test('a description longer than the screen is cut, and the page does not scroll sideways', async ({
+    page,
+  }) => {
+    for (const [path, name] of [
+      ['/admin/sandboxes', 'Sandboxes'],
+      ['/admin/measurements', 'Measurements'],
+      ['/admin/database', 'Database'],
+    ]) {
+      await page.goto(path);
+      await expect(page.getByRole('button', { name: `About ${name}` })).toBeVisible();
+      const wide = await page.getByRole('heading', { level: 1, name }).evaluate((heading) => {
+        const over = [];
+        for (let box = heading.parentElement; box; box = box.parentElement)
+          if (box.scrollWidth > box.clientWidth) over.push(box.className);
+        return over;
+      });
+      expect(wide, path).toEqual([]);
+    }
+  });
 });
