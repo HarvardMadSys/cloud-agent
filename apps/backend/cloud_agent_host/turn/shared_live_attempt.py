@@ -292,18 +292,8 @@ class _SharedLiveAttempt:
         self.mcp_url = plan.mcp_url
         self.manager = plan.manager
         self.reservation = reservation
-        self.spec = ChatSandboxSpec(
-            thread_id=str(reservation.get("origin_thread_id") or plan.origin_thread_id),
-            sandbox_id=str(reservation["sandbox_id"]),
-            generation=int(reservation["generation"]),
-            runtime_id=str(reservation["runtime_id"]),
-            runtime_version=reservation.get("runtime_version"),
-            sandbox_image_digest=reservation.get("sandbox_image_digest"),
-            resident_slot_capacity=int(reservation["resident_slot_capacity"]),
-            memory_limit=str(reservation["memory_limit"]),
-            cpu_limit=str(reservation["cpu_limit"]),
-            disk_limit_mib=int(reservation["disk_limit_mib"]),
-            stop_timeout_s=int(reservation["stop_timeout_seconds"]),
+        self.spec = ChatSandboxSpec.from_reservation(
+            reservation, origin_thread_id=plan.origin_thread_id
         )
         self.activation_generation = int(reservation["activation_generation"])
         # A moved group is recreated from its checkpoint, never created empty.
