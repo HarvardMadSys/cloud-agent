@@ -73,7 +73,7 @@ export function ReviewButton({ onReview }: { onReview?: () => void }) {
       onClick={onReview}
       disabled={!onReview}
       title={t(onReview ? 'review.start' : 'review.unavailable')}
-      className="rounded-md bg-white dark:bg-gray-900 px-3 py-1.5 text-[13px] font-medium text-gray-700 dark:text-gray-300 shadow-sm ring-1 ring-inset ring-gray-200 dark:ring-white/10 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-40"
+      className="ui-button ui-button-secondary text-[13px]"
     >
       {t('review.tab')}
     </button>
@@ -88,7 +88,7 @@ export function WatchPullRequestButton({ onWatchPr }: { onWatchPr?: () => void }
       onClick={onWatchPr}
       disabled={!onWatchPr}
       title={t(onWatchPr ? 'watchPr.start' : 'watchPr.unavailable')}
-      className="rounded-md bg-white dark:bg-gray-900 px-3 py-1.5 text-[13px] font-medium text-gray-700 dark:text-gray-300 shadow-sm ring-1 ring-inset ring-gray-200 dark:ring-white/10 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-40"
+      className="ui-button ui-button-secondary text-[13px]"
     >
       {t('watchPr.action')}
     </button>
@@ -108,7 +108,7 @@ function ViewChangesButton({
       type="button"
       onClick={onOpenDiff}
       aria-describedby={describedBy}
-      className="rounded-md bg-white dark:bg-gray-900 px-3 py-1.5 text-[13px] font-medium text-gray-700 dark:text-gray-300 shadow-sm ring-1 ring-inset ring-gray-200 dark:ring-white/10 hover:bg-gray-50 dark:hover:bg-white/5"
+      className="ui-button ui-button-secondary text-[13px]"
     >
       {t('outcome.viewChanges')}
     </button>
@@ -165,7 +165,7 @@ function RunActions({
             href={prUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="rounded-md bg-gray-900 dark:bg-gray-100 px-3 py-1.5 text-[13px] font-medium text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white"
+            className="ui-button bg-gray-900 dark:bg-gray-100 text-[13px] text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white"
           >
             {t('outcome.openPr')}
           </a>

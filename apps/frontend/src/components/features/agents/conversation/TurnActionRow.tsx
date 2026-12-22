@@ -35,8 +35,9 @@ export function TurnActionRow({
             <button
               type="button"
               onClick={onOpenRun}
-              // Alone, its label starts on the column's edge.
-              className={`ui-focus-ring ${actions ? '' : '-mx-1.5'} inline-flex min-h-8 shrink-0 items-center rounded-md px-1.5 text-[12px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11`}
+              // Its margin takes back its padding, so its label starts on the
+              // column's edge, alone or wrapped onto a line of its own.
+              className="ui-focus-ring -mx-1.5 inline-flex min-h-8 shrink-0 items-center rounded-md px-1.5 text-[12px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11"
             >
               {t('transcript.viewExecution')}
             </button>

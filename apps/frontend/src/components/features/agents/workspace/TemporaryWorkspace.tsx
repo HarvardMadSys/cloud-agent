@@ -36,7 +36,7 @@ export function WorkspaceDownloadButton({ jobId }: { jobId: string }) {
         onClick={() => void download()}
         disabled={downloading}
         aria-busy={downloading || undefined}
-        className="ui-focus-ring inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-surface-hover disabled:cursor-wait disabled:opacity-70 [@media(pointer:coarse)]:min-h-11"
+        className="ui-button ui-button-secondary text-[13px] disabled:cursor-wait disabled:opacity-70"
       >
         <svg
           aria-hidden="true"

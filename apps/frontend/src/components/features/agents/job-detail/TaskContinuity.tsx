@@ -48,7 +48,7 @@ export function ContinueInNewTask({ job }: { job: AgentJob }) {
         onAuxClick={(event) => {
           if (event.button === 1) carry();
         }}
-        className="ui-focus-ring shrink-0 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-gray-700 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
+        className="ui-button ui-button-primary shrink-0 text-[13px]"
       >
         {t('composer.continueInNewTask')}
       </Link>
