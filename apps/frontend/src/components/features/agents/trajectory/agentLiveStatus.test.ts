@@ -566,17 +566,35 @@ describe('live agent status', () => {
       expect(agentLiveStatus(job, events)?.tool).toBeUndefined();
     });
 
+    /** `record` as the host stores it: the first 4,000 characters of its line. */
+    const stored = (record: AgentJobEventApi) => {
+      const text = String(record.payload?.text);
+      expect(text.length).toBeGreaterThan(4000);
+      return { ...record, payload: { text: text.slice(0, 4000) } };
+    };
+
     it('drops output whose record was cut, since the cut took the newest of it', () => {
       const long = part(3, running(`"callID":"b" ${'y'.repeat(9000)}`));
-      const text = String(long.payload?.text).slice(0, 4000);
-      const events = [
-        call('bash'),
-        part(2, running('step 1\n')),
-        { ...long, payload: { text, truncated: true } },
-      ];
+      const events = [call('bash'), part(2, running('step 1\n')), stored(long)];
       const tool = agentLiveStatus(job, events)?.tool;
       expect(tool).toMatchObject({ call: { id: 'cmd' }, outputCut: true });
       expect(tool?.output).toBeUndefined();
+    });
+
+    it('takes no long command for long output', () => {
+      const input = { command: 'z'.repeat(9000) };
+      const metadata = { output: 'step "1"\n' };
+      const tool = (state: Record<string, unknown>) =>
+        agentLiveStatus(job, [call('bash'), stored(part(2, state))])?.tool;
+      // The whole output came before the cut.
+      const kept = tool({ metadata, status: 'running', input });
+      expect(kept?.output).toBe('step "1"\n');
+      expect(kept?.outputCut).toBeUndefined();
+      // The cut came before any of it, so nothing is known.
+      const lost = tool({ status: 'running', input, metadata });
+      expect(lost).toMatchObject({ call: { id: 'cmd' } });
+      expect(lost?.output).toBeUndefined();
+      expect(lost?.outputCut).toBeUndefined();
     });
 
     it('reads no other tool’s metadata as output', () => {
