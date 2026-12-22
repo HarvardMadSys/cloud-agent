@@ -432,6 +432,67 @@ async def test_all_states_and_detail_include_safe_current_members(ledger_db, led
     assert await ledger_store.admin_sandboxes.detail("missing") is None
 
 
+async def test_every_reader_shows_one_group_alike(ledger_db, ledger_store):
+    """The list, its live inventory, the detail and the trajectory, on a filled row."""
+    origin = await seed(ledger_db, ledger_store, "asbx_alike")
+    historical = await _create_job(ledger_store, user_id=origin["user_id"], repo=origin["repo"])
+    await member(ledger_db, "asbx_alike", origin, 0)
+    await member(ledger_db, "asbx_alike", historical, None)
+    await ledger_store.sandbox.reconcile_thread_sandbox_observation(
+        **observation(origin, "asbx_alike"), resource_usage=sample(), terminal_count=2
+    )
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_runner_hosts (host, status, last_heartbeat_at) "
+            "VALUES ('runner-one', 'online', NOW())"
+        )
+        await conn.execute(
+            "UPDATE agent_threads SET title = 'Shown title', title_source = 'manual' WHERE id = $1",
+            origin["thread_id"],
+        )
+        await conn.execute(
+            """
+            UPDATE agent_sandboxes
+            SET stop_requested_at = NOW(), archived_at = NOW(), disk_limit_mib = 4096,
+                active_operation_count = 3, deletion_state = 'failed',
+                deletion_request_id = 'request-1', deletion_requested_at = NOW(),
+                deletion_archive_key = 'archive.tar', deletion_archive_version_id = 'version-1',
+                deletion_sha256 = $1, deletion_size_bytes = 4096, deletion_error = 'refused',
+                deletion_retry_exhausted_at = NOW(), deleted_at = NOW()
+            """,
+            "a" * 64,
+        )
+        await conn.execute(
+            "INSERT INTO agent_sandbox_events (sandbox_id, generation, event_type, source, details) "
+            "VALUES ('asbx_alike', 1, 'incident.oom', 'host', '{}')"
+        )
+
+    queries = ledger_store.admin_sandboxes
+    detail = await queries.detail("asbx_alike")
+    trajectory = await queries.trajectory("asbx_alike", cursor=None, limit=10)
+    listed = await queries.list_sandboxes(cursor=None, limit=10, state="all", include_archived=True)
+    live = await queries.inventory.read(cursor=None, state="all", include_archived=True, limit=10)
+    assert detail is not None and trajectory is not None
+
+    def shown(sandbox):
+        values = sandbox.model_dump()
+        # Aged against each read's own clock.
+        assert values["resource_usage"].pop("age_seconds") >= 0
+        return values
+
+    expected = shown(detail.sandbox)
+    unset = {name for name, value in expected.items() if value is None}
+    assert unset == {"last_incident", "last_incident_at"}
+    assert expected["title"] == "Shown title" and expected["host_status"] == "online"
+    assert expected["member_count"] == 1 and expected["terminal_count"] == 2
+    assert shown(trajectory.sandbox) == expected and trajectory.member_history_count == 2
+    assert [shown(sandbox) for sandbox in live.sandboxes] == [expected]
+    # The list alone names the newest incident.
+    [row] = [shown(sandbox) for sandbox in listed.sandboxes]
+    assert row.pop("last_incident") == "oom" and row.pop("last_incident_at") is not None
+    assert row == {name: value for name, value in expected.items() if name not in unset}
+
+
 async def test_trajectory_pages_stably_with_member_history_and_retained_tombstones(
     ledger_db, ledger_store
 ):

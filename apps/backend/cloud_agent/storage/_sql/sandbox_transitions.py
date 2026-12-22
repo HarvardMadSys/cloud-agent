@@ -253,8 +253,8 @@ RECORD_TERMINAL_OBSERVATION_GROUP_SQL = f"""
                     RETURNING TRUE
                     """
 
-#: Executed by ``request_admin_stop``, ``request_deleted_sessions_stop`` and
-#: ``request_move_out_stop``.
+#: Executed by ``_mark_stop_requested``, for ``request_admin_stop``,
+#: ``request_deleted_sessions_stop`` and ``request_move_out_stop``.
 REQUEST_GROUP_STOP_SQL = (
     f"UPDATE agent_sandboxes SET state = {GroupState.STOPPING.sql}, "
     "stop_requested_at = NOW(), idle_deadline = NULL, updated_at = NOW() WHERE id = $1"
