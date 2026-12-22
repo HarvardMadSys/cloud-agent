@@ -98,7 +98,7 @@ export function PasswordRules({ value, hint }: { value: string; hint: string }):
           <span
             key={rule.label}
             className={`inline-flex items-center gap-1.5 transition-colors ${
-              rule.met ? 'text-emerald-700 dark:text-emerald-400' : ''
+              rule.met ? 'text-status-success' : ''
             }`}
           >
             <span

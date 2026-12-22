@@ -6,6 +6,7 @@
 // adds and removes, and those lines. A trajectory row draws the one-line
 // form; the inspector and Detailed chat draw the whole call.
 
+import { CHANGE_INK } from '@/components/features/agents/changeInks';
 import { useT } from '@/components/providers';
 import { changeDiff, lastLines, lineRangeText, type ToolCallReading } from './toolCallReading';
 
@@ -38,7 +39,7 @@ export function DiffCounts({ reading }: { reading: ChangeReading }) {
           : t('toolCall.changedLines', { added, removed })
       }
     >
-      <span className="text-emerald-700 dark:text-emerald-400">+{added}</span>
+      <span className={CHANGE_INK.added}>+{added}</span>
       {reading.write ? null : (
         <>
           {' '}

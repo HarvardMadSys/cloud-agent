@@ -98,7 +98,7 @@ export function SshCheckDialog({
     >
       {done ? (
         <div className="mt-5">
-          <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
+          <p role="status" className="text-sm text-status-success">
             {t('ssh.verified', { name: server.name })}
           </p>
           <div className="mt-5 flex justify-end">

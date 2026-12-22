@@ -25,7 +25,7 @@ const STATUS: Record<SecurityCheckStatus, { label: string; text: string; dot: st
   },
   passed: {
     label: 'Passed',
-    text: 'text-emerald-700 dark:text-emerald-400',
+    text: 'text-status-success',
     dot: 'bg-emerald-500',
   },
 };
