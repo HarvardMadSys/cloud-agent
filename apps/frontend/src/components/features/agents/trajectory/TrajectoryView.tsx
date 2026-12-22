@@ -9,7 +9,7 @@
 // Selecting a row no longer opens an inline panel: the detail goes to the
 // right-hand inspector, so the list keeps its place while a step is read.
 
-import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
 import { useT } from '@/components/providers';
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
@@ -173,7 +173,8 @@ export function TrajectoryView({
     topKey: planView.topKey,
   });
   const { bringIntoView } = scroll;
-  const [foldCount, onFold] = useReducer((count: number) => count + 1, 0);
+  const list = useRef<MovingList>(null);
+  const onFold = useCallback(() => list.current?.expectFold(), []);
   const { toggle, toggleCurrent, toggleAll } = useSectionToggles(
     planView,
     selectedKey,
@@ -365,7 +366,7 @@ export function TrajectoryView({
       {/* A container, so a list the open inspector narrows gives its durations'
           room to the summaries rather than cutting both short. */}
       <div className="[container-type:inline-size]">
-        <MovingList filter={filter} folds={foldCount}>
+        <MovingList ref={list} filter={filter}>
           <TrajectoryList
             items={planView.items}
             steps={steps}

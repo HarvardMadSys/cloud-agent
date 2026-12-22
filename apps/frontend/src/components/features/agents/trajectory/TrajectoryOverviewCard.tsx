@@ -55,7 +55,9 @@ export function TrajectoryOverviewCard({
   useEffect(() => {
     if (!toggled.current) return;
     toggled.current = false;
-    headingRef.current?.focus();
+    // The list's header is always in view. Scrolled to where it is drawn on its way in,
+    // the list would creep.
+    headingRef.current?.focus({ preventScroll: true });
   }, [expanded]);
 
   return (
