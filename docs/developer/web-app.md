@@ -296,9 +296,13 @@ the room scrolls inside. With less room under the composer it opens above it
 when there is more room there, and in a window too short on both sides it
 opens against its control, over part of the composer. An open popover keeps
 its side while its content changes height, and stays against its control once
-it is there. The draft stays in view and nothing under the popover moves. The
-run settings panel asks for more room than 160px: 180px for its models and
-48px for its reasoning row, and on a phone 48px more for the agents' row. In a
+it is there. When the composer itself moves or changes size while a popover is
+open, as when a notice arrives beside it, the popover follows it and is placed
+again by the same rule, so it returns under the composer when the room is
+there. The draft stays in view and nothing under the popover moves. On a
+phone, where the agents are a row over the models, the run settings panel asks
+for more room than 160px: 180px for its models and 48px each for the agents'
+row and the reasoning row. In a
 phone's short window neither side of the composer has that, so there the panel
 opens against its chip, over the composer. The **+** menu is 280px wide; its **MCP servers**
 list has a search field from six servers on, and with none, **Add MCP server**

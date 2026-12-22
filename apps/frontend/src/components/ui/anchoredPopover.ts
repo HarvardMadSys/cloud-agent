@@ -66,12 +66,43 @@ function besideBox(
   return Math.max(edges.bottom - box.bottom, box.top - edges.top) >= needed ? box : trigger;
 }
 
+/** The numbers a placement is worked out from, to tell when they change. */
+function anchorKey(rects: DOMRect[], area: ReturnType<typeof visibleArea>): string {
+  return [
+    ...rects.flatMap((rect) => [rect.left, rect.top, rect.width, rect.height]),
+    area.left0,
+    area.top0,
+    area.viewportWidth,
+    area.viewportHeight,
+  ]
+    .map((value) => Math.round(value * 2) / 2)
+    .join(',');
+}
+
+/**
+ * Whether the box a popup is beside (`keep`, or else its trigger) is somewhere
+ * other than `last` has it, which it then records.
+ */
+function movedSince(
+  last: { current: string },
+  trigger: DOMRect,
+  keep: RefObject<HTMLElement | null> | undefined,
+  area: ReturnType<typeof visibleArea>,
+): boolean {
+  const now = anchorKey([keep?.current?.getBoundingClientRect() ?? trigger], area);
+  if (now === last.current) return false;
+  last.current = now;
+  return true;
+}
+
 /**
  * Whether the popup opens below. Below is where a popup is looked for, so it
  * goes there whenever `needed` fits, and otherwise on the side with more
  * room. An open popup stays on its side (`side`) while that still holds: its
  * content changing height, as a search narrows a list, must not move it
- * across its trigger.
+ * across its trigger. The caller forgets the side once the trigger or its box
+ * moves, so a popup that opened above in a moment with no room below goes
+ * below when the room is there.
  */
 export function opensBelow(
   room: { below: number; above: number },
@@ -153,7 +184,8 @@ function paint(
  * fits there (`preferredHeight`), else on the side with more room, never
  * wider or taller than the viewport, and
  * moved back inside it when the trigger is near an edge. Follows the trigger
- * on scroll (of any ancestor) and resize while `open`.
+ * while `open`, on scroll (of any ancestor), on resize, and wherever else the
+ * page's layout moves it.
  *
  * Fixed positioning lets the popup escape a table's overflow or a dialog's
  * clipping without a global z-index scheme or a scroll lock.
@@ -177,6 +209,8 @@ export function useAnchoredPopover(
   const side = useRef<'below' | 'above' | null>(null);
   /** An open popup that left `keepClear` for its trigger stays on its trigger. */
   const onTrigger = useRef(false);
+  /** Where the box the popup is beside was, in the window, when `side` was chosen. */
+  const sideChosenAt = useRef('');
 
   /** Whether the popup is open as far as the last effect knows. */
   const shown = useRef(false);
@@ -185,6 +219,7 @@ export function useAnchoredPopover(
     if (!open) {
       side.current = null;
       onTrigger.current = false;
+      sideChosenAt.current = '';
       setStyle(UNPLACED);
       return;
     }
@@ -212,7 +247,16 @@ export function useAnchoredPopover(
       const element = popoverRef.current;
       if (!trigger || !element) return;
       const rect = trigger.getBoundingClientRect();
-      const { left0, top0, viewportWidth, viewportHeight } = visibleArea();
+      const area = visibleArea();
+      const { left0, top0, viewportWidth, viewportHeight } = area;
+      // The side and the box are kept for a popup whose own content changes
+      // or whose page scrolls (`onScroll`), not for one whose box moved in the
+      // page or whose window changed: that is a new layout, placed as if the
+      // popup had just opened in it.
+      if (movedSince(sideChosenAt, rect, keepClear, area)) {
+        side.current = null;
+        onTrigger.current = false;
+      }
       // A popup shorter than `preferredHeight` needs only its own height.
       const needed = Math.min(element.scrollHeight || preferredHeight, preferredHeight);
       const clear = besideBox(rect, onTrigger.current ? null : keepClear?.current, needed, {
@@ -279,9 +323,34 @@ export function useAnchoredPopover(
         scrolled.set(event.target, [event.target.scrollTop, event.target.scrollLeft]);
         return;
       }
+      // A scroll moves the box without changing the layout: the popup keeps
+      // its side and goes with it.
+      const trigger = triggerRef.current;
+      if (trigger) {
+        movedSince(sideChosenAt, trigger.getBoundingClientRect(), keepClear, visibleArea());
+      }
       place();
     };
     place();
+    // The trigger and its box also move with no event to say so: a notice
+    // arriving above them, a line of text wrapping beside them, an entrance
+    // still running. Compare where they are once a frame, and place the popup
+    // again when that changed.
+    let frame = 0;
+    let lastSeen = '';
+    const follow = () => {
+      const trigger = triggerRef.current;
+      if (trigger) {
+        const rects = [trigger.getBoundingClientRect()];
+        const box = keepClear?.current?.getBoundingClientRect();
+        if (box) rects.push(box);
+        const seen = anchorKey(rects, visibleArea());
+        if (lastSeen && seen !== lastSeen) place();
+        lastSeen = seen;
+      }
+      frame = requestAnimationFrame(follow);
+    };
+    if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(follow);
     // What the popup's exit needs, kept while it is open: by the time this
     // effect is cleaned up React may already have taken the popup out of the
     // page (`leaveGhost`).
@@ -319,6 +388,7 @@ export function useAnchoredPopover(
           when: () => !shown.current || !popup.isConnected,
         });
       }
+      if (frame) cancelAnimationFrame(frame);
       document.removeEventListener('animationend', onSettled, true);
       observer?.disconnect();
       window.removeEventListener('resize', place);

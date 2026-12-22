@@ -6,8 +6,8 @@ import { expect, test } from './network-change';
 // its growing box, laid out by a browser. Every popover opens under the box,
 // on its control's side, where the box has 160px of room under it or the
 // popover is shorter than the room: New task's box, mid-page. A task's box
-// rests at the bottom of the window, so there they open above it. The run
-// settings panel asks for room for 180px of models. The + menu
+// rests at the bottom of the window, so there they open above it. On a phone
+// the run settings panel asks for room for 180px of models. The + menu
 // once spanned the composer; it, the Project picker and the run settings
 // panel opened above New task's box, over the page's heading or the draft;
 // Prompt options opened a tray that pushed the composer and the page down;

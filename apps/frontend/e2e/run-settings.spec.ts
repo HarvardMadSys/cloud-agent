@@ -145,6 +145,39 @@ for (const [name, viewport] of [
   });
 }
 
+// Choosing an agent can move the composer with no change to its size: a
+// notice arrives under it and the page centres again. The panel once stayed
+// where it was, over the box, and in a window this short it went above the
+// box and stayed there.
+for (const motion of ['reduce', 'no-preference'] as const) {
+  test(`the panel stays under the composer when choosing an agent moves the box (motion: ${motion})`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await page.setViewportSize({ width: 1400, height: 640 });
+    const chip = await arrive(page);
+    await chip.click();
+    const panel = page.getByRole('dialog', { name: CHIP });
+    await expect(panel).toBeVisible();
+    const gap = async () => {
+      const composer = (await page.locator('.ui-composer').boundingBox())!;
+      const placed = (await panel.boundingBox())!;
+      return Math.round(placed.y - (composer.y + composer.height));
+    };
+    await expect.poll(gap).toBe(8);
+    await panel
+      .getByRole('radiogroup', { name: 'Agent' })
+      .getByText('Codex', { exact: true })
+      .click();
+    await expect(chip).toHaveAccessibleDescription(/^Codex · /);
+    await expect.poll(gap).toBe(8);
+    // And it is still there once the page has settled.
+    await page.waitForTimeout(500);
+    expect(await gap()).toBe(8);
+    await expect(panel).toBeInViewport({ ratio: 1 });
+  });
+}
+
 test('a model is two clicks away, and the panel stays for the next choice', async ({ page }) => {
   await page.setViewportSize(LAPTOP);
   const chip = await arrive(page);
