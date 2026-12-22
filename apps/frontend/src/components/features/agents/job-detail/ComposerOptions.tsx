@@ -1,18 +1,11 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { MENU_POSITIONED } from '@/components/ui/menuStyles';
 import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
+import { useComposerPlacement } from '../composer/composerFrame';
 import { iconButtonSize, iconButtonTone } from '../composer/composerMenuStyles';
 
 /**
@@ -97,29 +90,27 @@ export function ComposerOptionsButton({
 }
 
 /**
- * The panel, a non-modal popover under or over its button. It opens beside
- * the composer box (`keepClear`) rather than over it, so the draft stays in
- * view next to an improved prompt, and the page under it does not move.
+ * The panel, a non-modal popover on its button's side. It opens beside the
+ * composer box (`useComposerPlacement`) rather than over it, so the draft
+ * stays in view next to an improved prompt, and the page under it does not
+ * move.
  * Rendered right after its button, so Tab goes from the button into it.
  */
 export function ComposerOptionsPanel({
   options,
-  keepClear,
   children,
 }: {
   options: ComposerOptions;
-  /** The composer box the button sits in. */
-  keepClear?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
-  const style = useAnchoredPopover(options.open, options.trigger, panel, {
-    gap: 8,
-    width: 384,
-    maxHeight: 440,
-    keepClear,
-  });
+  const style = useAnchoredPopover(
+    options.open,
+    options.trigger,
+    panel,
+    useComposerPlacement({ width: 384, maxHeight: 440 }),
+  );
   const { open, forced, trigger, dismiss } = options;
 
   useEffect(() => {

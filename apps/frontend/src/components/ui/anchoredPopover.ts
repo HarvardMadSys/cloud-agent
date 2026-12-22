@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 
 function sameStyle(a: CSSProperties, b: CSSProperties): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof CSSProperties>;
@@ -18,7 +18,11 @@ export interface AnchoredPopoverOptions {
   margin?: number;
   /** Tallest the popup may be; it scrolls inside beyond this. */
   maxHeight?: number;
-  /** Below this much room underneath, open above if there is more room there. */
+  /**
+   * The room the popup asks for underneath: with that much, or with all of a
+   * shorter popup's own height, it opens below. With less it opens above if
+   * there is more room there.
+   */
   preferredHeight?: number;
   /** Fixed popup width; by default at least the trigger's, up to `maxWidth`. */
   width?: number;
@@ -26,7 +30,8 @@ export interface AnchoredPopoverOptions {
   /**
    * A box around the trigger that the popup opens above or below, not over,
    * such as the composer a control sits in. The popup still lines up with the
-   * trigger's left edge, and follows the box as it grows. In a window too
+   * trigger's left edge, moved left where it would pass the box's right edge,
+   * and follows the box as it grows. In a window too
    * short for the popup on either side of the box, it opens against the
    * trigger and covers part of the box instead.
    */
@@ -59,6 +64,40 @@ function besideBox(
   return Math.max(edges.bottom - box.bottom, box.top - edges.top) >= needed ? box : trigger;
 }
 
+/**
+ * Whether the popup opens below. Below is where a popup is looked for, so it
+ * goes there whenever `needed` fits, and otherwise on the side with more
+ * room. An open popup stays on its side (`side`) while that still holds: its
+ * content changing height, as a search narrows a list, must not move it
+ * across its trigger.
+ */
+export function opensBelow(
+  room: { below: number; above: number },
+  needed: number,
+  side: 'below' | 'above' | null,
+): boolean {
+  const { below, above } = room;
+  if (side === 'below' && (below >= needed || below >= above)) return true;
+  if (side === 'above' && (above >= needed || above > below)) return false;
+  return below >= needed || below >= above;
+}
+
+/**
+ * The popup's left edge: its trigger's, moved left where a popup `width` wide
+ * would pass the right edge of the visible area (`edges`), or of the box it
+ * is beside (`clear`) when that box is wide enough to hold it.
+ */
+function leftEdge(
+  trigger: DOMRect,
+  clear: DOMRect,
+  width: number,
+  edges: { left: number; right: number },
+): number {
+  const inBox = clear !== trigger && clear.width >= width;
+  const right = Math.min(edges.right, inBox ? clear.right : Infinity);
+  return Math.max(edges.left, Math.min(trigger.left, right - width));
+}
+
 /** Write a placement to the live element before React's next commit. */
 function paint(
   element: HTMLElement,
@@ -77,8 +116,9 @@ function paint(
 }
 
 /**
- * Places a `position: fixed` popup against its trigger: below it, or above
- * when there is more room there, never wider or taller than the viewport, and
+ * Places a `position: fixed` popup against its trigger: below it when it
+ * fits there (`preferredHeight`), else on the side with more room, never
+ * wider or taller than the viewport, and
  * moved back inside it when the trigger is near an edge. Follows the trigger
  * on scroll (of any ancestor) and resize while `open`.
  *
@@ -100,9 +140,15 @@ export function useAnchoredPopover(
   }: AnchoredPopoverOptions = {},
 ): CSSProperties {
   const [style, setStyle] = useState<CSSProperties>(UNPLACED);
+  /** The side an open popup is on, which it keeps while it can. */
+  const side = useRef<'below' | 'above' | null>(null);
+  /** An open popup that left `keepClear` for its trigger stays on its trigger. */
+  const onTrigger = useRef(false);
 
   useLayoutEffect(() => {
     if (!open) {
+      side.current = null;
+      onTrigger.current = false;
       setStyle(UNPLACED);
       return;
     }
@@ -132,12 +178,12 @@ export function useAnchoredPopover(
       const rect = trigger.getBoundingClientRect();
       const { left0, top0, viewportWidth, viewportHeight } = visibleArea();
       // A popup shorter than `preferredHeight` needs only its own height.
-      const clear = besideBox(
-        rect,
-        keepClear?.current,
-        Math.min(element.scrollHeight || preferredHeight, preferredHeight),
-        { top: top0 + gap + margin, bottom: top0 + viewportHeight - gap - margin },
-      );
+      const needed = Math.min(element.scrollHeight || preferredHeight, preferredHeight);
+      const clear = besideBox(rect, onTrigger.current ? null : keepClear?.current, needed, {
+        top: top0 + gap + margin,
+        bottom: top0 + viewportHeight - gap - margin,
+      });
+      onTrigger.current = Boolean(keepClear?.current) && clear === rect;
       const base = origin();
 
       const widest = Math.max(0, viewportWidth - margin * 2);
@@ -147,14 +193,15 @@ export function useAnchoredPopover(
       // screen; before the first layout, assume the widest it may be.
       const measuredLength = element.offsetWidth || maxW;
       const actual = Math.min(Math.max(measuredLength, minWidth), maxW);
-      const intendedLeft = Math.max(
-        left0 + margin,
-        Math.min(rect.left, left0 + viewportWidth - actual - margin),
-      );
+      const intendedLeft = leftEdge(rect, clear, actual, {
+        left: left0 + margin,
+        right: left0 + viewportWidth - margin,
+      });
 
       const below = Math.max(0, top0 + viewportHeight - clear.bottom - gap - margin);
       const above = Math.max(0, clear.top - top0 - gap - margin);
-      const placeBelow = below >= preferredHeight || below >= above;
+      const placeBelow = opensBelow({ below, above }, needed, side.current);
+      side.current = placeBelow ? 'below' : 'above';
       // Whole pixels: a trigger can sit on a fraction of one, and a panel that
       // tall leaves the end of its scrolling list a fraction out of view.
       const height = Math.floor(Math.min(maxHeight, placeBelow ? below : above));

@@ -16,7 +16,7 @@ import {
 import { APIError } from '@/lib/utils/errors';
 import { agentConfig } from '@/test/connectionConfig';
 
-import { RunSetting, RunSettings } from './RunSettings';
+import { NewModelsJump, RunSetting, RunSettings } from './RunSettings';
 import { ModelChoices } from './RunSettingsChoices';
 import { useNewModels } from './useNewModels';
 
@@ -62,7 +62,7 @@ function Composer({
         unseen={newModels.unseen}
         summary={['Codex', 'own-model', '']}
       >
-        <RunSetting name="model">
+        <RunSetting name="model" lead={<NewModelsJump unseen={newModels.unseen} />}>
           <ModelChoices
             picker={{
               value: 'own-model',
@@ -192,13 +192,41 @@ describe('new models in the run settings', () => {
       'href',
       '/settings/models#settings-new-models',
     );
-    // Above the models, where the panel opens; the models keep focus, and the
-    // panel tells a screen reader that new models wait in it.
+    // Under the models, in the list's own scrolling area; the models keep
+    // focus, and the panel tells a screen reader that new models wait in it.
     const list = screen.getByRole('listbox', { name: 'Model' });
-    expect(section.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(section.parentElement).toBe(list.parentElement);
     expect(list).toHaveFocus();
     expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/^\d new models available$/);
     expect(addConnectionModel).not.toHaveBeenCalled();
+  });
+
+  it('are one press away from the top of the models, which says how many wait, until they are seen', async () => {
+    render(<Composer />);
+    const { panel, section } = await openPanel();
+    const jump = within(panel).getByRole('button', { name: '3 new models available' });
+    // Before the list: the first thing in the models' column.
+    const list = screen.getByRole('listbox', { name: 'Model' });
+    expect(jump.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(jump);
+    // The first Add has focus, which counts its model as seen.
+    expect(within(section).getByRole('button', { name: 'Add kept-b' })).toHaveFocus();
+    await waitFor(() =>
+      expect(within(panel).getByRole('button', { name: '2 new models available' })).toBeVisible(),
+    );
+    for (const model of ['kept-c', 'kept-d']) {
+      act(() =>
+        within(section)
+          .getByRole('button', { name: `Add ${model}` })
+          .focus(),
+      );
+    }
+    await waitFor(() =>
+      expect(within(panel).queryByRole('button', { name: /new models? available$/ })).toBeNull(),
+    );
+    // The models stay on offer under the list.
+    expect(within(section).getAllByRole('listitem')).toHaveLength(3);
   });
 
   it('are not seen by opening the panel alone: a panel closed before they were in view leaves them new', async () => {

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 02:15+0000\n"
+"POT-Creation-Date: 2026-12-22 04:09+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -568,55 +568,94 @@ msgid ""
 "Under the box, one row holds the **+** menu, **Prompt options**, one chip"
 " for the run settings and **Run**. The chip names the agent, the model "
 "and, where the model offers it, the reasoning effort (*Claude Code · "
-"glm-5.4 · Auto*). It opens one panel: the agent as segments at the top, "
-"the models as one list to search below them, and the reasoning effort as "
-"segments at the bottom. Nothing in the panel opens a layer of its own, so"
-" a model takes two clicks, and a choice leaves the panel open. The panel "
-"opens with focus on the model list, or on its search field once it lists "
-"eight models or more, and the arrow keys move in the list. Among the "
-"agents, the arrow keys move without choosing and Space or Enter chooses, "
-"since choosing an agent can move the composer onto a plan or drop a "
-"reasoning level. Escape closes the panel and gives focus back to the "
-"chip. **Run** with no model opens the panel on the model list. A dot on "
-"the chip says that new models are on offer, which the panel lists above "
-"the models (see [Models and the composer picker](#models-and-the-"
-"composer-picker)). **Improve prompt** and its clarifying questions are "
-"behind **Prompt options**, as in a conversation."
+"glm-5.4 · Auto*). It opens one panel, 520px wide: the agents as a list on"
+" the left, a row each; the models as one list to search on the right; and"
+" the reasoning effort as segments in a row under both. Neither list has a"
+" heading, so the room goes to the models. Each list scrolls on its own in"
+" a short window, and the reasoning row stays in view. On a phone the "
+"panel takes the window's width and the agents are one row over the "
+"models, scrolling sideways, so each model's line of figures stays on one "
+"line. Nothing in the panel opens a layer of its own, so a model takes two"
+" clicks, and a choice leaves the panel open. The panel opens with focus "
+"on the model list, or on its search field once it lists eight models or "
+"more, and the arrow keys move in the list. Among the agents, the arrow "
+"keys move without choosing and Space or Enter chooses, since choosing an "
+"agent can move the composer onto a plan or drop a reasoning level. Escape"
+" closes the panel and gives focus back to the chip. **Run** with no model"
+" opens the panel on the model list. A dot on the chip says that new "
+"models are on offer, which the panel lists under the models (see [Models "
+"and the composer picker](#models-and-the-composer-picker)). **Improve "
+"prompt** and its clarifying questions are behind **Prompt options**, as "
+"in a conversation."
 msgstr ""
 "文本框下方的一行依次是 **+** 菜单、**Prompt options**、一个运行设置按钮和 **Run**。这个按钮写明 "
-"agent、模型，以及模型支持时的推理强度（*Claude Code · glm-5.4 · Auto*）。点开后是一个面板：顶部用分段按钮选择 "
-"agent，下方是一个可搜索的模型列表，底部用分段按钮选择推理强度。面板里没有任何控件会再打开一层，所以换模型只需点两下，选好后面板仍然打开。面板打开时焦点在模型列表上；列表有八个或更多模型时，焦点在它的搜索框上；方向键在列表中移动。在"
+"agent、模型，以及模型支持时的推理强度（*Claude Code · glm-5.4 · Auto*）。点开后是一个 520px "
+"宽的面板：左侧是 agent 列表，每个 agent "
+"一行；右侧是一个可搜索的模型列表；两者下方的一行用分段按钮选择推理强度。两个列表都没有标题，空间留给模型。窗口较矮时两个列表各自滚动，推理强度那一行始终看得见。在手机上面板占满窗口宽度，agent"
+" "
+"排成模型上方的一行，可以横向滚动，这样每个模型的那行数字都能保持在一行内。面板里没有任何控件会再打开一层，所以换模型只需点两下，选好后面板仍然打开。面板打开时焦点在模型列表上；列表有八个或更多模型时，焦点在它的搜索框上；方向键在列表中移动。在"
 " agent 之间，方向键只移动焦点而不选择，按 Space 或 Enter 才选择，因为选择一个 agent "
 "可能让输入框改用套餐运行，或去掉一个推理强度。Escape 关闭面板并把焦点交回这个按钮。还没有模型时点 "
-"**Run**，面板会打开并定位到模型列表。按钮上的圆点表示有新模型可以添加，面板把它们列在模型列表上方（见[模型页面和输入框选择器"
+"**Run**，面板会打开并定位到模型列表。按钮上的圆点表示有新模型可以添加，面板把它们列在模型列表下方（见[模型页面和输入框选择器"
 "](#models-and-the-composer-picker)）。**改进提示词**和它的澄清问题收在 **Prompt options**"
 " 后面，与对话中一样。"
 
-#: ../developer/web-app.md:285
+#: ../developer/web-app.md:289
 msgid ""
-"The **+** menu is a popover 280px wide on its button: below it when 400px"
-" are free there, else on the side with more room, kept inside the window,"
-" and scrolling when the window is too short for all of it. Its **MCP "
-"servers** list has a search field from six servers on; with none, **Add "
-"MCP server** is its main action. **Prompt options** opens a popover lined"
-" up with its button, above or below the composer rather than over it, so "
-"the draft stays in view and nothing under it moves. In a window too short"
-" for it on either side of the composer, it opens against its button, over"
-" part of the composer. Their tooltips show below the buttons, clear of "
-"the project and branch row above them. The box is four lines high at "
-"rest, grows with the task to eight lines and then scrolls, and has no "
-"resize grip; its height eases over 160ms, and changes at once with "
-"reduced motion "
+"Every control in the row opens its popover the same way "
+"(`useComposerPlacement`): under the composer, 8px from it, lined up with "
+"the control's left edge, and moved left where it would pass the "
+"composer's right edge or the window's. It opens there when 160px are free"
+" under the composer, or when the popover is shorter than the room there "
+"is; a popover taller than the room scrolls inside. With less room under "
+"the composer it opens above it when there is more room there, and in a "
+"window too short on both sides it opens against its control, over part of"
+" the composer. An open popover keeps its side while its content changes "
+"height, and stays against its control once it is there. The draft stays "
+"in view and nothing under the popover moves. The run settings panel asks "
+"for more room than 160px: 180px for its models and 48px for its reasoning"
+" row, and on a phone 48px more for the agents' row. In a phone's short "
+"window neither side of the composer has that, so there the panel opens "
+"against its chip, over the composer. The **+** menu is 280px wide; its "
+"**MCP servers** list has a search field from six servers on, and with "
+"none, **Add MCP server** is its main action. **Prompt options** is 384px "
+"wide, the project list 560px, and the run settings panel 520px. The list "
+"of commands that `/` opens follows the same rule, at the composer's "
+"width, and stays beside the box in a short window, since the caret is in "
+"the box. The **+** and **Prompt options** tooltips show below the "
+"buttons, clear of the box's text "
+"([`composerFrame.ts`](../../apps/frontend/src/components/features/agents/composer/composerFrame.ts),"
+" "
+"[`anchoredPopover.ts`](../../apps/frontend/src/components/ui/anchoredPopover.ts))."
+" [`composer-popovers.spec.ts`](../../apps/frontend/e2e/composer-"
+"popovers.spec.ts) checks where each popover opens at 1440 x 900, 1084 x "
+"685 and phone widths, on New task and on a task page."
+msgstr ""
+"这一行里每个控件的弹出层都按同一条规则打开（`useComposerPlacement`）：在输入框下方，相距 "
+"8px，与控件的左边缘对齐；如果这样会超出输入框的右边缘或窗口的右边缘，就向左移。输入框下方有 160px "
+"空间时，或者弹出层比那里的空间矮时，它就在下方打开；比空间高的弹出层在内部滚动。输入框下方的空间不够、而上方空间更大时，它在输入框上方打开；窗口太矮、上下两侧都放不下时，它贴着控件打开，盖住输入框的一部分。已经打开的弹出层在内容高度变化时留在原来的一侧，一旦贴着控件打开，也就一直贴着控件。草稿一直看得见，弹出层下面的内容也不会移动。运行设置面板需要的空间不止"
+" 160px：模型要 180px，推理强度那一行要 48px，在手机上 agent 那一行还要 "
+"48px。手机上较矮的窗口里，输入框上下两侧都没有这么多空间，所以面板贴着它的按钮打开，盖住输入框。**+** 菜单宽 280px；其中的 "
+"**MCP servers** 列表从六个服务器起带有搜索框，一个服务器也没有时，**Add MCP server** "
+"是主要操作。**Prompt options** 宽 384px，项目列表宽 560px，运行设置面板宽 520px。输入 `/` "
+"打开的命令列表遵循同一条规则，宽度与输入框相同；窗口较矮时它留在输入框旁边，因为光标还在输入框里。**+** 和 **Prompt "
+"options** "
+"的工具提示显示在按钮下方，不会挡住输入框里的文字（[`composerFrame.ts`](../../apps/frontend/src/components/features/agents/composer/composerFrame.ts)、[`anchoredPopover.ts`](../../apps/frontend/src/components/ui/anchoredPopover.ts"
+")）。[`composer-popovers.spec.ts`](../../apps/frontend/e2e/composer-"
+"popovers.spec.ts) 在 1440 x 900、1084 x 685 "
+"和手机宽度下检查每个弹出层在新建任务页面和任务页面上打开的位置。"
+
+#: ../developer/web-app.md:315
+msgid ""
+"The box is four lines high at rest, grows with the task to eight lines "
+"and then scrolls, and has no resize grip; its height eases over 160ms, "
+"and changes at once with reduced motion "
 "([`useAutoGrow.ts`](../../apps/frontend/src/components/features/agents/composer/useAutoGrow.ts))."
 msgstr ""
-"**+** 菜单是挂在按钮上的弹出层，宽 280px：按钮下方有 400px "
-"空间时在下方打开，否则在空间更大的一侧打开，始终留在窗口内，窗口太矮、放不下全部内容时可以滚动。其中的 **MCP servers** "
-"列表从六个服务器起带有搜索框；一个服务器也没有时，**Add MCP server** 是主要操作。**Prompt options** "
-"打开的弹出层与它的按钮对齐，位于输入框的上方或下方而不是盖在上面，所以草稿一直看得见，下面的内容也不会移动。窗口太矮、输入框上下两侧都放不下它时，它贴着按钮打开，盖住输入框的一部分。这两个按钮的工具提示显示在按钮下方，不会挡住上面那一行的项目和分支。文本框静止时有四行高，随着任务描述增长到八行，之后滚动，也没有调整大小的拖动角；高度变化用"
-" 160ms "
+"文本框静止时有四行高，随着任务描述增长到八行，之后滚动，也没有调整大小的拖动角；高度变化用 160ms "
 "过渡，开启减少动态效果时立即变化（[`useAutoGrow.ts`](../../apps/frontend/src/components/features/agents/composer/useAutoGrow.ts)）。"
 
-#: ../developer/web-app.md:299
+#: ../developer/web-app.md:320
 msgid ""
 "[`new-task-first-screen.spec.ts`](../../apps/frontend/e2e/new-task-first-"
 "screen.spec.ts) measures the first screen in Chromium, with a first "
@@ -642,15 +681,15 @@ msgstr ""
 " 和 "
 "[`PickerList.tsx`](../../apps/frontend/src/components/features/agents/composer/PickerList.tsx)。"
 
-#: ../developer/web-app.md:309
+#: ../developer/web-app.md:330
 msgid "Conversation view"
 msgstr "对话视图"
 
-#: ../developer/web-app.md:311
+#: ../developer/web-app.md:332
 msgid "The turn the page shows"
 msgstr "页面显示的轮次"
 
-#: ../developer/web-app.md:313
+#: ../developer/web-app.md:334
 #, python-brace-format
 msgid ""
 "A task page shows its conversation up to the newest turn. Its address "
@@ -668,11 +707,11 @@ msgstr ""
 "job，保留查询参数和片段，并改为加载那一轮。后续消息、目标轮次或另一个标签页开始了更新的一轮时，页面也会这样移到那一轮。每次移动都替换浏览器历史记录中的当前条目，所以后退会离开这个对话；重新加载会打开最新一轮，页脚的计数和"
 " **Changes** 也按这一轮读取。"
 
-#: ../developer/web-app.md:322
+#: ../developer/web-app.md:343
 msgid "Opening a task"
 msgstr "打开任务"
 
-#: ../developer/web-app.md:324
+#: ../developer/web-app.md:345
 msgid ""
 "Opening a task from the sidebar, or with **Run**, is a navigation, and "
 "the page on screen would stay until the route's own request had answered."
@@ -693,7 +732,7 @@ msgstr ""
 " **Run** "
 "后，轮廓以刚发送的消息开头，随后由对话的第一条消息取代它的位置。任务的首次读取进行期间，页面也显示同样的轮廓；直接打开地址时没有标题（`taskOpening.ts`、`TaskOpeningView.tsx`）。在地址到达所打开的任务或转到别处之前，侧边栏标出的是正在打开的那一行，而不是读者离开的那一行。连续点击两行时，第一次点击的页面晚到也不会改变标记，仍标出第二行（`useActiveRowKey.ts`）。"
 
-#: ../developer/web-app.md:337
+#: ../developer/web-app.md:358
 msgid ""
 "The click starts the task's reads, its turn and the conversation page it "
 "opens on, beside the route's request rather than after it. A mouse "
@@ -708,11 +747,11 @@ msgstr ""
 "就会预先读取它们；触摸则在点按时读取。预先读取的结果只供一次打开使用，期限 10 "
 "秒；如果所有者的变更流报告了变更，会更早丢弃。变更流未处于实时状态时，比如部署没有变更流，或变更流正在重连，没有什么会丢弃它，所以已经返回的预先读取不会被使用，点击时会重新读取（`AgentReadScope.prefetch`、`useRowOpening.ts`）。"
 
-#: ../developer/web-app.md:346
+#: ../developer/web-app.md:367
 msgid "The header's controls"
 msgstr "页头的控件"
 
-#: ../developer/web-app.md:348
+#: ../developer/web-app.md:369
 msgid ""
 "The view tabs, **Activity**, **Changes**, **Stop** and the workspace "
 "toggle share one row, and the header keeps its height when **Changes** "
@@ -733,7 +772,7 @@ msgstr ""
 "只显示图标，它的文字标签用作可访问名称和提示文字；**Stop** 去掉 Esc 提示，它的提示文字里仍写着这个键。如果连这些控件也放不下，比如在"
 " 320px 宽的手机上，或在 768px 屏幕上侧边栏展开时，控件仍会换到第二行。"
 
-#: ../developer/web-app.md:359
+#: ../developer/web-app.md:380
 msgid ""
 "The title row ends with one status pill for the shown turn's run "
 "(`RunStatusPill.tsx`). It reads **Queued**, **Setting up**, **Starting "
@@ -766,11 +805,11 @@ msgstr ""
 " agent CLI 最后的 `result` 记录到任务结束，平台在保存工作区，这段时间运行状态是 **Finishing**。**Stop**"
 " 是次要按钮，图标是一个方块，这样它不会和消息框的发送按钮抢注意力；运行结束之前它一直显示。"
 
-#: ../developer/web-app.md:379
+#: ../developer/web-app.md:400
 msgid "The width of Chat"
 msgstr "Chat 的宽度"
 
-#: ../developer/web-app.md:381
+#: ../developer/web-app.md:402
 msgid ""
 "Chat's transcript and its message box share one column, 48rem (768px) "
 "wide and centred. It does not grow where Chat has more room, and it takes"
@@ -796,11 +835,11 @@ msgstr ""
 "占用检查器留下的全部宽度（[`TranscriptOverlays.tsx`](../../apps/frontend/src/components/features/agents"
 "/job-detail/TranscriptOverlays.tsx)）。"
 
-#: ../developer/web-app.md:394
+#: ../developer/web-app.md:415
 msgid "A sent follow-up"
 msgstr "发送后的后续消息"
 
-#: ../developer/web-app.md:396
+#: ../developer/web-app.md:417
 msgid ""
 "A follow-up that starts the next turn appears at the end of the "
 "transcript as soon as it is sent, dimmed and marked **Sending…** until "
@@ -817,7 +856,7 @@ msgstr ""
 "开始下一轮的后续消息一发出就出现在对话记录末尾，在服务器收到之前显示为浅色并标着 "
 "**Sending…**，消息框也会立即清空。服务器答复之前，浏览器把这段文字保留为该对话的草稿，所以发送期间重新加载页面，文字仍在。发送失败时，文字回到消息框，排在之后输入的内容前面，失败原因显示在消息框下方。不加修改再次发送时，请求沿用原来的幂等键，所以已经到达服务器的发送不会重复。这条消息一直留在对话记录末尾，直到页面读取了新的一轮，由那一轮自己的副本取代它。轮次运行期间发送的消息会留在消息框里，直到服务器答复，然后显示在消息框上方的队列中。"
 
-#: ../developer/web-app.md:408
+#: ../developer/web-app.md:429
 msgid ""
 "A message sent into the running turn with **Steer now** shows where the "
 "turn took it, as the owner's bubble marked **Steer · during step N**, and"
@@ -843,7 +882,7 @@ msgstr ""
 "**Steer**。在宽度小于 640 px 的屏幕上，标记最多占它所在 Trajectory "
 "行的五分之二，放不下的部分以省略号结尾，完整文字在它的提示中（[`SteerBadge.tsx`](../../apps/frontend/src/components/features/agents/trajectory/SteerBadge.tsx)）。"
 
-#: ../developer/web-app.md:423
+#: ../developer/web-app.md:444
 msgid ""
 "The new turn's workspace status cannot be read until a host takes the "
 "turn: the server answers `available: false`. Until the turn leaves the "
@@ -855,7 +894,7 @@ msgstr ""
 "false`。在这一轮离开队列、或者对它的某次读取找到工作区之前，页头的 **Changes** 计数和上一轮的 **View changes**"
 " 保留上一轮读到的状态。"
 
-#: ../developer/web-app.md:428
+#: ../developer/web-app.md:449
 msgid ""
 "Sources: "
 "[`useConversationQueue.ts`](../../apps/frontend/src/components/features/agents"
@@ -870,11 +909,11 @@ msgstr ""
 " 和 "
 "[`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/workspace/useTurnGitMetadata.ts)。"
 
-#: ../developer/web-app.md:432
+#: ../developer/web-app.md:453
 msgid "The composer's layout"
 msgstr "输入框的布局"
 
-#: ../developer/web-app.md:434
+#: ../developer/web-app.md:455
 msgid ""
 "Under the message box, one row holds the **+** menu, **Prompt options**, "
 "the model and reasoning pickers, and **Steer now** or Send. The row is a "
@@ -889,16 +928,17 @@ msgstr ""
 "36rem 时（例如旁边打开了工作区或检查器），它会隐藏重复控件名称的文字，例如 **Reasoning** 和 **Auto "
 "only**，并截短模型名称，使这一行不换行。手机上仍是两行。"
 
-#: ../developer/web-app.md:442
+#: ../developer/web-app.md:463
 msgid ""
-"The message box starts at one line, grows to eight and then scrolls. The "
-"**+** menu and **Prompt options** open as popovers here too, the menu "
-"above its button and the options above the composer."
+"The message box starts at one line, grows to eight and then scrolls. Its "
+"popovers (the **+** menu, **Prompt options**, the model and the reasoning"
+" level) follow the new-task composer's rule. This composer rests at the "
+"bottom of the window with no room under it, so they open above it."
 msgstr ""
-"消息框起初只有一行，增长到八行，之后滚动。**+** 菜单和 **Prompt options** "
-"在这里也以弹出层打开，菜单在按钮上方，选项在输入框上方。"
+"消息框起初只有一行，增长到八行，之后滚动。它的弹出层（**+** 菜单、**Prompt "
+"options**、模型和推理强度）遵循新建任务输入框的规则。这个输入框停在窗口底部，下方没有空间，所以它们在输入框上方打开。"
 
-#: ../developer/web-app.md:446
+#: ../developer/web-app.md:468
 msgid ""
 "On the Trajectory and Context tabs the composer is one line high, with no"
 " controls, until it is used. Focus, a draft, an attachment or open prompt"
@@ -921,7 +961,7 @@ msgstr ""
 " 8rem 高。收起时，如果服务器拒绝了某条消息，这一行会显示 **Not sent**，原因在列表里。Chat "
 "中输入框始终完整，队列保持展开，除非读者收起过它。"
 
-#: ../developer/web-app.md:458
+#: ../developer/web-app.md:480
 msgid ""
 "A status line 28px high sits on the message box's top edge. It says how "
 "many of the shown turn's to-dos are done (**To-dos 6 of 6**), which opens"
@@ -949,7 +989,7 @@ msgstr ""
 " 28px，正在跟随末尾的读者仍停在末尾。沙箱因无活动而停止的说明，要等读者开始输入后才显示在这一行上方（[空闲的沙箱](#idle-"
 "sandboxes-and-tasks-that-cant-continue)）。"
 
-#: ../developer/web-app.md:475
+#: ../developer/web-app.md:497
 msgid ""
 "With the turn rail, **Back to bottom** sits under it, 16px above the "
 "composer, in the 2.5rem the column leaves the rail at its right. Without "
@@ -965,7 +1005,7 @@ msgstr ""
 "中。没有导轨时，它位于输入框上边缘的右端、状态行上方，处在一条页面底色的带子里：对话记录离开末尾期间，输入框向上延伸出这条带子，对话记录像从输入框下方滚过一样从它下方滚过，这一栏保持完整宽度（`TranscriptOverlays.tsx`）。无论哪种情况，它既不会盖住文字，也不会盖住每一行右侧边缘的"
 " **Show tool call** 和 **View execution**。它不透明，带有阴影。"
 
-#: ../developer/web-app.md:484
+#: ../developer/web-app.md:506
 msgid ""
 "The row that holds the chat column and its side panels is a grid of one "
 "row. The chat column is the first track, `minmax(0, 1fr)`, and each pane "
@@ -988,7 +1028,7 @@ msgstr ""
 "面板，检查栏里没有内容伸到面板下面。这一行会裁掉溢出的内容，并且不能滚动（`JobDetail.tsx` 里的 `overflow: "
 "clip`）。对话记录里只给屏幕阅读器的状态文字相对聊天栏定位，位于对话记录的滚动区域之外，所以这一行在末尾以下还有内容。有操作把这些文字滚入视野时，这一行就会滚动：聊天栏上移，输入框下方留下一条空白，直到重新加载页面。"
 
-#: ../developer/web-app.md:497
+#: ../developer/web-app.md:519
 msgid ""
 "The composer's sticky block, its status line included, takes in the chat "
 "column's 16px bottom padding (`JobComposer.tsx`). The block ends at the "
@@ -1001,7 +1041,7 @@ msgstr ""
 "的内边距也包了进来（`JobComposer.tsx`）。无论对话记录停在末尾，还是读者正往回滚，这个区块都止于对话记录的下边缘，所以输入框在两种状态之间保持不动。以前它位于这段内边距之上，读者一开始往回滚，区块就下沉"
 " 16px，回到末尾时又升回来。"
 
-#: ../developer/web-app.md:504
+#: ../developer/web-app.md:526
 msgid ""
 "[`steady-layout.spec.ts`](../../apps/frontend/e2e/steady-layout.spec.ts) "
 "checks these in a browser at 1046x685, with a run streaming."
@@ -1009,11 +1049,11 @@ msgstr ""
 "[`steady-layout.spec.ts`](../../apps/frontend/e2e/steady-layout.spec.ts) "
 "在浏览器中以 1046x685 的窗口、在运行持续输出时检查以上各点。"
 
-#: ../developer/web-app.md:507
+#: ../developer/web-app.md:529
 msgid "Files sent with a prompt"
 msgstr "随提示发送的文件"
 
-#: ../developer/web-app.md:509
+#: ../developer/web-app.md:531
 msgid ""
 "A prompt that carried files shows them as chips over its bubble: a file's"
 " name and size, and an uploaded folder as one chip with its file count. "
@@ -1028,7 +1068,7 @@ msgstr ""
 "`attachments`，对话历史也会为较早的轮次返回它。agent 在沙箱的 `/uploads` "
 "下读取这些文件，而工作区浏览器不列出这个目录，所以标签在悬停提示中给出这个路径，点击不会打开任何东西。仍在发送中的后续消息，在页面读到它的轮次之前不显示标签。"
 
-#: ../developer/web-app.md:517
+#: ../developer/web-app.md:539
 msgid ""
 "Sources: "
 "[`SentAttachments.tsx`](../../apps/frontend/src/components/features/agents/conversation/SentAttachments.tsx)"
@@ -1039,11 +1079,11 @@ msgstr ""
 " 和 "
 "[`attachedFiles.ts`](../../apps/frontend/src/components/features/agents/adapt/attachedFiles.ts)。"
 
-#: ../developer/web-app.md:520
+#: ../developer/web-app.md:542
 msgid "The turn rail"
 msgstr "轮次导航条"
 
-#: ../developer/web-app.md:522
+#: ../developer/web-app.md:544
 msgid ""
 "The rail sits in the Chat column's right gutter when the conversation has"
 " at least two visible turns, the column is at least 720px wide, the "
@@ -1062,7 +1102,7 @@ msgstr ""
 "token 数。标记之间保持 24px "
 "间距；放不下时，导轨自己滚动，哪一端还有更多标记，哪一端就渐隐。指针或键盘焦点停在导轨上时，其他标记会变深，便于看清。"
 
-#: ../developer/web-app.md:532
+#: ../developer/web-app.md:554
 msgid ""
 "Each mark is one turn, however many attempts, messages and tool calls it "
 "holds. The rail lists the turns the page has loaded, and **Load older "
@@ -1071,7 +1111,7 @@ msgstr ""
 "每个标记对应一轮，不管这一轮包含多少次 attempt、多少条消息和工具调用。导轨列出页面已加载的轮次，**Load older "
 "history** 会加入更早的轮次。"
 
-#: ../developer/web-app.md:536
+#: ../developer/web-app.md:558
 msgid ""
 "A mark's preview shows the question as sent and, once the turn has ended,"
 " the attempt's last visible reply, capped at 50 and 120 characters, "
@@ -1087,7 +1127,7 @@ msgstr ""
 "或工作区。悬停和跳转都不发送请求。导轨是一个带名称的导航区域，由按钮组成，只有一个标记在 Tab 顺序中；方向键、Home 和 End "
 "可以到达其他标记，当前标记带有 `aria-current`。"
 
-#: ../developer/web-app.md:545
+#: ../developer/web-app.md:567
 msgid ""
 "A hovered mark's preview closes within 100ms after the pointer leaves the"
 " rail and the preview. Tab enters the rail on the current mark, and a "
@@ -1106,11 +1146,11 @@ msgstr ""
 "attempt 时，还会提供该 attempt 的编号。无论状态如何，标记看起来都一样。跳转之后，一个 polite "
 "实时区域会播报该轮；如果该轮不在页面上，位置保持不变，并显示一条可见的提示，说明无法定位到它。"
 
-#: ../developer/web-app.md:555
+#: ../developer/web-app.md:577
 msgid "Reading position"
 msgstr "阅读位置"
 
-#: ../developer/web-app.md:557
+#: ../developer/web-app.md:579
 msgid ""
 "The transcript either follows new output or holds the reader's text in "
 "place. It opens following, and follows again after **Back to bottom**, a "
@@ -1126,7 +1166,7 @@ msgstr ""
 "会固定位置；这时新内容只会在 **Back to bottom** 上加一个圆点作为标记（按钮的标签和圆点的提示文字都称它为 **New "
 "content below**），不会把读者拉回去。切换到 Trajectory 再切回来位置不变，重新加载则打开在末尾。"
 
-#: ../developer/web-app.md:565
+#: ../developer/web-app.md:587
 #, python-format
 msgid ""
 "The reading area is the visible transcript above the sticky composer. Its"
@@ -1137,7 +1177,7 @@ msgstr ""
 "阅读区是吸附的输入框上方可见的那部分对话记录。阅读线位于阅读区从上往下 20% 处，且距顶部不超过 "
 "96px。正在阅读的轮次，是起点位于这条线上方的最后一轮；对话记录处于末尾时，则是最新的一轮。"
 
-#: ../developer/web-app.md:570
+#: ../developer/web-app.md:592
 msgid ""
 "Only wheel, touch, scrollbar drag and scroll keys outside a text field "
 "count as the reader scrolling. They cancel a pending jump at once, and "
@@ -1170,7 +1210,7 @@ msgstr ""
 "scroll.spec.ts) 在浏览器中检查这一点、**Back to bottom** "
 "的位置以及导轨的悬停效果。对话记录自身的滚动都是瞬时的，从不使用动画：动画会和读者的操作冲突，而持续到来的输出也会不断移动动画的目标位置。"
 
-#: ../developer/web-app.md:592
+#: ../developer/web-app.md:614
 msgid ""
 "The Trajectory's step list follows the same rules "
 "(`useTrajectoryScroll.ts`). While a run is live the list opens at its end"
@@ -1194,7 +1234,7 @@ msgstr ""
 "的列表后算作新步骤。搜索没有匹配时，位置和跟随状态都保持不变。运行已经结束时，列表打开后停在页面滚动条当时所在的位置；在读者滚动或打开步骤之前，fork"
 " 继承的步骤会加在上方，而不移动滚动位置。"
 
-#: ../developer/web-app.md:604
+#: ../developer/web-app.md:626
 msgid ""
 "The transcript and the rail render from the same turn descriptions "
 "(`conversationTurnNavigation.ts`), so every mark has a body to land on. "
@@ -1217,17 +1257,17 @@ msgstr ""
 "在每个流式事件到达时都会重新推导导轨的条目；没有标记变化时，`sameNavigationEntries` 会把上一次的数组交给 memo "
 "化的导轨，所以给条目新增字段时，也必须在那里加入比较。"
 
-#: ../developer/web-app.md:616
+#: ../developer/web-app.md:638
 msgid "Run status in the transcript"
 msgstr "对话记录中的运行状态"
 
-#: ../developer/web-app.md:618
+#: ../developer/web-app.md:640
 msgid ""
 "Rows that report the run's progress, rather than the agent's work, take "
 "one row each (`StatusRows.tsx`, `transcriptStatus.ts`):"
 msgstr "报告运行进度（而非 agent 工作内容）的行，每类只占一行（`StatusRows.tsx`、`transcriptStatus.ts`）："
 
-#: ../developer/web-app.md:621
+#: ../developer/web-app.md:643
 msgid ""
 "Sandbox setup is one row. While the sandbox is prepared it reads "
 "**Setting up sandbox…** with the seconds since the first setup phase, and"
@@ -1242,7 +1282,7 @@ msgstr ""
 "ready**，并显示准备用了多久。这一行带有每个阶段的阅读锚点。**Detailed** "
 "视图把各阶段逐行列出。因失败或被停止而没有准备就绪的过程，同样每个阶段一行，让失败的那一步保持可见。"
 
-#: ../developer/web-app.md:628
+#: ../developer/web-app.md:650
 msgid ""
 "The model provider's retries of one request (`api_retry` lifecycle "
 "events) fold into one row that updates in place, such as \"The model "
@@ -1257,7 +1297,7 @@ msgstr ""
 "18s.”。倒计时从最新一条通知记录的时间和延迟算起。这一行之后一旦出现任何内容，它就改用过去时：“The model provider was "
 "busy. Retried 6 times.”。503 显示为暂时不可用。这一行没有 Stop 按钮，使用页面上的 Stop 即可。"
 
-#: ../developer/web-app.md:635
+#: ../developer/web-app.md:657
 msgid ""
 "Diagnostics show only in the **Detailed** view: a Claude Code "
 "`[ede_diagnostic]` reason in an error result, the host's count of a "
@@ -1270,7 +1310,7 @@ msgstr ""
 "对一轮中失败工具调用的计数（“1 tool call failed”），以及 `shared_tool_errors_observed` "
 "里程碑。失败的调用仍在它自己的标签上可见。错误结果中还有其他原因时，Chat 显示那些原因。"
 
-#: ../developer/web-app.md:640
+#: ../developer/web-app.md:662
 msgid ""
 "While the selected attempt runs, one line says what the agent is doing, "
 "and it is the last line of the Chat transcript. While a tool call runs, "
@@ -1313,7 +1353,7 @@ msgstr ""
 "中，如果正在运行的调用或正在流式输出的回答已经是列表的最后一步，就由那一步自己的行计时，列表不会把它写两遍（`TrajectoryLiveRow.tsx`）。列表只显示一个"
 " subagent 的步骤时，这一行显示在输入框上方。Chat 的最后一行是重试行时，这一行会隐藏，因为重试行已经说明了正在发生什么。"
 
-#: ../developer/web-app.md:664
+#: ../developer/web-app.md:686
 msgid ""
 "Between **Sandbox ready** and the agent's first output, the status line "
 "and the header's pill name each step from recorded events, never from a "
@@ -1322,7 +1362,7 @@ msgstr ""
 "从 **Sandbox ready** 到 agent "
 "的第一条输出，状态行和标题行的状态标签按记录的事件写出每一步，从不靠计时推断（`agentLiveStatus.ts`）："
 
-#: ../developer/web-app.md:668
+#: ../developer/web-app.md:690
 msgid ""
 "**Starting Claude Code…**, with the name of the turn's agent, counts from"
 " `workspace_ready`, after which the host starts the agent's CLI. For "
@@ -1336,7 +1376,7 @@ msgstr ""
 "`turn_started` 时，CLI 可能仍在启动。其他 CLI 这时都已经应答过握手，所以它们的这一步持续到 "
 "`turn_started`。状态标签显示 **Starting agent**。"
 
-#: ../developer/web-app.md:674
+#: ../developer/web-app.md:696
 msgid ""
 "**Waiting for the first response…** counts from that record until the "
 "agent's first recorded text, reasoning or tool call. The pill reads "
@@ -1348,13 +1388,13 @@ msgstr ""
 "的第一段文本、推理或第一次工具调用。状态标签显示 **Awaiting reply**。如果后续轮次的 CLI 进程仍在运行（该 attempt "
 "的 `started` 记录里 `resident_state` 是 `live`），则在 `workspace_ready` 时直接进入这一步。"
 
-#: ../developer/web-app.md:680
+#: ../developer/web-app.md:702
 msgid ""
 "The line gives no prompt size, because no event reports one before the "
 "first response."
 msgstr "这一行不写提示词大小，因为第一个响应之前没有事件报告它。"
 
-#: ../developer/web-app.md:683
+#: ../developer/web-app.md:705
 msgid ""
 "In the Trajectory, the host's count of failed tool calls is the last step"
 " of its attempt, and it names how the run ended, read from the turn's row"
@@ -1375,11 +1415,11 @@ msgstr ""
 "如何结束时（轮次仍在收尾，或已被后来的 attempt 取代），这一步显示为灰色的 **Tool "
 "errors**（`runOutcome.ts`）。"
 
-#: ../developer/web-app.md:693
+#: ../developer/web-app.md:715
 msgid "To-dos and subagents"
 msgstr "待办和子代理"
 
-#: ../developer/web-app.md:695
+#: ../developer/web-app.md:717
 msgid ""
 "The **To-dos and subagents** pane shows the selected turn and attempt's "
 "latest to-do list and delegated agents, when either has recorded data. "
@@ -1398,7 +1438,7 @@ msgstr ""
 "之间调整，并保存在浏览器中（`agents.activity.width`）。宽度不足 1024px 时，它是盖在页面上的浮层。离开 Chat "
 "会关闭它。它与工作区、检查器和子 agent 面板共用右侧区域：打开它会关闭工作区和检查器，子 agent 面板会让位给它。"
 
-#: ../developer/web-app.md:706
+#: ../developer/web-app.md:728
 msgid ""
 "The to-do list has one heading, the name of the call that recorded it, "
 "with its progress (**6 of 6**), and each to-do has one mark: a check once"
@@ -1418,11 +1458,11 @@ msgstr ""
 "/job-detail/JobActivityPane.tsx) 和 "
 "[`ToolActivityDetails.tsx`](../../apps/frontend/src/components/features/agents/conversation/ToolActivityDetails.tsx)。"
 
-#: ../developer/web-app.md:715
+#: ../developer/web-app.md:737
 msgid "A subagent's reply, under **Returned to the main agent**, comes from:"
 msgstr "子 agent 的回复显示在 **Returned to the main agent** 下，来源如下："
 
-#: ../developer/web-app.md:717
+#: ../developer/web-app.md:739
 msgid ""
 "Claude Code's Agent or Task, and OpenCode's and Kilo's task: the call's "
 "own result (Claude also records the agent's status);"
@@ -1430,15 +1470,15 @@ msgstr ""
 "Claude Code 的 Agent 或 Task，以及 OpenCode 和 Kilo 的 task：调用本身的结果（Claude 还会记录该"
 " agent 的状态）；"
 
-#: ../developer/web-app.md:719
+#: ../developer/web-app.md:741
 msgid "Codex: the message of the agent state its `wait` call reports;"
 msgstr "Codex：其 `wait` 调用报告的 agent 状态中的消息；"
 
-#: ../developer/web-app.md:720
+#: ../developer/web-app.md:742
 msgid "pi: nothing, since it has no subagents."
 msgstr "pi：无，因为它没有子 agent。"
 
-#: ../developer/web-app.md:722
+#: ../developer/web-app.md:744
 msgid ""
 "A tool from an MCP server is never shown as a task list or subagent, "
 "whatever its name. Trajectory links a child step to its delegating step "
@@ -1448,7 +1488,7 @@ msgstr ""
 "来自 MCP 服务器的工具，不管叫什么名字，都不会显示为任务列表或子 agent。Trajectory "
 "通过运行时的归属记录把子步骤链接到委派它的步骤：Claude Code 记录委派调用，Codex 记录子 agent 的线程。"
 
-#: ../developer/web-app.md:727
+#: ../developer/web-app.md:749
 msgid ""
 "In the Chat column, a run of tool calls is a list of chips that wraps "
 "onto as many rows as it needs, so no chip sits past the column's edge. "
@@ -1474,7 +1514,7 @@ msgstr ""
 "视图一开始就是展开的。被折叠的调用仍然保留阅读锚点，叠放在显示数量的那个标签上（`ToolChipList.tsx`）。子 agent "
 "自己的调用也按同样的方式折叠，在它的对话和它的方框里都是如此。"
 
-#: ../developer/web-app.md:742
+#: ../developer/web-app.md:764
 msgid ""
 "A chip starts with an icon for the kind of call: a read, a search, a "
 "command, an edit, the web, a subagent, a task list, an MCP tool or "
@@ -1505,7 +1545,7 @@ msgstr ""
 "**Skipped**，同样是灰色（见下文）。仍在等待的调用显示一个转动的圆弧，没有记录结果的调用显示一个虚线圆圈。启动子 agent "
 "的调用显示为紫色（`ToolCallChip.tsx`、`TranscriptFold`）。"
 
-#: ../developer/web-app.md:759
+#: ../developer/web-app.md:781
 msgid ""
 "Selecting a chip opens that call's own step in the inspector, whose "
 "**Hierarchy** leads up to the message that made it "
@@ -1542,7 +1582,7 @@ msgstr ""
 "stderr "
 "的末尾（`toolCallReading.ts`、`ToolCallReadingView.tsx`、`toolStepReading.ts`）。"
 
-#: ../developer/web-app.md:779
+#: ../developer/web-app.md:801
 msgid ""
 "Claude Code reports a call it stopped as a failed result whose text tells"
 " the model so, such as \"[Request interrupted by user for tool use]\", "
@@ -1569,7 +1609,7 @@ msgstr ""
 "记录被中断的调用时就是这样）是调用自己的输出，按输出显示（`stopNotice.ts`、`CallLogEntry.tsx`、`ToolRun.tsx`）。在"
 " host 把它们记为已取消之前存储的结果仍显示为失败。"
 
-#: ../developer/web-app.md:793
+#: ../developer/web-app.md:815
 msgid ""
 "Claude Code also answers an edit that would change nothing, such as an "
 "**Edit** whose old and new text are the same, with an error result: "
@@ -1606,7 +1646,7 @@ msgstr ""
 "在查找文件之前先检查两个字符串是否相同，所以两个字符串相同的编辑即使路径有误也显示为 skipped。在 host 把它们记为 skipped "
 "之前存储的结果仍显示为失败。"
 
-#: ../developer/web-app.md:813
+#: ../developer/web-app.md:835
 msgid ""
 "When Chat shows a subagent's own calls, it draws them under the call that"
 " started the subagent rather than among the main agent's calls: a violet "
@@ -1624,11 +1664,11 @@ msgstr ""
 "视图中，标题行就是启动调用的卡片（`SubagentCall.tsx`）。在 Chat 中没有调用的子 "
 "agent，例如还没发起任何调用就失败的，启动它的调用仍作为一个标签留在所在的那串调用中。"
 
-#: ../developer/web-app.md:822
+#: ../developer/web-app.md:844
 msgid "The subagent pane"
 msgstr "子 agent 面板"
 
-#: ../developer/web-app.md:824
+#: ../developer/web-app.md:846
 msgid ""
 "From 1024px wide, a turn with subagents opens the **Subagents** pane "
 "beside Chat, with one box for each subagent of the shown turn and "
@@ -1647,7 +1687,7 @@ msgstr ""
 " 把子 agent 自己的调用交给面板，只保留启动它们的调用。点击方框的箭头会在 Chat 中打开该子 agent 的对话，打开期间方框显示 "
 "**Current**。"
 
-#: ../developer/web-app.md:834
+#: ../developer/web-app.md:856
 msgid ""
 "The workspace, the inspector and the **To-dos and subagents** pane take "
 "the right-hand region while they are open; opening the subagent pane "
@@ -1662,11 +1702,11 @@ msgstr ""
 " **To-dos and subagents** 面板列出子 "
 "agent（`SubagentPane.tsx`、`JobSubagentPane.tsx`）。"
 
-#: ../developer/web-app.md:842
+#: ../developer/web-app.md:864
 msgid "The turn footer"
 msgstr "轮次底栏"
 
-#: ../developer/web-app.md:844
+#: ../developer/web-app.md:866
 msgid ""
 "Every turn ends with the same row, whether it is stored or the newest and"
 " whatever its state. Its actions are on the left, always in this order: "
@@ -1680,7 +1720,7 @@ msgstr ""
 "merge** 和 **View "
 "execution**。说明轮次为何停止或失败、或者提示第一个拉取请求已就绪的卡片位于这一行上方；卡片里除了失败轮次提供的登录按钮，不放任何操作。"
 
-#: ../developer/web-app.md:851
+#: ../developer/web-app.md:873
 msgid ""
 "The attempt's own figures are one line: any CPU, memory and network a "
 "sampler measured, and **Tool call measurements**, which opens a box under"
@@ -1698,7 +1738,7 @@ msgstr ""
 "运行期间，这一行位于操作行的开头，本身不写任何状态，因为页头的状态标签和操作行上方的状态行已经说明正在运行什么。attempt "
 "结束后，这一行位于轮次结果的上方。"
 
-#: ../developer/web-app.md:860
+#: ../developer/web-app.md:882
 msgid ""
 "A run's reported token counts are in the Context tab, on the **Run N "
 "usage** line above its dashboard. A turn that ran on a model this "
@@ -1709,7 +1749,7 @@ msgstr ""
 "一次运行上报的 token 数在 Context 标签页中，位于仪表盘上方的 **Run N usage** "
 "一行。使用本部署提供的模型运行的轮次，会在对话中注明这一点。该轮运行期间，这条说明显示在操作行下方，所以运行中途送达的说明不会在调用上方插入任何内容。该轮结束后，说明移到它最新的回复下方。"
 
-#: ../developer/web-app.md:866
+#: ../developer/web-app.md:888
 msgid ""
 "The Git view and the download read the conversation's workspace as it is "
 "now. An earlier turn keeps both once a newer turn starts, and a note "
@@ -1723,7 +1763,7 @@ msgstr ""
 " 和 Watch PR and merge 会开启新的轮次，所以只有最新的轮次提供它们。这一行的 `data-block-key` 是该轮的任务 "
 "ID 加上 `:footer`。"
 
-#: ../developer/web-app.md:873
+#: ../developer/web-app.md:895
 msgid ""
 "Sources: "
 "[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx),"
@@ -1739,11 +1779,11 @@ msgstr ""
 " 和 [`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents"
 "/job-detail/RunOutcome.tsx)。"
 
-#: ../developer/web-app.md:878
+#: ../developer/web-app.md:900
 msgid "Turn screenshots and sandbox incidents"
 msgstr "轮次截图和沙箱事件"
 
-#: ../developer/web-app.md:880
+#: ../developer/web-app.md:902
 msgid ""
 "After a turn settles, the transcript shows up to six of the latest raster"
 " images written under the workspace artifacts directory between "
@@ -1758,7 +1798,7 @@ msgstr ""
 "`lifecycle` "
 "事件（`out_of_memory`、`container_exited`、`mcp_server_failed`）显示为一行提示，不包含限制值或退出码。"
 
-#: ../developer/web-app.md:888
+#: ../developer/web-app.md:910
 msgid ""
 "Sources: "
 "[`TurnScreenshots.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnScreenshots.tsx)"
@@ -1769,11 +1809,11 @@ msgstr ""
 " 和 "
 "[`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/agents/adapt/sandboxIncidentNotice.ts)。"
 
-#: ../developer/web-app.md:891
+#: ../developer/web-app.md:913
 msgid "A turn that ends without a reply"
 msgstr "没有回复就结束的轮次"
 
-#: ../developer/web-app.md:893
+#: ../developer/web-app.md:915
 msgid ""
 "A turn that completed with no answer, no tool call, no command output and"
 " no pull request keeps its Done state, but says where its reply would be "
@@ -1787,7 +1827,7 @@ msgstr ""
 "agent finished without a reply.**。最新一轮还会加上 **Send a follow-up to try "
 "again.**，除非任务已不能再接收消息。调用了工具但没有写结尾文字的一轮已经完成了它的工作，不显示这句话；只做了推理的一轮仍算作没有回复就结束。失败或被停止的一轮改由它自己的卡片说明。"
 
-#: ../developer/web-app.md:901
+#: ../developer/web-app.md:923
 msgid ""
 "Sources: "
 "[`turnReply.ts`](../../apps/frontend/src/components/features/agents/conversation/turnReply.ts)"
@@ -1798,11 +1838,11 @@ msgstr ""
 " 和 "
 "[`NoReplyNotice.tsx`](../../apps/frontend/src/components/features/agents/conversation/NoReplyNotice.tsx)。"
 
-#: ../developer/web-app.md:904
+#: ../developer/web-app.md:926
 msgid "Stopping a run"
 msgstr "停止运行"
 
-#: ../developer/web-app.md:906
+#: ../developer/web-app.md:928
 msgid ""
 "**Stop** in the header, or Escape, stops the running turn. Escape stops "
 "it from outside every field, and from the message box while the box is "
@@ -1817,7 +1857,7 @@ msgstr ""
 "留给消息框，结束输入法组字的那次按键也留给它。已打开的层先处理 Escape：提示框、菜单、对话框、轮次预览和步骤检查器都会先关闭，再按一次 "
 "Escape 才停止运行；在工作区面板里按 Escape 会关闭面板。"
 
-#: ../developer/web-app.md:913
+#: ../developer/web-app.md:935
 msgid ""
 "The button reads **Stopping…** from the moment it is pressed until the "
 "turn has ended, and the status pill reads **Stopping**. The state comes "
@@ -1834,7 +1874,7 @@ msgstr ""
 "后才显示**运行已停止**。如果 agent CLI 自己结束了被中断的轮次，对话会保留上下文，消息框立即可以接收后续消息（见[原生对话回忆"
 "](context-recall.md)）。如果没有，会话就丢失了，任务要在新任务中继续，见下一节。"
 
-#: ../developer/web-app.md:923
+#: ../developer/web-app.md:945
 msgid ""
 "The card of the conversation's newest run, when that run stopped or "
 "failed, offers **Resume**, **Retry** and **Fork from run N**. Resume asks"
@@ -1860,7 +1900,7 @@ msgstr ""
 "相同的对话框里询问。它在那次运行的 Fork from here "
 "出现的地方出现，在后者不可用时同样不可用，原因也相同，见下一节。再发一条消息也会遇到的失败（例如仓库过大）不提供这些操作。如果这次运行改了文件，卡片会说明「查看更改」显示的是整个工作区，而不只是这次运行的更改。"
 
-#: ../developer/web-app.md:939
+#: ../developer/web-app.md:961
 msgid ""
 "In the message box, `/stop`, `/retry`, `/fork`, `/model`, `/diff` and "
 "`/export` stop the run, send the newest run's message again by Retry's "
@@ -1875,7 +1915,7 @@ msgstr ""
 "视图和下载任务日志。只有整条消息就是命令本身时才算命令：`/diff is wrong` 会原样发给 "
 "agent。暂时不能执行的命令仍留在菜单里并写明原因，选中它时消息框下方会显示这个原因，直到原因变化或所有者再输入。"
 
-#: ../developer/web-app.md:947
+#: ../developer/web-app.md:969
 msgid ""
 "Sources: "
 "[`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents"
@@ -1896,11 +1936,11 @@ msgstr ""
 "[`useJobCommandActions.ts`](../../apps/frontend/src/components/features/agents"
 "/job-detail/useJobCommandActions.ts)。"
 
-#: ../developer/web-app.md:952
+#: ../developer/web-app.md:974
 msgid "Forking a task"
 msgstr "Fork 一个任务"
 
-#: ../developer/web-app.md:954
+#: ../developer/web-app.md:976
 msgid ""
 "**Fork** in the task menu forks the turn on screen, **Fork from here** on"
 " a reply forks at that reply's turn, and **Edit & rewind** on a prompt "
@@ -1915,7 +1955,7 @@ msgstr ""
 "](context-recall.md#sandbox-groups-and-"
 "fork)）。三者都先在页面自己的对话框里询问，所有者确认之前不发送任何请求。对话框说明新任务与这个任务共用工作区；如果是回退，还说明回退不会撤销任何文件改动。"
 
-#: ../developer/web-app.md:962
+#: ../developer/web-app.md:984
 msgid ""
 "While the fork is created, the control that asked reads **Creating "
 "fork…** with a spinner, the other Fork controls wait, and a toast says "
@@ -1932,7 +1972,7 @@ msgstr ""
 "就绪后，提示消息里有指向它的链接，页面随即打开它。如果所有者在此期间离开了这个页面，页面不会跳转，可以通过提示消息里的链接过去。页面会把新对话告诉任务列表，所以不必重新加载它就会出现在列表里；请求失败后列表也会重新读取，因为丢失的响应可能掩盖了服务器已经创建的"
 " Fork。Edit & rewind 的消息保存为新对话的草稿，所以无论怎样打开这个 Fork，重新加载之后也一样，消息框里都有它。"
 
-#: ../developer/web-app.md:972
+#: ../developer/web-app.md:994
 msgid ""
 "The task menu's Fork stays on screen when it cannot fork the turn on "
 "screen. It is marked `aria-disabled`, so it keeps focus, and its tooltip "
@@ -1949,7 +1989,7 @@ msgstr ""
 "就是这个原因（`workspace`、`running`、`forking`、`not_succeeded`、`runtime`、`subscription`、`host`"
 " 或 `session`，按服务器检查它们的顺序），并且恰好在 `native_fork_available` 为 true 时为 null。"
 
-#: ../developer/web-app.md:980
+#: ../developer/web-app.md:1002
 msgid ""
 "Fork from here and Edit & rewind are unavailable in the same way, with "
 "the reason in their tooltip, while a run or a fork is going in the "
@@ -1964,7 +2004,7 @@ msgstr ""
 "Fork，或者它的会话还没准备好），消息上不提供这两个控件；没有工作区的任务在任何消息上都不提供。对于屏幕上这一轮，任务菜单里的 Fork "
 "会说明原因。"
 
-#: ../developer/web-app.md:988
+#: ../developer/web-app.md:1010
 #, python-brace-format
 msgid ""
 "A fork's header has a **Shared workspace** badge, whose tooltip names the"
@@ -1990,7 +2030,7 @@ msgstr ""
 "**Try again**，再次打开 Trajectory 也会重新读取。只有 Fork 自己的轮次提供 Run details。Context "
 "中关于复制来的运行的说明也链接到同一个任务。"
 
-#: ../developer/web-app.md:1001
+#: ../developer/web-app.md:1023
 msgid ""
 "Sources: "
 "[`useJobRunActions.ts`](../../apps/frontend/src/components/features/agents"
@@ -2009,11 +2049,11 @@ msgstr ""
 " 和 [`fork-lineage.spec.ts`](../../apps/frontend/e2e/fork-"
 "lineage.spec.ts)。"
 
-#: ../developer/web-app.md:1007
+#: ../developer/web-app.md:1029
 msgid "Idle sandboxes and tasks that can't continue"
 msgstr "空闲的沙箱和无法继续的任务"
 
-#: ../developer/web-app.md:1009
+#: ../developer/web-app.md:1031
 msgid ""
 "A sandbox stops after `AGENT_CHAT_IDLE_TIMEOUT_S` without activity and "
 "keeps its files and the agent's session (see [the idle "
@@ -2032,7 +2072,7 @@ msgstr ""
 "watchdogs)）。任务的沙箱处于停止状态（`resident_state` 为 `stopped` 且 `native_state` 为 "
 "`ready`），并且没有排队或正在运行的轮次时，消息框上方有一行说明：沙箱因一段时间无活动已停止，下一条消息会重新启动它，文件和对话都还在。所有者输入空格以外的内容后，这一行才显示，之后在本次访问中一直保留，所以清空草稿不会让对话记录移动；在此之前，它只是消息框的描述，屏幕阅读器会和消息框一起读出。"
 
-#: ../developer/web-app.md:1020
+#: ../developer/web-app.md:1042
 msgid ""
 "A task whose agent session is lost (the job's `native_state`, or its "
 "newest attempt's `context_status`, is `lost`) can't take more messages. "
@@ -2090,7 +2130,7 @@ msgid ""
 "after it"
 msgstr "其他情况，例如从未运行过的轮次，或者之后还有轮次的轮次"
 
-#: ../developer/web-app.md:1032
+#: ../developer/web-app.md:1054
 msgid ""
 "A sandbox group in state `lost`, such as one whose checkpoint restores "
 "ran out, reports `native_state: lost` for each of its chats, since the "
@@ -2099,7 +2139,7 @@ msgstr ""
 "状态为 `lost` 的沙箱组（例如检查点恢复次数已用完的沙箱组）会为它的每个对话报告 `native_state: lost`，因为服务器会以 "
 "`sandbox_context_lost` 拒绝这些对话的后续消息。"
 
-#: ../developer/web-app.md:1036
+#: ../developer/web-app.md:1058
 msgid ""
 "**Continue in a new task** takes the place of the message box. It opens "
 "New task on the same repository with the task's agent, model, reasoning "
@@ -2115,7 +2155,7 @@ msgstr ""
 "从对话的分支开了拉取请求，就用这个分支，否则用任务开始时的分支。新建任务输入框里已有的文字和插件都会保留。新任务不包括这段对话和尚未推送的更改；Scratch"
 " 中的任务会在 Scratch 中的一个新任务里继续，新任务的沙箱从空目录开始。面板上会说明这些。"
 
-#: ../developer/web-app.md:1044
+#: ../developer/web-app.md:1066
 msgid ""
 "Sources: "
 "[`TaskContinuity.tsx`](../../apps/frontend/src/components/features/agents"
@@ -2132,11 +2172,11 @@ msgstr ""
 "detail/RunOutcome.tsx)、[`conversationJob.ts`](../../apps/frontend/src/components/features/agents/conversationJob.ts)"
 " 和 [`lost-task.spec.ts`](../../apps/frontend/e2e/lost-task.spec.ts)。"
 
-#: ../developer/web-app.md:1049
+#: ../developer/web-app.md:1071
 msgid "Conversation numbers"
 msgstr "对话中的数字"
 
-#: ../developer/web-app.md:1051
+#: ../developer/web-app.md:1073
 msgid ""
 "The composer's status line shows two numbers for the whole task after the"
 " to-dos, such as `Elapsed 3m 44s · 12 tool calls`, and they open the "
@@ -2268,7 +2308,7 @@ msgstr ""
 "从每次调用到其结果，以平台收到的时间为准，扣除与模型请求重叠的部分，重叠的调用只算一次。它根据存储的事件为 **Using tools** "
 "计量的同一批调用计时，所以两者可能因传递延迟相差几秒。"
 
-#: ../developer/web-app.md ../developer/web-app.md:1600
+#: ../developer/web-app.md ../developer/web-app.md:1634
 msgid "Tool calls"
 msgstr "工具调用"
 
@@ -2402,7 +2442,7 @@ msgstr ""
 "`requestLedger`：请求计量器测得的系统提示词和工具 "
 "schema、平台在运行的提示词外加上的文字（`platform`），以及按类别列出的存储条目。两张卡片显示同一个总数，每个类别的大小与趋势图悬停提示中这次请求的数字相同。没有测量过的部分标为未记录。最新一轮中的请求会随视图的每次读取重新读取，因为它测得的前缀可能在请求列出之后才到；还没有可读内容的请求会在再次显示时重新读取。"
 
-#: ../developer/web-app.md:1080
+#: ../developer/web-app.md:1102
 msgid ""
 "Token counts are written by `formatTokens` in "
 "[`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): "
@@ -2421,7 +2461,7 @@ msgstr ""
 "`formatDuration` 格式化。工具调用次数取自轨迹的投影。轮次运行期间，每 15 秒最多统计一次；但在 Trajectory "
 "标签页上，或在检查器中打开了某个步骤时，页面已经构建好投影，计数随每个事件更新，与 Trajectory 自己的计数一致。"
 
-#: ../developer/web-app.md:1090
+#: ../developer/web-app.md:1112
 msgid ""
 "Sources: "
 "[`ComposerStatusLine.tsx`](../../apps/frontend/src/components/features/agents"
@@ -2444,11 +2484,11 @@ msgstr ""
 " 和 "
 "[`requestLedger.ts`](../../apps/frontend/src/components/features/agents/context/dashboard/requestLedger.ts)。"
 
-#: ../developer/web-app.md:1097
+#: ../developer/web-app.md:1119
 msgid "The Trajectory overview"
 msgstr "Trajectory 概览"
 
-#: ../developer/web-app.md:1099
+#: ../developer/web-app.md:1121
 msgid ""
 "The overview above the Trajectory's step list opens folded to a strip one"
 " line high: the lanes drawn small, **Elapsed** as the time breakdown "
@@ -2463,13 +2503,13 @@ msgstr ""
 "**Elapsed**，以及步骤数。**Elapsed** "
 "的悬停提示写出它的组成部分：工具用时和其他工作。栏位较窄时，窄条的标题只保留箭头。点击标题按钮或缩小的泳道会展开完整卡片，再点标题按钮又会收起。这个选择保存在浏览器中，对所有任务生效（`agents.trajectory.overview.expanded`，`overviewPreference.ts`）。"
 
-#: ../developer/web-app.md:1107
+#: ../developer/web-app.md:1129
 msgid ""
 "The open card is at most 160px high, so the step list keeps its room, and"
 " what does not fit scrolls inside it."
 msgstr "展开的卡片最高 160px，为步骤列表留出空间，放不下的内容在卡片内滚动。"
 
-#: ../developer/web-app.md:1110
+#: ../developer/web-app.md:1132
 msgid ""
 "The card's axis counts steps in **Steps** and elapsed time since the "
 "run's first record in **Time**. A short run keeps the width of ten steps,"
@@ -2492,7 +2532,7 @@ msgstr ""
 " token，所以模型条的两端都是接收时间，提示会说明开始或结束时间没有记录。记录之间的时间按实际流逝绘制。**Compress gaps** "
 "会略去超过一秒的空闲时间，即没有绘制任何步骤的时间，并在每处画一个断开标记，其提示给出略去的时长；断开处之后的坐标轴标签仍按真实时钟继续（`trajectoryTimeline.ts`、`trajectoryAxis.ts`）。"
 
-#: ../developer/web-app.md:1124
+#: ../developer/web-app.md:1146
 msgid ""
 "[`trajectory-overview.spec.ts`](../../apps/frontend/e2e/trajectory-"
 "overview.spec.ts) checks in a browser that the folded strip leaves "
@@ -2506,11 +2546,11 @@ msgstr ""
 "**Time** 下模型请求画成了条。[`context-details.spec.ts`](../../apps/frontend/e2e"
 "/context-details.spec.ts) 检查 Context 的 Timing stats 和窄条显示同一个 **Elapsed**。"
 
-#: ../developer/web-app.md:1131
+#: ../developer/web-app.md:1153
 msgid "Reading the Context tab"
 msgstr "读懂 Context 标签页"
 
-#: ../developer/web-app.md:1133
+#: ../developer/web-app.md:1155
 msgid ""
 "The tab reads top to bottom: **What the agent sees now**, the trend and "
 "the browser of the selected request, the latest run's usage, the token "
@@ -2523,7 +2563,7 @@ msgstr ""
 "和耗时统计，以及 **Diagnostics**，其中折叠着上下文事件、文件活动和命令。Diagnostics "
 "默认收起，打开之前不读取任何内容；浏览器会保存这个选择（`agents.context.diagnostics.open`）。"
 
-#: ../developer/web-app.md:1139
+#: ../developer/web-app.md:1161
 msgid ""
 "Each card shows at most one short caption. The (i) beside a card's title "
 "opens its notes: how each number is made and what it does not cover. A "
@@ -2540,7 +2580,7 @@ msgstr ""
 "recorded**，还带有点状下划线，悬停提示里有同样的解释，只有鼠标能看到。Trajectory 中运行详情里的 **Continuity**"
 " 只在悬停提示中解释。"
 
-#: ../developer/web-app.md:1147
+#: ../developer/web-app.md:1169
 msgid ""
 "The Context trend always offers per request or per run, and **Overview**."
 " Its views for a closer look are behind **Advanced**: **Total** or "
@@ -2554,7 +2594,7 @@ msgstr ""
 "**Adaptive** 刻度。它收起时，按钮会统计其中偏离默认设置、并且作用于图表的个数，例如 **Advanced (1 "
 "on)**；趋势按运行显示时仍保持开启的 DNA 不计入。"
 
-#: ../developer/web-app.md:1154
+#: ../developer/web-app.md:1176
 msgid ""
 "The trend's axis is in tokens. A dashed line marks the context window "
 "over the requests whose agent reported one, and the legend gives each "
@@ -2566,7 +2606,7 @@ msgstr ""
 "趋势图的纵轴以 token 为单位。在 agent "
 "报告了上下文窗口的请求上，用虚线标出窗口，图例给出每个窗口的大小。窗口超过最大一次请求的十倍时留在刻度上方，图例会说明这一点。到报告值那条线为止的斜线区域是没有任何面积列出的输入，其中包括面积从不显示的系统提示词和工具定义。"
 
-#: ../developer/web-app.md:1161
+#: ../developer/web-app.md:1183
 msgid ""
 "**What the agent sees now** is the latest request reported, never a live "
 "reading, because no agent CLI streams how full its window is. It shows "
@@ -2588,7 +2628,7 @@ msgstr ""
 "**Tool permissions** 打开任务的逐工具 Allow 和 Deny "
 "设置；已归档的任务和会话丢失的任务不提供它。运行进行中时，卡片上方那一行会重复最近一次请求的大小。"
 
-#: ../developer/web-app.md:1173
+#: ../developer/web-app.md:1195
 #, python-format
 msgid ""
 "The card's notes say what the next request will carry if the conversation"
@@ -2607,7 +2647,7 @@ msgstr ""
 "随后可能压缩对话，说明里写明压缩会去掉什么。已结束的运行仍可能收到后续消息，所以运行结束后这两项也保留。选中较早的请求时，卡片标题为 "
 "**Selected request**，并提供 **Show the latest request**。"
 
-#: ../developer/web-app.md:1182
+#: ../developer/web-app.md:1204
 msgid ""
 "In the Context browser, the **System prompt** row opens to say what is "
 "known about the prompt: its size and number of parts where the request "
@@ -2617,7 +2657,7 @@ msgstr ""
 "在 Context browser 中，**System prompt** "
 "行展开后说明对这个提示所知道的内容：请求计量测到它时给出大小和分段数，没有测到时说明原因。平台只记录大小，从不记录文本，所以这一行无法显示文本。"
 
-#: ../developer/web-app.md:1187
+#: ../developer/web-app.md:1209
 msgid ""
 "Sources: "
 "[`TrendControls.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TrendControls.tsx),"
@@ -2634,11 +2674,11 @@ msgstr ""
 "源码：[`TrendControls.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TrendControls.tsx)、[`WindowCard.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/WindowCard.tsx)、[`PrefixRows.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PrefixRows.tsx)、[`Diagnostics.tsx`](../../apps/frontend/src/components/features/agents/context/Diagnostics.tsx)、[`InfoPopover.tsx`](../../apps/frontend/src/components/ui/InfoPopover.tsx)"
 " 和 [`Term.tsx`](../../apps/frontend/src/components/ui/Term.tsx)。"
 
-#: ../developer/web-app.md:1194
+#: ../developer/web-app.md:1216
 msgid "Commands left in the background"
 msgstr "留在后台的命令"
 
-#: ../developer/web-app.md:1196
+#: ../developer/web-app.md:1218
 msgid ""
 "When the turn being read has settled and started commands in the "
 "background with no end recorded, a note under it lists them: each "
@@ -2651,7 +2691,7 @@ msgstr ""
 " **Open terminal** 会打开对话的 Terminal "
 "标签页。平台不监视这些进程，所以提示只说命令已经启动、可能仍在运行，从不说它正在运行。"
 
-#: ../developer/web-app.md:1202
+#: ../developer/web-app.md:1224
 msgid ""
 "Only Claude Code records enough to tell. A `Bash` call that runs in the "
 "background, because the agent asked (`run_in_background`) or because its "
@@ -2674,7 +2714,7 @@ msgstr ""
 "读取，也算任务结束。在两轮之间结束的命令记录在下一轮里，所以之前的轮次不显示提示。Codex、OpenCode、Kilo、pi 和 Grok "
 "Build 的记录无法区分后台命令和结果丢失的调用，所以都不显示提示。"
 
-#: ../developer/web-app.md:1215
+#: ../developer/web-app.md:1237
 msgid ""
 "The output file is under `/tmp/claude-<uid>/`, which Claude Code makes "
 "readable by its member only. The Terminal runs as another user, so the "
@@ -2686,7 +2726,7 @@ msgstr ""
 "以另一个用户运行，所以提示说明只有 agent 能读取这个文件。沙箱停止时，后台命令也随之结束；沙箱在 "
 "`AGENT_CHAT_IDLE_TIMEOUT_S` 内没有活动而停止时也一样。"
 
-#: ../developer/web-app.md:1221
+#: ../developer/web-app.md:1243
 msgid ""
 "Sources: "
 "[`TurnBackgroundCommands.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnBackgroundCommands.tsx),"
@@ -2699,11 +2739,11 @@ msgstr ""
 " 和 "
 "[`adapter.py`](../../apps/backend/cloud_agent_host/runtimes/claude/adapter.py)。"
 
-#: ../developer/web-app.md:1225
+#: ../developer/web-app.md:1247
 msgid "A run's plan in the Trajectory"
 msgstr "Trajectory 中一次运行的计划"
 
-#: ../developer/web-app.md:1227
+#: ../developer/web-app.md:1249
 msgid ""
 "A run whose agent recorded to-dos reads as its plan. Below the run's "
 "prompt is the checklist, as the run's last attempt that recorded one left"
@@ -2720,7 +2760,7 @@ msgstr ""
 "就按计划展示这次运行。运行的提示词下方是待办清单，内容取自最后一次记录了清单的尝试结束时的状态。只有一个待办事项处于进行中时执行的步骤，会归入以该待办事项命名的一节，并标出步骤数、失败数和用时；用时从第一个步骤记录的开始时间算到最后记录的结束时间。正在运行的任务当前所在的一节不显示用时。运行的末尾是一张卡片，给出结果（`runOutcome.ts`）、主智能体的最后一条消息，以及这次运行记录的文件和拉取请求。只有运行已完成且该消息之后没有调用时，才称它为最终消息。较长的消息会被截断，下方有"
 " **Show more**。"
 
-#: ../developer/web-app.md:1237
+#: ../developer/web-app.md:1259
 msgid ""
 "The to-do in progress is read only from the main agent's recorded task "
 "calls, by the projection behind the [To-dos and subagents](#to-dos-and-"
@@ -2732,7 +2772,7 @@ msgstr ""
 "进行中的待办事项只从主智能体记录的任务调用中读取，所用的投影与[待办事项和子智能体](#to-dos-and-"
 "subagents)窗口相同（`planSections.ts`）。让待办事项开始的那次调用，以及紧挨在它之前、发出该调用的消息，是这一节的开头。没有待办事项处于进行中，或者有多个处于进行中时执行的步骤不归入任何一节；每次尝试开始时都没有进行中的待办事项。"
 
-#: ../developer/web-app.md:1244
+#: ../developer/web-app.md:1266
 msgid ""
 "The agent keeps its to-dos from one run to the next, since a later run "
 "resumes its session, so a run's checklist goes on from the runs before "
@@ -2743,11 +2783,11 @@ msgid ""
 "two that are, leaves the count out."
 msgstr "后续运行会恢复智能体的会话，因此智能体的待办事项会从一次运行延续到下一次，运行的待办清单也接着之前的运行。如果再次分到用过的编号，说明智能体开始了新的列表。只有已加载的调用能说明整个列表时，清单才会标出完成数：智能体按顺序为待办事项编号，所以如果某个编号没有对应的创建调用，或者两次已加载的运行之间有一次未加载，就不显示完成数。"
 
-#: ../developer/web-app.md:1251
+#: ../developer/web-app.md:1273
 msgid "A run without to-dos, and the steps of one subagent, are a plain list."
 msgstr "没有待办事项的运行，以及单个子智能体的步骤，仍是普通列表。"
 
-#: ../developer/web-app.md:1254
+#: ../developer/web-app.md:1276
 msgid ""
 "Sections start folded, except the one a live run is on. After that only "
 "the reader folds one, and a section also opens when a key, a link, the "
@@ -2765,7 +2805,7 @@ msgstr ""
 " **Show more** 和已更改文件列表同样保持原位，在列表末尾也是如此（`useTrajectoryScroll.ts` 中的 "
 "`toggledBy`）。"
 
-#: ../developer/web-app.md:1263
+#: ../developer/web-app.md:1285
 msgid ""
 "[`trajectory-plan.spec.ts`](../../apps/frontend/e2e/trajectory-"
 "plan.spec.ts) checks in a browser that the list keeps its place."
@@ -2773,24 +2813,28 @@ msgstr ""
 "[`trajectory-plan.spec.ts`](../../apps/frontend/e2e/trajectory-"
 "plan.spec.ts) 在浏览器中检查列表是否保持位置不变。"
 
-#: ../developer/web-app.md
+#: ../developer/web-app.md:1288
 msgid ""
-"Three or more calls of one tool in a row, made by one message, are a group "
-"(`callGroups.ts`): one line with the tool's name, how many calls, how many "
-"failed and how long they took. Its calls are rows under it once it is open. "
-"A group starts folded, unless one of its calls failed or has not ended, or a "
-"live run is on it. It opens the way a section does, when anything reaches a "
-"step in it (`useCallGroups.ts`). Calls of different to-dos, turns or "
-"messages are never one group, and a search or a filter lists its matches as "
-"rows. [`call-groups.spec.ts`](../../apps/frontend/e2e/call-groups.spec.ts) "
-"checks the group's line and its rows in a browser."
-msgstr "同一条消息连续发出的三次或更多次同一工具的调用合为一组（`callGroups.ts`）：一行显示工具名、调用次数、失败次数和所用时间。展开后，各次调用作为行列在它下面。组最初是折叠的，除非其中有调用失败或尚未结束，或者正在运行的任务正处在这一组上。与节一样，任何操作到达组内的步骤时，这一组就会展开（`useCallGroups.ts`）。不同待办、不同轮次或不同消息的调用不会合为一组；搜索或筛选时，匹配的步骤按行列出。[`call-groups.spec.ts`](../../apps/frontend/e2e/call-groups.spec.ts) 在浏览器中检查组的这一行和它下面的各行。"
+"Three or more calls of one tool in a row, made by one message, are a "
+"group (`callGroups.ts`): one line with the tool's name, how many calls, "
+"how many failed and how long they took. Its calls are rows under it once "
+"it is open. A group starts folded, unless one of its calls failed or has "
+"not ended, or a live run is on it. It opens the way a section does, when "
+"anything reaches a step in it (`useCallGroups.ts`). Calls of different "
+"to-dos, turns or messages are never one group, and a search or a filter "
+"lists its matches as rows. [`call-"
+"groups.spec.ts`](../../apps/frontend/e2e/call-groups.spec.ts) checks the "
+"group's line and its rows in a browser."
+msgstr ""
+"同一条消息连续发出的三次或更多次同一工具的调用合为一组（`callGroups.ts`）：一行显示工具名、调用次数、失败次数和所用时间。展开后，各次调用作为行列在它下面。组最初是折叠的，除非其中有调用失败或尚未结束，或者正在运行的任务正处在这一组上。与节一样，任何操作到达组内的步骤时，这一组就会展开（`useCallGroups.ts`）。不同待办、不同轮次或不同消息的调用不会合为一组；搜索或筛选时，匹配的步骤按行列出"
+"。[`call-groups.spec.ts`](../../apps/frontend/e2e/call-groups.spec.ts) "
+"在浏览器中检查组的这一行和它下面的各行。"
 
-#: ../developer/web-app.md:1266
+#: ../developer/web-app.md:1298
 msgid "Finding steps in the Trajectory"
 msgstr "在 Trajectory 中查找步骤"
 
-#: ../developer/web-app.md:1268
+#: ../developer/web-app.md:1300
 msgid ""
 "Chips above the step list keep only the **Errors** steps or the steps of "
 "one lane, **User**, **Assistant**, **Tools** or **Other**, and each shows"
@@ -2808,7 +2852,7 @@ msgstr ""
 "保留状态为失败的每个步骤，不论它的文字写的是什么，已跳过的调用不在其中。每个按行筛选的按钮保留概览中同名那一行的步骤，点击概览中各行的名称也会应用同样的筛选。**User**"
 " 保留每次运行的提示词，以及引导进正在运行的轮次的消息；**Other** 保留运行的结果和平台的记录。"
 
-#: ../developer/web-app.md:1278
+#: ../developer/web-app.md:1310
 msgid ""
 "With a chip or the search on, the list also shows the step before and the"
 " step after each match, dimmed, and screen readers hear that they are "
@@ -2818,26 +2862,30 @@ msgid ""
 "selected, the row at the top."
 msgstr "使用筛选按钮或搜索时，列表还会显示每个匹配步骤的前一步和后一步，颜色变淡，屏幕阅读器会读出它们是上下文。相距很近的两个匹配步骤共用这些行。数量和下面的按键只看匹配的步骤。关闭筛选按钮或清除搜索后，所选步骤在屏幕上的位置不变；没有选中步骤时，保持不变的是最上面的一行。"
 
-#: ../developer/web-app.md:1039
+#: ../developer/web-app.md:1316
 msgid ""
 "The list's role labels use the same names for the user's and the "
 "assistant's steps, and a tool's step is named by its tool; a step on "
 "**Other** keeps the label of what recorded it, such as **Runtime** or "
-"**Workspace**. The lane chips count every step"
-" once, so they add up to the step count. A failed step's row has a red "
-"left edge and a light red tint. When the step open in the inspector does "
-"not match the chip, the inspector says so and offers **Show all steps**, "
-"as it does for the search."
-msgstr "列表中的角色标签对用户和助手的步骤使用同样的名称，工具的步骤以工具名标出；**Other** 上的步骤保留记录它的一方的标签，例如 **Runtime** 或 **Workspace**。按行筛选的按钮把每个步骤只算一次，所以它们加起来等于步骤数。失败步骤所在的行左侧有红色边线，并带浅红色底色。如果检查器中打开的步骤不符合筛选按钮，检查器会说明这一点，并提供 **Show all steps**，与搜索的处理方式相同。"
+"**Workspace**. The lane chips count every step once, so they add up to "
+"the step count. A failed step's row has a red left edge and a light red "
+"tint. When the step open in the inspector does not match the chip, the "
+"inspector says so and offers **Show all steps**, as it does for the "
+"search."
+msgstr ""
+"列表中的角色标签对用户和助手的步骤使用同样的名称，工具的步骤以工具名标出；**Other** 上的步骤保留记录它的一方的标签，例如 "
+"**Runtime** 或 "
+"**Workspace**。按行筛选的按钮把每个步骤只算一次，所以它们加起来等于步骤数。失败步骤所在的行左侧有红色边线，并带浅红色底色。如果检查器中打开的步骤不符合筛选按钮，检查器会说明这一点，并提供"
+" **Show all steps**，与搜索的处理方式相同。"
 
-#: ../developer/web-app.md:1291
+#: ../developer/web-app.md:1323
 msgid ""
 "The chips, the search and the log's button share one row in a column wide"
 " enough for them. In a narrower one the button shows its icon alone, then"
 " the chips take a row of their own and scroll sideways."
 msgstr "列足够宽时，筛选按钮、搜索框和下载日志的按钮在同一行。列较窄时，下载按钮只显示图标；再窄一些，筛选按钮单独占一行，可以横向滚动。"
 
-#: ../developer/web-app.md:1295
+#: ../developer/web-app.md:1327
 msgid ""
 "[`trajectory-reading.spec.ts`](../../apps/frontend/e2e/trajectory-"
 "reading.spec.ts) checks in a browser that the list follows, holds and "
@@ -2846,7 +2894,7 @@ msgstr ""
 "[`trajectory-reading.spec.ts`](../../apps/frontend/e2e/trajectory-"
 "reading.spec.ts) 在浏览器中检查：列表会跟随新步骤、停在读者的位置，并在取消筛选时保持位置不变。"
 
-#: ../developer/web-app.md:1299
+#: ../developer/web-app.md:1331
 msgid ""
 "Outside text fields, dialogs, menus and the workspace, the Trajectory tab"
 " answers to single keys: `j` and `k` select the next and previous listed "
@@ -2878,7 +2926,7 @@ msgstr ""
 "开关可以为该账户在此浏览器中关闭全部这些按键（`singleKeysPreference.ts`）。`?` "
 "按钮仍可打开列表，列表会说明这些按键已关闭。"
 
-#: ../developer/web-app.md:1317
+#: ../developer/web-app.md:1349
 msgid ""
 "The step open in the inspector is in the page's address as a fragment, "
 "such as `#run-2/step-tool:1:toolu_01`: the run number, then the step's "
@@ -2903,7 +2951,7 @@ msgstr ""
 " **Copy link to step** 会复制这个地址。运行开始时，路径会换成最新一次运行的 job（见[页面显示的轮次](#the-"
 "turn-the-page-shows)），片段保持不变，所以复制的链接在之后的运行开始后仍能打开该步骤。"
 
-#: ../developer/web-app.md:1330
+#: ../developer/web-app.md:1362
 msgid ""
 "Sources: "
 "[`trajectoryNavigation.ts`](../../apps/frontend/src/components/features/agents/trajectory/trajectoryNavigation.ts),"
@@ -2921,11 +2969,11 @@ msgstr ""
 " 和 [`useStepLink.ts`](../../apps/frontend/src/components/features/agents"
 "/job-detail/useStepLink.ts)。"
 
-#: ../developer/web-app.md:1336
+#: ../developer/web-app.md:1368
 msgid "The workspace pane"
 msgstr "工作区面板"
 
-#: ../developer/web-app.md:1338
+#: ../developer/web-app.md:1370
 msgid ""
 "The workspace opens on **Git** in a conversation with a repository and on"
 " **Files** in one without. A tab the reader picks is kept for that "
@@ -2940,7 +2988,7 @@ msgstr ""
 "32rem（512px）时，Git、Terminal、Files 和 Environment "
 "标签只显示图标，不显示文字，因此不会有标签在标签栏边缘被截断。屏幕阅读器仍能读出每个标签的名称，使用鼠标时名称显示在提示框里。触摸屏不显示提示框，所以在竖着拿的手机上（面板就是这么窄），这些标签只显示图标。"
 
-#: ../developer/web-app.md:1347
+#: ../developer/web-app.md:1379
 msgid ""
 "From 1024px wide the workspace is a column beside the conversation. On a "
 "narrower screen it opens as a sheet over the page, at the pane's default "
@@ -2961,7 +3009,7 @@ msgstr ""
 "不会停止运行。步骤详情和运行详情也以同样的方式打开（[`narrowSheet.tsx`](../../apps/frontend/src/components/features/agents"
 "/job-detail/narrowSheet.tsx)）。"
 
-#: ../developer/web-app.md:1358
+#: ../developer/web-app.md:1390
 msgid ""
 "The Git tab shows every changed file one after another in its own scroll,"
 " each under its name and line counts, which stay at the top while that "
@@ -2975,7 +3023,7 @@ msgstr ""
 "或预览要等它接近面板的可见区域才会绘制，所以即使改动了几百个文件，一开始也只绘制其中几个（[`ChangedFilesStack.tsx`](../../apps/frontend/src/components/features/agents"
 "/job-detail/ChangedFilesStack.tsx)）。"
 
-#: ../developer/web-app.md:1364
+#: ../developer/web-app.md:1396
 msgid ""
 "In a conversation without a repository, nothing is on GitHub, so the Git "
 "tab leads with **Preview**: each changed file as the Files tab shows it, "
@@ -2997,7 +3045,7 @@ msgstr ""
 "`node_modules`，所以它们不会列为改动，也不计入改动数，说明工作区的那一行也会提到这一点（[临时工作区](operations.md"
 "#temporary-workspaces)）。"
 
-#: ../developer/web-app.md:1375
+#: ../developer/web-app.md:1407
 msgid ""
 "The Git tab says there are no changes only after a read of the workspace "
 "found none. While its first read is on the way it says it is loading. "
@@ -3029,7 +3077,7 @@ msgstr ""
 "2400+；**Changes** "
 "的提示文字会给出准确的数目（[`changeCount.ts`](../../apps/frontend/src/components/features/agents/workspace/changeCount.ts)）。"
 
-#: ../developer/web-app.md:1392
+#: ../developer/web-app.md:1424
 msgid ""
 "Git's diffs, and a turn's recorded diffs, show only the hunks. Git's "
 "header lines (`---` and `+++`, file modes, similarity, renames, copies "
@@ -3044,11 +3092,11 @@ msgstr ""
 "上方的标签：新增、删除、从某个路径重命名或复制、模式变更、类型变更，或二进制。没有 hunk "
 "的文件（比如纯重命名）会说明没有可显示的行（[`diffDisplay.ts`](../../apps/frontend/src/components/features/agents/workspace/diffDisplay.ts)）。"
 
-#: ../developer/web-app.md:1400
+#: ../developer/web-app.md:1432
 msgid "Workspace pane keyboard"
 msgstr "工作区面板的键盘操作"
 
-#: ../developer/web-app.md:1402
+#: ../developer/web-app.md:1434
 msgid ""
 "In the workspace, Git, file and terminal tab strips, Left/Right, Home and"
 " End select a view. A wide Git pane lists the changed files beside them, "
@@ -3063,11 +3111,11 @@ msgstr ""
 "保持全宽。在其中任一处选择文件，都会把它滚动到面板顶部，并把焦点移到它的文件名上。在窄面板中打开文件会把焦点移到预览，**Back** 或 "
 "Escape 返回列表并定位到该文件。"
 
-#: ../developer/web-app.md:1409
+#: ../developer/web-app.md:1441
 msgid "Checking it in a browser"
 msgstr "在浏览器里检查"
 
-#: ../developer/web-app.md:1411
+#: ../developer/web-app.md:1443
 msgid ""
 "Unit and DOM tests (`useConversationScroll.dom.test.tsx`) cover the "
 "navigation data, focus and an injected box model. Reflow, the sticky "
@@ -3077,59 +3125,59 @@ msgstr ""
 "单元测试和 DOM "
 "测试（`useConversationScroll.dom.test.tsx`）覆盖导航数据、焦点和注入的盒模型。重排、吸附的输入框、尺寸变化的时机和真实像素位置，则需要浏览器和一个有多轮的对话："
 
-#: ../developer/web-app.md:1416
+#: ../developer/web-app.md:1448
 msgid ""
 "Click a middle mark: its question lands about 24px below the top and the "
 "mark becomes current."
 msgstr "点击中间的一个标记：它的问题落在顶部下方约 24px 处，该标记变为当前标记。"
 
-#: ../developer/web-app.md:1418
+#: ../developer/web-app.md:1450
 msgid "Scroll well into a long turn: its mark stays current."
 msgstr "在一个很长的轮次中向下滚动足够远：它的标记仍是当前标记。"
 
-#: ../developer/web-app.md:1419
+#: ../developer/web-app.md:1451
 msgid ""
 "Scroll up while output streams: the text holds its position within a few "
 "pixels and **Back to bottom** appears."
 msgstr "在输出流式到达时向上滚动：文字的位置偏差在几个像素以内，并出现 **Back to bottom**。"
 
-#: ../developer/web-app.md:1421
+#: ../developer/web-app.md:1453
 msgid "Use **Back to bottom** or scroll to the end: following resumes."
 msgstr "使用 **Back to bottom** 或滚动到末尾：恢复跟随。"
 
-#: ../developer/web-app.md:1422
+#: ../developer/web-app.md:1454
 msgid ""
 "Try columns on both sides of 720px, reading areas on both sides of 200px,"
 " and touch input."
 msgstr "分别试试宽于和窄于 720px 的栏、高于和低于 200px 的阅读区，以及触摸输入。"
 
-#: ../developer/web-app.md:1424
+#: ../developer/web-app.md:1456
 msgid ""
 "Expand a tool row, resize the composer, and toggle the workspace while "
 "reading history: the text stays in place."
 msgstr "阅读历史时展开工具行、调整输入框大小、开关工作区：文字保持不动。"
 
-#: ../developer/web-app.md:1426
+#: ../developer/web-app.md:1458
 msgid ""
 "With about 100 turns loaded, check mark spacing, rail scrolling and "
 "keyboard access."
 msgstr "加载约 100 轮后，检查标记间距、导轨滚动和键盘访问。"
 
-#: ../developer/web-app.md:1428
+#: ../developer/web-app.md:1460
 msgid "Fork a conversation: the copied turns have marks and previews."
 msgstr "Fork 一个对话：复制过来的轮次有标记和预览。"
 
-#: ../developer/web-app.md:1429
+#: ../developer/web-app.md:1461
 msgid "Switch to Trajectory and back: no rail there, and Chat keeps its position."
 msgstr "切到 Trajectory 再切回来：那里没有导航条，Chat 保持原来的位置。"
 
-#: ../developer/web-app.md:1430
+#: ../developer/web-app.md:1462
 msgid ""
 "Repeat the keyboard checks in both languages and themes, and with reduced"
 " motion."
 msgstr "在两种语言、两种主题以及减少动态效果的设置下重复键盘检查。"
 
-#: ../developer/web-app.md:1433
+#: ../developer/web-app.md:1465
 msgid ""
 "Sources: "
 "[`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx),"
@@ -3152,11 +3200,11 @@ msgstr ""
 " 和 "
 "[`useConversationScroll.ts`](../../apps/frontend/src/components/features/agents/conversation/useConversationScroll.ts)。"
 
-#: ../developer/web-app.md:1440
+#: ../developer/web-app.md:1472
 msgid "Models and the composer picker"
 msgstr "模型页面和输入框选择器"
 
-#: ../developer/web-app.md:1442
+#: ../developer/web-app.md:1474
 msgid ""
 "**Settings → Models** (`/settings/models`) manages the models an owner's "
 "tasks run on. Deployment-provided models come first, by name; the owner's"
@@ -3206,7 +3254,7 @@ msgstr ""
 "用套餐运行期间，控件下方的一行也会再次说明这一状态。登录本身无法在任务开始前进行：它是 agent 自带的登录命令，以任务的 agent "
 "身份在任务的沙箱中运行，而该沙箱由任务的第一轮创建。后续消息保持其上一轮的模型和连接组合；不可用时标记为不可用，而不会换成另一个同名模型的来源。"
 
-#: ../developer/web-app.md:1471
+#: ../developer/web-app.md:1503
 msgid ""
 "Under a provided model, one line gives the context size and the input and"
 " output prices its provider lists (*200k context · $0.30 in / $1.20 out "
@@ -3234,7 +3282,7 @@ msgstr ""
 "facts.spec.ts`](../../apps/frontend/e2e/provided-model-facts.spec.ts) 会在 "
 "1084 x 685 和 404 x 685 下用两种语言检查这一行和这条说明。"
 
-#: ../developer/web-app.md:1484
+#: ../developer/web-app.md:1516
 msgid ""
 "A connection card shows **Edit** and **Disable** (or **Enable**) beside "
 "its name. **Delete** is in the card's **More** menu, in the error colour,"
@@ -3263,7 +3311,7 @@ msgstr ""
 "**Details** 默认收起，展开后列出每个模型对每个 agent 的推理级别，并提供 **Refresh reasoning "
 "levels**。页面会为连接的每个版本重新绘制卡片，刷新的应答也是这样一个版本；重绘时，卡片的 Details 保持原来的展开或收起状态。"
 
-#: ../developer/web-app.md:1501
+#: ../developer/web-app.md:1533
 #, python-brace-format
 msgid ""
 "When the sign-in provider keeps models for this deployment "
@@ -3273,13 +3321,15 @@ msgid ""
 "above them, what adding one costs. A model is new when it is offered and "
 "the browser has not yet shown it in the new-task composer's run settings "
 "panel; the cards mark these **New**, and the run settings chip shows a "
-"dot while there are any. The panel lists them above its models, each "
-"marked **New**, with an **Add** that does what the card's does, what "
-"adding costs, and **Open Settings → Models**, which links to "
-"`/settings/models#settings-new-models`; past a few models the list "
-"scrolls on its own. A model is seen once its row has been in view, its "
-"**Add** has had focus, or it was added. A seen model is remembered in "
-"this browser, so the cards no longer mark it **New**, and the dot goes "
+"dot while there are any. The panel lists them under its models, in the "
+"same scrolling list, each marked **New**, with an **Add** that does what "
+"the card's does, what adding costs, and **Open Settings → Models**, which"
+" links to `/settings/models#settings-new-models`. While any is unseen, "
+"the top of the models' column says how many are (*3 new models "
+"available*); pressing that gives the first **Add** focus, which brings "
+"the new models into view. A model is seen once its row has been in view, "
+"its **Add** has had focus, or it was added. A seen model is remembered in"
+" this browser, so the cards no longer mark it **New**, and the dot goes "
 "once every model is seen; the panel keeps listing them until the page is "
 "left. Once a model is added, the next **Add** takes focus, and once the "
 "last is added the list goes and focus returns to the models. The Models "
@@ -3297,10 +3347,11 @@ msgstr ""
 "登录提供方为本部署保留了模型时（[运维手册](operations.md#models-the-provider-keeps-for-this-"
 "deployment)），所有者的连接卡片会列出其中所有者任何连接都还没有列出的模型，每个模型占一行，旁边有一个 **Add** "
 "按钮，上方说明添加一个模型的代价。一个模型被提供、且这个浏览器还没有在新建任务输入框的运行设置面板中显示过它时，就算新模型；卡片把这些模型标为 "
-"**New**，只要还有新模型，运行设置按钮上就显示一个圆点。面板在模型列表上方列出这些模型，每个都标为 **New**，带一个与卡片上作用相同的"
-" **Add**，附有添加的代价说明，以及链接到 `/settings/models#settings-new-models` 的 **Open "
-"Settings → Models**；模型多于几个时，这个列表自己滚动。一个模型的那一行出现在视野中、它的 **Add** "
-"获得过焦点，或者它已被添加，就算看过。看过的模型记在这个浏览器中，于是卡片不再把它标为 "
+"**New**，只要还有新模型，运行设置按钮上就显示一个圆点。面板在模型列表下方、同一个滚动列表里列出这些模型，每个都标为 "
+"**New**，带一个与卡片上作用相同的 **Add**，附有添加的代价说明，以及链接到 `/settings/models#settings-"
+"new-models` 的 **Open Settings → Models**。只要还有没看过的新模型，模型一栏的顶部就写明有几个（*3 new"
+" models available*）；点它会让第一个 **Add** 获得焦点，新模型随之进入视野。一个模型的那一行出现在视野中、它的 "
+"**Add** 获得过焦点，或者它已被添加，就算看过。看过的模型记在这个浏览器中，于是卡片不再把它标为 "
 "**New**；所有模型都看过后，圆点消失；离开页面之前，面板会一直列出它们。添加一个模型后，焦点移到下一个 "
 "**Add**；最后一个模型添加后，这个列表消失，焦点回到模型列表。模型页面遇到这个地址时会展开连接区域，并在读到可添加的模型后，滚动到第一张带有新模型的卡片上列出的模型，除非所有者在此之前已经滚动页面、按过键或点击过。模型页面只在所有者有一个已启用且"
 " `relayed` 的连接时，才请求 `GET /v1/agent/model-connections/kept-"
@@ -3309,7 +3360,7 @@ msgstr ""
 "`{model}` 发给 `POST /v1/agent/model-connections/{id}/models`，它用保存的 key "
 "验证该模型，再像编辑连接一样把它加进去。"
 
-#: ../developer/web-app.md:1527
+#: ../developer/web-app.md:1561
 msgid ""
 "[`new-models.spec.ts`](../../apps/frontend/e2e/new-models.spec.ts) checks"
 " the chip's dot, the new models' layout and keyboard use in the panel at "
@@ -3320,7 +3371,7 @@ msgstr ""
 "Chromium 中检查运行设置按钮上的圆点、新模型在面板中于 884 x 685 和 404 x 685 "
 "下的布局和键盘操作、在设置页中的落点，以及卡片的 More 菜单和 Details。"
 
-#: ../developer/web-app.md:1532
+#: ../developer/web-app.md:1566
 msgid ""
 "Sources: "
 "[`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/settings/ModelsSettingsView.tsx),"
@@ -3353,11 +3404,11 @@ msgstr ""
 " 和 "
 "[`NewModelsSection.tsx`](../../apps/frontend/src/components/features/agents/composer/NewModelsSection.tsx)。"
 
-#: ../developer/web-app.md:1546
+#: ../developer/web-app.md:1580
 msgid "Improve prompt"
 msgstr "改进提示词"
 
-#: ../developer/web-app.md:1548
+#: ../developer/web-app.md:1582
 msgid ""
 "**Improve prompt** in the composer sends the draft to the model the "
 "composer has selected and shows the fuller prompt it returns in the "
@@ -3375,7 +3426,7 @@ msgstr ""
 " agent "
 "发送任何内容：不创建任务，也不创建消息，草稿不存储，也不写入日志。在新建任务页面和对话里，这个控件都收在输入框的**提示词选项**按钮后面。"
 
-#: ../developer/web-app.md:1560
+#: ../developer/web-app.md:1594
 msgid ""
 "While a request runs, the button is disabled and shows a spinner with "
 "**Improving…**, or **Preparing questions…** when questions come first. "
@@ -3389,7 +3440,7 @@ msgstr ""
 "请求进行中，这个按钮不能再按，按钮里显示转圈图标和**正在改进…**；先询问问题时显示**正在准备问题…**。旁边的**取消**可以停止请求；回答完问题以后，转圈图标改为显示在**生成提示词**按钮里。控件下方不会多出状态行，所以输入框不会移动；屏幕阅读器会通过一个"
 " polite 级别的实时区域读出同样的文字。**使用这个**和**生成提示词**是次要按钮，所以屏幕上唯一的主要按钮是运行或发送按钮。"
 
-#: ../developer/web-app.md:1568
+#: ../developer/web-app.md:1602
 msgid ""
 "Run and Send stay enabled while a request runs and while its result "
 "waits, and they send the draft in the box. Sending, editing the draft, or"
@@ -3398,7 +3449,7 @@ msgid ""
 "draft."
 msgstr "请求进行中、结果等待选择时，运行和发送按钮都可以用，发出的是框里现有的草稿。发送、编辑草稿、更换模型或它所在的连接，都会丢弃还在进行的请求和尚未使用的结果，所以迟到的回答不会出现在更新后的草稿旁边。"
 
-#: ../developer/web-app.md:1573
+#: ../developer/web-app.md:1607
 msgid ""
 "The control plane makes the call, on the selected model's connection and "
 "no other, with the rules a connection verification follows: the model "
@@ -3414,7 +3465,7 @@ msgstr ""
 "要经过检查，不跟随重定向，失败时只回答失败的类别。所有者的密钥（或部署提供的连接的密钥）只为这一次调用在控制平面里解密。在所有者自己的连接上发出的调用，由所有者的提供方计费。在部署提供的模型上发出的调用，用量计入所有者对该模型的用量。每位所有者每小时最多发起"
 " 30 次改进提示词的请求，同一时间只能运行一次，按控制平面进程分别计数。"
 
-#: ../developer/web-app.md:1583
+#: ../developer/web-app.md:1617
 #, python-brace-format
 msgid ""
 "`POST /v1/agent/prompts/rewrite` takes `{prompt, model, "
@@ -3426,7 +3477,7 @@ msgstr ""
 " clarify, answers}`，返回 `{kind: \"questions\", questions}` 或 `{kind: "
 "\"prompt\", prompt}`。草稿最长 32,000 个字符，回答最多四条。"
 
-#: ../developer/web-app.md:1588
+#: ../developer/web-app.md:1622
 msgid ""
 "Refusals: `model_not_available` (409: the model is not listed, verified "
 "or enabled on that connection), `rewrite_in_progress` (409), "
@@ -3441,7 +3492,7 @@ msgstr ""
 " 和 `rewrite_unavailable`（503），以及 "
 "`invalid_rewrite_request`（422，会指出是哪些字段）。任何响应都不会回显草稿。"
 
-#: ../developer/web-app.md:1596
+#: ../developer/web-app.md:1630
 msgid ""
 "Sources: "
 "[`PromptRewrite.tsx`](../../apps/frontend/src/components/features/agents/composer/PromptRewrite.tsx),"
@@ -3454,7 +3505,7 @@ msgstr ""
 " 和 "
 "[`prompt_rewrite.py`](../../apps/backend/cloud_agent/application/prompt_rewrite.py)。"
 
-#: ../developer/web-app.md:1602
+#: ../developer/web-app.md:1636
 msgid ""
 "Agents run in dangerous mode. Every agent CLI runs without its own "
 "permission prompts, and an MCP call runs without asking the owner: there "
@@ -3469,11 +3520,11 @@ msgstr ""
 "**Allow** 或 **Deny**；此次变更之前保存为 `confirm` 的规则按 **Allow** 运行。中继一侧见 [MCP "
 "servers](operations.md#authorization-and-routing)。"
 
-#: ../developer/web-app.md:1610
+#: ../developer/web-app.md:1644
 msgid "Memory, avatars and home suggestions"
 msgstr "记忆、头像和首页建议"
 
-#: ../developer/web-app.md:1612
+#: ../developer/web-app.md:1646
 msgid ""
 "Memory holds the lasting rules agents follow for an owner. Avatars and "
 "home suggestions are worked out from recent requests on each read; they "
@@ -3482,11 +3533,11 @@ msgstr ""
 "记忆保存 agent 为某个所有者长期遵守的规则。头像和首页建议在每次读取时根据最近的请求推算；它们不保存、不提供给 "
 "agent，也不受记忆设置影响。"
 
-#: ../developer/web-app.md:1616
+#: ../developer/web-app.md:1650
 msgid "Memory"
 msgstr "记忆"
 
-#: ../developer/web-app.md:1618
+#: ../developer/web-app.md:1652
 msgid ""
 "A memory is one English sentence in one of two scopes: user memory "
 "applies to every project, and project memory to one repository, where it "
@@ -3501,7 +3552,7 @@ msgstr ""
 "`memory_delete`，默认保存到任务所在的仓库，除非被告知这条规则适用于所有项目。更新或删除会把旧记忆归档。每次写入都会检查任务的 "
 "attempt 是否仍是正在运行的那个。"
 
-#: ../developer/web-app.md:1625
+#: ../developer/web-app.md:1659
 msgid ""
 "When a task starts, the control plane adds the repository's and the "
 "user's active memories ahead of the request, up to 12,000 characters, "
@@ -3517,7 +3568,7 @@ msgstr ""
 "个字符。范围满了时，最先归档的是最久未使用的导入记忆，其次是 agent "
 "保存的记忆中最久未使用的一条；所有者写入或编辑过的记忆从不会这样被归档，所以全是这类记忆的范围会拒绝新记忆。已归档的记忆在 90 天内可以恢复。"
 
-#: ../developer/web-app.md:1634
+#: ../developer/web-app.md:1668
 #, python-brace-format
 msgid ""
 "Claude Code also keeps notes of its own in a chat's sandbox, its auto "
@@ -3659,7 +3710,7 @@ msgstr ""
 msgid "The repositories the owner worked in or keeps memories for"
 msgstr "所有者工作过或保存有记忆的仓库"
 
-#: ../developer/web-app.md:1671
+#: ../developer/web-app.md:1705
 msgid ""
 "Refusals: `memory_changed` (409, stale version), `memory_scope_full` "
 "(409), `memory_invalid` (422: credentials, over 240 characters, or "
@@ -3669,11 +3720,11 @@ msgstr ""
 "拒绝原因：`memory_changed`（409，版本已过时）、`memory_scope_full`（409）、`memory_invalid`（422：含凭据、超过"
 " 240 个字符，或只适用于当前任务）和 `memory_not_found`（404）。任何响应都不会回显记忆文本。"
 
-#: ../developer/web-app.md:1675
+#: ../developer/web-app.md:1709
 msgid "Avatars and home suggestions"
 msgstr "头像和首页建议"
 
-#: ../developer/web-app.md:1677
+#: ../developer/web-app.md:1711
 #, python-brace-format
 msgid ""
 "Without a profile photo, an account is shown as one of seven generated "
@@ -3693,7 +3744,7 @@ msgstr ""
 " /v1/agent/insights` 返回 `{focus_areas, suggestions, avatar}`。所有图形都在本地以 "
 "SVG 绘制；不嵌入任何标识或请求文本，也不使用图片服务或模型。"
 
-#: ../developer/web-app.md:1688
+#: ../developer/web-app.md:1722
 msgid ""
 "New task shows the avatar at 56px beside its heading. **How your avatar "
 "is generated**, under **My settings → Profile**, explains the companion, "
@@ -3702,7 +3753,7 @@ msgstr ""
 "新建任务页面在标题旁边以 56px 显示头像。**My settings → Profile** 下的 **How your avatar is "
 "generated** 介绍宝可梦伙伴、它的栖息地和工作领域徽章（`AvatarGuide.tsx`）。"
 
-#: ../developer/web-app.md:1692
+#: ../developer/web-app.md:1726
 msgid ""
 "An owner uploads or removes the photo, with their names, under **My "
 "settings → Profile** (`PATCH /v1/agent/profile`). Refusals: "
@@ -3716,7 +3767,7 @@ msgstr ""
 "MB 以内的 PNG、JPEG 或 WebP 图片）。其他字段被拒绝时，比如姓名里含有控制字符，返回的 422 "
 "不带类型。无论哪种拒绝，都不会保存任何内容。"
 
-#: ../developer/web-app.md:1698
+#: ../developer/web-app.md:1732
 msgid ""
 "The account menu and the header of **Settings → Account** show the same "
 "name and picture: the name saved under **My settings → Profile**, else "
@@ -3733,11 +3784,11 @@ msgstr ""
 " 会说明当前用哪个注册名字代替，并用它填入 First 和 Last name：第一个词作为 First，其余作为 "
 "Last（`formNames`）。只有改动时才能 Save，即姓名既不同于表单原先显示的，也不同于已保存的。"
 
-#: ../developer/web-app.md:1706
+#: ../developer/web-app.md:1740
 msgid "Workspace files"
 msgstr "工作区文件"
 
-#: ../developer/web-app.md:1708
+#: ../developer/web-app.md:1742
 msgid ""
 "The **Files** pane shows the retained sandbox's repository, read-only. "
 "Paths stay inside the repository: absolute paths, parent traversal and "
@@ -3756,7 +3807,7 @@ msgstr ""
 "`.git` 和元数据文件，超过服务器上限的工作区会被拒绝（[Temporary workspaces](operations.md"
 "#temporary-workspaces)）。"
 
-#: ../developer/web-app.md:1718
+#: ../developer/web-app.md:1752
 msgid ""
 "A Markdown file reads as a document, rendered the way GitHub renders it, "
 "and **Source** shows its text. A link to a heading moves within the "
@@ -3773,7 +3824,7 @@ msgstr ""
 " HTML 仍显示为文本，只有注释会被去掉，`<br>` 会换行。工作区标签栏里的 **Full screen** "
 "让工作区占满整个窗口；焦点不在文本框或终端里时，按 Esc 即可回到原来的页面。"
 
-#: ../developer/web-app.md:1727
+#: ../developer/web-app.md:1761
 msgid ""
 "The pane's file list has two tabs: **All files**, the workspace's tree, "
 "and **Changes**, the files the diff names. A folder with nothing in it "
@@ -3785,11 +3836,11 @@ msgstr ""
 "涉及的文件。空文件夹会注明是空的。工作区既没有文件也没有改动时（没有仓库的新对话就是这样），面板不显示文件树和预览，而是说明还没有文件，并提供 "
 "**Refresh files**。"
 
-#: ../developer/web-app.md:1733
+#: ../developer/web-app.md:1767
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:1735
+#: ../developer/web-app.md:1769
 msgid ""
 "**Tooltips**: the icon-only buttons of the task header, the composers and"
 " the sidebar's header show their name in a tooltip, with the shortcut in "
@@ -3809,7 +3860,7 @@ msgstr ""
 " `aria-keyshortcuts` "
 "已经给出了按键（[`Tooltip.tsx`](../../apps/frontend/src/components/ui/Tooltip.tsx)）。"
 
-#: ../developer/web-app.md:1745
+#: ../developer/web-app.md:1779
 msgid ""
 "**Notifications** (**My settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -3818,7 +3869,7 @@ msgstr ""
 "**Notifications**（**My settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:1747
+#: ../developer/web-app.md:1781
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -3830,7 +3881,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:1752
+#: ../developer/web-app.md:1786
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -3840,7 +3891,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:1756
+#: ../developer/web-app.md:1790
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -3850,7 +3901,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:1759
+#: ../developer/web-app.md:1793
 msgid ""
 "**A new version is available**: an open page keeps running the code it "
 "loaded. When the tab is shown, the window is focused, the browser comes "
@@ -3869,7 +3920,7 @@ msgstr ""
 "`AGENT_DEPLOYMENT_SHA` 不同时，页头下方会出现一条提示，提供 "
 "**Reload**。输入框里的文字在输入时就已保存，重新加载后仍在；已添加但还没发送的文件不会保留。渲染时没有版本的页面从不读取。页面显示正在重新连接时，这条提示会等到服务器有应答后再出现。"
 
-#: ../developer/web-app.md:1768
+#: ../developer/web-app.md:1802
 msgid ""
 "**Reconnecting**: a deploy or a restart can leave the API unanswered for "
 "a while: the browser gets no response, or the edge answers 502, 503 or "
@@ -3893,7 +3944,7 @@ msgstr ""
 "提示，任务列表和打开的任务的视图在原位变暗。页头和输入框保持原有对比度，页面上的内容不会移动 "
 "([`serverReach.ts`](../../apps/frontend/src/lib/api/serverReach.ts))。服务器给出应答的错误仍显示在出错的位置。"
 
-#: ../developer/web-app.md:1783
+#: ../developer/web-app.md:1817
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "
@@ -3903,4 +3954,53 @@ msgstr ""
 "Watch PR and merge 以所有者的身份通过 GitHub 中继工作，使用 git 和 `gh api` REST "
 "调用，所以所有者需要一个有权推送到该仓库的 GitHub 账号。中继拒绝 GraphQL，因此 agent "
 "会请所有者把草稿标记为就绪，并且从不合并草稿。"
+
+#~ msgid ""
+#~ "The **+** menu is a popover 280px"
+#~ " wide on its button: below it "
+#~ "when 400px are free there, else on"
+#~ " the side with more room, kept "
+#~ "inside the window, and scrolling when"
+#~ " the window is too short for "
+#~ "all of it. Its **MCP servers** "
+#~ "list has a search field from six"
+#~ " servers on; with none, **Add MCP "
+#~ "server** is its main action. **Prompt"
+#~ " options** opens a popover lined up"
+#~ " with its button, above or below "
+#~ "the composer rather than over it, "
+#~ "so the draft stays in view and "
+#~ "nothing under it moves. In a "
+#~ "window too short for it on either"
+#~ " side of the composer, it opens "
+#~ "against its button, over part of "
+#~ "the composer. Their tooltips show below"
+#~ " the buttons, clear of the project"
+#~ " and branch row above them. The "
+#~ "box is four lines high at rest,"
+#~ " grows with the task to eight "
+#~ "lines and then scrolls, and has no"
+#~ " resize grip; its height eases over"
+#~ " 160ms, and changes at once with "
+#~ "reduced motion "
+#~ "([`useAutoGrow.ts`](../../apps/frontend/src/components/features/agents/composer/useAutoGrow.ts))."
+#~ msgstr ""
+#~ "**+** 菜单是挂在按钮上的弹出层，宽 280px：按钮下方有 400px "
+#~ "空间时在下方打开，否则在空间更大的一侧打开，始终留在窗口内，窗口太矮、放不下全部内容时可以滚动。其中的 **MCP "
+#~ "servers** 列表从六个服务器起带有搜索框；一个服务器也没有时，**Add MCP "
+#~ "server** 是主要操作。**Prompt options** "
+#~ "打开的弹出层与它的按钮对齐，位于输入框的上方或下方而不是盖在上面，所以草稿一直看得见，下面的内容也不会移动。窗口太矮、输入框上下两侧都放不下它时，它贴着按钮打开，盖住输入框的一部分。这两个按钮的工具提示显示在按钮下方，不会挡住上面那一行的项目和分支。文本框静止时有四行高，随着任务描述增长到八行，之后滚动，也没有调整大小的拖动角；高度变化用"
+#~ " 160ms "
+#~ "过渡，开启减少动态效果时立即变化（[`useAutoGrow.ts`](../../apps/frontend/src/components/features/agents/composer/useAutoGrow.ts)）。"
+
+#~ msgid ""
+#~ "The message box starts at one "
+#~ "line, grows to eight and then "
+#~ "scrolls. The **+** menu and **Prompt "
+#~ "options** open as popovers here too, "
+#~ "the menu above its button and the"
+#~ " options above the composer."
+#~ msgstr ""
+#~ "消息框起初只有一行，增长到八行，之后滚动。**+** 菜单和 **Prompt options**"
+#~ " 在这里也以弹出层打开，菜单在按钮上方，选项在输入框上方。"
 

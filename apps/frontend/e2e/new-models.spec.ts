@@ -3,9 +3,10 @@ import { chatOnly, connectionList, connectionView } from './modelConnectionFixtu
 import { expect, test } from './network-change';
 
 // New models show as a dot on New task's run settings chip. Its panel lists
-// them above the models, marked New, each with an Add and what adding costs,
-// laid out against the composer and keyboard-usable; once their rows have
-// been in view the dot goes. Its link lands on the same models in Settings →
+// them under the models, in the same scrolling list, marked New, each with an
+// Add and what adding costs, and says how many wait at the top of the models,
+// one press from them; it is keyboard-usable, and once their rows have been
+// in view the dot goes. Its link lands on the same models in Settings →
 // Models, below the fold of a folded section.
 
 const LAPTOP = { width: 884, height: 685 };
@@ -153,18 +154,47 @@ for (const [name, viewport] of [
     }
     await expect(section.getByText('New', { exact: true })).toHaveCount(3);
     await expect(section).toContainText('uses one of your hourly checks');
-    // Above the models, where the panel opens; the models keep focus, so a
-    // pick is still one click away.
+    // Under the models, which the panel opens on and which keep focus, so a
+    // pick is still one click away. One list scrolls: the section has no
+    // scrolling of its own, and none of its rows is cut off inside it.
     const models = panel.getByRole('listbox', { name: 'Model', exact: true });
     await expect(models).toBeFocused();
-    expect((await section.boundingBox())!.y).toBeLessThan((await models.boundingBox())!.y);
-    // About two rows show, and the section scrolls to the rest, so the models
-    // keep their room. The dot stays until every row has been in view.
-    await expect(section.getByRole('button', { name: 'Add kept-a', exact: true })).toBeInViewport();
-    expect((await section.boundingBox())!.height).toBeLessThan(100);
-    await expect(chip.locator('[data-new-models]')).toHaveCount(1);
-    await seeEach(page, KEPT);
+    await expect(models.getByRole('option', { name: 'fixture-model' })).toBeInViewport({
+      ratio: 1,
+    });
+    const [sectionBox, modelsBox] = [(await section.boundingBox())!, (await models.boundingBox())!];
+    expect(sectionBox.y).toBeGreaterThanOrEqual(modelsBox.y + modelsBox.height);
+    expect(await section.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(
+      0,
+    );
+    expect(await section.evaluate((element) => getComputedStyle(element).overflowY)).toBe(
+      'visible',
+    );
+    const jump = panel.getByRole('button', { name: /^\d new models? available$/ });
+    if (viewport === LAPTOP) {
+      // Under the composer the panel is short, and some new models wait
+      // below its fold. The top of the models says how many do (which depends
+      // on how many rows already show), and goes to the first.
+      const column = (await panel.locator('[data-run-setting="model"]').boundingBox())!;
+      expect((await jump.boundingBox())!.y - column.y).toBeLessThan(20);
+      await expect(chip.locator('[data-new-models]')).toHaveCount(1);
+      await jump.click();
+      const first = section.getByRole('button', { name: 'Add kept-a', exact: true });
+      await expect(first).toBeFocused();
+      await expect(first).toBeInViewport({ ratio: 1 });
+      // The dot stays until every row has been in view.
+      await seeEach(page, KEPT);
+    } else {
+      // A short phone window has no room for the panel beside the composer,
+      // so it opens over it, tall enough to show every new model at once.
+      for (const model of KEPT) {
+        await expect(
+          section.getByRole('button', { name: `Add ${model}`, exact: true }),
+        ).toBeInViewport({ ratio: 1 });
+      }
+    }
     await expect(chip.locator('[data-new-models]')).toHaveCount(0);
+    await expect(jump).toHaveCount(0);
     await page.screenshot({ path: info.outputPath(`new-models-list-${viewport.width}.png`) });
 
     await page.keyboard.press('Escape');
@@ -182,11 +212,15 @@ test('a keyboard opens the panel, adds a model, and goes on to the next', async 
   await page.keyboard.press('Enter');
   const panel = page.getByRole('dialog', { name: CHIP });
   await expect(panel.getByRole('listbox', { name: 'Model', exact: true })).toBeFocused();
-  // The new models come before the list.
-  await page.keyboard.press('Shift+Tab');
-  await expect(panel.getByRole('button', { name: 'Add kept-c', exact: true })).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  await expect(panel.getByRole('button', { name: 'Add kept-b', exact: true })).toBeFocused();
+  // The new models come after the list: their link to Settings, then each Add.
+  await page.keyboard.press('Tab');
+  await expect(panel.getByRole('link', { name: 'Open Settings → Models' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(panel.getByRole('button', { name: 'Add kept-a', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  const second = panel.getByRole('button', { name: 'Add kept-b', exact: true });
+  await expect(second).toBeFocused();
+  await expect(second).toBeInViewport({ ratio: 1 });
 
   const added = page.waitForRequest(`**/model-connections/${CONNECTION_ID}/models`);
   await page.keyboard.press('Enter');
@@ -228,23 +262,26 @@ test('rows out of view stay new until they are scrolled into view', async ({ pag
     );
   const chip = await arrive(page);
   await chip.click();
-  const section = page.getByRole('dialog', { name: CHIP }).getByRole('region', {
-    name: 'New models',
-  });
-  await expect(section.getByRole('button', { name: 'Add kept-a', exact: true })).toBeInViewport();
+  const panel = page.getByRole('dialog', { name: CHIP });
+  const section = panel.getByRole('region', { name: 'New models' });
+  // The panel opens on the models; the new ones wait under them, out of view.
   await expect(
     section.getByRole('button', { name: 'Add kept-f', exact: true }),
   ).not.toBeInViewport();
+  // How many depends on how many rows the open panel already shows.
+  await panel.getByRole('button', { name: /^\d new models available$/ }).click();
+  await expect(section.getByRole('button', { name: 'Add kept-a', exact: true })).toBeInViewport();
   await expect.poll(remembered).toContain('kept-a');
   expect(await remembered()).not.toContain('kept-f');
   await expect(chip.locator('[data-new-models]')).toHaveCount(1);
 
   // A jump to the end passes rows it never shows: those stay new.
   await section.evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
+    const list = element.parentElement!;
+    list.scrollTop = list.scrollHeight;
   });
   await page.waitForTimeout(200);
-  expect(await remembered()).not.toContain('kept-c');
+  expect(await remembered()).not.toContain('kept-b');
   await expect(chip.locator('[data-new-models]')).toHaveCount(1);
   await seeEach(page, many);
   await expect(chip.locator('[data-new-models]')).toHaveCount(0);

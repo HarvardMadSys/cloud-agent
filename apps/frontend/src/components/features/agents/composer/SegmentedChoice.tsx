@@ -36,9 +36,37 @@ function moveWithoutChoosing(event: KeyboardEvent<HTMLDivElement>) {
  * a level its model does not offer dropped), `manual` makes the arrow keys
  * move focus alone, and Space or Enter choose. Segments share each row and
  * wrap to another when there are more than fit, so a long list of agents
- * stays two or three rows rather than a menu. A segment's note shows on hover
- * and describes it to assistive technology.
+ * stays two or three rows rather than a menu. As a `list`, each choice is a
+ * row of its own, the chosen one tinted and checked like a menu's chosen row:
+ * for names too many or too long to share a bar, such as the agents. Below
+ * the `sm` width the list lies on its side, one row that its container
+ * scrolls, since a column there takes width its neighbour needs. A
+ * choice's note shows on hover and describes it to assistive technology.
  */
+
+/** A segment of the bar. */
+const SEGMENT =
+  'flex min-h-7 w-full cursor-pointer items-center justify-center rounded-md px-2 py-1 text-center text-xs text-muted transition-colors hover:text-foreground peer-checked:bg-surface-raised peer-checked:font-medium peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-focus [@media(pointer:coarse)]:min-h-10';
+
+/** A row of the list, in a menu row's size and states. */
+const ROW =
+  'flex min-h-8 w-full cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg px-2.5 py-1 text-left text-[13px] leading-5 text-foreground transition-colors hover:bg-surface-hover peer-checked:bg-accent-subtle peer-checked:font-medium peer-checked:text-accent peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-focus [@media(pointer:coarse)]:min-h-11';
+
+function Checkmark() {
+  return (
+    <svg
+      aria-hidden
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      className="h-4 w-4 shrink-0"
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="m5 10 3 3 7-7" />
+    </svg>
+  );
+}
+
 export function SegmentedChoice({
   name,
   label,
@@ -47,6 +75,7 @@ export function SegmentedChoice({
   optionLabels = {},
   optionNotes = {},
   manual = false,
+  layout = 'bar',
   onChange,
 }: {
   /** The radio group's form name, unique on the page. */
@@ -59,21 +88,32 @@ export function SegmentedChoice({
   optionNotes?: Record<string, string>;
   /** Whether the arrow keys only move focus (`moveWithoutChoosing`). */
   manual?: boolean;
+  /** Segments of one bar, or a row each. */
+  layout?: 'bar' | 'list';
   onChange: (next: string) => void;
 }) {
   const id = useId();
+  const list = layout === 'list';
   return (
     <div
       role="radiogroup"
       aria-label={label}
       onKeyDown={manual ? moveWithoutChoosing : undefined}
-      className="flex min-w-0 flex-wrap gap-0.5 rounded-lg bg-surface-muted p-0.5"
+      className={
+        list
+          ? 'flex w-max min-w-full gap-0.5 sm:w-auto sm:flex-col sm:gap-px'
+          : 'flex min-w-0 flex-wrap gap-0.5 rounded-lg bg-surface-muted p-0.5'
+      }
     >
       {options.map((option, index) => {
         const note = optionNotes[option];
         const noteId = `${id}-note-${index}`;
         return (
-          <label key={option} title={note} className="relative flex min-w-0 flex-auto">
+          <label
+            key={option}
+            title={note}
+            className={`relative flex min-w-0 ${list ? 'shrink-0' : 'flex-auto'}`}
+          >
             <input
               type="radio"
               name={name}
@@ -83,8 +123,11 @@ export function SegmentedChoice({
               aria-describedby={note ? noteId : undefined}
               className="peer sr-only"
             />
-            <span className="flex min-h-7 w-full cursor-pointer items-center justify-center rounded-md px-2 py-1 text-center text-xs text-muted transition-colors hover:text-foreground peer-checked:bg-surface-raised peer-checked:font-medium peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-focus [@media(pointer:coarse)]:min-h-10">
-              <span className="truncate">{optionLabels[option] ?? option}</span>
+            <span className={list ? ROW : SEGMENT}>
+              <span className={`truncate ${list ? 'min-w-0 flex-1' : ''}`}>
+                {optionLabels[option] ?? option}
+              </span>
+              {list && option === value ? <Checkmark /> : null}
             </span>
             {note ? (
               <span id={noteId} hidden>

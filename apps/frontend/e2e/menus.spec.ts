@@ -413,8 +413,10 @@ test('scrolling keeps a fixed picker beside its trigger without overshoot', asyn
     if (!model || !dialog || !main) throw new Error('Menu or trigger missing');
     const gaps: number[] = [];
     let stop = false;
-    // Positive gap means the panel sits that far outside its trigger's nearest
-    // edge; a value above its 6px gap is the overshoot this guards.
+    // This window is too short for the panel beside the composer, so it is
+    // against its chip, and stays there as the page scrolls. Positive gap
+    // means the panel sits that far outside its trigger's nearest edge; a
+    // value above its 8px gap is the overshoot this guards.
     const sample = () => {
       const trigger = model.getBoundingClientRect();
       const box = dialog.getBoundingClientRect();
@@ -432,12 +434,12 @@ test('scrolling keeps a fixed picker beside its trigger without overshoot', asyn
     stop = true;
     return gaps;
   });
-  // Every sampled frame keeps the ordinary 6px gap: placement is written to the
+  // Every sampled frame keeps the ordinary 8px gap: placement is written to the
   // live element before paint, so there is neither the old full-delta overshoot
-  // (46px here) nor a lagging frame.
-  expect(samples.at(-1)).toBe(6);
-  expect(Math.min(...samples)).toBeGreaterThanOrEqual(5);
-  expect(Math.max(...samples)).toBeLessThanOrEqual(7);
+  // (48px here) nor a lagging frame.
+  expect(samples.at(-1)).toBe(8);
+  expect(Math.min(...samples)).toBeGreaterThanOrEqual(7);
+  expect(Math.max(...samples)).toBeLessThanOrEqual(9);
 });
 
 test('hovering one model and arrowing to another highlights only the active row', async ({
