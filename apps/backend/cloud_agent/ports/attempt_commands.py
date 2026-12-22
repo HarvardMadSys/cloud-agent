@@ -58,6 +58,7 @@ class AttemptCommands(Protocol):
         claim_attestation: dict[str, Any] | None = None,
         expected_deployment_sha: str | None = None,
         max_running_turns_per_user: int = 0,
+        running_turn_exceptions: bool = False,
     ) -> dict[str, Any] | None:
         """Claim the oldest queued job, creating a new fenced attempt.
 

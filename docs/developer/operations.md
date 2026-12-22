@@ -2399,8 +2399,8 @@ limit how many turns one user runs at once.
 
 **Admin → Settings → Operations → Running turns per user**
 (`turns.max_running_per_user`) is how many turns of one user may run at the same
-time. The default, `0`, sets no limit. It applies to every user, administrators
-included, and to every turn: new chats, follow-ups, automatic goal rounds and
+time. The default, `0`, sets no limit. It applies to every user without a limit
+of their own (below), administrators included, and to every turn: new chats, follow-ups, automatic goal rounds and
 Forks.
 
 A user's turn over the limit stays queued, and other users' turns start ahead of
@@ -2416,6 +2416,19 @@ waiting turns the limit allows to start, so it adds no server for the others.
 It gives a user's free places to their oldest waiting turns first, including
 follow-ups that an existing server can start now.
 Turns waiting for the limit raise no queue alert by themselves.
+
+An administrator can give one account a limit of its own, on the account's page
+in **Admin → Users** under **Running turns limit**. It replaces the setting for
+that account, whether it is higher or lower:
+
+- **Use the default** follows the setting, whatever it is changed to.
+- **No limit for this account** lifts the setting's limit.
+- **A limit for this account** is a number from 1 to 10,000. It holds even
+  while the setting is `0`.
+
+The change is in the audit log and applies to the next claim, as a change of the
+setting does. A deleted account keeps its limit in case it is resumed; erasing
+the account removes it.
 
 Environment tests and prebuilds are not turns. They are not counted, and the
 limit does not hold them back, although each uses a slot on its host.

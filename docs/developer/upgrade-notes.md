@@ -162,6 +162,20 @@ owner turned the import on, until its replacement does. The downgrade turns
 every `NULL` back into `FALSE` and restores the default and `NOT NULL`: a
 repository then imports only where its owner turned the import on.
 
+### An account can have its own limit on running turns
+
+`0165_account_running_turns` adds `agent_local_accounts.max_running_turns`, one
+account's own limit in place of **Running turns per user**
+([operations](operations.md#running-turns-per-user)): empty follows the setting,
+and `0` is no limit. Every existing account starts empty, so nothing changes.
+Adding the column changes only the catalog, and validating its `CHECK` reads the
+accounts table once while holding its lock. The revision waits at most five
+seconds for that lock and fails without a change when it cannot get it; apply it
+again. The control plane being replaced neither writes nor reads the column, so
+it serves on this revision until its replacement does. The downgrade refuses
+nothing and drops the column with every account's own limit: the setting applies
+to all accounts again, and no running turn stops.
+
 ### Running turns are indexed by user
 
 `0164_running_turns_index` adds a small index of the running turns, which every

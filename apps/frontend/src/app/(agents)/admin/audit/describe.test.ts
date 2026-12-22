@@ -431,6 +431,26 @@ describe('accounts', () => {
     );
   });
 
+  it("tells an account's limit on running turns, no limit and the default apart", () => {
+    const change = (from: unknown, to: unknown) =>
+      describeAuditEntry(
+        entry(
+          'agent.local_account.set_running_turns',
+          { from: { running_turns: from }, to: { running_turns: to } },
+          about,
+        ),
+      );
+    expect(change('default', 5)).toBe(
+      "Set alice@example.com (…045CW6)'s running turns limit to 5 (was the default)",
+    );
+    expect(change(5, 'no limit')).toBe(
+      "Set alice@example.com (…045CW6)'s running turns limit to no limit (was 5)",
+    );
+    expect(change('no limit', 'default')).toBe(
+      "Set alice@example.com (…045CW6)'s running turns limit to the default (was no limit)",
+    );
+  });
+
   it('words the stored delete and resume as Close and Reopen, old rows included', () => {
     // The action keys stay as stored; only the sentence names them as the console does.
     expect(describeAuditEntry(entry('agent.local_account.delete', {}, about))).toBe(

@@ -13,6 +13,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.domain.chameleon import DEFAULT_CHAMELEON_NODE_TYPES
 from cloud_agent.domain.compute import fingerprint
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -232,6 +233,7 @@ class CloudLabAutoscaler:
         observation = await self.host_pool.autoscaling_observation(
             expected_deployment_sha=self.expected_deployment_sha,
             max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
+            running_turn_exceptions=running_turn_exceptions_may_exist(),
         )
         now = _moment(observation.get("observed_at")) or datetime.now(UTC)
         enabled = bool(policy.get("enabled"))

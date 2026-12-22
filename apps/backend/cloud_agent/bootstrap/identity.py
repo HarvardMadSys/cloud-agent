@@ -85,7 +85,10 @@ def attach_owner_directory(app: FastAPI, storage: Storage) -> None:
 def account_tasks(
     storage: Storage, *, mailer: Any = None
 ) -> list[tuple[str, Callable[[], Coroutine[Any, Any, None]]]]:
-    """The account system's background loops: keeping ended access ended, and account mail.
+    """The account system's background loops.
+
+    Keeping ended access ended, account mail, and knowing whether any account
+    has its own cap on running turns.
 
     Each is the function that makes the loop, since one that crashes is started again.
 
@@ -97,6 +100,7 @@ def account_tasks(
     from cloud_agent.accounts.delivery import DeliveryMailer
     from cloud_agent.workers.account_access import run_account_access_enforcement
     from cloud_agent.workers.account_broadcasts import run_account_broadcasts
+    from cloud_agent.workers.running_turn_exceptions import run_running_turn_exceptions
 
     return [
         ("account_access_task", partial(run_account_access_enforcement, storage)),
@@ -104,6 +108,7 @@ def account_tasks(
             "account_broadcast_task",
             partial(run_account_broadcasts, storage, mailer or DeliveryMailer()),
         ),
+        ("running_turn_exceptions_task", partial(run_running_turn_exceptions, storage)),
     ]
 
 

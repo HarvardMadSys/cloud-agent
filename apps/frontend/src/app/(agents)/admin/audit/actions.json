@@ -50,6 +50,11 @@
     "kind": "change"
   },
   {
+    "action": "agent.local_account.set_running_turns",
+    "category": "accounts",
+    "kind": "change"
+  },
+  {
     "action": "agent.local_account.erase",
     "category": "accounts",
     "kind": "change"

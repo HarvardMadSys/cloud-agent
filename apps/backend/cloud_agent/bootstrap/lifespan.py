@@ -166,6 +166,7 @@ _SHUTDOWN_TASK_ATTRS: tuple[str, ...] = (
     "compute_resource_task",
     "account_access_task",
     "account_broadcast_task",
+    "running_turn_exceptions_task",
     "notification_listener_task",
 )
 

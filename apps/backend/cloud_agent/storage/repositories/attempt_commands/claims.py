@@ -61,6 +61,11 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     RELEASE_CLAIM_MEMBERS_SQL,
     SET_RESTORE_ATTEMPT_SQL,
 )
+from cloud_agent.storage._sql.turn_caps import (
+    effective_running_cap,
+    owner_has_running_place,
+    owners_at_running_cap,
+)
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 from cloud_agent_shared.sandbox_restore import (
@@ -96,15 +101,9 @@ CLAIM_CONVERSATION_BUDGET_SHARE = 0.8
 #: finalization) does not keep its host from the rest of the queue.
 CLAIM_CANDIDATES = 3
 
-#: The advisory lock a claim takes for a turn's owner while running turns per
-#: user are capped, so that two claims for one owner never both count the same
-#: free place.
+#: The advisory lock a claim takes for a turn's owner who has a cap on running
+#: turns, so that two claims for one owner never both count the same free place.
 _OWNER_CLAIM_LOCK_KEY = "cloud-agent:running-turns:{owner}"
-#: The owner's running turns. One asked to stop still counts until it ends: it
-#: still holds its host's slot.
-_COUNT_RUNNING_TURNS_SQL = (
-    "SELECT COUNT(*) FROM agent_jobs WHERE user_id = $1 AND state = 'running'"
-)
 
 #: How long one claim goes on trying, in milliseconds, when it found nothing but
 #: turns of owners other claims are starting turns for. Claims of one owner
@@ -187,13 +186,15 @@ async def _pick_turn(
     *,
     host: str,
     max_running_turns_per_user: int,
+    running_turn_exceptions: bool,
     busy_owners: list[str],
 ) -> _Pick | None:
     """Select the oldest eligible turn whose conversation this claim can take.
 
     The selection locks one turn ``SKIP LOCKED``, passing over the
-    conversations this claim names. While running turns are capped it also
-    passes over the owners at the cap, and those another claim is starting a
+    conversations this claim names. While running turns are capped, by the
+    deployment or for one account, it also passes over the owners at their
+    cap, and those another claim is starting a
     turn for (:func:`_take_owner_place`), which are added to ``busy_owners``.
     Each candidate is selected, and its conversation and group taken, in a
     savepoint, and nothing is written here: a candidate whose conversation
@@ -207,7 +208,7 @@ async def _pick_turn(
     passed_owners: list[str] = []
     selection = _SELECT_TURN_SQL
     args = (*args, passed_over)
-    if max_running_turns_per_user:
+    if max_running_turns_per_user or running_turn_exceptions:
         selection = _SELECT_TURN_UNDER_CAP_SQL
         args = (*args, passed_owners, max_running_turns_per_user)
     for _ in range(CLAIM_CANDIDATES):
@@ -296,7 +297,7 @@ class _OwnerWithoutPlaceError(Exception):
         self.busy = busy
 
 
-async def _take_owner_place(conn: Any, owner: str, *, cap: int) -> None:
+async def _take_owner_place(conn: Any, owner: str, *, default_cap: int) -> None:
     """Hold one of ``owner``'s places for this claim until it commits.
 
     Raises :class:`_OwnerWithoutPlaceError` when the owner has none, or another
@@ -306,7 +307,8 @@ async def _take_owner_place(conn: Any, owner: str, *, cap: int) -> None:
     hosts can both see the last free place. The lock lets one of them count at
     a time. Its holder commits the turn it started before the lock goes, and
     the count is a statement of its own, after the lock, so under READ
-    COMMITTED it sees that turn. The lock is only tried here, never waited for: a
+    COMMITTED it sees that turn. It counts against the owner's effective cap,
+    read again with the count. The lock is only tried here, never waited for: a
     claim takes it after its turn, out of the lock order.
     """
     if not await conn.fetchval(
@@ -314,7 +316,7 @@ async def _take_owner_place(conn: Any, owner: str, *, cap: int) -> None:
         _OWNER_CLAIM_LOCK_KEY.format(owner=owner),
     ):
         raise _OwnerWithoutPlaceError(owner, busy=True)
-    if await conn.fetchval(_COUNT_RUNNING_TURNS_SQL, owner) >= cap:
+    if not await owner_has_running_place(conn, owner, default=default_cap):
         raise _OwnerWithoutPlaceError(owner, busy=False)
 
 
@@ -366,8 +368,10 @@ async def _try_candidate(
         held = held or await _take_conversation(conn, job_row["thread_id"], selected_at=selected_at)
     if not held:
         raise _ConversationBusyError(job_row["thread_id"])
-    if max_running_turns_per_user:
-        await _take_owner_place(conn, job_row["user_id"], cap=max_running_turns_per_user)
+    # Selected only while turns are capped, and NULL for an owner without a
+    # limit, whose claims must neither hold nor wait for each other.
+    if job_row.get("owner_running_cap") is not None:
+        await _take_owner_place(conn, job_row["user_id"], default_cap=max_running_turns_per_user)
     return _Pick(job_row, thread_sandbox, restore or take_silent, take_silent)
 
 
@@ -523,13 +527,14 @@ async def _claim_gate(
     )
 
 
-def _select_turn_sql(owner_condition: str = "") -> str:
+def _select_turn_sql(*, owner_column: str = "", owner_condition: str = "") -> str:
     """SQL: the oldest queued turn this host may take, locked ``SKIP LOCKED``.
 
     Parameters: the host, whether it is secure, whether its replica creates
     groups, whether it takes new chats, whether it serves follow-ups, whether
     it restores, and the conversations this claim passed over.
-    ``owner_condition`` adds what is asked of the turn's owner.
+    ``owner_column`` adds what is read of the turn's owner, and
+    ``owner_condition`` what is asked of them.
     """
     return f"""
     SELECT {QUALIFIED_JOB_COLUMNS},
@@ -539,7 +544,7 @@ def _select_turn_sql(owner_condition: str = "") -> str:
                SELECT to_jsonb(s) FROM {THREAD_SANDBOX_SOURCE}
                WHERE s.thread_id = j.thread_id
            ) AS thread_sandbox,
-           t.title_source, t.title
+           t.title_source, t.title{owner_column}
     FROM agent_jobs j
     JOIN agent_threads t ON t.id = j.thread_id
     LEFT JOIN {THREAD_SANDBOX_CLAIM_SOURCE} ON s.thread_id = j.thread_id
@@ -632,21 +637,20 @@ def _select_turn_sql(owner_condition: str = "") -> str:
 
 _SELECT_TURN_SQL = _select_turn_sql()
 
-#: The same while running turns per user are capped. Two more parameters: the
-#: owners this claim passed over, and the cap. The owners at the cap are read
+#: The same while running turns are capped, by the deployment or for one
+#: account. Two more parameters: the owners this claim passed over, and the
+#: deployment's cap. The owners at their cap are read
 #: once per statement, not for each queued turn: one owner may have thousands
 #: queued. A claim tries only :data:`CLAIM_CANDIDATES` turns, so they are left
 #: out here rather than after the selection, where one owner's turns would
 #: hide everyone else's.
 _SELECT_TURN_UNDER_CAP_SQL = _select_turn_sql(
-    """
+    owner_column=f""",
+           {effective_running_cap("j.user_id", "$9")} AS owner_running_cap""",
+    owner_condition=f"""
       AND j.user_id <> ALL($8::text[])
-      AND j.user_id <> ALL(ARRAY(
-            SELECT active.user_id FROM agent_jobs active
-            WHERE active.state = 'running'
-            GROUP BY active.user_id
-            HAVING COUNT(*) >= $9::bigint
-      ))"""
+      AND j.user_id <> ALL(ARRAY({owners_at_running_cap("$9")}
+      ))""",
 )
 
 
@@ -862,7 +866,10 @@ class _ClaimRequest(NamedTuple):
     host: str
     credential_hash: str
     attestation: _ClaimAttestation
+    #: The deployment's cap, ``0`` for no limit.
     max_running_turns_per_user: int
+    #: Whether an account may have a cap of its own.
+    running_turn_exceptions: bool
 
 
 async def _try_claim(
@@ -905,6 +912,7 @@ async def _try_claim(
             ),
             host=host,
             max_running_turns_per_user=request.max_running_turns_per_user,
+            running_turn_exceptions=request.running_turn_exceptions,
             busy_owners=busy_owners,
         )
         if pick is None:
@@ -949,6 +957,7 @@ class ClaimsMixin(AttemptCommandsBase):
         claim_attestation: dict[str, Any] | None = None,
         expected_deployment_sha: str | None = None,
         max_running_turns_per_user: int = 0,
+        running_turn_exceptions: bool = False,
     ) -> dict[str, Any] | None:
         """Claim the oldest queued job, creating a new fenced attempt.
 
@@ -997,9 +1006,12 @@ class ClaimsMixin(AttemptCommandsBase):
 
         ``max_running_turns_per_user`` is how many turns of one owner may run
         at once, ``0`` for no limit; the caller reads it from the
-        ``turns.max_running_per_user`` setting. The turns of an owner at the
-        cap are skipped and stay queued until one of the owner's running turns
-        ends. The cap is only read here, so lowering it stops nothing.
+        ``turns.max_running_per_user`` setting. An account's own cap replaces
+        it (:mod:`cloud_agent.storage._sql.turn_caps`).
+        ``running_turn_exceptions`` says whether any account may have one:
+        while it is false and the deployment has no cap, the claim looks at no
+        cap at all. The turns of an owner at the cap are skipped and stay
+        queued until one of the owner's running turns ends. The cap is only read here, so lowering it stops nothing.
         """
         attestation = _parse_attestation(
             claim_attestation or {}, expected_deployment_sha=expected_deployment_sha
@@ -1013,6 +1025,7 @@ class ClaimsMixin(AttemptCommandsBase):
             credential_hash=host_credential_hash,
             attestation=attestation,
             max_running_turns_per_user=max_running_turns_per_user,
+            running_turn_exceptions=running_turn_exceptions,
         )
         busy_owners: list[str] = []
         until = time.monotonic() + CLAIM_OWNER_WAIT_MS / 1000

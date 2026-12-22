@@ -12,8 +12,7 @@ import asyncio
 import gc
 import json
 import time
-from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import asyncpg
 import pytest
@@ -25,18 +24,17 @@ from tests.support.agent_jobs import (
 )
 from tests.support.db import db_config
 from tests.support.follow_ups import append_follow_up
+from tests.support.held_claims import HeldPool, held_claim, recorded
 from tests.support.migrations import apply_migrations, downgrade_to
 from tests.support.queue_health import enrol_host as _enrol_host
 from tests.support.sandbox_restores import settled_stopped_group as _settled_stopped_group
 
 from cloud_agent.deployment.operational_health import queue_alarm
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL
+from cloud_agent.storage._sql.turn_caps import OWNER_HAS_RUNNING_PLACE_SQL
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories.attempt_commands import claims as attempt_claims
 from cloud_agent.storage.repositories.attempt_commands.claims import CLAIM_CANDIDATES
-
-if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -71,70 +69,6 @@ async def _states(pool: Any, owner: str) -> list[str]:
         "SELECT state FROM agent_jobs WHERE user_id = $1 ORDER BY created_at, id", owner
     )
     return [row["state"] for row in rows]
-
-
-class _HeldConnection:
-    """A connection that stops around its first statement containing ``marker``."""
-
-    def __init__(self, conn: Any, held: _HeldPool) -> None:
-        self._conn = conn
-        self._held = held
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._conn, name)
-
-    async def fetchrow(self, query: str, *args: Any) -> Any:
-        if self._held.marker not in query or self._held.reached.is_set():
-            return await self._conn.fetchrow(query, *args)
-        if not self._held.after:
-            await self._held.stop()
-        row = await self._conn.fetchrow(query, *args)
-        if self._held.after:
-            await self._held.stop()
-        return row
-
-
-class _HeldPool:
-    """The real pool, its connections held before, or ``after``, one statement."""
-
-    def __init__(self, pool: Any, marker: str, *, after: bool = False) -> None:
-        self._pool = pool
-        self.marker = marker
-        self.after = after
-        self.reached = asyncio.Event()
-        self.go_on = asyncio.Event()
-
-    async def stop(self) -> None:
-        self.reached.set()
-        await asyncio.wait_for(self.go_on.wait(), timeout=10)
-
-    @asynccontextmanager
-    async def acquire(self) -> AsyncIterator[Any]:
-        async with self._pool.acquire() as conn:
-            yield _HeldConnection(conn, self)
-
-
-@asynccontextmanager
-async def _held_claim(
-    held: _HeldPool, store: Storage, *, host: str, cap: int
-) -> AsyncIterator[asyncio.Task]:
-    """A claim stopped where ``held`` says, let go when the block sets ``go_on`` or ends."""
-    task = asyncio.create_task(
-        Storage(held).attempt_commands.claim_job(
-            worker_id=f"{host}-worker",
-            lease_ttl_seconds=60,
-            host=host,
-            host_credential_hash=f"{host}-credential-hash",
-            claim_attestation=_shared_claim_attestation(),
-            max_running_turns_per_user=cap,
-        )
-    )
-    try:
-        await asyncio.wait_for(held.reached.wait(), timeout=10)
-        yield task
-    finally:
-        held.go_on.set()
-        await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), timeout=10)
 
 
 async def _two_hosts(store: Storage) -> None:
@@ -197,8 +131,8 @@ async def test_a_claim_leaves_an_owner_another_claim_is_starting_a_turn_for(
     await _create_job(job_store)
     other = await _create_job(job_store, user_id="user-2")
 
-    held = _HeldPool(job_pool, _NEW_ATTEMPT)
-    async with _held_claim(held, job_store, host="runner-a", cap=1) as claiming:
+    held = HeldPool(job_pool, _NEW_ATTEMPT)
+    async with held_claim(held, host="runner-a", cap=1) as claiming:
         # The first claim holds the owner's last place and has not committed.
         meanwhile = await _claim(job_store, host="runner-b", cap=1)
         assert meanwhile is not None and meanwhile["id"] == other["id"]
@@ -216,8 +150,8 @@ async def test_a_claim_counts_again_after_it_has_the_owners_lock(job_pool, job_s
     second = await _create_job(job_store)
     other = await _create_job(job_store, user_id="user-2")
 
-    held = _HeldPool(job_pool, _SELECTION, after=True)
-    async with _held_claim(held, job_store, host="runner-a", cap=1) as claiming:
+    held = HeldPool(job_pool, _SELECTION, after=True)
+    async with held_claim(held, host="runner-a", cap=1) as claiming:
         # It has selected the owner's first turn, so this one takes the second.
         meanwhile = await _claim(job_store, host="runner-b", cap=1)
         assert meanwhile is not None and meanwhile["id"] == second["id"]
@@ -313,27 +247,13 @@ async def test_lowering_the_cap_leaves_running_turns_alone(job_pool, job_store):
     assert await _claim(job_store, cap=1) is not None
 
 
-@asynccontextmanager
-async def _recorded(captured: list[Any]) -> AsyncIterator[Storage]:
-    """A store whose statements are kept in ``captured`` as they were sent."""
-
-    async def capture(conn: asyncpg.Connection) -> None:
-        conn.add_query_logger(captured.append)
-
-    pool = await asyncpg.create_pool(**db_config(), min_size=1, max_size=1, init=capture)
-    try:
-        yield Storage(pool)
-    finally:
-        await pool.close()
-
-
 async def test_no_cap_starts_every_turn_and_adds_no_statement(job_store):
     """``0``, the default: no lock, no count and no owner condition."""
     await _two_hosts(job_store)
     for _ in range(5):
         await _create_job(job_store)
     captured: list[Any] = []
-    async with _recorded(captured) as store:
+    async with recorded(captured) as store:
         for _ in range(3):
             assert await _claim(store, cap=0) is not None
         uncapped = len(captured)
@@ -373,7 +293,7 @@ async def test_the_selection_counts_the_running_turns_once(job_pool, job_store):
     await job_pool.execute("ANALYZE agent_threads")
     await job_pool.execute("ANALYZE agent_jobs")
     captured: list[Any] = []
-    async with _recorded(captured) as store:
+    async with recorded(captured) as store:
         assert await _claim(store, cap=1) is None
 
     (selection,) = [item for item in captured if _SELECTION in item.query]
@@ -399,9 +319,7 @@ async def test_the_selection_counts_the_running_turns_once(job_pool, job_store):
     assert max(counts) == 1
     assert "idx_agent_jobs_running" in plan
 
-    recount = await job_pool.fetch(
-        f"EXPLAIN {attempt_claims._COUNT_RUNNING_TURNS_SQL}", "user-many"
-    )
+    recount = await job_pool.fetch(f"EXPLAIN {OWNER_HAS_RUNNING_PLACE_SQL}", "user-many", 2)
     # Under the owner's lock: it must not read the turns they have queued.
     assert "idx_agent_jobs_running" in "\n".join(row[0] for row in recount)
 
@@ -514,8 +432,8 @@ async def test_a_claim_with_nothing_else_waits_for_the_owner_and_takes_the_next_
     await _two_hosts(job_store)
     first = await _create_job(job_store)
     second = await _create_job(job_store)
-    held = _HeldPool(job_pool, _NEW_ATTEMPT)
-    async with _held_claim(held, job_store, host="runner-a", cap=2) as claiming:
+    held = HeldPool(job_pool, _NEW_ATTEMPT)
+    async with held_claim(held, host="runner-a", cap=2) as claiming:
         waiting = asyncio.create_task(_claim(job_store, host="runner-b", cap=2))
         async with asyncio.timeout(10):
             while not await job_pool.fetchval(
@@ -541,8 +459,8 @@ async def test_the_wait_for_an_owner_is_bounded(job_pool, job_store, monkeypatch
     await _two_hosts(job_store)
     await _create_job(job_store)
     await _create_job(job_store)
-    held = _HeldPool(job_pool, _NEW_ATTEMPT)
-    async with _held_claim(held, job_store, host="runner-a", cap=2):
+    held = HeldPool(job_pool, _NEW_ATTEMPT)
+    async with held_claim(held, host="runner-a", cap=2):
         started = time.monotonic()
         assert await asyncio.wait_for(_claim(job_store, host="runner-b", cap=2), timeout=5) is None
         # It asks for the lock again until its time is up.
