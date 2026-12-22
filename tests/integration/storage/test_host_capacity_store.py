@@ -4,11 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-import asyncpg
 import pytest
 import pytest_asyncio
-from tests.support.db import db_config, reset_agent_tables
-from tests.support.migrations import apply_migrations
 
 from cloud_agent.domain.host_pool import HOST_ONLINE, hash_secret
 from cloud_agent.schemas.capacity_protocol import (
@@ -24,30 +21,6 @@ from cloud_agent.storage.repositories.host_capacity import (
 )
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
-
-
-@pytest_asyncio.fixture
-async def db():
-    """A clean store over the shared test database, left empty afterwards."""
-    config = db_config()
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except Exception as exc:  # pragma: no cover - depends on the environment
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    apply_migrations(config)
-
-    async def _reset() -> None:
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-
-    await _reset()
-    try:
-        yield pool
-    finally:
-        await _reset()
-        await pool.close()
 
 
 @pytest_asyncio.fixture

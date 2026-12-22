@@ -8,12 +8,10 @@ import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import asyncpg
 import httpx
 import pytest
 import pytest_asyncio
-from tests.support.db import db_config, reset_agent_tables
-from tests.support.migrations import apply_migrations
+from tests.support.db import db_config
 from tests.support.process_state import (
     flush_profiling_sink,
     forget_measurement_deliveries,
@@ -100,21 +98,10 @@ def expires_at() -> datetime:
 
 
 @pytest_asyncio.fixture
-async def chain(monkeypatch, tmp_path, expires_at):
+async def chain(monkeypatch, tmp_path, expires_at, db):
     """A real app over a real database, and a credential for one attempt."""
     config = db_config()
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except Exception as exc:  # pragma: no cover - depends on the environment
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-    apply_migrations(config)
-
-    async def _reset() -> None:
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-
-    await _reset()
+    pool = db
     # The application builds its own pool on startup even though the test
     # overrides the storage it hands to handlers, so the real listener needs a
     # real address to build it from.
@@ -161,9 +148,6 @@ async def chain(monkeypatch, tmp_path, expires_at):
     finally:
         server.should_exit = True
         await asyncio.wait_for(task, timeout=10)
-        apply_migrations(config)
-        await _reset()
-        await pool.close()
         forget_profiling()
 
 

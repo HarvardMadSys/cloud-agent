@@ -10,14 +10,11 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import asyncpg
 import httpx
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from tests.support.db import db_config, reset_agent_tables
 from tests.support.independent_accounts import ADMIN as _ADMIN, mail_token as _mail_token
-from tests.support.migrations import apply_migrations
 
 from cloud_agent.app import create_app
 from cloud_agent.bootstrap.identity import attach_owner_directory, bind_identity_source
@@ -30,12 +27,7 @@ _PASSWORD = "PrivateExample73!"
 
 
 @pytest_asyncio.fixture
-async def acceptance(monkeypatch):
-    config = db_config()
-    apply_migrations(config)
-    pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    async with pool.acquire() as connection:
-        await reset_agent_tables(connection)
+async def acceptance(monkeypatch, pool):
     for key, value in {
         "AGENT_LOCAL_SESSION_SECRET": "independent-test-session-secret-over-32-bytes",
         "AGENT_WEB_BASE_URL": "https://agents.example",
@@ -61,13 +53,10 @@ async def acceptance(monkeypatch):
     app.state.account_mailer = SimpleNamespace(configured=True, send=record_mail)
     await bind_identity_source(pool)
     attach_owner_directory(app, app.state.storage)
-    try:
-        async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="https://agents.example"
-        ) as client:
-            yield SimpleNamespace(client=client, mails=mails, pool=pool, app=app)
-    finally:
-        await pool.close()
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="https://agents.example"
+    ) as client:
+        yield SimpleNamespace(client=client, mails=mails, pool=pool, app=app)
 
 
 async def _verified_login(state):
