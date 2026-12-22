@@ -78,8 +78,8 @@ class WorkspaceRoutes:
             body = read_retained_file(
                 retained,
                 relative,
-                max_preview_bytes=int(settings.applied["workspace_file_preview_max_kib"]) * 1024,
-                max_directory_entries=int(settings.applied["workspace_directory_max_entries"]),
+                max_preview_bytes=settings.workspace.file_preview_bytes,
+                max_directory_entries=settings.workspace.directory_entries,
                 observer=active.recorder,
             )
             kind = str(body.get("kind") or "")
@@ -142,9 +142,9 @@ class WorkspaceRoutes:
                 retained,
                 relative,
                 body.content,
-                max_write_bytes=int(settings.applied["workspace_file_write_max_mib"]) * 1024 * 1024,
-                max_preview_bytes=int(settings.applied["workspace_file_preview_max_kib"]) * 1024,
-                max_directory_entries=int(settings.applied["workspace_directory_max_entries"]),
+                max_write_bytes=settings.workspace.file_write_bytes,
+                max_preview_bytes=settings.workspace.file_preview_bytes,
+                max_directory_entries=settings.workspace.directory_entries,
             ),
             start_seq=start_seq,
         )
@@ -156,7 +156,7 @@ class WorkspaceRoutes:
         The archive is spooled before the first byte is sent, so a workspace over the limit is
         refused with 413 rather than arriving as a truncated file.
         """
-        limit_mib = int(self._context.settings.applied["workspace_download_max_mib"])
+        limits = self._context.settings.workspace
         spool = tempfile.TemporaryFile(  # noqa: SIM115 — handed to the response body.
             prefix="cloud-agent-workspace-download-"
         )
@@ -165,7 +165,7 @@ class WorkspaceRoutes:
             try:
                 with tempfile.TemporaryFile(prefix="cloud-agent-workspace-export-") as source:
                     retained.manager.export_archive(
-                        retained.spec, CHAT_WORKDIR, source, max_bytes=limit_mib * 1024 * 1024
+                        retained.spec, CHAT_WORKDIR, source, max_bytes=limits.download_bytes
                     )
                     source.seek(0)
                     write_workspace_download(source, spool)
@@ -173,7 +173,7 @@ class WorkspaceRoutes:
                 raise HTTPException(
                     status_code=413,
                     detail=(
-                        f"The workspace is larger than this server's {limit_mib} MiB "
+                        f"The workspace is larger than this server's {limits.download_mib} MiB "
                         "download limit."
                     ),
                 ) from exc
@@ -293,10 +293,8 @@ class WorkspaceRoutes:
                 retained,
                 "/workspace",
                 base_sha,
-                timeout_s=settings.applied["workspace_command_timeout_s"],
-                max_output_bytes=int(settings.applied["workspace_command_output_max_mib"])
-                * 1024
-                * 1024,
+                timeout_s=settings.workspace.command_timeout_s,
+                max_output_bytes=settings.workspace.command_output_bytes,
             ),
             start_seq=start_seq,
         )

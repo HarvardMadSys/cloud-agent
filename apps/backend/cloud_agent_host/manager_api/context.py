@@ -30,7 +30,7 @@ from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterator
+    from collections.abc import Awaitable, Callable, Iterator, Mapping
     from concurrent.futures import ThreadPoolExecutor
 
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
@@ -162,15 +162,54 @@ class SupervisorStart:
         return self._ready.is_set()
 
 
+_MIB = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class WorkspaceLimits:
+    """The workspace file, download and command bounds, in the units their callers take."""
+
+    file_write_bytes: int
+    file_preview_bytes: int
+    directory_entries: int
+    download_mib: int
+    command_timeout_s: float
+    command_output_bytes: int
+
+    @classmethod
+    def from_settings(cls, settings: Mapping[str, float]) -> WorkspaceLimits:
+        """Translate the applied admin values into byte counts and plain numbers."""
+        return cls(
+            file_write_bytes=int(settings["workspace_file_write_max_mib"]) * _MIB,
+            file_preview_bytes=int(settings["workspace_file_preview_max_kib"]) * 1024,
+            directory_entries=int(settings["workspace_directory_max_entries"]),
+            download_mib=int(settings["workspace_download_max_mib"]),
+            command_timeout_s=float(settings["workspace_command_timeout_s"]),
+            command_output_bytes=int(settings["workspace_command_output_max_mib"]) * _MIB,
+        )
+
+    @property
+    def download_bytes(self) -> int:
+        """The largest workspace archive a download may send."""
+        return self.download_mib * _MIB
+
+
 @dataclass
 class ManagerSettings:
     """The runtime limits applied now, and this host's own, fixed at startup."""
 
     local: dict[str, float]
     applied: dict[str, float] = field(init=False)
+    workspace: WorkspaceLimits = field(init=False)
 
     def __post_init__(self) -> None:
-        self.applied = dict(self.local)
+        self.apply(dict(self.local))
+
+    def apply(self, applied: dict[str, float]) -> None:
+        """Replace the applied values and the workspace limits read from them, together."""
+        workspace = WorkspaceLimits.from_settings(applied)
+        self.applied = applied
+        self.workspace = workspace
 
 
 @dataclass

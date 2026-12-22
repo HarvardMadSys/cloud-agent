@@ -68,7 +68,7 @@ class SettingsRoutes:
         self._context.supervisor.set_idle_timeout_s(float(applied["chat_idle_timeout_s"]))
         if self._context.retained_manager is not None:
             self._context.retained_manager.network.guest_resync.configure(resync_s)
-        settings.applied = applied
+        settings.apply(applied)
         return {"applied": applied, "local": settings.local}
 
     @route("POST", "/sandbox-archive-settings")
