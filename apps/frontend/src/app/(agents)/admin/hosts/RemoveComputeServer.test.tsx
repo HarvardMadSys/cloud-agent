@@ -62,7 +62,7 @@ async function removeRefused(error: APIError) {
 
 function forceRemoval() {
   fireEvent.click(
-    screen.getByRole('checkbox', { name: "I confirm this server's machine is gone." }),
+    screen.getByRole('checkbox', { name: 'I confirm this server’s machine is gone.' }),
   );
   typeName(screen.getByRole('region', { name: 'Force removal' }));
   fireEvent.click(screen.getByRole('button', { name: 'Force remove server' }));
@@ -114,11 +114,11 @@ describe('force removal', () => {
       'Sandboxes kept only on this machine are lost and cannot be recovered.',
     );
     fireEvent.click(
-      screen.getByRole('checkbox', { name: "I confirm this server's machine is gone." }),
+      screen.getByRole('checkbox', { name: 'I confirm this server’s machine is gone.' }),
     );
     expect(screen.getByRole('button', { name: 'Force remove server' })).toBeDisabled();
     fireEvent.click(
-      screen.getByRole('checkbox', { name: "I confirm this server's machine is gone." }),
+      screen.getByRole('checkbox', { name: 'I confirm this server’s machine is gone.' }),
     );
     vi.mocked(api.removeComputeServer).mockResolvedValueOnce({ removed: true });
     forceRemoval();

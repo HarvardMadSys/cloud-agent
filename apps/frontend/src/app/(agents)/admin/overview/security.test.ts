@@ -38,7 +38,7 @@ describe('the security checklist rows', () => {
 
     it('says new accounts still wait for an administrator', () => {
       expect(row(signup({})).line).toBe(
-        "On. New accounts wait for an administrator's approval before they can use agents.",
+        'On. New accounts wait for an administrator’s approval before they can use agents.',
       );
     });
 
@@ -60,7 +60,7 @@ describe('the security checklist rows', () => {
 
       const everyone = row(signup({ status: 'failed', approval: 'domains' }));
       expect(everyone.line).toBe(
-        "On, and new accounts can use agents without an administrator's approval: the domains approval policy has an empty domain list.",
+        'On, and new accounts can use agents without an administrator’s approval: the domains approval policy has an empty domain list.',
       );
       expect(everyone.fixes).toEqual([approval]);
 
@@ -138,7 +138,7 @@ describe('the security checklist rows', () => {
       configured: false,
     });
     expect(webhook.line).toBe(
-      "Not set. Queue and server alerts reach only the control plane's logs.",
+      'Not set. Queue and server alerts reach only the control plane’s logs.',
     );
     expect(webhook.fixes.map((fix) => fix.href)).toEqual([settingHref('alert_webhook_url')]);
     const status = row({
@@ -206,7 +206,7 @@ describe('the security checklist rows', () => {
       minimum_bytes: 32,
     });
     expect(weak.line).toBe(
-      "ADMIN_TOKEN is shorter than 32 bytes. Replace it with at least 32 bytes of random data in the deployment's environment and restart the control plane.",
+      'ADMIN_TOKEN is shorter than 32 bytes. Replace it with at least 32 bytes of random data in the deployment’s environment and restart the control plane.',
     );
     expect(weak.fixes).toEqual([
       {

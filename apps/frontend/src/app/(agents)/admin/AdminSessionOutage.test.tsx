@@ -161,7 +161,7 @@ describe('a refused session', () => {
 
     expect(screen.getByRole('heading', { name: 'Session not accepted' })).toBeVisible();
     expect(screen.getByRole('alert')).toHaveTextContent(
-      "refused this browser's session (HTTP 403)",
+      'refused this browser’s session (HTTP 403)',
     );
     expect(screen.getByRole('link', { name: 'Sign in again' })).toHaveAttribute(
       'href',

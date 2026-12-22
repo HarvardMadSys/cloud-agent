@@ -132,7 +132,7 @@ export default function SshKeySetting({
       <OpenReview
         review={review}
         busy={busy}
-        description="New servers, and Server setup's machine, sign in with this key. Check the change before applying."
+        description="New servers, and Server setup’s machine, sign in with this key. Check the change before applying."
         save={save}
       />
     </>

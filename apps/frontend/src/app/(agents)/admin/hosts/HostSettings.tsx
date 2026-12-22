@@ -99,7 +99,7 @@ const SECTIONS = [
   {
     title: 'Turn handoff',
     description:
-      "How long a claimed turn waits for its server's renewal before another server may take it.",
+      'How long a claimed turn waits for its server’s renewal before another server may take it.',
     groups: ['Leases'],
     advanced: true,
   },

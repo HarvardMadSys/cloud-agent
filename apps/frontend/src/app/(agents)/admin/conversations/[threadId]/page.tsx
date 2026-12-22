@@ -196,7 +196,7 @@ function SessionHead({
     >
       {conversation && !conversation.title && (
         <p className={`mt-1 ${FINE_PRINT}`}>
-          Admin pages do not show titles taken from the owner&apos;s prompt.
+          Admin pages do not show titles taken from the owner’s prompt.
         </p>
       )}
     </DetailHead>

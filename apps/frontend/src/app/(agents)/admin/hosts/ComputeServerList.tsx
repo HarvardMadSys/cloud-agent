@@ -392,7 +392,7 @@ export default function ComputeServerList({
         </SideScroll>
       )}
       <p className={FINE_PRINT}>
-        A server&apos;s name opens its details: slot setting, capacity history, per-server sandbox
+        A server’s name opens its details: slot setting, capacity history, per-server sandbox
         settings, lease, access and removal.
       </p>
     </div>

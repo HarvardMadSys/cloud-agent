@@ -46,7 +46,7 @@ function ActorDetail({ entry }: { entry: AdminAuditLogEntry }) {
       )}
       {actor.warning && (
         <span className="mt-1 block font-semibold text-status-error">
-          {actor.label}. No person is attached to this action: anyone holding the deployment&apos;s
+          {actor.label}. No person is attached to this action: anyone holding the deployment’s
           ADMIN_TOKEN could have made it.
         </span>
       )}

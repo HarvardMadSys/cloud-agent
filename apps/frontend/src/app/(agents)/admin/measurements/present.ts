@@ -219,7 +219,7 @@ export function partialReasons(record: MeasurementRecord): string[] {
   }
   if (typeof record.dropped_spans === 'number' && record.dropped_spans > 0) {
     reasons.push(
-      `${number(record.dropped_spans)} ${record.dropped_spans === 1 ? 'span was' : 'spans were'} dropped under the record's bound and are not here.`,
+      `${number(record.dropped_spans)} ${record.dropped_spans === 1 ? 'span was' : 'spans were'} dropped under the record’s bound and are not here.`,
     );
   }
   return reasons;

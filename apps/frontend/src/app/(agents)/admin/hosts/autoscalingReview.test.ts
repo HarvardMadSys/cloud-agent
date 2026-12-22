@@ -93,7 +93,7 @@ describe('the auto-scaling review', () => {
       ['Image', '(empty)', 'CC'],
     ]);
     expect(rows[0].note).toBe(
-      "The pool grows with the new provider. The old provider's settings do not carry over.",
+      'The pool grows with the new provider. The old provider’s settings do not carry over.',
     );
   });
 });

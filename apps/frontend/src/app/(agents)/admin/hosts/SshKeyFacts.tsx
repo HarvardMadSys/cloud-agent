@@ -102,7 +102,7 @@ function Unreadable({ count, none }: { count: number; none: boolean }) {
   const them = count === 1 ? 'it' : 'them';
   return (
     <p className="text-status-warning">
-      {count === 1 ? 'One saved line' : `${count} saved lines`} can&apos;t be read, so OpenSSH skips{' '}
+      {count === 1 ? 'One saved line' : `${count} saved lines`} can’t be read, so OpenSSH skips{' '}
       {them}
       {none ? ' and this key covers no machine yet' : ''}. Replace {them} with Edit.
     </p>
@@ -116,7 +116,7 @@ function HostKeys({ keys, unreadable }: { keys: ComputeHostKey[]; unreadable: nu
       <p className={sentence}>
         None. Only a new CloudLab or Chameleon server, which registers its own host key at first
         boot, can use this key. To use it for Server setup or a machine you already have, add that
-        machine&apos;s host keys with Edit.
+        machine’s host keys with Edit.
       </p>
     );
   }

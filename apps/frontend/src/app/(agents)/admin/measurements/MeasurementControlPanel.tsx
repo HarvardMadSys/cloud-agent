@@ -73,7 +73,7 @@ function statusLine(status: string): string {
 function noSwitchReason(status: string): string | null {
   if (status === 'unmanaged') {
     return (
-      "This deployment's own configuration decides what is measured, so there is no switch " +
+      'This deployment’s own configuration decides what is measured, so there is no switch ' +
       'here. It may still be collecting.'
     );
   }

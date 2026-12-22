@@ -131,8 +131,8 @@ function SandboxStorage({
       <Section title="Sandbox storage">
         <p className={`pt-2.5 ${FINE_PRINT}`}>
           Sandboxes, workspaces, and session data are stored at{' '}
-          <code className="font-mono">{prepared}</code> on the node&apos;s own disk. The node
-          prepares it when it first boots, so there is nothing to set.
+          <code className="font-mono">{prepared}</code> on the node’s own disk. The node prepares it
+          when it first boots, so there is nothing to set.
         </p>
       </Section>
     );
@@ -523,7 +523,7 @@ export default function AddComputeServer({
             error={fieldErrors.sandbox_storage_path}
             hint={
               providerId === 'cloudlab' && mode === 'provision'
-                ? ` CloudLab's small-lan profile mounts its data disk at ${CLOUDLAB_DATA_MOUNT}; change this if your template mounts it elsewhere.`
+                ? ` CloudLab’s small-lan profile mounts its data disk at ${CLOUDLAB_DATA_MOUNT}; change this if your template mounts it elsewhere.`
                 : ''
             }
           />

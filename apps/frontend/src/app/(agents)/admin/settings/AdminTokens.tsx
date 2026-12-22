@@ -216,7 +216,7 @@ export default function AdminTokensSettings({
       </div>
       <p className={`mt-1 ${FINE_PRINT}`}>
         A token stops working when it expires, when it is revoked, when its owner is no longer an
-        administrator, or when the deployment&apos;s session secret is rotated.{' '}
+        administrator, or when the deployment’s session secret is rotated.{' '}
         <LearnMore guide="local-accounts.md#admin-tokens" about="admin tokens" />
       </p>
       {error && (

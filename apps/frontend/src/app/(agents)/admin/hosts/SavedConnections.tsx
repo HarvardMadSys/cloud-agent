@@ -210,15 +210,14 @@ function SshKeysIntro() {
       <ul className="list-disc space-y-1 pl-5">
         <li>
           <strong className="font-medium text-foreground">Public key</strong>: a machine accepts the
-          key once this is in the SSH user&apos;s ~/.ssh/authorized_keys. A new CloudLab or
-          Chameleon server gets it when it is created; on a machine you already have, add it
-          yourself.
+          key once this is in the SSH user’s ~/.ssh/authorized_keys. A new CloudLab or Chameleon
+          server gets it when it is created; on a machine you already have, add it yourself.
         </li>
         <li>
           <strong className="font-medium text-foreground">Verified host keys</strong>: how Cloud
           Agent knows a machine is the one you mean. A new CloudLab or Chameleon server registers
           its own at first boot; for Server setup and a machine you already have, save that
-          machine&apos;s host keys on the key with Edit.
+          machine’s host keys on the key with Edit.
         </li>
         <li>
           <strong className="font-medium text-foreground">Check</strong> only makes sure the private

@@ -192,7 +192,7 @@ function WriteFailures({ failures }: { failures: AdminAuditLogResponse['write_fa
           , most recently <Time value={failures.latest_at} />
         </>
       )}
-      . The control plane&apos;s log has each one as <code>agent_admin_audit_write_failed</code>.
+      . The control plane’s log has each one as <code>agent_admin_audit_write_failed</code>.
     </p>
   );
 }

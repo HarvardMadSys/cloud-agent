@@ -110,7 +110,7 @@ const DESCRIPTIONS = new Map<string, ReactNode>([
     'compute',
     <>
       Everything servers need, set up once: server setup, the cloud accounts and SSH keys they use,
-      CloudLab&apos;s and Chameleon&apos;s defaults, and auto-scaling. Then add each server under{' '}
+      CloudLab’s and Chameleon’s defaults, and auto-scaling. Then add each server under{' '}
       {SERVERS_LINK}.
     </>,
   ],
@@ -133,9 +133,9 @@ const DESCRIPTIONS = new Map<string, ReactNode>([
     'admin-tokens',
     <>
       Named tokens for automation that calls the admin API. Each belongs to an administrator, is
-      limited to a scope and expires, and the Audit log names it with its owner. The
-      deployment&apos;s <code>ADMIN_TOKEN</code> stays the recovery access: it belongs to no person,
-      and each use of it is recorded and alerted.
+      limited to a scope and expires, and the Audit log names it with its owner. The deployment’s{' '}
+      <code>ADMIN_TOKEN</code> stays the recovery access: it belongs to no person, and each use of
+      it is recorded and alerted.
     </>,
   ],
 ]);

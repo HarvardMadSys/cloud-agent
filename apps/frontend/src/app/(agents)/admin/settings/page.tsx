@@ -547,7 +547,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                       version || null,
                       version
                         ? `New ${agentName(runtime)} sandboxes use ${version}. Existing sessions keep their version.`
-                        : `New ${agentName(runtime)} sandboxes use each server's default version.`,
+                        : `New ${agentName(runtime)} sandboxes use each server’s default version.`,
                     )
                   }
                   updates={updates.items}
@@ -560,7 +560,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                     saveVersion(
                       runtime,
                       version,
-                      `New ${agentName(runtime)} sandboxes use ${version ?? "each server's default version"} again. Existing sessions keep their version.`,
+                      `New ${agentName(runtime)} sandboxes use ${version ?? 'each server’s default version'} again. Existing sessions keep their version.`,
                     )
                   }
                 />

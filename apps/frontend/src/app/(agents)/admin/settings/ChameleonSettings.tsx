@@ -121,7 +121,7 @@ export default function ChameleonSettings({
           >
             <DefaultField
               label="Chameleon SSH user"
-              hint="cc on Chameleon's own images."
+              hint="cc on Chameleon’s own images."
               was={editor.was}
               maxLength={64}
               pattern="[a-zA-Z_][a-zA-Z0-9_.\-]*"

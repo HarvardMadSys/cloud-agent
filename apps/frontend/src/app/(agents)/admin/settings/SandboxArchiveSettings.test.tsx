@@ -94,7 +94,7 @@ describe('sandbox archive settings card', () => {
     render(<SandboxArchiveSettingsCard settings={settings()} busy={false} onSave={vi.fn()} />);
 
     expect(screen.getByLabelText('Enable sandbox archives')).toHaveAccessibleDescription(
-      "Keeps an initial and a final copy of each sandbox in S3. While off, a deleted chat's " +
+      'Keeps an initial and a final copy of each sandbox in S3. While off, a deleted chat’s ' +
         'sandbox is removed without one.',
     );
     expect(screen.getByLabelText('AWS access key ID')).toHaveAccessibleDescription(

@@ -196,7 +196,7 @@ function ForceRemoval({
           gone and the server's name, typed out, both stand before the red button. */}
       <TypedConfirmation
         label="Force removal"
-        consequence="Only for a server whose machine is gone while its provider cannot confirm it, for example because the provider now refuses the account's credential. Cloud Agent takes your word for it without asking the provider: it cancels the server's waiting operations and removes its records. Nothing is released at the provider, so delete anything left there yourself."
+        consequence="Only for a server whose machine is gone while its provider cannot confirm it, for example because the provider now refuses the account’s credential. Cloud Agent takes your word for it without asking the provider: it cancels the server’s waiting operations and removes its records. Nothing is released at the provider, so delete anything left there yourself."
         warning="Sandboxes kept only on this machine are lost and cannot be recovered."
         prompt="Type the server name to confirm"
         phrase={name}
@@ -206,9 +206,8 @@ function ForceRemoval({
         onConfirm={onForce}
       >
         <p className="text-sm leading-6 text-foreground">
-          Their chats&apos; queued messages fail. A sandbox with a saved checkpoint continues on
-          another server. Refused while one of this server&apos;s Hosts reported in the last 10
-          minutes.
+          Their chats’ queued messages fail. A sandbox with a saved checkpoint continues on another
+          server. Refused while one of this server’s Hosts reported in the last 10 minutes.
         </p>
         <label className={CHECK_ROW}>
           <input
@@ -218,7 +217,7 @@ function ForceRemoval({
             disabled={busy}
             onChange={(event) => setGoneConfirmed(event.target.checked)}
           />
-          I confirm this server&apos;s machine is gone.
+          I confirm this server’s machine is gone.
         </label>
       </TypedConfirmation>
     </section>

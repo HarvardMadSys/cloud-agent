@@ -74,7 +74,7 @@ function signupRow(check: Extract<SecurityCheck, { id: 'signup' }>): CheckRow {
     }
     return {
       ...row,
-      line: `On, and new accounts can use agents without an administrator's approval: ${listed(reasons)}.`,
+      line: `On, and new accounts can use agents without an administrator’s approval: ${listed(reasons)}.`,
       fixes: reasonFixes,
     };
   }
@@ -87,7 +87,7 @@ function signupRow(check: Extract<SecurityCheck, { id: 'signup' }>): CheckRow {
   }
   return {
     ...row,
-    line: "On. New accounts wait for an administrator's approval before they can use agents.",
+    line: 'On. New accounts wait for an administrator’s approval before they can use agents.',
     fixes,
   };
 }
@@ -127,7 +127,7 @@ function settingRow(
   const line = webhook
     ? check.configured
       ? 'Set. Queue and server alerts are posted to it.'
-      : "Not set. Queue and server alerts reach only the control plane's logs."
+      : 'Not set. Queue and server alerts reach only the control plane’s logs.'
     : check.configured
       ? 'Set. The header links to it.'
       : 'Not set. During an outage, people have no status page to check.';
@@ -176,7 +176,7 @@ function weakCredentialsRow(check: Extract<SecurityCheck, { id: 'weak_credential
   const names = check.credentials;
   const line =
     names.length > 0
-      ? `${listed(names)} ${names.length === 1 ? 'is' : 'are'} shorter than ${bytes}. Replace ${names.length === 1 ? 'it' : 'them'} with at least ${bytes} of random data in the deployment's environment and restart the control plane.`
+      ? `${listed(names)} ${names.length === 1 ? 'is' : 'are'} shorter than ${bytes}. Replace ${names.length === 1 ? 'it' : 'them'} with at least ${bytes} of random data in the deployment’s environment and restart the control plane.`
       : `ADMIN_TOKEN is at least ${bytes}, or not set.`;
   return {
     id: check.id,

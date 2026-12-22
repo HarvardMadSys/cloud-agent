@@ -459,7 +459,7 @@ function unverifiedNote(capacity: AgentHostCapacity): string {
 function storageTitle(capacity: AgentHostCapacity): string {
   const target = capacity.storage_target;
   const sentences = [
-    `Block space of the filesystem holding the sandboxes' writable layers${
+    `Block space of the filesystem holding the sandboxes’ writable layers${
       target ? `, the filesystem mounted at ${target}` : ''
     }.`,
     // One sentence on purpose: the reader's question is why the two lines do

@@ -173,7 +173,7 @@ const FIELDS: Field[] = [
 
 const NOTES: Record<string, string> = {
   provider_id:
-    "The pool grows with the new provider. The old provider's settings do not carry over.",
+    'The pool grows with the new provider. The old provider’s settings do not carry over.',
 };
 
 /**

@@ -484,7 +484,7 @@ describe('admin run observation', () => {
     await screen.findByRole('heading', { name: 'Token usage' });
     const totals = within(screen.getByRole('table', { name: 'Token usage totals' }));
     expect(
-      totals.getByRole('row', { name: "Cost (USD) Billed by the owner's provider" }),
+      totals.getByRole('row', { name: 'Cost (USD) Billed by the owner’s provider' }),
     ).toBeVisible();
   });
 

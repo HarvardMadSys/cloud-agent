@@ -86,7 +86,7 @@ function CreateForm() {
     // created there, not on the organization chosen.
     const owner = ownerKind === 'organization' ? organization.trim() : '';
     if (ownerKind === 'organization' && !owner) {
-      setError("Enter the organization's GitHub login, such as my-org.");
+      setError('Enter the organization’s GitHub login, such as my-org.');
       return;
     }
     setBusy(true);
@@ -149,7 +149,7 @@ function CreateForm() {
           )}
           <FieldRow
             label="App name"
-            hint="Unique on GitHub. Users see it when they connect and in agents' commits."
+            hint="Unique on GitHub. Users see it when they connect and in agents’ commits."
           >
             <input
               id="github-app-name"
@@ -202,7 +202,7 @@ function CreateForm() {
               <span className={SETTING_LABEL}>Any GitHub account can install it</span>
               <span className={`block ${SETTING_HELP}`}>
                 Needed for users to install it on their own accounts. Leave it off for an App used
-                only on the owner&apos;s repositories.
+                only on the owner’s repositories.
               </span>
             </span>
             <span className="flex items-start sm:pt-1">

@@ -17,7 +17,7 @@ export function UsageSnapshot({ usage }: { usage: AgentJobUsageApi }) {
     { label: 'Input tokens', value: number(runtime.input_tokens) },
     { label: 'Output tokens', value: number(runtime.output_tokens) },
     { label: 'Cache read tokens', value: number(runtime.cache_read_tokens) },
-    { label: 'Cost (USD)', value: "Billed by the owner's provider" },
+    { label: 'Cost (USD)', value: 'Billed by the owner’s provider' },
   ];
 
   return (
