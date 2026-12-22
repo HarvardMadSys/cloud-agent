@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { ago, configure } from './fixture';
-import { playbackRate, settled } from './motion';
+import { playbackRate, pressTwice, settled } from './motion';
 import { expect, test } from './network-change';
 
 // How the task list opens, closes and marks its rows: a project's rows and the
@@ -77,14 +77,14 @@ interface Frame {
 }
 
 /**
- * Presses `press` (a selector clicked, `times` over, 60 ms apart) and reads
- * where each of `watch` is drawn after every paint for `length` ms. A frame's
+ * Presses `press` (a selector clicked) and reads where each of `watch` is
+ * drawn after every paint for `length` ms. A frame's
  * callback runs before the observers that set things moving, so positions are
  * read from a message posted there, which comes after the paint.
  */
-function sample(page: Page, press: string, watch: string[], { times = 1, length = 700 } = {}) {
+function sample(page: Page, press: string, watch: string[], { length = 700 } = {}) {
   return page.evaluate(
-    ([selector, watched, count, ms]) =>
+    ([selector, watched, ms]) =>
       new Promise<Frame[]>((resolve) => {
         const frames: Frame[] = [];
         const channel = new MessageChannel();
@@ -106,12 +106,10 @@ function sample(page: Page, press: string, watch: string[], { times = 1, length 
           else requestAnimationFrame(() => channel.port2.postMessage(0));
         };
         start = performance.now();
-        for (let turn = 0; turn < count; turn += 1) {
-          setTimeout(() => document.querySelector<HTMLElement>(selector)!.click(), turn * 60);
-        }
+        setTimeout(() => document.querySelector<HTMLElement>(selector)!.click(), 0);
         requestAnimationFrame(() => channel.port2.postMessage(0));
       }),
-    [press, watch, times, length] as const,
+    [press, watch, length] as const,
   );
 }
 
@@ -156,15 +154,21 @@ test('a project closes and opens with the rows below moving, its heading still',
 
 test('a project closed and opened again at once turns back without a jump', async ({ page }) => {
   await twoProjects(page);
-  await openTask(page);
-  const frames = await sample(page, FIRST_HEADING, [SECOND_ROW], { times: 2 });
-  const tops = frames.map((frame) => frame.tops[0]);
-  expect(Math.abs(tops.at(-1)! - tops[0]!)).toBeLessThan(1);
-  // The rows below never reached the closed position.
-  const moved = Math.max(...tops.map((top) => Math.abs(top! - tops[0]!)));
-  expect(moved).toBeGreaterThan(2);
-  expect(largestStep(tops)).toBeLessThan(45);
-  expect(frames.at(-1)!.copies).toBe(0);
+  const sidebar = await openTask(page);
+  const [closing, opening] = await pressTwice(
+    page.locator(FIRST_HEADING).first(),
+    page.locator(SECOND_ROW),
+  );
+  expect(closing.startsAt).toBeCloseTo(closing.pressedAt, 0);
+  expect(closing.endsAt).toBeLessThan(closing.pressedAt - 60);
+  // The rows below never reached the closed position, and go back from where they had got to.
+  expect(opening.pressedAt).toBeLessThan(closing.pressedAt - 2);
+  expect(opening.pressedAt).toBeGreaterThan(closing.endsAt + 2);
+  expect(opening.startsAt).toBeCloseTo(opening.pressedAt, 0);
+  expect(opening.endsAt).toBeCloseTo(closing.pressedAt, 0);
+  await settled(sidebar);
+  expect((await page.locator(SECOND_ROW).boundingBox())!.y).toBeCloseTo(closing.pressedAt, 0);
+  await expect(sidebar.locator('[data-exit-ghost]')).toHaveCount(0);
 });
 
 test('a project closed at the end of a scrolled list brings its heading down smoothly', async ({

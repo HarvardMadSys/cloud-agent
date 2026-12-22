@@ -29,3 +29,51 @@ export async function playbackRate(page: Page, rate: number): Promise<void> {
   await session.send('Animation.enable');
   await session.send('Animation.setPlaybackRate', { playbackRate: rate });
 }
+
+/** A click of `pressTwice`: where the row was drawn at it, and its slide's two ends. */
+interface Press {
+  pressedAt: number;
+  startsAt: number;
+  endsAt: number;
+}
+
+/**
+ * Clicks `button` twice, the second time partway through the slide the first click sets `row` on,
+ * and tells for each where the row was drawn at the click and where its slide starts and ends.
+ * All are read by the animation's own clock: a busy machine drops frames, and a slide seen on few
+ * of them looks like a jump.
+ */
+export async function pressTwice(button: Locator, row: Locator): Promise<[Press, Press]> {
+  return button.evaluate(
+    async (toggle, moving) => {
+      const top = () => moving!.getBoundingClientRect().top;
+      const slides = () =>
+        document.getAnimations().filter(({ effect }) => {
+          if (!(effect instanceof KeyframeEffect) || !effect.target?.contains(moving)) return false;
+          return effect.getKeyframes().some((frame) => 'transform' in frame);
+        });
+      const press = async () => {
+        const pressedAt = top();
+        const before = new Set(slides());
+        const deadline = performance.now() + 5_000;
+        (toggle as HTMLElement).click();
+        let begun: Animation[] = [];
+        while (begun.length === 0) {
+          if (performance.now() > deadline) throw new Error('The click started no slide.');
+          await new Promise(requestAnimationFrame);
+          begun = slides().filter((slide) => !before.has(slide));
+        }
+        for (const slide of begun)
+          slide.currentTime = slide.effect!.getComputedTiming().endTime ?? null;
+        const endsAt = top();
+        for (const slide of begun) slide.currentTime = 0;
+        return { pressedAt, startsAt: top(), endsAt, begun };
+      };
+      const { begun, ...first } = await press();
+      for (const slide of begun) slide.currentTime = 90;
+      const { pressedAt, startsAt, endsAt } = await press();
+      return [first, { pressedAt, startsAt, endsAt }];
+    },
+    await row.elementHandle(),
+  );
+}

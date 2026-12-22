@@ -1,5 +1,5 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
-import { settled } from './motion';
+import { playbackRate, pressTwice, settled } from './motion';
 import { expect, test } from './network-change';
 
 // How the chat moves (`lib/glide.ts`): what a run adds or folds away, a
@@ -111,51 +111,6 @@ async function path(page: Page) {
   return { first, last, between: tops.filter((top) => top > low + 1 && top < high - 1).length };
 }
 
-/**
- * Presses the process toggle twice, the second time partway through the slide the first began, and
- * tells for each press where the element with exactly `text` was drawn and where its slide starts.
- * Both are read by the animation's own clock: on a busy machine frames are dropped, and a slide
- * seen on few of them looks like a jump.
- */
-async function pressTwice(page: Page, text: string) {
-  return page.evaluate(async (words) => {
-    const button = [...document.querySelectorAll('button')].find((one) =>
-      /process/.test(one.textContent ?? ''),
-    )!;
-    const row = [...document.querySelectorAll('[data-block-key] *')].find(
-      (one) =>
-        !one.closest('[data-exit-ghost]') &&
-        [...one.childNodes].some(
-          (node) => node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim() === words,
-        ),
-    )!;
-    const top = () => row.getBoundingClientRect().top;
-    const slides = () =>
-      document.getAnimations().filter(({ effect }) => {
-        if (!(effect instanceof KeyframeEffect) || !effect.target?.contains(row)) return false;
-        return effect.getKeyframes().some((frame) => 'transform' in frame);
-      });
-    const press = async () => {
-      const pressedAt = top();
-      const before = new Set(slides());
-      const deadline = performance.now() + 5_000;
-      button.click();
-      let begun: Animation[] = [];
-      while (begun.length === 0) {
-        if (performance.now() > deadline) throw new Error('The press started no slide.');
-        await new Promise(requestAnimationFrame);
-        begun = slides().filter((slide) => !before.has(slide));
-      }
-      for (const slide of begun) slide.currentTime = 0;
-      return { pressedAt, startsAt: top(), begun };
-    };
-    const first = await press();
-    for (const slide of first.begun) slide.currentTime = 90;
-    const second = await press();
-    return [first, second].map(({ pressedAt, startsAt }) => ({ pressedAt, startsAt }));
-  }, text);
-}
-
 test.beforeEach(async ({ request, page }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
@@ -196,6 +151,8 @@ test('when a run ends its steps fade away and the answer slides into their place
 }) => {
   await running(page, request, [...steps, event(7, 'message', { text: REPLY })]);
   await follow(page, REPLY);
+  // Slow enough that a busy machine draws the slide too.
+  await playbackRate(page, 0.1);
   await finish(request);
   await expect(page.getByRole('button', { name: /^Show process/ }).first()).toBeVisible();
   const { first, last, between } = await path(page);
@@ -224,7 +181,10 @@ test('a disclosure holds its toggle still, moves the rest, and turns round midwa
 
   // Closed, and opened again before that has ended: each slide starts from where the reply was
   // drawn at the press, and it lands where it was.
-  const [closing, reopening] = await pressTwice(page, REPLY);
+  const [closing, reopening] = await pressTwice(
+    toggle,
+    page.locator('[data-block-key]').getByText(REPLY, { exact: true }),
+  );
   expect(closing.pressedAt).toBeCloseTo(opened.last, 0);
   expect(closing.startsAt).toBeCloseTo(closing.pressedAt, 0);
   expect(reopening.pressedAt).toBeGreaterThan(opened.first + 10);
