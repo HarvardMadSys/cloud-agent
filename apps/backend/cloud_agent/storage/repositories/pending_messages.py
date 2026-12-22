@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any
+from typing import Any, override
 
 import asyncpg
 
@@ -48,6 +48,7 @@ from cloud_agent.domain.pending_messages import (
 )
 from cloud_agent.domain.queued_turns import QueuedTurnLimitReached
 from cloud_agent.domain.requests import check_client_request
+from cloud_agent.ports.pending_messages import PendingMessageRepository
 from cloud_agent.storage._sql.pending_messages import (
     LIVE_TURN_SQL,
     PAUSE_QUEUE_SQL,
@@ -405,13 +406,14 @@ async def _key_for_turn(
     return client_request_id, head["client_request_fingerprint"]
 
 
-class PostgresPendingMessageRepository:
+class PostgresPendingMessageRepository(PendingMessageRepository):
     """A thread's pending messages, and the settlement that sends them in order."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     async def submit_message(
         self,
         *,
@@ -432,33 +434,6 @@ class PostgresPendingMessageRepository:
         model_connection_id: str | None = None,
         max_queued_turns_per_user: int = 0,
     ) -> dict[str, Any]:
-        """Put one message at the end of the owner's thread's queue.
-
-        Answers ``{"message": row}``; ``{"job_id": id}`` for an idle-only turn
-        or when this key already made a turn. Raises, having written nothing,
-        ``ConversationNotFound``, ``SessionArchived``, ``ClientRequestConflict``,
-        ``AttachmentsUnavailable``, or for an idle-only action
-        ``ConversationChanged`` or ``SandboxContextLost``.
-
-        An idle-only action locks its membership, then its sandbox group after
-        the thread lock. It requires the expected newest turn, no live turn,
-        waiting message, active member or Fork in the shared group. Using the
-        resolved skills, attachments and effort choices, it creates the turn
-        in this same transaction, never a pending message. It replays its
-        original receipt before these checks, but cannot newly queue behind or
-        resume waiting work.
-
-        When nothing in the thread is running this is also the owner deciding
-        to continue: a pause is cleared and the newest turn's ending counts as
-        seen, so older waiting messages go first and this one follows them.
-        Normal submissions also lock their membership then group before writing
-        the queue, if present, so they cannot race an idle-only group's check.
-
-        Raises ``QueuedTurnLimitReached``, having written nothing, when the
-        message would become a turn now and the owner already has
-        ``max_queued_turns_per_user`` queued turns (0: no limit). A message
-        behind a live turn or another message is accepted and waits.
-        """
         check_client_request(client_request_id, client_request_fingerprint)
         message_id = new_pending_message_id()
         try:
@@ -568,13 +543,10 @@ class PostgresPendingMessageRepository:
         assert message is not None
         return {"message": message}
 
+    @override
     async def replayed_message(
         self, *, user_id: str, client_request_id: str, fingerprint: str | None
     ) -> dict[str, Any] | None:
-        """The pending message an owner's key already made, or ``None``.
-
-        Raises ``ClientRequestConflict`` when the key named another submission.
-        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT id, client_request_fingerprint FROM agent_pending_messages "
@@ -589,8 +561,8 @@ class PostgresPendingMessageRepository:
             message = await read_pending_message(conn, str(row["id"]))
         return None if message is None else {"message": message}
 
+    @override
     async def queue_state(self, *, thread_id: str, user_id: str) -> dict[str, Any] | None:
-        """The owner's thread's pause reason and messages, or ``None`` if not theirs."""
         async with self._pool.acquire() as conn:
             reason = await conn.fetchrow(
                 "SELECT queue_paused_reason FROM agent_threads "
@@ -603,6 +575,7 @@ class PostgresPendingMessageRepository:
             messages = await list_pending_messages(conn, thread_id)
         return {"queue_paused_reason": reason["queue_paused_reason"], "messages": messages}
 
+    @override
     async def edit_message(
         self,
         *,
@@ -612,14 +585,6 @@ class PostgresPendingMessageRepository:
         revision: int,
         changes: dict[str, Any],
     ) -> dict[str, Any]:
-        """Change what a message says or whether it is held, at the revision read.
-
-        ``changes`` holds only what the caller set: ``prompt``, ``skill_ids``,
-        ``attachment_ids``, ``model``, ``reasoning_effort`` and ``state``
-        (``held`` or ``queued``). Answers ``{"message": row}``. Raises, having
-        changed nothing, ``PendingMessageNotFound``, ``PendingMessageChanged``,
-        ``PendingMessageHandedOver`` or ``AttachmentsUnavailable``.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             row = await self._lock_for_change(
                 conn,
@@ -672,15 +637,10 @@ class PostgresPendingMessageRepository:
             message = await read_pending_message(conn, message_id)
         return {"message": message}
 
+    @override
     async def delete_message(
         self, *, thread_id: str, user_id: str, message_id: str, revision: int
     ) -> dict[str, Any]:
-        """Remove a message at the revision read; its uploads return to staged.
-
-        The uploads are released by the foreign key, in this statement: they go
-        back to being ordinary staged uploads, as if never attached. Raises what
-        :meth:`edit_message` does, except for uploads.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await self._lock_for_change(
                 conn,
@@ -692,12 +652,8 @@ class PostgresPendingMessageRepository:
             await conn.execute("DELETE FROM agent_pending_messages WHERE id = $1", message_id)
         return {"deleted": message_id}
 
+    @override
     async def resume_queue(self, *, thread_id: str, user_id: str) -> dict[str, Any]:
-        """Clear the owner's pause so the queue may move again.
-
-        Answers ``{"queue_paused_reason": None}``. Raises
-        ``ConversationNotFound`` or ``SessionArchived``.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             thread = await _lock_owned_thread(conn, thread_id=thread_id, user_id=user_id)
             if thread is None:
@@ -714,28 +670,10 @@ class PostgresPendingMessageRepository:
                 )
         return {"queue_paused_reason": None}
 
+    @override
     async def begin_send_now(
         self, *, thread_id: str, user_id: str, message_id: str, revision: int
     ) -> dict[str, Any]:
-        """Choose one waiting message to go into the live turn.
-
-        Under the thread's lock the message must be ``queued`` at the revision
-        the owner read and carry no uploads — a turn's uploads arrive with its
-        prompt, not in the middle. Then, by what the conversation is doing:
-
-        - nothing is live: this is an ordinary send, so a paused queue
-          continues and ``{"idle": True}`` asks the caller to settle it;
-        - its newest turn is being stopped: ``SendNowNotRunning`` is raised;
-        - a turn is live, running or still waiting for a host: the message
-          becomes ``sending``, tied to that turn, and ``{"message", "job_id",
-          "attempt_id"}`` names what to hand it to. ``attempt_id`` is ``None``
-          until a host has the turn.
-
-        The other refusals, raised with nothing changed, are an edit's, plus
-        ``PendingMessageHeld``, ``SendNowHasAttachments``, ``SessionArchived``,
-        and ``SendNowModelMismatch`` when the message chose a model or source
-        other than the live turn's (it stays queued for its own turn).
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             locked = await self._lock_for_change(
                 conn,
@@ -791,15 +729,13 @@ class PostgresPendingMessageRepository:
                 "attempt_id": int(live["current_attempt_id"]) if running else None,
             }
 
+    @override
     async def claim_send_now_handoff(
         self, *, message_id: str, revision: int, lease_seconds: float
     ) -> dict[str, Any] | None:
-        """Lease a send-now handoff to this control-plane process.
-
-        The message revision is the ownership token. An unclaimed row has the
-        identical request/update timestamp written by begin_send_now; a claim
-        moves updated_at forward and can be reclaimed only after the lease.
-        """
+        # The message revision is the ownership token. An unclaimed row has the
+        # identical request/update timestamp written by begin_send_now; a claim
+        # moves updated_at forward and can be reclaimed only after the lease.
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
         async with self._pool.acquire() as conn, conn.transaction():
@@ -902,10 +838,10 @@ class PostgresPendingMessageRepository:
                 "attempt_id": attempt_id,
             }
 
+    @override
     async def recoverable_send_now_handoffs(
         self, *, lease_seconds: float, limit: int = 50
     ) -> list[dict[str, Any]]:
-        """Candidates a process may claim without holding a lock over sandbox manager I/O."""
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise ValueError("lease_seconds must be finite and positive")
         if limit <= 0:
@@ -937,10 +873,10 @@ class PostgresPendingMessageRepository:
             )
         return [{"message_id": str(row["id"]), "revision": int(row["revision"])} for row in rows]
 
+    @override
     async def mark_send_now_handoff_accepted(
         self, *, message_id: str, revision: int, attempt_id: int
     ) -> bool:
-        """Fence retries after the exact current live attempt accepted a handoff."""
         async with self._pool.acquire() as conn, conn.transaction():
             candidate = await conn.fetchrow(
                 "SELECT thread_id, send_now_job_id FROM agent_pending_messages WHERE id = $1",
@@ -1010,10 +946,10 @@ class PostgresPendingMessageRepository:
             )
             return bool(changed)
 
+    @override
     async def expired_send_now_handoffs(
         self, *, wait_seconds: float, lease_seconds: float, limit: int = 50
     ) -> list[dict[str, Any]]:
-        """Reclaimable handoffs whose turn ended or failed to acquire a host."""
         if not math.isfinite(wait_seconds) or wait_seconds <= 0:
             raise ValueError("wait_seconds must be finite and positive")
         if not math.isfinite(lease_seconds) or lease_seconds <= 0:
@@ -1083,6 +1019,7 @@ class PostgresPendingMessageRepository:
             for row in rows
         ]
 
+    @override
     async def return_to_queue(
         self,
         *,
@@ -1091,17 +1028,6 @@ class PostgresPendingMessageRepository:
         last_error: str | None = None,
         attempt_id: int | None = None,
     ) -> dict[str, Any] | None:
-        """Put a message its turn will not take back in line, as it was.
-
-        ``revision`` is the one it took when it was chosen to send now; a
-        message the queue has moved on from since — taken by the turn, or
-        already back in line — is left alone. ``last_error`` persists a
-        recovery status for a request whose original HTTP response is gone.
-        ``attempt_id`` additionally fences a live sandbox manager answer to the exact
-        live, unexpired attempt it addressed. If it expires during sandbox manager I/O,
-        the row stays leased for target-ended recovery. Returns the message as
-        it now is, or ``None`` when it is gone.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             candidate = await conn.fetchrow(
                 "SELECT thread_id, send_now_job_id FROM agent_pending_messages WHERE id = $1",
@@ -1175,6 +1101,7 @@ class PostgresPendingMessageRepository:
                 )
             return await read_pending_message(conn, message_id)
 
+    @override
     async def settle_queue(
         self,
         *,
@@ -1182,20 +1109,6 @@ class PostgresPendingMessageRepository:
         prepared: PreparedHead | None = None,
         max_queued_turns_per_user: int = 0,
     ) -> SettleOutcome:
-        """Act on the newest turn's ending, and send the first message if it may go.
-
-        One transaction under the thread's lock. A turn that is still running
-        means nothing to do. A newest turn that ended ``failed`` or
-        ``cancelled`` and has not been acted on pauses a non-empty queue. A
-        paused, archived, empty or held-at-the-front queue sends nothing.
-        Otherwise the first message becomes the next turn — but only with a
-        ``prepared`` check made for exactly that message and that turn; without
-        one the outcome names the message and the turn to check.
-
-        While the owner has ``max_queued_turns_per_user`` queued turns (0: no
-        limit) the first message stays ``queued``, exactly as it was, and the
-        outcome says ``over_limit``. The periodic sweep tries it again.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             # The thread before any of its jobs, the order every writer of both
             # takes.
@@ -1298,20 +1211,10 @@ class PostgresPendingMessageRepository:
             await conn.execute("DELETE FROM agent_pending_messages WHERE id = $1", head["id"])
         return SettleOutcome(job=job, message_id=str(head["id"]))
 
+    @override
     async def threads_to_settle(
         self, *, limit: int = 50, after: str | None = None, max_queued_turns_per_user: int = 0
     ) -> list[str]:
-        """Threads whose queue a settlement could move or pause right now.
-
-        For the periodic sweep: a turn that ended without the finish route —
-        the reaper's verdict, a control plane restarted mid-request — still
-        gets its queue acted on. In thread order, from past ``after`` when
-        given, so a sweep can page through them all.
-
-        A thread that has only a message to send is left out while its owner
-        has ``max_queued_turns_per_user`` queued turns (0: no limit): the
-        settlement would leave it as it is.
-        """
         if limit < 1:
             raise ValueError("limit must be at least 1")
         limited = max_queued_turns_per_user > 0

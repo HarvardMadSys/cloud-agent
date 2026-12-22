@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from time import monotonic
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 from uuid import uuid4
 
 from cloud_agent.logging_utils import get_logger
@@ -24,6 +24,7 @@ from cloud_agent.memory.agent_memory import (
     normalize_memory,
 )
 from cloud_agent.memory.native_memory import IMPORT_RECORD_LIMIT, native_memory_digest
+from cloud_agent.ports.agent_memory import AgentMemoryRepository
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.mcp_residency import lock_mcp_residency
@@ -446,17 +447,17 @@ async def _import_native(
     return counts
 
 
-class PostgresAgentMemoryRepository:
+class PostgresAgentMemoryRepository(AgentMemoryRepository):
     """One row per memory; every write holds its owner's lock."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Share the existing pool."""
         self._pool = pool
 
+    @override
     async def list_memories(
         self, user_id: str, repo: str | None, *, archive_cursor: str | None = None
     ) -> dict[str, Any]:
-        """Read active memories and at most 50 archives, newest first."""
         before = None
         before_id = ""
         if archive_cursor is not None:
@@ -499,12 +500,8 @@ class PostgresAgentMemoryRepository:
             ),
         ).model_dump(mode="json")
 
+    @override
     async def add_memory(self, user_id: str, repo: str | None, content: str) -> dict[str, Any]:
-        """Save a memory the owner wrote; an identical active memory is reused.
-
-        Reusing an agent's memory makes it the owner's, as an edit does, so it
-        is never archived to make room.
-        """
         content = normalize_memory(content)
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
@@ -538,6 +535,7 @@ class PostgresAgentMemoryRepository:
             raise AgentMemoryNotFound("Memory not found.")
         return row
 
+    @override
     async def update_memory(
         self,
         user_id: str,
@@ -547,7 +545,6 @@ class PostgresAgentMemoryRepository:
         repo: str | None,
         expected_version: int,
     ) -> dict[str, Any]:
-        """Rewrite or move an active memory; the owner's edit makes it manual."""
         content = normalize_memory(content)
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
@@ -575,8 +572,8 @@ class PostgresAgentMemoryRepository:
             )
         return _view(row)
 
+    @override
     async def delete_memory(self, user_id: str, memory_id: str, *, expected_version: int) -> None:
-        """Delete one memory permanently at the version the owner examined."""
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
             row = await self._owned_memory(conn, user_id, memory_id)
@@ -584,10 +581,10 @@ class PostgresAgentMemoryRepository:
                 raise AgentMemoryConflict("Memory changed. Refresh before removing it.")
             await conn.execute("DELETE FROM agent_memories WHERE id = $1", memory_id)
 
+    @override
     async def restore_memory(
         self, user_id: str, memory_id: str, *, expected_version: int
     ) -> dict[str, Any]:
-        """Make an archived memory active again, within its scope's limit."""
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
             row = await self._owned_memory(conn, user_id, memory_id)
@@ -610,14 +607,10 @@ class PostgresAgentMemoryRepository:
             )
         return _view(row)
 
+    @override
     async def approve_memory(
         self, user_id: str, memory_id: str, *, expected_version: int
     ) -> dict[str, Any]:
-        """Make an imported memory that waits for approval active, within its scope's limit.
-
-        It stays marked as imported. An approved earlier version of the same
-        note is archived in its favour, and names it in ``superseded_by``.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
             row = await self._owned_memory(conn, user_id, memory_id)
@@ -642,10 +635,10 @@ class PostgresAgentMemoryRepository:
             )
         return _view(row)
 
+    @override
     async def set_memory_enabled(
         self, user_id: str, repo: str | None, enabled: bool
     ) -> dict[str, Any]:
-        """Turn one scope's memory on or off; its memories are kept either way."""
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
             await conn.execute(
@@ -661,8 +654,8 @@ class PostgresAgentMemoryRepository:
             )
         return await self.list_memories(user_id, repo)
 
+    @override
     async def set_native_import(self, user_id: str, repo: str, enabled: bool) -> dict[str, Any]:
-        """Turn importing the repository's sandbox notes on or off; imported memories stay."""
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
             await conn.execute(
@@ -678,8 +671,8 @@ class PostgresAgentMemoryRepository:
             )
         return await self.list_memories(user_id, repo)
 
+    @override
     async def native_import_enabled(self, user_id: str, repo: str | None) -> bool:
-        """Whether a turn in ``repo`` gives its sandbox notes: its memory and importing are on."""
         if repo is None:
             return False
         async with self._pool.acquire() as conn:
@@ -693,8 +686,8 @@ class PostgresAgentMemoryRepository:
         # and `_imports_notes` read it.
         return row is None or (row["enabled"] is not False and row["native_import"] is not False)
 
+    @override
     async def memory_projects(self, user_id: str) -> list[str]:
-        """Repositories the owner worked in or keeps memories or a switch for."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
@@ -710,8 +703,8 @@ class PostgresAgentMemoryRepository:
             )
         return [str(row["repo"]) for row in rows]
 
+    @override
     async def clear_memories(self, user_id: str, repo: str | None) -> None:
-        """Delete every memory in one scope, archived ones included."""
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
             await conn.execute(
@@ -720,14 +713,8 @@ class PostgresAgentMemoryRepository:
                 repo,
             )
 
+    @override
     async def task_memories(self, user_id: str, repo: str | None) -> dict[str, Any]:
-        """Return the active memories a task in ``repo`` follows.
-
-        Project memories come only from that repository; a scope whose memory
-        is turned off contributes nothing. Within a scope the most recently
-        written or edited come first, so a prompt that cannot fit them all
-        leaves out the oldest.
-        """
         scopes: dict[str, list[dict[str, Any]]] = {"project": [], "user": []}
         async with self._pool.acquire() as conn:
             for scope, scope_repo in (("project", repo), ("user", None)):
@@ -745,8 +732,8 @@ class PostgresAgentMemoryRepository:
                 scopes[scope] = [_view(row) for row in rows]
         return {"repo": repo, **scopes}
 
+    @override
     async def mark_memories_used(self, user_id: str, memory_ids: list[str]) -> None:
-        """Record that these memories were given to a task."""
         if not memory_ids:
             return
         async with self._pool.acquire() as conn:
@@ -757,15 +744,10 @@ class PostgresAgentMemoryRepository:
                 memory_ids,
             )
 
+    @override
     async def save_agent_memory(
         self, task: MemoryTask, content: str, *, all_projects: bool
     ) -> dict[str, Any]:
-        """Save a memory an agent wrote during ``task``.
-
-        It belongs to the task's repository unless ``all_projects`` is set or
-        the task has none. An identical active memory gains this task as a
-        source instead of a copy.
-        """
         content = normalize_memory(content)
         async with self._pool.acquire() as conn, conn.transaction():
             user_id, job_id = task.user_id, task.job_id
@@ -788,14 +770,10 @@ class PostgresAgentMemoryRepository:
                 )
         return _view(row)
 
+    @override
     async def replace_agent_memory(
         self, task: MemoryTask, memory_id: str, content: str
     ) -> dict[str, Any]:
-        """Replace a memory the task can see with new text, archiving the old one.
-
-        The replacement keeps the old memory's scope, and the archived memory
-        names it in ``superseded_by`` so the owner can undo the change.
-        """
         content = normalize_memory(content)
         async with self._pool.acquire() as conn, conn.transaction():
             user_id, job_id = task.user_id, task.job_id
@@ -821,8 +799,8 @@ class PostgresAgentMemoryRepository:
             await _archive(conn, memory_id, superseded_by=new["id"])
         return _view(new)
 
+    @override
     async def archive_agent_memory(self, task: MemoryTask, memory_id: str) -> dict[str, Any]:
-        """Archive a memory the task can see; the owner can restore it."""
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, task.user_id)
             await self._visible_memory(conn, task, memory_id)
@@ -840,6 +818,7 @@ class PostgresAgentMemoryRepository:
             raise AgentMemoryDisabled("Memory is turned off for this scope.")
         return row
 
+    @override
     async def import_native_memories(
         self,
         *,
@@ -849,16 +828,6 @@ class PostgresAgentMemoryRepository:
         runtime: str,
         memories: list[NativeMemory],
     ) -> dict[str, Any] | None:
-        """Import the memories a turn's sandbox notes make into the job's repository.
-
-        Unless its owner turned importing off for that repository (a turn's
-        claim says whether to send notes, and the owner may switch it since).
-        ``None`` when the attempt no longer holds the job's live lease, and
-        ``wrong_runtime`` when the notes are not those of the job's own agent:
-        a chat imports only notes its own agent keeps. Each
-        text imported into the repository once, under any name, is recorded
-        and never imported again, so what the owner does with it sticks.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             user_id = await conn.fetchval("SELECT user_id FROM agent_jobs WHERE id = $1", job_id)
             if user_id is None:
@@ -881,8 +850,8 @@ class PostgresAgentMemoryRepository:
             counts = await _import_native(conn, user_id, repo, job_id, memories)
         return {"state": "imported", **counts}
 
+    @override
     async def purge_memories(self) -> None:
-        """Forget expired archives in bounded transactions and a bounded pass."""
         started = monotonic()
         deleted = 0
         for _ in range(_PURGE_MAX_BATCHES):
