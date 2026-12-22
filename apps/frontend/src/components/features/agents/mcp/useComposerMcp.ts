@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   getMcpConnectionCapabilities,
   listMcpConnections,
@@ -9,6 +10,10 @@ import {
 import type { AgentConfigApi, McpBindingInputApi } from '@/lib/api/agents';
 import { getErrorMessage } from '@/lib/utils/errors';
 import type { Translator } from '@/lib/i18n/translate';
+import { appQueryClient } from '@/lib/query/appQueryClient';
+import { mcpConnectionsKey } from './keptMcpConnections';
+
+const NONE: McpConnectionApi[] = [];
 
 /**
  * One of the owner's MCP servers, off for a new task until it is turned on here. Turning one on
@@ -54,35 +59,24 @@ export function mcpBlockedReason(
     : undefined;
 }
 
-export function useComposerMcp(t: Translator) {
-  const [connections, setConnections] = useState<McpConnectionApi[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+/**
+ * The servers a new task can be given. It shows the account's last answer and reads again behind
+ * it. A choice whose connection the new answer no longer has is not sent.
+ */
+export function useComposerMcp(t: Translator, account: string | undefined) {
+  const { data, error, isPending, isFetching, refetch } = useQuery(
+    { queryKey: mcpConnectionsKey(account), queryFn: listMcpConnections, gcTime: Infinity },
+    appQueryClient,
+  );
+  const connections = data?.connections ?? NONE;
+  const loading = isPending || (error !== null && isFetching);
   const [chosen, setChosen] = useState<Map<number, McpBindingInputApi>>(new Map());
   const [busy, setBusy] = useState<Set<number>>(new Set());
   const [failures, setFailures] = useState<Map<number, string>>(new Map());
-  const generation = useRef(0);
 
   const reload = useCallback(async () => {
-    const request = ++generation.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const found = await listMcpConnections();
-      if (generation.current === request) setConnections(found.connections);
-    } catch (cause) {
-      if (generation.current === request) setError(getErrorMessage(cause));
-    } finally {
-      if (generation.current === request) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void reload();
-    return () => {
-      generation.current += 1;
-    };
-  }, [reload]);
+    await refetch();
+  }, [refetch]);
 
   const toggle = useCallback(
     async (connection: McpChoice['connection'], on: boolean) => {
@@ -146,15 +140,19 @@ export function useComposerMcp(t: Translator) {
     };
   });
 
+  const bindings = [...chosen.values()].filter((binding) =>
+    connections.some((connection) => connection.id === binding.connection_id),
+  );
+
   return {
     choices,
     loading,
-    error,
+    error: error && !loading ? getErrorMessage(error) : null,
     reload,
     toggle,
     clear,
-    count: chosen.size,
+    count: bindings.length,
     /** What the create request sends. Empty means the task gets no servers. */
-    bindings: [...chosen.values()],
+    bindings,
   };
 }

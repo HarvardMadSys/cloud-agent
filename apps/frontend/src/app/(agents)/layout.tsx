@@ -170,6 +170,7 @@ function CollapsedRail({
           <Tooltip content={t('sidebar.newTask')}>
             <Link
               href="/"
+              prefetch
               onNavigate={() => returnToPage('/')}
               aria-label={t('sidebar.newTask')}
               aria-current={pathname === '/' ? 'page' : undefined}

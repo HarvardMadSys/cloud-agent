@@ -3,12 +3,23 @@ import { useEffect, useState } from 'react';
 import { getAuthConfig, type AuthConfig } from '@/lib/api/accounts';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+// Answers from the server that a page has shown. The router's cache hands a later visit the same
+// object, by then up to five minutes old (`staleTimes` in `next.config.js`).
+const shown = new WeakSet<AuthConfig>();
+
+/**
+ * What the deployment accepts at sign-in. `initial` is what the server put in the page: shown at
+ * once, and read again behind it when an earlier visit already showed it.
+ */
 export function useAuthConfig(initial: AuthConfig | null = null) {
   const [config, setConfig] = useState<AuthConfig | null>(initial);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (initial && attempt === 0) return;
+    if (initial && attempt === 0 && !shown.has(initial)) {
+      shown.add(initial);
+      return;
+    }
     const controller = new AbortController();
     setError(null);
     void getAuthConfig(controller.signal)

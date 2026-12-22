@@ -21,6 +21,7 @@ import { useRowLongPress } from './useRowLongPress';
 import { useRowOpening } from './useRowOpening';
 import { ActiveRowBar } from './ActiveRowBar';
 import { taskFlipKey, taskFlipUnder } from './useSidebarRowMotion';
+import { EagerLink } from '@/components/ui/EagerLink';
 import { ErrorText } from '@/components/ui/ErrorText';
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
@@ -580,7 +581,7 @@ export function ProjectFolder({
             />
           )}
         </button>
-        <Link
+        <EagerLink
           href={`/?repo=${encodeURIComponent(repo)}`}
           draggable={reorderProps.draggable ? false : undefined}
           data-row-action
@@ -599,7 +600,7 @@ export function ProjectFolder({
           >
             <path d="M8 3.5v9M3.5 8h9" />
           </svg>
-        </Link>
+        </EagerLink>
       </div>
       {expanded && (
         // The rows fade and the projects below move as this opens and closes

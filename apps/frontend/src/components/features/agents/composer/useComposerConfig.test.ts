@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { MODEL_CONNECTIONS_CHANGED } from './modelConnectionEvents';
 import { RETURN_DEDUPE_MS, RETURN_REFRESH_MS, useComposerConfig } from './useComposerConfig';
+import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
 import { agentConfig } from '@/test/connectionConfig';
 import { deferred } from '@/test/deferred';
@@ -373,4 +374,75 @@ it('never hands one account the answer kept for another', async () => {
 
   expect(second.result.current.config).toBeNull();
   expect(getAgentConfig).toHaveBeenCalledTimes(2);
+});
+
+/** The new-task page's reading, with everything `onLoaded` was told, in order. */
+function useConfirmingScreen(account = 'acct_1') {
+  const [loads, setLoads] = useState<[repos: string[], provisional: boolean][]>([]);
+  const reading = useComposerConfig(
+    (config, provisional) => setLoads((before) => [...before, [config.repos, provisional]]),
+    () => undefined,
+    false,
+    account,
+    true,
+  );
+  return { loads, ...reading };
+}
+
+async function keepAnswer(repo: string) {
+  vi.mocked(getAgentConfig).mockResolvedValueOnce(snapshot(repo));
+  const first = renderHook(() => useReusingScreen());
+  await waitFor(() => expect(first.result.current.config).not.toBeNull());
+  first.unmount();
+}
+
+it('confirming takes the last answer at once, however old, and reads behind it', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  await keepAnswer('kept');
+  vi.setSystemTime(Date.now() + 60 * RETURN_REFRESH_MS);
+  const now = deferred<AgentConfigApi>();
+  vi.mocked(getAgentConfig).mockReturnValue(now.promise);
+
+  const { result } = renderHook(() => useConfirmingScreen());
+
+  expect(result.current.loads).toEqual([[['kept'], true]]);
+  expect(result.current.loading).toBe(false);
+  expect(result.current.refreshing).toBe(true);
+  expect(getAgentConfig).toHaveBeenCalledTimes(2);
+  await act(async () => now.resolve(snapshot('now')));
+  expect(result.current.loads).toEqual([
+    [['kept'], true],
+    [['now'], false],
+  ]);
+  expect(result.current.refreshing).toBe(false);
+});
+
+it('confirming reads behind an answer of a moment ago too', async () => {
+  await keepAnswer('kept');
+  vi.mocked(getAgentConfig).mockResolvedValue(snapshot('now'));
+  const { result } = renderHook(() => useConfirmingScreen());
+  await waitFor(() => expect(result.current.loads.at(-1)).toEqual([['now'], false]));
+  expect(getAgentConfig).toHaveBeenCalledTimes(2);
+});
+
+it('waits for its own answer once the session has ended or changed', async () => {
+  await keepAnswer('kept');
+  clearAccountResources();
+  vi.mocked(getAgentConfig).mockResolvedValue(snapshot('now'));
+  const { result } = renderHook(() => useConfirmingScreen());
+  expect(result.current.loads).toEqual([]);
+  expect(result.current.loading).toBe(true);
+  await waitFor(() => expect(result.current.loads).toEqual([[['now'], false]]));
+});
+
+it('does not keep an answer given while GitHub could not be loaded', async () => {
+  vi.mocked(getAgentConfig).mockResolvedValueOnce(
+    agentConfig({ ...snapshot('kept'), github_load_status: 'unavailable' }),
+  );
+  const first = renderHook(() => useReusingScreen());
+  await waitFor(() => expect(first.result.current.config).not.toBeNull());
+  first.unmount();
+  vi.mocked(getAgentConfig).mockReturnValue(deferred<AgentConfigApi>().promise);
+  const { result } = renderHook(() => useConfirmingScreen());
+  expect(result.current.loads).toEqual([]);
 });

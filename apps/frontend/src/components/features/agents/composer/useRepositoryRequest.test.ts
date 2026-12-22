@@ -20,6 +20,8 @@ interface Props {
   initialRepo?: string;
   config: AgentConfigApi | null;
   draft: { task: string; repo: string; runtime: string } | null;
+  provisional?: boolean;
+  chosen?: boolean;
 }
 
 /** Renders the hook with recording setters; each call is logged in order. */
@@ -38,9 +40,10 @@ function renderRequest(props: Props) {
     setRepoPickerOpen: vi.fn(record('pickerOpen')),
   };
   const hook = renderHook(
-    ({ initialRepo, config, draft }: Props) =>
-      useRepositoryRequest({ initialRepo, config, draft, ...setters }),
-    { initialProps: props },
+    ({ initialRepo, ...rest }: Props) => useRepositoryRequest({ initialRepo, ...rest, ...setters }),
+    {
+      initialProps: props,
+    },
   );
   return { calls, rerender: hook.rerender };
 }
@@ -203,5 +206,75 @@ describe('useRepositoryRequest', () => {
       ['repo', ''],
       ['unavailable', 'owner/gone'],
     ]);
+  });
+});
+
+describe('useRepositoryRequest under the last answer, before the read that confirms it', () => {
+  const EARLY = { config: CONNECTED, draft: null, provisional: true };
+  const GONE = { ...CONNECTED, repos: ['owner/b'] };
+
+  it('chooses a repository on offer, and leaves it once confirmed', () => {
+    const request = renderRequest({ ...EARLY, initialRepo: 'owner/a' });
+    expect(request.calls).toEqual([
+      ['repo', 'owner/a'],
+      ['unavailable', null],
+    ]);
+    request.rerender({ initialRepo: 'owner/a', config: CONNECTED, draft: null });
+    // The same choice again changes nothing; none is named unavailable.
+    expect(request.calls.slice(2)).toEqual(request.calls.slice(0, 2));
+  });
+
+  it('says so when the confirmed config no longer offers it', () => {
+    const request = renderRequest({ ...EARLY, initialRepo: 'owner/a' });
+    request.rerender({ initialRepo: 'owner/a', config: GONE, draft: null });
+    expect(request.calls.slice(2)).toEqual([
+      ['repo', ''],
+      ['unavailable', 'owner/a'],
+    ]);
+  });
+
+  it('waits with a repository the last answer does not list: it may be new', () => {
+    const request = renderRequest({ ...EARLY, config: GONE, initialRepo: 'owner/a' });
+    expect(request.calls).toEqual([]);
+    request.rerender({ initialRepo: 'owner/a', config: CONNECTED, draft: null });
+    expect(request.calls).toEqual([
+      ['repo', 'owner/a'],
+      ['unavailable', null],
+    ]);
+  });
+
+  it('keeps a repository chosen before the confirmation, on offer in the last answer or not', () => {
+    for (const config of [CONNECTED, GONE]) {
+      const request = renderRequest({ ...EARLY, config, initialRepo: 'owner/a' });
+      const before = request.calls.length;
+      request.rerender({
+        initialRepo: 'owner/a',
+        config: CONNECTED,
+        draft: null,
+        chosen: true,
+      });
+      expect(request.calls).toHaveLength(before);
+    }
+  });
+
+  it('leaves the agent alone, which the owner may have changed since the draft was shown', () => {
+    const draft = { task: '', repo: 'owner/a', runtime: 'codex' };
+    const request = renderRequest({ ...EARLY, draft });
+    request.rerender({ config: CONNECTED, draft });
+    expect(request.calls.filter(([name]) => name === 'runtime')).toEqual([]);
+  });
+
+  it('asks where to run a drafted task as the page opens, and not over a reader who is writing', () => {
+    const draft = { task: 'Fix it', repo: '', runtime: '' };
+    const asks = (request: ReturnType<typeof renderRequest>) =>
+      request.calls.filter(([name]) => name === 'pickerOpen').length;
+    const opened = renderRequest({ ...EARLY, draft });
+    expect(asks(opened)).toBe(1);
+    opened.rerender({ config: CONNECTED, draft });
+    expect(asks(opened)).toBe(1);
+
+    const late = renderRequest({ ...EARLY, config: { ...CONNECTED, repos: [] }, draft });
+    late.rerender({ config: CONNECTED, draft });
+    expect(asks(late)).toBe(0);
   });
 });

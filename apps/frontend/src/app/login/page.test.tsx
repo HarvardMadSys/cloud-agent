@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '@/lib/api/accounts';
@@ -38,6 +38,19 @@ describe('the login page', () => {
     vi.mocked(api.getAuthConfig).mockReturnValue(new Promise(() => {}));
     render(<LoginPage initialConfig={{ signup_enabled: false }} />);
     expect(screen.getByLabelText('Password')).toBeInTheDocument();
+  });
+
+  it('reads the settings again on a return the router answers from its cache', async () => {
+    const cached = { signup_enabled: true };
+    vi.mocked(api.getAuthConfig).mockResolvedValue({ signup_enabled: false });
+    render(<LoginPage initialConfig={cached} />);
+    expect(screen.getByRole('link', { name: 'Create account' })).toBeInTheDocument();
+    expect(api.getAuthConfig).not.toHaveBeenCalled();
+    cleanup();
+
+    render(<LoginPage initialConfig={cached} />);
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Create account' })).toBeNull());
   });
 
   it('offers the provider the server read with the form, not a moment after it', () => {

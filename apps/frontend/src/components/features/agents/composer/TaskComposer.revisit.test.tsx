@@ -1,0 +1,206 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+// A second New task page in one visit: it opens from the account's last answers, and the reads
+// behind them change nothing the reader has typed or chosen.
+
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { clearAccountResources } from '@/components/features/profile/accountResource';
+import { getAgentConfig, listRepoBranches, type AgentConfigApi } from '@/lib/api/agents';
+import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
+import { getInsights } from '@/lib/api/insights';
+import { listMcpConnections } from '@/lib/api/mcp';
+import { listSkills } from '@/lib/api/skills';
+import { listSshServers } from '@/lib/api/sshServers';
+import { getUserProfile } from '@/lib/api/userProfile';
+import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { deferred } from '@/test/deferred';
+
+import { TaskComposer } from './TaskComposer';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => '/',
+}));
+vi.mock('@/components/providers/AuthProvider', () => ({
+  useAuth: () => ({ state: { user: { id: 'alice' } } }),
+}));
+vi.mock('@/lib/api/agents', () => ({
+  createAgentJob: vi.fn(),
+  createGitHubRepository: vi.fn(),
+  getAgentConfig: vi.fn(),
+  listAgentConversations: vi.fn(),
+  listRepoBranches: vi.fn(),
+}));
+vi.mock('@/lib/api/environments', () => ({
+  listEnvironments: vi.fn(),
+  getGlobalEnvironment: vi.fn(),
+}));
+vi.mock('@/lib/api/insights', () => ({ getInsights: vi.fn() }));
+vi.mock('@/lib/api/userProfile', () => ({ getUserProfile: vi.fn() }));
+vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn() }));
+vi.mock('@/lib/api/mcp', () => ({
+  listMcpConnections: vi.fn(),
+  getMcpConnectionCapabilities: vi.fn(),
+}));
+vi.mock('@/lib/api/sshServers', () => ({ listSshServers: vi.fn() }));
+
+const GLOBALS = {
+  id: null,
+  name: 'Global',
+  repo: null,
+  revision: 3,
+  variables: [],
+  setup_script: '',
+  start_script: '',
+  verify_script: '',
+  actions: [],
+};
+
+function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
+  return agentConfig({
+    repos: ['owner/a', 'owner/b'],
+    runtimes: ['claude-code'],
+    ...offering(['model-a', 'model-b']),
+    default_model: 'model-a',
+    default_model_connection_id: TEST_CONNECTION,
+    github_connected: true,
+    github_install_url: null,
+    ...overrides,
+  });
+}
+
+const box = () => screen.getByRole('textbox', { name: 'What shall we build?' });
+const project = () => screen.getByRole('button', { name: /^Project:/ });
+const settings = () => screen.getByRole('button', { name: 'Agent, model and reasoning' });
+
+/** Opens New task once, leaves it, and opens it again while its `/config` read is unanswered. */
+async function revisit({ initialRepo }: { initialRepo?: string } = {}) {
+  const first = render(<TaskComposer />);
+  await screen.findByRole('textbox', { name: 'What shall we build?' });
+  first.unmount();
+  const now = deferred<AgentConfigApi>();
+  vi.mocked(getAgentConfig).mockReturnValue(now.promise);
+  render(<TaskComposer initialRepo={initialRepo} />);
+  return { answer: (value: AgentConfigApi) => act(async () => now.resolve(value)), now };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  vi.mocked(getInsights).mockRejectedValue(new Error('unavailable'));
+  vi.mocked(getUserProfile).mockRejectedValue(new Error('unavailable'));
+  vi.mocked(listSkills).mockResolvedValue([]);
+  vi.mocked(listMcpConnections).mockResolvedValue({ connections: [], templates: [] });
+  vi.mocked(listSshServers).mockResolvedValue({ servers: [] } as never);
+  vi.mocked(listEnvironments).mockResolvedValue({ environments: [], globals: GLOBALS });
+  vi.mocked(getGlobalEnvironment).mockResolvedValue(GLOBALS);
+  vi.mocked(getAgentConfig).mockResolvedValue(config());
+  vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main'] });
+});
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
+
+describe('a second New task page', () => {
+  it('opens with its controls while the reads behind it are unanswered', async () => {
+    await revisit();
+    expect(box()).toBeEnabled();
+    expect(project()).toBeInTheDocument();
+    expect(settings()).toHaveAccessibleDescription(expect.stringContaining('model-a'));
+  });
+
+  it('keeps what was typed and chosen when the answer lands, and holds Run until then', async () => {
+    const { answer } = await revisit({ initialRepo: 'owner/a' });
+    fireEvent.change(box(), { target: { value: 'Fix the flaky test' } });
+    fireEvent.click(project());
+    const menu = await screen.findByRole('dialog', { name: 'Project' });
+    fireEvent.click(within(menu).getByRole('button', { name: 'owner/b' }));
+    const run = screen.getByRole('button', { name: 'Run' });
+    expect(run).toBeDisabled();
+
+    await answer(config({ repos: ['owner/a', 'owner/b', 'owner/c'] }));
+    expect(box()).toHaveValue('Fix the flaky test');
+    expect(project()).toHaveAccessibleName(/b$/);
+    await waitFor(() => expect(run).toBeEnabled());
+  });
+
+  it('does not go back to the link’s project when the one picked instead is gone', async () => {
+    const { answer } = await revisit({ initialRepo: 'owner/a' });
+    fireEvent.click(project());
+    const menu = await screen.findByRole('dialog', { name: 'Project' });
+    fireEvent.click(within(menu).getByRole('button', { name: 'owner/b' }));
+
+    await answer(config({ repos: ['owner/a'] }));
+    expect(project()).toHaveAccessibleName('Project: Select project');
+  });
+
+  it('keeps the branch picked from the last answer when the read behind it fails', async () => {
+    vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main', 'dev'] });
+    const { now } = await revisit({ initialRepo: 'owner/a' });
+    const branch = () => screen.findByRole('button', { name: 'Branch' });
+    await waitFor(async () => expect(await branch()).toHaveTextContent('main'));
+    fireEvent.click(await branch());
+    fireEvent.click(await screen.findByRole('option', { name: 'dev' }));
+    expect(await branch()).toHaveTextContent('dev');
+
+    await act(async () => now.reject(new Error('unavailable')));
+    vi.mocked(getAgentConfig).mockResolvedValue(config());
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    await waitFor(async () => expect(await branch()).toHaveTextContent('dev'));
+  });
+
+  it('does not make a draft of the workspace it only shows until the answer', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(config({ repos: [] }));
+    const open = () => render(<TaskComposer />);
+    const first = open();
+    await screen.findByRole('textbox', { name: 'What shall we build?' });
+    first.unmount();
+    localStorage.clear();
+
+    // The last answer has no project. The reader types and leaves before the next one comes.
+    vi.mocked(getAgentConfig).mockReturnValue(new Promise(() => {}));
+    const second = open();
+    expect(project()).toHaveAccessibleName(/Scratch/);
+    fireEvent.change(box(), { target: { value: 'Fix the flaky test' } });
+    second.unmount();
+
+    vi.mocked(getAgentConfig).mockResolvedValue(config());
+    open();
+    await waitFor(() => expect(project()).toHaveAccessibleName('Project: Select project'));
+    expect(box()).toHaveValue('Fix the flaky test');
+  });
+
+  it('moves to the default model of now, which the last answer could not know', async () => {
+    const { answer } = await revisit();
+    await answer(config({ default_model: 'model-b' }));
+    expect(settings()).toHaveAccessibleDescription(expect.stringContaining('model-b'));
+  });
+
+  it('says so when the project it opened for is gone', async () => {
+    const { answer } = await revisit({ initialRepo: 'owner/a' });
+    expect(project()).toHaveAccessibleName(/a$/);
+    await answer(config({ repos: ['owner/b'] }));
+    expect(await screen.findByText(/owner\/a/)).toBeInTheDocument();
+    expect(project()).not.toHaveAccessibleName(/a$/);
+  });
+
+  it('shows the failure of the read behind it', async () => {
+    const { now } = await revisit();
+    await act(async () => now.reject(new Error('down')));
+    expect(await screen.findByText('down')).toBeInTheDocument();
+  });
+
+  it('waits for its own answers after the session changed', async () => {
+    const first = render(<TaskComposer />);
+    await screen.findByRole('textbox', { name: 'What shall we build?' });
+    first.unmount();
+    clearAccountResources();
+    vi.mocked(getAgentConfig).mockReturnValue(new Promise(() => {}));
+    render(<TaskComposer />);
+    expect(screen.queryByRole('button', { name: /^Project:/ })).toBeNull();
+  });
+});

@@ -54,12 +54,17 @@ export function useComposerModel(
     const next = sourceMode(pick.connectionId);
     if (next !== mode) switchMode(next);
   };
-  const [resolved, setResolved] = useState<ModelChoice>(NO_MODEL);
-  const adoptModels = useCallback((loaded: AgentConfigApi) => {
+  const [{ resolved }, setResolved] = useState({ resolved: NO_MODEL, provisional: false });
+  const adoptModels = useCallback((loaded: AgentConfigApi, provisional = false) => {
     setConfig(loaded);
     // A source already displayed on this visit must not change silently when its connection
-    // disappears and the server resolves another default.
-    setResolved((current) => (current.connectionId ? current : resolvedChoice(loaded)));
+    // disappears and the server resolves another default. One from a `provisional` config, the last
+    // visit's, gives way to what the server resolves now; Run waits for that.
+    setResolved((current) =>
+      current.resolved.connectionId && !current.provisional
+        ? current
+        : { resolved: resolvedChoice(loaded), provisional },
+    );
   }, []);
   const listed = useMemo(() => listedChoices(config, runtime, mode), [config, runtime, mode]);
   // The menu lists the other mode's sources too, which the owner can switch to.

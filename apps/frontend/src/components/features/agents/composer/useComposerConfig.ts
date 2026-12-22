@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { forgetComposerConfig, keepComposerConfig, keptComposerConfig } from './keptComposerConfig';
-import { MODEL_CONNECTIONS_CHANGED } from './modelConnectionEvents';
+import { onModelConnectionsChanged } from './modelConnectionEvents';
 import { SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
 
 /**
@@ -22,18 +22,22 @@ export const RETURN_DEDUPE_MS = 2_000;
 /**
  * Re-read the server's choices after a connection changes or the owner returns.
  *
- * `reuseFor`, the signed-in account: on mount, take an answer another composer
- * got for that account less than `RETURN_REFRESH_MS` ago instead of reading,
- * and keep this one's answers for the next. Those choices are as old as the
- * ones a return to the tab would leave on screen, and age from the same
- * moment, so the next return reads when it would have. Without it, the
- * default, the composer reads on mount and keeps nothing.
+ * `reuseFor`, the signed-in account: take the last answer a composer got for that account
+ * (`keptComposerConfig.ts`) before the first paint, and keep this one's answers for the next. One
+ * sent less than `RETURN_REFRESH_MS` ago stands in for the read on mount: its choices are as old as
+ * the ones a return to the tab would leave on screen, and age from the same moment, so the next
+ * return reads when it would have. An older one is not used. Without `reuseFor`, the default, the
+ * composer reads on mount and keeps nothing.
+ *
+ * `confirm` takes the last answer however old, and always sends the read on mount behind it.
+ * `onLoaded` is then told that the answer is `provisional`; `onLoaded` or `onError` follows.
  */
 export function useComposerConfig(
-  onLoaded: (config: AgentConfigApi) => void,
+  onLoaded: (config: AgentConfigApi, provisional: boolean) => void,
   onError: (cause: unknown) => void,
   retrySourceControl = false,
   reuseFor?: string,
+  confirm = false,
 ) {
   const owner = useRef(reuseFor);
   owner.current = reuseFor;
@@ -58,8 +62,10 @@ export function useComposerConfig(
       const config = await getAgentConfig(options);
       if (request !== latest.current) return undefined;
       loadedAt.current = sent;
-      if (owner.current) keepComposerConfig({ account: owner.current, config, sentAt: sent });
-      handlers.current.onLoaded(config);
+      // An answer that reports GitHub's outage would lock the next composer after it has ended.
+      if (config.github_load_status === 'unavailable') forgetComposerConfig();
+      else if (owner.current) keepComposerConfig(owner.current, { config, sentAt: sent });
+      handlers.current.onLoaded(config, false);
       return config;
     } catch (cause) {
       if (request === latest.current) {
@@ -79,6 +85,17 @@ export function useComposerConfig(
     }
   }, []);
 
+  // Before paint, so a composer that takes a kept answer never shows its loading state.
+  useLayoutEffect(() => {
+    const kept = reuseFor ? keptComposerConfig(reuseFor) : null;
+    const held = kept && (confirm || Date.now() - kept.sentAt < RETURN_REFRESH_MS) ? kept : null;
+    sentAt.current = held?.sentAt ?? Number.NEGATIVE_INFINITY;
+    loadedAt.current = sentAt.current;
+    if (!held) return;
+    handlers.current.onLoaded(held.config, confirm);
+    setLoading(false);
+  }, [reuseFor, confirm]);
+
   useEffect(() => {
     const read = () => {
       if (document.visibilityState === 'hidden') return;
@@ -87,33 +104,17 @@ export function useComposerConfig(
       if (!pendingLatest.current && now - loadedAt.current < RETURN_REFRESH_MS) return;
       void refresh();
     };
-    const changed = () => void refresh();
-    const storage = (event: StorageEvent) => {
-      if (event.key === MODEL_CONNECTIONS_CHANGED) changed();
-    };
-    const kept = reuseFor ? keptComposerConfig() : null;
-    const held =
-      kept && kept.account === reuseFor && Date.now() - kept.sentAt < RETURN_REFRESH_MS
-        ? kept
-        : null;
-    if (held) {
-      sentAt.current = held.sentAt;
-      loadedAt.current = held.sentAt;
-      handlers.current.onLoaded(held.config);
-      setLoading(false);
-    } else void refresh();
-    window.addEventListener(MODEL_CONNECTIONS_CHANGED, changed);
-    window.addEventListener('storage', storage);
+    if (confirm || loadedAt.current === Number.NEGATIVE_INFINITY) void refresh();
+    const unlisten = onModelConnectionsChanged(() => void refresh());
     window.addEventListener('focus', read);
     document.addEventListener('visibilitychange', read);
     return () => {
       latest.current += 1;
-      window.removeEventListener(MODEL_CONNECTIONS_CHANGED, changed);
-      window.removeEventListener('storage', storage);
+      unlisten();
       window.removeEventListener('focus', read);
       document.removeEventListener('visibilitychange', read);
     };
-  }, [refresh, reuseFor]);
+  }, [refresh, reuseFor, confirm]);
 
   useEffect(() => {
     if (!retrySourceControl) return;

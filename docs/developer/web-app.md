@@ -370,6 +370,18 @@ and then scrolls, and has no resize grip; its height eases over 160ms, and
 changes at once with reduced motion
 ([`useAutoGrow.ts`](../../apps/frontend/src/components/features/agents/composer/useAutoGrow.ts)).
 
+Opened from another page of the app, New task is drawn at once. The sidebar's
+link prefetches the page, and the browser shows a payload it has for five
+minutes without asking again (`staleTimes` in `next.config.js`). The composer
+starts from the account's last answers to `/config`, `/skills` and
+`/mcp/connections`, and reads all three again behind them. Until `/config`
+answers, **Run** waits, and nothing the reader chose is dropped for being absent
+from the last answer. The `/config` answer is dropped when a model connection
+changes in any tab, when GitHub is disconnected in this one and when a read
+fails; a session that ends or changes drops all three
+([`keptComposerConfig.ts`](../../apps/frontend/src/components/features/agents/composer/keptComposerConfig.ts),
+[`new-task-revisit.spec.ts`](../../apps/frontend/e2e/new-task-revisit.spec.ts)).
+
 [`new-task-first-screen.spec.ts`](../../apps/frontend/e2e/new-task-first-screen.spec.ts)
 measures the first screen in Chromium, with a first visit, no GitHub and new
 models on offer, and

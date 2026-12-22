@@ -25,6 +25,14 @@ const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
   poweredByHeader: false,
+  // How long, in seconds, the browser's router shows an opened page again without asking the server
+  // for it. The default, 0, held a click on New task until the payload of a page that was open a
+  // moment before had come again. 300 is what Next.js gives a page it prefetched in full.
+  //
+  // It is safe because those payloads name components and no data: the pages under `(agents)` read
+  // everything in the browser, from the control plane, as the signed-in account. The two routes
+  // that read on the server answer for it themselves (`src/app/serverReads.test.ts` lists them).
+  experimental: { staleTimes: { dynamic: 300 } },
   async headers() {
     return [{ source: '/:path*', headers: SECURITY_HEADERS }];
   },

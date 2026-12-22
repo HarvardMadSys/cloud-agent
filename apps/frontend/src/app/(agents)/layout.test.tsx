@@ -23,7 +23,7 @@ import { APIError } from '@/lib/utils/errors';
 let access: AgentAccessApi | undefined;
 let role = 'internal';
 let userId: string | undefined;
-const router = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
+const router = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }));
 const logout = vi.hoisted(() => vi.fn());
 
 beforeEach(() => {
