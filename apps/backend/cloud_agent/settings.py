@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.accounts.settings_registry import ACCOUNT_SETTINGS
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
+from cloud_agent.domain.host_pool import PERSONAL_MACHINES_SETTING
 from cloud_agent.domain.model_sign_in import MODEL_SIGN_IN_SETTINGS
 from cloud_agent.domain.sign_in_provider import SIGN_IN_PROVIDER_SETTINGS
 from cloud_agent.domain.subscriptions import SUBSCRIPTION_SETTINGS
@@ -472,6 +473,18 @@ SETTINGS: tuple[Setting, ...] = (
         apply_description=(
             "Checked each time a server asks for a turn; lowering it stops no running turn."
         ),
+    ),
+    Setting(
+        PERSONAL_MACHINES_SETTING,
+        "Personal machines (pilot)",
+        "Operations",
+        False,
+        description=(
+            "Lets a machine an account owns run that account's chats that name it. Off: such a "
+            "machine takes no work, and those chats wait."
+        ),
+        apply_mode="next_operation",
+        apply_description="Checked each time a server asks for a turn; turning it off stops none.",
     ),
     Setting(
         # The capacity page serves at most 24 hours.

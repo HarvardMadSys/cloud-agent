@@ -57,10 +57,13 @@ async def claim_environment_run(
         host_row = await conn.fetchrow(
             "SELECT * FROM agent_runner_hosts WHERE host=$1 FOR UPDATE", host
         )
+        # An environment's test or prebuild runs on the managed pool only: a machine an account
+        # owns would otherwise take another account's.
         if (
             host_row is None
             or host_row["status"] != "online"
             or host_row["credential_hash"] != credential_hash
+            or host_row["owner_user_id"] is not None
         ):
             return None
         if await conn.fetchval(

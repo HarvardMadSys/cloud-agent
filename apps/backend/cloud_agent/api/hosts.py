@@ -180,6 +180,13 @@ async def register_host(
                 "The enrollment token was consumed; release the drain "
                 "and issue a new token before retrying.",
             ) from exc
+        if exc.code is ConflictCode.HOST_IDENTITY_CONFLICT:
+            raise typed_error(
+                409,
+                "host_identity_conflict",
+                "This host name belongs to another owner. The enrollment token was consumed; "
+                "issue a new one for another name.",
+            ) from exc
         if exc.code is not ConflictCode.RESOURCE_RETIRING:
             raise
         raise typed_error(

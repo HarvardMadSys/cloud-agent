@@ -385,6 +385,19 @@ A program already running in a sandbox keeps the key it was started with, also
 after its server is disconnected. Rotating the key at its provider is the only
 way to revoke it at once.
 
+### Hosts and chats record a machine's owner
+
+`0167_personal_machine_owner` adds three empty columns for the pilot of
+personal machines: `agent_runner_hosts.owner_user_id` and
+`agent_host_enroll_tokens.owner_user_id`, the account whose machine a host is,
+and `agent_threads.personal_host`, the machine a chat runs on. Every existing
+host and chat reads empty, which is the managed pool, so nothing changes; the
+setting **Personal machines (pilot)** starts off. Adding each column changes
+only the catalog. The revision waits at most five seconds for each table's lock
+and fails without a change when it cannot get it; apply it again. The control
+plane being replaced neither writes nor reads the columns, so it serves on this
+revision until its replacement does. The downgrade drops the three columns.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

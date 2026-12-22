@@ -47,6 +47,7 @@ from cloud_agent.attachments.models import AttachmentLeaseLost, AttachmentView
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import QUEUED, RUNNING, TERMINAL_STATES
 from cloud_agent.domain.goals import GoalReportEnvelope
+from cloud_agent.domain.host_pool import PERSONAL_MACHINES_SETTING
 from cloud_agent.goals.controller import continue_after_finish
 from cloud_agent.goals.report import parse_goal_report, source_digest, unavailable
 from cloud_agent.logging_utils import get_logger
@@ -288,7 +289,7 @@ async def worker_claim(
     """
     job_store = require_store(store)
     from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
-    from cloud_agent.settings import integer_setting, setting_env
+    from cloud_agent.settings import boolean_setting, integer_setting, setting_env
 
     if not (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip():
         raise typed_error(
@@ -305,6 +306,7 @@ async def worker_claim(
         expected_deployment_sha=(os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip() or None,
         max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
         running_turn_exceptions=running_turn_exceptions_may_exist(),
+        personal_machines=boolean_setting(PERSONAL_MACHINES_SETTING),
     )
     if signal is not None:
         signal.claim_answered(

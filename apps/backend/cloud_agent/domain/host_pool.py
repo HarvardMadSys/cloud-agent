@@ -31,6 +31,11 @@ HOST_STATUSES: tuple[str, ...] = (
 #: The only status in which a host may take a new claim.
 CLAIMABLE_STATUSES: tuple[str, ...] = (HOST_ONLINE,)
 
+#: The setting that lets a host an account owns (``owner_user_id``) claim that account's chats
+#: that name it (``personal_host``). Off, such a host claims nothing; a managed host never
+#: claims a chat that names a machine, whatever the setting.
+PERSONAL_MACHINES_SETTING = "hosts.personal_machines"
+
 #: Which statuses each may move to, the no-op self-edge included.
 _TRANSITIONS: dict[str, frozenset[str]] = {
     HOST_ENROLLING: frozenset({HOST_ENROLLING, HOST_ONLINE, HOST_OFFLINE, HOST_DISABLED}),

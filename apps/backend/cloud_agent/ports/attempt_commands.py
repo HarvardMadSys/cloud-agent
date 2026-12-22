@@ -60,6 +60,7 @@ class AttemptCommands(Protocol):
         expected_deployment_sha: str | None = None,
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
+        personal_machines: bool = False,
     ) -> ClaimRow | None:
         """Claim the oldest queued job, creating a new fenced attempt.
 
@@ -114,6 +115,16 @@ class AttemptCommands(Protocol):
         cap at all. The turns of an owner at the cap are skipped and stay
         queued until one of the owner's running turns ends. The cap is only
         read here, so lowering it stops nothing.
+
+        A host an account owns (``owner_user_id``) is a personal machine. It
+        claims only while ``personal_machines`` is on (the caller reads the
+        ``hosts.personal_machines`` setting), and then only its owner's turns
+        in chats that name it (``personal_host``). A host of the managed pool
+        claims only chats that name no machine, whatever the setting, so a
+        chat that names one waits for it and never falls back to the pool.
+        The same rule holds for a ``cold`` group's restore and for a silent
+        Host's stopped group, and a group a personal machine holds moves to no
+        other host. The operator's pin is the managed pool's alone.
         """
         ...
 

@@ -48,8 +48,15 @@ class ConversationCommands(Protocol):
         client_request_fingerprint: str | None = None,
         ssh_server_ids: list[str] | None = None,
         max_queued_turns_per_user: int = 0,
+        personal_host: str | None = None,
     ) -> JobRow:
         """Create a queued job and return it.
+
+        ``personal_host`` runs the conversation on that machine of its owner's
+        (``agent_runner_hosts.owner_user_id``) and on no other, for good:
+        ``None`` runs it on the managed pool. A machine that is not the
+        owner's, or whose access was revoked, raises
+        ``PersonalMachineUnavailable`` and nothing is created.
 
         A null ``repo`` creates a temporary workspace: a conversation whose
         sandbox starts empty and whose turns are never published.

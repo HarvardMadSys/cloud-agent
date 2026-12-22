@@ -52,6 +52,8 @@ HOST_COLUMN_NAMES = (
     "settings_local",
     "sandbox_archive_settings_applied_revision",
     "config_reports",
+    # The account whose personal machine this is; ``None`` for the managed pool.
+    "owner_user_id",
 )
 
 
