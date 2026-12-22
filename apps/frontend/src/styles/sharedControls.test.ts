@@ -44,6 +44,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       [`${TRANSCRIPT}/ThreadTurn.tsx`]: 'transcript',
       [`${TRANSCRIPT}/ToolActivityDetails.tsx`]: 'transcript',
       [`${TRANSCRIPT}/ToolRun.tsx`]: 'transcript',
+      [`${TRANSCRIPT}/steps/ReasoningLine.tsx`]: 'transcript',
       [`${TRANSCRIPT}/TurnFooter.tsx`]: 'transcript',
       'components/features/agents/job-detail/JobTranscript.tsx': 'transcript',
     },
