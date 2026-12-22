@@ -75,7 +75,7 @@ export function EffortPicker({
       />
       {/* The title and the hidden note keep it where a narrow composer leaves it out. */}
       {note ? (
-        <span data-composer-optional="" className="text-xs text-muted">
+        <span data-composer-optional="" className="text-xs text-secondary">
           {t('effort.autoOnly')}
         </span>
       ) : null}

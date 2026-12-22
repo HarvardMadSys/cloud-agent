@@ -22,7 +22,7 @@ export function RenderErrorFallback({ reset }: { reset: () => void }) {
       <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
         {t('shell.renderError.title')}
       </h1>
-      <p className="text-sm text-gray-500 dark:text-gray-400">{t('shell.renderError.body')}</p>
+      <p className="text-sm text-secondary">{t('shell.renderError.body')}</p>
       <button type="button" onClick={reset} className="ui-button ui-button-secondary min-h-11">
         {t('common.retry')}
       </button>

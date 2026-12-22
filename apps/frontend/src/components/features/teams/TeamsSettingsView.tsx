@@ -23,7 +23,7 @@ export function TeamsSettingsView() {
       {state.user?.id ? (
         <Teams key={state.user.id} />
       ) : (
-        <p className="mt-6 text-sm text-muted">{t('teams.signIn')}</p>
+        <p className="mt-6 text-sm text-secondary">{t('teams.signIn')}</p>
       )}
     </SettingsPage>
   );
@@ -102,7 +102,7 @@ function Teams() {
           {t('teams.loading')}
         </p>
       ) : teams.length === 0 ? (
-        <p className="text-sm text-muted">{t('teams.empty')}</p>
+        <p className="text-sm text-secondary">{t('teams.empty')}</p>
       ) : (
         <ul className="space-y-3" aria-label={t('teams.listLabel')}>
           {teams.map((team) => {

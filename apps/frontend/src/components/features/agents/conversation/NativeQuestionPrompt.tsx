@@ -127,9 +127,7 @@ function QuestionDialog({
                     </div>
                   ) : null}
                   {question.multiple && question.options.length ? (
-                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                      {t('nativeQuestion.selectAll')}
-                    </p>
+                    <p className="mt-1 text-xs text-secondary">{t('nativeQuestion.selectAll')}</p>
                   ) : null}
                   <div className="mt-3 space-y-2">
                     {question.options.map((option, optionIndex) => {
@@ -168,7 +166,7 @@ function QuestionDialog({
                             {option.description ? (
                               <span
                                 id={descriptionId}
-                                className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400"
+                                className="mt-0.5 block text-xs text-secondary"
                               >
                                 {option.description}
                               </span>
@@ -240,7 +238,7 @@ function QuestionDialog({
               type="button"
               disabled={submitting}
               onClick={() => onAnswer({}, true)}
-              className="text-sm text-gray-500 hover:underline disabled:opacity-50 dark:text-gray-400"
+              className="text-sm text-secondary hover:underline disabled:opacity-50"
             >
               {t('nativeQuestion.skip')}
             </button>
@@ -281,7 +279,7 @@ export function NativeQuestionPrompt(props: {
   const key = request ? `${scope}:${request.request_id}` : null;
   if (!request) {
     return error ? (
-      <p role="status" className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+      <p role="status" className="mb-3 text-xs text-secondary">
         {t('nativeQuestion.checkFailed')}
         <button type="button" onClick={() => void refresh()} className="ml-2 underline">
           {t('common.retry')}

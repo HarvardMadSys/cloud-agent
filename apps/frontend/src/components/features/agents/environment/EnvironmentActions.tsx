@@ -81,9 +81,9 @@ export function EnvironmentActions({
   const full = actions.length >= MAX_ACTIONS;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted">{t('environment.actionsHelp')}</p>
+      <p className="text-sm text-secondary">{t('environment.actionsHelp')}</p>
       {actions.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
+        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-secondary">
           {t('environment.noActions')}
         </p>
       ) : (
@@ -135,7 +135,7 @@ export function EnvironmentActions({
                 spellCheck={false}
                 onChange={(e) => edit(index, { command: e.target.value })}
               />
-              <label className="flex items-center gap-2 text-xs text-muted">
+              <label className="flex items-center gap-2 text-xs text-secondary">
                 {t('environment.directory')}
                 <input
                   aria-label={t('environment.directory')}
@@ -163,7 +163,7 @@ export function EnvironmentActions({
           {t('environment.addAction')}
         </button>
         {full ? (
-          <p className="text-xs text-muted">
+          <p className="text-xs text-secondary">
             {t('environment.actionLimit', { number: MAX_ACTIONS })}
           </p>
         ) : null}

@@ -113,7 +113,7 @@ function SkillDetails({
         skill && !loading ? (
           removing ? (
             <>
-              <p className="w-full pb-2 text-sm leading-6 text-muted">
+              <p className="w-full pb-2 text-sm leading-6 text-secondary">
                 Remove this skill from your library? Existing conversations keep their saved
                 version.
               </p>
@@ -173,7 +173,7 @@ function SkillDetails({
         </p>
       ) : skill ? (
         <>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
             <span>{SOURCE_LABELS[skill.source]}</span>
             <span>· Version {skill.content_revision ?? skill.revision}</span>
             {skill.source_revision ? <span>· {skill.source_revision.slice(0, 7)}</span> : null}
@@ -278,7 +278,7 @@ export function SkillsSection() {
           <h2 id="skills-heading" className="text-base font-semibold text-foreground">
             Skills
           </h2>
-          <p className="mt-1 text-sm leading-6 text-muted">
+          <p className="mt-1 text-sm leading-6 text-secondary">
             Save reusable instructions for your agents.
           </p>
         </div>
@@ -325,7 +325,7 @@ export function SkillsSection() {
         </p>
       ) : !error && skills.length ? (
         <>
-          <div className="mt-6 flex items-center justify-between border-b border-border pb-3 text-xs font-medium text-muted">
+          <div className="mt-6 flex items-center justify-between border-b border-border pb-3 text-xs font-medium text-secondary">
             <span className="flex items-center gap-2">
               Your skills{' '}
               <span
@@ -360,7 +360,7 @@ export function SkillsSection() {
             <SkillIcon className="h-6 w-6" />
           </span>
           <h3 className="text-sm font-semibold text-foreground">Your workflows, ready to reuse</h3>
-          <p className="mt-2 text-sm leading-6 text-muted">
+          <p className="mt-2 text-sm leading-6 text-secondary">
             Import a skill or create your own instructions.
           </p>
         </div>

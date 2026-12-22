@@ -59,7 +59,7 @@ export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
         onRewind={!incomplete && props.onRewind ? () => props.onRewind?.(content) : undefined}
       />
       {incomplete && (
-        <div className="px-3 pb-3 text-xs text-muted">
+        <div className="px-3 pb-3 text-xs text-secondary">
           <span>{t('transcript.preview')} </span>
           <button
             type="button"
@@ -127,7 +127,7 @@ function ThreadTurnBody({
     return (
       <div data-block-key={blockKey} className="my-4">
         <details className="group rounded-lg border border-dashed border-gray-300 px-3 py-2 dark:border-white/15">
-          <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-secondary">
             <GoalIcon className="h-3.5 w-3.5 shrink-0" />
             <span className="min-w-0 flex-1 truncate">
               {goalTurn.kind === 'repair'
@@ -141,14 +141,14 @@ function ThreadTurnBody({
             ) : null}
             {goalTurn.reportDetail ? (
               <span
-                className="min-w-0 max-w-64 shrink-0 truncate text-[12px] text-muted"
+                className="min-w-0 max-w-64 shrink-0 truncate text-[12px] text-secondary"
                 title={goalTurn.reportDetail}
               >
                 {goalTurn.reportDetail}
               </span>
             ) : null}
           </summary>
-          <div className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+          <div className="mt-2 text-xs text-secondary">
             <Markdown text={message.content} />
           </div>
         </details>

@@ -82,7 +82,7 @@ export function SkillRow({
           >
             {skill.name}
           </span>
-          <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">
+          <span className="mt-0.5 block truncate text-xs text-secondary">
             {SOURCE_LABELS[skill.source]} · {skill.description}
           </span>
           {added ? (

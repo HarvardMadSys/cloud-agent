@@ -171,7 +171,7 @@ export function OfferedModels({
   const title =
     heading === undefined ? t('connections.kept.title', { name: offer.connection_name }) : heading;
   const hint = (
-    <p className="text-xs leading-5 text-muted">
+    <p className="text-xs leading-5 text-secondary">
       {t(full ? 'connections.kept.full' : 'connections.kept.hint')}
     </p>
   );
@@ -200,7 +200,7 @@ export function OfferedModels({
       </ul>
       {compact ? hint : null}
       {adding ? (
-        <p role="status" className="text-xs text-muted">
+        <p role="status" className="text-xs text-secondary">
           {t('connections.kept.verifying', { model: adding })}
         </p>
       ) : null}

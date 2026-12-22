@@ -78,7 +78,8 @@ export function actionsFor(account: AccountEntry): AccountAction[] {
   return actions;
 }
 
-export const SUMMARY = 'rounded-lg border border-border bg-surface-muted p-3 text-sm text-muted';
+export const SUMMARY =
+  'rounded-lg border border-border bg-surface-muted p-3 text-sm text-secondary';
 
 /** A count of things an erasure left, in the right number, or nothing for none. */
 function counted(
@@ -132,7 +133,7 @@ function Explanation({ action }: { action: AccountAction }) {
   const key = EXPLANATIONS[action];
   if (!key) return null;
   const listed = UNDONE_BY_ADMIN_LIST.has(action) ? ` ${t('adminAccounts.explain.listed')}` : '';
-  return <p className="text-sm text-muted">{`${t(key)}${listed}`}</p>;
+  return <p className="text-sm text-secondary">{`${t(key)}${listed}`}</p>;
 }
 
 export function ActionEditor({
@@ -189,7 +190,7 @@ export function ActionEditor({
       aria-label={t('adminAccounts.reviewOf', { label })}
     >
       {actions.length === 0 ? (
-        <p className="text-sm text-muted">{t('adminAccounts.erasedNothing')}</p>
+        <p className="text-sm text-secondary">{t('adminAccounts.erasedNothing')}</p>
       ) : (
         <>
           <label className="block text-sm" htmlFor="account-action">

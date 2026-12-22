@@ -38,7 +38,7 @@ export function AdminSectionLinks({
             aria-labelledby={group.name ? nameId : undefined}
           >
             {group.name && (
-              <p id={nameId} className="px-3 pb-1 pt-1 text-[12px] font-medium text-muted">
+              <p id={nameId} className="px-3 pb-1 pt-1 text-[12px] font-medium text-secondary">
                 {group.name}
               </p>
             )}

@@ -99,7 +99,7 @@ export function ReviewChangesDialog({
             </span>
           )}
         </div>
-        <p id={`${id}-description`} className="mt-3 px-5 text-sm leading-6 text-muted sm:px-6">
+        <p id={`${id}-description`} className="mt-3 px-5 text-sm leading-6 text-secondary sm:px-6">
           {description}
         </p>
         <div className="mx-5 my-5 divide-y divide-border sm:mx-6 sm:my-6">
@@ -143,8 +143,8 @@ function ReviewRowValues({ row, reset }: { row: ReviewRow; reset: boolean }) {
       <p className="text-sm font-medium text-foreground">{row.label}</p>
       <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-stretch">
         <div className="min-w-0 rounded-xl bg-surface-muted/80 p-3.5">
-          <dt className="mb-2 text-xs font-medium text-muted">Current value</dt>
-          <dd className="whitespace-pre-wrap break-words text-[13px] leading-6 text-muted [overflow-wrap:anywhere]">
+          <dt className="mb-2 text-xs font-medium text-secondary">Current value</dt>
+          <dd className="whitespace-pre-wrap break-words text-[13px] leading-6 text-secondary [overflow-wrap:anywhere]">
             {row.current}
           </dd>
         </div>
@@ -162,7 +162,9 @@ function ReviewRowValues({ row, reset }: { row: ReviewRow; reset: boolean }) {
         <div
           className={`min-w-0 rounded-xl border p-3.5 ${reset ? 'border-status-error/20 bg-status-error/5' : 'border-border-strong bg-surface'}`}
         >
-          <dt className="mb-2 text-xs font-medium text-muted">{row.nextHeading ?? 'New value'}</dt>
+          <dt className="mb-2 text-xs font-medium text-secondary">
+            {row.nextHeading ?? 'New value'}
+          </dt>
           <dd className="whitespace-pre-wrap break-words text-[13px] font-medium leading-6 text-foreground [overflow-wrap:anywhere]">
             {row.next}
           </dd>

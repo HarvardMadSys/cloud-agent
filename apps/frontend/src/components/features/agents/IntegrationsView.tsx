@@ -496,7 +496,7 @@ export function IntegrationsView({
                     <ProviderIcon provider={provider} />
                     <div className="min-w-0">
                       <h3 className="text-sm font-semibold text-foreground">{copy.name}</h3>
-                      <p className="mt-1 break-words text-sm leading-6 text-muted">
+                      <p className="mt-1 break-words text-sm leading-6 text-secondary">
                         {loading
                           ? t('integrations.loadingStatus')
                           : statusUnavailable

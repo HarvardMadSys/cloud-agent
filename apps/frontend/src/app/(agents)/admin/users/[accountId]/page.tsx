@@ -85,7 +85,7 @@ function AccountView() {
               </span>
             )}
           </p>
-          <p className="mt-1 break-all font-mono text-[13px] text-muted">{detail}</p>
+          <p className="mt-1 break-all font-mono text-[13px] text-secondary">{detail}</p>
         </header>
         <AdminNavigation current="users" />
         <p className="mt-4">
@@ -106,7 +106,7 @@ function AccountView() {
             <AccountNotice error>{error}</AccountNotice>
           </div>
         )}
-        {missing && <p className="mt-6 text-sm text-muted">{t('adminAccounts.missing')}</p>}
+        {missing && <p className="mt-6 text-sm text-secondary">{t('adminAccounts.missing')}</p>}
         {!account && !missing && !error && (
           <p role="status" className="mt-6 text-sm text-muted">
             {t('adminAccounts.loadingAccount')}

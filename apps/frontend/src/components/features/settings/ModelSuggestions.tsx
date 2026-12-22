@@ -98,11 +98,11 @@ export function ModelSuggestions({
         >
           {t(loading ? 'connections.suggest.loadingShort' : 'connections.suggest.load')}
         </button>
-        <p id={`${id}-hint`} className="min-w-0 flex-1 basis-56 text-xs leading-5 text-muted">
+        <p id={`${id}-hint`} className="min-w-0 flex-1 basis-56 text-xs leading-5 text-secondary">
           {t('connections.suggest.hint')}
         </p>
       </div>
-      <p role="status" aria-live="polite" className="text-xs leading-5 text-muted empty:hidden">
+      <p role="status" aria-live="polite" className="text-xs leading-5 text-secondary empty:hidden">
         <Status
           suggestions={suggestions}
           missing={missing}
@@ -132,7 +132,9 @@ export function ModelSuggestions({
         </ul>
       ) : null}
       {suggestions?.phase === 'loaded' && shown.length && full ? (
-        <p className="mt-1 text-xs leading-5 text-muted">{t('connections.modelLimit', { max })}</p>
+        <p className="mt-1 text-xs leading-5 text-secondary">
+          {t('connections.modelLimit', { max })}
+        </p>
       ) : null}
     </div>
   );

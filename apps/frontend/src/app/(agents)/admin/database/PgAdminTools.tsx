@@ -50,7 +50,7 @@ export function PgAdminTools({ trackRequest, onDenied }: DatabaseAccessProps) {
         Open pgAdmin for SQL queries and PostgreSQL server management.
       </p>
       {loading && (
-        <p role="status" className="mt-5 text-sm text-gray-500 dark:text-gray-400">
+        <p role="status" className="mt-5 text-sm text-secondary">
           Checking pgAdmin…
         </p>
       )}
@@ -90,7 +90,7 @@ export function PgAdminTools({ trackRequest, onDenied }: DatabaseAccessProps) {
             Open pgAdmin
             <span aria-hidden="true">↗</span>
           </a>
-          <p className="mt-3 text-xs leading-5 text-gray-500 dark:text-gray-400">
+          <p className="mt-3 text-xs leading-5 text-secondary">
             Opens in a new tab. Sign in with your pgAdmin account; database connections use your
             PostgreSQL credentials.
           </p>
@@ -202,7 +202,7 @@ function SetupForm({
           className={inputClass}
         />
       </label>
-      <p id="pgadmin-password-help" className="text-xs text-gray-500 dark:text-gray-400">
+      <p id="pgadmin-password-help" className="text-xs text-secondary">
         Use at least 12 characters.
       </p>
       <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">

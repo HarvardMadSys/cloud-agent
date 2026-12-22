@@ -55,7 +55,7 @@ export function TaskOpeningView({ opening }: { opening: TaskOpening | null }) {
                 <span aria-hidden="true" className={`h-4 w-48 max-w-full ${BONE}`} />
               )}
               {repo && !isTemporaryWorkspace(repo) ? (
-                <span className="agent-conversation-repo min-w-0 truncate text-xs text-muted">
+                <span className="agent-conversation-repo min-w-0 truncate text-xs text-secondary">
                   {repo}
                 </span>
               ) : null}

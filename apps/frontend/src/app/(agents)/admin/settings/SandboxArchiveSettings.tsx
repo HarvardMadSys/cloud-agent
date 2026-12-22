@@ -141,10 +141,7 @@ function ArchiveField({
         className={INPUT}
       />
       {note && (
-        <span
-          id={note.id}
-          className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400"
-        >
+        <span id={note.id} className="mt-1 block text-xs font-normal text-secondary">
           {note.text}
         </span>
       )}
@@ -316,12 +313,12 @@ export default function SandboxArchiveSettingsCard({
           Sandbox archives
         </h2>
       </CardHeading>
-      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+      <p className="mt-1 text-xs text-secondary">
         Archive to S3 and delete uses these settings too. The control plane signs every archive
         request, so hosts hold no S3 credential.{' '}
         <LearnMore guide="operations.md#sandbox-archives" about="sandbox archives" />
       </p>
-      <p className="mt-1 text-[12px] text-gray-500 dark:text-gray-400">
+      <p className="mt-1 text-[12px] text-secondary">
         {rolloutText}
         {pendingText}
       </p>
@@ -376,7 +373,7 @@ export default function SandboxArchiveSettingsCard({
                 <span className="block font-medium">Enable sandbox archives</span>
                 <span
                   id="archive-enabled-description"
-                  className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400"
+                  className="mt-0.5 block text-xs text-secondary"
                 >
                   Keeps an initial and a final copy of each sandbox in S3. While off, a deleted
                   chat&apos;s sandbox is removed without one.
@@ -398,7 +395,7 @@ export default function SandboxArchiveSettingsCard({
                 <span className="block font-medium">Save restorable checkpoints</span>
                 <span
                   id="archive-checkpoints-description"
-                  className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400"
+                  className="mt-0.5 block text-xs text-secondary"
                 >
                   On by default with archives. At each clean stop, also store the container&apos;s
                   changes over its image, so another server can restore the chat once this one is

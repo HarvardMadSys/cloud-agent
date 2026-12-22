@@ -699,7 +699,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       {/* Connecting GitHub is offered once, in the repository menu, where a
           repository is chosen; a task runs without it meanwhile. */}
       {leaving === 'connect' ? (
-        <p role="status" className="mt-3 text-center text-xs leading-5 text-muted">
+        <p role="status" className="mt-3 text-center text-xs leading-5 text-secondary">
           {t('connect.leaving')}
         </p>
       ) : null}

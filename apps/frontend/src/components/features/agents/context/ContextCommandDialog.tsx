@@ -31,7 +31,7 @@ function ContextCommandDialog({ onClose }: { onClose: () => void }) {
         <h2 id={titleId} className="text-base font-semibold text-foreground">
           {t('context.command.title')}
         </h2>
-        <div id={bodyId} className="mt-2 space-y-2 text-sm text-muted">
+        <div id={bodyId} className="mt-2 space-y-2 text-sm text-secondary">
           <p>{t('context.command.noConversation')}</p>
           <p>{t('context.command.insights')}</p>
         </div>

@@ -28,7 +28,7 @@ export function NewPasswordFields({
           value={password}
           onChange={(e) => onPassword(e.target.value)}
         />
-        <div className="text-xs leading-5 text-muted" id="password-rules">
+        <div className="text-xs leading-5 text-secondary" id="password-rules">
           <PasswordRules value={password} hint={t('account.passwordRules')} />
         </div>
       </AccountField>

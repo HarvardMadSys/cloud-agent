@@ -149,7 +149,7 @@ function RunsTable({
             <col key={label} style={{ width }} />
           ))}
         </colgroup>
-        <thead className="bg-surface-muted text-xs text-muted">
+        <thead className="bg-surface-muted text-xs text-secondary">
           <tr className="border-b border-border">
             {COLUMNS.map(({ label }) => (
               <th
@@ -194,7 +194,7 @@ function RunsTable({
                     )}
                     {/* The repository gives way first, so a narrow table keeps titles. */}
                     <span
-                      className="min-w-0 shrink-[4] truncate text-xs text-muted"
+                      className="min-w-0 shrink-[4] truncate text-xs text-secondary"
                       title={run.repo ?? 'Scratch'}
                     >
                       {repoName(run.repo)}
@@ -209,7 +209,7 @@ function RunsTable({
                 </td>
                 <td className="px-3 py-2.5">
                   <span
-                    className="block truncate text-xs text-gray-500 dark:text-gray-400"
+                    className="block truncate text-xs text-secondary"
                     title={`${run.runtime} · ${run.model}`}
                   >
                     {run.runtime} · {run.model}
@@ -265,10 +265,7 @@ const RESOURCE_STATE_DOTS: Record<ResourceCompleteness, string> = {
 function RunResourceState({ cells }: { cells: TurnResourceCells }) {
   const title = cells.state.title ?? cells.state.text;
   return (
-    <span
-      className="inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400"
-      title={title}
-    >
+    <span className="inline-flex items-center gap-1.5 text-xs text-secondary" title={title}>
       <span
         aria-hidden
         className={`h-1.5 w-1.5 shrink-0 rounded-full ${RESOURCE_STATE_DOTS[cells.completeness]}`}
@@ -299,7 +296,7 @@ function LoadingTable() {
 
 function EmptyRuns() {
   return (
-    <p className="mt-8 text-sm text-gray-500 dark:text-gray-400">
+    <p className="mt-8 text-sm text-secondary">
       No turns match these filters. Widen the time window or adjust the filters.
     </p>
   );
@@ -312,10 +309,7 @@ function RunHosts({ names, hosts }: { names: string[]; hosts: string[] }) {
       {names.length > 0 ? (
         <div className="flex min-w-0 items-center gap-1" title={serverTitle(names, hosts)}>
           <span className="sr-only">{names.join(', ')}</span>
-          <span
-            aria-hidden
-            className="min-w-0 truncate font-mono text-xs text-gray-500 dark:text-gray-400"
-          >
+          <span aria-hidden className="min-w-0 truncate font-mono text-xs text-secondary">
             {names[0]}
           </span>
           {names.length > 1 && (

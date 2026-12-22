@@ -146,7 +146,7 @@ function Tile({
   const named = days ? `${earlier}, ${days}` : earlier;
   return (
     <div className="min-w-0">
-      <dt className="text-xs text-gray-500 dark:text-gray-400" title={hint}>
+      <dt className="text-xs text-secondary" title={hint}>
         {label}
       </dt>
       <dd
@@ -156,7 +156,7 @@ function Tile({
         {display}
       </dd>
       {/* A note goes under the change where the two do not fit on one line. */}
-      <dd className="mt-0.5 flex min-h-4 flex-wrap gap-x-2 text-xs leading-4 tabular-nums text-gray-500 dark:text-gray-400">
+      <dd className="mt-0.5 flex min-h-4 flex-wrap gap-x-2 text-xs leading-4 tabular-nums text-secondary">
         {change && before !== null && (
           <span title={`${capitalize(named)}: ${before}${relative}`}>
             {change.text}

@@ -306,9 +306,7 @@ export function ArchiveProjectSection({
           <ArchiveAutoLoad onLoad={loadMore} />
         ) : null}
         {!loading && !error && !cursor && !visible.length ? (
-          <p className="py-4 text-center text-xs text-gray-500 dark:text-gray-400">
-            {t('archive.groupEmpty')}
-          </p>
+          <p className="py-4 text-center text-xs text-secondary">{t('archive.groupEmpty')}</p>
         ) : null}
       </div>
     </section>

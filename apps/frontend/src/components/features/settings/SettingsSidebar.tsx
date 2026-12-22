@@ -86,7 +86,7 @@ export function SettingsSidebar({
   const pathname = usePathname();
   if (collapsed) return null;
   const itemClass = (current: boolean) =>
-    `ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${current ? 'relative before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border [&>svg]:text-foreground' : 'text-muted hover:bg-surface-hover hover:text-foreground'}`;
+    `ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${current ? 'relative before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent bg-surface-raised font-medium text-foreground shadow-xs ring-1 ring-inset ring-border [&>svg]:text-foreground' : 'text-secondary hover:bg-surface-hover hover:text-foreground'}`;
   return (
     <>
       <aside
@@ -102,7 +102,7 @@ export function SettingsSidebar({
         <div className={`px-2 pb-px ${headerAction ? '' : 'pt-2'}`}>
           <Link
             href={backHref}
-            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11"
           >
             <svg
               aria-hidden="true"

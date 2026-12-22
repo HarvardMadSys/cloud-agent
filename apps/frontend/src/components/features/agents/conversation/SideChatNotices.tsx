@@ -53,7 +53,7 @@ export function SideChatNotices({
     <>
       <SideChatProgress status={status} sendWhenReady={sendWhenReady} />
       {unavailable ? (
-        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        <p className="mt-2 text-xs text-secondary">
           {current?.archivedAt ? t('sideChat.archived') : t('sideChat.lost')}
         </p>
       ) : null}
@@ -94,12 +94,12 @@ function SideChatProgress({ status, sendWhenReady }: { status: string; sendWhenR
   return (
     <>
       {status === 'waiting' ? (
-        <p role="status" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        <p role="status" className="mt-2 text-xs text-secondary">
           {t('sideChat.waiting')}
         </p>
       ) : null}
       {sendWhenReady ? (
-        <p role="status" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        <p role="status" className="mt-2 text-xs text-secondary">
           {t('sideChat.sendsWhenReady')}
         </p>
       ) : null}

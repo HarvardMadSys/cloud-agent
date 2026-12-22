@@ -75,7 +75,9 @@ export function KeptSignInsCard() {
       </h2>
       {kept.length ? (
         <>
-          <p className="mt-1 text-sm leading-6 text-muted">{t('subscription.keptDescription')}</p>
+          <p className="mt-1 text-sm leading-6 text-secondary">
+            {t('subscription.keptDescription')}
+          </p>
           <ul className="mt-2 divide-y divide-border">
             {kept.map((item, index) => (
               <li
@@ -109,7 +111,7 @@ export function KeptSignInsCard() {
           role="status"
           data-focus={NONE}
           tabIndex={-1}
-          className="mt-1 text-sm leading-6 text-muted outline-none"
+          className="mt-1 text-sm leading-6 text-secondary outline-none"
         >
           {t('subscription.keptNone')}
         </p>

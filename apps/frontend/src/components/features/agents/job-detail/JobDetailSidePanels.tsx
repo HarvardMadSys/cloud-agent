@@ -234,9 +234,7 @@ function WorkspacePanelsView({
       >
         {terminalInitialized ? (
           isArchived ? (
-            <p className="p-4 text-sm text-gray-500 dark:text-gray-400">
-              {t('sessionArchive.terminal')}
-            </p>
+            <p className="p-4 text-sm text-secondary">{t('sessionArchive.terminal')}</p>
           ) : (
             // Keyed by the chat, not the turn: every turn shares the one
             // workspace, and a new turn must not tear its terminals down.

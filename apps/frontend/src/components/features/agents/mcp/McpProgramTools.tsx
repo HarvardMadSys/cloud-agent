@@ -8,7 +8,7 @@ import type { McpCapabilityApi } from '@/lib/api/mcp';
 export function McpProgramTools({ capabilities }: { capabilities: McpCapabilityApi[] }) {
   return (
     <details className="mt-3">
-      <summary className="w-fit cursor-pointer text-xs text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100">
+      <summary className="w-fit cursor-pointer text-xs text-secondary hover:text-foreground">
         Tools
       </summary>
       <ul className="mt-2 space-y-1">
@@ -18,7 +18,7 @@ export function McpProgramTools({ capabilities }: { capabilities: McpCapabilityA
             <li key={item.name} className="text-xs text-gray-600 dark:text-gray-300">
               <span className="font-mono">{item.name}</span>
               {item.description ? (
-                <span className="text-gray-500 dark:text-gray-400"> · {item.description}</span>
+                <span className="text-secondary"> · {item.description}</span>
               ) : null}
             </li>
           ))}
@@ -30,7 +30,7 @@ export function McpProgramTools({ capabilities }: { capabilities: McpCapabilityA
 /** What a binding with no listed tools says: a program's appear once a chat uses it. */
 export function McpNoToolsYet({ program }: { program: boolean }) {
   return (
-    <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+    <p className="mt-2 text-xs text-secondary">
       {program ? (
         'Its tools appear once a task has used it.'
       ) : (

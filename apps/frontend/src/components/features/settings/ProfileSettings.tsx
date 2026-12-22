@@ -177,7 +177,7 @@ export function ProfileSettings() {
           <AvatarGuide />
         </>
       ) : (
-        <p className="text-sm text-muted">{t('settings.profile.signIn')}</p>
+        <p className="text-sm text-secondary">{t('settings.profile.signIn')}</p>
       )}
     </section>
   );
@@ -199,7 +199,7 @@ function SignUpNameHint({
   const name = signUpName?.trim();
   if (!saved || !name || profileName(saved)) return null;
   return (
-    <p className="pb-1 text-xs leading-5 text-muted">
+    <p className="pb-1 text-xs leading-5 text-secondary">
       {t('settings.profile.signUpName', { name })}
     </p>
   );
@@ -474,7 +474,7 @@ function ProfileEditor({
           {image ? (
             <button
               type="button"
-              className="ui-focus-ring rounded px-1 py-2 text-sm text-muted hover:text-foreground"
+              className="ui-focus-ring rounded px-1 py-2 text-sm text-secondary hover:text-foreground"
               disabled={disabled || readingImage}
               onClick={() => {
                 setImage(null);
@@ -487,7 +487,7 @@ function ProfileEditor({
               {t('settings.profile.remove')}
             </button>
           ) : null}
-          <div id="profile-image-help" className="text-xs leading-5 text-muted">
+          <div id="profile-image-help" className="text-xs leading-5 text-secondary">
             <p>{t('settings.profile.imageHelp')}</p>
             <p>{t('settings.profile.defaultImageHelp')}</p>
           </div>
@@ -555,7 +555,7 @@ function ProfileEditor({
           </div>
         ) : null}
         {notice ? (
-          <p role="status" className="mr-auto text-sm text-muted">
+          <p role="status" className="mr-auto text-sm text-secondary">
             {t('settings.profile.saved')}
           </p>
         ) : null}

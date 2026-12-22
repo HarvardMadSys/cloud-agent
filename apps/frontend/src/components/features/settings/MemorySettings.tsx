@@ -54,7 +54,7 @@ export function MemorySettings() {
             className={`ui-focus-ring min-h-9 rounded-md px-3 text-sm font-medium transition-colors [@media(pointer:coarse)]:min-h-11 ${
               selected === id
                 ? 'bg-surface text-foreground shadow-subtle'
-                : 'text-muted hover:bg-surface-hover hover:text-foreground'
+                : 'text-secondary hover:bg-surface-hover hover:text-foreground'
             }`}
           >
             {t(label)}

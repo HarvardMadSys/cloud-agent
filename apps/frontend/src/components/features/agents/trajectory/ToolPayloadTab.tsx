@@ -18,7 +18,7 @@ export function ToolPayloadTab({ step }: { step: TrajectoryStep }) {
       ) : step.payloadPreview ? (
         <>
           <TextBlock text={step.payloadPreview} what={t('stepDetails.preview')} />
-          <p className="text-[12px] text-muted">{t('stepDetails.previewOnly')}</p>
+          <p className="text-[12px] text-secondary">{t('stepDetails.previewOnly')}</p>
         </>
       ) : (
         <EmptyNote>{t('stepDetails.noPayload')}</EmptyNote>

@@ -112,9 +112,9 @@ export function VariableEditor({
   const rows = values.filter((v) => v.operation !== 'remove');
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted">{t('environment.variablesHint')}</p>
+      <p className="text-sm text-secondary">{t('environment.variablesHint')}</p>
       {rows.length === 0 && fromGlobal.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
+        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-secondary">
           {t('environment.noVariablesYet')}
         </p>
       ) : (
@@ -197,12 +197,12 @@ export function VariableEditor({
                   />
                 </div>
                 {value.phase !== 'both' && !open ? (
-                  <p className="px-1 text-xs text-muted">{t(PHASE_LABELS[value.phase])}</p>
+                  <p className="px-1 text-xs text-secondary">{t(PHASE_LABELS[value.phase])}</p>
                 ) : null}
                 {open ? (
                   <div className="space-y-1 rounded-md bg-surface-muted p-2">
                     <label className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="text-muted">{t('environment.phase')}</span>
+                      <span className="text-secondary">{t('environment.phase')}</span>
                       <Select<EnvironmentPhase>
                         aria-label={`${t('environment.phase')} ${value.name}`}
                         className="ui-input"
@@ -215,7 +215,7 @@ export function VariableEditor({
                         ]}
                       />
                     </label>
-                    <p className="text-xs text-muted">{t('environment.phaseHelp')}</p>
+                    <p className="text-xs text-secondary">{t('environment.phaseHelp')}</p>
                   </div>
                 ) : null}
               </div>
@@ -227,10 +227,10 @@ export function VariableEditor({
               className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-surface-muted/50 px-3 py-2"
             >
               <code className="min-w-0 truncate text-sm text-foreground">{v.name}</code>
-              <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">
+              <span className="min-w-0 flex-1 truncate font-mono text-xs text-secondary">
                 {v.secret ? '••••••' : v.value}
               </span>
-              <span className="text-xs text-muted">{t('environment.fromGlobal')}</span>
+              <span className="text-xs text-secondary">{t('environment.fromGlobal')}</span>
               <button
                 type="button"
                 className="ui-button ui-button-ghost text-xs"
@@ -267,7 +267,7 @@ export function VariableEditor({
           <span aria-hidden="true">+</span>
           {t('environment.addVariable')}
         </button>
-        <details className="text-xs text-muted">
+        <details className="text-xs text-secondary">
           <summary className="cursor-pointer select-none hover:text-foreground">
             {t('environment.rules')}
           </summary>

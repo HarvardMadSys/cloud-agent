@@ -73,7 +73,7 @@ export function UsageChart({ days, bucket }: { days: ChartDay[]; bucket: UsageBu
               className={`ui-focus-ring min-h-8 rounded-md px-2.5 text-xs font-medium transition-colors [@media(pointer:coarse)]:min-h-11 ${
                 item === metric
                   ? 'bg-surface text-foreground shadow-subtle'
-                  : 'text-muted hover:bg-surface-hover hover:text-foreground'
+                  : 'text-secondary hover:bg-surface-hover hover:text-foreground'
               }`}
             >
               {t(CHART_LABEL[item])}

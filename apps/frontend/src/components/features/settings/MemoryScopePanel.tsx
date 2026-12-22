@@ -208,7 +208,7 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
         </button>
       </div>
       {!scope.enabled ? (
-        <p className="mt-1 text-xs leading-relaxed text-muted">{t('settings.memory.paused')}</p>
+        <p className="mt-1 text-xs leading-relaxed text-secondary">{t('settings.memory.paused')}</p>
       ) : null}
 
       {/* A repository's own switch: Claude Code's notes in its sandboxes are
@@ -231,7 +231,7 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
             />
             {t('settings.memory.nativeImport')}
           </label>
-          <p id={importHintId} className="text-xs leading-relaxed text-muted">
+          <p id={importHintId} className="text-xs leading-relaxed text-secondary">
             {t('settings.memory.nativeImportHint')}
           </p>
         </>
@@ -244,7 +244,7 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
           className="mt-2 rounded-lg border border-border bg-surface-muted p-3"
         >
           <p className="text-sm font-medium text-foreground">{clearTitle}</p>
-          <p className="mt-1 text-xs leading-relaxed text-muted">
+          <p className="mt-1 text-xs leading-relaxed text-secondary">
             {t('settings.memory.confirmDescription')}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -328,7 +328,7 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
           <h2 id={pendingTitleId} className="text-sm font-semibold text-foreground">
             {t('settings.memory.pendingTitle')}
           </h2>
-          <p className="mt-1 text-xs leading-relaxed text-muted">
+          <p className="mt-1 text-xs leading-relaxed text-secondary">
             {t('settings.memory.pendingHint')}
           </p>
           <ul className="mt-2 max-h-96 divide-y divide-border overflow-y-auto rounded-lg border border-border">
@@ -426,7 +426,7 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
           ))}
         </ul>
       ) : (
-        <p className="mt-2 text-sm leading-relaxed text-muted">{t('settings.memory.empty')}</p>
+        <p className="mt-2 text-sm leading-relaxed text-secondary">{t('settings.memory.empty')}</p>
       )}
 
       {scope.archived.length ? (
@@ -438,13 +438,13 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
             })}
           </summary>
           <div className="border-t border-border p-3">
-            <p className="text-xs leading-relaxed text-muted">
+            <p className="text-xs leading-relaxed text-secondary">
               {t('settings.memory.archivedHint')}
             </p>
             <ul className="mt-2 space-y-2">
               {scope.archived.map((memory, index) => (
                 <li key={memory.id} className="flex items-start gap-3">
-                  <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-muted">
+                  <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm text-secondary">
                     {memory.content}
                   </p>
                   <button
@@ -556,7 +556,7 @@ function MemoryRow({
             <p className="whitespace-pre-wrap break-words text-sm text-foreground">
               {memory.content}
             </p>
-            <p className="mt-1 text-xs text-muted">
+            <p className="mt-1 text-xs text-secondary">
               {t(ORIGIN_LABEL[memory.origin])}
               {memory.last_used_at
                 ? ` · ${t('settings.memory.lastUsed', { date: formatDate(memory.last_used_at) })}`
@@ -590,7 +590,7 @@ function MemoryRow({
       )}
       {removing && editing === null ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted">{t('settings.memory.removeTitle')}</span>
+          <span className="text-xs text-secondary">{t('settings.memory.removeTitle')}</span>
           <button
             type="button"
             onClick={onConfirmRemove}

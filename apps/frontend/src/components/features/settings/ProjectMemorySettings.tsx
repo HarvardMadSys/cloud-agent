@@ -16,11 +16,11 @@ export function ProjectMemorySettings() {
 
   return (
     <>
-      <p className="text-xs leading-relaxed text-muted">{t('settings.projectMemory.hint')}</p>
+      <p className="text-xs leading-relaxed text-secondary">{t('settings.projectMemory.hint')}</p>
       {userId ? (
         <ProjectMemorySelector key={`user:${userId}`} />
       ) : (
-        <p className="mt-3 text-sm text-muted">{t('settings.memory.signIn')}</p>
+        <p className="mt-3 text-sm text-secondary">{t('settings.memory.signIn')}</p>
       )}
     </>
   );
@@ -104,7 +104,7 @@ function ProjectMemorySelector() {
           {t('settings.projectMemory.projectsError')}
         </ErrorText>
       ) : projects.length === 0 ? (
-        <p className="mt-3 text-sm text-muted">{t('settings.projectMemory.noProjects')}</p>
+        <p className="mt-3 text-sm text-secondary">{t('settings.projectMemory.noProjects')}</p>
       ) : null}
       {repo ? <MemoryScopePanel key={repo} repo={repo} /> : null}
     </>

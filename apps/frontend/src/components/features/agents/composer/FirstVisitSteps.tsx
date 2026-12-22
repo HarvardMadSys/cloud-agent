@@ -23,7 +23,7 @@ export function FirstVisitSteps() {
           </span>
           <div>
             <h2 className="text-[13px] font-medium text-foreground">{t(title)}</h2>
-            <p className="mt-1 text-xs leading-relaxed text-muted">{t(description)}</p>
+            <p className="mt-1 text-xs leading-relaxed text-secondary">{t(description)}</p>
           </div>
         </div>
       ))}

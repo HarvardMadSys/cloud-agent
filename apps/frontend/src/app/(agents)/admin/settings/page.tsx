@@ -600,7 +600,7 @@ function SettingsView() {
                 );
               })}
               {applicationSettings.snapshot && applicationCategories.length === 0 && (
-                <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-muted">
+                <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-secondary">
                   No application settings are available.
                 </p>
               )}
@@ -697,9 +697,7 @@ function SettingsView() {
                     }
                   />
                 ) : (
-                  <p className="mt-8 text-sm text-gray-500 dark:text-gray-400">
-                    No sandbox settings are available.
-                  </p>
+                  <p className="mt-8 text-sm text-secondary">No sandbox settings are available.</p>
                 ))}
               {archiveSettings && (
                 <SandboxArchiveSettingsCard

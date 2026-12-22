@@ -28,7 +28,7 @@ export default function AutoscalingPoolSize({
         />
         <span>
           <span className="block font-medium">Enable {providerLabel} auto-scaling</span>
-          <span className="mt-1 block text-xs text-muted">
+          <span className="mt-1 block text-xs text-secondary">
             The control plane adds pool Hosts only after sustained queue pressure.
           </span>
         </span>

@@ -160,7 +160,7 @@ export function CreateRepositoryDialog({
             ×
           </button>
         </div>
-        <p id={`${id}-description`} className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+        <p id={`${id}-description`} className="mt-2 text-sm text-secondary">
           {t(created ? 'repositoryCreate.accessNeeded' : 'repositoryCreate.description')}
         </p>
         {created ? (
@@ -174,7 +174,7 @@ export function CreateRepositoryDialog({
               {created.repo}
             </a>
             {checked ? (
-              <p role="status" className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+              <p role="status" className="mt-3 text-sm text-secondary">
                 {t('repositoryCreate.notAvailable')}
               </p>
             ) : null}
@@ -246,7 +246,7 @@ export function CreateRepositoryDialog({
                 />
                 <span>
                   {t('repositoryCreate.private')}
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                  <span className="block text-xs text-secondary">
                     {t('repositoryCreate.privateDescription')}
                   </span>
                 </span>
@@ -261,15 +261,13 @@ export function CreateRepositoryDialog({
                 />
                 <span>
                   {t('repositoryCreate.public')}
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                  <span className="block text-xs text-secondary">
                     {t('repositoryCreate.publicDescription')}
                   </span>
                 </span>
               </label>
             </fieldset>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              {t('repositoryCreate.readme')}
-            </p>
+            <p className="text-xs text-secondary">{t('repositoryCreate.readme')}</p>
             <div className="flex justify-end gap-2 border-t border-gray-100 pt-4 dark:border-white/5">
               <button type="button" onClick={onClose} disabled={busy} className={BUTTON}>
                 {t('repositoryCreate.cancel')}

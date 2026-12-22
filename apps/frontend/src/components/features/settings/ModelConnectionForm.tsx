@@ -299,7 +299,7 @@ export function ModelConnectionForm({
             />
           )}
         </Field>
-        <p id={keyHint} className="-mt-2 text-xs leading-5 text-muted">
+        <p id={keyHint} className="-mt-2 text-xs leading-5 text-secondary">
           {t('connections.secretHint')}
         </p>
         <ModelIdsField
@@ -319,7 +319,9 @@ export function ModelConnectionForm({
         />
       </fieldset>
       <div role="status" aria-live="polite">
-        {busy && verify ? <p className="text-sm text-muted">{t('connections.verifying')}</p> : null}
+        {busy && verify ? (
+          <p className="text-sm text-secondary">{t('connections.verifying')}</p>
+        ) : null}
       </div>
       {error ? (
         <ErrorText role="alert" className="text-sm">
@@ -344,7 +346,9 @@ export function ModelConnectionForm({
           {t('connections.cancel')}
         </button>
       </div>
-      {verify ? <p className="text-xs leading-5 text-muted">{t('connections.billing')}</p> : null}
+      {verify ? (
+        <p className="text-xs leading-5 text-secondary">{t('connections.billing')}</p>
+      ) : null}
     </form>
   );
 }

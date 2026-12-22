@@ -38,7 +38,7 @@ function KeysPanel({ singleKeys, onClose }: { singleKeys: boolean; onClose: () =
           {t('trajectory.keys.title')}
         </h2>
         {singleKeys ? (
-          <p className="mt-1 text-xs leading-5 text-muted">{t('trajectory.keys.note')}</p>
+          <p className="mt-1 text-xs leading-5 text-secondary">{t('trajectory.keys.note')}</p>
         ) : (
           <p className="mt-1 text-xs leading-5 text-foreground">
             {t('trajectory.keys.off')}{' '}

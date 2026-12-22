@@ -36,9 +36,7 @@ function AccessDenied() {
       <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
         Admin access required
       </h1>
-      <p className="text-sm text-gray-500 dark:text-gray-400">
-        CloudLab settings are visible to admins only.
-      </p>
+      <p className="text-sm text-secondary">CloudLab settings are visible to admins only.</p>
     </div>
   );
 }
@@ -190,7 +188,7 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
             CloudLab defaults
           </h2>
         </CardHeading>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        <p className="mt-1 text-sm text-secondary">
           Set up CloudLab once for every new CloudLab server: its project, template, node types and
           SSH user. Add server uses these and does not ask for them again; only the initial duration
           can change per server.
@@ -236,7 +234,7 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
                       value={draft.project}
                       onChange={(event) => updateDraft({ project: event.target.value })}
                     />
-                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                    <span className="block text-xs text-secondary">
                       Project that will own new experiments.
                     </span>
                   </label>
@@ -269,7 +267,7 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
                       updateDraft({ node_types: parseStringList(event.target.value) });
                     }}
                   />
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                  <span className="block text-xs text-secondary">
                     New allocations try each type from top to bottom. Put one type per line, or
                     separate with commas. The curated defaults favor newer general-purpose types
                     with more than 20 nodes in total. Leave blank to use the profile&apos;s
@@ -295,7 +293,7 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
                       value={draft.profile_project}
                       onChange={(event) => updateDraft({ profile_project: event.target.value })}
                     />
-                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                    <span className="block text-xs text-secondary">
                       Project that publishes the CloudLab profile.
                     </span>
                   </label>
@@ -309,7 +307,7 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
                       value={draft.profile_name}
                       onChange={(event) => updateDraft({ profile_name: event.target.value })}
                     />
-                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                    <span className="block text-xs text-secondary">
                       Name of the CloudLab profile to use.
                     </span>
                   </label>
@@ -325,7 +323,7 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
                     value={draft.node_type_binding}
                     onChange={(event) => updateDraft({ node_type_binding: event.target.value })}
                   />
-                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                  <span className="block text-xs text-secondary">
                     Profile parameter used to select hardware, usually phystype. An explicit value
                     in an allocation&apos;s profile parameters pins that type.
                   </span>

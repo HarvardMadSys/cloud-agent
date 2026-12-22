@@ -20,7 +20,7 @@ export default function NotFound() {
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-center">
       <h1 className="text-xl font-semibold text-foreground">{t('notFound.title')}</h1>
-      <p className="max-w-md text-sm text-muted">{t('notFound.body')}</p>
+      <p className="max-w-md text-sm text-secondary">{t('notFound.body')}</p>
       <Link href="/" className="ui-button ui-button-secondary inline-flex min-h-11 items-center">
         {t('notFound.home')}
       </Link>

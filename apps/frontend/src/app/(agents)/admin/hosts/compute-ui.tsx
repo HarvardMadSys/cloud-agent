@@ -274,7 +274,7 @@ export function ProviderFields({
             {field.description && (
               <span
                 id={`${id}-${field.key}-help`}
-                className="mt-1.5 block text-xs leading-5 text-muted"
+                className="mt-1.5 block text-xs leading-5 text-secondary"
               >
                 {field.description}
               </span>
@@ -360,7 +360,7 @@ export function OperationDetails({ operation }: { operation: ComputeOperation })
       <p className="text-xs text-muted">
         Last update: <Time value={operation.updated_at} fallback="Not observed" />
       </p>
-      <p className="border-t border-border pt-3 text-xs text-muted">
+      <p className="border-t border-border pt-3 text-xs text-secondary">
         You can close this panel. The operation will continue.
       </p>
     </div>

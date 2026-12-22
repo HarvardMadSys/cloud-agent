@@ -150,10 +150,12 @@ export function AccountCard({
         <span className="min-w-0 break-words text-[13px] font-medium">{shown.primary}</span>
       </span>
       {shown.secondary && !shown.idOnly && (
-        <span className="mt-1 block break-all text-muted">{shown.secondary}</span>
+        <span className="mt-1 block break-all text-secondary">{shown.secondary}</span>
       )}
       {state && <span className="mt-1 block font-medium text-status-warning">{state}</span>}
-      {missing && <span className="mt-1 block text-muted">{t('adminAccounts.identity.none')}</span>}
+      {missing && (
+        <span className="mt-1 block text-secondary">{t('adminAccounts.identity.none')}</span>
+      )}
       {same && (
         <span className="mt-2 block rounded-md border border-status-warning/25 bg-status-warning/5 p-2">
           <span className="flex items-center gap-1.5 font-medium">
@@ -176,7 +178,7 @@ export function AccountCard({
           )}
         </span>
       )}
-      <span className="mt-2 block text-[12px] font-medium uppercase tracking-wide text-muted">
+      <span className="mt-2 block text-[12px] font-medium uppercase tracking-wide text-secondary">
         {t('adminAccounts.fact.accountId')}
       </span>
       <CopyId id={id} t={t} />

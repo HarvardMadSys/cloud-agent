@@ -113,7 +113,7 @@ export function SkillEditor({
             placeholder="When should the agent use this skill?"
             className={SKILL_FIELD}
           />
-          <span className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">
+          <span className="mt-1 block text-xs font-normal text-secondary">
             Help the agent understand when this skill is relevant.
           </span>
         </label>
@@ -128,7 +128,7 @@ export function SkillEditor({
             placeholder="Describe the steps, conventions, and expected output…"
             className={`${SKILL_FIELD} font-mono leading-relaxed`}
           />
-          <span className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">
+          <span className="mt-1 block text-xs font-normal text-secondary">
             Markdown supported{limits ? ` · up to ${formatBytes(limits.max_skill_bytes)}` : ''}.
           </span>
         </label>

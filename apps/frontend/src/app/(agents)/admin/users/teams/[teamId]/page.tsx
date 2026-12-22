@@ -37,7 +37,7 @@ const STATE_LABELS = { active: 'Member', left: 'Left', removed: 'Removed' } as c
 function MemberStatus({ member }: { member: AdminTeamMember }) {
   if (member.state !== 'active')
     return (
-      <span className="text-muted">
+      <span className="text-secondary">
         {STATE_LABELS[member.state]} <Time value={member.departed_at} />
       </span>
     );
@@ -140,7 +140,7 @@ export default function AdminTeamPage() {
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <header>
-          <h1 className="text-[12px] font-medium uppercase tracking-[0.12em] text-muted">
+          <h1 className="text-[12px] font-medium uppercase tracking-[0.12em] text-secondary">
             <Link href="/admin/users/teams" className="hover:underline">
               Admin · Users · Teams
             </Link>
@@ -153,7 +153,7 @@ export default function AdminTeamPage() {
               </span>
             )}
           </p>
-          <p className="mt-0.5 font-mono text-[13px] text-muted">{teamId}</p>
+          <p className="mt-0.5 font-mono text-[13px] text-secondary">{teamId}</p>
         </header>
         <AdminNavigation current="users" />
         <OwnerNotice detail={detail} />
@@ -168,7 +168,7 @@ export default function AdminTeamPage() {
             </ErrorNotice>
           </div>
         )}
-        {missing && <p className="mt-8 text-sm text-muted">There is no team with this id.</p>}
+        {missing && <p className="mt-8 text-sm text-secondary">There is no team with this id.</p>}
         {!detail && !missing && !error && (
           <p role="status" className="mt-8 text-sm text-muted">
             Loading…
@@ -186,7 +186,7 @@ export default function AdminTeamPage() {
                   <ShowInPeople team={team} />
                 </div>
                 <table className="mt-2 w-full min-w-[560px] text-left text-sm">
-                  <thead className="border-b border-border text-xs text-muted">
+                  <thead className="border-b border-border text-xs text-secondary">
                     <tr>
                       <th scope="col" className="px-4 py-2 font-medium">
                         Person
@@ -220,7 +220,7 @@ export default function AdminTeamPage() {
                   </tbody>
                 </table>
                 {detail.departed_member_count > departed.length && (
-                  <p className="px-4 py-3 text-xs text-muted">
+                  <p className="px-4 py-3 text-xs text-secondary">
                     Showing the latest {departed.length} of {detail.departed_member_count} people
                     who left or were removed.
                   </p>
@@ -249,7 +249,7 @@ export default function AdminTeamPage() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="px-4 py-3 text-sm text-muted">Nothing recorded yet.</p>
+                  <p className="px-4 py-3 text-sm text-secondary">Nothing recorded yet.</p>
                 )}
                 {nextBefore !== null && (
                   <div className="px-4 pb-4">
@@ -272,19 +272,19 @@ export default function AdminTeamPage() {
                   Summary
                 </h2>
                 <dl className="mt-3 grid grid-cols-[7rem_1fr] gap-x-3 gap-y-2 text-sm">
-                  <dt className="text-muted">Owner</dt>
+                  <dt className="text-secondary">Owner</dt>
                   <dd className="min-w-0 space-y-1">
                     <Person person={team.owner} withState={team.state !== 'active'} />
                     <OwnerStanding team={team} />
                   </dd>
-                  <dt className="text-muted">Created</dt>
+                  <dt className="text-secondary">Created</dt>
                   <dd>
                     <Time value={team.created_at} />
                   </dd>
-                  <dt className="text-muted">Admins</dt>
+                  <dt className="text-secondary">Admins</dt>
                   <dd className="tabular-nums">{team.admin_count}</dd>
-                  <dt className="text-muted">Links</dt>
-                  <dd className="text-xs text-muted">
+                  <dt className="text-secondary">Links</dt>
+                  <dd className="text-xs text-secondary">
                     {detail.invitations.open} open · {detail.invitations.claimed} claimed ·{' '}
                     {detail.invitations.expired} expired · {detail.invitations.revoked} revoked
                   </dd>
@@ -308,10 +308,10 @@ export default function AdminTeamPage() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="px-4 py-3 text-sm text-muted">No open requests.</p>
+                  <p className="px-4 py-3 text-sm text-secondary">No open requests.</p>
                 )}
                 {requestsListed > 0 && requestsWaiting > requestsListed && (
-                  <p className="px-4 pb-4 text-xs text-muted">
+                  <p className="px-4 pb-4 text-xs text-secondary">
                     Showing the oldest {requestsListed} of {requestsWaiting}.
                   </p>
                 )}

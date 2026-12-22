@@ -155,7 +155,7 @@ function ListedModels({ connection }: { connection: OperatorModelConnection }) {
   const unpriced = connection.models.filter((model) => !Object.hasOwn(connection.prices, model));
   return (
     <>
-      <p className="mt-3 text-xs leading-5 text-muted">{t('adminModels.card.modelsFromKey')}</p>
+      <p className="mt-3 text-xs leading-5 text-secondary">{t('adminModels.card.modelsFromKey')}</p>
       <ModelStatusList
         statuses={connection.model_status}
         notUsable={t('adminModels.card.notUsable')}
@@ -164,7 +164,7 @@ function ListedModels({ connection }: { connection: OperatorModelConnection }) {
         }
       />
       {unpriced.length ? (
-        <p className="mt-2 text-xs leading-5 text-muted">
+        <p className="mt-2 text-xs leading-5 text-secondary">
           {t('adminModels.card.unpricedNote', { models: unpriced.join(', ') })}
         </p>
       ) : null}
@@ -250,7 +250,7 @@ export function ProvidedConnectionCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="break-words text-sm font-semibold">{connection.name}</h3>
-          <p className="mt-1 break-all text-xs text-muted">{connection.base_url}</p>
+          <p className="mt-1 break-all text-xs text-secondary">{connection.base_url}</p>
           <p className="mt-1 text-xs text-muted">
             {t(connection.enabled ? 'connections.enabled' : 'connections.disabled')}
           </p>
@@ -286,7 +286,7 @@ export function ProvidedConnectionCard({
       ) : null}
       <div role="status" aria-live="polite">
         {busy ? (
-          <p className="mt-2 text-sm text-muted">
+          <p className="mt-2 text-sm text-secondary">
             {t(refreshing ? 'adminModels.card.refreshing' : 'connections.busy')}
           </p>
         ) : null}

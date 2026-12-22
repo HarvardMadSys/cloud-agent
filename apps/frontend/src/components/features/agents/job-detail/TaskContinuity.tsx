@@ -41,7 +41,7 @@ export function ContinueInNewTask({ job }: { job: AgentJob }) {
   }
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-white/10 dark:bg-gray-900">
-      <p className="min-w-0 flex-1 basis-64 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+      <p className="min-w-0 flex-1 basis-64 text-xs leading-relaxed text-secondary">
         {t(scratch ? 'composer.continueScratch' : 'composer.continueRepository')}
       </p>
       <Link
@@ -88,7 +88,9 @@ export function SandboxAsleepNote({
     <p
       id={id}
       className={
-        shown ? 'mb-2 flex items-baseline gap-2 px-1 text-[12px] leading-4 text-muted' : 'sr-only'
+        shown
+          ? 'mb-2 flex items-baseline gap-2 px-1 text-[12px] leading-4 text-secondary'
+          : 'sr-only'
       }
     >
       {/* The mark the task list gives a stopped task. */}

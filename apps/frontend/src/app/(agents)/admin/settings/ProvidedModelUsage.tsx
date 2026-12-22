@@ -25,7 +25,7 @@ function CountCell({ value, note }: { value: number; note?: string }) {
       {countText(value)}
       {/* A space, so the two lines read as two phrases when read as one. */}
       {note ? ' ' : null}
-      {note ? <span className="block text-[12px] leading-4 text-muted">{note}</span> : null}
+      {note ? <span className="block text-[12px] leading-4 text-secondary">{note}</span> : null}
     </td>
   );
 }
@@ -76,7 +76,7 @@ function UsageTable({ usage }: { usage: OperatorModelUsage }) {
       <div className="mt-2 overflow-x-auto rounded-lg border border-border">
         <table className="w-full min-w-[52rem] text-left text-sm">
           <caption className="sr-only">{t('adminModels.usage.title')}</caption>
-          <thead className="border-b border-border bg-surface-muted text-xs text-muted">
+          <thead className="border-b border-border bg-surface-muted text-xs text-secondary">
             <tr>
               <th scope="col" className={`${cell} font-medium`}>
                 {t('adminModels.usage.day')}
@@ -112,7 +112,9 @@ function UsageTable({ usage }: { usage: OperatorModelUsage }) {
         </table>
       </div>
       {usage.rows.some((row) => row.estimated_requests > 0) ? (
-        <p className="mt-2 text-xs leading-5 text-muted">{t('adminModels.usage.estimatedNote')}</p>
+        <p className="mt-2 text-xs leading-5 text-secondary">
+          {t('adminModels.usage.estimatedNote')}
+        </p>
       ) : null}
     </>
   );
@@ -166,13 +168,13 @@ export function ProvidedModelUsage({
       <h4 id={`${id}-title`} className="text-sm font-semibold">
         {t('adminModels.usage.title')}
       </h4>
-      <p className="mt-1 text-xs leading-5 text-muted">{t('adminModels.usage.description')}</p>
+      <p className="mt-1 text-xs leading-5 text-secondary">{t('adminModels.usage.description')}</p>
       <form
         onSubmit={(event) => void show(event)}
         className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
       >
         <div>
-          <label htmlFor={`${id}-from`} className="block text-xs font-medium text-muted">
+          <label htmlFor={`${id}-from`} className="block text-xs font-medium text-secondary">
             {t('adminModels.usage.from')}
           </label>
           <input
@@ -185,7 +187,7 @@ export function ProvidedModelUsage({
           />
         </div>
         <div>
-          <label htmlFor={`${id}-to`} className="block text-xs font-medium text-muted">
+          <label htmlFor={`${id}-to`} className="block text-xs font-medium text-secondary">
             {t('adminModels.usage.to')}
           </label>
           <input
@@ -215,7 +217,7 @@ export function ProvidedModelUsage({
         </p>
       ) : null}
       {usage && usage.rows.length === 0 ? (
-        <p className="mt-2 text-sm text-muted">{t('adminModels.usage.empty')}</p>
+        <p className="mt-2 text-sm text-secondary">{t('adminModels.usage.empty')}</p>
       ) : null}
       {usage && usage.rows.length > 0 ? <UsageTable usage={usage} /> : null}
       {usage?.truncated ? (

@@ -92,9 +92,7 @@ export function SshServerDialog({
             disabled={busy}
             className={FIELD}
           />
-          <span className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">
-            {t('ssh.nameHint')}
-          </span>
+          <span className="mt-1 block text-xs font-normal text-secondary">{t('ssh.nameHint')}</span>
         </label>
         <div className="grid grid-cols-[1fr_6rem] gap-3">
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
@@ -154,9 +152,7 @@ export function SshServerDialog({
             className={FIELD}
           />
         </label>
-        {server ? (
-          <p className="text-xs text-gray-500 dark:text-gray-400">{t('ssh.reachChanged')}</p>
-        ) : null}
+        {server ? <p className="text-xs text-secondary">{t('ssh.reachChanged')}</p> : null}
         {error ? (
           <ErrorText role="alert" className="text-sm">
             {error}

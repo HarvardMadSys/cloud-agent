@@ -54,7 +54,7 @@ function LinkedFilters({ filters }: { filters: AdminRunFilters | null }) {
     .filter(([key]) => key !== 'since' && key !== 'until')
     .map(([key, value]) => `${key}: ${value}`);
   return (
-    <p className="mt-1 break-words text-xs text-gray-500 dark:text-gray-400">
+    <p className="mt-1 break-words text-xs text-secondary">
       {filters?.since && (
         <>
           Turns created <Time value={filters.since} /> – <Time value={filters.until} />
@@ -137,7 +137,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
             </div>
             <CopyableId value={conversation.thread_id} name="session ID" />
             {!conversation.title && (
-              <p className="mt-1 text-xs text-muted">
+              <p className="mt-1 text-xs text-secondary">
                 Admin pages do not show titles taken from the owner&apos;s prompt.
               </p>
             )}
@@ -152,7 +152,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
                 ],
               ].map(([label, value]) => (
                 <div key={String(label)} className="min-w-0">
-                  <dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt>
+                  <dt className="text-xs text-secondary">{label}</dt>
                   <dd className="mt-1 break-words text-gray-800 dark:text-gray-200">{value}</dd>
                 </div>
               ))}
@@ -160,7 +160,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
             <h3 className="mt-8 text-lg font-semibold text-gray-900 dark:text-gray-50">
               Turns ({conversation.turn_count})
             </h3>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            <p className="mt-1 text-sm text-secondary">
               Newest first. Open a turn to inspect its usage, resources and model requests.
             </p>
             {linked.linked && (
@@ -171,7 +171,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
             )}
             <div className={`${CARD} mt-4 overflow-x-auto`}>
               <table className="w-full min-w-[720px] text-left text-sm">
-                <thead className="border-b border-gray-100 bg-gray-50/70 text-xs uppercase text-gray-500 dark:border-white/5 dark:bg-white/[0.02] dark:text-gray-400">
+                <thead className="border-b border-gray-100 bg-gray-50/70 text-xs uppercase text-secondary dark:border-white/5 dark:bg-white/[0.02]">
                   <tr>
                     {['Turn', 'Result', 'Agent / model', 'Tool calls', 'Created'].map((label) => (
                       <th key={label} className="px-5 py-3 font-medium">
@@ -197,7 +197,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
                           {turn.id}
                         </span>
                         {linked.linked && (
-                          <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                          <span className="mt-1 block text-xs text-secondary">
                             {turn.matches_filters ? 'Matches filters' : 'Outside filters'}
                           </span>
                         )}
@@ -215,9 +215,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
                       </td>
                       <td className="px-5 py-4 text-gray-700 dark:text-gray-200">
                         {turn.runtime}
-                        <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
-                          {turn.model}
-                        </span>
+                        <span className="mt-1 block text-xs text-secondary">{turn.model}</span>
                       </td>
                       <td className="px-5 py-4 tabular-nums text-gray-700 dark:text-gray-200">
                         {turn.tool_calls}

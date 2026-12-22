@@ -37,9 +37,9 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
 
   return (
     <section aria-label={t('trajectory.time.title')} className="border-t border-border px-4 py-3">
-      <h3 className="text-[12px] font-medium text-muted">{t('trajectory.time.title')}</h3>
+      <h3 className="text-[12px] font-medium text-secondary">{t('trajectory.time.title')}</h3>
       {attempts.length === 0 ? (
-        <p className="mt-1 text-[12px] text-muted">{t('trajectory.time.none')}</p>
+        <p className="mt-1 text-[12px] text-secondary">{t('trajectory.time.none')}</p>
       ) : (
         <>
           <dl className="mt-2 text-[12px]">
@@ -51,7 +51,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
               )}
               className="flex items-baseline gap-2"
             >
-              <dt className="text-muted">{t('trajectory.time.execution')}</dt>
+              <dt className="text-secondary">{t('trajectory.time.execution')}</dt>
               <dd className="flex items-center gap-1.5 text-[13px] font-medium tabular-nums text-foreground">
                 {execution}
                 {live ? <LiveDot /> : null}
@@ -74,7 +74,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
           <dl className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
             {parts.map(({ label, tip: partTip, value, swatch }) => (
               <div key={label} title={partTip} className="flex items-center gap-1.5">
-                <dt className="flex items-center gap-1.5 text-muted">
+                <dt className="flex items-center gap-1.5 text-secondary">
                   <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-[2px] ${swatch}`} />
                   {label}
                 </dt>
@@ -83,7 +83,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
             ))}
           </dl>
           {attempts.length > 1 ? (
-            <details className="mt-2 text-[12px] text-muted">
+            <details className="mt-2 text-[12px] text-secondary">
               <summary className="cursor-pointer">
                 {t('trajectory.time.byAttempt', { count: attempts.length })}
               </summary>

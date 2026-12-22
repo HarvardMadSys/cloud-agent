@@ -46,7 +46,7 @@ export function ShareBar({
         <b className="text-[1.75rem] font-semibold leading-8 tracking-[-0.025em] tabular-nums">
           {total}
         </b>
-        {sub !== undefined ? <span className="text-[13px] text-muted">{sub}</span> : null}
+        {sub !== undefined ? <span className="text-[13px] text-secondary">{sub}</span> : null}
       </p>
       <div
         aria-hidden="true"

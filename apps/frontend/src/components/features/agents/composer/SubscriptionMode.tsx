@@ -116,7 +116,7 @@ export function PlanHint({ config, modes }: { config: AgentConfigApi | null; mod
     ? t(PLAN_SIGN_IN_HINT[modes.planSignIn ?? 'unknown'], names)
     : t('subscription.modeSignInFirst');
   return (
-    <p id={modes.hintId} className="px-1.5 pb-0.5 text-xs leading-5 text-muted">
+    <p id={modes.hintId} className="px-1.5 pb-0.5 text-xs leading-5 text-secondary">
       {t('subscription.modeHint', { description, signIn })}
     </p>
   );

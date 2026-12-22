@@ -99,7 +99,7 @@ function ConnectedInner() {
         <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
           {t('integrations.return.failedTitle', { name: providerName })}
         </h1>
-        <p className="max-w-md text-center text-sm text-gray-500 dark:text-gray-400">{reason}</p>
+        <p className="max-w-md text-center text-sm text-secondary">{reason}</p>
         <Link href="/settings/integrations" className="text-sm font-medium ui-link">
           {t('integrations.return.back')}
         </Link>
@@ -121,7 +121,7 @@ function ConnectedInner() {
               : 'integrations.return.installTitle',
           )}
         </h1>
-        <p className="max-w-md text-center text-sm text-gray-500 dark:text-gray-400">
+        <p className="max-w-md text-center text-sm text-secondary">
           {t(
             install.alreadyReaches
               ? 'integrations.return.ownReposBody'

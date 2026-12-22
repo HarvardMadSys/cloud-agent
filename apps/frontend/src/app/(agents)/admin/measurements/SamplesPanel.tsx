@@ -167,9 +167,7 @@ export function SamplesPanel({
 
       {chips.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-gray-500 dark:text-gray-400">
-            {runId ? 'Only' : 'From every run, only'}
-          </span>
+          <span className="text-secondary">{runId ? 'Only' : 'From every run, only'}</span>
           {chips.map((chip) => (
             <span
               key={chip.label}
@@ -204,7 +202,7 @@ export function SamplesPanel({
             </p>
             <button
               type="button"
-              className="text-xs text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+              className="text-xs text-secondary hover:text-foreground"
               onClick={() => update({ measurement: null })}
             >
               Close
@@ -229,17 +227,14 @@ export function SamplesPanel({
           <>
             <div className={`${CARD} mt-3 overflow-x-auto`}>
               {rows.length === 0 ? (
-                <p
-                  className="px-5 py-5 text-sm text-gray-500 dark:text-gray-400"
-                  title={data.empty_reason}
-                >
+                <p className="px-5 py-5 text-sm text-secondary" title={data.empty_reason}>
                   {narrowed
                     ? 'No samples match these filters.'
                     : 'No samples yet. Turn measurement on, then use a sandbox, open a terminal or browse files.'}
                 </p>
               ) : (
                 <table className="w-full min-w-[720px] text-left text-sm">
-                  <thead className="border-b border-gray-100 bg-gray-50/70 text-xs uppercase text-gray-500 dark:border-white/5 dark:bg-white/[0.02] dark:text-gray-400">
+                  <thead className="border-b border-gray-100 bg-gray-50/70 text-xs uppercase text-secondary dark:border-white/5 dark:bg-white/[0.02]">
                     <tr>
                       <th className="px-5 py-3 font-medium">Operation</th>
                       <th className="px-5 py-3 text-right font-medium">Duration</th>

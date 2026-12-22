@@ -332,7 +332,7 @@ export function CommandExecutions({
             aria-expanded={railOpen}
             aria-controls="command-executions-rail"
             onClick={() => setRailOpen((open) => !open)}
-            className="ui-focus-ring ml-auto min-h-7 shrink-0 rounded-md border border-border px-2 text-[12px] text-muted hover:text-foreground lg:hidden"
+            className="ui-focus-ring ml-auto min-h-7 shrink-0 rounded-md border border-border px-2 text-[12px] text-secondary hover:text-foreground lg:hidden"
           >
             {railOpen ? t('executions.rail.hide') : t('executions.rail.show')}
           </button>
@@ -464,7 +464,7 @@ function CommandList({
     return (
       <div role="alert" className="mt-2 rounded-md border border-border px-2 py-1.5 text-[12px]">
         <p className="text-foreground">{heading}</p>
-        {detail === heading ? null : <p className="mt-0.5 text-muted">{detail}</p>}
+        {detail === heading ? null : <p className="mt-0.5 text-secondary">{detail}</p>}
         <button
           type="button"
           onClick={onRetry}
@@ -487,7 +487,7 @@ function CommandList({
   }
   if (page.executions.length === 0) {
     return (
-      <p className="mt-2 rounded-md border border-border px-2 py-1.5 text-[12px] text-muted">
+      <p className="mt-2 rounded-md border border-border px-2 py-1.5 text-[12px] text-secondary">
         {t(page.summary.total === 0 ? 'executions.empty' : 'executions.noMatch')}
       </p>
     );
@@ -512,7 +512,7 @@ function CommandList({
             type="button"
             onClick={onShowMore}
             disabled={loading}
-            className="ui-focus-ring min-h-7 w-full rounded-md border border-border text-[12px] text-muted hover:text-foreground"
+            className="ui-focus-ring min-h-7 w-full rounded-md border border-border text-[12px] text-secondary hover:text-foreground"
           >
             {t('executions.page.showMore')}
           </button>

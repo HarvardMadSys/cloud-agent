@@ -26,7 +26,7 @@ export function TaskListSettings() {
         />
         {t('settings.taskList.foldOnStart')}
       </label>
-      <p id="settings-task-list-fold-help" className="text-sm leading-6 text-muted">
+      <p id="settings-task-list-fold-help" className="text-sm leading-6 text-secondary">
         {t('settings.taskList.foldOnStartHelp')}
       </p>
     </section>

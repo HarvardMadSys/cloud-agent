@@ -99,7 +99,7 @@ function PreferredNodeInventory({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h4 className="text-sm font-medium">Preferred node inventory</h4>
-          <p className="mt-1 text-xs text-muted">
+          <p className="mt-1 text-xs text-secondary">
             Newer general-purpose types with more than 20 total nodes, at least 16 physical cores,
             and 128 GiB RAM. Types remain listed when none are free. Use pins one type for this
             pool.
@@ -122,7 +122,7 @@ function PreferredNodeInventory({
         </p>
       )}
       {availability && availability.nodes.length === 0 && (
-        <p className="text-sm text-muted">
+        <p className="text-sm text-secondary">
           No node types currently pass the preferred-node filters.
         </p>
       )}
@@ -137,7 +137,7 @@ function PreferredNodeInventory({
                 <p className="text-sm font-medium">
                   {node.node_type} · {node.available} free of {node.total}
                 </p>
-                <p className="text-xs text-muted">
+                <p className="text-xs text-secondary">
                   {node.site} · {node.physical_cores} cores / {node.logical_threads} threads ·{' '}
                   {node.memory_gib} GiB RAM · {node.introduced_year}
                 </p>
@@ -155,7 +155,7 @@ function PreferredNodeInventory({
           ))}
         </ul>
       )}
-      <p className="text-xs text-muted">
+      <p className="text-xs text-secondary">
         Live counts from{' '}
         <a
           className="underline"
@@ -292,7 +292,7 @@ export default function CloudLabExperimentSettings({
         </Field>
       </div>
       <NodeTypesField value={nodeTypes} onChange={onNodeTypes} />
-      <p className="text-xs text-muted">
+      <p className="text-xs text-secondary">
         Allocations try each type from top to bottom. Enter one type per line, or separate with
         commas. Free counts below do not change this order. Leave blank to use the profile&apos;s
         hardware.

@@ -62,13 +62,13 @@ export function ActionComparison() {
   const t = useT();
   return (
     <details className="group text-sm">
-      <summary className="ui-focus-ring cursor-pointer rounded text-xs font-medium text-muted hover:text-foreground">
+      <summary className="ui-focus-ring cursor-pointer rounded text-xs font-medium text-secondary hover:text-foreground">
         {t('adminAccounts.compare.show')}
       </summary>
       <div className="mt-2 overflow-x-auto rounded-lg border border-border">
         <table className="w-full text-left text-xs">
           <caption className="sr-only">{t('adminAccounts.compare.caption')}</caption>
-          <thead className="bg-surface-muted text-muted">
+          <thead className="bg-surface-muted text-secondary">
             <tr>
               <th scope="col" className="px-1.5 py-1.5 font-medium">
                 {t('adminAccounts.compare.row')}
@@ -83,7 +83,7 @@ export function ActionComparison() {
           <tbody>
             {ROWS.map(([label, cells]) => (
               <tr key={label}>
-                <th scope="row" className={`${CELL} font-medium text-muted`}>
+                <th scope="row" className={`${CELL} font-medium text-secondary`}>
                   {t(label)}
                 </th>
                 {cells.map((cell) => {

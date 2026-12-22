@@ -52,7 +52,7 @@ export function ForkConfirmDialog({
           <span className="text-muted">{rewind ? <RewindIcon /> : <ForkIcon />}</span>
           {t(rewind ? 'fork.dialog.rewindTitle' : 'fork.dialog.forkTitle')}
         </h2>
-        <div id={`${id}-body`} className="mt-3 space-y-2 text-sm leading-relaxed text-muted">
+        <div id={`${id}-body`} className="mt-3 space-y-2 text-sm leading-relaxed text-secondary">
           <p>{t(rewind ? 'fork.dialog.rewindBody' : 'fork.dialog.forkBody')}</p>
           <div className="space-y-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-900 ring-1 ring-inset ring-amber-600/15 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-400/20">
             <p>{t('fork.dialog.shared')}</p>

@@ -162,7 +162,7 @@ function ConversationsList() {
                 className={`ui-focus-ring min-h-11 shrink-0 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
                   item.key === level
                     ? 'bg-surface text-foreground shadow-subtle'
-                    : 'text-muted hover:bg-surface-hover hover:text-foreground'
+                    : 'text-secondary hover:bg-surface-hover hover:text-foreground'
                 }`}
               >
                 {item.label}
@@ -170,10 +170,7 @@ function ConversationsList() {
             ))}
           </div>
           {level !== 'sandboxes' && selection && (
-            <span
-              className="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400"
-              title={selection}
-            >
+            <span className="min-w-0 truncate text-xs text-secondary" title={selection}>
               {selection}
             </span>
           )}
@@ -255,9 +252,7 @@ function SessionResults({
         page && (
           <>
             {page.conversations.length === 0 ? (
-              <p className="mt-8 text-sm text-gray-500 dark:text-gray-400">
-                No sessions match these filters.
-              </p>
+              <p className="mt-8 text-sm text-secondary">No sessions match these filters.</p>
             ) : (
               <ConversationsTable page={page} filters={filters} onUser={onUser} />
             )}
@@ -305,10 +300,7 @@ function LatestAgent({
 }) {
   const text = `${conversation.latest_runtime} · ${conversation.latest_model}`;
   return (
-    <span
-      className={`block truncate text-xs text-gray-500 dark:text-gray-400 ${className}`}
-      title={text}
-    >
+    <span className={`block truncate text-xs text-secondary ${className}`} title={text}>
       {text}
     </span>
   );
@@ -345,7 +337,7 @@ function ConversationsTable({
           <col className="w-16" />
           <col className="w-24" />
         </colgroup>
-        <thead className="bg-surface-muted text-xs text-muted">
+        <thead className="bg-surface-muted text-xs text-secondary">
           <tr className="border-b border-border">
             {['Session', 'User', 'State', 'Latest agent / model', 'Turns', 'Last activity'].map(
               (label) => (
@@ -382,7 +374,7 @@ function ConversationsTable({
                   </Link>
                   {/* The repository gives way first, so a narrow table keeps titles. */}
                   <span
-                    className="min-w-0 shrink-[4] truncate text-xs text-muted"
+                    className="min-w-0 shrink-[4] truncate text-xs text-secondary"
                     title={conversation.repo ?? 'Scratch'}
                   >
                     {repoName(conversation.repo)}

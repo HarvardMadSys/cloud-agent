@@ -56,7 +56,7 @@ export function QueueWaitNotice({ jobId, waiting }: { jobId: string; waiting: bo
   if (!waiting) return null;
   if (!stall) {
     return (
-      <div className="flex items-center gap-2 py-1 text-[13px] text-gray-500 dark:text-gray-400">
+      <div className="flex items-center gap-2 py-1 text-[13px] text-secondary">
         <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400 dark:bg-gray-600" />
         {t(atCap ? 'jobPage.waitingForOwnTasks' : 'jobPage.waitingToStart')}
       </div>

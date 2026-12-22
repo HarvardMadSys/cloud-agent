@@ -55,7 +55,7 @@ export function SelectedRequest({
             </span>
           ) : null}
           {point.after_compaction ? (
-            <span className="text-muted">{` · ${t('context.change.afterCompaction')}`}</span>
+            <span className="text-secondary">{` · ${t('context.change.afterCompaction')}`}</span>
           ) : null}
         </p>
         <p className="tabular-nums text-foreground" title={t('dashboard.selected.providerTip')}>

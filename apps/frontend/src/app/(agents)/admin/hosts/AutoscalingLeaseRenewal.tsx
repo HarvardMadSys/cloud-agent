@@ -43,7 +43,7 @@ export default function AutoscalingLeaseRenewal({
         />
         <span>
           <span className="block font-medium">Request renewal automatically</span>
-          <span className="mt-1 block text-xs text-muted">
+          <span className="mt-1 block text-xs text-secondary">
             Extend controller-owned {providerLabel}{' '}
             {providerId === 'chameleon' ? 'leases' : 'experiments'} before they expire.
           </span>
@@ -106,7 +106,7 @@ export default function AutoscalingLeaseRenewal({
           onChange={(value) => changeRenewalMinutes('move_out_before_seconds', value)}
         />
       </div>
-      <p className="text-xs text-muted">
+      <p className="text-xs text-secondary">
         The extension horizon must be greater than the renewal lead, which must be greater than the
         stop-new-sandboxes lead. The stop-new-turns lead may be equal to or smaller than the
         stop-new-sandboxes lead.

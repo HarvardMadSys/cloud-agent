@@ -80,7 +80,7 @@ function SignupClosed() {
   const t = useT();
   return (
     <AuthFormFrame title={t('account.unavailable')}>
-      <p className="text-sm text-muted">{t('account.registrationClosed')}</p>
+      <p className="text-sm text-secondary">{t('account.registrationClosed')}</p>
       <BackToLogin />
     </AuthFormFrame>
   );
@@ -89,7 +89,7 @@ function SignupClosed() {
 function HaveAccount() {
   const t = useT();
   return (
-    <p className="border-t border-border pt-5 text-center text-sm text-muted">
+    <p className="border-t border-border pt-5 text-center text-sm text-secondary">
       {t('signup.haveAccount')}{' '}
       <Link className="ui-focus-ring rounded-sm font-medium ui-link" href="/login">
         {t('account.login')}
@@ -444,7 +444,7 @@ function ActiveSignupForm({
             resetKey={captchaReset}
           />
         )}
-        {!error && problem && <p className="text-xs text-muted">{problem}</p>}
+        {!error && problem && <p className="text-xs text-secondary">{problem}</p>}
         <button
           className="ui-button ui-button-primary w-full"
           disabled={busy || Boolean(problem)}

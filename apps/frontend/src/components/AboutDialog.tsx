@@ -55,7 +55,7 @@ function AboutPanel({
         <h2 id={titleId} className="text-base font-semibold text-foreground">
           {t('about.title', { app_name: branding.appName })}
         </h2>
-        <p className="mt-1 text-sm text-muted">
+        <p className="mt-1 text-sm text-secondary">
           <FooterCredit linkClassName={LINK} />
         </p>
         <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
@@ -63,7 +63,7 @@ function AboutPanel({
               credit above is for the code, whoever runs it. */}
           {branding.orgName ? (
             <>
-              <dt className="text-muted">{t('about.operatedBy')}</dt>
+              <dt className="text-secondary">{t('about.operatedBy')}</dt>
               <dd className="min-w-0 break-words text-foreground">
                 {branding.orgUrl ? (
                   <a
@@ -80,11 +80,11 @@ function AboutPanel({
               </dd>
             </>
           ) : null}
-          <dt className="text-muted">{t('deployment.version')}</dt>
+          <dt className="text-secondary">{t('deployment.version')}</dt>
           <dd className="text-foreground">
             <DeploymentVersion />
           </dd>
-          <dt className="text-muted">{t('deployment.date')}</dt>
+          <dt className="text-secondary">{t('deployment.date')}</dt>
           <dd className="text-foreground">
             <DeploymentDate />
           </dd>

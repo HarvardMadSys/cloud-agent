@@ -146,7 +146,7 @@ export default function RemoveComputeServer({
           Delete retained sandboxes and clear running work and placement references before removing
           the records.
         </p>
-        <p className="text-sm text-muted">
+        <p className="text-sm text-secondary">
           Shared credentials, server setup, user conversations and run history remain available.
         </p>
         <label className="flex items-start gap-3 rounded-xl border border-status-error/20 bg-status-error/5 p-4 text-sm leading-6">

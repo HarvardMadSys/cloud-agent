@@ -57,7 +57,7 @@ function OtherArticle({ terms }: { terms: Exclude<ShownTerms, TextTerms> }) {
   if (terms.kind === 'none')
     return (
       <Article>
-        <p className="text-[15px] leading-7 text-muted">{t('terms.none')}</p>
+        <p className="text-[15px] leading-7 text-secondary">{t('terms.none')}</p>
       </Article>
     );
   return (

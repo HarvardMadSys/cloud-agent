@@ -169,7 +169,7 @@ export function WindowCard({
   if (!point) {
     return (
       <DashCard title={t('dashboard.window.latest')}>
-        <p className="text-xs text-muted">{t('context.empty')}</p>
+        <p className="text-xs text-secondary">{t('context.empty')}</p>
       </DashCard>
     );
   }
@@ -249,7 +249,7 @@ function Caption({ reading }: { reading: Reading }) {
     );
   }
   if (!reading.latest?.compacted_after) return null;
-  return <p className="mt-2 text-[12px] text-muted">{t('dashboard.window.compactedShort')}</p>;
+  return <p className="mt-2 text-[12px] text-secondary">{t('dashboard.window.compactedShort')}</p>;
 }
 
 /**
@@ -297,7 +297,7 @@ function Parts({
 }) {
   const { t, locale } = useLocale();
   const { ledger, coverage, point, partsOf } = reading;
-  if (!ledger) return <p className="mt-2 text-[12px] text-muted">{t(state)}</p>;
+  if (!ledger) return <p className="mt-2 text-[12px] text-secondary">{t(state)}</p>;
   const estimate = formatTokens(coverage?.estimate ?? 0);
   let name = t('dashboard.window.parts');
   if (partsOf.event_id !== point.event_id) {
@@ -307,7 +307,7 @@ function Parts({
   const uncovered = coverage !== null && coverage.uncoveredPct > 0;
   return (
     <div className="mt-2">
-      <p className="flex flex-wrap items-center gap-x-2 text-[12px] text-muted">
+      <p className="flex flex-wrap items-center gap-x-2 text-[12px] text-secondary">
         {name} <span className="font-medium tabular-nums text-foreground">{estimate}</span>
       </p>
       {coverage ? (

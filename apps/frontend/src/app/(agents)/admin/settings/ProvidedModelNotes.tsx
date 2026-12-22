@@ -87,7 +87,7 @@ export function ProvidedModelNotes({
 
   return (
     <form onSubmit={(event) => void save(event)} aria-describedby={`${id}-intro`} className="mt-2">
-      <p id={`${id}-intro`} className="text-xs leading-5 text-muted">
+      <p id={`${id}-intro`} className="text-xs leading-5 text-secondary">
         {t('adminModels.notes.intro', { max: OPERATOR_MAX_DESCRIPTION_CHARS })}
       </p>
       <ul className="mt-2 divide-y divide-border">
@@ -125,7 +125,7 @@ export function ProvidedModelNotes({
         >
           {busy ? t('connections.busy') : t('adminModels.notes.save')}
         </button>
-        <p role="status" className="text-sm text-muted">
+        <p role="status" className="text-sm text-secondary">
           {saved ? t('adminModels.notes.saved') : ''}
         </p>
       </div>

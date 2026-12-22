@@ -52,7 +52,7 @@ export function RunUsageTab({
     t(own ? 'metric.cacheUnknown' : key);
   return (
     <>
-      <h4 className="text-[12px] font-medium text-muted">
+      <h4 className="text-[12px] font-medium text-secondary">
         {t('runDetails.usageTitle', { number: turnNo })}
       </h4>
       {error ? <ErrorText className="text-[12px]">{error}</ErrorText> : null}
@@ -75,7 +75,7 @@ export function RunUsageTab({
             {recordedCount(usage.runtime.cache_write_tokens, t)}
           </DetailRow>
         </DetailRows>
-        <p className="text-[12px] text-muted">{t('runDetails.usageNote')}</p>
+        <p className="text-[12px] text-secondary">{t('runDetails.usageNote')}</p>
       </DetailSection>
     </>
   );

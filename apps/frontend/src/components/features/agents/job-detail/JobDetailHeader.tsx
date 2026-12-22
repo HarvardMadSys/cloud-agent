@@ -40,7 +40,7 @@ function ForkedFrom({ source }: { source: AgentJob['forkedFrom'] }) {
   if (!source) return null;
   return (
     <span
-      className="agent-conversation-fork min-w-0 truncate text-xs text-muted"
+      className="agent-conversation-fork min-w-0 truncate text-xs text-secondary"
       title={`${t('conversationPage.forkedFrom')} ${source.title}`}
     >
       {t('conversationPage.forkedFrom')}{' '}
@@ -118,7 +118,7 @@ export function JobDetailHeader({
         className="pointer-events-none invisible absolute inset-x-0 top-0 h-4"
       />
       {isArchived ? (
-        <div className="flex items-center gap-2 pt-2 text-xs text-gray-500 dark:text-gray-400">
+        <div className="flex items-center gap-2 pt-2 text-xs text-secondary">
           <Link href="/archived" className="hover:underline">
             {t('sessionArchive.back')}
           </Link>
@@ -138,7 +138,7 @@ export function JobDetailHeader({
             </h1>
             {!isTemporaryWorkspace(job.repo) && (
               <span
-                className="agent-conversation-repo min-w-0 truncate text-xs text-muted"
+                className="agent-conversation-repo min-w-0 truncate text-xs text-secondary"
                 title={job.repo}
               >
                 {job.repo}

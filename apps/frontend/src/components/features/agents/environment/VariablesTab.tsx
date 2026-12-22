@@ -78,7 +78,7 @@ export function VariablesTab({
       {team ? (
         <div className="space-y-1 rounded-lg border border-status-warning/40 bg-status-warning/5 px-3 py-2 text-xs leading-5">
           <p className="text-foreground">{t('environment.teamSecrets', { team: team.name })}</p>
-          <p className="text-muted">{t('environment.teamGlobals')}</p>
+          <p className="text-secondary">{t('environment.teamGlobals')}</p>
         </div>
       ) : null}
       <div className="rounded-lg border border-border">
@@ -94,7 +94,7 @@ export function VariablesTab({
         </button>
         {importing ? (
           <div className="space-y-3 border-t border-border p-3">
-            <p className="text-xs text-muted">{t('environment.importHint')}</p>
+            <p className="text-xs text-secondary">{t('environment.importHint')}</p>
             <textarea
               aria-label={t('environment.dotenv')}
               className="ui-input min-h-28 w-full font-mono text-xs"
@@ -108,14 +108,14 @@ export function VariablesTab({
               }}
             />
             {!value.id && !global ? (
-              <p className="text-xs text-muted">{t('environment.importSavesFirst')}</p>
+              <p className="text-xs text-secondary">{t('environment.importSavesFirst')}</p>
             ) : null}
             {preview ? (
               <ul className="divide-y divide-border rounded-md border border-border text-sm">
                 {preview.map((v) => (
                   <li key={v.name} className="flex flex-wrap items-center gap-2 px-3 py-2">
                     <code className="min-w-0 flex-1 truncate">{v.name}</code>
-                    <span className="text-xs text-muted">
+                    <span className="text-xs text-secondary">
                       {v.operation === 'replace'
                         ? t('environment.importReplace')
                         : t('environment.importAdd')}

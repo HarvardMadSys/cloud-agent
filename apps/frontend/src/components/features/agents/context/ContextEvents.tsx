@@ -117,7 +117,7 @@ export function ContextEvents({
         ))}
       </div>
       {shown.length === 0 ? (
-        <p className="mt-2 rounded-lg border border-border px-3 py-2 text-xs text-muted">
+        <p className="mt-2 rounded-lg border border-border px-3 py-2 text-xs text-secondary">
           {t(kind ? 'context.events.noneOfKind' : 'context.events.none')}
         </p>
       ) : (
@@ -126,7 +126,7 @@ export function ContextEvents({
           className="mt-2 divide-y divide-border rounded-lg border border-border text-xs"
         >
           {drawn.length < shown.length ? (
-            <li className="px-3 py-1.5 text-muted">
+            <li className="px-3 py-1.5 text-secondary">
               <button
                 type="button"
                 onClick={() => setAll(true)}
@@ -156,7 +156,7 @@ export function ContextEvents({
         </ol>
       )}
       {view.events_omitted > 0 ? (
-        <p className="mt-1 text-xs text-muted">
+        <p className="mt-1 text-xs text-secondary">
           {t('context.events.omitted', { count: view.events_omitted.toLocaleString(locale) })}
         </p>
       ) : null}
@@ -220,7 +220,7 @@ function EventRow({
       <div className="min-w-[12rem] flex-1">
         <p className="text-foreground">
           <span className="font-medium">{t(ONE_KIND[event.kind])}</span>
-          <span className="text-muted">
+          <span className="text-secondary">
             {' · '}
             {source ? t(source) : event.source}
             {' · '}
@@ -233,8 +233,10 @@ function EventRow({
             {line}
           </p>
         ))}
-        {event.superseded ? <p className="text-muted">{t('context.events.superseded')}</p> : null}
-        {event.copied ? <p className="text-muted">{t('context.events.copied')}</p> : null}
+        {event.superseded ? (
+          <p className="text-secondary">{t('context.events.superseded')}</p>
+        ) : null}
+        {event.copied ? <p className="text-secondary">{t('context.events.copied')}</p> : null}
       </div>
       <div className="flex shrink-0 flex-wrap gap-1">
         {point && onSelect ? (
@@ -350,7 +352,7 @@ function EventCoverage({ view }: { view: ThreadContextApi }) {
       <summary className="ui-focus-ring cursor-pointer rounded text-foreground">
         {t('context.events.coverage')}
       </summary>
-      <ul className="mt-1 space-y-1 text-muted">
+      <ul className="mt-1 space-y-1 text-secondary">
         {rows.map((row) => (
           <li key={`${row.runtime}:${row.kind}`}>
             <span className="text-foreground">

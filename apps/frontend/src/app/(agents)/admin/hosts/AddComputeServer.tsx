@@ -136,7 +136,7 @@ function SandboxStorage({
   if (prepared) {
     return (
       <Section title="Sandbox storage">
-        <p className="text-xs text-gray-500 dark:text-gray-400">
+        <p className="text-xs text-secondary">
           Sandboxes, workspaces, and session data are stored at{' '}
           <code className="font-mono">{prepared}</code> on the node&apos;s own disk. The node
           prepares it when it first boots, so there is nothing to set.
@@ -161,7 +161,7 @@ function SandboxStorage({
             onChange={(event) => onChange(event.target.value)}
           />
         </Field>
-        <p id={`${id}-help`} className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+        <p id={`${id}-help`} className="mt-1 text-xs text-secondary">
           Absolute path to a mount point on this server, such as a mounted data disk. Sandboxes,
           workspaces, and session data are stored there. On a machine with one disk, bind a folder
           onto itself in /etc/fstab.
@@ -428,7 +428,7 @@ export default function AddComputeServer({
                 />
                 <span className="block h-full rounded-xl border border-gray-200 p-4 peer-checked:border-crimson peer-checked:bg-crimson/5 peer-focus-visible:ring-2 peer-focus-visible:ring-crimson dark:border-white/15 dark:peer-checked:border-crimson-light">
                   <span className="block text-sm font-medium">{item.label}</span>
-                  <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                  <span className="mt-1 block text-xs text-secondary">
                     {item.id === 'existing_ssh'
                       ? 'Connect a machine you already have'
                       : item.modes.includes('provision')
@@ -470,7 +470,7 @@ export default function AddComputeServer({
               onChange={(event) => setName(event.target.value)}
             />
           </Field>
-          <span id="server-name-help" className="block text-xs text-gray-500 dark:text-gray-400">
+          <span id="server-name-help" className="block text-xs text-secondary">
             Name shown in your server list.
           </span>
         </div>
@@ -549,7 +549,7 @@ export default function AddComputeServer({
             </div>
             {!cloud && (
               <>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
+                <p className="text-xs text-secondary">
                   The server needs Ubuntu 22.04, 24.04 or 26.04 on x86-64 with KVM, and the SSH user
                   needs passwordless sudo. Add server checks the machine first and adds nothing
                   until it passes.
@@ -601,7 +601,7 @@ export default function AddComputeServer({
         )}
         <ServerCheckNotice failed={failedCheck} />
         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-white/10">
-          <p className="text-xs text-gray-500 dark:text-gray-400">
+          <p className="text-xs text-secondary">
             {observeOnly
               ? 'Tracks status only. This resource cannot run sandboxes.'
               : 'Access checks and setup run automatically.'}

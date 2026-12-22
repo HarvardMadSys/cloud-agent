@@ -116,7 +116,7 @@ export function ModelSignInCard({
   if (!offer) return null;
   return (
     <div className="mt-4 space-y-2 rounded-xl border border-border p-4">
-      <p className="max-w-2xl text-sm leading-6 text-muted">
+      <p className="max-w-2xl text-sm leading-6 text-secondary">
         {offer.creates_account
           ? t('modelSignIn.setUpDescription')
           : t('modelSignIn.description', { name: offer.name })}

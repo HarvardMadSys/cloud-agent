@@ -170,7 +170,7 @@ function CardDetails({
         aria-expanded={open}
         aria-controls={id}
         onClick={onToggle}
-        className="ui-focus-ring -mx-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-muted hover:bg-surface-hover hover:text-foreground"
+        className="ui-focus-ring -mx-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-secondary hover:bg-surface-hover hover:text-foreground"
       >
         <ChevronIcon
           className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`}
@@ -364,7 +364,7 @@ export function ModelConnectionCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="break-words text-sm font-semibold">{connection.name}</h3>
-          <p className="mt-1 break-all text-xs text-muted">{connection.base_url}</p>
+          <p className="mt-1 break-all text-xs text-secondary">{connection.base_url}</p>
           <p className="mt-1 text-xs text-muted">
             {t(connection.enabled ? 'connections.enabled' : 'connections.disabled')}
           </p>
@@ -457,7 +457,7 @@ export function ModelConnectionCard({
         </div>
       ) : null}
       {said ? (
-        <p role="status" className="mt-3 text-sm text-muted">
+        <p role="status" className="mt-3 text-sm text-secondary">
           {t(said)}
         </p>
       ) : null}

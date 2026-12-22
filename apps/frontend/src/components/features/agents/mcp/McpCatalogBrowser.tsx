@@ -99,7 +99,7 @@ export function McpCatalogBrowser({
           <McpServerIcon name={selected.name} label={selected.label} iconUrl={selected.icon_url} />
           <span>{selected.label}</span>
         </h3>
-        <p className="mt-1 break-all text-xs text-gray-500 dark:text-gray-400">{selected.name}</p>
+        <p className="mt-1 break-all text-xs text-secondary">{selected.name}</p>
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">{selected.description}</p>
         <a
           href={`https://registry.modelcontextprotocol.io/?q=${encodeURIComponent(selected.name)}`}
@@ -156,7 +156,7 @@ export function McpCatalogBrowser({
         ) : null}
         {configuration ? (
           <div className="mt-4">
-            <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+            <p className="mb-3 text-xs text-secondary">
               Configuration from the official MCP Registry · version {selected.version}. Review it
               before adding.
             </p>
@@ -195,7 +195,7 @@ export function McpCatalogBrowser({
           className="mt-2 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 dark:border-white/10 dark:text-gray-100"
         />
       </label>
-      <div className="mb-4 mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
+      <div className="mb-4 mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-secondary">
         <a
           href="https://registry.modelcontextprotocol.io/"
           target="_blank"
@@ -241,7 +241,7 @@ export function McpCatalogBrowser({
         <div>
           <div
             role="status"
-            className="mb-4 flex items-center justify-between gap-3 text-xs text-gray-500 dark:text-gray-400"
+            className="mb-4 flex items-center justify-between gap-3 text-xs text-secondary"
           >
             <span>
               {error
@@ -257,7 +257,7 @@ export function McpCatalogBrowser({
         </div>
       ) : (
         <>
-          <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+          <p className="mb-3 text-xs text-secondary">
             {recommended
               ? 'Selected for common coding workflows. Search or browse all servers for more.'
               : `${data?.total.toLocaleString()} ${query.trim() ? 'matching servers' : 'servers'}`}
@@ -279,10 +279,10 @@ export function McpCatalogBrowser({
                   <McpServerIcon name={entry.name} label={entry.label} iconUrl={entry.icon_url} />
                   <span>{entry.label}</span>
                 </span>
-                <span className="mt-1 block break-all text-[12px] text-gray-500 dark:text-gray-400">
+                <span className="mt-1 block break-all text-[12px] text-secondary">
                   {entry.name}
                 </span>
-                <span className="mt-2 line-clamp-2 text-xs leading-5 text-gray-500 dark:text-gray-400">
+                <span className="mt-2 line-clamp-2 text-xs leading-5 text-secondary">
                   {entry.description}
                 </span>
                 {!entry.configurations.length ? (
@@ -294,7 +294,7 @@ export function McpCatalogBrowser({
             ))}
           </div>
           {!data?.entries.length ? (
-            <p className="py-4 text-sm text-gray-500 dark:text-gray-400">
+            <p className="py-4 text-sm text-secondary">
               {recommended
                 ? 'No recommended servers available. Browse all servers or add a server in the JSON tab.'
                 : 'No matching servers. Try another name or add a server in the JSON tab.'}

@@ -452,7 +452,9 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
               }}
             >
               {signedInAs ? (
-                <div className="truncate px-2.5 pb-1.5 pt-1 text-xs text-muted">{signedInAs}</div>
+                <div className="truncate px-2.5 pb-1.5 pt-1 text-xs text-secondary">
+                  {signedInAs}
+                </div>
               ) : null}
               <Link
                 role="menuitem"

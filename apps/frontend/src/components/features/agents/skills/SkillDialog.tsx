@@ -124,9 +124,7 @@ export function SkillDialog({
             >
               {title}
             </h2>
-            {description ? (
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{description}</p>
-            ) : null}
+            {description ? <p className="mt-1 text-sm text-secondary">{description}</p> : null}
           </div>
           <button
             type="button"
@@ -134,7 +132,7 @@ export function SkillDialog({
             onClick={onClose}
             aria-label="Close skill dialog"
             lang="en"
-            className="shrink-0 rounded-md px-2 py-1 text-sm text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5"
+            className="shrink-0 rounded-md px-2 py-1 text-sm text-secondary hover:bg-gray-100 dark:hover:bg-white/5"
           >
             Close
           </button>
@@ -177,7 +175,7 @@ export function SkillDefault({
       />
       <span>
         Use by default in new tasks
-        <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
+        <span className="mt-0.5 block text-xs text-secondary">
           Choose different skills in each task.
         </span>
       </span>

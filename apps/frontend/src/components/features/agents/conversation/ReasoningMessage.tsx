@@ -46,7 +46,7 @@ export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; bl
         aria-label={t('transcript.reasoningLabel')}
         className="group my-2 w-fit max-w-full rounded-lg border border-gray-200 bg-gray-50 transition-colors hover:border-gray-300 open:w-full dark:border-white/10 dark:bg-white/[0.025] dark:hover:border-white/20"
       >
-        <summary className="flex cursor-pointer list-none items-center gap-2 py-1.5 pl-2.5 pr-3 text-[13px] text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
+        <summary className="flex cursor-pointer list-none items-center gap-2 py-1.5 pl-2.5 pr-3 text-[13px] text-secondary hover:text-foreground">
           <Chevron className="transition-transform group-open:rotate-90" />
           {t('transcript.reasoning')}
         </summary>
@@ -79,7 +79,7 @@ export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; bl
     <div
       data-block-key={blockKey}
       aria-label={t('transcript.reasoningLabel')}
-      className="flex items-center gap-2.5 py-2 text-[13px] text-muted"
+      className="flex items-center gap-2.5 py-2 text-[13px] text-secondary"
     >
       <span className="h-1.5 w-1.5 rounded-full bg-gray-300 dark:bg-gray-600" />
       {t('transcript.reasoningLive')}

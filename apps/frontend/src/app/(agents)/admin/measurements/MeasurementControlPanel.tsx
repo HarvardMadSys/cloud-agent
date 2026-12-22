@@ -545,13 +545,13 @@ export function MeasurementControlPanel({
       </h3>
       <div className="flex flex-wrap items-center justify-between gap-3">
         {control === null ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">
+          <p className="text-sm text-secondary">
             {loading
               ? 'Reading whether measurement is on…'
               : 'Could not read whether measurement is on.'}
           </p>
         ) : (
-          <p className="min-w-0 text-sm text-gray-500 dark:text-gray-400">
+          <p className="min-w-0 text-sm text-secondary">
             <span
               aria-hidden
               className={`mr-2 inline-block h-2 w-2 rounded-full align-middle ${dot}`}
@@ -588,19 +588,17 @@ export function MeasurementControlPanel({
         </p>
       )}
 
-      {reason !== null && <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{reason}</p>}
+      {reason !== null && <p className="mt-2 text-xs text-secondary">{reason}</p>}
 
       {activeRun !== null && control?.stored_samples === 0 && (
-        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        <p className="mt-2 text-xs text-secondary">
           No samples yet. Use a sandbox, open a terminal or browse files, and they will appear
           below.
         </p>
       )}
 
       {changed && control !== null && control.sync_note !== '' && (
-        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-          {sentence(control.sync_note)}
-        </p>
+        <p className="mt-2 text-xs text-secondary">{sentence(control.sync_note)}</p>
       )}
 
       {actionError !== null && <ErrorNotice>{actionError}</ErrorNotice>}
@@ -611,9 +609,7 @@ export function MeasurementControlPanel({
           onSubmit={submitEnable}
         >
           <fieldset>
-            <legend className="text-xs font-medium text-gray-500 dark:text-gray-400">
-              Measure
-            </legend>
+            <legend className="text-xs font-medium text-secondary">Measure</legend>
             <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-2">
               {OPERATION_GROUPS.map(({ group, label }) => (
                 <label
@@ -635,7 +631,7 @@ export function MeasurementControlPanel({
 
           <div className="w-60">
             <label
-              className="block text-xs font-medium text-gray-500 dark:text-gray-400"
+              className="block text-xs font-medium text-secondary"
               htmlFor="measurement-target-host"
             >
               Host

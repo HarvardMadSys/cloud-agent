@@ -345,7 +345,7 @@ function ApplicationSettingsHeader({
         </div>
         <RefreshSettingsButton settings={settings} />
       </div>
-      <p className="mt-2 text-sm leading-6 text-muted">
+      <p className="mt-2 text-sm leading-6 text-secondary">
         View current values or edit a group. Saved changes apply across the deployment.
       </p>
     </>
@@ -489,7 +489,7 @@ export function ApplicationSettingsCategory({
       <div className={showHeading ? 'px-4 sm:px-5' : undefined}>
         <div className="mt-5">
           {!definitions?.some((field) => isSettingVisible(field.key)) && (
-            <p className="py-4 text-sm text-muted">No settings on this page.</p>
+            <p className="py-4 text-sm text-secondary">No settings on this page.</p>
           )}
           {organized.groups.map(({ title, fields }) => (
             <ApplicationSettingGroup
@@ -560,7 +560,7 @@ export default function ApplicationSettings(options: ApplicationSettingsOptions)
                 className={`ui-focus-ring flex min-h-11 shrink-0 items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm font-medium transition-colors ${
                   currentCategory === category
                     ? 'bg-surface text-foreground shadow-sm'
-                    : 'text-muted hover:text-foreground'
+                    : 'text-secondary hover:text-foreground'
                 }`}
               >
                 <span>{category}</span>
@@ -587,7 +587,7 @@ export default function ApplicationSettings(options: ApplicationSettingsOptions)
         </div>
       )}
       {snapshot && groups.size === 0 && (
-        <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-muted">
+        <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-secondary">
           No application settings are available.
         </p>
       )}

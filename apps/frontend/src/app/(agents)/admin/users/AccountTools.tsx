@@ -81,7 +81,7 @@ export function AccountTools() {
               onClick={() => setOpen(false)}
             >
               <span className="font-medium">{t(tool.label)}</span>
-              <span className="text-xs text-muted">{t(tool.hint)}</span>
+              <span className="text-xs text-secondary">{t(tool.hint)}</span>
             </Link>
           ))}
         </div>

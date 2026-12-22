@@ -39,7 +39,7 @@ function CreditLinks({ linkClassName }: { linkClassName: string }) {
 export function HeaderCredit() {
   const t = useT();
   return (
-    <p className="hidden shrink-0 whitespace-nowrap border-l border-border pl-3 font-serif text-[13px] text-muted md:block">
+    <p className="hidden shrink-0 whitespace-nowrap border-l border-border pl-3 font-serif text-[13px] text-secondary md:block">
       <span className="sr-only">{t('credit.builtAt')} </span>
       <CreditLinks linkClassName="ui-focus-ring rounded-sm transition-colors hover:text-accent" />
     </p>

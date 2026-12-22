@@ -77,7 +77,7 @@ export function ToolCallRowText({ reading }: { reading: ToolCallReading }) {
       <span className="mr-2">{reading.path}</span>
       {reading.kind === 'read' ? (
         reading.lines ? (
-          <span className="font-sans text-muted">{lineRangeText(t, reading.lines)}</span>
+          <span className="font-sans text-secondary">{lineRangeText(t, reading.lines)}</span>
         ) : null
       ) : (
         <DiffCounts reading={reading} />
@@ -102,7 +102,8 @@ export function InlineDiff({ reading }: { reading: ChangeReading }) {
   const { lines } = changeDiff(reading);
   // Cutting a single line would hide no more than the note costs.
   const shown = lines.length > DIFF_LINE_LIMIT + 1 ? lines.slice(0, DIFF_LINE_LIMIT) : lines;
-  if (lines.length === 0) return <p className="text-[12px] text-muted">{t('toolCall.noLines')}</p>;
+  if (lines.length === 0)
+    return <p className="text-[12px] text-secondary">{t('toolCall.noLines')}</p>;
   return (
     <div className="min-w-0 space-y-1">
       <pre
@@ -170,7 +171,7 @@ export function OutputTail({ output, stderr }: { output?: string; stderr?: strin
   const { lines, total } = lastLines(source, OUTPUT_TAIL_LINES);
   return (
     <div className="min-w-0 space-y-1">
-      <p className="flex flex-wrap items-baseline gap-x-2 text-[12px] text-gray-500 dark:text-gray-400">
+      <p className="flex flex-wrap items-baseline gap-x-2 text-[12px] text-secondary">
         <span>{t(stderr ? 'toolCall.stderrEnd' : 'toolCall.outputEnd')}</span>
         {total > lines.length ? (
           <span className="text-muted">
@@ -225,7 +226,7 @@ export function ToolCallReadingDetails({
         </span>
         {reading.kind === 'read' ? (
           reading.lines ? (
-            <span className="text-muted">{lineRangeText(t, reading.lines)}</span>
+            <span className="text-secondary">{lineRangeText(t, reading.lines)}</span>
           ) : null
         ) : (
           <DiffCounts reading={reading} />

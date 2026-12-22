@@ -122,7 +122,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
             </Link>
             <Link
               href={`/admin/audit?${new URLSearchParams({ target_type: 'sandbox', target_id: sandboxId }).toString()}`}
-              className="text-sm text-muted hover:underline"
+              className="text-sm text-secondary hover:underline"
             >
               Audit history
             </Link>
@@ -179,7 +179,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
                   ? 'The retained container was removed without an S3 archive. Workspace files and native session history on the host are gone.'
                   : 'Its workspace files and native session history were archived and verified in S3 before the retained container was removed.'}{' '}
                 Live native resume is no longer available.
-                <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                <span className="mt-1 block text-xs text-secondary">
                   Chat history and lifecycle history remain available for administrative audit.
                 </span>
               </div>
@@ -256,7 +256,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
                 ],
               ].map(([label, value]) => (
                 <div key={String(label)} className="min-w-0">
-                  <dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt>
+                  <dt className="text-xs text-secondary">{label}</dt>
                   <dd className="mt-1 break-words text-gray-800 dark:text-gray-200">{value}</dd>
                 </div>
               ))}
@@ -288,7 +288,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
                   >
                     Trajectory
                   </h3>
-                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                  <p className="mt-1 text-sm text-secondary">
                     Recorded lifecycle, ordered from earliest to latest.
                   </p>
                 </div>
@@ -306,7 +306,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
                   ))}
                 </ol>
               ) : (
-                <p className="mt-5 text-sm text-gray-500 dark:text-gray-400">
+                <p className="mt-5 text-sm text-secondary">
                   No lifecycle events are recorded for this sandbox.
                 </p>
               )}
@@ -332,7 +332,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
 
 function DeletionReceipt({ sandbox }: { sandbox: AdminSandbox }) {
   return (
-    <div className={`${CARD} mt-3 break-all p-4 text-xs text-gray-500 dark:text-gray-400`}>
+    <div className={`${CARD} mt-3 break-all p-4 text-xs text-secondary`}>
       <p>
         S3 archive: <code>{sandbox.deletion_archive_key}</code>
       </p>
@@ -389,7 +389,7 @@ function Members({
                 id={member.user_id}
                 className="ml-2 inline-block max-w-56 align-bottom text-xs text-gray-500 dark:text-gray-400"
               />
-              <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+              <span className="mt-1 block text-xs text-secondary">
                 Resident: {member.resident_state ?? 'unknown'} · Context:{' '}
                 {member.context_status ?? 'unknown'} · Agent: {member.native_state ?? 'unknown'}
               </span>
@@ -397,9 +397,7 @@ function Members({
           ))}
         </ul>
       ) : (
-        <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
-          No member sessions are currently attached.
-        </p>
+        <p className="mt-3 text-sm text-secondary">No member sessions are currently attached.</p>
       )}
     </section>
   );
@@ -425,7 +423,7 @@ function TrajectoryEvent({ event }: { event: AdminSandboxTrajectoryEvent }) {
           {event.to_state ? stateLabel(event.to_state) : 'unknown'}
         </p>
       )}
-      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+      <p className="mt-1 text-xs text-secondary">
         Source: {event.source}
         {event.actor_id?.startsWith('admin:') ? (
           <>
@@ -442,7 +440,7 @@ function TrajectoryEvent({ event }: { event: AdminSandboxTrajectoryEvent }) {
         <dl className="mt-3 grid gap-x-5 gap-y-2 rounded-lg bg-gray-50 p-3 text-xs sm:grid-cols-2 dark:bg-white/[0.03]">
           {details.map(([label, value]) => (
             <div key={label} className="min-w-0">
-              <dt className="font-medium text-gray-500 dark:text-gray-400">{eventLabel(label)}</dt>
+              <dt className="font-medium text-secondary">{eventLabel(label)}</dt>
               <dd className="mt-0.5 whitespace-pre-wrap break-words font-mono text-gray-800 dark:text-gray-200">
                 {detailValue(value)}
               </dd>

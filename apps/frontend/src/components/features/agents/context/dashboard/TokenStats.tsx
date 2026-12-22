@@ -254,7 +254,7 @@ export function TokenStats({
     if (unread) words = status === 'loading' ? 'context.loading' : 'dashboard.tokens.failed';
     return (
       <DashCard title={t('dashboard.tokens.title')} notes={notes} aside={aside}>
-        <p className="text-xs text-muted">{t(words)}</p>
+        <p className="text-xs text-secondary">{t(words)}</p>
       </DashCard>
     );
   }
@@ -276,7 +276,7 @@ export function TokenStats({
         onHoverKey={setHover}
         label={t('dashboard.tokens.title')}
       />
-      <p className="mt-3 text-[12px] tabular-nums text-muted">{view.note}</p>
+      <p className="mt-3 text-[12px] tabular-nums text-secondary">{view.note}</p>
     </DashCard>
   );
 }

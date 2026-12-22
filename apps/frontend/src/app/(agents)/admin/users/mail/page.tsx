@@ -170,7 +170,7 @@ function MailList({ reload }: { reload: number }) {
       </div>
       {error && <AccountNotice error>{error}</AccountNotice>}
       {entries?.length === 0 && (
-        <p className="text-sm text-muted">{t('adminAccounts.mail.none')}</p>
+        <p className="text-sm text-secondary">{t('adminAccounts.mail.none')}</p>
       )}
       <ul className="space-y-2">
         {shown?.map((entry) => (

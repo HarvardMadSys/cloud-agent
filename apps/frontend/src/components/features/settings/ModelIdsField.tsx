@@ -183,7 +183,7 @@ export function ModelIdsField({
           {t('connections.invalid.model')}
         </ErrorText>
       ) : null}
-      <p id={`${id}-hint`} className="mt-1 text-xs leading-5 text-muted">
+      <p id={`${id}-hint`} className="mt-1 text-xs leading-5 text-secondary">
         {t('connections.modelsHint', { max })}
       </p>
       {suggest ? (

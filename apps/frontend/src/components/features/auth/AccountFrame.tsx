@@ -35,7 +35,9 @@ export function AccountFrame({
           >
             {title}
           </h2>
-          {description && <p className="mt-2 text-[14.5px] leading-6 text-muted">{description}</p>}
+          {description && (
+            <p className="mt-2 text-[14.5px] leading-6 text-secondary">{description}</p>
+          )}
           <div className="mt-7 space-y-5">{children}</div>
         </section>
       </main>
@@ -46,7 +48,7 @@ export function AccountFrame({
 /** The steps of a flow, the current one marked. */
 export function AccountSteps({ steps, current }: { steps: string[]; current: number }) {
   return (
-    <ol className="mb-5 flex flex-wrap items-center gap-2 text-xs text-muted">
+    <ol className="mb-5 flex flex-wrap items-center gap-2 text-xs text-secondary">
       {steps.map((step, index) => (
         <li
           key={step}
@@ -68,7 +70,7 @@ export function AccountNotice({ error, children }: { error?: boolean; children: 
   return (
     <p
       role={error ? 'alert' : 'status'}
-      className={`rounded-lg border p-3 text-sm leading-6 ${error ? 'border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200' : 'border-border bg-surface-muted text-muted'}`}
+      className={`rounded-lg border p-3 text-sm leading-6 ${error ? 'border-red-300 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200' : 'border-border bg-surface-muted text-secondary'}`}
     >
       {error ? <ErrorIcon className="mr-1.5 align-[-0.15em]" /> : null}
       {children}
@@ -106,7 +108,7 @@ export function AccountField({
       </div>
       {children}
       {hint && (
-        <p className="text-xs leading-5 text-muted" id={`${id}-hint`}>
+        <p className="text-xs leading-5 text-secondary" id={`${id}-hint`}>
           {hint}
         </p>
       )}

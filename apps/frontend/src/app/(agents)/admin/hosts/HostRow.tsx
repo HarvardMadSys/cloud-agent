@@ -144,7 +144,7 @@ function StatusCell({ host, facts }: { host: AgentRunnerHost; facts: HostGroupCa
     <td data-label="Status" className="px-3 py-4">
       <StatusBadge host={host} />
       {host.removal_pending && (
-        <span className="mt-1 block whitespace-nowrap text-[12px] text-gray-500 dark:text-gray-400">
+        <span className="mt-1 block whitespace-nowrap text-[12px] text-secondary">
           {removalProgress(host)}
         </span>
       )}
@@ -203,7 +203,7 @@ function SlotsCell({
             field: the number is the host's number, and an
             operator who wants a different one types it. */}
       {autoscalingManaged ? (
-        <p className="mt-2 max-w-[15rem] text-[12px] text-gray-500 dark:text-gray-400">
+        <p className="mt-2 max-w-[15rem] text-[12px] text-secondary">
           Slots are managed from fresh capacity by auto-scaling.
         </p>
       ) : (

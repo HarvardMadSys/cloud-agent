@@ -241,7 +241,7 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
             {t('teams.requests.title')}
           </h3>
           {requests.length === 0 ? (
-            <p className="mt-2 text-sm text-muted">{t('teams.requests.empty')}</p>
+            <p className="mt-2 text-sm text-secondary">{t('teams.requests.empty')}</p>
           ) : (
             <ul className="mt-2 divide-y divide-border">
               {requests.map((request) => (
@@ -300,7 +300,7 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
               {t('teams.invitations.create')}
             </button>
           </div>
-          <p className="mt-1 text-xs leading-5 text-muted">{t('teams.invitations.help')}</p>
+          <p className="mt-1 text-xs leading-5 text-secondary">{t('teams.invitations.help')}</p>
           {link ? <NewLink link={link} onDone={() => setLink(null)} /> : null}
           {linkLost ? (
             <ErrorText role="alert" className="mt-2 text-sm">
@@ -344,7 +344,7 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
           </button>
         )}
         {owner ? (
-          <p className="mt-2 text-xs leading-5 text-muted">{t('teams.leave.ownerHelp')}</p>
+          <p className="mt-2 text-xs leading-5 text-secondary">{t('teams.leave.ownerHelp')}</p>
         ) : null}
       </section>
     </div>
@@ -391,10 +391,10 @@ function Person({ person }: { person: TeamPerson & { you?: boolean } }) {
       <div className="min-w-0">
         <p className="truncate text-sm text-foreground">
           {nameOf(person)}
-          {person.you ? <span className="text-muted"> {t('teams.members.you')}</span> : null}
+          {person.you ? <span className="text-secondary"> {t('teams.members.you')}</span> : null}
         </p>
         {person.display_name && person.email && person.email !== person.display_name ? (
-          <p className="truncate text-xs text-muted">{person.email}</p>
+          <p className="truncate text-xs text-secondary">{person.email}</p>
         ) : null}
       </div>
     </div>
@@ -457,7 +457,7 @@ function NewLink({ link, onDone }: { link: string; onDone: () => void }) {
           onFocus={(event) => event.target.select()}
         />
       </label>
-      <p className="mt-1 text-xs leading-5 text-muted">{t('teams.invitations.linkHelp')}</p>
+      <p className="mt-1 text-xs leading-5 text-secondary">{t('teams.invitations.linkHelp')}</p>
       <div className="mt-2 flex flex-wrap gap-2">
         <button
           type="button"
@@ -555,7 +555,7 @@ function Confirm({
       className="mt-2 rounded-lg border border-border bg-surface-muted p-3"
     >
       <p className="text-sm font-medium text-foreground">{title}</p>
-      <p className="mt-1 text-xs leading-relaxed text-muted">{description}</p>
+      <p className="mt-1 text-xs leading-relaxed text-secondary">{description}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className={DANGER} disabled={busy} onClick={onConfirm}>
           {confirmLabel}

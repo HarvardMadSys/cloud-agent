@@ -11,7 +11,7 @@ import { useT } from '@/components/providers';
 export function NoReplyNotice({ followUp }: { followUp: boolean }) {
   const t = useT();
   return (
-    <p className="my-2 text-xs text-gray-500 dark:text-gray-400">
+    <p className="my-2 text-xs text-secondary">
       {t('transcript.noReply')}
       {followUp ? ` ${t('transcript.noReplyFollowUp')}` : null}
     </p>

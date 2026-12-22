@@ -174,7 +174,7 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
 const ACTION_WORD = 'hidden [@container(min-width:30rem)]:inline';
 /** A queued message's action: its icon and its name, always shown. */
 const ACTION_BUTTON =
-  'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-muted transition-colors hover:bg-gray-200/70 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10 dark:hover:text-gray-200';
+  'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-secondary transition-colors hover:bg-gray-200/70 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/10';
 const TEXT_BUTTON =
   'rounded-md px-2 py-0.5 text-[12px] text-gray-600 transition-colors hover:bg-gray-200/70 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10';
 const PRIMARY_BUTTON =
@@ -368,7 +368,7 @@ export function PendingMessageQueue({
               aria-expanded={!fold.shut}
               aria-controls={listId}
               onClick={fold.toggle}
-              className="-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs text-gray-500 transition-colors hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+              className="-ml-1 flex shrink-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs text-secondary transition-colors hover:text-foreground"
             >
               <QueueIcon
                 name="chevron"
@@ -413,7 +413,7 @@ export function PendingMessageQueue({
                   className="my-0.5 rounded-lg bg-gray-50 px-2 py-2 dark:bg-white/[0.04]"
                 >
                   {message.prompt !== editor.original ? (
-                    <p className="mb-1.5 flex min-w-0 gap-1.5 text-[12px] text-gray-500 dark:text-gray-400">
+                    <p className="mb-1.5 flex min-w-0 gap-1.5 text-[12px] text-secondary">
                       <span className="shrink-0">{t('queue.latest')}</span>
                       <span className="truncate text-gray-700 dark:text-gray-200">
                         {message.prompt}
@@ -451,7 +451,7 @@ export function PendingMessageQueue({
                     className="w-full resize-none rounded-md border border-gray-200 bg-white px-2 py-1.5 text-xs leading-5 text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:bg-gray-950 dark:text-gray-50"
                   />
                   <div className="mt-1.5 flex items-center gap-1.5">
-                    <span className="min-w-0 flex-1 truncate text-[12px] text-muted">
+                    <span className="min-w-0 flex-1 truncate text-[12px] text-secondary">
                       {t('queue.editHint')}
                     </span>
                     <button
@@ -596,7 +596,7 @@ export function PendingMessageQueue({
               data-message-id={id}
               className="my-0.5 rounded-lg bg-gray-50 px-2 py-2 dark:bg-white/[0.04]"
             >
-              <p className="text-[12px] text-gray-500 dark:text-gray-400">{t('queue.gone')}</p>
+              <p className="text-[12px] text-secondary">{t('queue.gone')}</p>
               <textarea
                 rows={2}
                 readOnly

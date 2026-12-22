@@ -45,7 +45,7 @@ export function ViewTabs({ tab, setTab }: Pick<JobDetailPanels, 'tab' | 'setTab'
           className={`ui-focus-ring relative min-h-9 rounded-sm capitalize transition-colors after:absolute after:inset-x-0 after:bottom-0.5 after:h-[1.5px] after:rounded-full after:transition-colors [@media(pointer:coarse)]:min-h-11 ${
             tab === view
               ? 'text-foreground after:bg-accent'
-              : 'text-muted after:bg-transparent hover:text-foreground'
+              : 'text-secondary after:bg-transparent hover:text-foreground'
           }`}
         >
           {t(VIEW_LABELS[view])}

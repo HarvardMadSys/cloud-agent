@@ -172,7 +172,7 @@ export function WorkspaceTabBar({
                   tab.label
                 )}
                 {tab.key === 'git' && diffCount ? (
-                  <span className="ml-1.5 rounded bg-surface-muted px-1.5 py-0.5 text-[12px] text-muted">
+                  <span className="ml-1.5 rounded bg-surface-muted px-1.5 py-0.5 text-[12px] text-secondary">
                     {diffLabel}
                   </span>
                 ) : null}

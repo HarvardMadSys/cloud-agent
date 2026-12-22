@@ -112,7 +112,7 @@ function PickerTrigger({
           aria-hidden
           // A follow-up composer too narrow for every word leaves it out.
           data-composer-optional=""
-          className={`shrink-0 text-muted ${leadFromSm ? 'hidden sm:inline' : ''}`}
+          className={`shrink-0 text-secondary ${leadFromSm ? 'hidden sm:inline' : ''}`}
         >
           {lead}
         </span>

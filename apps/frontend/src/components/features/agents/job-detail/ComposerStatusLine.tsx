@@ -221,7 +221,7 @@ export function ComposerStatusLine({
   const frame = attached ? 'mx-3 rounded-t-lg border-b-0' : 'mb-2 rounded-lg';
   return (
     <div
-      className={`flex h-7 min-w-0 items-center gap-1.5 border border-border/70 bg-surface-muted px-1.5 text-[12px] leading-4 text-muted ${frame} ${
+      className={`flex h-7 min-w-0 items-center gap-1.5 border border-border/70 bg-surface-muted px-1.5 text-[12px] leading-4 text-secondary ${frame} ${
         progress ? '' : 'max-sm:hidden'
       }`}
     >

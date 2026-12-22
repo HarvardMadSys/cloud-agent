@@ -13,7 +13,7 @@ import { formatTokens } from '@/lib/metricFormat';
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[13px] leading-5 text-muted">{label}</dt>
+      <dt className="text-[13px] leading-5 text-secondary">{label}</dt>
       <dd className="mt-1 text-xl font-semibold leading-7 tracking-[-0.02em] tabular-nums text-foreground">
         {value}
       </dd>
@@ -43,7 +43,7 @@ export function ContextOverview({ view }: { view: ThreadContextApi }) {
         <Fact label={t('context.peak')} value={size(view.peak)} />
       </dl>
       {live ? (
-        <p role="status" className="mt-1 text-muted">
+        <p role="status" className="mt-1 text-secondary">
           {t('context.turnActive')}
         </p>
       ) : null}

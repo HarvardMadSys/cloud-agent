@@ -155,7 +155,7 @@ export default function CapacityChart({
           memory number. */}
       <figcaption className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="text-sm font-semibold text-gray-900 dark:text-gray-50">{title}</span>
-        <span className="text-[12px] text-gray-500 dark:text-gray-400">
+        <span className="text-[12px] text-secondary">
           {highest === null
             ? `· ${countOf(observed, 'observation', 'observations')}`
             : `· Highest observed in range: ${highest.toFixed(1)}%`}
@@ -330,7 +330,7 @@ export default function CapacityChart({
         </svg>
 
         {geometry.points.length === 0 && (
-          <p className="absolute inset-0 flex items-center justify-center px-4 text-center text-xs text-gray-500 dark:text-gray-400">
+          <p className="absolute inset-0 flex items-center justify-center px-4 text-center text-xs text-secondary">
             {stale ? 'No data in this range' : 'History is accumulating'}
           </p>
         )}

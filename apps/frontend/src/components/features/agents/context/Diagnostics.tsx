@@ -44,7 +44,7 @@ export function Diagnostics({ children }: { children: ReactNode }) {
             {open ? '▾' : '▸'}
           </span>
           <span className="text-sm font-semibold text-foreground">{t('context.diagnostics')}</span>
-          <span className="text-[12px] text-muted">{t('context.diagnostics.caption')}</span>
+          <span className="text-[12px] text-secondary">{t('context.diagnostics.caption')}</span>
         </button>
       </h3>
       {/* A display class would override `hidden`, so the folded region has none. */}

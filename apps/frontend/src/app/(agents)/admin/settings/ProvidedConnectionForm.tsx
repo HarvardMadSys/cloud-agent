@@ -104,7 +104,7 @@ function Field({
         </p>
       ) : null}
       {hint ? (
-        <p id={`${id}-hint`} className="mt-1 text-xs leading-5 text-muted">
+        <p id={`${id}-hint`} className="mt-1 text-xs leading-5 text-secondary">
           {hint}
         </p>
       ) : null}
@@ -270,7 +270,7 @@ export function ProvidedConnectionForm({
       </fieldset>
       <div role="status" aria-live="polite">
         {busy && verify ? (
-          <p className="text-sm text-muted">{t('adminModels.form.verifying')}</p>
+          <p className="text-sm text-secondary">{t('adminModels.form.verifying')}</p>
         ) : null}
       </div>
       {error ? (
@@ -299,7 +299,7 @@ export function ProvidedConnectionForm({
           {t('connections.cancel')}
         </button>
       </div>
-      <p className="text-xs leading-5 text-muted">
+      <p className="text-xs leading-5 text-secondary">
         {t(connection ? 'adminModels.form.verifyNote' : 'adminModels.form.createNote')}
       </p>
     </form>
