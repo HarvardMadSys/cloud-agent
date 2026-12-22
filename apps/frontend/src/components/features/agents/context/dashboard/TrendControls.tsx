@@ -153,7 +153,7 @@ export function AdvancedControls({
       // No role or name of its own: the Advanced button names it through
       // aria-controls, and each toggle in it is a named group.
       // A display class would override `hidden`, so the closed group has none.
-      className={open ? 'mb-2 flex flex-wrap items-center gap-1.5' : undefined}
+      className={open ? 'mb-2 flex flex-wrap items-center gap-x-6 gap-y-1.5' : undefined}
     >
       <Toggle
         label={t('dashboard.trend.mode')}

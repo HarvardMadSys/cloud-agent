@@ -1952,9 +1952,9 @@ msgstr "耗时"
 
 #: ../developer/web-app.md
 msgid ""
-"The composer's status line, **Elapsed** in the Trajectory, and the centre"
+"The composer's status line, **Elapsed** in the Trajectory, and the total"
 " of Timing stats in Context"
-msgstr "输入框的状态行、Trajectory 中的 **Elapsed**，以及 Context 中 Timing stats 的中央"
+msgstr "输入框的状态行、Trajectory 中的 **Elapsed**，以及 Context 中 Timing stats 的总数"
 
 #: ../developer/web-app.md
 msgid ""

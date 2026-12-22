@@ -58,7 +58,7 @@ export function Toggle<T extends string>({
           disabled={option.disabled}
           title={option.tip}
           onClick={() => onChange(option.value)}
-          className={`ui-focus-ring rounded py-0.5 transition-colors duration-[var(--ui-duration-fast)] [@media(pointer:coarse)]:min-h-11 ${
+          className={`ui-focus-ring rounded py-0.5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
             value === option.value
               ? 'font-medium text-foreground'
               : 'text-muted hover:text-foreground'

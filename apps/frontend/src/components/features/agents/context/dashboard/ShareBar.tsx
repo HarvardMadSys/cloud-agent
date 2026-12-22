@@ -56,7 +56,7 @@ export function ShareBar({
         {spans.map((span) => (
           <span
             key={span.key}
-            className={`h-full min-w-[3px] transition-opacity duration-[var(--ui-duration-fast)] ${span.bg} ${
+            className={`h-full min-w-[3px] transition-opacity ${span.bg} ${
               hovering && hoverKey !== span.key ? 'opacity-30' : ''
             }`}
             style={{ flex: `${span.pct} 1 0` }}

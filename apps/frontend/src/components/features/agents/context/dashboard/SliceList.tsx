@@ -39,7 +39,7 @@ export function SliceList({
           title={row.tip}
           onMouseEnter={() => onHoverKey?.(row.key)}
           onMouseLeave={() => onHoverKey?.(null)}
-          className={`flex items-center justify-between gap-3 py-1.5 transition-colors duration-[var(--ui-duration-fast)] ${
+          className={`flex items-center justify-between gap-3 py-1.5 transition-colors ${
             hoverKey === row.key ? 'bg-surface-hover' : ''
           } ${row.dim ? 'opacity-60' : ''}`}
         >

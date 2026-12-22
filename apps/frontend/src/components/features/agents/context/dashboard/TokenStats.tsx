@@ -226,7 +226,7 @@ export function TokenStats({
   const [hover, setHover] = useState<string | null>(null);
   const notes = tokenNotes(tokens, stats, t);
   const aside = (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
       <ReportedRates stats={stats} />
       <Toggle
         label={t('dashboard.tokens.basis')}
