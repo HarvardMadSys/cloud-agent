@@ -75,3 +75,14 @@ test('at its default width the workspace names each view in words', async ({ pag
     expect(words.width, name).toBeGreaterThan(10);
   }
 });
+
+test('the Environment view shows the workspace’s environment', async ({ page }) => {
+  const views = await openAt(page, 560);
+
+  await view(views, 'Environment').click();
+
+  await expect(view(views, 'Environment')).toHaveAttribute('aria-selected', 'true');
+  const panel = page.locator('#workspace-panel-environment');
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('No environment');
+});
