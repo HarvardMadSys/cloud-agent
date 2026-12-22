@@ -5,6 +5,7 @@ import { useState, type Ref } from 'react';
 import { RowMenu, type RowMenuItem } from '@/components/ui/RowMenu';
 import { useT } from '@/components/providers';
 import { UrlText } from '@/components/ui/UrlText';
+import { TrashIcon } from '@/components/ui/icons';
 import {
   addConnectionModel,
   CONNECTION_CHANGED,
@@ -22,7 +23,6 @@ import {
 import { APIError } from '@/lib/utils/errors';
 import { useMountedRef } from '@/lib/useMountedRef';
 
-import { TrashIcon } from './icons';
 import { canRecheck, RecheckButton, recheckFailure, type RecheckError } from './ModelRecheck';
 import { ModelRows } from './ModelStatusList';
 import { nearby, OfferedModels, type AddFailure } from './OfferedModels';

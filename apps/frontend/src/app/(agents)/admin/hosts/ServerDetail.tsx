@@ -13,8 +13,8 @@ import type {
   ComputeConnection,
   ComputeOperation,
 } from '@/lib/api/compute';
+import { BackIcon } from '@/components/ui/icons';
 
-import { BackArrow } from '../console';
 import ComputeResourcePanel from './ComputeResourcePanel';
 import RemoveComputeServer from './RemoveComputeServer';
 import ServerAccess from './ServerAccess';
@@ -77,7 +77,7 @@ function BackToOverview({ onBack }: { onBack: () => void }) {
       className="ui-focus-ring mb-4 inline-flex items-center gap-1 rounded text-sm text-secondary hover:text-foreground hover:underline"
       onClick={onBack}
     >
-      <BackArrow />
+      <BackIcon size={14} />
       Overview
     </button>
   );

@@ -16,9 +16,10 @@ import {
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { ForkMenuItem } from '../fork/ForkMenuItem';
-import { DownloadIcon, saveTaskLog } from '../trajectory/taskLog';
+import { saveTaskLog } from '../trajectory/taskLog';
 import type { AgentJob } from '../types';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { DownloadIcon, MoreIcon } from '@/components/ui/icons';
 import { ExitGhost } from '@/lib/exitGhost';
 
 export function ThreadActions({
@@ -184,11 +185,7 @@ export function ThreadActions({
           onKeyDown={popup.triggerKeyDown}
           className="ui-icon-button ui-button-ghost"
         >
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-            <circle cx="5" cy="12" r="1.75" />
-            <circle cx="12" cy="12" r="1.75" />
-            <circle cx="19" cy="12" r="1.75" />
-          </svg>
+          <MoreIcon size={20} />
         </button>
       </Tooltip>
       {open && (
@@ -256,7 +253,7 @@ export function ThreadActions({
             onClick={() => void downloadSessionLog()}
           >
             {t(downloading ? 'taskActions.downloadingLog' : 'taskActions.downloadLog')}
-            <DownloadIcon className="ml-auto h-3.5 w-3.5 text-muted" />
+            <DownloadIcon size={14} className="ml-auto text-muted" />
           </button>
           {error && (
             <ErrorText role="alert" className="px-3 py-2 text-xs">

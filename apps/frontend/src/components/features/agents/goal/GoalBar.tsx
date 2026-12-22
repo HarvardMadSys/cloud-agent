@@ -13,6 +13,7 @@ import { GoalActionsMenu } from './GoalActionsMenu';
 import type { GoalLimitsApi, GoalPauseReason } from '@/lib/api/agents';
 import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { CheckIcon } from '@/components/ui/icons';
 
 const BUTTON = 'ui-button text-[13px] [@media(pointer:coarse)]:min-h-11';
 const PLAIN_BUTTON = `${BUTTON} ui-button-ghost`;
@@ -417,6 +418,7 @@ function ResumeIcon() {
 }
 
 function StatusIcon({ kind }: { kind: 'active' | 'waiting' | 'paused' | 'complete' }) {
+  if (kind === 'complete') return <CheckIcon size={12} />;
   return (
     <svg
       aria-hidden="true"
@@ -426,9 +428,7 @@ function StatusIcon({ kind }: { kind: 'active' | 'waiting' | 'paused' | 'complet
       strokeWidth={1.8}
       className="h-3 w-3 shrink-0"
     >
-      {kind === 'complete' ? (
-        <path strokeLinecap="round" strokeLinejoin="round" d="m5 12 4 4L19 6" />
-      ) : kind === 'paused' ? (
+      {kind === 'paused' ? (
         <path strokeLinecap="round" d="M9 5v14M15 5v14" />
       ) : kind === 'waiting' ? (
         <>

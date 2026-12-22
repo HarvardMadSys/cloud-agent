@@ -2,13 +2,9 @@
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
-import {
-  MENU_EMPTY,
-  MENU_SCROLL,
-  MENU_SEARCH,
-  MENU_SEARCH_INPUT,
-} from '@/components/ui/menuStyles';
+import { MENU_EMPTY, MENU_SCROLL } from '@/components/ui/menuStyles';
 import { SwapFade } from '@/components/ui/SwapFade';
+import { SearchField } from '@/components/ui/SearchField';
 import { PickerOptions } from './PickerOptions';
 
 /** A list longer than this has a search field above it. */
@@ -279,38 +275,26 @@ export function PickerList({
       {searchable ? (
         // A popup draws its label above the field. A list in a panel has nothing
         // there, so its field keeps the inset it has at its sides.
-        <div className={`${MENU_SEARCH} ${close ? '!my-0' : '!mb-0'}`}>
-          <svg
-            aria-hidden
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.6}
-            className="h-3.5 w-3.5 shrink-0 text-muted"
-          >
-            <circle cx="8.5" cy="8.5" r="5.5" />
-            <path strokeLinecap="round" d="m13 13 4 4" />
-          </svg>
-          <input
-            ref={searchField}
-            role="combobox"
-            aria-label={t('picker.search')}
-            aria-expanded="true"
-            aria-controls={`${id}-list`}
-            aria-autocomplete="list"
-            aria-activedescendant={activeId}
-            aria-describedby={noteId}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={t('picker.search')}
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActive('');
-            }}
-            className={`${MENU_SEARCH_INPUT} h-9`}
-          />
-        </div>
+        <SearchField
+          ref={searchField}
+          size="menu"
+          className={close ? '!my-0' : '!mb-0'}
+          type="text"
+          role="combobox"
+          label={t('picker.search')}
+          aria-expanded="true"
+          aria-controls={`${id}-list`}
+          aria-autocomplete="list"
+          aria-activedescendant={activeId}
+          aria-describedby={noteId}
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          onChange={(next) => {
+            setQuery(next);
+            setActive('');
+          }}
+        />
       ) : null}
       <div ref={scroller} className={MENU_SCROLL}>
         <div

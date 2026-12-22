@@ -2,9 +2,9 @@
 
 import { useId, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
-import { CheckIcon } from '@/components/features/settings/icons';
 import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Markdown } from '@/components/ui/Markdown';
+import { CheckIcon } from '@/components/ui/icons';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import {
   recordedAgentStates,
@@ -97,7 +97,7 @@ function TaskMark({ status }: { status?: string }) {
           : 'border-gray-300 text-muted dark:border-gray-600'
       }`}
     >
-      {done ? <CheckIcon className="h-2.5 w-2.5" /> : status === 'in_progress' ? '•' : ''}
+      {done ? <CheckIcon size={12} /> : status === 'in_progress' ? '•' : ''}
     </span>
   );
 }

@@ -3,8 +3,8 @@
 import { useId, useState } from 'react';
 
 import { useT } from '@/components/providers';
+import { GitHubMark, PencilIcon } from '@/components/ui/icons';
 
-import { GitHubMark } from '../composer/GitHubMark';
 import { useFirstRun, type FirstRunStep } from '../firstRun';
 import {
   ArrowIcon,
@@ -25,28 +25,22 @@ const ROW =
 // Under the step's label: past the row's padding, its icon and the gap after it.
 const ROW_PANEL = 'pb-1 pl-[2.125rem] pr-2';
 
-const STEP_PATHS = {
-  // The Models settings entry's chip.
-  model:
-    'M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM9.5 9.5h5v5h-5zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3',
-  task: 'M16.86 4.49a1.5 1.5 0 0 1 2.12 0l.53.53a1.5 1.5 0 0 1 0 2.12L8.53 18.12 4 19.5l1.38-4.53L16.86 4.49Z',
-};
-
 function StepIcon({ step }: { step: FirstRunStep['next'] }) {
-  const className = 'h-4 w-4 shrink-0 text-muted';
-  if (step !== 'model' && step !== 'task') return <GitHubMark className={className} />;
+  if (step === 'task') return <PencilIcon className="text-muted" />;
+  if (step !== 'model') return <GitHubMark className="text-muted" />;
+  // The Models settings entry's chip.
   return (
     <svg
       aria-hidden="true"
-      className={className}
+      className="h-4 w-4 shrink-0 text-muted"
       fill="none"
       viewBox="0 0 24 24"
       stroke="currentColor"
-      strokeWidth={2}
+      strokeWidth={1.8}
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      <path d={STEP_PATHS[step]} />
+      <path d="M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM9.5 9.5h5v5h-5zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3" />
     </svg>
   );
 }

@@ -4,6 +4,7 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useId, useRef, useState, type MouseEvent } from 'react';
 import { useT } from '@/components/providers';
 import { glideAround } from '@/lib/glide';
+import { CheckCircleIcon, CloseIcon } from '@/components/ui/icons';
 import type { ActivityOverview } from './activityOverview';
 import type { ActivityTask } from './toolActivity';
 import {
@@ -48,19 +49,7 @@ function ownClick(event: MouseEvent<HTMLElement>): boolean {
 
 function TodoMark({ status }: { status?: string }) {
   if (status === 'completed') {
-    return (
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.4}
-        className="mt-0.5 h-4 w-4 shrink-0 text-status-success"
-      >
-        <circle cx="8" cy="8" r="6.25" />
-        <path strokeLinecap="round" strokeLinejoin="round" d="m5.5 8.25 1.75 1.75 3.25-3.5" />
-      </svg>
-    );
+    return <CheckCircleIcon className="mt-0.5 text-status-success" />;
   }
   const failed = status === 'failed' || status === 'errored';
   return (
@@ -267,16 +256,7 @@ export function ActivityWindow({
             aria-label={t('activityWindow.close', { name })}
             className={HEADER_BUTTON}
           >
-            <svg
-              aria-hidden="true"
-              className="h-4 w-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={1.8}
-            >
-              <path strokeLinecap="round" d="m6 6 12 12M18 6 6 18" />
-            </svg>
+            <CloseIcon />
           </button>
         </div>
       </header>

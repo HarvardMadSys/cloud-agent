@@ -11,6 +11,7 @@ import type {
 } from '@/lib/api/adminUsage';
 import { formatUsd, formatUsdCost } from '@/lib/money';
 import { saveFile } from '@/lib/saveFile';
+import { DownloadIcon } from '@/components/ui/icons';
 
 import { AccountName, useAccountNames } from '../accountNames';
 import {
@@ -326,7 +327,7 @@ function DownloadRows({ ranking, rows }: { ranking: RankingProps; rows: RankingR
         title={title}
         onClick={download}
       >
-        <DownloadIcon />
+        <DownloadIcon size={14} />
         {label}
       </button>
     </div>
@@ -341,19 +342,6 @@ export function ArrowIcon() {
         strokeLinecap="round"
         strokeLinejoin="round"
         d="M3 8h9.5M8.5 4l4 4-4 4"
-      />
-    </svg>
-  );
-}
-
-function DownloadIcon() {
-  return (
-    <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" className="h-3.5 w-3.5">
-      <path
-        strokeWidth={1.5}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"
       />
     </svg>
   );

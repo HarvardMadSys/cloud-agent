@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 
 import { useLocale } from '@/components/providers/LocaleProvider';
+import { SearchField } from '@/components/ui/SearchField';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 
 import { searchSettingsItems, type SettingsSearchItem } from './settingsSearchIndex';
@@ -32,19 +33,15 @@ export function SettingsSearch({
 
   return (
     <div className="relative w-full sm:w-80 sm:flex-none">
-      <label htmlFor="admin-settings-search" className="sr-only">
-        Search settings
-      </label>
       <div className="flex items-center gap-2">
-        <input
+        <SearchField
           ref={input}
-          id="admin-settings-search"
-          type="search"
+          label="Search settings"
           value={query}
           onFocus={onInteract}
-          onChange={(event) => {
+          onChange={(next) => {
             onInteract();
-            setQuery(event.target.value);
+            setQuery(next);
           }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -57,11 +54,10 @@ export function SettingsSearch({
               select(results[0]);
             }
           }}
-          placeholder="Search settings"
           aria-describedby="admin-settings-search-help"
           aria-controls={searching ? 'admin-settings-search-results' : undefined}
           autoComplete="off"
-          className="ui-input min-w-0 flex-1"
+          className="flex-1"
         />
         {query && (
           <button

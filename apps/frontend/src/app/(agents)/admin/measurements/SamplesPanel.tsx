@@ -4,6 +4,7 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Select } from '@/components/ui/Select';
+import { CloseIcon } from '@/components/ui/icons';
 import {
   listMeasurements,
   type MeasurementFilters,
@@ -18,7 +19,6 @@ import {
   DATA_TH,
   Notice,
   NUMERIC,
-  RemoveIcon,
   SECTION_HEADING,
   Status,
   TABLE_SCROLL,
@@ -177,7 +177,7 @@ export function SamplesPanel({
                 aria-label={`Remove filter: ${chip.label}`}
                 onClick={() => update({ ...chip.clear, measurement: null })}
               >
-                <RemoveIcon />
+                <CloseIcon size={14} />
               </button>
             </span>
           ))}

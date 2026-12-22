@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { SearchField } from '@/components/ui/SearchField';
 import type {
   CommandExecutionApi,
   CommandFilter,
@@ -157,13 +158,13 @@ export function CommandExecutions({
           </div>
           <div className="flex min-h-[220px] min-w-0 flex-1 flex-col lg:min-h-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <input
-                type="search"
+              <SearchField
+                size="sm"
                 value={text}
-                onChange={(event) => setText(event.target.value)}
+                onChange={setText}
                 placeholder={t('executions.search')}
-                aria-label={t('executions.searchLabel')}
-                className="ui-input min-h-7 min-w-0 flex-1 px-2 text-[12px]"
+                label={t('executions.searchLabel')}
+                className="flex-1"
               />
               <div className="flex shrink-0 gap-1" role="group" aria-label={t('executions.sort')}>
                 {COMMAND_SORTS.map((sort) => (

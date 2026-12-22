@@ -7,6 +7,7 @@ import { PaneResizer } from '@/components/features/agents/PaneResizer';
 import { useSectionPath } from '@/components/features/agents/sectionOpening';
 import { SidebarBrand } from '@/components/features/agents/sidebar/SidebarBrand';
 import type { ResizablePane } from '@/components/features/agents/useResizablePane';
+import { BackIcon } from '@/components/ui/icons';
 import { AdminSectionLinks } from './AdminSectionLinks';
 import { adminSectionAt } from './adminSections';
 
@@ -37,16 +38,7 @@ export function AdminSidebar({
             href={backHref}
             className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 text-secondary transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11"
           >
-            <svg
-              aria-hidden="true"
-              className="h-[15px] w-[15px] shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2.1}
-            >
-              <path d="m14 6-6 6 6 6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+            <BackIcon />
             <span className="truncate">{t('settings.backToChats')}</span>
           </Link>
         </div>

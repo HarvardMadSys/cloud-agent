@@ -5,6 +5,7 @@ import { formatBytes } from '@/lib/attachmentLimits';
 import { useT } from '@/components/providers';
 import { useAddedFade } from '../conversation/useArrivals';
 import type { Translator } from '@/lib/i18n/translate';
+import { CloseIcon, FolderIcon } from '@/components/ui/icons';
 import type { AttachmentEntry } from './useAttachments';
 import { useCollapseHeight } from './useCollapseHeight';
 
@@ -63,44 +64,19 @@ function previewable(group: Group): boolean {
   return !group.folder && entry.status !== 'rejected' && Boolean(entry.previewUrl);
 }
 
-function StrokeIcon({ d }: { d: string }) {
+export function FileIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.6}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
       aria-hidden="true"
       className="h-3.5 w-3.5 shrink-0"
     >
-      <path strokeLinecap="round" strokeLinejoin="round" d={d} />
-    </svg>
-  );
-}
-
-export function FolderIcon() {
-  return (
-    <StrokeIcon d="M3 7a2 2 0 0 1 2-2h3.6l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
-  );
-}
-
-export function FileIcon() {
-  return (
-    <StrokeIcon d="M14 3v5h5M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
-  );
-}
-
-function RemoveIcon({ className }: { className: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      aria-hidden="true"
-      className={className}
-    >
-      <path strokeLinecap="round" d="M6 6l12 12M18 6L6 18" />
+      <path d="M14 3v5h5M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
     </svg>
   );
 }
@@ -131,7 +107,7 @@ function FileChip({
       }`}
     >
       <span className={rejected ? 'text-amber-700 dark:text-amber-400' : 'text-muted'}>
-        {group.folder ? <FolderIcon /> : <FileIcon />}
+        {group.folder ? <FolderIcon size={14} /> : <FileIcon />}
       </span>
       <span
         title={group.label}
@@ -162,7 +138,7 @@ function FileChip({
         onClick={(event) => onRemove(group, event.currentTarget)}
         className="shrink-0 rounded text-muted hover:text-gray-700 disabled:opacity-50 dark:hover:text-gray-200"
       >
-        <RemoveIcon className="h-3 w-3" />
+        <CloseIcon size={12} />
       </button>
     </li>
   );
@@ -217,7 +193,7 @@ function ImageThumb({
         onClick={(event) => onRemove(group, event.currentTarget)}
         className="ui-focus-ring absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-gray-900/70 text-white shadow-sm ring-1 ring-white/40 transition-colors hover:bg-gray-900/90 disabled:opacity-50 [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
       >
-        <RemoveIcon className="h-3.5 w-3.5" />
+        <CloseIcon size={14} />
       </button>
     </li>
   );

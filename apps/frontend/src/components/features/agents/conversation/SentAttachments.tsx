@@ -5,7 +5,8 @@
 
 import { useT } from '@/components/providers';
 import { formatBytes } from '@/lib/attachmentLimits';
-import { FileIcon, FolderIcon, fileCountText } from '../attachments/AttachmentStrip';
+import { FolderIcon } from '@/components/ui/icons';
+import { FileIcon, fileCountText } from '../attachments/AttachmentStrip';
 import type { AgentThreadMessage, AttachedFile } from '../types';
 import type { ConversationTurnDescription } from './conversationTurnNavigation';
 
@@ -81,7 +82,9 @@ export function SentAttachments({ files }: { files: AttachedFile[] }) {
           title={t('attach.sentAt', { path: chip.path })}
           className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-gray-200 bg-gray-50 px-2 py-1 dark:border-white/10 dark:bg-white/5"
         >
-          <span className="text-muted">{chip.folder ? <FolderIcon /> : <FileIcon />}</span>
+          <span className="text-muted">
+            {chip.folder ? <FolderIcon size={14} /> : <FileIcon />}
+          </span>
           <span className="truncate font-mono text-[12px] text-gray-700 dark:text-gray-200">
             {chip.label}
           </span>

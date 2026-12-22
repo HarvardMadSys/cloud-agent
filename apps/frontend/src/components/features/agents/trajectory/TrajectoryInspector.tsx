@@ -42,6 +42,7 @@ import { stepLabel } from './trajectoryStepText';
 import type { StepFilter } from './trajectoryNavigation';
 import type { AgentJob } from '../types';
 import { Markdown } from '@/components/ui/Markdown';
+import { CloseIcon } from '@/components/ui/icons';
 import '@/lib/i18n/dictionaries/trajectory';
 
 /**
@@ -399,16 +400,7 @@ function CloseButton({
       title={t('stepDetails.closeTitle')}
       className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted ui-press hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100"
     >
-      <svg
-        aria-hidden="true"
-        className="h-4 w-4"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth={1.8}
-      >
-        <path strokeLinecap="round" strokeLinejoin="round" d="M6 6l12 12M18 6L6 18" />
-      </svg>
+      <CloseIcon />
     </button>
   );
 }

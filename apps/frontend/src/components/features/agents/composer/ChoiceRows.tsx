@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, type KeyboardEvent } from 'react';
-import { Checkmark } from './PickerOptions';
+import { CheckIcon } from '@/components/ui/icons';
 
 const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
@@ -77,7 +77,7 @@ export function ChoiceRows({
             />
             <span className={ROW}>
               <span className="min-w-0 flex-1 truncate">{optionLabels[option] ?? option}</span>
-              {option === value ? <Checkmark /> : null}
+              {option === value ? <CheckIcon /> : null}
             </span>
             {note ? (
               <span id={noteId} hidden>

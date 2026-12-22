@@ -5,6 +5,7 @@
 import { useEffect, useId, useState } from 'react';
 
 import { Select } from '@/components/ui/Select';
+import { SearchField } from '@/components/ui/SearchField';
 
 import { FILTER_ROW, QUICK_VIEW } from '../console';
 import { BUTTON, INPUT, TOOLBAR_SELECT } from '../shared';
@@ -80,17 +81,14 @@ export function AuditFilterForm({
         }}
         className={FILTER_ROW}
       >
-        <label className="flex min-w-0 flex-[1_1_21rem] sm:max-w-sm">
-          <span className="sr-only">Search</span>
-          <input
-            type="search"
-            value={draft.q}
-            maxLength={200}
-            placeholder="Search names, ids, actions, reasons, details"
-            onChange={(event) => edit({ q: event.target.value })}
-            className={`${INPUT} text-ellipsis`}
-          />
-        </label>
+        <SearchField
+          value={draft.q}
+          onChange={(q) => edit({ q })}
+          label="Search"
+          placeholder="Search names, ids, actions, reasons, details"
+          maxLength={200}
+          className="flex-[1_1_22.5rem] sm:max-w-[25.5rem]"
+        />
         <div className="flex min-w-0 flex-[1_1_11rem] sm:max-w-[14rem]">
           <span id={actionLabel} className="sr-only">
             Action

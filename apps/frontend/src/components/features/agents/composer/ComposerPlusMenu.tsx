@@ -20,6 +20,7 @@ import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { useComposerPlacement } from './composerFrame';
 import { MENU_HEADING, MENU_ROW, menuRowClass } from '@/components/ui/menuStyles';
 import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
+import { PlusIcon } from '@/components/ui/icons';
 import {
   COMPOSER_POPOVER_SURFACE,
   COMPOSER_MENU_DETAIL,
@@ -33,36 +34,6 @@ const MENU_PLACEMENT = { width: 280, maxHeight: 480 } as const;
 
 /** A group's label, with less padding so the whole menu fits above New task's box on a laptop. */
 const GROUP_HEADING = `${MENU_HEADING} !pb-0.5 !pt-1`;
-
-/** In the new task's toolbar the plus is 16px, drawn on its own grid. */
-function PlusIcon({ toolbar }: { toolbar?: boolean }) {
-  if (toolbar) {
-    return (
-      <svg
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.4}
-        aria-hidden="true"
-        className="h-4 w-4"
-      >
-        <path strokeLinecap="round" d="M8 3v10M3 8h10" />
-      </svg>
-    );
-  }
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      aria-hidden="true"
-      className="h-[15px] w-[15px]"
-    >
-      <path strokeLinecap="round" d="M12 5v14M5 12h14" />
-    </svg>
-  );
-}
 
 /** A row's 16px line icon. */
 function RowIcon({ children }: { children: ReactNode }) {
@@ -307,7 +278,7 @@ export function ComposerPlusMenu({
           }}
           className={`ui-focus-ring ui-press inline-flex shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50 ${iconButtonSize(toolbar)} ${iconButtonTone(open, toolbar)}`}
         >
-          <PlusIcon toolbar={toolbar} />
+          <PlusIcon />
         </button>
       </Tooltip>
       <input

@@ -10,6 +10,7 @@ import {
   type DatabaseTable,
 } from '@/lib/api/adminDatabase';
 import { Select } from '@/components/ui/Select';
+import { CloseIcon } from '@/components/ui/icons';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import {
@@ -19,7 +20,6 @@ import {
   DATA_TH,
   FINE_PRINT,
   PAGE_STACK,
-  RemoveIcon,
   TABLE_SCROLL,
 } from '../console';
 import { Below, Bone, Outlined } from '../outlines';
@@ -576,7 +576,7 @@ function FilterFields({
           title="Remove filter"
           onClick={onRemove}
         >
-          <RemoveIcon className="h-4 w-4" />
+          <CloseIcon />
         </button>
       </div>
     </div>

@@ -3,9 +3,9 @@
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useState } from 'react';
 import { useT } from '@/components/providers';
-import { CloseIcon } from '@/components/ui/DialogCloseButton';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { Select } from '@/components/ui/Select';
+import { CloseIcon, MoreIcon } from '@/components/ui/icons';
 import type { EnvironmentPhase, EnvironmentVariable, VariableEdit } from '@/lib/api/environments';
 import type { Translator } from '@/lib/i18n/translate';
 
@@ -36,16 +36,6 @@ export function kindOptions(t: Translator) {
     { value: 'secret', label: t('environment.secret') },
     { value: 'ordinary', label: t('environment.ordinary') },
   ];
-}
-
-function MoreIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor">
-      <circle cx="5" cy="12" r="1.6" />
-      <circle cx="12" cy="12" r="1.6" />
-      <circle cx="19" cy="12" r="1.6" />
-    </svg>
-  );
 }
 
 const PHASE_LABELS = {

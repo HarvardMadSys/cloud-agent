@@ -7,6 +7,7 @@ import { saveFile } from '@/lib/saveFile';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { DownloadIcon } from '@/components/ui/icons';
 
 export function WorkspaceDownloadButton({ jobId }: { jobId: string }) {
   const t = useT();
@@ -38,16 +39,7 @@ export function WorkspaceDownloadButton({ jobId }: { jobId: string }) {
         aria-busy={downloading || undefined}
         className="ui-button ui-button-secondary text-[13px] disabled:cursor-wait disabled:opacity-70"
       >
-        <svg
-          aria-hidden="true"
-          className="h-3.5 w-3.5"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={2}
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" />
-        </svg>
+        <DownloadIcon size={14} />
         {downloading ? t('temporaryWorkspace.downloading') : t('temporaryWorkspace.download')}
       </button>
       {error !== null ? (

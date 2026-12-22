@@ -7,6 +7,7 @@ import {
   SLIDING_STRIP,
   useSlidingIndicator,
 } from '@/components/ui/useSlidingIndicator';
+import { CloseIcon, FolderIcon, PlusIcon, TerminalIcon } from '@/components/ui/icons';
 import { useChangeCount } from './changeCount';
 import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
 
@@ -39,23 +40,20 @@ function FullScreenButton({ fullScreen, onToggle }: { fullScreen: boolean; onTog
 
 type FixedTab = 'git' | 'terminal' | 'files' | 'environment';
 
-const TAB_GLYPHS: Record<FixedTab, string[]> = {
+const TAB_GLYPHS: Record<'git' | 'environment', string[]> = {
   git: [
     'M6 3.5v11',
     'M6 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
     'M18 8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
     'M18 8.5a9 9 0 0 1-9 9',
   ],
-  terminal: [
-    'M3.5 6a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V6Z',
-    'm7 9 3 3-3 3m5 0h4',
-  ],
-  files: ['M3 7a2 2 0 0 1 2-2h3.6l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z'],
   environment: ['m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z', 'm4 7.5 8 4.5 8-4.5', 'M12 12v9'],
 };
 
 /** A fixed view's glyph. It stands in for the label when the bar is too narrow for words. */
 function TabIcon({ tab }: { tab: FixedTab }) {
+  if (tab === 'terminal') return <TerminalIcon className="agent-workspace-tab-icon" />;
+  if (tab === 'files') return <FolderIcon className="agent-workspace-tab-icon" />;
   return (
     <svg
       aria-hidden="true"
@@ -64,7 +62,7 @@ function TabIcon({ tab }: { tab: FixedTab }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth="1.8"
       strokeLinecap="round"
       strokeLinejoin="round"
       className="agent-workspace-tab-icon shrink-0"
@@ -194,14 +192,7 @@ export function WorkspaceTabBar({
                   onClick={() => setFocusTab(onClose(tab.chat!.id))}
                   className="ui-icon-button ui-button-ghost mr-1 h-9 w-9 shrink-0 p-2"
                 >
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path
-                      d="m4 4 8 8m0-8-8 8"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                    />
-                  </svg>
+                  <CloseIcon size={14} />
                 </button>
               ) : null}
             </div>
@@ -222,14 +213,7 @@ export function WorkspaceTabBar({
             onClick={() => setFocusTab(onAdd())}
             className="ui-icon-button ui-button-ghost h-9 w-9 shrink-0"
           >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path
-                d="M8 2v12M2 8h12"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
+            <PlusIcon />
           </button>
           {onToggleFullScreen ? (
             <FullScreenButton fullScreen={fullScreen} onToggle={onToggleFullScreen} />
@@ -242,14 +226,7 @@ export function WorkspaceTabBar({
               onClick={onBack}
               className="ui-icon-button ui-button-ghost h-9 w-9 shrink-0"
             >
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path
-                  d="m4 4 8 8m0-8-8 8"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
+              <CloseIcon />
             </button>
           ) : null}
         </div>

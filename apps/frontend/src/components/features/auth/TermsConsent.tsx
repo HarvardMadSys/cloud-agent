@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers/LocaleProvider';
 import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { useModalDialog } from '@/components/ui/useModalDialog';
+import { CheckIcon } from '@/components/ui/icons';
 import { TermsBody, TermsDates, termsLang, type TextTerms } from './TermsDocument';
 import { parseTerms, type ShownTerms } from './termsContent';
 import { ExitGhost } from '@/lib/exitGhost';
@@ -248,19 +249,19 @@ function StatusIcon({ agreed }: { agreed: boolean }) {
       aria-hidden="true"
       className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${agreed ? 'bg-status-success/15 text-status-success' : 'bg-accent/10 text-accent'}`}
     >
-      <svg
-        viewBox="0 0 16 16"
-        className="h-4 w-4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-      >
-        {agreed ? (
-          <path d="M3.5 8.5l3 3 6-7" strokeLinecap="round" strokeLinejoin="round" />
-        ) : (
+      {agreed ? (
+        <CheckIcon />
+      ) : (
+        <svg
+          viewBox="0 0 16 16"
+          className="h-4 w-4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+        >
           <path d="M4.5 2.5h5l2.5 2.5v8.5h-7.5zM6.5 7.5h3.5M6.5 10h3.5" strokeLinejoin="round" />
-        )}
-      </svg>
+        </svg>
+      )}
     </span>
   );
 }

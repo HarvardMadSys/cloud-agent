@@ -1,6 +1,7 @@
 'use client';
 
 import { ErrorText } from '@/components/ui/ErrorText';
+import { CloseIcon } from '@/components/ui/icons';
 import { useId, useState, type KeyboardEvent } from 'react';
 import { useT } from '@/components/providers';
 import { connectionReason, connectionAgentNames } from './modelConnectionDisplay';
@@ -11,14 +12,6 @@ import type { Suggestions } from './useModelSuggestions';
 
 const inputClass =
   'ui-input block min-h-9 w-full min-w-0 rounded-lg font-mono text-sm [@media(pointer:coarse)]:min-h-11';
-
-function RemoveIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3.5 w-3.5">
-      <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" fill="none" />
-    </svg>
-  );
-}
 
 /** One model ID as a chip, with the result of the last refused save, if any. */
 function ModelChip({
@@ -55,7 +48,7 @@ function ModelChip({
         onClick={onRemove}
         className="ui-focus-ring -my-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted hover:text-foreground disabled:opacity-50"
       >
-        <RemoveIcon />
+        <CloseIcon size={14} />
       </button>
     </li>
   );

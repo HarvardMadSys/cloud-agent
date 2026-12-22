@@ -1,9 +1,9 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import { CloseIcon } from '@/components/ui/DialogCloseButton';
 import type { EnvironmentAction } from '@/lib/api/environments';
 import type { TranslationKey, TranslationVars } from '@/lib/i18n/translate';
+import { CloseIcon } from '@/components/ui/icons';
 
 // What the service accepts for an action (`EnvironmentAction` and
 // `EnvironmentScripts` in `cloud_agent_shared/environment.py`). Checked here

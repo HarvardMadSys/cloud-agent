@@ -11,8 +11,8 @@ import {
   MENU_ROW_SELECTED_START,
   MENU_ROW_START,
 } from '@/components/ui/menuStyles';
-import { Check } from '@/components/ui/menuParts';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
+import { CheckIcon } from '@/components/ui/icons';
 
 export type TranscriptPresentation = 'compact' | 'standard' | 'detailed';
 
@@ -180,11 +180,7 @@ function TaskOnlyItem({
               : 'border-border-strong bg-surface'
           }`}
         >
-          {value.taskOnly ? (
-            <svg className="h-2.5 w-2.5" viewBox="0 0 12 12" fill="none" stroke="currentColor">
-              <path d="m2.5 6.5 2.5 2.5 4.5-5" strokeWidth={2} strokeLinecap="round" />
-            </svg>
-          ) : null}
+          {value.taskOnly ? <CheckIcon size={12} /> : null}
         </span>
       </span>
       <span className="min-w-0">
@@ -287,7 +283,7 @@ export function TranscriptPresentationControl({
                 className={value.mode === mode ? MENU_ROW_SELECTED_START : MENU_ROW_START}
               >
                 <span aria-hidden="true" className="mt-0.5 w-4 shrink-0">
-                  {value.mode === mode ? <Check /> : null}
+                  {value.mode === mode ? <CheckIcon /> : null}
                 </span>
                 <span className="min-w-0">
                   <span id={`${id}-${mode}-label`} className="block text-sm">

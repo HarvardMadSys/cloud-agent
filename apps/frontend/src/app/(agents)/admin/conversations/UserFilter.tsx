@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { SuggestionInput } from '@/components/ui/SuggestionInput';
+import { CloseIcon } from '@/components/ui/icons';
 import { listAccounts, type AccountEntry } from '@/lib/api/accounts';
 
 import { TOOLBAR_SELECT } from '../shared';
@@ -180,15 +181,7 @@ export function UserFilter({
           title="Remove the user filter"
           className="ui-icon-button ui-button-ghost shrink-0"
         >
-          <svg
-            aria-hidden
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            className="h-3 w-3"
-          >
-            <path strokeWidth={1.6} strokeLinecap="round" d="M4.5 4.5l7 7m0-7l-7 7" />
-          </svg>
+          <CloseIcon size={12} />
         </button>
       </span>
     );

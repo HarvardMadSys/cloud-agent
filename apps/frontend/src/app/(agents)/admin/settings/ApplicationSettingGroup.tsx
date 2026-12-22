@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
-import { MoreIcon } from '@/components/features/settings/icons';
 import { Select } from '@/components/ui/Select';
 import {
   MENU_ACTIONS,
@@ -11,6 +10,7 @@ import {
   menuRowClass,
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
+import { MoreIcon } from '@/components/ui/icons';
 import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 import { ErrorText } from '@/components/ui/ErrorText';
 

@@ -7,6 +7,7 @@ import type { ThreadCommandsApi } from '@/lib/api/agents';
 import { formatDuration } from '@/lib/metricFormat';
 import { formatShare } from '@/components/features/settings/usagePresent';
 import { CHIP_INK } from '@/components/features/agents/chipInks';
+import { SearchField } from '@/components/ui/SearchField';
 import { clip } from './commandsPresent';
 import { ForkParentLink } from '../../fork/ForkParent';
 
@@ -104,13 +105,13 @@ export function Programs({
           {t('executions.rail.programs', { count: page.programs.length.toLocaleString(locale) })}
         </h4>
         {page.programs.length > 6 || needle ? (
-          <input
-            type="search"
+          <SearchField
+            size="sm"
             value={filterText}
-            onChange={(event) => onFilterText(event.target.value)}
+            onChange={onFilterText}
             placeholder={t('executions.programSearch')}
-            aria-label={t('executions.programSearchLabel')}
-            className="ui-input min-h-6 w-24 shrink-0 px-1.5 text-[12px]"
+            label={t('executions.programSearchLabel')}
+            className="w-32 shrink-0"
           />
         ) : null}
       </div>

@@ -3,6 +3,8 @@
 import { useState, type ReactNode } from 'react';
 
 import { Select } from '@/components/ui/Select';
+import { MoreIcon } from '@/components/ui/icons';
+import { SearchField } from '@/components/ui/SearchField';
 import type { ComputeAllocation, ComputeCatalog, ComputeServerSnapshot } from '@/lib/api/compute';
 
 import {
@@ -153,11 +155,7 @@ function ServerRow({
             className="ui-icon-button ui-button-ghost shrink-0 text-muted"
             onClick={onManage}
           >
-            <svg aria-hidden viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5">
-              <circle cx="4" cy="10" r="1.4" />
-              <circle cx="10" cy="10" r="1.4" />
-              <circle cx="16" cy="10" r="1.4" />
-            </svg>
+            <MoreIcon />
           </button>
         )}
       </td>
@@ -340,13 +338,12 @@ export default function ComputeServerList({
       <ListControls placement={placement}>
         {filtered && (
           <>
-            <input
-              aria-label="Search servers"
-              className={`${inputClass} sm:!w-52`}
-              type="search"
+            <SearchField
+              label="Search servers"
               placeholder="Find a server…"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={setSearch}
+              className="w-full sm:w-52"
             />
             <Select
               aria-label="Filter server source"

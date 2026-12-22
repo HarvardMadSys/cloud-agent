@@ -1,11 +1,11 @@
 'use client';
 
 import { ErrorText } from '@/components/ui/ErrorText';
+import { PencilIcon, TrashIcon } from '@/components/ui/icons';
 import { useId, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { AgentMemory } from '@/lib/api/agentMemory';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { PencilIcon, TrashIcon } from './icons';
 import { SettingsGroup, SettingsLoading, SettingsRow } from './layout';
 
 const CONTENT_LIMIT = 240;

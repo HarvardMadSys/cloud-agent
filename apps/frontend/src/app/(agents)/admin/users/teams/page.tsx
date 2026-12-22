@@ -20,6 +20,7 @@ import {
 } from '@/lib/api/adminTeams';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { SearchField } from '@/components/ui/SearchField';
 
 import { AccountName } from '../../accountNames';
 import { AdminNavigation } from '../../AdminNavigation';
@@ -40,7 +41,7 @@ import {
 import { useQueryFilters } from '../filters';
 import { UsersTabs } from '../UsersTabs';
 import { cannotAct, OWNER_HINT, STANDING_LABELS } from './standing';
-import { accessDenied, AdminRequired, BUTTON, INPUT, LoadMore, Time } from '../../shared';
+import { accessDenied, AdminRequired, BUTTON, LoadMore, Time } from '../../shared';
 
 const STATES: { key: AdminTeamStateFilter; label: string }[] = [
   { key: 'active', label: 'Active' },
@@ -176,17 +177,14 @@ function AdminTeams() {
               setFilters((current) => ({ ...current, q }));
             }}
           >
-            <label className="sr-only" htmlFor="admin-team-search">
-              Search teams
-            </label>
-            <input
-              id="admin-team-search"
-              type="search"
+            <SearchField
+              size="lg"
+              label="Search teams"
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={setDraft}
               placeholder="Team name, team id or member user id"
               maxLength={256}
-              className={`${INPUT} h-9`}
+              className="flex-1"
             />
             <button type="submit" className={`${BUTTON} h-9`}>
               Search

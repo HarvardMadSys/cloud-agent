@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 
 import { Select } from '@/components/ui/Select';
+import { SearchField } from '@/components/ui/SearchField';
 
 import { FILTER_ROW } from '../console';
 import { BUTTON, TOOLBAR_SELECT } from '../shared';
@@ -39,17 +40,13 @@ export function SandboxFilterRow({
   const hasFilters = search !== '' || host !== '' || activity !== 'all';
   return (
     <div className={FILTER_ROW}>
-      <input
-        type="search"
-        aria-label="Search sandboxes"
+      <SearchField
+        label="Search sandboxes"
         value={search}
         disabled={disabled}
         placeholder="Session, repository, owner, host or container…"
-        onChange={(event) => {
-          const next = event.target.value;
-          setFilters((current) => ({ ...current, search: next }));
-        }}
-        className="ui-input min-w-64 max-w-md flex-[1_1_22rem] text-ellipsis px-3 placeholder:text-muted"
+        onChange={(next) => setFilters((current) => ({ ...current, search: next }))}
+        className="min-w-64 max-w-[29.5rem] flex-[1_1_23.5rem]"
       />
       <Select
         aria-label="Sandbox host"

@@ -16,12 +16,7 @@ import { useSkeleton } from '@/lib/useSkeleton';
 import { projectKey } from '@/lib/temporaryWorkspace';
 import { APIError, failureText } from '@/lib/utils/errors';
 import { pollWhileVisible } from '@/lib/visiblePolling';
-import {
-  ArchiveDeleteDialog,
-  ArchiveIcon,
-  SESSION_ERROR_KEYS,
-  scratchJobIds,
-} from './ArchiveControls';
+import { ArchiveDeleteDialog, SESSION_ERROR_KEYS, scratchJobIds } from './ArchiveControls';
 import { ArchiveAutoLoad } from './ArchiveAutoLoad';
 import { ArchiveEmpty, ArchiveLoadFailed, ArchiveNotice, type Notice } from './ArchiveMessages';
 import { ArchiveFilters, ArchivePage } from './ArchivePage';
@@ -31,6 +26,7 @@ import { projectTitle } from './conversations';
 import type { ConversationState } from '../types';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { TrashIcon } from '@/components/ui/icons';
 
 const GROUPS_PER_PAGE = 6;
 const BULK_PAGE_SIZE = 100;
@@ -347,7 +343,7 @@ export function ArchivedTasksView() {
               'ui-button ui-button-secondary ml-auto text-[13px] text-status-error [@media(pointer:coarse)]:min-h-11'
             }
           >
-            <ArchiveIcon name="delete" />
+            <TrashIcon />
             {t(filtered ? 'archive.deleteFiltered' : 'archive.deleteAll')}
           </button>
         ) : null

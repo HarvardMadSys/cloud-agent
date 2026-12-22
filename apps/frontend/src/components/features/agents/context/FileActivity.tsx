@@ -25,6 +25,7 @@ import { FilterChip } from './FilterChip';
 import { FILTER_LABEL, SORT_LABEL } from './fileActivityPresent';
 import { usePagedRead } from './usePagedRead';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { SearchField } from '@/components/ui/SearchField';
 
 const PAGE = 25;
 const FILE_SEARCH_DEBOUNCE_MS = 250;
@@ -146,13 +147,12 @@ export function FileActivity({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 px-3 pt-2 pb-2">
-          <input
-            type="search"
+          <SearchField
+            size="sm"
             value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            placeholder={t('files.searchPlaceholder')}
-            aria-label={t('files.searchPlaceholder')}
-            className="ui-focus-ring h-7 min-w-0 flex-1 basis-[calc(100%-0.5rem)] rounded-md border border-border bg-surface px-2 text-[12px] text-foreground placeholder:text-muted sm:basis-0"
+            onChange={setTyped}
+            label={t('files.searchPlaceholder')}
+            className="flex-1 basis-[calc(100%-0.5rem)] sm:basis-0"
           />
           <SegmentedControl
             kind="pressed"
