@@ -56,6 +56,9 @@ UNTRACKED = re.compile(
 _ROOT = str(ROOT)
 _PREFIX = _ROOT + os.sep
 _LISTINGS = frozenset({"os.listdir", "os.scandir", "glob.glob", "glob.glob/2"})
+#: The import system lists a directory on `sys.path` again whenever an entry in it
+#: came or went, inside whichever test imports next. No test asked for that.
+_IMPORT_SYSTEM = "<frozen importlib._bootstrap_external>"
 _PROCESSES = frozenset({"subprocess.Popen", "os.posix_spawn", "os.system"})
 #: Git's global options that take a path, and the others that take a value.
 _GIT_PATH_OPTIONS = frozenset({"-C", "--git-dir", "--work-tree"})
@@ -98,6 +101,8 @@ def _audit(event: str, args: tuple[Any, ...]) -> None:
         if relative is not None and WATCHED.search(relative):
             _record("opens", relative)
     elif event in _LISTINGS:
+        if sys._getframe(1).f_code.co_filename == _IMPORT_SYSTEM:
+            return
         relative = _inside(args[0] if args else ".")
         if relative is not None and (relative in ANCESTORS or WATCHED.search(relative)):
             _record("lists", relative)
