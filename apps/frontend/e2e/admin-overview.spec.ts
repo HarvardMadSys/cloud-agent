@@ -298,6 +298,27 @@ test.describe('beside the task list at 1,100px', () => {
     expect(await spill(page)).toBe(0);
   });
 
+  test('the headline figures fill two rows of three, each row in line with the page', async ({
+    page,
+  }) => {
+    await page.goto('/admin');
+    await expect(page.getByRole('link', { name: 'Security checks passed: 1 of 6' })).toBeVisible();
+    const left = (await page.getByRole('heading', { level: 1 }).boundingBox())!.x;
+    const labels = await page.locator('dl[aria-label="Headline figures"] dt').evaluateAll((terms) =>
+      terms.map((term) => ({
+        x: term.getBoundingClientRect().x,
+        y: term.getBoundingClientRect().y,
+      })),
+    );
+    expect(labels).toHaveLength(6);
+    const rows = [labels.slice(0, 3), labels.slice(3)];
+    for (const row of rows) {
+      expect(new Set(row.map(({ y }) => y)).size).toBe(1);
+      expect(row[0].x).toBeCloseTo(left, 1);
+    }
+    expect(rows[1][0].y).toBeGreaterThan(rows[0][0].y);
+  });
+
   test("a status's words share a baseline with the text beside them", async ({ page }) => {
     await page.goto('/admin');
     const rows = [

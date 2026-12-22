@@ -1,7 +1,8 @@
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { Children, type ReactNode } from 'react';
 
 import { CopyableId } from './CopyableId';
+import styles from './StatStrip.module.css';
 
 // What the admin pages are drawn with: flat tables on the page itself, a strip
 // of headline figures, underlined view tabs and one row of filters. A page
@@ -85,12 +86,15 @@ export function Meter({ share, className = 'w-14' }: { share: number; className?
 /** A strip of headline figures, divided by hairlines, with no frame. */
 export function StatStrip({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <dl
-      aria-label={label}
-      className="grid grid-cols-2 gap-y-5 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]"
-    >
-      {children}
-    </dl>
+    <div className={styles.strip}>
+      <dl
+        aria-label={label}
+        data-count={Children.toArray(children).length}
+        className={styles.figures}
+      >
+        {children}
+      </dl>
+    </div>
   );
 }
 
@@ -107,7 +111,7 @@ export function Stat({
   note?: ReactNode;
 }) {
   return (
-    <div className="border-l border-border px-5 first:border-l-0 first:pl-0 max-sm:odd:border-l-0 max-sm:odd:pl-0">
+    <div>
       <dt className="text-xs leading-5 text-secondary">{label}</dt>
       <dd className="mt-1">
         <span className="text-2xl font-semibold leading-8 tracking-[-0.02em] tabular-nums text-foreground">
