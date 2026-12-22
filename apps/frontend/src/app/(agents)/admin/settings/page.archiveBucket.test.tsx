@@ -16,24 +16,10 @@ import { runnerHost } from '@/test/runnerHost';
 import AdminSettingsPage from './page';
 import { applicationSnapshot, sandboxArchiveSettings } from './settingsTestFixtures';
 
-// The archive card on the Sandbox tab saves through its review. The archive
-// bucket is set once: the control plane refuses a change with a typed 409.
-// The archive card says why beside the bucket, so the Sandbox tab, which says
-// why any other save was refused, does not say it again.
+// The archive card says why beside the bucket, so the Sandbox tab does not say it again.
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams('tab=sandbox'),
-}));
-vi.mock('@/components/providers', () => ({
-  useAuth: () => ({
-    state: {
-      user: {
-        id: 'admin-a',
-        role: 'free',
-        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
-      },
-    },
-  }),
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
@@ -68,7 +54,6 @@ const REFUSAL =
   'only in that bucket. Moving a deployment to another bucket is not supported.';
 const LOCKED = new APIError('archive_bucket_locked', REFUSAL, 409);
 
-/** Watch for the page's 30-second reads; what this returns runs them now. */
 function watchReads() {
   const timers = vi.spyOn(globalThis, 'setInterval');
   return async function readAgain() {
@@ -81,13 +66,11 @@ function watchReads() {
 
 const CARD = 'Sandbox archives';
 
-/** Waits for the open review to say why its save was refused, then goes back to editing. */
 async function backFromRefusal(review: HTMLElement) {
   await within(review).findByRole('alert');
   fireEvent.click(within(review).getByRole('button', { name: 'Back to editing' }));
 }
 
-/** Ask for another bucket and wait for the page's answer; a refusal goes back to editing. */
 async function saveBucket(bucket: string) {
   const field = await screen.findByLabelText('S3 bucket');
   startEditing(CARD);
@@ -97,7 +80,6 @@ async function saveBucket(bucket: string) {
   return field;
 }
 
-/** Opens the archive card for editing once read, and its Advanced section when `advanced`. */
 async function editArchives(advanced = false) {
   const maximum = await screen.findByLabelText('Maximum archive bytes');
   if (advanced) fireEvent.click(within(maximum.closest('details')!).getByText('Advanced'));
@@ -174,8 +156,7 @@ describe('a refused archive bucket change', () => {
     await readAgain();
     expect(screen.getByRole('alert')).toHaveTextContent(REFUSAL);
 
-    // Another administrator saved meanwhile: the draft is stale, and the
-    // refusal answered the revision before.
+    // Another administrator saved meanwhile: the draft is stale.
     read.mockResolvedValue({ ...ARCHIVES, max_archive_bytes: 1_073_741_824, revision: 2 });
     await readAgain();
     await waitFor(() => expect(screen.queryByText(REFUSAL)).not.toBeInTheDocument());
@@ -216,7 +197,6 @@ describe('a refused archive bucket change', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(field).toHaveValue('example-archives');
 
-    // A refused bucket goes with its draft too: the next edit starts without it.
     await saveBucket('other-archives');
     await screen.findByText(REFUSAL);
     fireEvent.click(screen.getByRole('button', { name: `Cancel editing ${CARD}` }));
@@ -264,7 +244,6 @@ describe('saving the archive card', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Sandbox archives enabled.');
     expect(screen.getByLabelText('Enable sandbox archives')).toBeChecked();
     expect(screen.getByText(/Waiting for runner-a/)).toBeInTheDocument();
-    // Saved, the card is read-only again, with focus on its Edit.
     expect(screen.getByRole('button', { name: `Edit ${CARD}` })).toHaveFocus();
   });
 

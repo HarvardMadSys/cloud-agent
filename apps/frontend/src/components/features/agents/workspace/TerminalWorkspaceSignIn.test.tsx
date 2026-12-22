@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
+import type { ComponentProps } from 'react';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,42 +19,11 @@ import {
 import { terminal, terminalListing, openedTerminal } from '@/test/terminals';
 
 import { TerminalWorkspace } from './TerminalWorkspace';
+import { held } from '@/test/heldRequest';
 
-// A chat that runs its agent on the owner's own subscription signs in with the
-// agent's own login, in a terminal of its own. The terminal itself is covered
-// in `./TerminalWorkspace.test.tsx`; this stands xterm in with what a pane needs.
+vi.mock('@xterm/xterm', () => import('@/test/xterm'));
 
-vi.mock('@xterm/xterm', () => ({
-  Terminal: class MockTerminal {
-    options: Record<string, unknown>;
-    rows = 24;
-    cols = 80;
-    write = vi.fn((_data: unknown, callback?: () => void) => callback?.());
-    writeln = vi.fn();
-    reset = vi.fn();
-    focus = vi.fn();
-    dispose = vi.fn();
-
-    constructor(options: Record<string, unknown>) {
-      this.options = options;
-    }
-
-    loadAddon() {}
-    open() {}
-    onData() {
-      return { dispose: vi.fn() };
-    }
-    onBinary() {
-      return { dispose: vi.fn() };
-    }
-  },
-}));
-
-vi.mock('@xterm/addon-fit', () => ({
-  FitAddon: class MockFitAddon {
-    fit = vi.fn();
-  },
-}));
+vi.mock('@xterm/addon-fit', () => import('@/test/xterm'));
 
 vi.mock('@/lib/api/agents', () => ({
   openAgentTerminal: vi.fn(),
@@ -158,16 +128,39 @@ describe('TerminalWorkspace sign-in', () => {
   });
 });
 
-// The failed turn's own Sign in asks the Terminal tab for the same sign-in, and
-// sends its message again once the login succeeds: the tab starts the sign-in
-// once, and reports only a login that exits 0.
-/** What a terminal's stream reports to its pane; a test keeps it to end the terminal later. */
-type StreamOptions = Parameters<typeof streamAgentTerminal>[2];
-
 describe('TerminalWorkspace sign-in the page asks for', () => {
   const CODEX = { account: 'ChatGPT', agent: 'Codex', runtime: 'codex' };
+  const signedIn = vi.fn();
+
+  const panel = (props: Partial<ComponentProps<typeof TerminalWorkspace>> = {}) => (
+    <TerminalWorkspace jobId="job-1" active signIn={CODEX} onSignedIn={signedIn} {...props} />
+  );
+
+  function loginsSucceed() {
+    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
+      opts.onAttached({ seq: 0 });
+      opts.onExit({ seq: 1, exit_code: 0 });
+    });
+  }
+
+  /** What each terminal's stream reports to its pane, for the test to end it later. */
+  function heldLogins() {
+    const streams = new Map<string, Parameters<typeof streamAgentTerminal>[2]>();
+    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, terminalId, opts) => {
+      streams.set(terminalId, opts);
+      opts.onAttached({ seq: 0 });
+    });
+    return streams;
+  }
+
+  async function pressSignIn() {
+    const signIn = await screen.findByRole('button', { name: 'Sign in to ChatGPT' });
+    await waitFor(() => expect(signIn).toBeEnabled());
+    fireEvent.click(signIn);
+  }
 
   beforeEach(() => {
+    signedIn.mockReset();
     vi.mocked(listAgentTerminals).mockReset().mockResolvedValue(terminalListing([]));
     vi.mocked(openAgentTerminal)
       .mockReset()
@@ -189,12 +182,8 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
   });
 
   it('waits for the listing, which says whether a slot is free, then starts the sign-in once, and says it has', async () => {
-    let answer: (listing: AgentTerminalListApi) => void = () => {};
-    vi.mocked(listAgentTerminals).mockReturnValue(
-      new Promise((resolve) => {
-        answer = resolve;
-      }),
-    );
+    const answer = held<AgentTerminalListApi>();
+    vi.mocked(listAgentTerminals).mockReturnValue(answer.promise);
     const handled = vi.fn();
     const asked = () => (
       <TerminalWorkspace
@@ -208,24 +197,19 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
     const view = render(asked());
     await waitFor(() => expect(listAgentTerminals).toHaveBeenCalled());
     expect(openAgentTerminal).not.toHaveBeenCalled();
-    await act(async () => answer(terminalListing([])));
+    await answer.answer(terminalListing([]));
 
     await screen.findByRole('application', { name: 'Terminal 1 terminal' });
     expect(openAgentTerminal).toHaveBeenCalledOnce();
     expect(openAgentTerminal).toHaveBeenCalledWith('job-1', expect.anything(), { signIn: true });
     expect(handled).toHaveBeenCalledWith(1);
 
-    // The same request again starts nothing more.
     view.rerender(asked());
     expect(openAgentTerminal).toHaveBeenCalledOnce();
   });
 
   it('shows the login still running instead of starting a second one', async () => {
-    const streams = new Map<string, StreamOptions>();
-    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, terminalId, opts) => {
-      streams.set(terminalId, opts);
-      opts.onAttached({ seq: 0 });
-    });
+    const streams = heldLogins();
     vi.mocked(openAgentTerminal)
       .mockResolvedValueOnce(openedTerminal(terminal('sign-in-1')))
       .mockResolvedValueOnce(openedTerminal(terminal('shell')))
@@ -242,7 +226,6 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
     );
     const view = render(asked(1));
     await waitFor(() => expect(streams.has('sign-in-1')).toBe(true));
-    // A shell opened since takes the pane.
     const shell = screen.getByRole('button', { name: 'New terminal' });
     await waitFor(() => expect(shell).toBeEnabled());
     fireEvent.click(shell);
@@ -259,7 +242,6 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
     );
     expect(openAgentTerminal).toHaveBeenCalledTimes(2);
 
-    // Once that login has ended, without signing in, a new request starts another.
     act(() => streams.get('sign-in-1')?.onExit({ seq: 1, exit_code: 1 }));
     view.rerender(asked(3));
     await waitFor(() => expect(openAgentTerminal).toHaveBeenCalledTimes(3));
@@ -270,11 +252,7 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
   });
 
   it('keeps the request while every slot is taken, and starts it once one frees', async () => {
-    const streams = new Map<string, StreamOptions>();
-    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, terminalId, opts) => {
-      streams.set(terminalId, opts);
-      opts.onAttached({ seq: 0 });
-    });
+    const streams = heldLogins();
     vi.mocked(listAgentTerminals).mockResolvedValue(
       terminalListing([terminal('shell')], { max_sessions: 1 }),
     );
@@ -291,54 +269,24 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
   });
 
   it('never counts a login closed by hand, even one that reports 0 as it closes', async () => {
-    const signedIn = vi.fn();
-    const streams = new Map<string, StreamOptions>();
-    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, terminalId, opts) => {
-      streams.set(terminalId, opts);
-      opts.onAttached({ seq: 0 });
-    });
-    let closed: () => void = () => {};
-    vi.mocked(deleteAgentTerminal).mockReturnValue(
-      new Promise<void>((resolve) => {
-        closed = resolve;
-      }),
-    );
-    render(
-      <TerminalWorkspace
-        jobId="job-1"
-        active
-        signIn={CODEX}
-        signInRequest={1}
-        onSignedIn={signedIn}
-      />,
-    );
+    const streams = heldLogins();
+    const closed = held<void>();
+    vi.mocked(deleteAgentTerminal).mockReturnValue(closed.promise);
+    render(panel({ signInRequest: 1 }));
     await waitFor(() => expect(streams.has('term-1')).toBe(true));
     fireEvent.click(await screen.findByRole('button', { name: /^Kill / }));
     act(() => streams.get('term-1')?.onExit({ seq: 1, exit_code: 0 }));
-    await act(async () => closed());
+    await closed.answer();
     expect(signedIn).not.toHaveBeenCalled();
   });
 
   it('still counts a login it could not close', async () => {
-    const signedIn = vi.fn();
-    const streams = new Map<string, StreamOptions>();
-    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, terminalId, opts) => {
-      streams.set(terminalId, opts);
-      opts.onAttached({ seq: 0 });
-    });
+    const streams = heldLogins();
     vi.mocked(deleteAgentTerminal).mockRejectedValueOnce(new Error('not closed'));
     vi.mocked(listAgentTerminals)
       .mockResolvedValueOnce(terminalListing([]))
       .mockResolvedValue(terminalListing([terminal('term-1')]));
-    render(
-      <TerminalWorkspace
-        jobId="job-1"
-        active
-        signIn={CODEX}
-        signInRequest={1}
-        onSignedIn={signedIn}
-      />,
-    );
+    render(panel({ signInRequest: 1 }));
     await waitFor(() => expect(streams.has('term-1')).toBe(true));
     fireEvent.click(await screen.findByRole('button', { name: /^Kill / }));
     expect(await screen.findByRole('alert')).toHaveTextContent('not closed');
@@ -348,29 +296,15 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
   });
 
   it('leaves a requested sign-in that could not open to the tab’s own button', async () => {
-    const signedIn = vi.fn();
     vi.mocked(openAgentTerminal)
       .mockRejectedValueOnce(new Error('no room'))
       .mockResolvedValueOnce(openedTerminal(terminal('sign-in')));
-    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
-      opts.onAttached({ seq: 0 });
-      opts.onExit({ seq: 1, exit_code: 0 });
-    });
-    render(
-      <TerminalWorkspace
-        jobId="job-1"
-        active
-        signIn={CODEX}
-        signInRequest={1}
-        onSignedIn={signedIn}
-      />,
-    );
+    loginsSucceed();
+    render(panel({ signInRequest: 1 }));
     expect(await screen.findByRole('alert')).toHaveTextContent('no room');
     expect(openAgentTerminal).toHaveBeenCalledOnce();
 
-    const signIn = screen.getByRole('button', { name: 'Sign in to ChatGPT' });
-    await waitFor(() => expect(signIn).toBeEnabled());
-    fireEvent.click(signIn);
+    await pressSignIn();
     await waitFor(() => expect(signedIn).toHaveBeenCalledOnce());
     expect(openAgentTerminal).toHaveBeenCalledTimes(2);
   });
@@ -398,113 +332,50 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
   });
 
   it('reports a sign-in whose login succeeded', async () => {
-    const signedIn = vi.fn();
-    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
-      opts.onAttached({ seq: 0 });
-      opts.onExit({ seq: 1, exit_code: 0 });
-    });
-    render(<TerminalWorkspace jobId="job-1" active signIn={CODEX} onSignedIn={signedIn} />);
-    const signIn = await screen.findByRole('button', { name: 'Sign in to ChatGPT' });
-    await waitFor(() => expect(signIn).toBeEnabled());
-    fireEvent.click(signIn);
+    loginsSucceed();
+    render(panel());
+    await pressSignIn();
     await waitFor(() => expect(signedIn).toHaveBeenCalledOnce());
     await waitFor(() => expect(deleteAgentTerminal).toHaveBeenCalledWith('job-1', 'term-1'));
     expect(signedIn).toHaveBeenCalledOnce();
-    // Not kept for the owner's other chats: nothing to keep.
     expect(keepAgentSignIn).not.toHaveBeenCalled();
   });
 
   it('keeps a kept sign-in for the owner’s other chats before it reports it', async () => {
-    const signedIn = vi.fn();
-    let kept: (value: boolean) => void = () => {};
-    vi.mocked(keepAgentSignIn).mockReturnValue(
-      new Promise((resolve) => {
-        kept = resolve;
-      }),
-    );
-    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
-      opts.onAttached({ seq: 0 });
-      opts.onExit({ seq: 1, exit_code: 0 });
-    });
-    render(
-      <TerminalWorkspace
-        jobId="job-1"
-        active
-        signIn={{ ...CODEX, kept: true }}
-        onSignedIn={signedIn}
-      />,
-    );
-    const signIn = await screen.findByRole('button', { name: 'Sign in to ChatGPT' });
-    await waitFor(() => expect(signIn).toBeEnabled());
-    fireEvent.click(signIn);
+    const kept = held<boolean>();
+    vi.mocked(keepAgentSignIn).mockReturnValue(kept.promise);
+    loginsSucceed();
+    render(panel({ signIn: { ...CODEX, kept: true } }));
+    await pressSignIn();
     await waitFor(() => expect(keepAgentSignIn).toHaveBeenCalledWith('job-1'));
-    // The failed message goes again only once the sign-in is kept.
     expect(signedIn).not.toHaveBeenCalled();
-    await act(async () => kept(true));
+    await kept.answer(true);
     expect(signedIn).toHaveBeenCalledOnce();
     expect(keepAgentSignIn).toHaveBeenCalledOnce();
   });
 
   it('reports a kept sign-in to no other chat once the page moved on', async () => {
-    const signedIn = vi.fn();
-    let kept: (value: boolean) => void = () => {};
-    vi.mocked(keepAgentSignIn).mockReturnValue(
-      new Promise((resolve) => {
-        kept = resolve;
-      }),
-    );
-    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
-      opts.onAttached({ seq: 0 });
-      opts.onExit({ seq: 1, exit_code: 0 });
-    });
-    const view = render(
-      <TerminalWorkspace
-        jobId="job-1"
-        active
-        signIn={{ ...CODEX, kept: true }}
-        onSignedIn={signedIn}
-      />,
-    );
-    const signIn = await screen.findByRole('button', { name: 'Sign in to ChatGPT' });
-    await waitFor(() => expect(signIn).toBeEnabled());
-    fireEvent.click(signIn);
+    const kept = held<boolean>();
+    vi.mocked(keepAgentSignIn).mockReturnValue(kept.promise);
+    loginsSucceed();
+    const view = render(panel({ signIn: { ...CODEX, kept: true } }));
+    await pressSignIn();
     await waitFor(() => expect(keepAgentSignIn).toHaveBeenCalledWith('job-1'));
-    view.rerender(
-      <TerminalWorkspace
-        jobId="job-2"
-        active
-        signIn={{ ...CODEX, kept: true }}
-        onSignedIn={signedIn}
-      />,
-    );
-    await act(async () => kept(true));
+    view.rerender(panel({ jobId: 'job-2', signIn: { ...CODEX, kept: true } }));
+    await kept.answer(true);
     expect(signedIn).not.toHaveBeenCalled();
   });
 
   it('still reports a kept sign-in that could not be kept at once', async () => {
-    const signedIn = vi.fn();
     vi.mocked(keepAgentSignIn).mockRejectedValue(new Error('unavailable'));
-    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, _terminal, opts) => {
-      opts.onAttached({ seq: 0 });
-      opts.onExit({ seq: 1, exit_code: 0 });
-    });
-    render(
-      <TerminalWorkspace
-        jobId="job-1"
-        active
-        signIn={{ ...CODEX, kept: true }}
-        onSignedIn={signedIn}
-      />,
-    );
-    const signIn = await screen.findByRole('button', { name: 'Sign in to ChatGPT' });
-    await waitFor(() => expect(signIn).toBeEnabled());
-    fireEvent.click(signIn);
+    loginsSucceed();
+    render(panel({ signIn: { ...CODEX, kept: true } }));
+    await pressSignIn();
     await waitFor(() => expect(signedIn).toHaveBeenCalledOnce());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('reports neither a login that failed nor a shell that ended', async () => {
-    const signedIn = vi.fn();
     vi.mocked(openAgentTerminal).mockImplementation(async (_job, _size, options) =>
       openedTerminal(terminal(options?.signIn ? 'sign-in' : 'shell')),
     );
@@ -512,16 +383,14 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
       opts.onAttached({ seq: 0 });
       opts.onExit({ seq: 1, exit_code: terminalId === 'sign-in' ? 1 : 0 });
     });
-    render(<TerminalWorkspace jobId="job-1" active signIn={CODEX} onSignedIn={signedIn} />);
+    render(panel());
 
     const shell = await screen.findByRole('button', { name: 'New terminal' });
     await waitFor(() => expect(shell).toBeEnabled());
     fireEvent.click(shell);
     await waitFor(() => expect(deleteAgentTerminal).toHaveBeenCalledWith('job-1', 'shell'));
 
-    const signIn = screen.getByRole('button', { name: 'Sign in to ChatGPT' });
-    await waitFor(() => expect(signIn).toBeEnabled());
-    fireEvent.click(signIn);
+    await pressSignIn();
     expect(await screen.findByRole('tab', { name: 'Terminal 1 · exited' })).toBeInTheDocument();
     expect(signedIn).not.toHaveBeenCalled();
   });

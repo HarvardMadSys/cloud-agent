@@ -1,7 +1,3 @@
-// Creating a repository in the owner's GitHub account
-// (`composer/CreateRepositoryDialog.tsx`), from the project picker of New task
-// or of the task list.
-
 export const repositoryCreateEn = {
   'repositoryCreate.title': 'Create repository',
   'repositoryCreate.description':

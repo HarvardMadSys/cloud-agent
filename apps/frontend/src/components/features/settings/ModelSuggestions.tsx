@@ -17,7 +17,6 @@ const PROBLEM_KEYS = {
   failed: 'connections.suggest.problem.failed',
 } as const satisfies Record<SuggestionProblem, string>;
 
-/** The listed IDs not yet added that contain what is typed in the model line. */
 function matching(listed: readonly string[], models: readonly string[], draft: string): string[] {
   const needle = draft.trim().toLowerCase();
   return listed.filter(
@@ -54,12 +53,7 @@ function Status({
   return null;
 }
 
-/**
- * Suggestions for the Model IDs line from the provider's own list, asked for
- * on demand. Picking one adds it like typing it would, within the model
- * limit; nothing is saved, and every picked ID is verified with the form.
- * A failed or missing list only explains itself: typing an ID still works.
- */
+/** Suggestions for the Model IDs line from the provider's own list, asked for on demand. */
 export function ModelSuggestions({
   suggestions,
   missing,

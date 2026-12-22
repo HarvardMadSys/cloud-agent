@@ -31,8 +31,7 @@ describe('admin usage window', () => {
   });
 
   it('reports an unusable link instead of quietly widening it', () => {
-    // A missing end, an inverted window and an unknown parameter are all
-    // errors: answering with a default window would describe other runs.
+    // Answering with a default window would describe other runs.
     for (const query of [
       'since=2026-09-01T00:00:00Z',
       'until=2026-09-01T00:00:00Z',
@@ -58,8 +57,7 @@ describe('admin usage window', () => {
   });
 
   it('names the window by its span, not by the last option clicked', () => {
-    // A linked one-day window is Custom: reporting it as seven days would
-    // re-anchor it to seven the next time any other filter changed.
+    // Reporting it as seven days would re-anchor it the next time any other filter changed.
     const oneDay = { since: '2026-09-09T00:00:00.000Z', until: '2026-09-10T00:00:00.000Z' };
     expect(presetKey(oneDay, now)).toBe('custom');
     expect(presetKey(windowFor(30, now), now)).toBe('30');

@@ -5,12 +5,10 @@ import { createRef, useMemo, type MutableRefObject } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { askReplay, LandingDemo, type DemoReplay } from './LandingDemo';
 
-// "See it work" is in the server's HTML, so it can be pressed before the demo
-// it plays is there (#1678). Such a press is kept, and played once it is.
+// "See it work" is in the server's HTML, so it can be pressed before the demo it plays is there.
 
 const replays = vi.hoisted(() => ({ count: 0 }));
 
-// The real player, counting the replays the hero's button asks of it.
 vi.mock('./useDemoPlayer', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./useDemoPlayer')>();
   return {
@@ -61,7 +59,6 @@ describe('"See it work" and the demo', () => {
     expect(replays.count).toBe(1);
     expect(replay.current.asked).toBe(false);
 
-    // Played once only; the next press plays it again, at once.
     askReplay(replay.current);
     expect(replays.count).toBe(2);
     expect(replay.current.asked).toBe(false);

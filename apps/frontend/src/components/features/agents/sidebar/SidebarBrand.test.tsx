@@ -24,7 +24,6 @@ describe('SidebarBrand', () => {
     branding.orgUrl = 'https://lab.example.edu/';
     render(<SidebarBrand action={<button type="button">Toggle</button>} />);
 
-    // One link for the product by name; the mark's copy is hidden from it.
     expect(screen.getByRole('link', { name: 'Example Agent' })).toHaveAttribute('href', '/');
     const org = screen.getByRole('link', { name: 'Example University · Systems Lab' });
     expect(org).toHaveAttribute('href', 'https://lab.example.edu/');

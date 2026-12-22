@@ -21,9 +21,9 @@ import { MENU_SCROLL, menuOptionClass } from './menuStyles';
 import { MODAL_POPUP } from './useModalDialog';
 
 interface SuggestionInputProps extends InputHTMLAttributes<HTMLInputElement> {
-  /** Values offered while typing. The field still takes any text; none offers nothing. */
+  /** Values offered while typing; the field still takes any text. */
   suggestions?: readonly string[] | null;
-  /** Called with a suggestion entered by Enter or a click, after `onChange` reports it. */
+  /** Called with a chosen suggestion, after `onChange` reports it. */
   onChoose?: (suggestion: string) => void;
 }
 
@@ -40,7 +40,6 @@ function matching(suggestions: readonly string[], filter: string): readonly stri
     : suggestions;
 }
 
-/** What makes the input a combobox, once it has suggestions to offer. */
 function comboboxRole(combobox: boolean, expanded: boolean) {
   return combobox
     ? ({ role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': expanded } as const)
@@ -66,7 +65,6 @@ function SuggestionList({
   style: CSSProperties;
   value: unknown;
   name: { label?: string; labelledBy?: string };
-  /** The page's language around the field, which its suggestions are in. */
   lang?: string;
   onActive: (suggestion: string) => void;
   onChoose: (suggestion: string) => void;
@@ -77,7 +75,7 @@ function SuggestionList({
       {...{ [MODAL_POPUP]: ids.owner }}
       style={style}
       className={POPUP_CLASS}
-      // Pointing at a suggestion keeps focus, and the caret, in the field.
+      // Pointing at a suggestion keeps the caret in the field.
       onMouseDown={(event) => event.preventDefault()}
       onClick={(event) => event.stopPropagation()}
     >
@@ -100,7 +98,7 @@ function SuggestionList({
               if (index !== position) onActive(suggestion);
             }}
             onClick={() => onChoose(suggestion)}
-            className={menuOptionClass(suggestion === value, index === position, false)}
+            className={menuOptionClass(suggestion === value, index === position)}
           >
             <span className="min-w-0 flex-1 break-words">{suggestion}</span>
             {suggestion === value ? <Check /> : null}
@@ -136,7 +134,6 @@ function SuggestionInputImpl(
   const activeId = visible && position >= 0 ? `${generated}option-${position}` : undefined;
 
   const popoverStyle = useAnchoredPopover(visible, input, popup);
-  // The caret stays in the field; Escape dismisses the list, not the page.
   useTopLayerEscape(visible, () => setOpen(false), input);
   useLayoutEffect(() => {
     if (activeId) keepInView(list.current, document.getElementById(activeId));
@@ -144,12 +141,10 @@ function SuggestionInputImpl(
 
   function show(text: string, start: string | null) {
     const node = input.current;
-    // Typing opens the list before there is anything in it, so suggestions
-    // that arrive while the field is in use, such as search results, show.
+    // Opens even with no matches yet, so suggestions that arrive later show.
     if (!node || props.disabled || props.readOnly) return;
     setListLabel(menuName(node, props['aria-label']));
     setListLang(pageLanguage(node));
-    // Inside a modal dialog the list stays in its panel, as a Select's menu does.
     setContainer(popoverContainer(node));
     setFilter(text);
     setActive(start);
@@ -162,7 +157,6 @@ function SuggestionInputImpl(
     onChoose?.(suggestion);
   }
 
-  /** Arrows open the list, or move through it. */
   function step(by: number, current: string) {
     if (!visible) {
       // Opening by arrow offers every suggestion, starting from the current value.
@@ -174,13 +168,12 @@ function SuggestionInputImpl(
     setActive(matches[Math.min(matches.length - 1, Math.max(0, from + by))]);
   }
 
-  /** Handles the key if the suggestions use it. */
   function navigate(event: KeyboardEvent<HTMLInputElement>): boolean {
     const by = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     const choosing = event.key === 'Enter' && position >= 0;
     if (by) step(by, event.currentTarget.value);
     else if (visible && (event.key === 'Escape' || choosing)) {
-      // The list is this field's own; outer Escape and Enter handlers never see the key.
+      // Outer Escape and Enter handlers never see the key.
       event.stopPropagation();
       if (choosing) choose(matches[position]);
       else setOpen(false);
@@ -225,7 +218,6 @@ function SuggestionInputImpl(
         aria-activedescendant={activeId}
         onChange={(event) => {
           props.onChange?.(event);
-          // Typing filters the list, and nothing is highlighted until an arrow says so.
           show(event.target.value, null);
         }}
         onKeyDown={(event) => {
@@ -247,9 +239,7 @@ function SuggestionInputImpl(
 }
 
 /**
- * A text input with a themed suggestion list, in place of a native datalist.
- * Focus stays in the field: typing filters the list, arrows move through it,
- * Enter or a click enters a suggestion, and Escape, Tab or leaving the field
- * closes it without changing the value. Every other prop goes to the input.
+ * A text input with a themed suggestion list, in place of a native datalist. Focus stays in the
+ * field, and every other prop goes to the input.
  */
 export const SuggestionInput = forwardRef(SuggestionInputImpl);

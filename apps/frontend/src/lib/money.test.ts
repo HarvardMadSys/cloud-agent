@@ -50,7 +50,6 @@ describe('micro-dollars for reading', () => {
   it('say so for an amount below zero, and read as unknown for what is not a number', () => {
     expect(formatUsd(-1_200_000)).toBe('-$1.20');
     expect(formatUsd(-1_200_000, { precise: true })).toBe('-$1.20');
-    // Nothing, however it got there, has no sign.
     expect(formatUsd(-4_000)).toBe('$0.00');
     expect(formatUsd(Number.NaN)).toBe('—');
     expect(formatUsd(Number.POSITIVE_INFINITY, { precise: true })).toBe('—');

@@ -17,52 +17,10 @@ import { terminal } from '@/test/terminals';
 
 import { TerminalPane } from './TerminalPane';
 import { loadTerminalRuntime } from './terminalRuntime';
+import { resetXterm, xterm } from '@/test/xterm';
 
-// What a terminal writes itself, around the shell's own output, is in the
-// reader's language: here, Chinese.
-
-const xterms = vi.hoisted(
-  () =>
-    [] as Array<{
-      write: ReturnType<typeof vi.fn>;
-      writeln: ReturnType<typeof vi.fn>;
-      emitData: (data: string) => void;
-    }>,
-);
-
-vi.mock('@xterm/xterm', () => ({
-  Terminal: class MockTerminal {
-    options: Record<string, unknown>;
-    rows = 24;
-    cols = 80;
-    write = vi.fn((_data: unknown, callback?: () => void) => callback?.());
-    writeln = vi.fn();
-    focus = vi.fn();
-    dispose = vi.fn();
-    private dataHandler: (data: string) => void = () => undefined;
-    constructor(options: Record<string, unknown>) {
-      this.options = options;
-      xterms.push(this);
-    }
-    loadAddon() {}
-    open() {}
-    onData(handler: (data: string) => void) {
-      this.dataHandler = handler;
-      return { dispose: vi.fn() };
-    }
-    onBinary() {
-      return { dispose: vi.fn() };
-    }
-    emitData(data: string) {
-      this.dataHandler(data);
-    }
-  },
-}));
-vi.mock('@xterm/addon-fit', () => ({
-  FitAddon: class MockFitAddon {
-    fit = vi.fn();
-  },
-}));
+vi.mock('@xterm/xterm', () => import('@/test/xterm'));
+vi.mock('@xterm/addon-fit', () => import('@/test/xterm'));
 vi.mock('@/lib/api/agents', () => ({
   resizeAgentTerminal: vi.fn(),
   streamAgentTerminal: vi.fn(),
@@ -98,15 +56,15 @@ function view() {
 }
 
 async function opened() {
-  await waitFor(() => expect(xterms).toHaveLength(1));
-  return xterms[0];
+  await waitFor(() => expect(xterm.instances).toHaveLength(1));
+  return xterm.instances[0];
 }
 
 beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
 beforeEach(() => {
-  xterms.length = 0;
+  resetXterm();
   localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
   vi.mocked(streamAgentTerminal)
     .mockReset()
@@ -122,7 +80,6 @@ afterEach(() => {
 });
 
 it('says in Chinese that the stream was lost', async () => {
-  // A proxy's error page: no words of the service's own to show.
   vi.mocked(streamAgentTerminal).mockRejectedValue(
     new APIError('SERVICE_UNAVAILABLE', 'HTTP 502: ', 502),
   );
@@ -151,5 +108,5 @@ it('says in Chinese that the terminal could not load, not the browser’s words 
   const box = screen.getByRole('application');
   await waitFor(() => expect(box).toHaveTextContent('终端组件加载失败'));
   expect(box).not.toHaveTextContent('chunk');
-  expect(xterms).toHaveLength(0);
+  expect(xterm.instances).toHaveLength(0);
 });

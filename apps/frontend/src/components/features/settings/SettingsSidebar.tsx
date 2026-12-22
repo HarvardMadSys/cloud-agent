@@ -13,7 +13,6 @@ import {
 import type { ResizablePane } from '@/components/features/agents/useResizablePane';
 import { SETTINGS_PATHS } from './navigation';
 
-// Two groups: what is about the owner, and what the agent connects to.
 const GROUPS = [
   {
     label: 'settings.navigation',
@@ -128,9 +127,6 @@ export function SettingsSidebar({
         style={{ width: pane.width }}
         className="flex min-h-0 shrink-0 flex-col bg-surface-muted"
       >
-        {/* The task list's own top row, so the app's name and the toggle stay
-            in the same place when Settings replaces the list. A phone's header
-            holds them instead. */}
         <SidebarBrand action={headerAction} />
         <div className={`px-2 pb-px ${headerAction ? '' : 'pt-2'}`}>
           <Link
@@ -171,7 +167,6 @@ export function SettingsSidebar({
             </div>
           ))}
         </PageList>
-        {/* A guide rather than a setting: outside the list, under it. */}
         <div className="shrink-0 px-2 py-2">
           <Link
             href={SETTINGS_PATHS.help}

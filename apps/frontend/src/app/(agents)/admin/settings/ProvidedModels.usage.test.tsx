@@ -18,8 +18,6 @@ import {
   refusal,
 } from './providedModelsTestFixtures';
 
-// What each account used of a connection's models per day, and what it cost.
-
 vi.mock('@/lib/api/adminOperatorModels', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminOperatorModels')>()),
   listOperatorModelConnections: vi.fn(),
@@ -33,7 +31,6 @@ vi.mock('@/lib/api/adminOperatorModels', async (importOriginal) => ({
 const ESTIMATED =
   'Estimated: the provider’s answer named no usage, or was cut short before it could, so the request was recorded as an estimate of its input and of the output it had produced.';
 
-/** One account's use of one model on one day: nothing estimated, nothing written to the cache. */
 function used(overrides: Partial<api.OperatorModelUsageRow> = {}): api.OperatorModelUsageRow {
   return {
     day: '2026-11-12',
@@ -77,7 +74,6 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-/** An account as the admin lookup returns it, with an email or none. */
 function account(id: string, email: string | null): AccountEntry {
   return {
     id,
@@ -99,7 +95,6 @@ function account(id: string, email: string | null): AccountEntry {
 
 describe('what was used of a connection', () => {
   it('reads a date range and lists requests, tokens and cost per day, account and model', async () => {
-    // Each account is named as every admin page names one.
     vi.mocked(lookupAccounts).mockResolvedValue({
       accounts: [account('acct_ada', 'ada@example.com'), account('acct_bob', null)],
     });
@@ -122,7 +117,6 @@ describe('what was used of a connection', () => {
     });
     render(<ProvidedModelsSettings />);
     const usage = await openUsage();
-    // The last seven UTC days, to start with.
     expect(within(usage).getByLabelText('From (UTC day)')).toHaveValue(utcDay(6));
     expect(within(usage).getByLabelText('To (UTC day)')).toHaveValue(utcDay());
     fireEvent.change(within(usage).getByLabelText('From (UTC day)'), {
@@ -156,7 +150,7 @@ describe('what was used of a connection', () => {
       '/admin/users/acct_ada',
     );
     expect(rowTexts(table)).toEqual([
-      // Cost to its last decimal: a fraction of a cent is still what was recorded.
+      // A fraction of a cent is still what was recorded.
       [
         '2026-11-12',
         'ada@example.com',
@@ -170,7 +164,6 @@ describe('what was used of a connection', () => {
       ['2026-11-11', 'Unnamed user acct_bob', 'house-deep', '3', '1,500', '0', '20', '$0.0042'],
     ]);
     expect(within(usage).queryByText(/More rows matched/)).not.toBeInTheDocument();
-    // Nothing was recorded by estimate, so nothing is said about estimates.
     expect(usage).not.toHaveTextContent(/estimated/i);
   });
 
@@ -183,7 +176,6 @@ describe('what was used of a connection', () => {
     const usage = await openUsage();
     fireEvent.click(within(usage).getByRole('button', { name: 'Show usage' }));
     const table = await within(usage).findByRole('table', { name: 'Usage' });
-    // In the requests of the row it happened in, and on no other.
     expect(rowTexts(table).map((row) => row[3])).toEqual(['42 2 estimated', '1,200']);
     expect(within(usage).getByText(ESTIMATED)).toBeVisible();
   });

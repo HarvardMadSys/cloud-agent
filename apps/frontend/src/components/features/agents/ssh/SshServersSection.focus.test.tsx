@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   deleteSshServer,
@@ -8,16 +8,11 @@ import {
   rotateSshServerKey,
   type SshServerApi,
 } from '@/lib/api/sshServers';
-import { SshConnectionsView } from '@/components/features/settings/SshConnectionsView';
 import { SshServersSection } from './SshServersSection';
+import { expectWaiting, held, press } from '@/test/heldRequest';
+import { sshServer } from '@/test/sshServers';
 
-// A server's buttons keep focus while they work. When the one pressed goes,
-// focus goes where the owner was: Delete asks in place, with focus on its
-// Cancel; Cancel gives it back to Manage; once a server is deleted, the next
-// server's first button has it, else the one before's, else Add server. A
-// browser takes focus from a disabled button, and from one removed. So an
-// alert's Retry waits, with the alert, while the servers are read again: read,
-// the page's heading takes focus; refused, the alert says so again.
+// A browser takes focus from a disabled button, and from one removed.
 
 vi.mock('@/lib/api/sshServers', () => ({
   listSshServers: vi.fn(),
@@ -30,44 +25,13 @@ vi.mock('@/lib/api/sshServers', () => ({
 }));
 
 function server(name: string, overrides: Partial<SshServerApi> = {}): SshServerApi {
-  return {
+  return sshServer({
     id: `srv-${name}`,
     name,
-    description: '',
     address: `${name}.example.org`,
-    port: 22,
-    username: 'ubuntu',
     status: 'ready',
-    pinned_address: null,
-    host_key: null,
-    scan: null,
-    public_key: `ssh-ed25519 AAAAkey cloud-agent:${name}`,
-    install_command: "printf '%s\\n' 'ssh-ed25519 AAAAkey' >> ~/.ssh/authorized_keys",
-    pending_public_key: null,
-    pending_install_command: null,
-    last_check_at: null,
-    last_check_error: null,
-    last_check_message: null,
-    revision: 1,
-    created_at: '2026-10-15T00:00:00Z',
-    updated_at: '2026-10-15T00:00:00Z',
     ...overrides,
-  };
-}
-
-/** A request held open until the test answers it. */
-function held<T>() {
-  let answer!: (value: T) => void;
-  let refuse!: (cause: unknown) => void;
-  const promise = new Promise<T>((resolve, reject) => {
-    answer = resolve;
-    refuse = reject;
   });
-  return {
-    promise,
-    answer: (value: T) => act(async () => answer(value)),
-    refuse: (cause: unknown) => act(async () => refuse(cause)),
-  };
 }
 
 async function show(...servers: SshServerApi[]) {
@@ -76,13 +40,6 @@ async function show(...servers: SshServerApi[]) {
   await screen.findByRole('button', { name: `Manage ${servers[0].name}` });
 }
 
-/** Press as a keyboard user would: it has focus, and it is clicked. */
-function press(control: HTMLElement) {
-  control.focus();
-  fireEvent.click(control);
-}
-
-/** Chooses Delete from a server's Manage menu; answers the question it asks. */
 function askToDelete(name: string) {
   press(screen.getByRole('button', { name: `Manage ${name}` }));
   press(screen.getByRole('menuitem', { name: 'Delete' }));
@@ -162,7 +119,7 @@ it('keeps Check connection in reach while the server’s key is changed, and a p
 
 it('keeps the alert and its Retry while the servers are read again, then gives focus to the page’s heading', async () => {
   vi.mocked(listSshServers).mockRejectedValueOnce(new Error('SSH servers are unavailable.'));
-  render(<SshConnectionsView />);
+  render(<SshServersSection />);
   const alert = await screen.findByRole('alert');
   const reading = held<{ configured: boolean; servers: SshServerApi[] }>();
   vi.mocked(listSshServers).mockReturnValueOnce(reading.promise);
@@ -170,11 +127,7 @@ it('keeps the alert and its Retry while the servers are read again, then gives f
   press(retry);
   expect(listSshServers).toHaveBeenCalledTimes(2);
   expect(screen.getByRole('alert')).toHaveTextContent('SSH servers are unavailable.');
-  expect(retry).toHaveAttribute('aria-disabled', 'true');
-  expect(retry).toBeEnabled();
-  expect(retry).toHaveFocus();
-  fireEvent.click(retry);
-  expect(listSshServers).toHaveBeenCalledTimes(2);
+  expectWaiting(retry, listSshServers, 2);
 
   await reading.answer({ configured: true, servers: [server('gpu')] });
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
@@ -184,7 +137,7 @@ it('keeps the alert and its Retry while the servers are read again, then gives f
 
 it('says a failed read again, with focus still on Retry, when the servers still cannot be read', async () => {
   vi.mocked(listSshServers).mockRejectedValue(new Error('SSH servers are unavailable.'));
-  render(<SshConnectionsView />);
+  render(<SshServersSection />);
   const alert = await screen.findByRole('alert');
   const said = within(alert).getByText('SSH servers are unavailable.');
   const retry = within(alert).getByRole('button', { name: 'Retry' });
@@ -192,7 +145,6 @@ it('says a failed read again, with focus still on Retry, when the servers still 
   await waitFor(() => expect(retry).toHaveAttribute('aria-disabled', 'false'));
   expect(listSshServers).toHaveBeenCalledTimes(2);
   expect(screen.getByRole('alert')).toBe(alert);
-  // Put there anew, to be said again in the same words.
   expect(within(alert).getByText('SSH servers are unavailable.')).not.toBe(said);
   expect(retry).toHaveFocus();
 });

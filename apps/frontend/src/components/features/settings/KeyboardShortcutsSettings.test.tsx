@@ -131,7 +131,6 @@ describe('keyboard shortcut settings', () => {
     onPlatform('MacIntel');
     const view = renderSettings();
     expect(screen.getByText(/press Command with a letter/)).toBeInTheDocument();
-    // One keycap per key; the plus signs between them are read, not drawn.
     expect(screen.getByText(/^Send now/).closest('li')).toHaveTextContent('⌘ + Enter');
     expect(
       Array.from(
@@ -192,7 +191,6 @@ describe('keyboard shortcut settings', () => {
     expect(screen.getByRole('region', { name: '导航' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '修改“搜索任务”的快捷键' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '内置快捷键' })).toHaveTextContent('Shift + Enter');
-    // The Trajectory's single keys, as its own list names them.
     expect(
       screen.getByRole('region', { name: '在“轨迹”标签页中，焦点不在文本框时' }),
     ).toBeInTheDocument();

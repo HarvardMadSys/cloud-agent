@@ -70,10 +70,6 @@ function serverProblems(cause: unknown): Problems {
   return problems;
 }
 
-/**
- * Whether the form can be saved yet: every field filled, the key too where one
- * is needed (`keyRequired`), within the model limit.
- */
 function incomplete(
   fields: ConnectionFields,
   connection: ModelConnection | undefined,
@@ -88,11 +84,7 @@ function actionLabel(busy: boolean, verify: boolean, t: Translate): string {
   return t(verify ? 'connections.verifySave' : 'connections.save');
 }
 
-/**
- * The save itself: verified by the server first when it reaches a new endpoint
- * or model. An edit runs through `operate`, so an answer that another change
- * to the same connection overtook is not applied (`undefined`).
- */
+/** An edit runs through `operate`: an answer another change overtook is `undefined`. */
 async function submit(
   connection: ModelConnection | undefined,
   fields: ConnectionFields,
@@ -100,8 +92,8 @@ async function submit(
 ): Promise<ModelConnection | undefined> {
   if (!connection) return operate('new', () => createModelConnection(newConnection(fields)));
   const changes = connectionChanges(connection, fields);
-  // Closing an unchanged editor must not replay its old snapshot over a
-  // disable or another update that completed while the editor was open.
+  // Closing an unchanged editor must not replay its old snapshot over an update that completed
+  // while it was open.
   if (!Object.keys(changes).length) return undefined;
   return operate(connection.id, () => updateModelConnection(connection.id, changes));
 }
@@ -136,19 +128,10 @@ function Field({
 }
 
 /**
- * Add or edit a connection: a name, a Base URL, a write-only key and model
- * IDs. **Verify and save** verifies before anything is stored; a refusal
- * keeps every input, with each model's result on its chip, to fix and retry.
- * A rename or removing models saves without calling the provider. While a
- * save runs it cannot be cancelled: the server may still commit it. An edit
- * may leave the key blank to keep the saved one, but only at its saved Base
- * URL: the saved key never goes anywhere else, so a changed Base URL is saved
- * only with a key typed here.
- *
- * Model IDs can be picked from the provider's own list, loaded on request
- * with the Base URL and key in the form (an edit at its saved Base URL may
- * leave the key blank). Loading saves nothing and proves nothing; a save
- * aborts a load still in flight.
+ * Add or edit a connection. **Verify and save** verifies before anything is stored; a refusal
+ * keeps every input, with each model's result on its chip. A save in flight cannot be cancelled:
+ * the server may still commit it. The saved key is never sent to another Base URL, so changing the
+ * URL needs a key typed here.
  */
 export function ModelConnectionForm({
   connection,
@@ -191,7 +174,7 @@ export function ModelConnectionForm({
   );
   const problem = (field: ConnectionField) => (problems[field] ? t(PROBLEM_KEYS[field]) : '');
 
-  /** Any edit after a refusal: its results described the form as it was. */
+  /** An edit after a refusal clears its results, which described the form as it was. */
   function edited<T>(set: (value: T) => void) {
     return (value: T) => {
       set(value);
@@ -234,9 +217,7 @@ export function ModelConnectionForm({
   return (
     <SettingsGroup>
       <form onSubmit={(event) => void save(event)} noValidate className="space-y-4 p-4">
-        {/* The fields are read-only while the connection is saved, not
-          disabled, and Save is only marked aria-disabled: Enter in a field
-          submits the form, and a browser takes focus from a disabled control. */}
+        {/* Read-only and aria-disabled rather than disabled while saving, so focus stays. */}
         <fieldset className="flex flex-col gap-4">
           <legend className="sr-only">
             {t(connection ? 'connections.edit' : 'connections.add')}

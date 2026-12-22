@@ -5,19 +5,14 @@ import { useT } from '@/components/providers';
 import type { WorkInsights } from '@/lib/api/insights';
 import { UserAvatar } from './UserAvatar';
 
-/**
- * The room the suggestions take under the box: a row of chips, and under it
- * the two lines a chip's advice can run to.
- */
+/** The room the suggestions take under the box: a row of chips and two lines of advice. */
 export const SUGGESTIONS_ROOM = 'mt-5 min-h-[78px]';
 
-/** The least room under the column, and the share of the pane kept under it. */
 const ROOM_UNDER = 32;
 const SHARE_UNDER = 0.14;
 
 /**
- * The room over New task's column, in whole pixels: half of what the pane has
- * left once the room kept over and under the column is taken, and none when
+ * The room over New task's column, in whole pixels: half of what the pane has left, and none when
  * the column does not fit.
  */
 export function roomOver(pane: number, column: number, over: number): number {
@@ -26,15 +21,8 @@ export function roomOver(pane: number, column: number, over: number): number {
 }
 
 /**
- * New task's column in the main pane. In a pane taller than what it holds, the
- * column sits a little above the middle: more room is kept under it than over
- * it. A taller column (a first visit's steps, a notice, a long draft) starts
- * at the top and the page scrolls. A short window keeps less above the
- * heading, so the box starts in its top two fifths.
- *
- * The room over the column is measured and set in whole pixels. Centring in
- * CSS halves the room left, and with an odd number of pixels left every line
- * and hairline in the column lands half a pixel off the screen's grid.
+ * New task's column in the main pane, a little above the middle when it fits. The room over it is
+ * set in whole pixels: centring in CSS can land every line half a pixel off the screen's grid.
  */
 export function NewTaskFrame({ busy, children }: { busy?: boolean; children: ReactNode }) {
   const frame = useRef<HTMLDivElement>(null);
@@ -73,9 +61,8 @@ export function NewTaskFrame({ busy, children }: { busy?: boolean; children: Rea
 }
 
 /**
- * What New task shows while its config loads: the outlines of the avatar, the
- * heading and the box, each the size of what replaces it, so nothing moves
- * when the config arrives. `suggestions` keeps the room the chips take.
+ * What New task shows while its config loads: outlines the size of what replaces them.
+ * `suggestions` keeps the room the chips take.
  */
 export function NewTaskSkeleton({ suggestions = false }: { suggestions?: boolean }) {
   const t = useT();
@@ -103,20 +90,12 @@ export function NewTaskSkeleton({ suggestions = false }: { suggestions?: boolean
   );
 }
 
-/**
- * The avatar over the heading, and the line under it: on a first visit what a
- * task becomes, and for a returning reader, who knows, the one short line of
- * the design. The line is always there, so the box starts where it does on a
- * first visit whose line fits one row. On a laptop screen the + menu still
- * fits whole: the column sits lower in the pane than the heading once did, so
- * the menu has more room above the box, not less.
- */
 export function NewTaskHeading({
   view,
   temporary,
   firstVisit,
 }: {
-  view?: WorkInsights | null;
+  view: WorkInsights | null;
   temporary: boolean;
   firstVisit: boolean;
 }) {

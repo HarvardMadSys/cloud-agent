@@ -353,7 +353,6 @@ function SideChatContent({
             effort={effort}
             effortChoice={effortChoice}
             config={config}
-            runtime={runtime}
             modelUnavailable={modelUnavailable}
             running={running}
             stopping={stopping}

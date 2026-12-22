@@ -2,7 +2,6 @@
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useSyncExternalStore } from 'react';
 
 import type { AgentRunnerHost, AgentRunnerHostPool } from '@/lib/api/admin';
 import { getAgentRunnerHosts, setAgentHostSettings, setAgentRuntimeVersion } from '@/lib/api/admin';
@@ -13,40 +12,11 @@ import { APIError } from '@/lib/utils/errors';
 
 import AdminSettingsPage from './page';
 import { applicationSnapshot } from './settingsTestFixtures';
+import { followAddressBar } from '../searchParamsTestFixtures';
 
-// The Sandbox and Agent versions tabs share one banner. Reads and saves both
-// reported there, and its Retry only read the settings again: a refused save
-// was offered a retry of a read that had not failed.
-
-const search = vi.hoisted(() => {
-  const listeners = new Set<() => void>();
-  return {
-    value: '',
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    read: () => search.value,
-    set(next: string) {
-      search.value = next;
-      for (const listener of listeners) listener();
-    },
-  };
-});
-vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(useSyncExternalStore(search.subscribe, search.read)),
-}));
-vi.mock('@/components/providers', () => ({
-  useAuth: () => ({
-    state: {
-      user: {
-        id: 'admin-a',
-        role: 'free',
-        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
-      },
-    },
-  }),
-}));
+vi.mock('next/navigation', async () =>
+  (await import('../searchParamsTestFixtures')).navigationMock(),
+);
 vi.mock('@/lib/api/admin', () => ({
   getAgentRunnerHosts: vi.fn(),
   setAgentHostSettings: vi.fn(),
@@ -78,7 +48,6 @@ function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
     active: false,
     sandbox_runtime: 'io.containerd.kata.v2',
     labels: {},
-    capabilities: [],
     runtime_versions: {},
     runtime_versions_available: {},
     settings_desired: {},
@@ -162,10 +131,7 @@ function openSandbox() {
 
 const REFUSED = 'Container disk is above what a server allows.';
 
-/**
- * Save a Container disk, which the server refuses, and wait for its answer in
- * the review. Back to editing then leaves the tab to say why.
- */
+/** Leaves the review, so the tab has to say why. */
 async function refuseSave() {
   setLimit.mockRejectedValueOnce(new APIError('invalid_setting', REFUSED, 422));
   await screen.findByLabelText('Container disk');
@@ -182,7 +148,6 @@ async function refuseSave() {
 const VERSION_SAVED =
   'New Claude Code sandboxes use 2.1.235. Existing sessions keep their version.';
 
-/** On Agent versions, have new Claude Code sandboxes use 2.1.235, and wait for the answer. */
 async function saveClaudeCodeVersion() {
   vi.mocked(setAgentRuntimeVersion).mockResolvedValue(versionsPool());
   fireEvent.click(screen.getByRole('tab', { name: 'Agent versions' }));
@@ -194,7 +159,6 @@ async function saveClaudeCodeVersion() {
   );
 }
 
-/** Watch for the page's 30-second reads; what this returns runs them now. */
 function watchReads() {
   const timers = vi.spyOn(globalThis, 'setInterval');
   return async function readAgain() {
@@ -207,17 +171,11 @@ function watchReads() {
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/admin/settings');
-  search.value = '';
-  // The page keeps its tab in the URL, which the mocked search params follow.
-  const replace = window.history.replaceState.bind(window.history);
-  vi.spyOn(window.history, 'replaceState').mockImplementation((data, unused, url) => {
-    replace(data, unused, url);
-    search.set(window.location.search);
-  });
+  followAddressBar();
   vi.mocked(getAgentAdminSettings).mockResolvedValue(applicationSnapshot());
   list.mockReset().mockResolvedValue(pool());
   setLimit.mockReset();
-  // Module mocks keep what a test gave them: restoreAllMocks only restores spies.
+  // restoreAllMocks only restores spies.
   vi.mocked(setAgentRuntimeVersion).mockReset();
   vi.mocked(getRuntimeVersions)
     .mockReset()
@@ -244,16 +202,15 @@ describe('a refused Sandbox save', () => {
     expect(alert).toHaveTextContent(REFUSED);
     expect(within(alert).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
 
-    // The page reads again every 30 seconds; a read does not answer the save.
     await readAgain();
     expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
-    // A read that fails offers Retry beside the refusal, not in its place,
+    // A failed read offers Retry beside the refusal, not in its place,
     list.mockRejectedValueOnce(new Error('Service unavailable'));
     await readAgain();
     const retry = await screen.findByRole('button', { name: 'Retry' });
     expect(retry.closest('[role="alert"]')).toHaveTextContent('Service unavailable');
     expect(screen.getAllByRole('alert').map(({ textContent }) => textContent)).toContain(REFUSED);
-    // and the read after it, which succeeds, takes only its own banner away.
+    // and the next one takes only its own banner away.
     await readAgain();
     await waitFor(() => expect(retry).not.toBeInTheDocument());
     expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
@@ -262,13 +219,11 @@ describe('a refused Sandbox save', () => {
   it('shows only on the tab whose save it answered, until the next save', async () => {
     openSandbox();
     const input = await refuseSave();
-    // Agent versions shares the place where the page says why, but not this save.
     fireEvent.click(screen.getByRole('tab', { name: 'Agent versions' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Sandbox' }));
     expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
 
-    // The next save answers it.
     setLimit.mockResolvedValueOnce(pool());
     submit(input);
     await waitFor(() => expect(setLimit).toHaveBeenCalledTimes(2));
@@ -287,11 +242,9 @@ describe('a refused Sandbox save', () => {
     submit(terminals);
     await waitFor(() => expect(setLimit).toHaveBeenLastCalledWith({ terminal_max_sessions: 128 }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    // Container disk still holds the value the server refused, and the tab still says why.
     expect(disk).toHaveValue(0);
     expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
 
-    // Its own next save answers it.
     setLimit.mockResolvedValueOnce(pool());
     submit(disk);
     await waitFor(() => expect(setLimit).toHaveBeenLastCalledWith({ sandbox_disk_mib: 0 }));

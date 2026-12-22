@@ -14,19 +14,12 @@ import { useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { McpPermissionsDialog, useMcpPermissionsDialog } from './McpPermissionsDialog';
+import { press } from '@/test/heldRequest';
 
 vi.mock('./McpSessionPanel', () => ({
-  McpSessionPanel: ({
-    jobId,
-    threadId,
-    active,
-  }: {
-    jobId: string;
-    threadId: string;
-    active: boolean;
-  }) => (
+  McpSessionPanel: ({ jobId, threadId }: { jobId: string; threadId: string }) => (
     <p>
-      panel {jobId} {threadId} {String(active)}
+      panel {jobId} {threadId}
     </p>
   ),
 }));
@@ -40,7 +33,7 @@ describe('McpPermissionsDialog', () => {
     expect(dialog).toHaveAccessibleDescription(
       'Agents call these tools without asking. Deny a tool to keep the agent from calling it.',
     );
-    expect(within(dialog).getByText('panel job-1 thread-1 true')).toBeInTheDocument();
+    expect(within(dialog).getByText('panel job-1 thread-1')).toBeInTheDocument();
   });
 
   it('closes from its button and from Escape', () => {
@@ -93,8 +86,7 @@ describe('McpPermissionsDialog', () => {
     }
     render(<Composer />);
     const item = screen.getByRole('button', { name: 'Tool permissions…' });
-    item.focus();
-    fireEvent.click(item);
+    press(item);
     const dialog = screen.getByRole('dialog', { name: 'Tool permissions' });
     fireEvent.keyDown(dialog, { key: 'Escape' });
 

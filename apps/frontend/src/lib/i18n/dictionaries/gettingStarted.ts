@@ -1,9 +1,5 @@
-// Getting started: the sidebar's row, the checklist under the new-task box and
-// the Getting started settings page (`agents/GettingStartedSteps.tsx`). A step
-// that leaves for GitHub says first what GitHub will be asked and why; keep
-// those sentences in step with what the GitHub App and the GitHub relay allow
-// (`cloud_agent/source_control/github_relay_policy.py`). `{app_name}` is the
-// deployment's name.
+// Keep what these say of GitHub in step with what the GitHub App and the relay allow
+// (`cloud_agent/source_control/github_relay_policy.py`).
 
 export const gettingStartedEn = {
   'gettingStarted.title': 'Getting started',

@@ -55,7 +55,6 @@ function row(overrides: Partial<AgentJob> = {}, key = 'thread-1'): SidebarConver
 }
 beforeEach(() => {
   localStorage.clear();
-  // Local behavior remains testable while the first cloud read is in flight.
   list.mockReset().mockImplementation(() => new Promise(() => {}));
   save.mockReset().mockResolvedValue(page());
 });
@@ -175,7 +174,6 @@ describe('conversation completion read receipts', () => {
       ),
     );
     expect(result.current.isUnread(another)).toBe(false);
-    // Another tab's stale cache must no longer erase a newer local/cloud read.
     expect(result.current.isUnread(row())).toBe(false);
   });
   it('tolerates malformed and blocked storage while clearing the dot in memory', () => {
@@ -279,7 +277,6 @@ describe('conversation completion read receipts', () => {
     expect(save.mock.calls.flatMap(([batch]) => batch).map((receipt) => receipt.job_id)).toEqual(
       Object.values(receipts).map((receipt) => receipt.jobId),
     );
-    // Rechecking in this tab does not keep re-uploading obsolete records.
     act(() => window.dispatchEvent(new Event('focus')));
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     expect(save).toHaveBeenCalledTimes(2);

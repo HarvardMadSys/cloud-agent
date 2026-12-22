@@ -2,7 +2,6 @@ import { fireEvent, within } from '@testing-library/react';
 
 import type { RenewalPolicy, ServerCheck } from '@/lib/api/compute';
 
-/** A renewal policy as the control plane sends it: its defaults, with renewal off. */
 export function renewalPolicy(overrides: Partial<RenewalPolicy> = {}): RenewalPolicy {
   return {
     enabled: false,
@@ -20,7 +19,6 @@ export function renewalPolicy(overrides: Partial<RenewalPolicy> = {}): RenewalPo
   };
 }
 
-/** What a machine that passes server setup's checks reports. */
 export function passingCheck(overrides: Partial<ServerCheck> = {}): ServerCheck {
   return {
     ready: true,
@@ -32,10 +30,7 @@ export function passingCheck(overrides: Partial<ServerCheck> = {}): ServerCheck 
   };
 }
 
-/**
- * What Remove server asks before its red button enables: the box ticked and
- * the server's `name` typed out, in `scope`.
- */
+/** Tick the box and type the server's `name`, in `scope`. */
 export function confirmServerRemoval(scope: HTMLElement, name: string) {
   fireEvent.click(within(scope).getByRole('checkbox', { name: /I confirm permanent removal/ }));
   fireEvent.change(within(scope).getByLabelText('Type the server name to confirm'), {

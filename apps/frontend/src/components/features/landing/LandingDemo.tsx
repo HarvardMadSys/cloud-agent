@@ -1,11 +1,8 @@
 'use client';
 
-// The product doing one task, under the home page's headline: a window that
-// plays each example, with the steps of its task and the features it shows. It is
-// drawn in the browser only (`LandingHero`): it moves on animation frames,
-// follows the pointer and the visitor's motion setting, none of which a server
-// render can know, so the server sends its frame empty and the window enters
-// once the page runs, as it always has.
+// The product doing one task, under the home page's headline. Drawn in the browser only
+// (`LandingHero`): it follows the pointer and the visitor's motion setting, which a server render
+// cannot know.
 
 import { useEffect, useId, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -19,8 +16,6 @@ import styles from './ProductDemo.module.css';
 
 const FLOW: TranslationKey[] = ['landing.flow1', 'landing.flow2', 'landing.flow3'];
 
-// What the hero leads with. Each example shows one feature, and its captions
-// say what that feature does at each step of the task.
 const FEATURES: Record<DemoExample['id'], { title: TranslationKey; detail: TranslationKey }> = {
   memory: { title: 'landing.featureMemory', detail: 'landing.featureMemoryDetail' },
   agentability: {
@@ -29,7 +24,6 @@ const FEATURES: Record<DemoExample['id'], { title: TranslationKey; detail: Trans
   },
 };
 
-/** What the feature an example shows does at one step of its task. */
 function caption(example: DemoExample, stage: DemoStage): TranslationKey {
   return `landing.demo.${example.id}.caption${(stage + 1) as 1 | 2 | 3}`;
 }
@@ -74,11 +68,7 @@ function FeatureSwitch({
   );
 }
 
-/**
- * The steps of the task, under the window as a player's timeline is: each can
- * be replayed, and the current one's line fills while it plays. `aside` sits
- * at the end of the line that says what the step shows.
- */
+/** The steps of the task, as a player's timeline: each can be replayed. */
 function FlowSteps({
   example,
   flow,
@@ -136,21 +126,13 @@ function FlowSteps({
   );
 }
 
-// The timeline and the feature switch, under the window and inside its edges.
 const CONTROLS = 'relative mt-6 min-w-0 sm:mt-9 sm:px-1';
 
 // How the steps stand before the demo starts: on the first, not yet playing.
 const NOT_STARTED: DemoView['flow'] = { stage: 0, duration: 0, run: 0 };
 const ignore = () => undefined;
 
-/**
- * The window frame without its contents, where the demo will stand, and its
- * features and steps as they first show, laid out but not drawn: the same
- * boxes, so nothing under them moves when the demo enters: the controls sit
- * above the rest of the page, which an empty cell would push down once they
- * came in. Like the window
- * before its entrance, none of it is drawn, and none of it can be reached.
- */
+/** The demo's boxes, laid out but not drawn, so nothing under them moves when it enters. */
 export function LandingDemoPlaceholder() {
   return (
     <>
@@ -176,27 +158,19 @@ export function LandingDemoPlaceholder() {
 }
 
 /**
- * What the hero's "See it work" button reaches: `run` is set once the demo is
- * there, and `asked` remembers a press that came before, for the demo to play
- * as soon as it can.
+ * What the hero's "See it work" button reaches. `run` is set once the demo is there; `asked`
+ * remembers a press that came before.
  */
 export interface DemoReplay {
   run: (() => void) | null;
   asked: boolean;
 }
 
-/** Play the demo again, or have it played once it is there. */
 export function askReplay(replay: DemoReplay): void {
   if (replay.run) replay.run();
   else replay.asked = true;
 }
 
-/**
- * The demo: the window, and the steps and features under it. `replay.run` is
- * set to what the hero's "See it work" button does: play the current example
- * again, bringing it into view. A press that came before the demo was there
- * (`replay.asked`) is played now.
- */
 export function LandingDemo({ replay }: { replay: MutableRefObject<DemoReplay> }) {
   const t = useT();
   const { branding } = useSiteConfig();

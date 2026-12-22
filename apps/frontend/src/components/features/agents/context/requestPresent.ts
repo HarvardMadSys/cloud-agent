@@ -1,24 +1,16 @@
-// How one request's composition reads. Three sources stay apart:
-//
-// - the provider's reported input (exact, with cache as a billing split);
-// - the CLI's own account, taken when the turn settled (counted by the CLI
-//   or estimated from the text it listed, as `token_basis` says);
-// - stored content reconstructed in transcript order (always estimated).
-//
-// A category the CLI does not expose has no size, never 0, and nothing here
-// fills a difference between two totals with a category.
+// How one request's composition reads. The provider's reported input, the CLI's own account and the
+// content reconstructed from stored events stay apart. A category the CLI does not expose has no
+// size, never 0, and no difference between two totals is given a category.
 
 import type {
   CompositionEntryApi,
   EventContentApi,
   NativeSnapshotApi,
   NativeSnapshotCategoryApi,
-  RequestCompositionApi,
 } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { PALETTE } from './dashboard/palette';
 
-/** Display order of the categories, from what the CLI adds to the conversation. */
 const CATEGORY_KEYS = [
   'system_prompt',
   'tool_definitions',
@@ -99,31 +91,12 @@ export function nativeCategories(snapshot: NativeSnapshotApi): {
   };
 }
 
-type NativeState =
-  | { kind: 'snapshot'; snapshot: NativeSnapshotApi }
-  | { kind: 'not_collected' }
-  | { kind: 'not_offered' }
-  | { kind: 'not_settled' }
-  | { kind: 'pending' }
-  | { kind: 'failed'; status: string };
-
-/** What the composition can say about the CLI's own account. */
-export function nativeState(composition: RequestCompositionApi): NativeState {
-  const snapshot = composition.native;
-  if (snapshot && snapshot.status === 'ok') return { kind: 'snapshot', snapshot };
-  if (composition.native_status === 'not_collected') return { kind: 'not_collected' };
-  if (composition.native_status === 'not_offered') return { kind: 'not_offered' };
-  if (composition.native_status === 'not_settled') return { kind: 'not_settled' };
-  if (composition.native_status === 'pending') return { kind: 'pending' };
-  return { kind: 'failed', status: snapshot?.status ?? composition.native_status };
-}
-
-/** Entries of one category (or all) whose label or preview holds `query`. */
+/** Entries of one category (or all) whose label or preview holds `query`, largest first as sent. */
 export function filterEntries(
   entries: CompositionEntryApi[],
   category: string | null,
-  query = '',
-  order: EntryOrder = 'largest',
+  query: string,
+  order: EntryOrder,
 ): CompositionEntryApi[] {
   const needle = query.trim().toLowerCase();
   const kept = entries.filter(
@@ -138,7 +111,6 @@ export function filterEntries(
   return [...kept].sort((a, b) => a.turn_no - b.turn_no || (a.event_id ?? -1) - (b.event_id ?? -1));
 }
 
-/** How the browser lists entries: largest first (as sent) or as the transcript ran. */
 export type EntryOrder = 'largest' | 'transcript';
 
 /** Excluded-content reasons with something in them, in a fixed order. */
@@ -150,10 +122,8 @@ export const EXCLUDED_REASONS = [
 ] as const;
 
 /**
- * The stored text read so far, with one more window of it. The first window
- * starts the text over, and a later one joins only where the text ends, so an
- * item read again never shows its text twice. A window that does not join
- * returns `pages` itself, which the reader is told about.
+ * The text read so far with one more window: a first window starts it over, a later one joins only
+ * where the text ends. A window that does not join returns `pages` itself.
  */
 export function withPage(pages: EventContentApi[], page: EventContentApi): EventContentApi[] {
   if (page.offset === 0) return [page];

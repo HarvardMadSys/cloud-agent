@@ -9,12 +9,13 @@ import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import { APIError } from '@/lib/utils/errors';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
-import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
 import { SignupPage } from './SignupPage';
 import { LocalLogin } from './LocalLogin';
 import { BrowserAccounts } from './BrowserAccounts';
 import { AccountSecurity } from './AccountSecurity';
 import { FirstRunSetup } from './FirstRunSetup';
+import { held } from '@/test/heldRequest';
+import { accountIdentity, phoneAuthOptions } from '@/test/accounts';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 const auth = vi.hoisted(() => ({ state: { user: null as { is_local_admin?: boolean } | null } }));
@@ -56,29 +57,10 @@ vi.mock('@/lib/api/accountSelf', () => ({
   deleteOwnAccount: vi.fn(),
 }));
 
-const OPTIONS: AuthOptions = {
-  signup_enabled: true,
-  phone_signup_enabled: true,
-  email_delivery: true,
-  require_email_verification: true,
-  phone: { enabled: true, default_country_code: '86', allowed_prefixes: ['+86'] },
-  turnstile_site_key: '',
+const OPTIONS = phoneAuthOptions({
   terms_url: 'https://lab.example.edu/terms',
-  terms_text: '',
-  setup_required: false,
-  max_accounts_per_browser: 5,
-};
-const IDENTITY: AccountIdentity = {
-  locale: null,
-  email: 'me@example.edu',
-  email_verified: true,
-  login_name: null,
-  phone: null,
-  has_password: true,
-  identity_verified: true,
-  user_name: 'Me',
-  label: 'me@example.edu',
-};
+});
+const IDENTITY = accountIdentity();
 const assign = vi.fn();
 const steps = () => screen.getAllByRole('listitem').map((item) => item.textContent);
 const currentStep = () =>
@@ -87,7 +69,6 @@ const currentStep = () =>
 function fill(label: string | RegExp, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
-/** Agree in the Terms dialog sign-up opens by itself. */
 async function agreeToTerms() {
   fireEvent.click(await screen.findByRole('button', { name: 'Agree' }));
 }
@@ -136,7 +117,6 @@ describe('sign-up', () => {
     vi.mocked(api.signupPhone).mockResolvedValue({ ok: true, requires_approval: true });
     render(<SignupPage />);
     fireEvent.click(await screen.findByRole('tab', { name: 'Phone number' }));
-    // Phone fields stay visible before the Terms are agreed to.
     expect(screen.getByLabelText('Phone number')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled();
     await agreeToTerms();
@@ -149,7 +129,6 @@ describe('sign-up', () => {
     fill('Verification code', '123456');
     fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
     expect(await screen.findByText(/waits for an administrator/)).toBeInTheDocument();
-    // The code proved the number: no email to check, and the account is made.
     expect(steps()).toEqual(['Account', 'Get access']);
     expect(currentStep()).toBe('Get access');
   });
@@ -174,7 +153,6 @@ describe('sign-up', () => {
     fill('Confirm password', 'Goodpass123');
     fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
     await waitFor(() => expect(currentStep()).toBe('Verify email'));
-    // The mail shows no code here, so the page offers the link only.
     expect(await screen.findByText(/a verification link is on its way/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Code from the email')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Resend verification email' })).toBeInTheDocument();
@@ -194,7 +172,6 @@ describe('sign-up', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
     expect(currentStep()).toBe('Verify email');
-    // The page knows the address it signed up and asks for no password.
     expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
     fill('Code from the email', '123456');
@@ -206,8 +183,6 @@ describe('sign-up', () => {
     expect(screen.queryByRole('link', { name: 'Resend verification email' })).toBeNull();
   });
   it('names the application the deployment configured, never the upstream default', async () => {
-    // free-agent#61: the Terms a distribution publishes name its product, so
-    // the sign-up page around them must too.
     vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, email_code: true });
     vi.mocked(api.signupAccount).mockResolvedValue({ ok: true });
     vi.mocked(api.verifyAccountEmailCode).mockResolvedValue({ ok: true });
@@ -270,7 +245,6 @@ describe('sign-in', () => {
 describe('the accounts on this browser', () => {
   it('switches to a signed-in account and marks the one that is signed out', async () => {
     vi.mocked(api.listBrowserAccounts).mockResolvedValue({
-      active_account_id: 'a',
       max_accounts: 5,
       accounts: [
         {
@@ -312,7 +286,6 @@ describe('the accounts on this browser', () => {
     // still this browser's active account: the row offers Sign in, so it must
     // not also say the account is in use.
     vi.mocked(api.listBrowserAccounts).mockResolvedValue({
-      active_account_id: 'a',
       max_accounts: 5,
       accounts: [
         {
@@ -345,7 +318,6 @@ describe('the accounts on this browser', () => {
   it('reloads the list when another tab changes the accounts (review F10)', async () => {
     sync.handlers.length = 0;
     vi.mocked(api.listBrowserAccounts).mockResolvedValue({
-      active_account_id: 'a',
       max_accounts: 5,
       accounts: [],
     });
@@ -363,7 +335,6 @@ describe('account security', () => {
     vi.mocked(self.getOwnAccount).mockResolvedValue(IDENTITY);
     vi.mocked(self.changePassword).mockResolvedValue({ ok: true });
     render(<AccountSecurity />);
-    // Every form stays closed until its row asks for it.
     expect(await screen.findByText('me@example.edu', { selector: 'span' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Current password')).toBeNull();
     await open('Change password');
@@ -378,7 +349,6 @@ describe('account security', () => {
         new_password: 'Newpass123',
       }),
     );
-    // The form closes on success; its notice stays on the row.
     expect(await screen.findByText(/Password saved/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Current password')).toBeNull();
     expect(screen.getByRole('button', { name: 'Change password' })).toHaveFocus();
@@ -419,7 +389,6 @@ describe('account security', () => {
     fill('Confirm password', 'Newpass123');
     const save = screen.getByRole('button', { name: 'Save password' });
     fireEvent.click(save);
-    // Waiting, not disabled: a disabled button would lose focus.
     const cancel = screen.getByRole('button', { name: 'Cancel' });
     await waitFor(() => expect(cancel).toHaveAttribute('aria-disabled', 'true'));
     expect(save).toHaveAttribute('aria-disabled', 'true');
@@ -557,7 +526,6 @@ function settingsSnapshot(webBaseUrl: string | null, revision = 3): AgentAdminSe
     secret_configured: {},
   };
 }
-/** Complete step 1 and wait for the site-address step. */
 async function createAdministrator() {
   vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, setup_required: true });
   vi.mocked(api.createSetupAdmin).mockResolvedValue({ id: 'root' } as never);
@@ -572,7 +540,6 @@ async function createAdministrator() {
 }
 const siteField = () => screen.getByLabelText('Web app URL') as HTMLInputElement;
 const saveButton = () => screen.getByRole('button', { name: 'Save and continue' });
-/** The save button once the saved settings have been read and it is offered. */
 const readySaveButton = () => screen.findByRole('button', { name: 'Save and continue' });
 
 describe('first-run setup', () => {
@@ -626,18 +593,14 @@ describe('first-run setup', () => {
     expect(saveButton()).toBeEnabled();
   });
   it('cannot save before the saved settings are read, so a slow read keeps a saved address', async () => {
-    let answer: (snapshot: ReturnType<typeof settingsSnapshot>) => void = () => {};
-    vi.mocked(adminSettings.getAgentAdminSettings).mockReturnValue(
-      new Promise((resolve) => {
-        answer = resolve;
-      }),
-    );
+    const answer = held<ReturnType<typeof settingsSnapshot>>();
+    vi.mocked(adminSettings.getAgentAdminSettings).mockReturnValue(answer.promise);
     await createAdministrator();
     const waiting = screen.getByRole('button', { name: 'Reading the saved settings…' });
     expect(waiting).toBeDisabled();
     fireEvent.click(waiting);
     expect(adminSettings.setAgentAdminSettings).not.toHaveBeenCalled();
-    answer(settingsSnapshot('https://saved.example.edu', 3));
+    answer.resolve(settingsSnapshot('https://saved.example.edu', 3));
     await waitFor(() => expect(siteField().value).toBe('https://saved.example.edu'));
     expect(screen.getByText(/This address is already saved/)).toBeInTheDocument();
     fireEvent.click(await readySaveButton());
@@ -662,7 +625,6 @@ describe('first-run setup', () => {
     expect(adminSettings.getAgentAdminSettings).toHaveBeenCalledTimes(2);
   });
   it('takes the administrator, signed in, back to the site address after a reload', async () => {
-    // The administrator exists, so a reload no longer offers step 1.
     vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, setup_required: false });
     vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(
       settingsSnapshot('https://saved.example.edu'),

@@ -1,12 +1,8 @@
 'use client';
 
-// The Context Browser's system prompt and tool schemas rows: what the request
-// sent ahead of the conversation, as the member's request meter measured it
-// (`composition.prefix`). Sizes only, estimated from characters; the platform
-// stores neither text. Both count in the request's ledger (`requestLedger`), so
-// each row shows its share of it. Without a measurement (as for a CLI on its
-// vendor's own host) each row says it was not recorded. The system prompt row
-// opens to say so in words, since there is no text to show.
+// What a request sent ahead of the conversation, as the member's request meter measured it: sizes
+// estimated from characters, since the platform stores neither text. Without a measurement each row
+// says it was not recorded.
 
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
@@ -16,31 +12,33 @@ import { formatTokens } from '@/lib/metricFormat';
 import { shareText } from './DashCard';
 import { labelOf, swatchOf } from './palette';
 
-function NotRecordedRow({ category }: { category: string }) {
+/** A part's name; its mark is dashed when nothing measured it. */
+function Label({
+  category,
+  measured,
+  count,
+}: {
+  category: string;
+  measured: boolean;
+  count?: string;
+}) {
   const { t } = useLocale();
+  const mark = measured ? swatchOf(category).bg : 'border border-dashed border-muted';
   return (
-    <li
-      className="flex items-center justify-between gap-2 px-2 py-1.5"
-      title={t('dashboard.notRecordedTip')}
-    >
-      <span className="flex items-center gap-1.5">
-        <span
-          aria-hidden="true"
-          className="h-2 w-2 shrink-0 rounded-full border border-dashed border-muted"
-        />
-        <span className="text-secondary">{t(labelOf(category))}</span>
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${mark}`} />
+      <span className={measured ? 'truncate text-foreground' : 'text-secondary'}>
+        {t(labelOf(category))}
       </span>
-      <span className={`text-muted ${TERM_CLASS}`}>{t('dashboard.notRecorded')}</span>
-    </li>
+      {count ? <span className="tabular-nums text-foreground">{count}</span> : null}
+    </span>
   );
 }
 
 /**
- * The system prompt's row. It opens to what is known about the text: its
- * measured size, or that nothing measured it, and that the platform never
- * stores the text itself.
+ * It opens to what is known: the text's measured size, and that the platform never stores the text.
  */
-function SystemPromptRow({ prefix, total }: { prefix: MeasuredPrefixApi | null; total?: number }) {
+function SystemPromptRow({ prefix, total }: { prefix: MeasuredPrefixApi | null; total: number }) {
   const { t, locale } = useLocale();
   const [open, setOpen] = useState(false);
   let known = t('dashboard.notRecordedTip');
@@ -66,17 +64,7 @@ function SystemPromptRow({ prefix, total }: { prefix: MeasuredPrefixApi | null; 
           <span aria-hidden="true" className="text-muted">
             {open ? '▾' : '▸'}
           </span>
-          {prefix ? (
-            <Label category="system_prompt" />
-          ) : (
-            <span className="flex items-center gap-1.5">
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 shrink-0 rounded-full border border-dashed border-muted"
-              />
-              <span className="text-secondary">{t(labelOf('system_prompt'))}</span>
-            </span>
-          )}
+          <Label category="system_prompt" measured={prefix !== null} />
         </span>
         {prefix ? (
           <Size tokens={prefix.system_tokens} total={total} />
@@ -94,22 +82,8 @@ function SystemPromptRow({ prefix, total }: { prefix: MeasuredPrefixApi | null; 
   );
 }
 
-function Label({ category, count }: { category: string; count?: string }) {
-  const { t } = useLocale();
-  return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <span
-        aria-hidden="true"
-        className={`h-2 w-2 shrink-0 rounded-full ${swatchOf(category).bg}`}
-      />
-      <span className="truncate text-foreground">{t(labelOf(category))}</span>
-      {count ? <span className="tabular-nums text-foreground">{count}</span> : null}
-    </span>
-  );
-}
-
-/** A measured row's size, with its share of the ledger when one is given. */
-function Size({ tokens, total }: { tokens: number; total?: number }) {
+/** A measured row's size, with its share of the ledger. */
+function Size({ tokens, total }: { tokens: number; total: number }) {
   return (
     <span className="shrink-0 tabular-nums text-foreground">
       {formatTokens(tokens)}
@@ -118,7 +92,7 @@ function Size({ tokens, total }: { tokens: number; total?: number }) {
   );
 }
 
-function ToolSchemasRow({ prefix, total }: { prefix: MeasuredPrefixApi; total?: number }) {
+function ToolSchemasRow({ prefix, total }: { prefix: MeasuredPrefixApi; total: number }) {
   const { t, locale } = useLocale();
   const [open, setOpen] = useState(false);
   const count = t('dashboard.browser.prefix.tools', {
@@ -137,7 +111,7 @@ function ToolSchemasRow({ prefix, total }: { prefix: MeasuredPrefixApi; total?: 
           <span aria-hidden="true" className="text-muted">
             {open ? '▾' : '▸'}
           </span>
-          <Label category="tool_schemas" count={count} />
+          <Label category="tool_schemas" measured count={count} />
         </span>
         <Size tokens={prefix.tool_tokens} total={total} />
       </button>
@@ -169,21 +143,26 @@ function ToolSchemasRow({ prefix, total }: { prefix: MeasuredPrefixApi; total?: 
   );
 }
 
-/** The two rows every request carries beside its conversation. */
 export function PrefixRows({
   prefix,
   total,
 }: {
   prefix: MeasuredPrefixApi | null | undefined;
   /** The request's ledger estimate, which the rows' shares are of. */
-  total?: number;
+  total: number;
 }) {
   const { t } = useLocale();
   if (!prefix) {
     return (
       <>
-        <SystemPromptRow prefix={null} />
-        <NotRecordedRow category="tool_schemas" />
+        <SystemPromptRow prefix={null} total={total} />
+        <li
+          className="flex items-center justify-between gap-2 px-2 py-1.5"
+          title={t('dashboard.notRecordedTip')}
+        >
+          <Label category="tool_schemas" measured={false} />
+          <span className={`text-muted ${TERM_CLASS}`}>{t('dashboard.notRecorded')}</span>
+        </li>
       </>
     );
   }

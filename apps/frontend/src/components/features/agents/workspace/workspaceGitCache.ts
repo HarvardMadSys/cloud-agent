@@ -48,10 +48,8 @@ async function targetForRefresh(job: GitTarget): Promise<{
 }
 
 /**
- * Load one full view per shared workspace revision.
- *
- * The promise itself is cached, so two Fork siblings opening Changes together
- * share the request as well as the fulfilled value. Rejections are evicted.
+ * Load one full view per shared workspace revision. The promise is cached, so two Fork siblings
+ * opening Changes together share the request. Rejections are evicted.
  */
 export async function loadWorkspaceGit(
   job: GitTarget,

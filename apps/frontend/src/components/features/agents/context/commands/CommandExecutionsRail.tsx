@@ -1,9 +1,6 @@
 'use client';
 
-// The Command Executions rail and list column: summary tiles, attention,
-// programs, and the scrolling row list. Split from the section that owns the
-// read so each file stays within the repository's size limit; the data props
-// are the same objects the section already received.
+// The Command Executions rail: summary tiles, attention and programs; and the list's coverage line.
 
 import { useLocale } from '@/components/providers';
 import type { ThreadCommandsApi } from '@/lib/api/agents';
@@ -12,23 +9,14 @@ import { CHIP_INK } from '@/components/features/agents/chipInks';
 import { clip, durationLabel } from './commandsPresent';
 import { ForkParentLink } from '../../fork/ForkParent';
 
-/** The rail is collapsible on a narrow card and always shown on a wide one. */
-export function railClass(open: boolean): string {
-  return open ? 'flex' : 'hidden';
-}
-
-export function SummaryRail({ page }: { page: ThreadCommandsApi | null }) {
+export function SummaryRail({ page }: { page: ThreadCommandsApi }) {
   const { t, locale } = useLocale();
-  // The main list column owns the initial loading/error state so it is visible
-  // even when this rail is collapsed; nothing is duplicated here.
-  if (!page) return null;
   const summary = page.summary;
   const failure =
     summary.failure_rate == null
       ? null
       : `${(summary.failure_rate * 100).toFixed(1).replace(/\.0$/, '')}%`;
-  // No measured duration at all is unknown, not a zero sum; a recorded zero is
-  // still 0ms because durations_known counts it.
+  // No measured duration is unknown, not a zero sum.
   const cumulative = summary.durations_known === 0 ? null : durationLabel(summary.cumulative_ms);
   return (
     <div className="min-w-0 shrink-0">
@@ -48,18 +36,18 @@ export function SummaryRail({ page }: { page: ThreadCommandsApi | null }) {
           }
           label={t('executions.rail.failed')}
           title={t('executions.rail.failedTip')}
-          tone="danger"
+          tone="text-status-error"
         />
         <Fact
           value={cumulative ?? t('executions.duration.none')}
           label={t('executions.rail.cumulative')}
           title={t('executions.rail.cumulativeTip')}
-          tone="time"
+          tone={CHIP_INK.sky}
         />
         <Fact
           value={summary.background.toLocaleString(locale)}
           label={t('executions.rail.background')}
-          tone="background"
+          tone={CHIP_INK.teal}
         />
       </dl>
       {summary.durations_missing > 0 ? (
@@ -71,29 +59,20 @@ export function SummaryRail({ page }: { page: ThreadCommandsApi | null }) {
   );
 }
 
-/** One KPI tile: a bold value above a short label, as DSH's summary grid. */
 function Fact({
   label,
   value,
   title,
-  tone,
+  tone = 'text-foreground',
 }: {
   label: string;
   value: string;
   title?: string;
-  tone?: 'danger' | 'time' | 'background';
+  tone?: string;
 }) {
-  const colour =
-    tone === 'danger'
-      ? 'text-status-error'
-      : tone === 'time'
-        ? CHIP_INK.sky
-        : tone === 'background'
-          ? CHIP_INK.teal
-          : 'text-foreground';
   return (
     <div className="min-w-0 rounded-md bg-surface-muted px-1.5 py-1" title={title}>
-      <dd className={`truncate text-sm font-bold leading-tight tabular-nums ${colour}`}>{value}</dd>
+      <dd className={`truncate text-sm font-bold leading-tight tabular-nums ${tone}`}>{value}</dd>
       <dt className="mt-0.5 truncate text-[12px] text-secondary">{label}</dt>
     </div>
   );
@@ -108,7 +87,7 @@ export function Programs({
   page: ThreadCommandsApi;
   filterText: string;
   onFilterText: (value: string) => void;
-  onSelect: (name: string | null) => void;
+  onSelect: (name: string) => void;
 }) {
   const { t, locale } = useLocale();
   const needle = filterText.trim().toLowerCase();
@@ -167,8 +146,6 @@ export function Programs({
               <span className="w-10 shrink-0 text-right text-[12px] tabular-nums text-foreground">
                 {formatShare(program.share)}
               </span>
-              {/* A thin track inside the row: the share is visible without
-                  adding tall spacing, as the DSH reference draws it. */}
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute bottom-0 left-1.5 h-px rounded bg-accent/40"
@@ -190,24 +167,18 @@ export function Attention({
   onSelectProgram,
 }: {
   page: ThreadCommandsApi;
-  onSelectProgram: (name: string | null) => void;
+  onSelectProgram: (name: string) => void;
 }) {
   const { t, locale } = useLocale();
   const attention = page.attention;
-  const rows: {
-    key: string;
-    label: string;
-    value: string;
-    count?: string;
-    onClick?: () => void;
-  }[] = [];
+  const rows: { key: string; label: string; value: string; count: string; onClick?: () => void }[] =
+    [];
   if (attention.slowest) {
-    const ms = durationLabel(attention.slowest.duration_ms);
     rows.push({
       key: 'slowest',
       label: t('executions.rail.slowest'),
       value: clip(attention.slowest.command, 34),
-      count: ms ?? undefined,
+      count: durationLabel(attention.slowest.duration_ms) ?? '',
     });
   }
   if (attention.failing) {

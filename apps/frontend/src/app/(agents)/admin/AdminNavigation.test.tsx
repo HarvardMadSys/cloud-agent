@@ -2,12 +2,11 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AdminNavigation, adminSectionAt } from './AdminNavigation';
+import { adminSectionAt } from '@/components/features/admin/adminSections';
+import { AdminNavigation } from './AdminNavigation';
 
-// The setup notice above the sections reads the settings; it has its own tests.
 const settings = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
 vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: settings }));
-// So does the queue notice, with the queue's state.
 const queue = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
 vi.mock('@/lib/api/queueStatus', () => ({ getAdminQueueStatus: queue }));
 

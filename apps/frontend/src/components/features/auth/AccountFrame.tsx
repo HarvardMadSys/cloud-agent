@@ -6,10 +6,6 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { PublicPageFrame } from '@/components/PublicPageFrame';
 import { ErrorIcon } from '@/components/ui/ErrorText';
 
-/**
- * The public pages share the app's mark and footer. Account forms use a narrow,
- * centered column.
- */
 export function AccountFrame({
   title,
   description,
@@ -22,7 +18,6 @@ export function AccountFrame({
   steps?: ReactNode;
   children: ReactNode;
 }) {
-  // The heading names the page in the tab too.
   useDocumentTitle(title);
   return (
     <PublicPageFrame>
@@ -45,7 +40,6 @@ export function AccountFrame({
   );
 }
 
-/** The steps of a flow, the current one marked. */
 export function AccountSteps({ steps, current }: { steps: string[]; current: number }) {
   return (
     <ol className="mb-5 flex flex-wrap items-center gap-2 text-xs text-secondary">

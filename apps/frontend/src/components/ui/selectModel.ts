@@ -1,7 +1,3 @@
-// The options of the shared Select as one flat list, and the rules its menu
-// follows over them: which options a query shows, which one is active, where a
-// key moves it, and which option typed letters reach.
-
 import type { KeyboardEvent } from 'react';
 
 interface SelectOption<T extends string = string> {
@@ -54,8 +50,8 @@ export function sections<T extends string>(entries: Entry<T>[]) {
 }
 
 /**
- * The option a typed prefix reaches. Repeating one letter steps through the
- * options that start with it, as a native select does.
+ * The option a typed prefix reaches. Repeating one letter steps through the options that start
+ * with it, as a native select does.
  */
 export function typeaheadMatch<T extends string>(
   entries: Entry<T>[],
@@ -87,7 +83,6 @@ export function printable(event: KeyboardEvent): boolean {
   return event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey;
 }
 
-/** What the visible menu offers for a query, and which option is active. */
 export function menuView<T extends string>(
   entries: Entry<T>[],
   searchable: boolean,

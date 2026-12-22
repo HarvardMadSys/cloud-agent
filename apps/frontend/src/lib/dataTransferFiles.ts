@@ -1,10 +1,5 @@
-// Files from a drop, including whole folders.
-//
-// `DataTransfer.files` flattens a dropped folder to nothing at all — the folder
-// itself appears as a zero-byte entry and its contents are absent. The
-// directory contents only exist behind `webkitGetAsEntry`, which is also the
-// only place the relative path of each file can be recovered, so a drop that
-// should behave like the folder picker has to walk the tree itself.
+// Files from a drop, including whole folders: `DataTransfer.files` loses a dropped folder's
+// contents and every relative path, so the tree is walked through `webkitGetAsEntry`.
 
 interface FileSystemEntryLike {
   isFile: boolean;
@@ -19,18 +14,15 @@ interface FileSystemEntryLike {
   };
 }
 
-/** A cap on how deep a dropped tree is followed, against a pathological drop. */
 export const MAX_DROP_DEPTH = 16;
 
-/** What a drop carried but could not add, counted by why. */
 interface DropSkipped {
   /** Files the browser could not read, and folders it could not list. */
   unreadable: number;
-  /** Items more than `MAX_DROP_DEPTH` folders down, which are not followed. */
+  /** Items more than `MAX_DROP_DEPTH` folders down. */
   tooDeep: number;
 }
 
-/** The files a drop carries, and what it skipped. */
 export interface DroppedFiles {
   files: File[];
   skipped: DropSkipped;
@@ -45,13 +37,7 @@ function readFile(entry: FileSystemEntryLike): Promise<File | null> {
   });
 }
 
-/**
- * One batch of a directory's children.
- *
- * `readEntries` returns a *page*, not the whole directory, and signals the end
- * by returning an empty array. Reading it once silently truncates any folder
- * with more than about a hundred entries.
- */
+/** `readEntries` returns a page of about a hundred and signals the end with an empty one. */
 function readBatch(reader: ReturnType<FileSystemEntryLike['createReader']>) {
   return new Promise<FileSystemEntryLike[] | null>((resolve) => {
     reader.readEntries(
@@ -72,8 +58,7 @@ async function walk(entry: FileSystemEntryLike, depth: number, into: DroppedFile
       into.skipped.unreadable += 1;
       return;
     }
-    // `fullPath` starts at the drop root with a leading slash; the relative
-    // path is what the folder picker would have reported.
+    // `fullPath` starts at the drop root with a slash; the folder picker reports none.
     const relative = entry.fullPath.replace(/^\/+/, '');
     Object.defineProperty(file, 'webkitRelativePath', { value: relative });
     into.files.push(file);
@@ -94,14 +79,8 @@ async function walk(entry: FileSystemEntryLike, depth: number, into: DroppedFile
 }
 
 /**
- * Every file a drop carries, folders expanded, relative paths preserved.
- *
- * What it leaves out is counted for the caller to report, rather than lost
- * without a word: a file the browser could not read, a folder it could not
- * list, and anything nested more than `MAX_DROP_DEPTH` folders deep.
- *
- * Falls back to `DataTransfer.files` where `webkitGetAsEntry` is unavailable,
- * which loses folders but keeps plain files working rather than nothing.
+ * Every file a drop carries, with relative paths; what it leaves out is counted. Falls back to
+ * `DataTransfer.files`, which loses folders, where `webkitGetAsEntry` is unavailable.
  */
 export async function filesFromDataTransfer(transfer: DataTransfer): Promise<DroppedFiles> {
   const items = Array.from(transfer.items ?? []);

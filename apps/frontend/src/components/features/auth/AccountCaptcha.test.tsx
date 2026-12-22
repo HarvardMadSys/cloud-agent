@@ -1,17 +1,15 @@
 // @vitest-environment jsdom
-// Review F1/F4: with Turnstile configured, every phone code (sign-in, binding,
-// the owner's own proof, sign-up) is asked for with a token, and each token is
-// used once: after every request a fresh challenge replaces it. The widget is
-// a stand-in for Cloudflare's script, which the page loads only in a browser.
+// With Turnstile configured, every phone code is asked for with a token, and each token is used
+// once. The widget stands in for Cloudflare's script.
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/accounts';
 import * as self from '@/lib/api/accountSelf';
-import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
 import { AccountSecurity } from './AccountSecurity';
 import { LocalLogin } from './LocalLogin';
 import { SignupPage } from './SignupPage';
+import { accountIdentity, phoneAuthOptions } from '@/test/accounts';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/lib/auth/sessionSync', () => ({ announceSession: vi.fn() }));
@@ -32,31 +30,19 @@ vi.mock('@/lib/api/accountSelf', () => ({
   deleteOwnAccount: vi.fn(),
 }));
 
-const OPTIONS: AuthOptions = {
-  signup_enabled: true,
-  phone_signup_enabled: true,
-  email_delivery: true,
-  require_email_verification: true,
-  phone: { enabled: true, default_country_code: '86', allowed_prefixes: ['+86'] },
+const OPTIONS = phoneAuthOptions({
   turnstile_site_key: 'site-key',
-  terms_url: '',
   terms_text: 'Be kind.',
-  setup_required: false,
-  max_accounts_per_browser: 5,
-};
-const PHONE_ONLY: AccountIdentity = {
-  locale: null,
+});
+const PHONE_ONLY = accountIdentity({
   email: null,
   email_verified: false,
-  login_name: null,
   phone: '+8613800138000',
   has_password: false,
-  identity_verified: true,
   user_name: null,
   label: '+8613800138000',
-};
+});
 
-/** Every challenge rendered, newest last; `solve` answers the newest. */
 const challenges: { callback: (token: string) => void; sitekey: string }[] = [];
 function solve(token: string) {
   act(() => challenges[challenges.length - 1].callback(token));
@@ -107,7 +93,6 @@ describe('phone codes with Turnstile on', () => {
     await waitFor(() =>
       expect(api.sendPhoneCode).toHaveBeenCalledWith('+8613800138000', 'login', 'token-1'),
     );
-    // The spent token is gone: a new challenge, and no code until it is solved.
     await waitFor(() => expect(challenges).toHaveLength(2));
     const resend = screen.getByRole('button', { name: 'Send again' });
     expect(resend).toBeDisabled();
@@ -122,7 +107,6 @@ describe('phone codes with Turnstile on', () => {
     vi.mocked(self.getOwnAccount).mockResolvedValue(PHONE_ONLY);
     render(<AccountSecurity />);
     fireEvent.click(await screen.findByRole('button', { name: 'Set a password' }));
-    // Each place that sends a code shows its own challenge.
     fireEvent.click(screen.getByRole('button', { name: 'Add email' }));
     await waitFor(() => expect(challenges).toHaveLength(2));
     const first = within(screen.getByRole('group', { name: 'Set a password' })).getByRole(

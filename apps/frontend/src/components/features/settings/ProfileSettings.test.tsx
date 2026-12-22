@@ -37,7 +37,6 @@ const companion = { dataUrl: profile.companion_data_url };
 const PNG = '\x89PNG\r\n\x1a\n';
 const JPEG = '\xff\xd8\xff\xe0';
 const WEBP = 'RIFF\x24\x00\x00\x00WEBPVP8 ';
-/** A file's contents, one byte per character. */
 function bytes(...parts: string[]) {
   return Uint8Array.from(parts.join(''), (char) => char.charCodeAt(0));
 }
@@ -47,7 +46,6 @@ const SAVE_ERROR = 'Could not save your profile. Your edits are kept. Please try
 /** What the API client makes of the 422 by which the server refuses the picture. */
 const pictureRefused = () =>
   new APIError('invalid_profile_image', 'The image format does not match its file type.', 422);
-/** And of the 422 a name with a control character gets, which has no type. */
 const nameRefused = () =>
   new APIError('UNKNOWN_ERROR', 'Check the profile fields and image size.', 422);
 
@@ -101,7 +99,6 @@ describe('Profile settings', () => {
     vi.mocked(getUserProfile).mockResolvedValueOnce({ ...profile, first_name: '', last_name: '' });
     render(<ProfileSettings />);
     expect(await screen.findByText(HINT)).toBeInTheDocument();
-    // Typing a name is not saving it: the account is still shown as Jason.
     fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Jay' } });
     expect(screen.getByText(HINT)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -118,13 +115,11 @@ describe('Profile settings', () => {
     const save = screen.getByRole('button', { name: 'Save' });
     expect(first).toBe(screen.getByLabelText('First name'));
     expect(last).toHaveValue('Lee Smith');
-    // The filled-in names are what the app already calls the account: no change.
     expect(save).toBeDisabled();
     fireEvent.change(first, { target: { value: 'Jay' } });
     expect(save).toBeEnabled();
     fireEvent.change(first, { target: { value: ' Jason ' } });
     expect(save).toBeDisabled();
-    // No name at all is what is saved, so emptying both is no change either.
     fireEvent.change(first, { target: { value: '' } });
     expect(save).toBeEnabled();
     fireEvent.change(last, { target: { value: '' } });
@@ -151,7 +146,6 @@ describe('Profile settings', () => {
     await screen.findByRole('img', { name: 'Your profile image' });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Profile saved.');
-    // Save sends what the form shows.
     expect(saveUserProfile).toHaveBeenCalledWith(
       expect.objectContaining({ first_name: 'Jason', last_name: 'Lee' }),
       expect.any(AbortSignal),
@@ -176,7 +170,6 @@ describe('Profile settings', () => {
     const file = new File([bytes(PNG, 'image bytes')], 'profile.png', { type: 'image/png' });
     fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [file] } });
     await screen.findByRole('img', { name: 'Your profile image' });
-    // A refreshed identity, here with another sign-up name, for the same account.
     auth.user = { id: 'alice', identity: { user_name: 'Jason L. Lee' } };
     view.rerender(<ProfileSettings />);
     await act(async () => {});
@@ -229,7 +222,6 @@ describe('Profile settings', () => {
     expect(screen.getByText('alice@example.com')).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    // With no photo saved, the account's fixed Pokémon companion stands in.
     expect(screen.getByRole('img', { name: 'Your Pokémon companion avatar' })).toHaveAttribute(
       'src',
       companion.dataUrl,
@@ -286,9 +278,7 @@ describe('Profile settings', () => {
       new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'large.png', { type: 'image/png' }),
       'Choose a nonempty image up to 2 MB.',
     ],
-    // Its name and type say PNG, but it is not an image: once a broken preview until Save.
     [new File(['not an image at all'], 'notes.png', { type: 'image/png' }), READ_ERROR],
-    // A PNG's first bytes, and nothing the browser can decode after them.
     [new File([bytes(PNG, 'not an image')], 'broken.png', { type: 'image/png' }), READ_ERROR],
     [new File([bytes(PNG, 'huge picture')], 'huge.png', { type: 'image/png' }), READ_ERROR],
     // A browser shows each of these, but the server refuses a type its bytes are not.
@@ -321,7 +311,6 @@ describe('Profile settings', () => {
       await openProfile();
       fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [file] } });
       expect(await screen.findByRole('alert')).toHaveTextContent(message);
-      // Refused when picked, the file never replaced the saved picture.
       expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', photo);
 
       fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alicia' } });
@@ -356,11 +345,8 @@ describe('Profile settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(READ_ERROR);
 
-    // Another edit would send the same picture again.
     fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alicia' } });
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    // A refused pick leaves that picture the draft, and its refusal is still
-    // said beside the pick's own: it is why Save waits.
     const alerts = () => screen.getAllByRole('alert').map((alert) => alert.textContent);
     const svg = new File(['<svg/>'], 'image.svg', { type: 'image/svg+xml' });
     fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [svg] } });
@@ -369,14 +355,12 @@ describe('Profile settings', () => {
     );
     expect(screen.getByRole('img', { name: 'Your profile image' })).toHaveAttribute('src', preview);
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    // A pick refused for its contents reads as the refusal does: said once.
     const broken = new File([bytes(PNG, 'not an image')], 'broken.png', { type: 'image/png' });
     fireEvent.change(screen.getByLabelText('Upload image'), { target: { files: [broken] } });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Remove image' })).toBeEnabled());
     expect(alerts()).toEqual([READ_ERROR]);
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
-    // Removed, it no longer stands in the way.
     fireEvent.click(screen.getByRole('button', { name: 'Remove image' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await screen.findByText('Profile saved.');
@@ -405,13 +389,11 @@ describe('Profile settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(READ_ERROR);
 
-    // The same file again is the same draft, which the server would refuse again.
     upload('large.png', 'refused bytes');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Remove image' })).toBeEnabled());
     expect(screen.getByRole('alert')).toHaveTextContent(READ_ERROR);
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
-    // Another picture is a new draft: Save sends it.
     upload('small.png', 'other bytes');
     await shown('other bytes');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -481,7 +463,6 @@ describe('Profile settings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(SAVE_ERROR);
     expect(screen.queryByText(READ_ERROR)).not.toBeInTheDocument();
 
-    // The picture was never refused: with the name fixed, it is saved.
     fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alicia' } });
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -557,7 +538,6 @@ describe('Profile settings', () => {
     await shown(`data:image/png;base64,${btoa(`${PNG}refused bytes`)}`);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(READ_ERROR);
-    // Another picture meets a conflict, which leaves the form open to pick.
     upload('other bytes');
     await shown(`data:image/png;base64,${btoa(`${PNG}other bytes`)}`);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));

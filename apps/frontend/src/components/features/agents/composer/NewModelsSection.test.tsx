@@ -20,13 +20,7 @@ import { NewModelsJump, RunSetting, RunSettings } from './RunSettings';
 import { ModelChoices } from './RunSettingsChoices';
 import { useNewModels } from './useNewModels';
 
-// The new models in the new task's run settings: a dot on the chip while some
-// are unseen, and in the panel, above the model list, each marked New with an
-// Add that does what Settings → Models' Add does, what adding costs under
-// them, and a link to the same models in Settings. A model is seen once its
-// row has been in view, its Add had focus, or it was added. The calls and
-// IntersectionObserver are faked; the rest, the error vocabulary included, is
-// real.
+// The calls and IntersectionObserver are faked; the rest, the error vocabulary included, is real.
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
@@ -166,8 +160,6 @@ describe('new models in the run settings', () => {
     render(<Composer />);
     await waitFor(() => expect(chip()).toHaveAccessibleDescription(/new models? available$/));
     expect(await hasDot()).toBe(true);
-    // Nothing under the composer competes with the task box: the count is
-    // the chip's own, for a screen reader.
     expect(screen.getByText(/^\d new models available$/)).toHaveClass('sr-only');
 
     const { section } = await openPanel();
@@ -182,18 +174,14 @@ describe('new models in the run settings', () => {
         /^Add$/,
       );
     }
-    // What adding costs, beside the buttons.
     expect(within(section).getByRole('group', { name: 'Example Inference' })).toHaveTextContent(
       'Adding one first checks it with this connection’s key, which uses one of your hourly checks; your provider may bill those few requests.',
     );
-    // One connection: the section's own title says what these are.
     expect(section).not.toHaveTextContent('Also available on');
     expect(within(section).getByRole('link', { name: 'Open Settings → Models' })).toHaveAttribute(
       'href',
       '/settings/models#settings-new-models',
     );
-    // Under the models, in the list's own scrolling area; the models keep
-    // focus, and the panel tells a screen reader that new models wait in it.
     const list = screen.getByRole('listbox', { name: 'Model' });
     expect(section.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     expect(section.parentElement).toBe(list.parentElement);
@@ -206,7 +194,6 @@ describe('new models in the run settings', () => {
     render(<Composer />);
     const { panel, section } = await openPanel();
     const jump = within(panel).getByRole('button', { name: '3 new models available' });
-    // Before the list: the first thing in the models' column.
     const list = screen.getByRole('listbox', { name: 'Model' });
     expect(jump.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(jump);
@@ -225,7 +212,6 @@ describe('new models in the run settings', () => {
     await waitFor(() =>
       expect(within(panel).queryByRole('button', { name: /new models? available$/ })).toBeNull(),
     );
-    // The models stay on offer under the list.
     expect(within(section).getAllByRole('listitem')).toHaveLength(3);
   });
 
@@ -233,7 +219,6 @@ describe('new models in the run settings', () => {
     render(<Composer />);
     await waitFor(() => expect(chip()).toHaveAccessibleDescription(/new models? available$/));
     await openPanel();
-    // Half a row's Add is not enough.
     inView('kept-b', 0.3);
     fireEvent.keyDown(screen.getByRole('listbox', { name: 'Model' }), { key: 'Escape' });
 
@@ -249,7 +234,6 @@ describe('new models in the run settings', () => {
     inView('kept-b');
     expect(seen()).toEqual(['kept-b']);
     expect(await hasDot()).toBe(true);
-    // A keyboard or a screen reader reaching an Add sees its model.
     act(() => within(section).getByRole('button', { name: 'Add kept-c' }).focus());
     expect(seen()).toEqual(['kept-b', 'kept-c']);
     expect(await hasDot()).toBe(true);
@@ -287,7 +271,6 @@ describe('new models in the run settings', () => {
     inView('kept-d');
     first.unmount();
 
-    // A later visit: every model has been seen.
     render(<Composer />);
     await waitFor(() => expect(listKeptModels).toHaveBeenCalledTimes(2));
     expect(await hasDot()).toBe(false);
@@ -307,7 +290,6 @@ describe('new models in the run settings', () => {
     const { section } = await openPanel();
     const add = within(section).getByRole('button', { name: 'Add kept-b' });
     act(() => add.focus());
-    // Not prevented, so the browser presses the button as it would anywhere.
     for (const key of ['Enter', ' ', 'ArrowDown', 'k']) {
       expect(fireEvent.keyDown(add, { key })).toBe(true);
     }
@@ -336,7 +318,6 @@ describe('new models in the run settings', () => {
     expect(busy).toHaveTextContent(/^Adding…$/);
     expect(busy).toHaveAttribute('aria-disabled', 'true');
     expect(busy).toHaveFocus();
-    // Another press waits for this one.
     fireEvent.click(within(section).getByRole('button', { name: 'Add kept-c' }));
     expect(addConnectionModel).toHaveBeenCalledTimes(1);
 
@@ -344,7 +325,6 @@ describe('new models in the run settings', () => {
 
     expect(within(section).queryByRole('button', { name: /kept-b/ })).toBeNull();
     expect(within(section).getByRole('button', { name: 'Add kept-c' })).toHaveFocus();
-    // The composer reads the owner's connections again, and the panel stays open.
     await waitFor(() => expect(listKeptModels).toHaveBeenCalledTimes(2));
     expect(within(section).getByRole('button', { name: 'Add kept-c' })).toHaveFocus();
     expect(chip()).toHaveAttribute('aria-expanded', 'true');
@@ -414,7 +394,6 @@ describe('new models in the run settings', () => {
     press(within(second).getByRole('button', { name: 'Add kept-b' }));
 
     await waitFor(() => expect(addConnectionModel).toHaveBeenCalledWith('mconn_2', 'kept-b'));
-    // Added to the second only: still offered for the first.
     await waitFor(() =>
       expect(within(section).queryByRole('group', { name: 'Second Inference' })).toBeNull(),
     );

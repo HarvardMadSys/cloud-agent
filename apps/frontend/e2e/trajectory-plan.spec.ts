@@ -1,12 +1,8 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { emitEvents as emit, fromEnd, newSteps, noUnknownCalls, view } from './fixture';
 import { expect, test } from './network-change';
 
-// Where the Trajectory's list stands while a to-do's section opens and folds.
-// A section changes the height of the list above, below or under the reader,
-// and only a browser scrolls, so what stays put is measured here.
-
 const TODOS = ['Generate logs', 'Write analyze.py', 'Write the tests', 'Run the checks'];
-/** The commands run for each to-do. */
 const CALLS = 12;
 
 let nextId = 0;
@@ -36,7 +32,6 @@ const move = (todo: number, status: string) =>
 const command = (todo: number, index: number) =>
   call(`c${todo}-${index}`, 'Bash', { command: `part ${todo}.${index}` }, 'ok', index === 5);
 
-/** The four to-dos, and the commands of the first `through`; the last of them goes on if `open`. */
 function history(through: number, open: boolean) {
   nextId = 0;
   return [
@@ -74,30 +69,15 @@ async function configure(request: APIRequestContext, job: object, events: object
   expect((await request.post('/__fixture/config', { data })).ok()).toBe(true);
 }
 
-async function emit(request: APIRequestContext, events: unknown[]) {
-  await expect(async () => {
-    const response = await request.post('/__fixture/emit', { data: { job: 'source' } });
-    expect((await response.json()).streams).toBeGreaterThan(0);
-  }).toPass();
-  const response = await request.post('/__fixture/emit', { data: { job: 'source', events } });
-  expect(response.ok()).toBe(true);
-}
-
-const view = (page: Page) => page.getByRole('region', { name: 'Task progress', exact: true });
 const header = (page: Page, todo: number) =>
   page.locator('[data-section-key]').filter({ hasText: `#${todo} ${TODOS[todo - 1]}` });
 const row = (page: Page, todo: number, index: number) =>
   page.locator(`[data-step-key="tool:source:1:c${todo}-${index}"]`);
-const newSteps = (page: Page) => page.getByRole('button', { name: /new steps?$/ });
-
 async function top(locator: Locator) {
   const found = await locator.boundingBox();
   if (!found) throw new Error(`Not laid out: ${locator}`);
   return found.y;
 }
-const fromEnd = (page: Page) =>
-  view(page).evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop);
-
 async function wheel(page: Page, by: number) {
   const box = await view(page).boundingBox();
   if (!box) throw new Error('Not laid out: the list');
@@ -105,7 +85,6 @@ async function wheel(page: Page, by: number) {
   await page.mouse.wheel(0, by);
 }
 
-/** Scroll a row or header to the top of the list, right below its sticky header. */
 async function scrollToTop(page: Page, target: Locator) {
   await target.evaluate((node) => node.scrollIntoView({ block: 'start' }));
   const edge = await page
@@ -126,12 +105,7 @@ async function openTrajectory(page: Page) {
 
 test.use({ viewport: { width: 1084, height: 685 } });
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test.describe('a finished run', () => {
   test.beforeEach(async ({ request }) => {
@@ -150,7 +124,6 @@ test.describe('a finished run', () => {
     await expect(header(page, 2)).toContainText('1 failed');
     await expect(page.getByRole('region', { name: 'Run outcome' })).toContainText('Completed');
 
-    // From the list's end, where opening would push everything above it away.
     await wheel(page, 5000);
     await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
     const before = await top(header(page, 3));
@@ -182,7 +155,6 @@ test.describe('a finished run', () => {
     await expect(row(page, 3, 7)).toBeInViewport();
     await expect(header(page, 2)).toHaveAttribute('aria-expanded', 'false');
 
-    // The inspector takes focus once it is loaded, and the key works from there.
     await expect(page.getByRole('button', { name: 'Close details' })).toBeFocused();
     await page.keyboard.press('/');
     const search = page.getByRole('searchbox', { name: 'Search steps' });
@@ -194,7 +166,6 @@ test.describe('a finished run', () => {
     await expect(page.locator('[data-step-key][aria-current="true"]')).toHaveCount(0);
     const before = await top(header(page, 1));
     await search.fill('');
-    // Nothing is selected now, so the header at the top stays, with its section open.
     await expect(row(page, 1, 0)).toBeAttached();
     await expect(header(page, 1)).toHaveAttribute('aria-expanded', 'true');
     expect(await top(header(page, 1))).toBeCloseTo(before, 0);
@@ -232,7 +203,6 @@ test.describe('a finished run', () => {
     await page.goto('/source#run-1/step-tool:1:c1-3');
     await expect(page.getByRole('button', { name: 'Close details' })).toBeFocused();
     await expect(row(page, 1, 3)).toBeInViewport();
-    // While its row is in view, the selected step's section is the one at hand.
     await page.keyboard.press('o');
     await expect(row(page, 1, 3)).toHaveCount(0);
     await page.keyboard.press('Shift+O');
@@ -249,7 +219,6 @@ test.describe('a finished run', () => {
     await openTrajectory(page);
     await page.keyboard.press('f');
     await page.keyboard.press('e');
-    // The call that starts each to-do is no error, so the filter leaves it out.
     await expect(row(page, 2, 5)).toBeAttached();
     await scrollToTop(page, header(page, 2));
     await page.keyboard.press('o');
@@ -271,7 +240,6 @@ test.describe('a finished run', () => {
     page,
   }) => {
     await openTrajectory(page);
-    // The list of keys fits a laptop window without scrolling.
     await page.keyboard.press('?');
     const keys = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
     await expect(keys).toBeVisible();
@@ -302,7 +270,6 @@ test('o leaves a section alone once the view is past it', async ({ page, request
   await expect(header(page, 4)).not.toBeInViewport();
   const before = await fromEnd(page);
   await page.keyboard.press('o');
-  // The list of keys opens after `o` was handled.
   await page.keyboard.press('?');
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
   await expect(header(page, 4)).toHaveAttribute('aria-expanded', 'false');
@@ -358,13 +325,11 @@ test('what the outcome card opens and folds stays where the reader has it', asyn
   const more = outcome.getByRole('button', { name: 'Show more' });
   const less = outcome.getByRole('button', { name: 'Show less' });
   const files = outcome.getByRole('button', { name: 'Show all 30 files' });
-  /** The page has drawn, and a change of height has been answered. */
   const drawn = () =>
     page.evaluate(
       () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
     );
 
-  // Both open below what the reader sees, with the list at its end.
   for (const [open, opened] of [
     [files, outcome.getByRole('button', { name: 'Show fewer files' })],
     [more, less],
@@ -380,7 +345,6 @@ test('what the outcome card opens and folds stays where the reader has it', asyn
     expect(await top(outcome)).toBeCloseTo(before, 0);
   }
 
-  // Folding the message takes the lines above the button away: the button stays.
   await less.evaluate((node) => node.scrollIntoView({ block: 'center' }));
   await drawn();
   const before = await top(less);
@@ -410,7 +374,6 @@ test('Show more at the end of the list keeps the message’s first line in place
   await expect(outcome.getByRole('button', { name: 'Show less' })).toBeAttached();
   await page.waitForTimeout(200);
   expect(await top(outcome)).toBeCloseTo(before, 0);
-  // It stays as the reader reads on, and folding it does not take the card away.
   await outcome.getByRole('button', { name: 'Show less' }).click();
   await expect(outcome.getByText('All done.')).toBeInViewport();
 });
@@ -430,7 +393,6 @@ test.describe('a live run', () => {
     await expect(row(page, 3, 11)).toBeInViewport();
     await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
 
-    // An earlier section opens above the end: its header holds, and nothing is new.
     await wheel(page, -260);
     await expect(header(page, 2)).toBeInViewport();
     const before = await top(header(page, 2));
@@ -439,7 +401,6 @@ test.describe('a live run', () => {
     expect(await top(header(page, 2))).toBeCloseTo(before, 0);
     await expect(newSteps(page)).toHaveCount(0);
 
-    // A step that then arrives is counted, and leaves the reader alone.
     await emit(request, command(3, 20));
     await expect(newSteps(page)).toHaveText(/1 new step$/);
     expect(await top(header(page, 2))).toBeCloseTo(before, 0);

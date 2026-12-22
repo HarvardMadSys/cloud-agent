@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
-// Review L1 (the reviewer's repro opus-locale.test.tsx): two accounts signed
-// in on one browser keep their own languages. The browser records whose its
-// choice is, as HybridInference's LocaleChoice {owner, stored}, and carries
-// into an account only a choice made signed out or in that same account.
+// The browser records whose its language choice is, and carries into an account only a choice made
+// signed out or in that same account.
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as self from '@/lib/api/accountSelf';
@@ -67,7 +65,6 @@ describe('two accounts on one browser', () => {
     await signIn(view, null);
     await signIn(view, B);
     await waitFor(() => expect(shown).toBe('en'));
-    // Switching back and forth applies each account's language and saves nothing.
     await signIn(view, A);
     await waitFor(() => expect(shown).toBe('zh-CN'));
     expect(self.saveAccountLocale).not.toHaveBeenCalled();

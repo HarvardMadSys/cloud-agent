@@ -34,7 +34,6 @@ describe('the row the sidebar marks as open', () => {
     const hook = render('/a-2', 'thread-a');
     act(() => openTask({ jobId: 'b-1', title: 'Task b' }));
     expect(hook.result.current).toBe('thread-b');
-    // The route has answered: the address and the page's row decide again.
     hook.rerender({ pathname: '/b-1', shown: 'thread-b' });
     expect(hook.result.current).toBe('thread-b');
     act(() => settleTaskOpening(1));
@@ -61,7 +60,6 @@ describe('the row the sidebar marks as open', () => {
     expect(hook.result.current).toBe('thread-b');
     hook.rerender({ pathname: '/b-1', shown: 'thread-b' });
     expect(hook.result.current).toBe('thread-b');
-    // From there the address decides, on the first click's page too.
     hook.rerender({ pathname: '/a-2', shown: 'thread-a' });
     expect(hook.result.current).toBe('thread-a');
   });

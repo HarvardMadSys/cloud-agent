@@ -20,8 +20,7 @@ const UNKNOWN: ShownStep[] = [
   { id: 'task' },
 ];
 
-// What each step that leaves for GitHub says first (`GITHUB_STEPS` in
-// GettingStartedSteps, which draws the same steps for the sidebar).
+// What each step that leaves for GitHub says first (`GITHUB_STEPS` in GettingStartedSteps).
 const GITHUB_ABOUT = {
   connect: 'gettingStarted.connectAbout',
   repository: 'gettingStarted.repositoryAbout',
@@ -31,10 +30,8 @@ const ACTION =
   'ui-button min-h-8 shrink-0 aria-disabled:cursor-wait aria-disabled:opacity-70 [@media(pointer:coarse)]:min-h-11';
 
 /**
- * One step as a row: its number and name, and on the right "Done" or the way
- * to take it. The control shows a short verb and is named in full by the step.
- * A step that leaves for GitHub opens under itself a sentence on what GitHub
- * will be asked, with the button that goes there.
+ * One step as a row. A step that leaves for GitHub first opens a sentence on what GitHub will be
+ * asked, with the button that goes there.
  */
 function StepRow({
   step,
@@ -54,8 +51,8 @@ function StepRow({
   const { branding } = useSiteConfig();
   const panelId = useId();
   const aboutId = useId();
-  // Kept here, not in the button inside the panel: closing the step while GitHub
-  // is opening must not forget the trip, or a second press would start another.
+  // Kept here, not in the panel: closing the step while GitHub is opening must not allow a second
+  // trip.
   const trip = useState(false);
   const label = t(stepLabel(step));
   const title = t('settings.gettingStarted.step', { number, step: label });
@@ -138,12 +135,7 @@ function StepRow({
   );
 }
 
-/**
- * The steps to a first task, each marked done once it is behind the owner, for
- * anyone who opens this page: the same answer the sidebar row and the new-task
- * checklist read. Until it is in, or if it never comes, every step is listed
- * as still ahead, each a way to take it. One step is open at a time.
- */
+/** The steps to a first task. Until `/config` is in, every step is listed as still ahead. */
 export function GettingStartedProgress() {
   const t = useT();
   const steps = useFirstRunSteps() ?? UNKNOWN;

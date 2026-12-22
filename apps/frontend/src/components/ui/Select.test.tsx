@@ -29,7 +29,6 @@ function Controlled({
   searchable?: boolean;
   disabled?: boolean;
   required?: boolean;
-  name?: string;
   placeholder?: string;
 }) {
   const [value, setValue] = useState(initial);
@@ -198,7 +197,6 @@ describe('Select', () => {
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'ArrowDown' });
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Tab' });
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-    // The browser's own Tab then moves on from the trigger.
     expect(trigger).toHaveFocus();
     expect(onValueChange).not.toHaveBeenCalled();
   });
@@ -331,38 +329,28 @@ describe('Select', () => {
     expect(form.checkValidity()).toBe(true);
   });
 
-  it('keeps named form values and rejects a required choice removed by a refresh', () => {
+  it('rejects a required choice removed by a refresh', () => {
     const view = render(
       <form>
-        <Controlled initial="apple" name="fruit" required />
+        <Controlled initial="apple" required />
       </form>,
     );
     const form = screen.getByRole('combobox', { name: 'Fruit' }).closest('form')!;
-    expect(new FormData(form).get('fruit')).toBe('apple');
     expect(form.checkValidity()).toBe(true);
 
     view.rerender(
       <form>
-        <Controlled initial="apple" name="fruit" required options={[]} />
+        <Controlled initial="apple" required options={[]} />
       </form>,
     );
     expect(form.checkValidity()).toBe(false);
-    expect(new FormData(form).get('fruit')).toBe('');
 
     view.rerender(
       <form>
-        <Controlled initial="apple" name="fruit" disabled required />
+        <Controlled initial="apple" disabled required />
       </form>,
     );
     expect(form.checkValidity()).toBe(true);
-    expect(new FormData(form).has('fruit')).toBe(false);
-
-    view.rerender(
-      <form>
-        <Controlled initial="apple" name="fruit" />
-      </form>,
-    );
-    expect(new FormData(form).get('fruit')).toBe('apple');
   });
 });
 

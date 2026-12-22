@@ -1,24 +1,20 @@
-// The shared request shapes of the API modules. The module mock below is the
-// one several module tests use; that it reaches `getJson` here is what keeps
-// those tests reaching their requests through these helpers.
-
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { config } from '@/config/env';
 import { APIError } from '@/lib/utils/errors';
 import { fetchWithAuth } from './client';
-import { expectOk, getJson, jsonOrThrowKeeping, jsonRequest } from './request';
+import {
+  expectOk,
+  getJson,
+  getJsonOrNull,
+  jsonOrThrowKeeping,
+  jsonRequest,
+  withQuery,
+} from './request';
+import { jsonResponse } from './responseTestSupport';
 
 vi.mock('./client', async (original) => ({
   ...(await original<typeof import('./client')>()),
   fetchWithAuth: vi.fn(),
 }));
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 function refusal(error: Record<string, unknown>, status = 409): Response {
   return jsonResponse({ detail: { error } }, status);
@@ -37,6 +33,25 @@ beforeEach(() => {
   vi.mocked(fetchWithAuth).mockReset();
 });
 
+describe('withQuery', () => {
+  it('names each parameter that is set, false included, and an array once per item', () => {
+    const params = { q: '', cursor: null, limit: 0, archived: false, id: ['a b', 'c'] };
+    expect(withQuery('/v1/x', { ...params, state: undefined })).toBe(
+      '/v1/x?limit=0&archived=false&id=a+b&id=c',
+    );
+    expect(withQuery('/v1/x', { q: undefined })).toBe('/v1/x');
+  });
+});
+
+describe('getJsonOrNull', () => {
+  it('reads null for a 404 and raises any other refusal', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(jsonResponse({}, 404));
+    await expect(getJsonOrNull('/v1/x')).resolves.toBeNull();
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(jsonResponse({}, 503));
+    await expect(getJsonOrNull('/v1/x')).rejects.toBeInstanceOf(APIError);
+  });
+});
+
 describe('getJson', () => {
   it("reads the path from the API, uncached, with the caller's signal", async () => {
     vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse({ teams: [] }));
@@ -45,8 +60,7 @@ describe('getJson', () => {
     await expect(getJson('/admin/agent/teams', controller.signal)).resolves.toEqual({ teams: [] });
 
     expect(fetchWithAuth).toHaveBeenCalledOnce();
-    const [base, path, init] = vi.mocked(fetchWithAuth).mock.calls[0];
-    expect(base).toBe(config.apiBase);
+    const [path, init] = vi.mocked(fetchWithAuth).mock.calls[0];
     expect(path).toBe('/admin/agent/teams');
     expect(init).toStrictEqual({ signal: controller.signal, cache: 'no-store' });
   });

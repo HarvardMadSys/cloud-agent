@@ -2,11 +2,7 @@
 export const KEYBOARD_INPUT_SELECTOR =
   'input, textarea, select, [role="combobox"], [role="listbox"], [contenteditable="true"]';
 
-/**
- * An Escape press no handler has used yet: not a key held down and repeating,
- * and not one an earlier handler already took with `preventDefault`. Takes a
- * DOM event or React's.
- */
+/** Not a key held down and repeating, and not one an earlier handler took with `preventDefault`. */
 export function isFreshEscape(event: {
   key: string;
   repeat: boolean;
@@ -19,14 +15,9 @@ export const SHORTCUT_ACTIONS = ['search', 'sidebar', 'workspace'] as const;
 export type ShortcutAction = (typeof SHORTCUT_ACTIONS)[number];
 
 /**
- * Whether the primary modifier is Command: on a Mac, iPhone or iPad. There,
- * Control with a letter edits text (Ctrl+K deletes to the end of the line,
- * Ctrl+B moves back a character), so app chords answer to Command alone.
- * Everywhere else they answer to Control alone.
- *
- * Read when a key is pressed. A server render has no platform to read and
- * says no; rendered hints come from `useApplePlatform`, which corrects that
- * after hydration.
+ * On Apple platforms Control with a letter edits text, so app chords answer to Command alone;
+ * elsewhere to Control alone. A server render says no; `useApplePlatform` corrects hints after
+ * hydration.
  */
 export function isApplePlatform(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -36,22 +27,19 @@ export function isApplePlatform(): boolean {
   return /^(mac|ios|iphone|ipad|ipod)/i.test(platform ?? '');
 }
 
-/** Exactly the primary modifier is held: Command on Apple platforms, Control elsewhere. */
 export function hasPrimaryModifier(event: { metaKey: boolean; ctrlKey: boolean }): boolean {
   return isApplePlatform() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 
-/** A chord on the primary modifier as hints write it: "⌘ + Enter", "Ctrl + Shift + K". */
+/** As hints write it: "⌘ + Enter", "Ctrl + Shift + K". */
 export function chordLabel(key: string, apple: boolean, shift = false): string {
   return `${apple ? '⌘' : 'Ctrl'} + ${shift ? 'Shift + ' : ''}${key}`;
 }
 
-/** The same chord for `aria-keyshortcuts`, which names the modifier key. */
 export function chordAriaLabel(key: string, apple: boolean, shift = false): string {
   return `${apple ? 'Meta' : 'Control'}+${shift ? 'Shift+' : ''}${key}`;
 }
 
-/** A key with the primary modifier: Command on Apple platforms, Control elsewhere. */
 export interface ShortcutBinding {
   key: string;
   shift: boolean;
@@ -64,14 +52,7 @@ export const DEFAULT_KEYBOARD_SHORTCUTS: KeyboardShortcuts = Object.freeze({
   workspace: Object.freeze({ key: 'j', shift: false }),
 });
 
-export const SHORTCUT_LABELS = {
-  search: 'settings.shortcuts.search',
-  sidebar: 'settings.shortcuts.sidebar',
-  workspace: 'settings.shortcuts.workspace',
-} as const;
-
 // Keep common editing, navigation and browser-window commands available.
-// Chords outside this set may still be claimed by an OS or browser extension.
 const RESERVED_KEYS = new Set('acdfhlnopqrstuvwxyz');
 const RESERVED_SHIFT_KEYS = new Set('cijnpqrtwz');
 
@@ -128,11 +109,7 @@ export function shortcutLabel(binding: ShortcutBinding, apple: boolean): string 
   return chordLabel(binding.key.toUpperCase(), apple, binding.shift);
 }
 
-/**
- * A shortcut as a tooltip's keycap writes it, in each platform's own short
- * form: "⌘K" and "⇧⌘K" on Apple platforms, "Ctrl+K" and "Ctrl+Shift+K"
- * elsewhere.
- */
+/** As a tooltip's keycap writes it: "⇧⌘K" or "Ctrl+Shift+K". */
 export function shortcutKeys(binding: ShortcutBinding, apple: boolean): string {
   const key = binding.key.toUpperCase();
   if (apple) return `${binding.shift ? '⇧' : ''}⌘${key}`;
@@ -146,15 +123,11 @@ export function shortcutAriaLabel(
   return binding ? chordAriaLabel(binding.key.toUpperCase(), apple, binding.shift) : undefined;
 }
 
-/** The key that comes before the one that names a filter. */
 const FILTER_PREFIX = 'f';
 
 /**
- * Single keys the Trajectory tab answers to while focus is outside every field,
- * dialog, menu and the workspace. They take no modifier, so none of them is a
- * chord above, and Escape stays with the layers that close on it. Two keys with
- * a space between are pressed one after the other. The digits switch the views
- * from any of the three (`useViewKeys`).
+ * Single keys the Trajectory tab answers to while focus is outside every field, dialog, menu and
+ * the workspace. Two keys with a space between are pressed one after the other.
  */
 export const TRAJECTORY_KEYS = [
   { action: 'nextStep', key: 'j' },
@@ -177,8 +150,8 @@ export const TRAJECTORY_KEYS = [
 export type TrajectoryKeyAction = (typeof TRAJECTORY_KEYS)[number]['action'];
 
 /**
- * One of those keys as a keycap writes it, a letter as a keyboard does: `j` is
- * "J" and `f e` "F E". `O` is another key than `o`, so it is "Shift + O".
+ * One of those keys as a keycap writes it, a letter as a keyboard does: `j` is "J" and `f e`
+ * "F E". `O` is another key than `o`, so it is "Shift + O".
  */
 export function singleKeyLabel(key: string): string {
   return /^[A-Z]$/.test(key)
@@ -186,46 +159,20 @@ export function singleKeyLabel(key: string): string {
     : key.replace(/\b[a-z]\b/g, (letter) => letter.toUpperCase());
 }
 
-/** The names `TRAJECTORY_KEYS` are listed by, in Settings and in the Trajectory's own list. */
-export const TRAJECTORY_KEY_LABELS = {
-  nextStep: 'trajectory.keys.nextStep',
-  previousStep: 'trajectory.keys.previousStep',
-  nextRun: 'trajectory.keys.nextRun',
-  previousRun: 'trajectory.keys.previousRun',
-  nextError: 'trajectory.keys.nextError',
-  search: 'trajectory.keys.search',
-  filterErrors: 'trajectory.keys.filterErrors',
-  filterTools: 'trajectory.keys.filterTools',
-  filterAssistant: 'trajectory.keys.filterAssistant',
-  toggleSection: 'trajectory.keys.toggleSection',
-  toggleSections: 'trajectory.keys.toggleSections',
-  copyStep: 'trajectory.keys.copyStep',
-  showChat: 'trajectory.keys.showChat',
-  showTrajectory: 'trajectory.keys.showTrajectory',
-  showContext: 'trajectory.keys.showContext',
-  help: 'trajectory.keys.help',
-} as const satisfies Record<TrajectoryKeyAction, string>;
-
 /** Keys some layouts type with Shift, and the capital that is one on every layout. */
 const SHIFTED_KEYS = new Set(['?', '/', 'O', '1', '2', '3']);
 
-/** A press of a bare key that nothing has used: no chord, no letter with Shift, no IME input. */
 function isBareKey(event: KeyboardEvent): boolean {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return false;
   if (event.metaKey || event.ctrlKey || event.altKey) return false;
   return !event.shiftKey || SHIFTED_KEYS.has(event.key);
 }
 
-/** Whether a key press may be the first of two that name a filter. */
 export function isTrajectoryPrefix(event: KeyboardEvent): boolean {
   return isBareKey(event) && event.key === FILTER_PREFIX;
 }
 
-/**
- * The Trajectory action a key press asks for. After the filter prefix a key
- * that names no filter means what it does alone. Shift is allowed only for
- * `SHIFTED_KEYS`; Command, Control and Alt never.
- */
+/** After the filter prefix a key that names no filter means what it does alone. */
 export function trajectoryKeyAction(
   event: KeyboardEvent,
   prefixed = false,

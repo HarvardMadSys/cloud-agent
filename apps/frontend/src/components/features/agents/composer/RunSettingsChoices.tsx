@@ -12,11 +12,8 @@ import type { useComposerModel } from './useComposerModel';
 import type { NewModels } from './useNewModels';
 
 /**
- * The run settings panel's models: one list to search, each source's models
- * under its label (`modelMenuSections`), then the new models on offer, if
- * any, under them in the same scrolling area (`NewModelsSection`). A click or Enter chooses and
- * leaves the panel open. Once the last new model is added its section goes,
- * and focus that was on it comes to the list, or its search field.
+ * The run settings panel's models, then the new models on offer in the same scrolling area. Once
+ * the last new model is added, focus that was on its section comes to the list or its search field.
  */
 export function ModelChoices({
   picker,
@@ -70,10 +67,8 @@ export function ModelChoices({
 }
 
 /**
- * The reasoning level as segments: Auto, then the levels the model's provider
- * declares for this agent (`EffortPicker` says how they are chosen). Where
- * only Auto is offered, a short note says so, and why on hover. A level the
- * newly chosen model does not offer is named once (`dropped`).
+ * The reasoning level as segments, with a note where only Auto is offered. `dropped` names a level
+ * the newly chosen model does not offer.
  */
 export function ReasoningChoice({
   name,

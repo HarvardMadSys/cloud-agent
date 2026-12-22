@@ -5,8 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { quietPointerFocus } from './pointerFocus';
 
-// jsdom has no focus heuristics, so each test says whether the browser would
-// show the focus as visible: true for the keyboard, false for a click.
+// jsdom has no focus heuristics: true is the keyboard, false a click.
 let visible = false;
 let unsupported = false;
 const matches = Element.prototype.matches;

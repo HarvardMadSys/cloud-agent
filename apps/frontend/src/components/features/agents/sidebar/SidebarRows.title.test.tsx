@@ -8,7 +8,7 @@ import type { AgentJobApi } from '@/lib/api/agents';
 import { jobRow } from '@/test/agentJobs';
 import { conversationRow } from './useConversationList';
 
-vi.mock('./useSessionReview', () => ({ useSessionReview: () => null }));
+vi.mock('./useSessionReview', () => ({ useSessionReview: () => false }));
 vi.mock('next/link', () => ({
   default: ({
     href,
@@ -103,8 +103,6 @@ it('marks a copied conversation before its title, where the row cannot cut the m
   const original = screen.getByRole('link', { name: TITLE });
   const copy = screen.getByRole('link', { name: `${TITLE} (fork)` });
   expect(original.querySelector('svg[aria-label="Fork"]')).toBeNull();
-  // A glyph of its own before the title's box, which is what truncates. The
-  // title already says "(fork)", so a screen reader is not told twice.
   const box = within(copy).getByText(`${TITLE} (fork)`, { exact: false }).closest('.truncate');
   const mark = copy.querySelector('svg[aria-label="Fork"]');
   expect(mark).toHaveClass('shrink-0');
@@ -128,7 +126,6 @@ it('takes the mark from a conversation whose title a Fork copied, and only from 
 });
 
 it('lets a screen reader hear the mark when the copied title lost its "(fork)"', () => {
-  // A source title near the 160-character limit is cut before the suffix fits.
   const long = 'x'.repeat(160);
   render(
     <TaskRow

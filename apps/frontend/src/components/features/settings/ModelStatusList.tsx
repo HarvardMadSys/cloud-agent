@@ -47,13 +47,9 @@ const AUTO_ONLY = {
 } as const;
 
 /**
- * The reasoning levels a model runs at, as the composer offers them: Auto,
- * then the levels its provider declares for the API an agent's turn calls
- * that the agent can send. One line when every agent is offered the same,
- * naming the levels, or why Auto is all where every agent has the same
- * reason; else one line for each group of agents offered the same levels.
- * Such a line says Auto only, not why, so it groups every agent offered Auto
- * alone.
+ * The reasoning levels a model runs at, as the composer offers them. One line when every agent is
+ * offered the same levels, or Auto alone for the same reason; else one line per group of agents
+ * offered the same levels.
  */
 function effortLines(status: ModelStatus, t: Translator): string[] {
   const [only, ...others] = offerGroups(status);
@@ -72,102 +68,63 @@ function effortLines(status: ModelStatus, t: Translator): string[] {
 }
 
 /**
- * Each saved model, the agents it works with, why the others cannot use it,
- * and the reasoning levels each is offered, the same the composer offers.
- * Every saved model was verified before it was saved; how each agent reaches
- * it is the platform's concern and is not shown here, but an agent left out
- * names the API checks it needed that did not pass (#1684). Without `efforts`
- * the levels are left out. `action` adds a control under a model's lines, such as
- * its Re-check; `focus` names each model's row (`data-focus`), which can then
- * take focus from script, for a control on it that an answer took away.
+ * Each saved model, the agents it works with, why the others cannot use it, and its reasoning
+ * levels.
  */
 export function ModelStatusList({
   statuses,
   detail,
   notUsable,
-  efforts = true,
-  action,
-  focus,
 }: {
   statuses: ModelStatus[];
   /** One more line under a model, such as its listed prices; `null` adds none. */
   detail?: (model: string) => string | null;
-  /** What a model no agent can use says, in place of the owner's own advice. */
-  notUsable?: string;
-  efforts?: boolean;
-  /** A control for one model's row; `null` adds none. */
-  action?: (status: ModelStatus) => ReactNode;
-  /** A model's row's `data-focus`; without it no row takes focus. */
-  focus?: (model: string) => string;
+  notUsable: string;
 }) {
   const t = useT();
   return (
     <ul className="mt-3 divide-y divide-border">
       {statuses.map((status) => (
-        <li
-          key={status.model}
-          className="py-2"
-          data-focus={focus?.(status.model)}
-          tabIndex={focus ? -1 : undefined}
-        >
+        <li key={status.model} className="py-2">
           <p className="break-all font-mono text-[13px]">{status.model}</p>
           <p
             className={`text-xs ${status.runtimes.length ? 'text-secondary' : 'text-status-warning'}`}
           >
             {status.runtimes.length
               ? t('connections.agents', { agents: connectionAgentNames(status.runtimes) })
-              : (notUsable ?? t('connections.notUsable'))}
+              : notUsable}
           </p>
-          {unavailableLines(status, t).map((line) => (
+          {[...unavailableLines(status, t), ...effortLines(status, t)].map((line) => (
             <p key={line} className="text-xs text-secondary">
               {line}
             </p>
           ))}
-          {efforts ? <EffortLines status={status} /> : null}
           {detail?.(status.model) ? (
             <p className="text-xs text-secondary">{detail(status.model)}</p>
           ) : null}
-          {action?.(status)}
         </li>
       ))}
     </ul>
   );
 }
 
-function EffortLines({ status }: { status: ModelStatus }) {
-  const t = useT();
-  return (
-    <>
-      {effortLines(status, t).map((line) => (
-        <p key={line} className="text-xs text-secondary">
-          {line}
-        </p>
-      ))}
-    </>
-  );
-}
-
-/** The agents a model was checked for and does not work with. */
 function missingAgents(status: ModelStatus): string[] {
   return Object.keys(status.unavailable ?? {}).filter(
     (runtime) => !status.runtimes.includes(runtime),
   );
 }
 
-/** Whether a model's row starts open: some agent cannot use it, so the row has something to say. */
 function opensByDefault(status: ModelStatus): boolean {
   return !status.runtimes.length || missingAgents(status).length > 0;
 }
 
-/** A model's agents in a few words: all of them, or the ones it works with. */
 function AgentSummary({ status }: { status: ModelStatus }) {
   const t = useT();
   if (!status.runtimes.length) {
     return <StatusText tone="warning">{t('connections.summary.none')}</StatusText>;
   }
   const agents = connectionAgentNames(status.runtimes);
-  // Only a verification's answer names the agents left out: without one, the
-  // row names the agents it knows and does not claim they are all of them.
+  // Without `unavailable` the agents left out are unknown, so do not claim these are all of them.
   if (status.unavailable === undefined || status.status !== 'ready') {
     return <StatusText tone="success">{agents}</StatusText>;
   }
@@ -242,7 +199,6 @@ function ModelRow({
           type="button"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
-          // The row shows the model; the button's name says whose details it opens.
           aria-label={t('connections.modelDetails', { model: status.model })}
           onClick={() => onOpen(!open)}
           className="ui-icon-button ui-button-ghost ui-ghost-end ml-auto min-h-8 min-w-8 [--ui-glyph:0.75rem] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
@@ -255,14 +211,10 @@ function ModelRow({
 }
 
 /**
- * A connection's saved models on Settings → Models: one row each, the model
- * and in a few words the agents it works with. A row opens in place to one
- * line for each agent (it works, or the API checks it needed that did not
- * pass), the reasoning levels the composer offers, and `action`, such as its
- * Re-check. `opened` is what the owner opened or closed, by model; a row they
- * have not touched starts open where some agent cannot use the model.
- * `focus` names each row (`data-focus`), which can then take focus from
- * script, for a control on it that an answer took away.
+ * A connection's saved models, one row each, opening in place to what each agent found. `opened`
+ * is what the owner opened or closed; an untouched row starts open where some agent cannot use the
+ * model. `focus` names each row (`data-focus`), which can take focus for a control an answer took
+ * away.
  */
 export function ModelRows({
   statuses,

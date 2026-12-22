@@ -1,21 +1,16 @@
-// Authenticated streams use fetchWithAuth and ReadableStream. Global event
-// IDs let reconnects resume after the last received event without losing history.
-// The control plane ends each owner SSE stream within a fixed cap (15 minutes),
-// so a job that outlives one connection is normal, not exceptional. A
-// connection that goes quiet, not even a keepalive arriving, is given up and
-// replaced (`streamWatchdog.ts`).
+// The control plane ends each owner stream within 15 minutes, so a job outliving a connection is
+// normal: streams resume from the last event id.
 import {
   reportJobStreamClosed,
   reportJobStreamEvent,
   reportJobStreamOpened,
 } from './streamActivity';
 import { fetchWithAuth, jsonOrThrow } from '../client';
-import { reconnectDelay, retryAfterMs, StreamRefusedError } from '../reconnect';
+import { requestJson } from '../request';
+import { pause, reconnectDelay, retryAfterMs, StreamRefusedError } from '../reconnect';
+import { splitFrames } from '../sse';
 import { watchConnection } from '../streamWatchdog';
-import { config } from '@/config/env';
 import { APIError } from '@/lib/utils/errors';
-
-const API_BASE = config.apiBase;
 
 export interface AgentJobEventApi {
   id: number;
@@ -26,27 +21,22 @@ export interface AgentJobEventApi {
   created_at: string | null;
 }
 
-/** One stored event labelled with the conversation turn it belongs to. */
 export interface AgentThreadEventApi extends AgentJobEventApi {
   job_id: string;
   turn_no: number;
 }
 
-/** Page through every turn's event log in append order. */
+const PAGE = 1000;
+
 export async function listAgentThreadEvents(
   jobId: string,
   after = 0,
-  limit = 1000,
   signal?: AbortSignal,
 ): Promise<{ events: AgentThreadEventApi[]; next_cursor: number }> {
-  const path = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/events?after=${after}&limit=${limit}`;
-  const resp = await (signal
-    ? fetchWithAuth(API_BASE, path, { signal })
-    : fetchWithAuth(API_BASE, path));
-  return jsonOrThrow(resp);
+  const path = `/v1/agent/jobs/${encodeURIComponent(jobId)}/thread/events?after=${after}&limit=${PAGE}`;
+  return signal ? requestJson(path, { signal }) : requestJson(path);
 }
 
-/** Read a thread to its end without imposing the server's page size on Chat. */
 export async function listAllAgentThreadEvents(
   jobId: string,
   {
@@ -54,10 +44,10 @@ export async function listAllAgentThreadEvents(
     signal,
     onPage,
   }: {
-    /** Start after this event id: the caller already holds the thread up to it. */
+    /** The caller already holds the thread up to this event id. */
     after?: number;
     signal?: AbortSignal;
-    /** The page just read, in ascending id order. Pages arrive in that order. */
+    /** In ascending id order. */
     onPage?: (page: AgentThreadEventApi[]) => void;
   } = {},
 ): Promise<AgentThreadEventApi[]> {
@@ -65,11 +55,11 @@ export async function listAllAgentThreadEvents(
   let cursor = after;
   for (;;) {
     signal?.throwIfAborted();
-    const page = await listAgentThreadEvents(jobId, cursor, 1000, signal);
+    const page = await listAgentThreadEvents(jobId, cursor, signal);
     signal?.throwIfAborted();
     events.push(...page.events);
     if (page.events.length) onPage?.(page.events);
-    if (page.events.length < 1000 || page.next_cursor <= cursor) return events;
+    if (page.events.length < PAGE || page.next_cursor <= cursor) return events;
     cursor = page.next_cursor;
   }
 }
@@ -78,77 +68,28 @@ export interface StreamAgentJobOptions {
   onEvent: (event: AgentJobEventApi) => void;
   onFinished?: (info: { state: string; published_pr_url: string | null }) => void;
   /**
-   * A connection that dropped, after which the stream reconnects by itself,
-   * or the failure it then returns on: a request that got no answer, or a
-   * `StreamRefusedError` with the server's status and `Retry-After`.
+   * The connection dropped and the stream reconnects, or the failure it returns on: no answer, or a
+   * `StreamRefusedError`.
    */
   onError?: (error: unknown) => void;
-  /** Each connection the server accepts, before any of its frames. */
+  /** A connection was accepted, before any of its frames. */
   onOpen?: () => void;
-  /** Resume point; frames with an id at or below this are not re-sent. */
   lastEventId?: number;
   signal?: AbortSignal;
 }
 
-export interface ParsedFrame {
-  event: string;
-  data: string;
-  id?: number;
-}
-
-/** One SSE frame's fields; `null` for a comment-only frame such as a keepalive. */
-export function parseFrame(raw: string): ParsedFrame | null {
-  let event = 'message';
-  let id: number | undefined;
-  const dataLines: string[] = [];
-  for (const line of raw.split(/\r?\n/)) {
-    // Comment frame (the server's keepalive) — carries no data by design.
-    if (line.startsWith(':')) continue;
-    if (line.startsWith('event:')) event = line.slice(6).trim();
-    else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
-    else if (line.startsWith('id:')) {
-      const parsed = Number(line.slice(3).trim());
-      if (Number.isFinite(parsed)) id = parsed;
-    }
-  }
-  if (dataLines.length === 0) return null;
-  return { event, data: dataLines.join('\n'), id };
-}
-
-/**
- * Stream a job's events, reconnecting from the last id until it finishes.
- *
- * Reconnection is expected behaviour rather than error handling: the control
- * plane caps each stream's lifetime, so a job running longer than that cap
- * ends a connection, without `job_finished`, through no fault of anyone's. The
- * cursor makes that invisible.
- */
 export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions): Promise<void> {
   let cursor = opts.lastEventId ?? 0;
   let finished = false;
   let reconnectAttempts = 0;
 
-  // Empty or repeatedly failing streams must not create a reconnect storm.
-  // New event progress restores the short delay for the next dropped stream.
-  // Each wait is random in the upper half of a ceiling that doubles from 100 ms
-  // to 5 s (`reconnectDelay`), so streams that ended together do not return
-  // together.
-  const waitToReconnect = () =>
-    new Promise<void>((resolve) => {
-      if (opts.signal?.aborted) {
-        resolve();
-        return;
-      }
-      const delayMs = reconnectDelay(Math.min(100 * 2 ** reconnectAttempts, 5_000));
-      reconnectAttempts = Math.min(reconnectAttempts + 1, 6);
-      const finish = () => {
-        clearTimeout(timer);
-        opts.signal?.removeEventListener('abort', finish);
-        resolve();
-      };
-      const timer = setTimeout(finish, delayMs);
-      opts.signal?.addEventListener('abort', finish, { once: true });
-    });
+  // An empty or repeatedly failing stream must not create a reconnect storm; new events restore the
+  // short delay.
+  const waitToReconnect = () => {
+    const delayMs = reconnectDelay(Math.min(100 * 2 ** reconnectAttempts, 5_000));
+    reconnectAttempts = Math.min(reconnectAttempts + 1, 6);
+    return pause(delayMs, opts.signal);
+  };
 
   while (!finished) {
     if (opts.signal?.aborted) return;
@@ -157,7 +98,6 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
     let resp: Response;
     try {
       resp = await fetchWithAuth(
-        API_BASE,
         `/v1/agent/jobs/${encodeURIComponent(jobId)}/stream?after=${cursor}`,
         { headers: { Accept: 'text/event-stream' }, signal: connection.signal },
       );
@@ -170,8 +110,7 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
 
     if (!resp.ok || !resp.body) {
       connection.close();
-      // Refused. Whoever opened the stream decides when to open it again, so
-      // the error says what the server answered and how long it asked for.
+      // Whoever opened the stream decides when to open it again.
       await jsonOrThrow(resp).catch((err: unknown) =>
         opts.onError?.(
           err instanceof APIError ? new StreamRefusedError(err, retryAfterMs(resp)) : err,
@@ -184,7 +123,6 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
-    // Closed in `finally`, which every way out of the read below passes.
     reportJobStreamOpened(jobId);
 
     try {
@@ -193,14 +131,9 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
 
-        const boundary = /\r?\n\r?\n/;
-        let match: RegExpExecArray | null;
-        while ((match = boundary.exec(buffer))) {
-          const raw = buffer.slice(0, match.index);
-          buffer = buffer.slice(match.index + match[0].length);
-          const frame = parseFrame(raw);
-          if (!frame) continue;
-
+        const { frames, rest } = splitFrames(buffer);
+        buffer = rest;
+        for (const frame of frames) {
           if (frame.event === 'job_finished') {
             finished = true;
             try {
@@ -213,25 +146,18 @@ export async function streamAgentJob(jobId: string, opts: StreamAgentJobOptions)
 
           try {
             const parsed = JSON.parse(frame.data) as AgentJobEventApi;
-            // Track the cursor from the frame id so a reconnect resumes
-            // exactly here, with no gap and no duplicate.
             const nextCursor = frame.id ?? parsed.id ?? cursor;
             if (nextCursor > cursor) reconnectAttempts = 0;
             cursor = nextCursor;
             opts.onEvent(parsed);
             reportJobStreamEvent(jobId);
           } catch {
-            // A frame we cannot parse is dropped rather than aborting the
-            // stream: losing one row beats losing the rest of the job.
+            // Losing one unparsable frame beats losing the rest of the job.
           }
         }
       }
     } catch (err) {
       if (opts.signal?.aborted) return;
-      // A connection dropped mid-stream, or went quiet and its watchdog gave
-      // it up (a `StreamIdleError`): report it, then reconnect from the cursor
-      // below. The server's stream cap ends a stream cleanly instead, through
-      // `done` above.
       opts.onError?.(err);
     } finally {
       connection.close();

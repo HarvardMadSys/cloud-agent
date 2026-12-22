@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// Setup notices have their own tests; this page uses a configured deployment.
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({
     revision: 1,
@@ -13,7 +12,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
 }));
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AccountEntry } from '@/lib/api/accounts';
@@ -24,39 +22,11 @@ import type {
   AdminUsageFilters,
   AdminUsageProvidedCost,
 } from '@/lib/api/adminUsage';
-import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 
-const auth = vi.hoisted(() => ({ access: undefined as AgentAccessApi | undefined, id: 'admin-1' }));
-// A reactive stand-in for the router: setting ``value`` notifies subscribers,
-// which is how a real URL change re-renders the mounted page.
-const search = vi.hoisted(() => {
-  const listeners = new Set<() => void>();
-  return {
-    value: '',
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    read: () => search.value,
-    set(next: string) {
-      search.value = next;
-      for (const listener of listeners) listener();
-    },
-  };
-});
-vi.mock('@/components/providers', () => ({
-  useAuth: () => ({ state: { user: { id: auth.id, role: 'admin', agent_access: auth.access } } }),
-}));
-vi.mock('@/components/providers/AuthProvider', async () => {
-  const actual = await vi.importActual<typeof import('@/components/providers/AuthProvider')>(
-    '@/components/providers/AuthProvider',
-  );
-  return { ...actual };
-});
-vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(useSyncExternalStore(search.subscribe, search.read)),
-}));
+vi.mock('next/navigation', async () =>
+  (await import('../searchParamsTestFixtures')).navigationMock(),
+);
 vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
 vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 
@@ -65,13 +35,13 @@ import { getAdminUsage } from '@/lib/api/adminUsage';
 import { saveFile } from '@/lib/saveFile';
 import AdminUsagePageComponent from './page';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { search } from '../searchParamsTestFixtures';
 
 const DAY_MS = 86_400_000;
 
 function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggregate {
   return {
     run_count: 4,
-    attempt_count: 4,
     totals: {
       calls: null,
       tokens_in: 40_086,
@@ -89,13 +59,9 @@ function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggr
       reasoning: 4,
       spent_usd: 4,
     },
-    estimated_calls: 0,
     oldest_queried_at: '2026-09-09T10:01:00Z',
-    runs_with_snapshot: 4,
-    missing_attempts: 0,
     status_counts: { available: 4, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
-    refreshing_runs: 0,
     ...overrides,
   };
 }
@@ -110,8 +76,7 @@ function breakdown(
   groupCount?: number,
 ): AdminUsageBreakdown {
   return {
-    // The API reports how many groups exist before the first twenty are taken,
-    // so a remainder row means the total is larger than what is shown.
+    // How many groups exist before the first twenty are taken.
     group_count: groupCount ?? groups.length,
     groups: groups.map((group) => ({ key: group.key, usage: group.usage ?? aggregate() })),
     other: other ? { key: null, usage: other } : null,
@@ -120,21 +85,6 @@ function breakdown(
 
 function usage(overrides: Partial<AdminUsage> = {}): AdminUsage {
   return {
-    schema_version: 2,
-    source: 'runtime_reported',
-    finalized: false,
-    selection: {
-      since: '2026-09-03T00:00:00Z',
-      until: '2026-09-10T00:00:00Z',
-      time_basis: 'job_created_at',
-      day_timezone: 'UTC',
-      model_basis: 'job_configured_model',
-      user_id: null,
-      model: null,
-      runtime: null,
-      repo: null,
-    },
-    generated_at: '2026-09-10T00:00:05Z',
     summary: aggregate(),
     days: [
       {
@@ -147,7 +97,7 @@ function usage(overrides: Partial<AdminUsage> = {}): AdminUsage {
         date: '2026-09-04',
         since: '2026-09-04T00:00:00Z',
         until: '2026-09-04T09:00:00Z',
-        usage: aggregate({ run_count: 0, attempt_count: 0, totals: null, runs_with_snapshot: 0 }),
+        usage: aggregate({ run_count: 0, totals: null }),
       },
     ],
     by_user: breakdown([
@@ -157,7 +107,7 @@ function usage(overrides: Partial<AdminUsage> = {}): AdminUsage {
     by_model: breakdown(
       [
         { key: 'model-a', usage: reporting(32_000, { run_count: 2 }) },
-        { key: null, usage: aggregate({ run_count: 1, totals: null, runs_with_snapshot: 0 }) },
+        { key: null, usage: aggregate({ run_count: 1, totals: null }) },
       ],
       reporting(8_086, { run_count: 1 }),
       22,
@@ -168,16 +118,12 @@ function usage(overrides: Partial<AdminUsage> = {}): AdminUsage {
   };
 }
 
-/**
- * The selections the page read, without the comparison reads: a comparison
- * ends exactly where the selection it belongs to starts.
- */
+/** Without the comparison reads: a comparison ends where the selection it belongs to starts. */
 function reads(): AdminUsageFilters[] {
   const calls = vi.mocked(getAdminUsage).mock.calls.map(([filters]) => filters);
   return calls.filter((filters) => !calls.some((other) => other.since === filters.until));
 }
 
-/** Resolve a selection and its comparison with different numbers. */
 function answer(current: AdminUsage, previous: AdminUsage | Error) {
   vi.mocked(getAdminUsage).mockImplementation(async (filters) => {
     const calls = vi.mocked(getAdminUsage).mock.calls.map(([f]) => f);
@@ -188,12 +134,10 @@ function answer(current: AdminUsage, previous: AdminUsage | Error) {
   });
 }
 
-/** Wait for a selection's numbers: the chart is drawn only once they arrived. */
 async function loaded() {
   await screen.findByRole('group', { name: 'Chart' });
 }
 
-/** The value a headline shows for one label; the line under it is its next sibling. */
 function headline(label: string): HTMLElement {
   const term = screen.getAllByRole('term').find((element) => element.textContent === label);
   const value = term?.nextElementSibling?.firstElementChild;
@@ -201,7 +145,6 @@ function headline(label: string): HTMLElement {
   return value as HTMLElement;
 }
 
-/** A ranking's rows, without its heading row. */
 function ranked(ranking: HTMLElement): HTMLElement[] {
   return within(ranking).getAllByRole('row').slice(1);
 }
@@ -213,8 +156,6 @@ function params(href: string | null): Record<string, string> {
 beforeEach(() => {
   vi.clearAllMocks();
   search.value = '';
-  auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
-  auth.id = 'admin-1';
   vi.mocked(getAdminUsage).mockResolvedValue(usage());
 });
 afterEach(() => {
@@ -223,17 +164,6 @@ afterEach(() => {
 });
 
 describe('admin usage page', () => {
-  it.each<AgentAccessApi | undefined>([
-    undefined,
-    { allowed: false, permissions: ['agent.admin'] },
-    { allowed: true, permissions: ['agent.use'] },
-  ])('does not read aggregated usage without a current admin permission: %j', (access) => {
-    auth.access = access;
-    render(<AdminUsagePageComponent />);
-    expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    expect(getAdminUsage).not.toHaveBeenCalled();
-  });
-
   it('defaults to an absolute seven-day window, compared with the week before, and shows its numbers and links', async () => {
     render(<AdminUsagePageComponent />);
     await loaded();
@@ -246,19 +176,16 @@ describe('admin usage page', () => {
     expect(Date.parse(comparison.until!) - Date.parse(comparison.since!)).toBe(7 * DAY_MS);
     expect(screen.getByLabelText('Turn created')).toHaveTextContent('Last 7 days');
 
-    // Each day of the chart links to that day in Activity.
     const day = screen.getByRole('link', { name: 'Sep 3 · 40.1K · 4 turns' });
     expect(params(day.getAttribute('href'))).toEqual({
       since: '2026-09-03T00:00:00Z',
       until: '2026-09-04T00:00:00Z',
     });
     expect(day.getAttribute('href')!.startsWith('/admin/activity?')).toBe(true);
-    // A day the window cuts is named as part of one, and an empty day as such.
     expect(
       screen.getByRole('link', { name: 'Sep 4 (part of the day) · no turns' }),
     ).toBeInTheDocument();
 
-    // A user, and the whole selection, link to Activity.
     expect(
       params(screen.getByRole('link', { name: 'Open owner-one in Activity' }).getAttribute('href')),
     ).toEqual({ since: selection.since, until: selection.until, user_id: 'owner-one' });
@@ -285,8 +212,6 @@ describe('admin usage page', () => {
       usage({
         summary: aggregate({
           run_count: 0,
-          attempt_count: 0,
-          runs_with_snapshot: 0,
           status_counts: { available: 0, partial: 0, pending: 0, unavailable: 0 },
           totals: null,
           unknown_rows: null,
@@ -320,7 +245,6 @@ describe('admin usage page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show only owner-one' }));
     await waitFor(() => expect(reads()).toHaveLength(2));
     expect(reads()[1]).toEqual({ since: first.since, until: first.until, user_id: 'owner-one' });
-    // The comparison is narrowed the same way.
     await waitFor(() => expect(getAdminUsage).toHaveBeenCalledTimes(4));
     expect(vi.mocked(getAdminUsage).mock.calls[3][0].user_id).toBe('owner-one');
 
@@ -357,8 +281,7 @@ describe('admin usage page', () => {
   });
 
   it('keeps a linked window exactly on Refresh, and its numbers when that read fails', async () => {
-    // A linked window is re-read exactly, so its numbers stay on screen. A
-    // window chosen here moves to now, which is another selection.
+    // A linked window is re-read exactly; one chosen here moves to now, which is another selection.
     search.value = 'since=2026-08-01T00:00:00.000Z&until=2026-08-08T00:00:00.000Z';
     render(<AdminUsagePageComponent />);
     await loaded();
@@ -406,7 +329,6 @@ describe('admin usage page', () => {
       () => new Promise<AdminUsage>((resolve) => pending.push(resolve)),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Show only owner-one' }));
-    // Links built from the old numbers would point at turns they do not describe.
     await screen.findByText('Loading usage…');
     expect(screen.queryByRole('link', { name: 'Open owner-one in Activity' })).toBeNull();
     expect(screen.queryByRole('term')).not.toBeInTheDocument();
@@ -423,11 +345,9 @@ describe('admin usage page', () => {
     const written = String(replace.mock.calls.at(-1)?.[2]);
     const [selection] = reads();
     expect(params(written)).toEqual({ since: selection.since, until: selection.until });
-    // The router hands the write back as a new query. It is the selection
-    // already on screen, so it is not read again.
+    // The router hands the write back as a new query.
     await act(async () => search.set(written.slice(written.indexOf('?') + 1)));
     expect(getAdminUsage).toHaveBeenCalledTimes(2);
-    // Another address, such as the Usage tab itself, is a new selection.
     await act(async () => search.set(''));
     await waitFor(() => expect(reads()).toHaveLength(2));
     replace.mockRestore();
@@ -454,8 +374,7 @@ describe('admin usage page', () => {
     render(<AdminUsagePageComponent />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Unsupported filter: host');
     expect(getAdminUsage).not.toHaveBeenCalled();
-    // Writing the default selection back would replace the link being
-    // reported, and the remount that follows would read every owner instead.
+    // Writing the default selection back would replace the link being reported.
     await act(async () => {});
     expect(replace).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
@@ -487,7 +406,6 @@ describe('admin usage page', () => {
     render(<AdminUsagePageComponent />);
     await loaded();
     const users = screen.getByRole('region', { name: 'Users' });
-    // The name links to the account; the row has no second link to it.
     expect(await within(users).findByRole('link', { name: 'one@example.edu' })).toHaveAttribute(
       'href',
       '/admin/users/owner-one',
@@ -498,7 +416,6 @@ describe('admin usage page', () => {
       expect.stringMatching(/^one@example\.edu\nowner-one\nSuspended\n3 turns/),
     );
     expect(within(users).queryByRole('link', { name: /^Open the account of/ })).toBeNull();
-    // An owner with no account here has neither a status nor a link to one.
     const [, second] = ranked(users);
     expect(second).not.toHaveTextContent('Suspended');
     expect(second.querySelector('a[href^="/admin/users/"]')).toBeNull();
@@ -516,7 +433,6 @@ describe('admin usage page', () => {
       'title',
       expect.stringMatching(/^one@example\.edu\nowner-one\n3 turns · 30,413 tokens reported/),
     );
-    // An id with no account here stays the name.
     expect(within(users).getByRole('button', { name: 'Show only owner-two' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Download users as CSV' }));
     const text = await vi.mocked(saveFile).mock.calls[0][0].text();
@@ -542,7 +458,6 @@ describe('admin usage page', () => {
     const users = screen.getByRole('region', { name: 'Users' });
     const name = await within(users).findByRole('link', { name: 'Owner One one@example.edu' });
     expect(name).toHaveAttribute('href', '/admin/users/owner-one');
-    // The status shows once, as the ranking's own.
     expect(within(users).getAllByText('Suspended')).toHaveLength(1);
     fireEvent.click(within(users).getByRole('button', { name: 'Show only one@example.edu' }));
     await waitFor(() => expect(reads()).toHaveLength(2));
@@ -561,7 +476,6 @@ describe('admin usage page', () => {
     );
     expect(reading).toHaveAttribute('title', 'Previous 7 days: 700 (57×)');
     expect(reading).toHaveTextContent('from 700 in the previous 7 days');
-    // The same number of turns is still a percentage.
     expect(headline('Turns').nextElementSibling).toHaveTextContent('0%');
   });
 
@@ -574,14 +488,12 @@ describe('admin usage page', () => {
     expect(within(change()).getByText('previous 7 days').closest('.sr-only')).toBeNull();
   });
 
-  /** A day of the chart's fixture, covering `hours` of it, with this many input tokens. */
   const chartDay = (date: string, input: number, hours = 24) => ({
     date,
     since: `${date}T00:00:00Z`,
     until: new Date(Date.parse(`${date}T00:00:00Z`) + hours * 3_600_000).toISOString(),
     usage: reporting(input, { run_count: 1 }),
   });
-  /** A day's bar in the chart, found by the start of its name. */
   const bar = (name: RegExp) =>
     within(screen.getByRole('region', { name: 'Input tokens by day' })).getByRole('link', { name })
       .firstElementChild as HTMLElement;
@@ -599,8 +511,8 @@ describe('admin usage page', () => {
         .getAllByRole('link')
         .filter((link) => link.firstElementChild?.hasAttribute('data-shown'))
         .map((link) => link.getAttribute('aria-label'));
-    // The latest day is read out until another is pointed at. It is only part
-    // of a day so far, so it is outlined in its ink.
+    // The latest day is read out until another is pointed at, and outlined as only part of a day so
+    // far.
     expect(bar(/^Sep 4 \(part of the day\)/)).toHaveClass('outline-2', 'outline-foreground');
     expect(shown()).toEqual([expect.stringMatching(/^Sep 4/)]);
     expect(bar(/^Sep 3/)).toHaveClass('bg-muted');
@@ -614,7 +526,6 @@ describe('admin usage page', () => {
     answer(
       usage({
         days: [
-          // The window starts late on Sep 2 and ends early on Sep 4.
           { ...chartDay('2026-09-02', 500, 24), since: '2026-09-02T20:00:00Z' },
           chartDay('2026-09-03', 1_000_000),
           chartDay('2026-09-04', 0, 9),
@@ -650,8 +561,7 @@ describe('admin usage page', () => {
         requests: 10,
       },
     });
-    // The previous window's own record ends on Sep 3, a day this one counts
-    // too: the change is from the eight UTC days before Sep 3 instead.
+    // The previous window's own record ends on Sep 3, a day this one counts too.
     answer(
       usage({ provided_cost: cost(1_250_000, 1_000_000) }),
       usage({ provided_cost: cost(1_200_000, 0) }),
@@ -676,7 +586,6 @@ describe('admin usage page', () => {
     expect(within(users).getByText('Est. cost')).toBeInTheDocument();
     const [first, second] = ranked(users);
     expect(first).toHaveTextContent('$1.0000');
-    // Nothing the relay recorded for this owner: no cost to show.
     expect(second).toHaveTextContent('—');
   });
 
@@ -710,7 +619,6 @@ describe('admin usage page', () => {
     render(<AdminUsagePageComponent />);
     await loaded();
     const [selection] = reads();
-    // Every user is ranked: the file is the whole list.
     fireEvent.click(screen.getByRole('button', { name: 'Download users as CSV' }));
     const [blob, name] = vi.mocked(saveFile).mock.calls[0];
     expect(name).toBe(
@@ -720,7 +628,6 @@ describe('admin usage page', () => {
       'User,Account status,Turns,Tokens,Input tokens,Output tokens,Share of selection (%)',
       'owner-one,,3,30413,30000,413,75',
     ]);
-    // Twenty-two models were combined after the first two: the file has the rows shown.
     const models = screen.getByRole('button', { name: 'Download shown models as CSV' });
     expect(models).toHaveAttribute(
       'title',

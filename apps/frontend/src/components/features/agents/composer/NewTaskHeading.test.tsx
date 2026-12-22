@@ -12,18 +12,18 @@ afterEach(cleanup);
 
 describe('NewTaskHeading', () => {
   it('says what a task becomes on a first visit, for a repository or a temporary workspace', () => {
-    const { rerender } = render(<NewTaskHeading temporary={false} firstVisit />);
+    const { rerender } = render(<NewTaskHeading view={null} temporary={false} firstVisit />);
     expect(screen.getByText(/works on a copy of your repository/)).toBeVisible();
 
-    rerender(<NewTaskHeading temporary firstVisit />);
+    rerender(<NewTaskHeading view={null} temporary firstVisit />);
     expect(screen.getByText(/isolated sandbox that starts empty/)).toBeVisible();
   });
 
   it('keeps one short line under the heading for a returning reader', () => {
-    const { container } = render(<NewTaskHeading temporary={false} firstVisit={false} />);
+    const { container } = render(
+      <NewTaskHeading view={null} temporary={false} firstVisit={false} />,
+    );
     expect(screen.getByRole('heading', { name: 'What shall we build?' })).toBeVisible();
-    // The design's line, not the first visit's explanation. It is always
-    // there, so the box below does not move up.
     expect(container.querySelectorAll('p')).toHaveLength(1);
     expect(container.querySelector('p')).toHaveTextContent(
       /^Describe it\. The agent does the work in its own sandbox\.$/,
@@ -51,7 +51,6 @@ describe('roomOver', () => {
   });
 
   it('keeps at least 32px under the column in a short pane', () => {
-    // 14% of 200 is 28: 200 - 24 - 32 - 100 = 44 left.
     expect(roomOver(200, 100, 24)).toBe(22);
   });
 });

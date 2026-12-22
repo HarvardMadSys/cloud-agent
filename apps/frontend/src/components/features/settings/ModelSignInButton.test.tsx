@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModelConnectionList, ModelSignInOffer } from '@/lib/api/modelConnections';
 
 import { ModelSignInCard } from './ModelSignInButton';
+import { press } from '@/test/heldRequest';
 
 const api = vi.hoisted(() => ({ start: vi.fn(), create: vi.fn() }));
 
@@ -29,7 +30,6 @@ function list(offer: ModelSignInOffer | null): ModelConnectionList {
 
 const oneClick: ModelSignInOffer = {
   name: 'Example Inference',
-  base_url: 'https://api.provider.example/v1',
   creates_account: true,
 };
 
@@ -65,10 +65,7 @@ describe('ModelSignInCard', () => {
 
   it('keeps the trip where the provider does not make the account', () => {
     const { container } = render(
-      <ModelSignInCard
-        list={list({ name: 'Example Inference', base_url: 'https://api.provider.example/v1' })}
-        editing={false}
-      />,
+      <ModelSignInCard list={list({ name: 'Example Inference' })} editing={false} />,
     );
     expect(container).toHaveTextContent('Sign up at Example Inference');
     expect(
@@ -90,9 +87,7 @@ describe('ModelSignInCard', () => {
     );
     render(<ModelSignInCard list={list(oneClick)} editing={false} />);
     const button = screen.getByRole('button', { name: 'Set up models' });
-    button.focus();
-    fireEvent.click(button);
-    // Disabled, it would lose focus to the page while the models are set up.
+    press(button);
     expect(button).toHaveTextContent('Setting up your models…');
     expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toBeEnabled();

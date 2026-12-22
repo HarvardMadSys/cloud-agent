@@ -1,7 +1,5 @@
 'use client';
-// Email/password flow adapted from HybridInference 321e9a6c4 app/login/page.tsx;
-// login names, phone codes and first-run setup from 8b49872d.
-// Sessions remain HttpOnly cookies; there is no browser token storage.
+// Sessions are HttpOnly cookies; there is no browser token storage.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -10,7 +8,6 @@ import {
   listBrowserAccounts,
   loginAccount,
   loginPhone,
-  type AuthOptions,
   type SessionUserApiLike,
   type SignInProvider,
 } from '@/lib/api/accounts';
@@ -38,8 +35,7 @@ function useSignedIn() {
   };
 }
 
-// The refusals a sign-in meets most, said in the page's language like the
-// rest of it; any other one in the server's own words.
+// The refusals a sign-in meets most, in the page's language; others in the server's words.
 const REFUSALS: Readonly<Record<string, TranslationKey>> = {
   invalid_credentials: 'login.refused.credentials',
   rate_limited: 'login.refused.tooMany',
@@ -114,10 +110,8 @@ function ForgotPassword() {
 }
 
 /**
- * Sign-in with a password. The right password for an address not yet verified
- * is refused with `email_not_verified`, which also lets this browser follow the
- * verification link, or type the code its mail shows (`emailCode`), with
- * nothing more; verified, the owner signs in again.
+ * An unverified address is refused with `email_not_verified`, which also lets this browser follow
+ * the verification link or type its mail's code (`emailCode`) with nothing more.
  */
 function PasswordLogin({
   canResetPassword,
@@ -266,36 +260,11 @@ function AccountChooserLink({ count }: { count: number }) {
   );
 }
 
-/**
- * Continue with the deployment's sign-in provider, if any, ending where a
- * sign-in would. The sign-in settings the page rendered with name it, so it is
- * there from the first paint and nothing under it moves when the options
- * arrive (#1679); only an older server, whose settings do not say, leaves it
- * to the options.
- */
-function LoginProviderChoice({
-  provider,
-  options,
-}: {
-  provider: SignInProvider | null | undefined;
-  options: AuthOptions | null;
-}) {
-  const params = useSearchParams();
-  return (
-    <ProviderSignInChoice
-      provider={provider === undefined ? options?.sign_in_provider : provider}
-      returnTo={params?.get('return_to') ?? '/'}
-      existingHint
-    />
-  );
-}
-
 export function LocalLogin({
   signupEnabled,
   provider,
 }: {
   signupEnabled: boolean;
-  /** The sign-in settings' provider: null for none, undefined when they do not say. */
   provider?: SignInProvider | null;
 }) {
   const t = useT();
@@ -360,8 +329,11 @@ export function LocalLogin({
           </Link>
         </p>
       )}
-      {/* Under the form and its links: an alternative, not the way in. */}
-      <LoginProviderChoice provider={provider} options={options} />
+      <ProviderSignInChoice
+        provider={provider}
+        returnTo={params?.get('return_to') ?? '/'}
+        existingHint
+      />
     </AuthFormFrame>
   );
 }

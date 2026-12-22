@@ -1,7 +1,3 @@
-// Plugins a task installs when its sandbox starts: the dialog that chooses them
-// (`plugins/PluginSelectionDialog.tsx`), and why the new-task composer will not
-// start a task with the plugins selected.
-
 export const pluginsEn = {
   'plugins.title': 'Plugins',
   'plugins.description': 'Install {runtime} plugins when this task’s sandbox starts.',

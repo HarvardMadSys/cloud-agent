@@ -1,5 +1,4 @@
-import { fetchWithAuth, jsonOrThrow } from './client';
-import { config } from '@/config/env';
+import { jsonRequest, requestJson } from './request';
 
 interface AgentQuestionApi {
   id: string;
@@ -8,7 +7,7 @@ interface AgentQuestionApi {
   multiple: boolean;
   options: { label: string; description: string }[];
   allow_custom: boolean;
-  /** 'plan_approval' renders the question as the plan's Markdown with feedback. */
+  /** `plan_approval` renders the question as the plan's Markdown with feedback. */
   kind?: 'plan_approval' | null;
 }
 
@@ -17,7 +16,7 @@ export interface AgentQuestionRequestApi {
   questions: AgentQuestionApi[];
 }
 
-/** The live turn that owns these requests, including when no question is waiting. */
+/** The live turn that owns these requests, even when no question is waiting. */
 export interface AgentQuestionsApi {
   questions: AgentQuestionRequestApi[];
   job_id: string | null;
@@ -40,18 +39,12 @@ export async function listThreadQuestions(
   threadId: string,
   signal?: AbortSignal,
 ): Promise<AgentQuestionsApi> {
-  const response = await fetchWithAuth(config.apiBase, questionsPath(threadId), { signal });
-  return jsonOrThrow<AgentQuestionsApi>(response);
+  return requestJson(questionsPath(threadId), { signal });
 }
 
 export async function answerThreadQuestion(
   threadId: string,
   answer: AgentQuestionAnswerApi,
-): Promise<{ accepted: boolean; reason: string | null }> {
-  const response = await fetchWithAuth(config.apiBase, questionsPath(threadId), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(answer),
-  });
-  return jsonOrThrow(response);
+): Promise<{ accepted: boolean }> {
+  return requestJson(questionsPath(threadId), jsonRequest('POST', answer));
 }

@@ -1,10 +1,8 @@
 'use client';
 
-// One line over the dashboard with the counts no card below repeats: the
-// conversation's main-agent requests (and the subagents' own), its largest
-// request and, while a run is live, the size of the latest request reported.
-// That size is a finished request's, named so: no CLI here reports how full its
-// window is at the moment. Compactions are counted on the Context events filter.
+// The counts no card below repeats. While a run is live it also names the size of the latest
+// request reported: a finished request's, since no CLI here reports how full its window is right
+// now.
 
 import { useLocale } from '@/components/providers';
 import type { ThreadContextApi } from '@/lib/api/agents';

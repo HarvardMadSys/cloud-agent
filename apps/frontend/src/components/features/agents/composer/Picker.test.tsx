@@ -223,15 +223,12 @@ describe('Picker', () => {
     const list = screen.getByRole('listbox');
     const plan = screen.getByRole('group', { name: 'Your Claude plan' });
     expect(plan).toHaveAccessibleDescription('Sign in once the chat starts.');
-    // The note is not drawn in the list: the label and its rows give it on hover.
     expect(screen.getByText('Sign in once the chat starts.')).not.toBeVisible();
     expect(screen.getByRole('option', { name: 'opus' })).toHaveAttribute(
       'title',
       'Sign in once the chat starts.',
     );
     expect(screen.getByRole('option', { name: 'gpt-6' })).not.toHaveAttribute('title');
-    // The label keeps its sentence case, with the short state beside it,
-    // which each of the group's options says to a screen reader too.
     const label = screen.getByText('Your Claude plan');
     expect(label.parentElement).not.toHaveClass('uppercase');
     expect(label.parentElement).toHaveTextContent(/^Your Claude plan· Sign in to use$/);
@@ -242,15 +239,12 @@ describe('Picker', () => {
     expect(
       Array.from(plan.querySelectorAll('[role="option"]')).map((option) => option.textContent),
     ).toEqual(['opus', 'haiku']);
-    // The options outside it have no heading, and the selected one is
-    // highlighted where it is listed.
     expect(screen.getAllByRole('group')).toHaveLength(1);
     expect(screen.getByRole('option', { name: 'opus' })).toHaveAttribute('aria-selected', 'true');
     expect(list).toHaveAttribute(
       'aria-activedescendant',
       screen.getByRole('option', { name: 'opus' }).id,
     );
-    // The keyboard moves through the groups as one list.
     fireEvent.keyDown(list, { key: 'ArrowDown' });
     fireEvent.keyDown(list, { key: 'Enter' });
     expect(onChange).toHaveBeenCalledExactlyOnceWith('haiku');
@@ -316,7 +310,6 @@ describe('Picker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Agent' }));
     const search = screen.getByRole('combobox');
     fireEvent.change(search, { target: { value: 'pi' } });
-    // Rows keep their listed order; the highlight moves to the label match.
     expect(
       screen.getAllByRole('option').map((option) => option.textContent?.split(' ')[0]),
     ).toEqual(['Claude', 'OpenCode', 'pi']);
@@ -367,7 +360,6 @@ describe('Picker', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
-    // The arrows pass over it, and typing its name does not land on it.
     const list = screen.getByRole('listbox');
     fireEvent.keyDown(list, { key: 'ArrowDown' });
     expect(list).toHaveAttribute(

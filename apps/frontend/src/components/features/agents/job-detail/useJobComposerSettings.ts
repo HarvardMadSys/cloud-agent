@@ -106,10 +106,7 @@ export function useJobComposerSettings(job: AgentJob, inherited: InheritedModel)
   return {
     config,
     inherited,
-    inheritedLabel: choiceLabel(config, choice, t, {
-      unavailable: choiceUnavailable,
-      runtime: job.runtime,
-    }),
+    inheritedLabel: choiceLabel(config, choice, t, { unavailable: choiceUnavailable }),
     // Holds Send while the turn would inherit a source that can no longer run.
     inheritedUnavailable: choiceUnavailable,
     choice,

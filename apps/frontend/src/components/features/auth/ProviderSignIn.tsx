@@ -1,10 +1,7 @@
 'use client';
-// Continue with the deployment's identity provider, on the sign-in and sign-up
-// pages. The browser goes to the provider's page, which signs the person in
-// there and sends them back to `/sign-in/provider` (ProviderCallback). An
-// account the provider vouches for that has none here yet is created then, so
-// the notice under the button says that continuing accepts the Terms: it is
-// the agreement the server records.
+// Continue with the deployment's identity provider. An account it vouches for that has none here is
+// created, so the notice under the button says that continuing accepts the Terms: it is the
+// agreement the server records.
 import Link from 'next/link';
 import { useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -17,12 +14,7 @@ import { AccountNotice } from './AccountFrame';
 import { rememberProviderTrip } from './providerTrip';
 
 const TERMS_LINK = 'ui-focus-ring rounded-sm font-medium ui-link';
-/**
- * Beside the deployment's own form: a small line, not a button, so the form
- * stays the way in. It is drawn as the page's other links are, in the
- * foreground ink and underlined, because muted grey text read as a caption rather
- * than something to press (#1679).
- */
+/** Beside the deployment's own form: a small link-like line, so the form stays the way in. */
 const QUIET_CHOICE = 'ui-focus-ring rounded-sm text-[13px] font-medium ui-link disabled:opacity-60';
 
 /** Off to the provider's page, noting where to land once signed in. */
@@ -45,12 +37,9 @@ function useProviderSignInStart(name: string, kind: 'sign_in' | 'again') {
 }
 
 /**
- * Continue with the provider, and the Terms it accepts; nothing when the
- * deployment names no provider. Pages place it under their own form as a
- * small link-styled line, so that form stays the way in; `alone` makes it the page's
- * button, where no form can make an account. `returnTo` is where an account
- * with Agent use lands once signed in. `existingHint` tells someone with an
- * account here to link it instead.
+ * Continue with the provider, and the Terms it accepts. `alone` makes it the page's button, where
+ * no form can make an account. `existingHint` tells someone with an account here to link it
+ * instead.
  */
 export function ProviderSignInChoice({
   provider,
@@ -116,10 +105,8 @@ function ProviderChoice({
 }
 
 /**
- * Sign in again with the provider and come back to this page. An account
- * that signs in only with its provider proves a change to itself by having
- * signed in recently; the callback signs the same account in again and
- * returns here, even to `/account` for an account still waiting for approval.
+ * Sign in again with the provider and come back to this page: how an account that signs in only
+ * with its provider proves a change to itself.
  */
 export function ProviderSignInAgain({ name }: { name: string }) {
   const t = useT();
@@ -139,7 +126,6 @@ export function ProviderSignInAgain({ name }: { name: string }) {
   );
 }
 
-/** The refusals of linking and unlinking, in the reader's language. */
 const LINK_REFUSALS: Readonly<Record<string, TranslationKey>> = {
   last_sign_in_method: 'providerSignIn.lastMethod',
   provider_not_linked: 'providerSignIn.notLinkedNow',
@@ -147,7 +133,7 @@ const LINK_REFUSALS: Readonly<Record<string, TranslationKey>> = {
   sign_in_provider_unavailable: 'providerSignIn.notOffered',
 };
 
-/** Says why a link or unlink failed: a refusal above, else the server's words, else `fallback`. */
+/** A refusal above, else the server's words, else `fallback`. */
 export function useProviderRefusal(fallback: TranslationKey): (cause: unknown) => string {
   const t = useT();
   return (cause) =>

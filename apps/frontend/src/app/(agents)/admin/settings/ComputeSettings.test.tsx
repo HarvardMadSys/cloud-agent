@@ -15,17 +15,6 @@ const search = vi.hoisted(() => ({ value: '' }));
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(search.value),
 }));
-vi.mock('@/components/providers', () => ({
-  useAuth: () => ({
-    state: {
-      user: {
-        id: 'admin',
-        role: 'free',
-        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
-      },
-    },
-  }),
-}));
 const pending = () => new Promise<never>(() => {});
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
@@ -91,8 +80,7 @@ beforeEach(() => {
     deployment_sha: null,
     blocked_reasons: [],
   });
-  // Auto-scaling and each provider's defaults have their own tests. The account
-  // list names no auto-scaling use when its read fails.
+  // The account list names no auto-scaling use when its read fails.
   vi.mocked(api.getCloudLabAutoscaling).mockRejectedValue(new Error('Not read here.'));
   vi.mocked(api.getCloudLabDefaults).mockImplementation(pending);
   vi.mocked(api.getChameleonDefaults).mockImplementation(pending);
@@ -116,7 +104,6 @@ describe('Settings → Compute', () => {
     const setup = screen.getByRole('region', { name: 'Server setup' });
     const autoscaling = screen.getByRole('region', { name: 'Auto-scaling' });
     const hosted = screen.getByText('Hosted compute services');
-    // In the order they are set up: the setup, its accounts, then what uses them.
     for (const [before, after] of [
       [setup, accounts],
       [accounts, hosted],
@@ -128,7 +115,6 @@ describe('Settings → Compute', () => {
     expect(accounts.closest('section')).toHaveAttribute('id', 'compute-setting-accounts');
     expect(api.getCloudLabDefaults).toHaveBeenCalledOnce();
 
-    // Another tab keeps what was read.
     show(false);
     show(true);
     expect(api.getComputeProviders).toHaveBeenCalledOnce();
@@ -157,7 +143,6 @@ describe('Settings → Compute', () => {
 
     reviewAndApply('Chameleon defaults');
 
-    // Auto-scaling's form takes a new pool's node types from the catalog.
     await waitFor(() => expect(api.getComputeProviders).toHaveBeenCalledTimes(2));
   });
 
@@ -231,7 +216,6 @@ describe('Settings → Compute', () => {
     }
     fireEvent.click(configure);
     expect(await within(setup).findByRole('alert')).toHaveTextContent('Try again.');
-    // The tab names the key it saved as the one key, so the setup can be sent again with it.
     expect(api.setComputeSshKey).toHaveBeenCalledWith('new-key');
     await waitFor(() => expect(within(setup).getByText('Control-plane key')).toBeVisible());
     const sshKey = screen.getByRole('region', { name: 'SSH key' });
@@ -246,13 +230,11 @@ describe('Settings → Compute', () => {
       port: 22,
       username: 'ops',
     });
-    // The account list beside it reads the new key, kept as the one every server uses.
     const accounts = screen
       .getByRole('heading', { name: 'Accounts & SSH keys' })
       .closest('section')!;
     expect(await within(accounts).findByText('Used by every new server.')).toBeInTheDocument();
 
-    // Once the setup is saved it uses the key, which can no longer be removed.
     const control = { connection_id: 'new-key', address: 'control.example.org', port: 22 };
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
       available: true,

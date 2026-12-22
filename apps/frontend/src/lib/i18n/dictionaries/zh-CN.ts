@@ -62,17 +62,11 @@ import { sshServersZhCN } from './sshServers.zh-CN';
 import type { TranslationKey } from './en';
 
 /**
- * Simplified Chinese.
+ * Typed as a total map, so a new English string breaks the build here until it is translated.
+ * "Agent" stays in English, as the team says it.
  *
- * Typed as a *total* map over `TranslationKey`, so this file cannot fall
- * behind: a new English string breaks the build here until it is translated.
- *
- * Product nouns that this team says in English — "Agent" — stay in English
- * rather than being rendered 智能体. Translating the word people actually use
- * in standup makes the UI harder to talk about, not easier to read.
- *
- * Each area file's Chinese is in the `.zh-CN.ts` file beside it, imported only
- * here, so that only readers of Chinese download it (see `../translate.ts`).
+ * The `.zh-CN.ts` files are imported only here, so that only readers of Chinese download them (see
+ * `../translate.ts`).
  */
 export const zhCN: Record<TranslationKey, string> = {
   ...accountParityZhCN,

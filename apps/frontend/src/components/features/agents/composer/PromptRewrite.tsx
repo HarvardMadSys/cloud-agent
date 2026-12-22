@@ -19,10 +19,9 @@ interface PromptRewriteProps extends Pick<
 }
 
 /**
- * Improve prompt: rewrite the draft with the selected model, optionally after
- * a few clarification questions. The result is shown beside the draft for its
- * owner to use or set aside; nothing is sent to an agent, and the composer can
- * send the draft as it is at any time.
+ * Improve prompt: rewrite the draft with the selected model, optionally after a few clarification
+ * questions. The result is shown beside the draft for its owner to use or set aside; nothing is
+ * sent to an agent.
  */
 export function PromptRewrite({
   disabled = false,
@@ -66,14 +65,10 @@ export function PromptRewrite({
 function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: boolean }) {
   const t = useT();
   const clarifyId = useId();
-  // The trigger's own request, before any questions are on screen. Once they
-  // are, Generate prompt shows the work instead.
   const asking = rewrite.pending && !rewrite.questions.length;
   const working = rewrite.clarify && asking ? 'rewrite.asking' : 'rewrite.generating';
   return (
     <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
-      {/* The button shows its own progress. A status line of its own wrapped
-          under the controls and moved the composer while a request ran. */}
       <button
         ref={rewrite.trigger}
         type="button"
@@ -92,8 +87,8 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
           ]}
         />
       </button>
-      {/* Tied to its label by id, not only by nesting, so every reader
-          names it by its words rather than by its value, "on". */}
+      {/* Tied to its label by id too, so every reader names it by its words rather than by its
+          value. */}
       <span className="flex min-h-7 items-center gap-2 text-xs text-secondary max-[480px]:order-last max-[480px]:basis-full [@media(pointer:coarse)]:min-h-11">
         <input
           id={clarifyId}
@@ -107,15 +102,13 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
           {t('rewrite.clarify')}
         </label>
       </span>
-      {/* A screen reader hears the work start, wherever focus is. */}
       {rewrite.pending ? (
         <span role="status" className="sr-only">
           {t(working)}
         </span>
       ) : null}
-      {/* Always in the row, hidden until a request runs: its place is reserved
-          from the start, so the row cannot change however wide the text is.
-          Hidden by visibility, it is not focusable or read out meanwhile. */}
+      {/* Always in the row, only invisible until a request runs, so the row never changes
+          width. */}
       <button
         type="button"
         aria-hidden={asking ? undefined : true}
@@ -128,15 +121,13 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
   );
 }
 
-/** One look of a button: its words, after a mark such as an icon or a spinner. */
 interface Face {
   key: TranslationKey;
   mark?: ReactNode;
 }
 
 /**
- * Every face a button can show, stacked in one place: the button keeps the
- * width of the widest, so nothing beside it moves when its face changes.
+ * Every face a button can show, stacked in one place, so the button keeps the width of the widest.
  * Only the face shown names the button.
  */
 function Faces({ faces, shown }: { faces: readonly Face[]; shown: TranslationKey }) {
@@ -196,8 +187,8 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
       aria-busy={rewrite.pending}
       className="space-y-3 rounded-xl border border-border bg-surface-muted p-4"
       onKeyDown={(event) => {
-        // The enclosing composer owns submit and stop shortcuts. These
-        // textareas collect answers and never submit the task itself.
+        // The enclosing composer owns submit and stop shortcuts; these textareas never submit the
+        // task.
         event.stopPropagation();
         if (event.key === 'Escape') {
           event.preventDefault();
@@ -233,7 +224,6 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
         >
           {t('rewrite.cancel')}
         </button>
-        {/* Secondary: Run or Send stays the one primary button on screen. */}
         <button
           type="button"
           disabled={locked || !complete}
@@ -251,22 +241,17 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
   );
 }
 
-/**
- * The improved prompt beside the unchanged draft, at its full length in a
- * box of its own, until its owner uses it or keeps the draft.
- */
 function RewritePreview({ rewrite }: { rewrite: Rewrite }) {
   const t = useT();
   const id = useId();
   return (
     <div
-      // An open step inspector listens for Escape before React does, and
-      // leaves it to an element marked so.
+      // An open step inspector listens for Escape before React does, and leaves it to an element
+      // marked so.
       data-keeps-escape
       className="space-y-3 rounded-xl border border-border bg-surface-muted p-4"
       onKeyDown={(event) => {
-        // Claimed, so neither the options panel nor the task page's Stop
-        // shortcut takes it.
+        // Claimed, so neither the options panel nor the task page's Stop shortcut takes it.
         if (event.key !== 'Escape' || event.defaultPrevented) return;
         event.preventDefault();
         rewrite.keepMine();
@@ -298,7 +283,6 @@ function RewritePreview({ rewrite }: { rewrite: Rewrite }) {
         >
           {t('rewrite.keep')}
         </button>
-        {/* Secondary: Run or Send stays the one primary button on screen. */}
         <button
           type="button"
           onClick={rewrite.accept}

@@ -1,6 +1,4 @@
-import { config } from '@/config/env';
-import { fetchWithAuth, jsonOrThrow } from './client';
-import { expectOk, jsonRequest } from './request';
+import { getJson, jsonRequest, requestJson, requestOk } from './request';
 
 const TEAMS = '/v1/agent/teams';
 
@@ -11,17 +9,17 @@ type JoinRequestState = 'pending' | 'approved' | 'declined' | 'cancelled' | 'exp
 export interface Team {
   id: string;
   name: string;
-  owner_user_id: string;
   role: TeamRole;
-  /** Sent with a rename, transfer or delete, so a stale page cannot overwrite a newer change. */
+  /**
+   * Sent with a rename, transfer or delete, so that a stale page cannot overwrite a newer change.
+   */
   revision: number;
   member_count: number;
-  created_at: string;
 }
 
 export interface TeamPerson {
   user_id: string;
-  /** The person's own profile name, else their account email; may be empty. */
+  /** The profile name, else the account email; may be empty. */
   display_name: string;
   email: string | null;
   avatar_data_url: string;
@@ -29,23 +27,18 @@ export interface TeamPerson {
 
 export interface TeamMember extends TeamPerson {
   role: TeamRole;
-  joined_at: string;
-  you: boolean;
 }
 
 export interface TeamInvitation {
   id: string;
   status: InvitationStatus;
-  created_by_user_id: string;
   created_at: string;
   expires_at: string;
-  claimed_by_user_id: string | null;
   request_state: JoinRequestState | null;
 }
 
 interface CreatedInvitation {
-  invitation: TeamInvitation;
-  /** Present only in the response that created the link; never retrievable again. */
+  /** Only in the response that created the link; never retrievable again. */
   token: string | null;
 }
 
@@ -70,81 +63,47 @@ function team(teamId: string, suffix = ''): string {
   return `${TEAMS}/${encodeURIComponent(teamId)}${suffix}`;
 }
 
-async function send(path: string, init: RequestInit, signal?: AbortSignal): Promise<Response> {
-  return fetchWithAuth(config.apiBase, path, { cache: 'no-store', ...init, signal });
-}
-
-/** A fresh idempotency key: resending the same request never creates a second team or link. */
+/** Resending the same request never creates a second team or link. */
 export function newRequestKey(): string {
   return crypto.randomUUID();
 }
 
 export async function listTeams(signal?: AbortSignal): Promise<Team[]> {
-  const body = await jsonOrThrow<{ teams: Team[] }>(await send(TEAMS, {}, signal));
-  return body.teams;
+  return (await getJson<{ teams: Team[] }>(TEAMS, signal)).teams;
 }
 
-export async function createTeam(
-  name: string,
-  requestKey: string,
-  signal?: AbortSignal,
-): Promise<Team> {
-  return jsonOrThrow<Team>(
-    await send(TEAMS, jsonRequest('POST', { name, request_key: requestKey }), signal),
+export async function createTeam(name: string, requestKey: string): Promise<Team> {
+  return requestJson(TEAMS, jsonRequest('POST', { name, request_key: requestKey }));
+}
+
+export async function renameTeam(current: Team, name: string): Promise<Team> {
+  return requestJson(
+    team(current.id),
+    jsonRequest('PATCH', { name, expected_revision: current.revision }),
   );
 }
 
-export async function renameTeam(current: Team, name: string, signal?: AbortSignal): Promise<Team> {
-  return jsonOrThrow<Team>(
-    await send(
-      team(current.id),
-      jsonRequest('PATCH', { name, expected_revision: current.revision }),
-      signal,
-    ),
-  );
-}
-
-export async function deleteTeam(current: Team, signal?: AbortSignal): Promise<void> {
-  const query = new URLSearchParams({ expected_revision: String(current.revision) });
-  await expectOk(await send(`${team(current.id)}?${query}`, { method: 'DELETE' }, signal));
+export async function deleteTeam(current: Team): Promise<void> {
+  const path = `${team(current.id)}?expected_revision=${current.revision}`;
+  await requestOk(path, { method: 'DELETE' });
 }
 
 export async function listMembers(teamId: string, signal?: AbortSignal): Promise<TeamMember[]> {
-  const body = await jsonOrThrow<{ members: TeamMember[] }>(
-    await send(team(teamId, '/members'), {}, signal),
-  );
-  return body.members;
+  return (await getJson<{ members: TeamMember[] }>(team(teamId, '/members'), signal)).members;
 }
 
-export async function leaveTeam(teamId: string, signal?: AbortSignal): Promise<void> {
-  await expectOk(await send(team(teamId, '/leave'), { method: 'POST' }, signal));
+export async function leaveTeam(teamId: string): Promise<void> {
+  await requestOk(team(teamId, '/leave'), { method: 'POST' });
 }
 
-export async function removeMember(
-  teamId: string,
-  userId: string,
-  signal?: AbortSignal,
-): Promise<void> {
-  await expectOk(
-    await send(
-      team(teamId, `/members/${encodeURIComponent(userId)}`),
-      { method: 'DELETE' },
-      signal,
-    ),
-  );
+export async function removeMember(teamId: string, userId: string): Promise<void> {
+  await requestOk(team(teamId, `/members/${encodeURIComponent(userId)}`), { method: 'DELETE' });
 }
 
-export async function transferOwnership(
-  current: Team,
-  userId: string,
-  signal?: AbortSignal,
-): Promise<Team> {
-  return jsonOrThrow<Team>(
-    await send(
-      team(current.id, '/transfer-ownership'),
-      jsonRequest('POST', { user_id: userId, expected_revision: current.revision }),
-      signal,
-    ),
+export async function transferOwnership(current: Team, userId: string): Promise<Team> {
+  return requestJson(
+    team(current.id, '/transfer-ownership'),
+    jsonRequest('POST', { user_id: userId, expected_revision: current.revision }),
   );
 }
 
@@ -152,28 +111,20 @@ export async function setTeamMemberRole(
   current: Team,
   userId: string,
   role: Exclude<TeamRole, 'owner'>,
-  signal?: AbortSignal,
 ): Promise<Team> {
-  return jsonOrThrow<Team>(
-    await send(
-      team(current.id, `/members/${encodeURIComponent(userId)}/role`),
-      jsonRequest('PATCH', { role, expected_revision: current.revision }),
-      signal,
-    ),
+  return requestJson(
+    team(current.id, `/members/${encodeURIComponent(userId)}/role`),
+    jsonRequest('PATCH', { role, expected_revision: current.revision }),
   );
 }
 
 export async function createInvitation(
   teamId: string,
   requestKey: string,
-  signal?: AbortSignal,
 ): Promise<CreatedInvitation> {
-  return jsonOrThrow<CreatedInvitation>(
-    await send(
-      team(teamId, '/invitations'),
-      jsonRequest('POST', { request_key: requestKey }),
-      signal,
-    ),
+  return requestJson(
+    team(teamId, '/invitations'),
+    jsonRequest('POST', { request_key: requestKey }),
   );
 }
 
@@ -181,71 +132,48 @@ export async function listInvitations(
   teamId: string,
   signal?: AbortSignal,
 ): Promise<TeamInvitation[]> {
-  const body = await jsonOrThrow<{ invitations: TeamInvitation[] }>(
-    await send(team(teamId, '/invitations'), {}, signal),
-  );
-  return body.invitations;
+  return (await getJson<{ invitations: TeamInvitation[] }>(team(teamId, '/invitations'), signal))
+    .invitations;
 }
 
-export async function revokeInvitation(
-  teamId: string,
-  invitationId: string,
-  signal?: AbortSignal,
-): Promise<void> {
-  await expectOk(
-    await send(
-      team(teamId, `/invitations/${encodeURIComponent(invitationId)}`),
-      { method: 'DELETE' },
-      signal,
-    ),
-  );
+export async function revokeInvitation(teamId: string, invitationId: string): Promise<void> {
+  await requestOk(team(teamId, `/invitations/${encodeURIComponent(invitationId)}`), {
+    method: 'DELETE',
+  });
 }
 
 export async function listJoinRequests(
   teamId: string,
   signal?: AbortSignal,
 ): Promise<TeamJoinRequest[]> {
-  const body = await jsonOrThrow<{ requests: TeamJoinRequest[] }>(
-    await send(team(teamId, '/join-requests'), {}, signal),
-  );
-  return body.requests;
+  return (await getJson<{ requests: TeamJoinRequest[] }>(team(teamId, '/join-requests'), signal))
+    .requests;
 }
 
 export async function decideJoinRequest(
   teamId: string,
   requestId: string,
   approve: boolean,
-  signal?: AbortSignal,
 ): Promise<TeamJoinRequest> {
-  return jsonOrThrow<TeamJoinRequest>(
-    await send(
-      team(teamId, `/join-requests/${encodeURIComponent(requestId)}/decision`),
-      jsonRequest('POST', { approve }),
-      signal,
-    ),
+  return requestJson(
+    team(teamId, `/join-requests/${encodeURIComponent(requestId)}/decision`),
+    jsonRequest('POST', { approve }),
   );
 }
 
-export async function claimInvitation(
-  token: string,
-  signal?: AbortSignal,
-): Promise<OwnJoinRequest> {
-  return jsonOrThrow<OwnJoinRequest>(
-    await send('/v1/agent/team-invitations/claim', jsonRequest('POST', { token }), signal),
-  );
+export async function claimInvitation(token: string): Promise<OwnJoinRequest> {
+  return requestJson('/v1/agent/team-invitations/claim', jsonRequest('POST', { token }));
 }
 
 export async function listOwnJoinRequests(signal?: AbortSignal): Promise<OwnJoinRequest[]> {
-  const body = await jsonOrThrow<{ requests: OwnJoinRequest[] }>(
-    await send('/v1/agent/team-join-requests', {}, signal),
-  );
-  return body.requests;
+  return (await getJson<{ requests: OwnJoinRequest[] }>('/v1/agent/team-join-requests', signal))
+    .requests;
 }
 
 /**
- * The link an owner shares. The token rides in the fragment, which browsers do
- * not send to any server, so it never reaches request logs or a referrer.
+ * The token rides in the fragment, which browsers send to no server, so it never reaches logs or a
+ * referrer.
  */
-export function invitationLink(token: string, origin = window.location.origin): string {
-  return `${origin}/teams/join#token=${encodeURIComponent(token)}`;
+export function invitationLink(token: string): string {
+  return `${window.location.origin}/teams/join#token=${encodeURIComponent(token)}`;
 }

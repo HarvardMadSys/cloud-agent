@@ -1,28 +1,16 @@
 /**
- * The motion tokens, for code that animates with the Web Animations API. A
- * script's animation cannot read a CSS variable, so each value here repeats
- * its namesake in globals.css, and `styles/motionTokens.test.ts` keeps the
- * two equal.
- *
- * A hover or a press takes `fast`, something arriving takes `enter`, and
- * something leaving takes `exit`, about 30% shorter than `enter`, on the one
- * easing. A transform takes a spring preset instead (below).
+ * The motion tokens for the Web Animations API, which cannot read a CSS variable:
+ * `styles/motionTokens.test.ts` keeps them equal to globals.css.
  */
 
-/** `--ui-duration-fast`: hover and press. */
 export const UI_DURATION_FAST_MS = 160;
-/** `--ui-duration-enter`: something arriving. */
 export const UI_DURATION_ENTER_MS = 240;
-/** `--ui-duration-exit`: something leaving. */
 export const UI_DURATION_EXIT_MS = 170;
-/** `--ui-ease`. */
 export const UI_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 /**
- * The springs, for a transform. `snappy` is a control answering a press and
- * overshoots slightly; `smooth` is a surface arriving; `gentle` is the same
- * curve over a longer time, for an agent's state and what a live run adds.
- * Colour and opacity keep `UI_EASE`.
+ * The springs, for a transform. `snappy` answers a press and overshoots slightly; `smooth` is a
+ * surface arriving; `gentle` is an agent's state and what a live run adds.
  */
 export const UI_DURATION_SNAPPY_MS = 260;
 export const UI_DURATION_SMOOTH_MS = 360;
@@ -34,9 +22,7 @@ export const UI_SPRING_SMOOTH =
 export const UI_SPRING_GENTLE = UI_SPRING_SMOOTH;
 
 /**
- * Whether `element` should move: the reader has not asked for reduced motion,
- * and the browser runs Web Animations. The stylesheet's reduced-motion rule
- * cannot switch off a script's animation, so it is asked here.
+ * The stylesheet's reduced-motion rule cannot switch off a script's animation, so it is asked here.
  */
 export function motionAllowed(element: Element): boolean {
   if (typeof element.animate !== 'function') return false;

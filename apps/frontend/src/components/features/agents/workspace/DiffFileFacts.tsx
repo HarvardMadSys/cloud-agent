@@ -23,10 +23,6 @@ function factLabel(t: ReturnType<typeof useT>, fact: DiffFileFact): string {
   return t(`gitPanel.fact.${fact.kind}`);
 }
 
-/**
- * What Git's header lines said about a file, as small labels above its diff,
- * and a note when the file has no lines to show.
- */
 export function DiffFileFacts({ facts, empty }: { facts: DiffFileFact[]; empty: boolean }) {
   const t = useT();
   if (!facts.length && !empty) return null;

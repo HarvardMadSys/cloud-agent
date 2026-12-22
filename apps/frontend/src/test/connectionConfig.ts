@@ -1,19 +1,11 @@
 import type { AgentConfigApi, ModelEffortOfferApi, ProvidedModelSourceApi } from '@/lib/api/agents';
 
-/** The connection a test's owner runs on. */
 export const TEST_CONNECTION = 'mconn_test';
 
-/** Every agent `/config` names, as this control plane registers them. */
 const RUNTIMES = ['claude-code', 'codex', 'kilo', 'opencode', 'pi'];
 
-/**
- * All of `/config`, which the control plane always sends whole: its limits,
- * every agent able to take MCP servers, and nothing else offered. A test
- * overrides what it exercises.
- */
 export function agentConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   return {
-    environment_limits: {},
     skill_limits: {
       max_selected: 16,
       max_selection_bytes: 128 * 1024,
@@ -32,7 +24,6 @@ export function agentConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfi
     runtimes: [],
     mcp_runtimes: RUNTIMES,
     plugin_runtimes: [],
-    runtime_reasoning_efforts: {},
     default_model: null,
     default_model_connection_id: null,
     model_connections: [],
@@ -52,10 +43,7 @@ export function agentConfig(overrides: Partial<AgentConfigApi> = {}): AgentConfi
   };
 }
 
-/**
- * The offers `/config` sends beside `model_runtimes`, one per model and agent,
- * for a provider whose listing declared no levels: Auto alone.
- */
+/** Auto alone, as for a provider whose listing declared no levels. */
 export function undeclaredEfforts(
   modelRuntimes: Record<string, string[]>,
 ): Record<string, Record<string, ModelEffortOfferApi>> {
@@ -72,7 +60,6 @@ export function undeclaredEfforts(
   );
 }
 
-/** The configuration fields of an owner with one connection listing `models`. */
 export function offering(
   models: string[],
   runtimes: string[] = ['claude-code', 'codex', 'pi', 'opencode', 'kilo'],
@@ -93,10 +80,8 @@ export function offering(
   };
 }
 
-/** A connection the deployment provides, as a test's owner is offered it. */
 export const TEST_PROVIDED = 'oconn_0123456789abcdef0123456789abcdef';
 
-/** One provided source listing `models`, every agent able to run each. */
 export function providedSource(
   models: string[],
   overrides: Partial<ProvidedModelSourceApi> = {},

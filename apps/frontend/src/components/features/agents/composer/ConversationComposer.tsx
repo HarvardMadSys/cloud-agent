@@ -15,11 +15,8 @@ export interface InheritedModel {
 }
 
 /**
- * What differs from `parent`, the turn the message inherits from when a field
- * is omitted. The model is compared with its source: the same model name on
- * another source is a change, and is sent as one (see `modelOverride`). The
- * level is inherited too, so Auto under a parent that chose one is sent as
- * `"auto"` (see `effortOverride`); `effort` is `''` for Auto.
+ * What differs from `parent`, the turn the message inherits from when a field is omitted. `effort`
+ * is `''` for Auto.
  */
 export function composerOverrides(parent: InheritedModel, choice: ModelChoice, effort: string) {
   return {
@@ -33,14 +30,6 @@ export function ComposerTextarea({
   className,
   ...props
 }: TextareaHTMLAttributes<HTMLTextAreaElement> & {
-  /**
-   * The box itself.
-   *
-   * A named prop rather than a forwarded `ref`: a slash command *writes into*
-   * this box rather than opening anything, and clicking the menu row moves
-   * focus to the row — so the composer that chose the command needs the
-   * element back to put the caret where the next character goes.
-   */
   textareaRef?: Ref<HTMLTextAreaElement>;
 }) {
   return (
@@ -49,9 +38,8 @@ export function ComposerTextarea({
       ref={textareaRef}
       className={`${className ?? ''} [@media(pointer:coarse)]:text-base`}
       onKeyDown={(event) => {
-        // A caller's handler runs first and has the last word: the command menu
-        // consumes the keys it owns — including the Enter that would otherwise
-        // submit the form — and says so by preventing the default.
+        // A caller's handler runs first: the command menu consumes the keys it owns, Enter
+        // included.
         onKeyDown?.(event);
         if (event.defaultPrevented) return;
         if (!isComposerSubmit(event)) return;
@@ -61,6 +49,26 @@ export function ComposerTextarea({
     />
   );
 }
+function SendMark({ busy }: { busy: boolean }) {
+  return busy ? (
+    <span
+      aria-hidden="true"
+      className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-foreground/40 border-t-accent-foreground motion-reduce:animate-none"
+    />
+  ) : (
+    <svg
+      aria-hidden="true"
+      className="h-4 w-4"
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 19V5m0 0-6 6m6-6 6 6" />
+    </svg>
+  );
+}
+
 export function ComposerSendButton({
   label,
   title,
@@ -68,7 +76,6 @@ export function ComposerSendButton({
   disabled,
 }: {
   label: string;
-  /** Its tooltip, which describes the button when it says more than `label`. */
   title: string;
   busy: boolean;
   disabled: boolean;
@@ -82,33 +89,15 @@ export function ComposerSendButton({
         aria-busy={busy || undefined}
         aria-label={label}
       >
-        {busy ? (
-          <span
-            aria-hidden="true"
-            className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-foreground/40 border-t-accent-foreground motion-reduce:animate-none"
-          />
-        ) : (
-          <svg
-            aria-hidden="true"
-            className="h-4 w-4"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 19V5m0 0-6 6m6-6 6 6" />
-          </svg>
-        )}
+        <SendMark busy={busy} />
       </button>
     </Tooltip>
   );
 }
 
-/** A send's key, drawn small beside its name. */
 function KeyHint({ keys }: { keys: string }) {
   return (
-    // A touch screen has no Enter key, and a narrow composer gives the hint
-    // way first (`ui-composer-controls`).
+    // A touch screen has no Enter key, and a narrow composer gives the hint way first.
     <span
       aria-hidden="true"
       data-composer-optional
@@ -119,7 +108,7 @@ function KeyHint({ keys }: { keys: string }) {
   );
 }
 
-/** Visible send modes; the parent offers steering only when this draft can use it. */
+/** The send button, and a steer button while the parent passes `onSteer`. */
 export function ComposerMessageActions({
   label,
   title,
@@ -128,28 +117,23 @@ export function ComposerMessageActions({
   steerLabel,
   steerTitle,
   onSteer,
-  labelled = false,
+  labelled,
 }: {
   label: string;
-  /** The send button's tooltip, which describes it. */
   title: string;
   busy: boolean;
   disabled: boolean;
-  steerLabel?: string;
-  /** What steering does, in a tooltip that describes the button. */
-  steerTitle?: string;
+  steerLabel: string;
+  steerTitle: string;
   onSteer?: () => void;
-  /**
-   * Name both sends with their keys, as during a run, when Enter queues and
-   * the chord steers: the choice is visible before the reader makes it.
-   */
-  labelled?: boolean;
+  /** Name both sends with their keys, as during a run, when Enter queues and the chord steers. */
+  labelled: boolean;
 }) {
   const apple = useApplePlatform();
   return (
     <div className="ml-auto flex shrink-0 items-center gap-1.5">
-      {onSteer && steerLabel ? (
-        <Tooltip content={steerTitle ?? steerLabel}>
+      {onSteer ? (
+        <Tooltip content={steerTitle}>
           <button
             type="button"
             onClick={onSteer}
@@ -162,8 +146,6 @@ export function ComposerMessageActions({
           </button>
         </Tooltip>
       ) : null}
-      {/* A round arrow, or its name and key while a run is live; its name is
-          the action it takes (Send or Queue). */}
       <Tooltip content={title}>
         <button
           type="submit"
@@ -179,22 +161,8 @@ export function ComposerMessageActions({
               <span aria-hidden="true">{label}</span>
               <KeyHint keys="⏎" />
             </>
-          ) : busy ? (
-            <span
-              aria-hidden="true"
-              className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-foreground/40 border-t-accent-foreground motion-reduce:animate-none"
-            />
           ) : (
-            <svg
-              aria-hidden="true"
-              className="h-4 w-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 19V5m0 0-6 6m6-6 6 6" />
-            </svg>
+            <SendMark busy={busy} />
           )}
         </button>
       </Tooltip>

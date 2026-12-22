@@ -1,10 +1,5 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
-/**
- * The fields the control plane sends with every sandbox, at their defaults: a
- * first generation, nothing being deleted, no disk quota, the default resident
- * slots, nothing in flight and no snapshot. A test overrides what it exercises.
- */
 export const SANDBOX_DEFAULTS = {
   generation: 1,
   deletion_state: 'none',

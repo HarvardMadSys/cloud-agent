@@ -1,6 +1,3 @@
-// The Chinese for `./temporaryWorkspace.ts`. Only `./zh-CN.ts` imports it,
-// so only readers of Chinese download it (see `../translate.ts`).
-
 import type { temporaryWorkspaceEn } from './temporaryWorkspace';
 
 export const temporaryWorkspaceZhCN: Record<keyof typeof temporaryWorkspaceEn, string> = {

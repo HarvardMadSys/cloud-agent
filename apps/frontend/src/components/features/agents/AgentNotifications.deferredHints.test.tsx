@@ -61,7 +61,6 @@ function page(
   overrides: Partial<AgentNotificationStateApi> = {},
 ): AgentNotificationStateApi {
   return {
-    mode: 'delta',
     jobs: jobs.map((item) => ({
       id: item.id,
       thread_id: item.thread_id!,

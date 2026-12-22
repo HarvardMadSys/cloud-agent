@@ -29,7 +29,6 @@ describe('administrator setup notification', () => {
             key: 'sign_in',
             label: 'Gateway sign-in',
             required: true,
-            configured: false,
             needs_setup: true,
             missing: [],
           },

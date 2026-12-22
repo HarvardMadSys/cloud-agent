@@ -1,6 +1,3 @@
-// The Chinese for `./termsReader.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { termsReaderEn } from './termsReader';
 
 export const termsReaderZhCN: Record<keyof typeof termsReaderEn, string> = {

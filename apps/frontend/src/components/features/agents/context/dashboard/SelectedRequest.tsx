@@ -1,9 +1,6 @@
 'use client';
 
-// The selected request under the trend: its reported input, the signed change
-// from the request before it, the provider's cache split and output, and the
-// way to its step or turn. A strip of the Trend card, not a panel of its own:
-// the Window card and the Browser beside it already show what it carried.
+// The selected request, as a strip of the Trend card. What it carried is in the cards beside it.
 
 import { useLocale } from '@/components/providers';
 import type { ContextPointApi } from '@/lib/api/agents';

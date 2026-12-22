@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 
-// Some common publishers omit icons from their Registry entries. Use their
-// own public assets, matched by publisher ID rather than a display name.
+// Common publishers that omit icons from their Registry entries, by publisher ID rather than
+// display name.
 const SERVICE_ICONS: Record<string, string> = {
   github: 'https://github.githubassets.com/favicons/favicon.svg',
   slack: 'https://slack.com/favicon.ico',
@@ -27,7 +27,6 @@ const PUBLISHERS: Record<string, string> = {
   'io.github.getsentry/sentry-mcp': 'sentry',
 };
 
-/** Show publisher artwork, with a stable initial if the image cannot load. */
 export function McpServerIcon({
   name,
   label,

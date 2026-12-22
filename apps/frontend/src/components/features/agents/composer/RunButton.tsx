@@ -2,11 +2,7 @@
 
 import { useT } from '@/components/providers';
 
-/**
- * The new task's Run control, filled only while the task can run. Its title
- * names the choice Run is still waiting for. The mark after its word is the
- * Return key, which runs the task from the box.
- */
+/** The new task's Run control. Its title names the choice Run is still waiting for. */
 export function RunButton({
   disabled,
   starting,
@@ -30,8 +26,6 @@ export function RunButton({
       disabled={disabled}
       onClick={onRun}
       title={title}
-      // Flat: the accent alone says it is ready, and the hover's quiet grey
-      // that it is not. No ring, light or shadow beside the box's own.
       className="ui-button ml-auto h-9 shrink-0 gap-2 rounded-md bg-accent py-0 pl-3.5 pr-2.5 text-[13.5px] text-accent-foreground enabled:hover:bg-accent-hover disabled:cursor-default disabled:bg-surface-hover disabled:text-muted disabled:opacity-100"
     >
       {starting ? t('composer.starting') : t('composer.run')}

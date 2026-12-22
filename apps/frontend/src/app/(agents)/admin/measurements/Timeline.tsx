@@ -1,5 +1,3 @@
-// Where one sample's time went: a row per stage with its bar, duration and share of the total.
-
 import type { MeasurementRecord } from '@/lib/api/adminMeasurements';
 
 import {
@@ -60,7 +58,7 @@ export function Timeline({ record }: { record: MeasurementRecord }) {
   );
 }
 
-/** A hatch in the text colour, so an interval nothing covers reads as empty rather than as work. */
+/** A hatch, so an interval nothing covers reads as empty rather than as work. */
 const HATCH = 'repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 5px)';
 
 function nameClass(row: TimelineRow): string {

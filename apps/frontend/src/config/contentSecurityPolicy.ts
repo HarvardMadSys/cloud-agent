@@ -1,74 +1,42 @@
-// The Content-Security-Policy on every document this app serves.
+// The Content-Security-Policy on every document: the second line behind the rule that model output
+// and repository content never become script (`Markdown.untrusted.test.tsx`).
 //
-// The line that matters is the one `Markdown.untrusted.test.tsx` pins: model
-// output and repository content never become script. The policy is the second
-// line behind it. A page whose markup someone else managed to influence still
-// runs only the scripts this deployment served, and cannot be framed into a
-// page that tricks a click.
+// Scripts are allowed by a nonce per request, because Next renders inline bootstrap scripts of its
+// own and `'unsafe-inline'` would allow what the policy exists to stop. The middleware puts the
+// policy on the request too: Next reads the nonce from there. `'strict-dynamic'` extends the trust
+// to the chunks those scripts load. The theme boot script is a fixed string, so it is allowed by
+// its hash.
 //
-// **Scripts are allowed by nonce, not by origin.** Next renders inline
-// bootstrap scripts of its own (the RSC payload pushes), so `'self'` alone
-// cannot work, and `'unsafe-inline'` would also allow exactly what the policy
-// exists to stop — including navigating to a `javascript:` URL. Instead the
-// middleware draws a fresh nonce per request and puts this policy on the
-// *request* as well as the response: Next reads the nonce from there and sets
-// it on every script it renders. `'strict-dynamic'` then extends that trust to
-// the chunks those scripts load, and to nothing parsed out of markup. Every
-// route is rendered per request already (`readRuntimeSiteConfig` awaits
-// `connection()`), which is what a nonce needs.
-//
-// The theme boot script in the root layout is allowed by its hash rather than
-// by the nonce: it is a fixed string, so the layout need not read the nonce
-// and the hash follows the script wherever `themeBootScript()` changes.
-//
-// The rest names what the app actually uses:
-//
-//   style-src   `'unsafe-inline'`: React renders `style` attributes, and the
-//               toaster injects a stylesheet at runtime;
-//   img-src     `data:` for the account avatar, `blob:` for workspace image
-//               previews, `https:` for MCP Registry icons, which are
-//               publisher-chosen URLs (Markdown images are never fetched);
-//   connect-src the control plane: same origin in the shipped topology, plus
-//               its origin when the image is built with an absolute API URL;
-//   form-action `'self'`, plus `https://github.com` on the GitHub App setup
-//               page alone: GitHub's App-manifest flow is a form post to its
-//               App-creation page (`formActionFor`);
-//   frame-ancestors `'none'`: nothing embeds this app, pgAdmin opens in a tab
-//               of its own and the terminal is not a frame.
+// style-src needs `'unsafe-inline'` for React's `style` attributes and the toaster's stylesheet.
+// img-src allows `data:` for avatars, `blob:` for workspace previews and `https:` for the MCP
+// Registry's publisher-chosen icons (Markdown images are never fetched).
 
 import { agentApiBase } from '@/config/env';
 import { themeBootScript } from '@/lib/theme';
 
 interface ContentSecurityPolicyOptions {
-  /** This request's script nonce, base64. */
   nonce: string;
-  /** The theme boot script's CSP hash source, e.g. `sha256-…`. */
   themeScriptHash: string;
-  /** The browser's control-plane prefix; an absolute URL adds its origin. */
+  /** An absolute URL adds its origin to connect-src. */
   apiBase?: string;
-  /**
-   * `next dev`: React's development build and Next's refresh runtime evaluate
-   * code from strings. Never true in a built image.
-   */
+  /** `next dev` evaluates code from strings; never true in a built image. */
   development?: boolean;
   /** Origins besides this one that the document's forms may post to. */
   formTargets?: string[];
 }
 
-/** The GitHub App setup page, which posts the App's manifest to GitHub. */
 export const GITHUB_APP_SETUP_PATH = '/admin/settings/github-app';
 
 /**
- * The extra form targets a document at `pathname` needs. A policy belongs to
- * the document it arrived with, and moving between pages inside the app keeps
- * the first one's, so the setup page is reached by a full page load.
+ * GitHub's App-manifest flow is a form post. A policy belongs to the document it arrived with, so
+ * the setup page is reached by a full page load.
  */
 export function formActionFor(pathname: string): string[] {
   const path = pathname.replace(/\/+$/, '');
   return path === GITHUB_APP_SETUP_PATH ? ['https://github.com'] : [];
 }
 
-/** The origin of an absolute API base, or null for a same-origin prefix. */
+/** Null for a same-origin prefix. */
 function crossOriginApi(apiBase: string): string | null {
   if (!/^https?:\/\//i.test(apiBase)) return null;
   try {
@@ -78,7 +46,6 @@ function crossOriginApi(apiBase: string): string | null {
   }
 }
 
-/** The policy for one document, as a header value. */
 export function contentSecurityPolicy({
   nonce,
   themeScriptHash,
@@ -92,8 +59,7 @@ export function contentSecurityPolicy({
     [
       'script-src',
       [
-        // Ignored where 'strict-dynamic' is understood; the fallback for a
-        // browser that predates it.
+        // The fallback for a browser that predates 'strict-dynamic'.
         "'self'",
         `'nonce-${nonce}'`,
         `'${themeScriptHash}'`,
@@ -104,8 +70,7 @@ export function contentSecurityPolicy({
     ['style-src', ["'self'", "'unsafe-inline'"]],
     ['img-src', ["'self'", 'data:', 'blob:', 'https:']],
     ['connect-src', ["'self'", ...(apiOrigin ? [apiOrigin] : [])]],
-    // The Turnstile challenge on the sign-up and phone-code forms is an iframe
-    // from Cloudflare; nothing else may be framed in.
+    // The Turnstile challenge on the sign-up and phone-code forms.
     ['frame-src', ["'self'", 'https://challenges.cloudflare.com']],
     ['object-src', ["'none'"]],
     ['base-uri', ["'none'"]],
@@ -115,7 +80,6 @@ export function contentSecurityPolicy({
   return directives.map(([name, sources]) => `${name} ${sources.join(' ')}`).join('; ');
 }
 
-/** A fresh script nonce: 128 random bits, base64. */
 export function createNonce(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return btoa(String.fromCharCode(...bytes));
@@ -123,7 +87,6 @@ export function createNonce(): string {
 
 let themeHash: Promise<string> | null = null;
 
-/** The `sha256-…` source that allows the theme boot script, computed once. */
 export function themeBootScriptHash(): Promise<string> {
   themeHash ??= crypto.subtle
     .digest('SHA-256', new TextEncoder().encode(themeBootScript()))

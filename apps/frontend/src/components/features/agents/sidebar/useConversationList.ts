@@ -5,16 +5,18 @@ import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
 import { failureText } from '@/lib/utils/errors';
 import { onAgentRecordsChanged } from '../agentPush';
 import { toDisplayJob } from '../adapt/jobAdapter';
-import type { ConversationRow } from './conversations';
+import type { AgentJob } from '../types';
 import type { ConversationReader } from './sidebarReadQueue';
 
-export interface SidebarConversation extends ConversationRow {
+export interface SidebarConversation {
+  key: string;
+  job: AgentJob;
+  jobIds: string[];
   archived: boolean;
   lastActivityAt: string | null;
   /**
-   * Its title is still the one a Fork, an Edit & rewind or a side chat copied
-   * from another conversation. Only a suffix sets that title apart, and a
-   * narrow row cuts the suffix off, so the row marks the copy itself.
+   * Its title is still the one a Fork, an Edit & rewind or a side chat copied from another
+   * conversation.
    */
   forked?: boolean;
 }
@@ -36,16 +38,10 @@ const EMPTY_ROWS: SidebarConversation[] = [];
 const REORDER_PAGE = 50;
 
 /**
- * The loaded list after one read of its first page, when only activity moved;
- * `null` when that read cannot say.
- *
- * Pinned rows come first, ordered by when they were pinned. Unpinned rows follow
- * by activity, which only moves forward, so an unpinned conversation that
- * changed since the list was read now sorts above every unpinned one that did
- * not. When the page's last row is an unpinned one that did not, every changed
- * row is on the page, and the loaded rows below that one are still exactly the
- * rows that follow it. A page that ends among pinned rows cannot say what
- * moved below it.
+ * The loaded list after one read of its first page, when only activity moved; `null` when that read
+ * cannot say. Pinned rows come first, then unpinned ones by activity, which only moves forward:
+ * when the page's last row is an unpinned one that did not change, every changed row is on the
+ * page, and the loaded rows below it still follow. A page that ends among pinned rows cannot say.
  */
 export function reorderedRows(
   loaded: SidebarConversation[],
@@ -80,8 +76,8 @@ async function readReordered(
 }
 
 /**
- * Every loaded row read again in batches, or the page after `next` merged
- * below them; `null` once `current` says the read no longer matters.
+ * Every loaded row read again in batches, or the page after `next` merged below them; `null` once
+ * `current` says the read no longer matters.
  */
 async function readRows(
   query: ConversationQuery,
@@ -96,8 +92,8 @@ async function readRows(
   let cursor = next;
   let following: string | null = null;
   do {
-    // Each request recomputes conversation activity. Use the API's larger
-    // batch size when refreshing history instead of repeating 50-row scans.
+    // Each request recomputes conversation activity, so refresh history in the API's larger
+    // batches.
     const limit = next ? 50 : Math.min(200, Math.max(50, targetCount - merged.size));
     const result = await readPage({ ...query, cursor, limit }, signal);
     if (!current()) return null;
@@ -109,16 +105,10 @@ async function readRows(
 }
 
 /**
- * Refresh loaded rows in batches; polling must not discard earlier pages.
- *
- * `refresh` reads every loaded row again. `reorder` says only activity moved,
- * which can only lift rows to the top: it reads the first page and keeps the
- * rows below it when that page shows nothing else moved. The pinned list, and
- * a list whose last refresh failed, are read in full instead.
- *
- * A read the server did not answer shows no error: the list keeps its rows,
- * or says it is loading until it has some, and reads again when
- * `serverReach.ts` asks.
+ * A paged list of conversations. `refresh` reads every loaded row again. `reorder` says only
+ * activity moved, which can only lift rows to the top: it reads the first page and keeps the rows
+ * below it when that page shows nothing else moved. A read the server did not answer shows no
+ * error, and reads again when `serverReach.ts` asks.
  */
 export function useConversationList({
   q = '',
@@ -146,7 +136,7 @@ export function useConversationList({
   retryKey?: number;
   managedRefresh?: boolean;
   readPage?: ConversationReader;
-} = {}) {
+}) {
   const identity = JSON.stringify([q, repo, includeArchived, pinned, userId]);
   const [data, setData] = useState<{
     identity: string;
@@ -183,8 +173,7 @@ export function useConversationList({
               {
                 ...row,
                 archived: change.archived ?? row.archived,
-                // A title of the owner's own replaces the copied one, and with
-                // it the mark; a generated title never replaces a copied one.
+                // An owner's own title replaces the copied one, and with it the mark.
                 forked: renamed(change) ? false : row.forked,
                 job: {
                   ...row.job,
@@ -202,8 +191,7 @@ export function useConversationList({
       }),
     [includeArchived, managedRefresh, reload],
   );
-  // A pushed title or pin shows at once; the list owner's refresh then reads
-  // the page again for order and activity.
+  // A pushed title or pin shows at once; the list owner's refresh then reads the page again.
   useEffect(
     () =>
       onAgentRecordsChanged((change) => {
@@ -241,8 +229,7 @@ export function useConversationList({
       activeRequest.current = controller;
       busy.current = next ? 'more' : 'all';
       const previous = dataRef.current;
-      // Refresh even an empty loaded list without inserting a status row and
-      // shifting the sidebar. First loads and explicit pagination show progress.
+      // Refresh even an empty loaded list without inserting a status row and shifting the sidebar.
       setLoadMode(
         !next && previous.identity === identity && previous.loadedRefresh !== null
           ? 'background'
@@ -299,8 +286,8 @@ export function useConversationList({
       activeRequest.current = null;
     };
   }, [fetchPage, enabled, refresh, refreshKey, tick]);
-  // A failed managed read must not wait for another token change. Each fresh
-  // grouped snapshot retries only failed folders, never successful unchanged ones.
+  // A failed managed read must not wait for another token change: each fresh grouped snapshot
+  // retries only failed folders.
   const retryFailed = useCallback(() => {
     if (enabled && failedRead.current && !busy.current)
       void fetchPage(undefined, ++generation.current);
@@ -312,14 +299,14 @@ export function useConversationList({
     if (reorder === appliedReorder.current) return;
     appliedReorder.current = reorder;
     const loaded = dataRef.current;
-    // The grouped token can arrive after an in-flight read took its snapshot.
-    // Do not acknowledge that newer activity without actually reading it.
+    // The grouped token can arrive after an in-flight read took its snapshot. Do not acknowledge
+    // that newer activity without actually reading it.
     if (enabled && managedRefresh && busy.current === 'all') {
       void fetchPage(undefined, ++generation.current);
       return;
     }
-    // A read of the whole list under way, or none finished yet, already covers
-    // the move. A page being loaded does not, so this read replaces it.
+    // A read of the whole list under way, or none finished yet, already covers the move. A page
+    // being loaded does not, so this read replaces it.
     if (
       !enabled ||
       busy.current === 'all' ||
@@ -327,9 +314,8 @@ export function useConversationList({
       loaded.loadedRefresh === null
     )
       return;
-    // Rows below the first page can be kept only from a read of this `refresh`.
-    // Pinned rows keep their place as activity moves, so a page of the pinned
-    // list never shows what moved below it.
+    // Rows below the first page can be kept only from a read of this `refresh`. A page of the
+    // pinned list never shows what moved below it.
     const mode =
       loaded.loadedRefresh === refresh && !pinned && !failedRead.current ? 'reorder' : 'full';
     void fetchPage(undefined, ++generation.current, mode);

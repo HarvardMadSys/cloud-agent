@@ -14,12 +14,11 @@ export const SKILL_BUTTON =
   'inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50';
 export const SKILL_PRIMARY =
   'inline-flex items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white disabled:cursor-not-allowed disabled:opacity-50';
-// A control the owner just pressed is marked aria-disabled while its change is
-// sent, not disabled: a browser takes focus from a disabled control. A press
-// then does nothing, and it looks as a disabled one would.
+// For a control the owner just pressed: aria-disabled while its change is sent, not disabled, so it
+// keeps focus.
 export const SKILL_BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
-export function SkillIcon({ className = 'h-4 w-4' }: { className?: string }) {
+export function SkillIcon({ className }: { className: string }) {
   return (
     <svg
       className={className}
@@ -70,7 +69,6 @@ export function SkillSwitch({
   );
 }
 
-/** One accessible surface for skill editing, review, and conversation selection. */
 export function SkillDialog({
   title,
   description,
@@ -78,8 +76,7 @@ export function SkillDialog({
   onClose,
   children,
   footer,
-  // Defaulted rather than required: the library screens pass their own English
-  // copy today, and a missing label would be worse than an untranslated one.
+  // The library screens are in English only.
   dismissLabel = 'Dismiss skill dialog',
   lang = 'en',
   returnFocus,
@@ -92,7 +89,7 @@ export function SkillDialog({
   footer?: ReactNode;
   dismissLabel?: string;
   lang?: string;
-  /** Where focus goes when the dialog closes, when its opener is gone by then. */
+  /** Where focus goes on close, when the dialog's opener is gone by then. */
   returnFocus?: RefObject<HTMLElement>;
 }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -162,7 +159,7 @@ export function SkillDefault({
   checked: boolean;
   onChange: (value: boolean) => void;
   disabled?: boolean;
-  /** Its own change is being saved: kept focusable, see `SKILL_BUSY`. */
+  /** Its own change is being saved: see `SKILL_BUSY`. */
   busy?: boolean;
 }) {
   return (

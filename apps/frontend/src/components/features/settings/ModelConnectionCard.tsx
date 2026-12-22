@@ -2,6 +2,7 @@
 
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useState, type Ref } from 'react';
+import { RowMenu, type RowMenuItem } from '@/components/ui/RowMenu';
 import { useT } from '@/components/providers';
 import { UrlText } from '@/components/ui/UrlText';
 import {
@@ -19,51 +20,35 @@ import {
 } from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 
-import { ConnectionMoreMenu } from './ConnectionMoreMenu';
+import { TrashIcon } from './icons';
 import { canRecheck, RecheckButton, recheckFailure, type RecheckError } from './ModelRecheck';
 import { ModelRows } from './ModelStatusList';
 import { nearby, OfferedModels } from './OfferedModels';
 import type { Operate } from './connectionOps';
 import { StatusText } from './layout';
 
-// While an action on the card runs, its buttons are marked aria-disabled, not
-// disabled: a browser takes focus from a disabled button, and one of them was
-// just pressed. A press then does nothing. They look as disabled ones do.
+// While an action runs, buttons are aria-disabled rather than disabled, so the one just pressed
+// keeps focus.
 const WAITING =
   'min-h-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const buttonClass = `ui-button ui-button-secondary ${WAITING}`;
-/** Edit, the quieter of the header's two controls. */
 const editClass = `ui-button ui-button-ghost ${WAITING}`;
-/**
- * Delete cannot be undone, so it is in the More menu, in the error colour
- * (`ConnectionMoreMenu`), and so is the Confirm that sends it.
- */
 const confirmDeleteClass = `ui-button ui-button-danger ${WAITING}`;
 
-/**
- * The card's actions in order, as always shown. A control's `data-focus` is
- * `<connection id>:<control>`. Disable, Enable and Refresh reasoning levels
- * are in the More menu, so More is where focus goes back to after them.
- */
+/** The card's actions. A control's `data-focus` is `<connection id>:<control>`. */
 const ACTIONS = ['edit', 'more'];
 const focusName = (id: string, control: string) => `${id}:${control}`;
-/** An offered model's Add, as a control of the card. */
 const addControl = (model: string) => `add:${model}`;
-/** A model's Re-check, as a control of the card. */
 const recheckControl = (model: string) => `recheck:${model}`;
 /** A model's row, for focus once a control on it is gone. */
 const rowControl = (model: string) => `model:${model}`;
 
-/**
- * Where focus goes on the card of `id` once it is drawn: to the first of
- * `controls` that can take it, else to the card's first action that can. The
- * page tries them in order.
- */
+/** Where focus goes once the card of `id` is drawn: the first of these that can take it. */
 export function cardFocus(id: string, ...controls: string[]): string[] {
   return [...controls, ...ACTIONS].map((control) => focusName(id, control));
 }
 
-/** Whether a refresh changed any model's declared levels; when they were read is not a change. */
+/** Whether a refresh left every model's declared levels the same. */
 function sameEfforts(before: ModelConnection, after: ModelConnection): boolean {
   const levels = (connection: ModelConnection) =>
     JSON.stringify(connection.model_status.map(({ model, efforts }) => [model, efforts]));
@@ -78,13 +63,6 @@ type CardError =
   | 'connections.refreshEffortsKeyRefused'
   | RecheckError;
 
-/**
- * What a failed refresh says. When the provider's model list could not be
- * read, the server keeps the levels it had: neither "updated" nor "the same"
- * would be true. When it refused the key, trying again later cannot help, and
- * a new key is read when it is saved; nor can it when the list cannot be read
- * at this Base URL at all, and each retry would spend a check.
- */
 function refreshFailure(cause: unknown): CardError {
   if (!(cause instanceof APIError)) return 'connections.refreshEffortsFailed';
   if (cause.code === KEY_REFUSED) return 'connections.refreshEffortsKeyRefused';
@@ -93,7 +71,7 @@ function refreshFailure(cause: unknown): CardError {
   return 'connections.refreshEffortsFailed';
 }
 
-/** What a refresh found, and the version of the connection (`updated_at`) its answer is. */
+/** What a refresh found, and the connection version (`updated_at`) it describes. */
 export interface Refreshed {
   version: string;
   message:
@@ -105,12 +83,8 @@ export interface Refreshed {
 }
 
 /**
- * What a refresh says it found. When a model list the provider answered
- * before could not be read, what was last read from it was kept, levels or
- * none: "the same" would speak for a list that was not read, so the card says
- * it was kept, and that levels were updated when the list that was read
- * changed any. The model line joins every API's levels, so a level one API
- * no longer declares may not show there.
+ * What a refresh says it found. When a model list could not be read, its previous levels were
+ * kept, and the message says so rather than claim they are the same.
  */
 function refreshMessage(before: ModelConnection, after: RefreshedConnection): Refreshed['message'] {
   const same = sameEfforts(before, after);
@@ -120,7 +94,6 @@ function refreshMessage(before: ModelConnection, after: RefreshedConnection): Re
   return same ? 'connections.refreshEffortsSame' : 'connections.refreshEffortsChanged';
 }
 
-/** A card's offered models: only on a connection that is enabled and can be edited now. */
 function CardOffer({
   offer,
   shown,
@@ -147,11 +120,6 @@ function CardOffer({
   );
 }
 
-/**
- * What Disable or Delete asks before anything is sent: plain content under
- * the connection's models, with no box of its own. Only Delete's Confirm is
- * in the error colour.
- */
 function Confirmation({
   kind,
   name,
@@ -190,7 +158,6 @@ function Confirmation({
   );
 }
 
-/** What the last action on the connection found, or that a refresh is running, and what failed. */
 function CardSays({
   status,
   error,
@@ -216,11 +183,9 @@ function CardSays({
 }
 
 /**
- * One of the owner's connections: a line that names it, with Edit and the
- * More menu, then its models as one group of rows. It is no card: the group
- * is its only bordered surface. A row opens to what each agent found and the
- * model's reasoning levels; the page keeps which rows the owner opened or
- * closed, since it draws the card anew for each version of the connection.
+ * One of the owner's connections: its name, Edit and the More menu, then its models as a group of
+ * rows. The page redraws the card for each version of the connection, so anything that must
+ * outlive a version is kept there.
  */
 export function ModelConnectionCard({
   connection,
@@ -241,25 +206,18 @@ export function ModelConnectionCard({
   connection: ModelConnection;
   available: boolean;
   operate: Operate;
-  /** Kept by the page, which draws a new card for each version of the connection. */
   refreshed?: Refreshed | null;
   /** Models the provider keeps for this service that this connection could add. */
   offer?: KeptModelOffer;
-  /** Whether an offered model is new (`newModels`), which marks it New. */
   isNew?: (model: string) => boolean;
-  /** The model rows the owner opened or closed, kept by the page through each new drawing. */
+  /** The model rows the owner opened or closed. */
   opened?: Record<string, boolean>;
   onOpen: (model: string, open: boolean) => void;
-  /** Edit, which the page gives focus back to when the form it opened closes. */
   editRef?: Ref<HTMLButtonElement>;
   onEdit: () => void;
   onChange: (connection: ModelConnection) => void;
   onRefreshed: (refreshed: Refreshed | null) => void;
-  /**
-   * Gives focus, once the card is drawn, to the first of `controls` that can
-   * take it: the control pressed went with the card its answer drew anew, or
-   * with its confirmation.
-   */
+  /** Gives focus, once the card is redrawn, to the first of `controls` that can take it. */
   onRefocus: (...controls: string[]) => void;
   onDelete: () => void;
 }) {
@@ -267,10 +225,8 @@ export function ModelConnectionCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<CardError | ''>('');
   const [confirm, setConfirm] = useState<'delete' | 'disable' | null>(null);
-  // A refresh changes nothing visible when the provider declares the same
-  // levels, so its answer is said, and so is the wait for it. The answer is
-  // a new version of the connection, so its line outlives this card; it
-  // describes that version only, and goes once the connection changes again.
+  // The answer is a new version of the connection, so its line outlives this card, and describes
+  // that version only.
   const [refreshing, setRefreshing] = useState(false);
   const [rechecking, setRechecking] = useState<string | null>(null);
   const said = refreshed?.version === connection.updated_at ? refreshed.message : null;
@@ -292,7 +248,6 @@ export function ModelConnectionCard({
     }
   }
 
-  /** Re-read the provider's declared reasoning levels; nothing else changes. */
   async function refreshEfforts() {
     setRefreshing(true);
     try {
@@ -308,7 +263,6 @@ export function ModelConnectionCard({
     }
   }
 
-  /** Run one model's checks again with the saved key; the card is drawn anew for the answer. */
   async function recheck(model: string) {
     setRechecking(model);
     try {
@@ -319,15 +273,14 @@ export function ModelConnectionCard({
       onChange(answer);
       // Said even when nothing visible changed: a check may still not finish.
       onRefreshed({ version: answer.updated_at, message: 'connections.recheckDone' });
-      // A re-check that lets every agent use the model takes its button away:
-      // focus goes to the model's row, which says what the check found.
+      // A successful re-check removes its button: focus goes to the model's row.
       onRefocus(recheckControl(model), rowControl(model));
     } finally {
       setRechecking(null);
     }
   }
 
-  /** A model's Re-check, in a row some agent cannot use, while the card can be edited. */
+  /** A model's Re-check, where some agent cannot use the model. */
   function recheckAction(status: ModelConnection['model_status'][number]) {
     if (!canRecheck(status)) return null;
     return (
@@ -341,7 +294,6 @@ export function ModelConnectionCard({
     );
   }
 
-  /** A change whose answer applies only if nothing else touched the connection meanwhile. */
   async function change(changes: { enabled: boolean }) {
     const changed = await operate(connection.id, () =>
       updateModelConnection(connection.id, changes),
@@ -349,11 +301,10 @@ export function ModelConnectionCard({
     if (changed) onChange(changed);
   }
 
-  /** Add one offered model, verified with the saved key; the card is drawn anew for the answer. */
   async function addOffered(model: string) {
     const changed = await operate(connection.id, () => addConnectionModel(connection.id, model));
     if (changed) onChange(changed);
-    // Its Add goes with it: the next model offered takes focus, else one before.
+    // Its Add goes with it: focus the next model offered, else the one before.
     onRefocus(...nearby(offer?.models ?? [], model).map(addControl));
     return changed;
   }
@@ -370,7 +321,6 @@ export function ModelConnectionCard({
     if (confirm !== 'delete') onRefocus('more');
   }
 
-  /** Closes the confirmation, and gives focus back to More, whose menu opened it. */
   function cancel() {
     if (busy) return;
     setConfirm(null);
@@ -387,6 +337,29 @@ export function ModelConnectionCard({
         onRefocus('more');
       });
   }
+
+  const menu: RowMenuItem[] = [];
+  if (available) {
+    menu.push({
+      label: t('connections.refreshEfforts'),
+      title: t('connections.refreshEffortsHint'),
+      onSelect: () => void run(refreshEfforts, refreshFailure),
+    });
+  }
+  // A connection that cannot be edited now can still be disabled.
+  if (available || connection.enabled) {
+    menu.push({
+      label: t(connection.enabled ? 'connections.disable' : 'connections.enable'),
+      onSelect: toggle,
+    });
+  }
+  menu.push({
+    label: t('connections.delete'),
+    icon: <TrashIcon />,
+    destructive: true,
+    separated: menu.length > 0,
+    onSelect: () => setConfirm('delete'),
+  });
 
   return (
     <article className="mt-9 min-w-0 first:mt-5" aria-label={connection.name}>
@@ -418,16 +391,12 @@ export function ModelConnectionCard({
           >
             {t('connections.edit')}
           </button>
-          <ConnectionMoreMenu
-            name={connection.name}
-            focus={focusName(connection.id, 'more')}
+          <RowMenu
+            label={t('connections.more', { name: connection.name })}
+            width={216}
+            focusName={focusName(connection.id, 'more')}
             busy={busy}
-            enabled={connection.enabled}
-            // A connection that cannot be edited now can still be disabled.
-            onToggle={available || connection.enabled ? toggle : undefined}
-            onRefresh={available ? () => void run(refreshEfforts, refreshFailure) : undefined}
-            refreshHint={t('connections.refreshEffortsHint')}
-            onDelete={() => setConfirm('delete')}
+            items={menu}
           />
         </div>
       </div>

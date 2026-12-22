@@ -30,20 +30,19 @@ vi.mock('./client', async (original) => ({
 const team: Team = {
   id: 'ateam_1',
   name: 'Platform',
-  owner_user_id: 'alice',
   role: 'owner',
   revision: 4,
   member_count: 2,
-  created_at: '2026-10-15T00:00:00Z',
 };
 
 function lastCall() {
-  const [, path, init] = vi.mocked(fetchWithAuth).mock.calls.at(-1)!;
+  const [path, init] = vi.mocked(fetchWithAuth).mock.calls.at(-1)!;
   return { path, init: init ?? {} };
 }
 
 describe('team API client', () => {
   beforeEach(() => {
+    vi.unstubAllGlobals();
     vi.mocked(fetchWithAuth).mockReset();
   });
 
@@ -102,10 +101,12 @@ describe('team API client', () => {
   });
 
   it('escapes ids in paths and never caches a team answer', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(new Response('{"teams": []}'));
+    await listTeams();
+    expect(lastCall().init.cache).toBe('no-store');
     vi.mocked(fetchWithAuth).mockResolvedValue(new Response(null, { status: 204 }));
     await removeMember('ateam_1', 'user/../x');
     expect(lastCall().path).toBe('/v1/agent/teams/ateam_1/members/user%2F..%2Fx');
-    expect(lastCall().init.cache).toBe('no-store');
   });
 
   it('surfaces a refusal from a no-content route as an error', async () => {
@@ -131,7 +132,8 @@ describe('team API client', () => {
   });
 
   it('puts the link token in the fragment', () => {
-    expect(invitationLink('A'.repeat(43), 'https://agent.example')).toBe(
+    vi.stubGlobal('window', { location: { origin: 'https://agent.example' } });
+    expect(invitationLink('A'.repeat(43))).toBe(
       `https://agent.example/teams/join#token=${'A'.repeat(43)}`,
     );
   });

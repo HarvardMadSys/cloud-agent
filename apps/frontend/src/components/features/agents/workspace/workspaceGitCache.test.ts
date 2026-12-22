@@ -6,6 +6,7 @@ import {
   type AgentGitWorkspaceApi,
 } from '@/lib/api/agents';
 import { clearWorkspaceGitCache, loadWorkspaceGit } from './workspaceGitCache';
+import { held } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentJobGit: vi.fn(),
@@ -38,15 +39,13 @@ beforeEach(() => {
 
 describe('workspace Git cache', () => {
   it('coalesces concurrent Fork siblings sharing a workspace revision and reuses that view when the Changes panel is reopened', async () => {
-    let resolve!: (result: AgentGitWorkspaceApi) => void;
-    vi.mocked(getAgentJobGit).mockImplementation(
-      () => new Promise<AgentGitWorkspaceApi>((done) => (resolve = done)),
-    );
+    const resolve = held<AgentGitWorkspaceApi>();
+    vi.mocked(getAgentJobGit).mockReturnValue(resolve.promise);
 
     const first = loadWorkspaceGit(target('job-one'));
     const sibling = loadWorkspaceGit(target('job-two'));
     expect(getAgentJobGit).toHaveBeenCalledTimes(1);
-    resolve(view());
+    resolve.resolve(view());
 
     await expect(first).resolves.toEqual(view());
     await expect(sibling).resolves.toEqual(view());

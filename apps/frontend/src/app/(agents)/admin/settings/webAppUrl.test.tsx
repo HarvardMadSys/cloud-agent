@@ -75,12 +75,10 @@ describe('the Web app URL compared with the address the console is open at', () 
       within(shown.closest('form')!.parentElement!).getByRole('button', { name: /^Edit / }),
     );
 
-    // Typed to the address the console is open at, the warning goes.
     const field = screen.getByLabelText('Web app URL');
     fireEvent.change(field, { target: { value: served } });
     expect(screen.queryByText(/^This console is open at/)).not.toBeInTheDocument();
 
-    // An alias may be intended: the warning is said, and the change can still be saved.
     fireEvent.change(field, { target: { value: 'https://alias.example.org' } });
     expect(field).toHaveAccessibleDescription(
       expect.stringContaining('but the Web app URL is https://alias.example.org.'),

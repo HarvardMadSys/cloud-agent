@@ -1,37 +1,8 @@
 'use client';
 
-// Runtime control of measurement collection.
-//
-// The rest of this page reads what was collected. This is the only place
-// an admin can make the platform collect at all, so it is written to be slow to
-// claim anything. What it shows is the deployment's *configuration*: the
-// experiment currently in force, until when, and what that configuration has
-// stored. It deliberately says nothing about which processes have applied it --
-// the configuration reaches them through a background sync, and the server's
-// own `sync_note` is what the card repeats instead of pretending to have
-// measured the lag.
-//
-// It is drawn into the page's first row: the state in words ("Measurement on")
-// and one button, whose label follows the state, sit at the far end of the
-// heading, and one line under the row says what, where, since when and how many
-// samples. The section itself has no box (`contents`), so its pieces are laid
-// out by that row. The button is the whole surface:
-//
-//   * off  -- "Turn on" opens the inline form;
-//   * on   -- "Turn off" stops the run immediately, with no confirmation,
-//             because the command is reversible in one click;
-//   * a state this deployment cannot be commanded in (unavailable, unmanaged)
-//             offers no button at all and explains why instead.
-//
-// Every fact shown after a write is the server's: the response carries the
-// control snapshot the command produced, and showing "Enabled" before that
-// snapshot arrives would be this page's guess about a machine it cannot see.
-//
-// It also reads itself: a live run is re-read every five seconds, an idle
-// deployment every thirty, and never while the tab is hidden. A failed
-// background read keeps the last successful state on screen and says it is
-// stale, because a card that empties itself on a network blip is a card that
-// reports an outage nobody had.
+// Runtime control of measurement collection. It shows the deployment's configuration, not which
+// processes have applied it, and every fact after a write comes from the server's own snapshot. The
+// section has no box (`contents`), so the page's heading row lays out its pieces.
 
 import {
   Fragment,
@@ -59,7 +30,6 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { FINE_PRINT, Status, type StatusTone } from '../console';
 import { accessDenied, BUTTON, dateTime, ErrorNotice, INPUT, number, timeTitle } from '../shared';
 
-/** A live experiment changes within seconds; an idle deployment does not. */
 const LIVE_POLL_MS = 5000;
 const IDLE_POLL_MS = 30000;
 /** The countdown is local between polls, so it has to tick on its own. */
@@ -75,12 +45,7 @@ const OPERATION_GROUPS: { group: MeasurementOperationGroup; label: string }[] = 
 ];
 const ALL_GROUP_NAMES = OPERATION_GROUPS.map(({ group }) => group);
 
-/**
- * The root operation names a run may name, in the words an operator uses.
- *
- * A name this map has never heard of is shown verbatim rather than dropped:
- * the run was asked for it, and hiding it would describe a different run.
- */
+/** A name not listed here is shown verbatim: hiding it would describe a different run. */
 const OPERATION_WORDS: Record<string, string> = {
   'attempt.startup': 'Sandbox startup',
   'terminal.open': 'Terminal opening',
@@ -88,20 +53,15 @@ const OPERATION_WORDS: Record<string, string> = {
   'files.open': 'File access',
 };
 
-/** A line that warns: something shown may be out of date or short. */
 const WARNING = 'text-xs leading-5 text-status-warning';
 
-/** What one stored sample is, said once, beside the count it is a count of. */
+/** Said beside the count it explains. */
 const SAMPLE_NOTE =
   'A stored sample is one server-side record, and one terminal interaction can produce several.';
 
 /**
- * The one-line status, which is a statement about configuration.
- *
- * It is not a consensus and must not be read as one: collection is "on" the
- * moment the deployment is configured for it, whether or not every process
- * has caught up -- which is why it says "Measurement on" rather than
- * "Measuring", which would claim samples are arriving.
+ * "Measurement on" rather than "Measuring": it states the configuration, and does not claim that
+ * samples are arriving.
  */
 function statusLine(status: string): string {
   if (status === 'off') return 'Measurement off';
@@ -110,12 +70,6 @@ function statusLine(status: string): string {
   return 'Measurement unavailable';
 }
 
-/**
- * Why a deployment offers no switch, for the two states that have none.
- *
- * Neither is "off": off is a statement about collection, and these are
- * statements about whether this page may command the deployment at all.
- */
 function noSwitchReason(status: string): string | null {
   if (status === 'unmanaged') {
     return (
@@ -129,14 +83,10 @@ function noSwitchReason(status: string): string | null {
   return null;
 }
 
-/** A stop reason in words, or nothing for the ordinary one. */
 function stopWords(reason: string | null): string | null {
-  if (!reason || reason === 'stopped' || reason === 'stopped_by_admin') return null;
-  if (reason === 'expired') return 'expired';
-  return reason;
+  return !reason || reason === 'stopped' || reason === 'stopped_by_admin' ? null : reason;
 }
 
-/** The server's sync note as a sentence. */
 function sentence(text: string): string {
   const trimmed = text.trim();
   if (!trimmed) return '';
@@ -157,41 +107,23 @@ function hostWords(run: ProfilingControlRun): string {
   return run.target?.host ? run.target.host : 'All hosts';
 }
 
-/**
- * A monotonic reading, so a clock adjustment cannot make a countdown move
- * backwards. Only differences are ever shown.
- */
-function monotonicNow(): number {
-  return typeof performance !== 'undefined' ? performance.now() : Date.now();
-}
-
 function mmss(totalSeconds: number): string {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
-/**
- * A request id the server can deduplicate on.
- *
- * `crypto.randomUUID` is the real thing; the fallback exists because it is
- * absent outside a secure context, and a command that cannot be retried
- * idempotently is worse than one carrying a weaker id.
- */
 function newRequestId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    try {
-      return crypto.randomUUID();
-    } catch {
-      // Fall through: some browsers expose the name but refuse outside TLS.
-    }
-  }
-  return `measurement-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  // Browsers offer `randomUUID` only on a secure origin.
+  return (
+    globalThis.crypto?.randomUUID?.() ??
+    `measurement-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+  );
 }
 
 interface PanelSnapshot {
   control: ProfilingControlSnapshot;
-  /** The monotonic instant the local countdown counts down to, or null. */
+  /** On `performance.now()`, so a clock adjustment cannot make the countdown move backwards. */
   expiresAtMs: number | null;
 }
 
@@ -205,12 +137,9 @@ export function MeasurementControlPanel({
   const [snapshot, setSnapshot] = useState<PanelSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [readError, setReadError] = useState<string | null>(null);
-  /** A failed background poll: the last good snapshot stays, flagged. */
   const [refreshFailed, setRefreshFailed] = useState(false);
-  /** Which write is in flight, so the button can show its pending verb. */
   const [write, setWrite] = useState<'enable' | 'disable' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  /** A write succeeded here, so the sync lag is worth saying out loud. */
   const [changed, setChanged] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
@@ -220,41 +149,32 @@ export function MeasurementControlPanel({
   const [hosts, setHosts] = useState<AgentRunnerHost[] | null>(null);
   const [hostsError, setHostsError] = useState<string | null>(null);
 
-  const [nowMs, setNowMs] = useState(monotonicNow);
+  const [nowMs, setNowMs] = useState(() => performance.now());
 
-  const mounted = useRef(true);
   const readRequest = useRef<AbortController | null>(null);
   const writeRequest = useRef<AbortController | null>(null);
-  /** The newest read, so a slow one cannot land on a newer answer. */
-  const readSeq = useRef(0);
-  /** Bumped whenever a snapshot is applied, so a write beats an earlier poll. */
-  const appliedSeq = useRef(0);
   const hasData = useRef(false);
-  /** The enable command a retry would repeat, and the id that makes it one command. */
-  const enableAttempt = useRef<{ fingerprint: string; id: string } | null>(null);
-  /** The disable command a retry would repeat. */
-  const disableAttempt = useRef<{ runId: string; id: string } | null>(null);
+  /** The command a retry would repeat, and the id that makes it one command. */
+  const attempt = useRef<{ command: string; id: string } | null>(null);
 
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
+  useEffect(
+    () => () => {
       readRequest.current?.abort();
       writeRequest.current?.abort();
-    };
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
-    const timer = setInterval(() => setNowMs(monotonicNow()), TICK_MS);
+    const timer = setInterval(() => setNowMs(performance.now()), TICK_MS);
     return () => clearInterval(timer);
   }, []);
 
   const applyControl = useCallback((next: ProfilingControlSnapshot) => {
     hasData.current = true;
-    // The countdown is pinned to the reading the same response carried, and
-    // the clock is moved with it: otherwise a poll that lands 300 ms after the
-    // last tick would render 601 seconds for a 600-second deadline.
-    const applied = monotonicNow();
+    // The clock is moved with the countdown: a poll landing just after a tick would otherwise
+    // render 601 seconds for a 600-second deadline.
+    const applied = performance.now();
     setSnapshot({
       control: next,
       expiresAtMs:
@@ -266,22 +186,6 @@ export function MeasurementControlPanel({
     setRefreshFailed(false);
   }, []);
 
-  const clearAll = useCallback(() => {
-    readRequest.current?.abort();
-    writeRequest.current?.abort();
-    readSeq.current += 1;
-    hasData.current = false;
-    setSnapshot(null);
-    setReadError(null);
-    setRefreshFailed(false);
-    setWrite(null);
-    setFormOpen(false);
-    setActionError(null);
-    setChanged(false);
-    setHostsError(null);
-    onDenied();
-  }, [onDenied]);
-
   const load = useCallback(
     async (background: boolean) => {
       readRequest.current?.abort();
@@ -289,37 +193,21 @@ export function MeasurementControlPanel({
       readRequest.current = controller;
       if (!background) setLoading(true);
       setReadError(null);
-      const seq = (readSeq.current += 1);
-      // A poll issued before a write must not land on top of its answer: the
-      // write's snapshot is a fresh read of the same control row and is always
-      // the newer fact.
-      const applied = appliedSeq.current;
       try {
         const next = await getProfilingControl(controller.signal);
-        if (!mounted.current || controller.signal.aborted) return;
-        if (seq !== readSeq.current || applied !== appliedSeq.current) return;
-        applyControl(next);
-        appliedSeq.current += 1;
+        if (!controller.signal.aborted) applyControl(next);
       } catch (e) {
-        if (!mounted.current || controller.signal.aborted) return;
-        if (accessDenied(e)) {
-          // A revoked session must not keep showing a control state, and must
-          // never be read as "off": the page renders AdminRequired instead.
-          clearAll();
-          return;
-        }
-        // A failed background poll keeps the last good state on screen; the
-        // numbers going stale is a smaller lie than claiming there is none.
-        if (background && hasData.current) setRefreshFailed(true);
+        if (controller.signal.aborted) return;
+        if (accessDenied(e)) onDenied();
+        else if (background && hasData.current) setRefreshFailed(true);
         else setReadError(getErrorMessage(e));
       } finally {
-        if (mounted.current && seq === readSeq.current && !background) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     },
-    [applyControl, clearAll],
+    [applyControl, onDenied],
   );
 
-  /** Collecting means the configuration says so *and* the run is in force. */
   const live = snapshot !== null && snapshot.control.status === 'on';
 
   useEffect(() => {
@@ -343,9 +231,7 @@ export function MeasurementControlPanel({
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [load]);
 
-  // The host menu is read when the form is opened, not with every poll: a
-  // machine that joins the pool mid-run does not change which hosts this run
-  // could have been aimed at.
+  // Read when the form is opened, not with every poll.
   useEffect(() => {
     if (!formOpen) return;
     const controller = new AbortController();
@@ -361,38 +247,19 @@ export function MeasurementControlPanel({
       })
       .catch((e: unknown) => {
         if (controller.signal.aborted) return;
-        if (accessDenied(e)) {
-          clearAll();
-          return;
-        }
-        // The menu is short by one read, not wrong: All hosts is still offered
-        // and no host name is invented to fill the gap.
-        setHostsError(getErrorMessage(e));
+        if (accessDenied(e)) onDenied();
+        else setHostsError(getErrorMessage(e));
       });
     return () => controller.abort();
-  }, [formOpen, clearAll]);
+  }, [formOpen, onDenied]);
 
   const control = snapshot?.control ?? null;
   const busy = write !== null;
-  /**
-   * Whether this deployment can be commanded from here at all.
-   *
-   * `unavailable` and `unmanaged` are not "off": off is a statement about
-   * collection, and these are statements about whether this page may command
-   * the deployment. A deployment with no control row is neither.
-   */
-  const commandable =
-    control !== null &&
-    control.configured === true &&
-    (control.status === 'off' || control.status === 'on');
-  const collecting =
-    control !== null &&
-    control.configured === true &&
-    control.status === 'on' &&
-    control.run_active === true &&
-    control.run !== null;
-  const activeRun = collecting ? (control?.run ?? null) : null;
-  const stoppedRun = control !== null && control.status === 'off' ? control.last_stopped_run : null;
+  const commandable = control?.configured && ['off', 'on'].includes(control.status);
+  const activeRun =
+    control?.configured && control.status === 'on' && control.run_active ? control.run : null;
+  const collecting = activeRun !== null;
+  const stoppedRun = control?.status === 'off' ? control.last_stopped_run : null;
   const secondsLeft =
     snapshot?.expiresAtMs == null
       ? null
@@ -417,6 +284,41 @@ export function MeasurementControlPanel({
     setFormOpen(false);
   };
 
+  /**
+   * Sends one write, whose answer is the control's new state. One id per command, not per click: a
+   * retry of the same `command` is the same command.
+   */
+  const send = async (
+    kind: 'enable' | 'disable',
+    command: string,
+    request: (
+      requestId: string,
+      signal: AbortSignal,
+    ) => Promise<{ control: ProfilingControlSnapshot }>,
+  ) => {
+    if (attempt.current?.command !== command) attempt.current = { command, id: newRequestId() };
+    const controller = new AbortController();
+    writeRequest.current = controller;
+    setWrite(kind);
+    setActionError(null);
+    try {
+      const response = await request(attempt.current.id, controller.signal);
+      if (controller.signal.aborted) return;
+      // A read that started before this answer would bring the old state back.
+      readRequest.current?.abort();
+      applyControl(response.control);
+      setChanged(true);
+      attempt.current = null;
+      closeForm();
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      if (accessDenied(e)) onDenied();
+      else setActionError(getErrorMessage(e));
+    } finally {
+      setWrite(null);
+    }
+  };
+
   const submitEnable = async (event: FormEvent) => {
     event.preventDefault();
     if (control === null || busy) return;
@@ -432,94 +334,28 @@ export function MeasurementControlPanel({
       );
       return;
     }
-    // Nothing is preselected, so an empty value is a decision the admin has not
-    // made yet -- not an implicit "All hosts".
+    // Nothing is preselected, so an empty value is not an implicit "All hosts".
     if (host === '') {
       setActionError('Choose a host, or All hosts. Nothing is aimed at a host you did not pick.');
       return;
     }
-    const targetHost = host === ALL_HOSTS ? null : host;
-    // One id per command, not per click: a retry of the same submission is the
-    // same command, and a changed submission is a new one.
-    const fingerprint = JSON.stringify({
-      revision: control.revision,
+    const command = {
+      expected_revision: control.revision,
       operations,
-      host: targetHost,
-    });
-    const requestId =
-      enableAttempt.current?.fingerprint === fingerprint
-        ? enableAttempt.current.id
-        : newRequestId();
-    enableAttempt.current = { fingerprint, id: requestId };
-
-    const controller = new AbortController();
-    writeRequest.current = controller;
-    setWrite('enable');
-    setActionError(null);
-    try {
-      const response = await startProfilingRun(
-        {
-          request_id: requestId,
-          expected_revision: control.revision,
-          operations,
-          target: { host: targetHost },
-          duration_seconds: null,
-        },
-        controller.signal,
-      );
-      if (!mounted.current || controller.signal.aborted) return;
-      // The server's snapshot is what is drawn; nothing here is assumed.
-      readSeq.current += 1;
-      appliedSeq.current += 1;
-      applyControl(response.control);
-      setChanged(true);
-      enableAttempt.current = null;
-      setFormOpen(false);
-      setHostsError(null);
-    } catch (e) {
-      if (!mounted.current || controller.signal.aborted) return;
-      if (accessDenied(e)) {
-        clearAll();
-        return;
-      }
-      // The form stays open with the values that produced the failure: the
-      // retry is the same submission, and the next attempt reuses its id.
-      setActionError(getErrorMessage(e));
-    } finally {
-      if (mounted.current) setWrite(null);
-    }
+      target: { host: host === ALL_HOSTS ? null : host },
+      duration_seconds: null,
+    };
+    await send('enable', JSON.stringify(command), (request_id, signal) =>
+      startProfilingRun({ request_id, ...command }, signal),
+    );
   };
 
   const submitDisable = async () => {
-    const run = collecting ? (control?.run ?? null) : null;
-    if (run === null || busy) return;
-    const runId = run.run_id;
-    const requestId =
-      disableAttempt.current?.runId === runId ? disableAttempt.current.id : newRequestId();
-    disableAttempt.current = { runId, id: requestId };
-
-    const controller = new AbortController();
-    writeRequest.current = controller;
-    setWrite('disable');
-    setActionError(null);
-    try {
-      const response = await stopProfilingRun(runId, { request_id: requestId }, controller.signal);
-      if (!mounted.current || controller.signal.aborted) return;
-      readSeq.current += 1;
-      appliedSeq.current += 1;
-      applyControl(response.control);
-      setChanged(true);
-      disableAttempt.current = null;
-    } catch (e) {
-      if (!mounted.current || controller.signal.aborted) return;
-      if (accessDenied(e)) {
-        clearAll();
-        return;
-      }
-      setActionError(getErrorMessage(e));
-    } finally {
-      if (mounted.current) setWrite(null);
-    }
+    if (activeRun === null || busy) return;
+    const { run_id } = activeRun;
+    await send('disable', run_id, (request_id, signal) =>
+      stopProfilingRun(run_id, { request_id }, signal),
+    );
   };
 
   const buttonLabel = busy
@@ -555,7 +391,7 @@ export function MeasurementControlPanel({
           </Status>
         </p>
       )}
-      {control !== null && commandable && !formOpen && (
+      {commandable && !formOpen && (
         <button
           className={BUTTON}
           type="button"
@@ -566,7 +402,6 @@ export function MeasurementControlPanel({
         </button>
       )}
 
-      {/* Under the heading's row, across the page. */}
       <div className="order-1 flex basis-full flex-col gap-2 empty:hidden [&>[role=alert]]:my-0">
         <RunLine
           control={control}
@@ -664,12 +499,7 @@ export function MeasurementControlPanel({
   );
 }
 
-/**
- * Facts on one line, with a separator between them.
- *
- * The separator is glued to the fact before it, so a narrow page wraps
- * between facts rather than leaving a lone "·" on a line of its own.
- */
+/** The separator is glued to the fact before it, so a narrow page wraps between facts. */
 function Facts({ items }: { items: ReactNode[] }) {
   return (
     <>
@@ -683,7 +513,6 @@ function Facts({ items }: { items: ReactNode[] }) {
   );
 }
 
-/** The line under the heading's row: the run in force, or the last one stopped. */
 function RunLine({
   control,
   active,
@@ -704,7 +533,6 @@ function RunLine({
   );
 }
 
-/** What a run in force measures, where, since when, and what it has stored so far. */
 function RunFacts({
   control,
   run,
@@ -741,19 +569,14 @@ function RunFacts({
   return <Facts items={items} />;
 }
 
-/** The run the most recent stop ended, as context for "off". */
 function StoppedRun({ run }: { run: ProfilingControlRun }) {
   const why = stopWords(run.stop_reason);
   return (
-    <Facts
-      items={[
-        <span key="stopped" title={run.run_id}>
-          {run.stopped_at
-            ? `last run stopped ${dateTime(run.stopped_at, { form: 'short' })}`
-            : 'last run stopped'}
-          {why ? ` (${why})` : ''}
-        </span>,
-      ]}
-    />
+    <span title={run.run_id}>
+      {run.stopped_at
+        ? `last run stopped ${dateTime(run.stopped_at, { form: 'short' })}`
+        : 'last run stopped'}
+      {why ? ` (${why})` : ''}
+    </span>
   );
 }

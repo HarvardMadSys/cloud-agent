@@ -4,7 +4,6 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** The dictionary's words for "now", minutes, hours and days, in each form. */
 const FORMS = {
   short: {
     now: 'sidebar.justNow',
@@ -21,17 +20,8 @@ const FORMS = {
 } as const;
 
 /**
- * When a conversation last moved, as the short label a list row can afford:
- * `3m`, `2h`, `5d`, then a calendar date once "days ago" stops meaning much.
- *
- * Every piece comes from the dictionary — the date included — so the label
- * follows the reader's language without a second locale source, and renders
- * the same in every browser. Null when the time is unknown, so the row shows
- * nothing rather than "now".
- *
- * The `ago` form is the phrase a label can hold, such as the state icon's
- * "Stopped · 14h ago": `just now`, `3m ago`, `2h ago`, `5d ago`, then the
- * same calendar date.
+ * When a conversation last moved, as the short label a list row can afford: `3m`, `2h`, `5d`, then
+ * a calendar date. Null when unknown. The `ago` form is a phrase such as `3m ago`.
  */
 export function activityLabel(
   iso: string | null | undefined,
