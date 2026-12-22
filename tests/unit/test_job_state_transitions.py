@@ -45,7 +45,7 @@ SITES = (
     # ``request_cancel`` cancels a queued turn; a running one is only flagged.
     (LIFECYCLE, "request_cancel", {QUEUED}, {CANCELLED}),
     # The claim selects a claimable, that is queued, turn.
-    (CLAIMS, "claim_job", {QUEUED}, {RUNNING}),
+    (CLAIMS, "_start_attempt", {QUEUED}, {RUNNING}),
     # ``WHERE ... state = 'running'``: back to the queue, or cancelled.
     (CLAIMS, "release_claim", {RUNNING}, {QUEUED, CANCELLED}),
     # Every caller passes ``from_states=(RUNNING,)``; the worker's finish
