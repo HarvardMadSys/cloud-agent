@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, override
 from uuid import uuid4
 
+from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase, _json
 
 
-class NodeRegistrationMixin(ComputeRepositoryBase):
+class NodeRegistrationMixin(ComputeRepositoryBase, ComputeResourceRepository):
     """Node registration tokens and the host keys they record."""
 
+    @override
     async def create_node_registration(
         self,
         *,
@@ -24,7 +26,6 @@ class NodeRegistrationMixin(ComputeRepositoryBase):
         generation: int,
         worker_id: str,
     ) -> dict[str, Any]:
-        """Open the one registration a new node may complete; only the hash is kept."""
         async with self._pool.acquire() as conn, conn.transaction():
             await self._fence(conn, operation_id, generation, worker_id, allocation_id)
             row = await conn.fetchrow(
@@ -40,12 +41,8 @@ class NodeRegistrationMixin(ComputeRepositoryBase):
             )
             return dict(row)
 
+    @override
     async def complete_node_registration(self, *, token_hash: str, host_keys: list[str]) -> str:
-        """Record a node's host keys once: registered, replayed, conflict or invalid.
-
-        Only the newest registration of a live allocation is open. The same
-        keys again get the same answer; a different set is never swapped in.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
                 """SELECT r.id,r.allocation_id,r.host_keys,r.registered_at,
@@ -84,8 +81,8 @@ class NodeRegistrationMixin(ComputeRepositoryBase):
             )
             return "registered"
 
+    @override
     async def node_registration(self, *, allocation_id: str) -> dict[str, Any] | None:
-        """Read the newest registration of an allocation, without its token."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """SELECT id,expires_at,host_keys,registered_at,created_at,
@@ -100,6 +97,7 @@ class NodeRegistrationMixin(ComputeRepositoryBase):
         result["host_keys"] = load_json(result["host_keys"]) or []
         return result
 
+    @override
     async def reopen_node_registration(
         self,
         *,
@@ -109,12 +107,6 @@ class NodeRegistrationMixin(ComputeRepositoryBase):
         generation: int,
         worker_id: str,
     ) -> bool:
-        """Give an allocation's newest, never-completed registration another window.
-
-        The node received its one token when it was created, so only that
-        token's validity moves. A completed or superseded registration, or one
-        of a retiring allocation, is never reopened.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await self._fence(conn, operation_id, generation, worker_id, allocation_id)
             return bool(
@@ -132,6 +124,7 @@ class NodeRegistrationMixin(ComputeRepositoryBase):
                 )
             )
 
+    @override
     async def record_host_key(
         self,
         *,
@@ -141,7 +134,6 @@ class NodeRegistrationMixin(ComputeRepositoryBase):
         generation: int,
         worker_id: str,
     ) -> None:
-        """Pin the host key a node registered, for this exact node instance only."""
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn, exclusive=True)
             await self._fence(conn, operation_id, generation, worker_id)
