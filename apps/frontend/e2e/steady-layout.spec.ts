@@ -227,14 +227,11 @@ test.describe('in a 1046x685 window', () => {
     await expect(totals).toHaveText('Elapsed 3m 24s · 2 tool calls');
   });
 
-  test('Back to bottom covers no row’s Show tool call or View execution', async ({
-    page,
-    request,
-  }) => {
+  test('Back to bottom covers no row’s tool call or View execution', async ({ page, request }) => {
     await configure(request, { jobs: { source: RUNNING }, threadEvents: { source: steps(12) } });
     await open(page);
     const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
-    const controls = page.getByRole('button', { name: /^(Show tool call|View execution)$/ });
+    const controls = page.getByRole('button', { name: /^(Inspect .*|View execution)$/ });
     await page.mouse.move(600, 300);
     await page.mouse.wheel(0, -40);
     const back = page.getByRole('button', { name: /^Back to bottom/ });

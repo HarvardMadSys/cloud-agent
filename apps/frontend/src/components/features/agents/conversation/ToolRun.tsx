@@ -242,6 +242,12 @@ function ToolActivityBody({
   const [expanded, setExpanded, arrive] = useToolDisclosure(`tools:${run}`, presentation);
   const [allChips, setAllChips] = useToolDisclosure(`chips:${run}`, presentation);
   const calls = tools.length === 1 ? 'one' : 'other';
+  // A chip opens its call's input and result in Step details, so the Standard
+  // and Compact transcripts have no toggle beside every row of chips. The
+  // Detailed transcript lists the calls under their chips and keeps it, and so
+  // does a run whose chips have nothing to open.
+  const inspectable = Boolean(onInspectEvent && jobId);
+  const toggle = !inspectable || presentation === 'detailed';
 
   return (
     <div className={`my-1 min-w-0 ${!nested && tools[0]?.event.parentToolUseId ? 'ml-4' : ''}`}>
@@ -264,27 +270,30 @@ function ToolActivityBody({
             />
           )}
         />
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={detailsId}
-          onClick={() => setExpanded((value) => !value)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-focus dark:hover:bg-white/10 dark:hover:text-gray-100"
-        >
-          <Chevron
-            className={`transition-transform duration-snappy ease-spring-snappy ${expanded ? 'rotate-90' : ''}`}
-          />
-          {t(expanded ? `transcript.hideCalls.${calls}` : `transcript.showCalls.${calls}`)}
-        </button>
+        {toggle ? (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={detailsId}
+            onClick={() => setExpanded((value) => !value)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-focus dark:hover:bg-white/10 dark:hover:text-gray-100"
+          >
+            <Chevron
+              className={`transition-transform duration-snappy ease-spring-snappy ${expanded ? 'rotate-90' : ''}`}
+            />
+            {t(expanded ? `transcript.hideCalls.${calls}` : `transcript.showCalls.${calls}`)}
+          </button>
+        ) : null}
       </div>
       <div
         id={detailsId}
-        hidden={!expanded}
+        hidden={!toggle || !expanded}
         className={`mt-1 divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white px-3 py-1 dark:divide-gray-800 dark:border-gray-700 dark:bg-gray-900/60 ${
           arrive ? 'ui-arrive' : ''
         }`}
       >
-        {expanded &&
+        {toggle &&
+          expanded &&
           tools.map(({ event, blockKey }, index) => (
             <CallLogEntry
               key={blockKey ?? index}

@@ -2,7 +2,7 @@ import { type APIRequestContext, type Locator, type Page } from '@playwright/tes
 import { expect, test } from './network-change';
 
 // Where Chat's transcript puts the reader, and what floats over it, as a
-// browser lays it out. Show tool call, opened at the end of a conversation,
+// browser lays it out. A run's list of calls, opened at the end of a conversation,
 // grew the page upward and carried itself out of view, so the click seemed to
 // do nothing. Back to bottom sat over the transcript's text. The turn rail's
 // marks were faint on hover, and a mark's preview stayed after the pointer left.
@@ -81,6 +81,13 @@ async function twoTurns(page: Page, request: APIRequestContext) {
   const opened = await open(page, '/followup-1');
   await expect(rail(page)).toBeVisible();
   return opened;
+}
+
+/** The Detailed transcript, the one view that lists a run's calls under its chips. */
+async function detailed(page: Page) {
+  await page.getByRole('button', { name: /^Activity/ }).click();
+  await page.getByRole('menuitemradio', { name: /^Detailed/ }).click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
 }
 
 const rail = (page: Page) => page.getByRole('navigation', { name: 'Runs in this task' });
@@ -216,30 +223,31 @@ test.afterEach(async ({ request }) => {
 test.describe('at 1084x685', () => {
   test.use({ viewport: { width: 1084, height: 685 } });
 
-  test('Show tool call opened at the end stays where it was, and the transcript holds there', async ({
+  // Standard and Compact leave a call to Step details; the Detailed transcript
+  // lists a run's calls under its chips, open, with a toggle that folds them.
+  test('a run’s calls folded and opened again leave their toggle where it was', async ({
     page,
     request,
   }) => {
     const transcript = await oneTurn(page, request);
+    await detailed(page);
     const toggle = transcript.getByRole('button', { name: /^(Show|Hide) tool call$/ }).last();
+    await toggle.scrollIntoViewIfNeeded();
+    await frames(page);
     const before = await box(toggle);
-    // In view at the end, so the click does not scroll it there first.
     expect(before.y).toBeGreaterThan((await box(transcript)).y);
 
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await frames(page);
-    // Following the end moved it about 250px up, out of the view.
-    expect((await box(toggle)).y).toBeCloseTo(before.y, 0);
-    // What it opened is below it, and the end is now below the view.
-    await expect(transcript.getByText(/part6 line 12/)).toBeVisible();
-    await expect(back(page)).toBeVisible();
-
-    // Closing it again leaves it where it is too.
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await frames(page);
     expect((await box(toggle)).y).toBeCloseTo(before.y, 0);
+
+    // Opened again, what it lists is below it, and it has not moved.
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await frames(page);
+    expect((await box(toggle)).y).toBeCloseTo(before.y, 0);
+    await expect(transcript.getByText(/part6 line 12/).first()).toBeVisible();
   });
 
   test('a toggle above the reading line stays where it was while the reader holds a position', async ({
@@ -247,28 +255,33 @@ test.describe('at 1084x685', () => {
     request,
   }) => {
     const transcript = await oneTurn(page, request);
+    await detailed(page);
     const toggle = transcript.getByRole('button', { name: /^(Show|Hide) tool call$/ }).nth(2);
-    // Wheel up until the toggle, above the view at the end, is just inside its
-    // top. The reading line is 80px further down, and the row there, below the
-    // toggle, is what a reflow keeps in place.
+    // Wheel until the toggle is just inside the view's top. The reading line
+    // is 80px further down, and the row there, below the toggle, is what a
+    // reflow keeps in place.
     const top = (await box(transcript)).y;
+    await toggle.scrollIntoViewIfNeeded();
     await page.mouse.move(600, 300);
-    for (let step = 0; step < 20; step += 1) {
+    for (let step = 0; step < 40; step += 1) {
       const below = (await box(toggle)).y - top;
-      if (below >= 4) break;
-      await page.mouse.wheel(0, Math.max(-100, below - 10));
+      if (below >= 4 && below < 24) break;
+      await page.mouse.wheel(0, below < 4 ? Math.max(-100, below - 10) : Math.min(100, below - 10));
       await frames(page);
     }
-    await expect(back(page)).toBeVisible();
     const before = await box(toggle);
     expect(before.y - top).toBeGreaterThanOrEqual(4);
     expect(before.y - top).toBeLessThan(24);
 
     await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await frames(page);
+    expect((await box(toggle)).y).toBeCloseTo(before.y, 0);
+    await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await frames(page);
     expect((await box(toggle)).y).toBeCloseTo(before.y, 0);
-    await expect(transcript.getByText(/part3 line 12/)).toBeVisible();
+    await expect(transcript.getByText(/part3 line 12/).first()).toBeVisible();
   });
 
   test('without the rail, Back to bottom sits on the composer, over no text', async ({

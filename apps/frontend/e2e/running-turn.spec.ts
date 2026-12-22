@@ -109,8 +109,9 @@ test.describe('in an 884px window', () => {
     expect(Number.parseInt((await elapsed.textContent()) ?? '', 10)).toBeGreaterThanOrEqual(12);
     // The turn's footer does not say it a second time.
     await expect(page.getByText('In progress', { exact: true })).toHaveCount(0);
-    // Its details say the command is still running.
-    await page.getByRole('button', { name: 'Show tool call', exact: true }).click();
+    // Its details, which the Detailed transcript lists, say the command is still running.
+    await page.getByRole('button', { name: /^Activity/ }).click();
+    await page.getByRole('menuitemradio', { name: /^Detailed/ }).click();
     await expect(
       page.getByText('Still running. The result appears here when the call ends.'),
     ).toBeVisible();
@@ -122,7 +123,7 @@ test.describe('in an 884px window', () => {
   }) => {
     await run(request);
     await openRunningTurn(page);
-    const toggle = page.getByRole('button', { name: 'Show tool call', exact: true });
+    const toggle = page.getByRole('list', { name: 'Tool calls' }).getByRole('listitem').first();
 
     await expect
       .poll(async () => (await emit(request, { job: 'source' })).streams)
@@ -153,7 +154,7 @@ for (const { width, view } of [
   { width: 884, view: 'Compact' },
   { width: 404, view: 'Standard' },
 ]) {
-  test(`usage that arrives mid-run does not move the tool call’s toggle (${view}, ${width}px)`, async ({
+  test(`usage that arrives mid-run does not move the tool call’s chip (${view}, ${width}px)`, async ({
     page,
     request,
   }) => {
@@ -172,7 +173,7 @@ for (const { width, view } of [
     expect(
       await transcript.evaluate((view) => view.scrollHeight - view.clientHeight),
     ).toBeLessThanOrEqual(0);
-    const toggle = page.getByRole('button', { name: 'Show tool call', exact: true });
+    const toggle = page.getByRole('list', { name: 'Tool calls' }).getByRole('listitem').first();
     await expect(toggle).toBeVisible();
     const before = await box(toggle);
 

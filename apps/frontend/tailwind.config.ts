@@ -34,6 +34,13 @@ export default {
         foreground: 'rgb(var(--ui-foreground) / <alpha-value>)',
         secondary: 'rgb(var(--ui-ink-secondary) / <alpha-value>)',
         muted: 'rgb(var(--ui-muted) / <alpha-value>)',
+        // The agent's reasoning: its text, its label under the pointer, and
+        // the rule beside an open one.
+        reasoning: {
+          DEFAULT: 'rgb(var(--ui-reasoning) / <alpha-value>)',
+          strong: 'rgb(var(--ui-reasoning-strong) / <alpha-value>)',
+          rule: 'rgb(var(--ui-reasoning-rule) / <alpha-value>)',
+        },
         border: {
           DEFAULT: 'rgb(var(--ui-border) / <alpha-value>)',
           strong: 'rgb(var(--ui-border-strong) / <alpha-value>)',

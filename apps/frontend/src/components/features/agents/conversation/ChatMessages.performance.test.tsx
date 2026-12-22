@@ -210,11 +210,11 @@ describe('transcript disclosure rendering work', () => {
     const { events } = toolsFixture(1);
     const firstInspect = vi.fn();
     const latestInspect = vi.fn();
-    const props = { events, jobId: 'conversation', renderEvent, presentation: 'standard' as const };
+    // Detailed lists the calls under their chips; Standard leaves them to Step details.
+    const props = { events, jobId: 'conversation', renderEvent, presentation: 'detailed' as const };
     const { rerender } = render(<EventList {...props} onInspectEvent={firstInspect} />);
     fireEvent.click(screen.getByRole('button', { name: 'Inspect Probe: inspect-file-0' }));
     expect(firstInspect).toHaveBeenCalledWith(events[0], 'conversation');
-    fireEvent.click(screen.getByRole('button', { name: 'Show tool call' }));
 
     const latest = { ...events[0], output: ['Latest complete result.'] } as AgentEvent;
     rerender(<EventList {...props} events={[latest]} onInspectEvent={latestInspect} />);

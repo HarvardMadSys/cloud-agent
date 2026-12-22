@@ -47,26 +47,28 @@ export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; bl
         onToggle={(toggle) => setOpen(toggle.currentTarget.open)}
         data-block-key={blockKey}
         aria-label={t('transcript.reasoningLabel')}
-        className="group my-2 w-fit max-w-full rounded-lg border border-gray-200 bg-gray-50 transition-colors hover:border-gray-300 open:w-full dark:border-white/10 dark:bg-white/[0.025] dark:hover:border-white/20"
+        className="group/reasoning my-1 max-w-full"
       >
+        {/* A line of its own ink, not a box: reasoning is beside the work, not part of it. */}
         <summary
           // Said before the browser opens it, so the text is never drawn
           // once at rest and then again from the start of its entrance.
           onClick={() => setArrive(details.current?.open === false)}
-          className="flex cursor-pointer list-none items-center gap-2 py-1.5 pl-2.5 pr-3 text-[13px] text-secondary hover:text-foreground"
+          className="ui-focus-ring -ml-1 inline-flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-md py-1 pl-1 pr-1.5 text-[13px] text-reasoning transition-colors hover:text-reasoning-strong [&::-webkit-details-marker]:hidden"
         >
-          <Chevron className="transition-transform duration-snappy ease-spring-snappy group-open:rotate-90" />
+          <ThoughtIcon />
           {t('transcript.reasoning')}
+          <Chevron className="h-3.5 w-3.5 opacity-0 transition duration-snappy ease-spring-snappy group-open/reasoning:rotate-90 group-open/reasoning:opacity-100 group-hover/reasoning:opacity-100 group-focus-within/reasoning:opacity-100 [@media(hover:none)]:opacity-100" />
         </summary>
         <div
-          className={`space-y-3 border-t border-gray-200 px-3 py-3 text-gray-600 dark:border-white/10 dark:text-gray-400 ${
+          className={`ui-reasoning-body mb-2 ml-[6px] mt-1 space-y-3 border-l border-reasoning-rule pl-[13px] text-reasoning ${
             arrive ? 'ui-arrive' : ''
           }`}
         >
           {blocks.map((block, index) => (
             <div key={`${block.channel ?? 'text'}:${index}`}>
               {blocks.length > 1 && block.channel ? (
-                <p className="mb-1 text-xs font-medium">
+                <p className="mb-1 text-xs font-semibold text-reasoning-strong">
                   {t(
                     block.channel === 'summary'
                       ? 'transcript.reasoningSummary'
@@ -91,11 +93,26 @@ export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; bl
     <div
       data-block-key={blockKey}
       aria-label={t('transcript.reasoningLabel')}
-      className="flex items-center gap-2.5 py-2 text-[13px] text-secondary"
+      className="flex items-center gap-1.5 py-2 text-[13px] text-reasoning"
     >
-      <span className="ui-pulse h-1.5 w-1.5 rounded-full bg-gray-300 motion-reduce:animate-none dark:bg-gray-600" />
-      {t('transcript.reasoningLive')}
+      <ThoughtIcon />
+      {/* The words are swept by a band of light while the agent reasons. */}
+      <span className="ui-reasoning-live">{t('transcript.reasoningLive')}</span>
     </div>
+  );
+}
+
+/** A four-pointed spark: the mark of reasoning, in the line's own ink. */
+function ThoughtIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="h-3.5 w-3.5 shrink-0"
+      viewBox="0 0 16 16"
+      fill="currentColor"
+    >
+      <path d="M8 1.5c.3 3.4 1.6 5.2 5 6.5-3.4 1.3-4.7 3.1-5 6.5-.3-3.4-1.6-5.200-5-6.5 3.4-1.3 4.7-3.1 5-6.5Z" />
+    </svg>
   );
 }
 

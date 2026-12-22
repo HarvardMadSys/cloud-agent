@@ -201,10 +201,20 @@ for (const { screen, wide, use } of SCREENS) {
   });
 }
 
-test('on a phone the toggle for the calls’ details sits below the chips', async ({ page }) => {
+/** The Detailed transcript, the one view that lists a run's calls under its chips. */
+async function detailed(page: Page) {
+  await page.getByRole('button', { name: /^Activity/ }).click();
+  await page.getByRole('menuitemradio', { name: /^Detailed/ }).click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+}
+
+test('on a phone the Detailed transcript’s toggle for the calls sits below the chips', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const calls = await openRun(page, false);
-  const toggle = page.getByRole('button', { name: 'Show tool calls', exact: true });
+  await detailed(page);
+  const toggle = page.getByRole('button', { name: 'Hide tool calls', exact: true });
   const list = await calls.boundingBox();
   const button = await toggle.boundingBox();
   if (!list || !button) throw new Error('Not laid out: the run of calls');
@@ -213,7 +223,7 @@ test('on a phone the toggle for the calls’ details sits below the chips', asyn
   expect(list.width).toBeGreaterThan(340);
 });
 
-test('in a wide column the toggle for the calls’ details follows the last chip', async ({
+test('in a wide column the Detailed transcript’s toggle for the calls follows the last chip', async ({
   page,
   request,
 }) => {
@@ -225,9 +235,10 @@ test('in a wide column the toggle for the calls’ details follows the last chip
   await page.goto('/source');
   const calls = page.getByRole('list', { name: 'Tool calls' });
   await expect(calls.getByRole('listitem')).toHaveCount(2);
+  await detailed(page);
   const last = await calls.getByRole('listitem').last().boundingBox();
   const button = await page
-    .getByRole('button', { name: 'Show tool calls', exact: true })
+    .getByRole('button', { name: 'Hide tool calls', exact: true })
     .boundingBox();
   if (!last || !button) throw new Error('Not laid out: the run of calls');
   // It sat at the column's far edge; now it is the next thing on the chips' row.
