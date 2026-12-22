@@ -268,11 +268,23 @@ test.beforeEach(async ({ page }) => {
 
 test.afterEach(noUnknownCalls);
 
-for (const [turns, turn] of [
-  [1, 'the first turn'],
-  [2, 'a later turn'],
+/** What the reader opens of each finished turn: a step, in Compact inside its stretch of work. */
+const OPENED = {
+  standard: [/^Run ls part1\b/],
+  compact: [/^3 steps$/, /^Run ls part1\b/],
+} as const;
+
+for (const [turns, turn, level] of [
+  [1, 'the first turn', 'standard'],
+  [2, 'a later turn', 'standard'],
+  [1, 'the first turn', 'compact'],
+  [2, 'a later turn', 'compact'],
 ] as const) {
-  test(`a follow-up keeps ${turn} whole, once and still`, async ({ page, request }) => {
+  test(`a follow-up keeps ${turn} whole, once and still (${level})`, async ({ page, request }) => {
+    await page.addInitScript(([key, value]) => localStorage.setItem(key, value), [
+      STANDARD_ACTIVITY[0],
+      level,
+    ] as const);
     const { shown, next } = await conversation(page, request, turns);
     const row = await gate(page, new RegExp(`/jobs/${next}(\\?|$)`));
     const thread = await gate(page, new RegExp(`/jobs/${next}/thread(\\?|$)`));
@@ -283,12 +295,13 @@ for (const [turns, turn] of [
     await expect(finished.getByText(CLOSING)).toBeVisible();
     const opened = [];
     for (let no = 1; no <= turns; no += 1) {
-      const steps = view(page)
-        .getByRole('region', { name: `Run ${no}`, exact: true })
-        .getByRole('button', { name: /^Show process/ })
-        .first();
-      opened.push((await steps.elementHandle())!);
-      await steps.click();
+      const run = view(page).getByRole('region', { name: `Run ${no}`, exact: true });
+      for (const name of OPENED[level]) {
+        const row = run.getByRole('button', { name });
+        await row.click();
+        await expect(row).toHaveAttribute('aria-expanded', 'true');
+        opened.push((await row.elementHandle())!);
+      }
     }
     // Only the first turn lists its sandbox's setup.
     await expect(view(page).locator(SETUP_ROW)).toHaveText(SETUP);
@@ -356,8 +369,8 @@ for (const [turns, turn] of [
     expect(frames.filter((frame) => frame.gap !== null && frame.gap < 0)).toEqual([]);
     expect(frames.filter((frame) => frame.gap !== null && frame.pill === 'Done')).toEqual([]);
     // What the reader opened is still the same element, and still open.
-    for (const steps of opened)
-      expect(await steps.evaluate((button) => button.isConnected && button.ariaExpanded)).toBe(
+    for (const row of opened)
+      expect(await row.evaluate((button) => button.isConnected && button.ariaExpanded)).toBe(
         'true',
       );
   });
@@ -440,7 +453,7 @@ test('the turn a follow-up starts shows its setup clock and a command’s output
   const params = { itemId: 'call', delta: 'step 1\nstep 2\n' };
   const notification = { method: 'item/commandExecution/outputDelta', params };
   await send('raw', { protocol: 'codex-app-server', notification });
-  const output = turn.getByRole('group', { name: 'Latest output', exact: true });
+  const output = turn.locator('[data-step-result] [aria-hidden]');
   await expect(output).toHaveText('step 2');
   expect(await height()).toBe(before);
 
@@ -456,6 +469,9 @@ test('the turn a follow-up starts shows its setup clock and a command’s output
   await box.press('Enter');
   await expect(view(page).locator('[data-turn-key="followup-2"]')).toBeVisible();
   await expect(turn.getByText('It is built.')).toHaveCount(1);
-  await expect(turn.locator('[data-output-line]')).toHaveCount(0);
+  // Its command's row holds the result now, and nothing a running call shows.
+  await expect(turn.getByRole('button', { name: /^Run make\b/ })).toHaveCount(1);
+  await expect(output).toHaveCount(0);
+  await expect(turn.getByRole('timer')).toHaveCount(0);
   await expect(view(page).locator(SETUP_ROW)).toHaveText(SETUP);
 });

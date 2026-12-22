@@ -198,9 +198,9 @@ test('a desktop window keeps the activity label and shows the build under About,
 }) => {
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  const activity = page.getByRole('button', { name: 'Activity: Compact', exact: true });
+  const activity = page.getByRole('button', { name: 'Activity: Standard', exact: true });
   await expect(activity).toBeVisible();
-  await expect(activity).toHaveAttribute('title', 'Activity: Compact');
+  await expect(activity).toHaveAttribute('title', 'Activity: Standard');
   expect((await activity.boundingBox())!.width).toBeLessThan(64);
   await expect(page.locator('footer')).toHaveCount(0);
 
