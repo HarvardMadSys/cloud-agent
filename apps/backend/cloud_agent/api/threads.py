@@ -32,6 +32,7 @@ from cloud_agent.api._owner_auth import (
     owner_stream_guard,
     require_agent_owner,
 )
+from cloud_agent.api._revalidation import revalidated_json
 from cloud_agent.api._stream_slots import STREAM_SLOTS
 from cloud_agent.api._thread_history import message_response, thread_response
 from cloud_agent.api.deps import get_job_event_signal, get_storage, require_store
@@ -214,6 +215,7 @@ async def get_agent_thread_stats(
 
 @router.get("/jobs/{job_id}/thread/events", response_model=AgentThreadEventsResponse)
 async def list_agent_thread_events(
+    request: Request,
     job_id: str,
     after: int = Query(0, ge=0, description="Return events with a global id greater than this."),
     limit: int = Query(_EVENT_PAGE_SIZE, ge=1, le=1000),
@@ -243,11 +245,12 @@ async def list_agent_thread_events(
         ],
         next_cursor=events[-1]["id"] if events else after,
     )
-    return _events_page(_THREAD_EVENTS_PAGE, page)
+    return _events_page(request, _THREAD_EVENTS_PAGE, page)
 
 
 @router.get("/jobs/{job_id}/events", response_model=AgentJobEventsResponse)
 async def list_agent_job_events(
+    request: Request,
     job_id: str,
     after: int = Query(0, ge=0, description="Return events with a global id greater than this."),
     limit: int = Query(_EVENT_PAGE_SIZE, ge=1, le=1000),
@@ -264,7 +267,7 @@ async def list_agent_job_events(
         events=[_event_response(event) for event in events],
         next_cursor=events[-1]["id"] if events else after,
     )
-    return _events_page(_JOB_EVENTS_PAGE, page)
+    return _events_page(request, _JOB_EVENTS_PAGE, page)
 
 
 _Page = TypeVar("_Page", AgentThreadEventsResponse, AgentJobEventsResponse)
@@ -272,7 +275,7 @@ _THREAD_EVENTS_PAGE = TypeAdapter(AgentThreadEventsResponse)
 _JOB_EVENTS_PAGE = TypeAdapter(AgentJobEventsResponse)
 
 
-def _events_page(adapter: TypeAdapter[_Page], page: _Page) -> Response:
+def _events_page(request: Request, adapter: TypeAdapter[_Page], page: _Page) -> Response:
     """``page`` encoded as FastAPI encodes a response model, its payloads flattened if need be.
 
     pydantic encodes at most 255 levels, and a payload stored before ``MAX_EVENT_PAYLOAD_DEPTH``
@@ -289,7 +292,7 @@ def _events_page(adapter: TypeAdapter[_Page], page: _Page) -> Response:
             for event in page.events
         ]
         content = adapter.dump_json(page.model_copy(update={"events": events}), by_alias=True)
-    return Response(content, media_type="application/json")
+    return revalidated_json(request, content)
 
 
 async def _finished_job_frames(

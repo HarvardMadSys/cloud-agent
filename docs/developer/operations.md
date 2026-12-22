@@ -278,6 +278,12 @@ compression can hold a stream's events back. A proxy that takes the edge's place
 must treat those paths the same way. Every event stream also sends
 `X-Accel-Buffering: no`, which nginx obeys on any path.
 
+A page of a task's events carries a weak `ETag`. A browser that opens the task
+again asks with `If-None-Match`, and an unchanged page is answered with an empty
+`304`. nginx passes both headers on, and leaves a weak tag as it is when it
+compresses. A proxy that takes the edge's place should do the same; if it drops
+either header, only this saving is lost.
+
 There are two request logs:
 
 - **Each listener's uvicorn access log**, in its container's log, for example

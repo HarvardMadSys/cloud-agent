@@ -32,7 +32,14 @@ if TYPE_CHECKING:
     from cloud_agent.ports.source_control import SourceControlRepository
 
 
-router = APIRouter(prefix="/v1/agent/skills", tags=["agent-skills"])
+def _no_store(response: Response) -> None:
+    """The owner's library is read again each time, and never kept."""
+    response.headers["Cache-Control"] = "no-store"
+
+
+router = APIRouter(
+    prefix="/v1/agent/skills", tags=["agent-skills"], dependencies=[Depends(_no_store)]
+)
 
 
 class _SkillsStorage(Protocol):

@@ -253,11 +253,13 @@ async def list_agent_conversations(
 
 @router.get("/projects", response_model=AgentProjectListResponse)
 async def list_agent_projects(
+    response: Response,
     archived: bool = Query(False),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _CatalogStorage | None = Depends(get_storage),
 ) -> AgentProjectListResponse:
     """Summarize the caller's projects for the sidebar's task tree."""
+    response.headers["Cache-Control"] = "no-store"
     job_store = require_store(store)
     projects = await job_store.conversation_queries.list_projects(
         user_id=user["user_id"], archived=archived

@@ -55,10 +55,13 @@ export function resetRateLimitHold(): void {
   limitedUntil = 0;
 }
 
-/** A GET or HEAD that is not a stream: safe to send again, and not long-lived. */
+function isRead(init: RequestInit): boolean {
+  return ['GET', 'HEAD'].includes((init.method ?? 'GET').toUpperCase());
+}
+
+/** A read that is not a stream: safe to send again, and not long-lived. */
 function isPlainRead(init: RequestInit): boolean {
-  const method = (init.method ?? 'GET').toUpperCase();
-  if (method !== 'GET' && method !== 'HEAD') return false;
+  if (!isRead(init)) return false;
   return !/text\/event-stream/i.test(new Headers(init.headers).get('Accept') ?? '');
 }
 
@@ -77,6 +80,9 @@ export async function fetchWithAuth(path: string, init: RequestInit = {}): Promi
     headers = pinned;
   }
   const request: RequestInit = {
+    // Every read asks the server. Under the default, a page opened with Back takes a stored answer
+    // as it is, even one marked `no-cache` or one an earlier account was sent.
+    cache: isRead(init) ? 'no-cache' : undefined,
     ...init,
     ...(headers === undefined ? {} : { headers }),
     credentials: 'include',
