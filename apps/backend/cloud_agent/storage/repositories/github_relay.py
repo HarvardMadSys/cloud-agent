@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
+from cloud_agent.ports.github_relay import GitHubRelayRepository
 from cloud_agent.storage._sql.fences import RESIDENCY_CALLER_FROM, live_residency_caller_sql
 
 if TYPE_CHECKING:
@@ -12,26 +13,22 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-class PostgresGitHubRelayRepository:
+class PostgresGitHubRelayRepository(GitHubRelayRepository):
     """The GitHub relay's caller fence and pull request record."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     async def resolve_github_caller(
         self, *, thread_id: str, residency_generation: int
     ) -> dict[str, Any] | None:
-        """Resolve a residency to its running turn, fenced as the MCP relay fences.
-
-        One statement holds both halves the MCP relay checks in two
-        (``resolve_residency_attempt``, then ``resolve_model_credential``): the
-        residency is hot and serving this attempt on its own host, and the
-        attempt's lease, its job's state and the host's enrolment are live. A
-        GitHub request is a single forwarded call, so there is no later moment
-        that would need the fence read again. Both relays build their fence
-        from the same fragments (:mod:`cloud_agent.storage._sql.fences`).
-        """
+        # One statement holds both halves the MCP relay checks in two
+        # (``resolve_residency_attempt``, then ``resolve_model_credential``). A
+        # GitHub request is a single forwarded call, so there is no later moment
+        # that would need the fence read again. Both relays build their fence from
+        # the same fragments (:mod:`cloud_agent.storage._sql.fences`).
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -44,6 +41,7 @@ class PostgresGitHubRelayRepository:
             )
         return dict(row) if row is not None else None
 
+    @override
     async def record_pull_request(
         self,
         *,
@@ -57,12 +55,6 @@ class PostgresGitHubRelayRepository:
         base_ref: str,
         draft: bool,
     ) -> None:
-        """Insert the pull request once, and name it on the turn that opened it.
-
-        A repeat report keeps the first row. The turn's ``published_pr_url``
-        keeps the first pull request it opened; writing it bumps the job's
-        revision, which is what tells the owner's open tabs to read it.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             # The conversation before its turn: naming the pull request on the
             # turn moves the conversation's activity time, which a trigger

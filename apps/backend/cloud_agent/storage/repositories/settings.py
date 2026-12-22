@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent import settings
+from cloud_agent.ports.settings import SettingsRepository
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -22,15 +23,15 @@ def _snapshot(row: Any) -> tuple[int, dict[str, Any]]:
     return int(row["revision"]), dict(values)
 
 
-class PostgresSettingsRepository:
+class PostgresSettingsRepository(SettingsRepository):
     """The singleton settings document, with row locking for partial updates."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the control plane's existing connection pool."""
         self._pool = pool
 
+    @override
     async def read_settings(self, *, after_revision: int = -1) -> tuple[int, dict[str, Any]]:
-        """Read a newer snapshot, or ``(-1, {})`` when none is available."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 'SELECT revision, "values" FROM agent_settings WHERE id = TRUE AND revision > $1',
@@ -38,8 +39,8 @@ class PostgresSettingsRepository:
             )
         return _snapshot(row)
 
+    @override
     async def seed_settings(self, values: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
-        """Create the settings once; a racing listener's values never replace saved ones."""
         async with self._pool.acquire() as conn, conn.transaction():
             imported = dict(values)
             await conn.execute(
@@ -59,15 +60,10 @@ class PostgresSettingsRepository:
             )
         return _snapshot(row)
 
+    @override
     async def update_settings(
         self, changes: Mapping[str, Any], *, expected_revision: int | None = None
     ) -> tuple[int, dict[str, Any], dict[str, Any]]:
-        """Atomically merge encoded changes and return revision, current and previous values.
-
-        With ``expected_revision``, the merge applies only if no other update
-        was saved since that revision; the check holds the row lock, so two
-        updates reviewed against one revision cannot both apply.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
                 'SELECT revision, "values" FROM agent_settings WHERE id = TRUE FOR UPDATE'

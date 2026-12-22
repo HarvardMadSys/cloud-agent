@@ -17,8 +17,9 @@ on anything this holds.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
+from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
 from cloud_agent.storage._sql.event_batches import append_attempt_events
 
 if TYPE_CHECKING:
@@ -92,7 +93,7 @@ def _details(raw: Any) -> dict[str, Any]:
     return dict(value) if isinstance(value, dict) else {}
 
 
-class PostgresSandboxIncidentRepository:
+class PostgresSandboxIncidentRepository(SandboxIncidentRepository):
     """Incidents, the turns they are shown in, and each chat's told-through cursor."""
 
     def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes) -> None:
@@ -100,6 +101,7 @@ class PostgresSandboxIncidentRepository:
         self._pool = pool
         self._wakes = wakes
 
+    @override
     async def record_sandbox_incidents(
         self,
         *,
@@ -108,15 +110,6 @@ class PostgresSandboxIncidentRepository:
         generation: int,
         incidents: Sequence[Mapping[str, Any]],
     ) -> list[dict[str, Any]]:
-        """Store a host's rows for a sandbox it holds, with their notices; the rows newly stored.
-
-        Each row is ``{event_type, details, notice?}``. A ``notice`` is
-        ``{payload, thread_id}``: the ``lifecycle`` payload to append to the
-        running turns it concerns, every member's or only ``thread_id``'s. It
-        is appended only for a row stored now, in the same transaction, to
-        each turn whose lease is still live. Once that commits, those turns'
-        streams are woken to read it.
-        """
         if not incidents:
             return []
         stored: list[dict[str, Any]] = []
@@ -144,10 +137,10 @@ class PostgresSandboxIncidentRepository:
             await self._wakes.committed(job_events=told)
         return stored
 
+    @override
     async def untold_incidents(
         self, *, thread_id: str, kinds: Sequence[str], limit: int
     ) -> dict[str, Any] | None:
-        """The incidents ``thread_id`` has not been told, of ``kinds``."""
         async with self._pool.acquire() as conn:
             cursor = await conn.fetchrow(_CURSOR_SQL, thread_id)
             if cursor is None:
@@ -181,10 +174,10 @@ class PostgresSandboxIncidentRepository:
             "total": total,
         }
 
+    @override
     async def mark_attempt_incidents(
         self, *, attempt_id: int, thread_id: str, through_id: int
     ) -> None:
-        """Record what an attempt's prompt told; its ``turn_started`` moves the cursor there."""
         async with self._pool.acquire() as conn:
             await conn.execute(_MARK_SQL, attempt_id, thread_id, through_id)
 

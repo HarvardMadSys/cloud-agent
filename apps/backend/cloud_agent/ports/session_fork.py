@@ -27,7 +27,9 @@ class SessionForkRepository(Protocol):
         """Fence a settled native boundary and reserve an invisible child.
 
         ``side_chat`` marks the child as a side chat of the source's
-        conversation, which the owner's lists leave out.
+        conversation (``agent_threads.side_chat_of``), which the owner's lists
+        leave out. A side chat of a side chat belongs to the same conversation.
+        A replay keeps the child its key made, marked as it was.
         """
         ...
 

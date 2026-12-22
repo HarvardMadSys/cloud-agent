@@ -25,7 +25,12 @@ class FileActivityQueries(Protocol):
         cursor: str | None,
         limit: int,
     ) -> FileActivityView | None:
-        """One page of the caller's conversation, or None when it is not theirs."""
+        """One page of the caller's conversation's File Activity, or None when it is not theirs.
+
+        The cursor is bound to this conversation, sort, filter and search, so a
+        page from another list is refused instead of continuing from a
+        position that means something else.
+        """
         ...
 
     async def file_operations(
@@ -37,5 +42,5 @@ class FileActivityQueries(Protocol):
         cursor: str | None,
         limit: int,
     ) -> FileOperationsPage | None:
-        """One page of one file's recorded operations, or None when not theirs."""
+        """One page of one file's recorded operations, newest first, or None when not theirs."""
         ...

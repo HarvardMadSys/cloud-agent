@@ -43,6 +43,9 @@ class GitHubRelayRepository(Protocol):
         """Record a pull request GitHub created for this conversation.
 
         Idempotent per ``(thread_id, repo, number)``: a retried creation, or
-        the same pull request reported twice, keeps the first record.
+        the same pull request reported twice, keeps the first record. The turn
+        that opened it names it as its ``published_pr_url``, which keeps the
+        first pull request that turn opened; writing it bumps the job's
+        revision, which is what tells the owner's open tabs to read it.
         """
         ...
