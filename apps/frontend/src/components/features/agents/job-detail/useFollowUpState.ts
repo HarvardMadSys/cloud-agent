@@ -13,13 +13,8 @@ import type { FollowUpSubmission } from './runRecovery';
 import { inheritedFrom, useJobComposerSettings } from './useJobComposerSettings';
 
 /**
- * What the follow-up composer holds for the next message: the chosen skills,
- * the goal guidance, the box and its file reading, the model settings,
- * attachments, MCP and SSH choices, what is being sent and the guards that
- * keep two sends apart, the turn whose action message (Watch PR, Resume or
- * Retry) was accepted, and the last action's error. The turn the message
- * follows comes with it, since its skills, model and effort are what an
- * unchanged choice inherits.
+ * What the follow-up composer holds for the next message, and the guards that keep two sends
+ * apart.
  */
 export function useFollowUpState({
   job,
@@ -33,22 +28,19 @@ export function useFollowUpState({
   t: Translator;
 }) {
   const [chosenSkills, setChosenSkills] = useState<SelectedSkillApi[] | null>(null);
-  // What to say when `/goal` was typed with nothing after it. Guidance, not a
-  // failure: nothing was created and nothing was sent.
+  // What to say when `/goal` was typed with nothing after it.
   const [goalHint, setGoalHint] = useState<string | null>(null);
   const followUpBox = useRef<HTMLTextAreaElement | null>(null);
   const [readingFiles, setReadingFiles] = useState(false);
-  // Follow-ups append to the thread's latest turn, even from an older URL, and
-  // an omitted skill set, model (with its source) or effort is inherited from it.
+  // Follow-ups append to the thread's latest turn, even from an older URL, and inherit what they
+  // omit from it.
   const parentTurn = laterTurn(threadJobs, job.turnNo);
   const inheritedSkills = parentTurn ? (parentTurn.skills ?? []) : (job.skills ?? []);
   const inherited = inheritedFrom(parentTurn, job);
-  // Unsent choices (skills here; model and effort in the composer settings) belong
-  // to the conversation, even when a PR action advances it without the draft.
+  // Unsent choices belong to the conversation, even when a PR action advances it.
   useEffect(() => setChosenSkills(null), [threadId]);
-  // The same rule for the goal guidance. This component is deliberately not
-  // remounted when the conversation moves to its next turn, so anything that
-  // belongs to *one* message has to be reset explicitly when that turn does.
+  // The hint belongs to one message, and this component is not remounted when the conversation
+  // moves to its next turn.
   useEffect(() => setGoalHint(null), [job.id]);
   const settings = useJobComposerSettings(job, inherited);
   const { config } = settings;
@@ -62,7 +54,7 @@ export function useFollowUpState({
   const [actionAcceptedJobId, setActionAcceptedJobId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   return {
-    /** The conversation's later turn the message follows, when the page shows an earlier one. */
+    /** The conversation's later turn, when the page shows an earlier one. */
     parentTurn,
     inherited,
     chosenSkills,

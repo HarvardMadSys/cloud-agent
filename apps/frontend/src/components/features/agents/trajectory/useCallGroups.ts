@@ -1,9 +1,8 @@
 'use client';
 
-// Which groups of repeated calls are open. A group starts folded, unless one
-// of its calls failed or is still going, or a live run is on it. It then
-// changes only when the reader folds or opens it, or when something reaches a
-// call inside. A search or filter has no groups: its matches are rows.
+// Which groups of repeated calls are open. A group starts folded, unless one of its calls failed or
+// is still going, or a live run is on it, and changes only when the reader folds or opens it, or
+// when something reaches a call inside.
 
 import { useCallback, useState } from 'react';
 

@@ -12,7 +12,7 @@ import { RUNNING_JOB } from '@/test/agentJobs';
 
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 import { TranscriptFold } from './transcriptFold';
-import { createTurnLogProjector, readTurnLog } from './turnLog';
+import { createTurnLogProjector } from './turnLog';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -62,10 +62,8 @@ function streamSnapshots(seed: number, steps: number) {
 }
 
 describe('a running turn projected as it streams', () => {
-  // Each of these streams records every event kind, a repeated id, an attempt
-  // out of order, every job state and a turn with no attempt. Streams 1 and 3
-  // to 8 ran here before: 3, 4 and 5 had no turn without an attempt, and 1, 6
-  // and 8 reached no code that these two and the page adapter test below miss.
+  // Each stream records every event kind, a repeated id, an attempt out of order, every job state
+  // and a turn with no attempt.
   it.each([2, 7])('reads the same as the log read whole, for random stream %i', (seed) => {
     const snapshots = streamSnapshots(seed, 400);
     const append = vi.spyOn(TranscriptFold.prototype, 'append');
@@ -75,7 +73,7 @@ describe('a running turn projected as it streams', () => {
     append.mockRestore();
 
     snapshots.forEach(({ job, events }, step) => {
-      expect(projected[step], `step ${step}`).toEqual(readTurnLog(job, events));
+      expect(projected[step], `step ${step}`).toEqual(createTurnLogProjector()(job, events));
     });
     // Read whole at every step, the log would fold this many events.
     const whole = snapshots.reduce((sum, { events }) => sum + events.length, 0);
@@ -103,8 +101,7 @@ describe('a running turn projected as it streams', () => {
         { id: 3, job_id: JOB.id, role: 'assistant', content: 'durable', created_at: null },
       ],
     };
-    // As useAgentJob holds them: a streamed event keeps its object, and the
-    // conversation's log grows by it; a reload replaces both.
+    // As useAgentJob holds them: a streamed event keeps its object; a reload replaces both.
     const rows = new Map<AgentJobEventApi, AgentThreadEventApi>();
     const own = (event: AgentJobEventApi) => {
       const row = rows.get(event) ?? {
@@ -163,8 +160,6 @@ describe('reading a running turn', () => {
       adapt(JOB, { events });
       readsAt.push(reads);
     }
-    // Reading the whole log at every step reads the first half again for
-    // each event of the second; reading what was appended does not.
     const firstHalf = readsAt[299];
     const secondHalf = readsAt[599] - readsAt[299];
     expect(secondHalf).toBeLessThan(firstHalf * 2);

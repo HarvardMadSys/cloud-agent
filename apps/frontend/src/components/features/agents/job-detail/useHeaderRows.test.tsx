@@ -52,7 +52,6 @@ describe('headerRows', () => {
     const wide = 2 * from;
     expect(headerRows({ ...still, oneRow: true, width: wide, cutTitle: least - 1 })).toBe(false);
     expect(headerRows({ ...still, oneRow: true, width: wide, cutTitle: least })).toBe(true);
-    // A title that shows whole is not short, however narrow it is.
     expect(headerRows({ ...still, oneRow: true, width: wide })).toBe(true);
     expect(headerRows({ ...still, oneRow: false, width: wide - 1, needs: wide })).toBe(false);
     expect(headerRows({ ...still, oneRow: false, width: wide, needs: wide })).toBe(true);
@@ -60,9 +59,8 @@ describe('headerRows', () => {
 });
 
 /**
- * jsdom lays nothing out. These stand in for what the hook reads: the
- * header's width, and a title of 600px beside controls of `rest` px in one
- * row, cut short where the row leaves it less.
+ * jsdom lays nothing out: a title of 600px beside controls of `rest` px, cut short where the row
+ * leaves less.
  */
 let width = 0;
 let rest = 934;
@@ -83,7 +81,6 @@ class Observer {
   }
 }
 
-/** The probe resizes: the header's width or the root font size changed. */
 function resize(to = width) {
   width = to;
   act(() => {
@@ -152,7 +149,6 @@ function Header() {
 
 const stopped: ListMotion = { moving: false, pageGrowth: () => null };
 
-/** The header beside a task list that moves as the layout's `ListMotion` says. */
 function show() {
   const view = render(
     <SidebarMotionSignal.Provider value={stopped}>
@@ -210,7 +206,6 @@ describe('useHeaderRows', () => {
     resize(fits + 10);
     resize(from - 1);
     expect(rows()).toBe('two');
-    // The animation has reached its end and is held there.
     resize(from);
     expect(rows()).toBe('two');
 
@@ -251,11 +246,9 @@ describe('useHeaderRows', () => {
     closing.state.end = from;
     resize();
     expect(rows()).toBe('two');
-    // Cut short where it started, as when the window becomes a phone's.
     move(stopped);
     expect(rows()).toBe('two');
 
-    // Turned back by the reader: the motion goes on, to the other end.
     resize(from);
     expect(rows()).toBe('one');
     const opening = motion();
@@ -308,7 +301,6 @@ describe('useHeaderRows', () => {
     show();
     expect(rows()).toBe('one');
 
-    // A wider font loads, and the title is cut short.
     rest = width - 50;
     act(() => {
       fonts.dispatchEvent(new Event('loadingdone'));

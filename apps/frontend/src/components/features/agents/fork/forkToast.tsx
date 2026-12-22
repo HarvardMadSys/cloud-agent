@@ -9,11 +9,7 @@ export function showForkProgress(t: Translator): string {
   return toast.loading(t('fork.creating'));
 }
 
-/**
- * Say the fork is ready, in place of its progress, with a link to it. The page
- * that asked opens the fork itself; one the owner has left since does not, and
- * the link is how they get there.
- */
+/** The link is for an owner who has left the page that would open the fork itself. */
 export function showForkReady(progress: string, forkJobId: string, t: Translator): void {
   toast.success(
     (shown) => (

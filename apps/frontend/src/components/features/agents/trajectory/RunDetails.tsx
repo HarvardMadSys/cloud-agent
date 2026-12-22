@@ -1,12 +1,5 @@
 'use client';
 
-// Run details, scoped to one turn.
-//
-// The previous drawer described "the run" while the page could move on to a
-// later turn, so its numbers silently changed meaning. This one is opened from
-// a specific turn and reads that job only: its own status, its own attempts,
-// its own ledger snapshot.
-
 import { apiRepo } from '@/lib/temporaryWorkspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -35,13 +28,9 @@ import { RunUsageTab } from './RunUsageTab';
 import type { RunTab } from './trajectoryInspectorTabs';
 
 /**
- * Cache `next` for a job unless what is cached is newer, and return what is
- * kept. Every write goes through here: a read and a push can arrive in any
- * order, and their versions say which is newer.
- *
- * Snapshots live in the signed-in owner's read scope, so they are dropped when
- * that scope is replaced by a sign-out or an account switch; the panel keeps
- * no usage across owners.
+ * Cache `next` for a job unless what is cached is newer, and return what is kept: a read and a
+ * push can arrive in any order. Snapshots live in the signed-in owner's read scope, so no usage is
+ * kept across owners.
  */
 function rememberUsage(
   reads: AgentReadScope,
@@ -64,8 +53,7 @@ function useJobUsage(jobId: string): {
   const cached = reads.getUsage(jobId);
   const [usage, setUsage] = useState<AgentJobUsageApi | null>(cached ?? null);
   const [loaded, setLoaded] = useState(cached !== undefined);
-  // Translated as it is returned, so the read below needs no `t`: a change of
-  // language re-renders the panel and neither aborts nor repeats a read.
+  // Translated as it is returned, so a change of language neither aborts nor repeats a read.
   const [error, setError] = useState<Message | null>(null);
   const [read, setRead] = useState(0);
   const requested = useRef(false);
@@ -73,12 +61,12 @@ function useJobUsage(jobId: string): {
   // The scope this render joined; an answer that outlives it is dropped.
   const readsRef = useRef(reads);
   readsRef.current = reads;
-  // Raised by each usage pushed for this job without a version: a read that
-  // left before it is taken to be older, and is dropped.
+  // Raised by each usage pushed for this job without a version: a read that left before it is taken
+  // to be older, and is dropped.
   const pushes = useRef(0);
 
-  // A scope replaced by a sign-out or an account switch aborts this read and
-  // re-reads inside the owner's own scope.
+  // A scope replaced by a sign-out or an account switch aborts this read and re-reads inside the
+  // owner's own scope.
   useEffect(() => {
     if (currentJob.current !== jobId) {
       currentJob.current = jobId;
@@ -110,8 +98,8 @@ function useJobUsage(jobId: string): {
     return () => controller.abort();
   }, [jobId, read, reads]);
 
-  // A pushed change to this job's usage is shown as sent, or read at once when
-  // it came without a value: it is the server saying there is something new.
+  // A pushed change to this job's usage is shown as sent, or read at once when it came without a
+  // value.
   useEffect(
     () =>
       onAgentRecordsChanged((change) => {
@@ -134,17 +122,9 @@ function useJobUsage(jobId: string): {
 }
 
 /**
- * The number each of a turn's attempts has within the turn, by its id, as far
- * as the page knows it. Events name their attempt by its id, which counts
- * every attempt the service has run.
- *
- * The turn's record numbers the attempts it lists, as Overview shows them,
- * but only the turn's own read carries them: a row from the thread's read
- * lists none. The turn the page has loaded numbers the attempts its events
- * show, as the conversation does, and fills in what the record leaves out:
- * all of it while the turn's row is not in hand, or an attempt that started
- * after the row was read. A number the record gives one attempt is never
- * given to another.
+ * The number each of a turn's attempts has within the turn, by its id, as far as the page knows
+ * it. The turn's own record numbers the attempts it lists; the turn the page has loaded fills in
+ * what that leaves out. A number the record gives one attempt is never given to another.
  */
 export function turnAttemptNumbers(
   record: AgentJobApi | null | undefined,
@@ -185,8 +165,7 @@ export function RunDetails({
   const idPrefix = `run-${jobId}`;
   const { usage, loaded, error } = useJobUsage(jobId);
   const [restarting, setRestarting] = useState(false);
-  // A Message, like the usage error: said in the language on screen, not the
-  // one it was set in.
+  // A Message, so it is said in the language on screen, not the one it was set in.
   const [restartError, setRestartError] = useState<Message | null>(null);
 
   const runEvents = useMemo(
@@ -203,10 +182,8 @@ export function RunDetails({
     return [...grouped.entries()].sort(([a], [b]) => a - b);
   }, [runEvents]);
 
-  // The loaded conversation can describe a different turn while a historical
-  // row is unavailable. It must never supply that turn's status or metadata.
-  // When it is this turn, it stands in for a missing row, and numbers the
-  // attempts the row does not list.
+  // The loaded conversation can describe a different turn, and must never supply that turn's status
+  // or metadata.
   const loadedTurn = fallback?.id === jobId ? fallback : null;
   const facts = runFacts(job, loadedTurn, t);
   const { turnFallback, repo, prompt, model } = facts;

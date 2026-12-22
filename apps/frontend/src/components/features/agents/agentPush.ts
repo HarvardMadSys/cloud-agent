@@ -1,13 +1,8 @@
 'use client';
 
-// What this tab has been told by the owner's change stream, shared by every
-// list and page in it: whether pushes are flowing, the newest value of each
-// pushed job and conversation, and a batched "these records changed" signal.
-//
-// Lists answer the signal by reading their page again; an open conversation
-// patches the fields it was sent, and its usage line shows the usage it was
-// sent. Either way the clocks they used to read on stay, much slower, for when
-// pushes are not flowing.
+// What this tab has been told by the owner's change stream: whether pushes are flowing, the newest
+// value of each pushed job and conversation, and a batched "these records changed" signal. Lists
+// poll much slower while pushes flow.
 import { useEffect, useSyncExternalStore } from 'react';
 
 import type { AgentJobApi, AgentJobUsageApi } from '@/lib/api/agents';
@@ -26,17 +21,13 @@ import {
 } from './accountLeader';
 import { isActiveJobState } from './conversationJob';
 
-/** How a list re-reads while pushes flow: a backstop, not the way it learns. */
+/** How a list re-reads while pushes flow: a backstop. */
 export const PUSH_FALLBACK_POLL_MS = 60_000;
 /** Changes that land together are delivered together, so a list reads once. */
 export const PUSH_BATCH_MS = 300;
 /**
- * How long a dropped stream still counts as live while it reconnects.
- *
- * The server ends every stream within its cap, about every 14 minutes, and the
- * tab says hello again a second or so later. That hello has every list read
- * again anyway, so a reconnect within the grace leaves `live` alone; a stream
- * still down at its end is not live.
+ * How long a dropped stream still counts as live while it reconnects: the server ends every stream
+ * within its cap, about every 14 minutes.
  */
 export const PUSH_LIVE_GRACE_MS = 5_000;
 
@@ -44,23 +35,12 @@ export interface AgentRecordsChange {
   jobs: AgentJobChangeApi[];
   threads: AgentThreadChangeApi[];
   /**
-   * Conversations in `threads` whose pushes in this batch moved only their
-   * activity time, as each stored answer does: a page that reads a
-   * conversation's rows for what a push leaves out can skip these.
-   *
-   * A goal written elsewhere moves the activity time too, but also the goal's
-   * revision, so it is never one. Nor is a push more than one revision on from
-   * the last: it merged an answer with another write, which may have changed
-   * what the push leaves out. Nor is the first push for a conversation, or the
-   * first after a gap: there is nothing to compare it with.
+   * Conversations in `threads` whose pushes in this batch moved only their activity time, as each
+   * stored answer does, so a page can skip reading them again.
    */
   activityOnly: string[];
-  /** Jobs whose usage changed. */
   usage: string[];
-  /**
-   * The newest usage sent for those jobs, by job. A job in `usage` without one
-   * here is read again.
-   */
+  /** The newest usage sent for those jobs. A job in `usage` without one here is read again. */
   usageValues: Record<string, AgentJobUsageApi>;
   /** Conversations whose waiting messages changed. */
   queues: string[];
@@ -85,13 +65,11 @@ const recordListeners = new Set<(change: AgentRecordsChange) => void>();
 const latestJobs = new Map<string, AgentJobChangeApi>();
 const latestThreads = new Map<string, AgentThreadChangeApi>();
 
-/** A value `===` compares whole. */
 type Flat = string | number | boolean | null | undefined;
 
 /**
- * A conversation's push as `onlyActivityMoved` compares it: field by field,
- * with `===`. That is enough only while every field is a flat value, and a
- * field that is not one fails to compile here.
+ * `onlyActivityMoved` compares pushes with `===`; a field that is not a flat value fails to
+ * compile here.
  */
 type ComparedThread<T extends { [K in keyof T]: Flat } = AgentThreadChangeApi> = T;
 
@@ -124,7 +102,6 @@ function queue(update: (change: AgentRecordsChange) => void): void {
   flushTimer ??= setTimeout(flush, PUSH_BATCH_MS);
 }
 
-/** Keep `change` only if it is newer than what this tab already holds. */
 function newer<T extends { id: string; revision?: number; deleted?: boolean }>(
   held: Map<string, T>,
   change: T,
@@ -150,16 +127,12 @@ export function setAgentPushLive(next: boolean): void {
   for (const listener of [...liveListeners]) listener();
 }
 
-/** Call `listener` whenever `isAgentPushLive` changes. Returns the function that stops. */
 export function onAgentPushLiveChanged(listener: () => void): () => void {
   liveListeners.add(listener);
   return () => liveListeners.delete(listener);
 }
 
-/**
- * Whether pushes are flowing in this tab, or reconnecting within
- * `PUSH_LIVE_GRACE_MS`; lists poll slowly while they are.
- */
+/** Whether pushes are flowing in this tab, or reconnecting within `PUSH_LIVE_GRACE_MS`. */
 export function useAgentPushLive(): boolean {
   return useSyncExternalStore(onAgentPushLiveChanged, isAgentPushLive, () => false);
 }
@@ -185,16 +158,12 @@ export function receiveThreadChange(change: AgentThreadChangeApi): void {
   });
 }
 
-/** What a conversation's push says about when it was last active, and nothing else. */
 const ACTIVITY_FIELDS: ReadonlySet<string> = new Set(['revision', 'updated_at']);
 
 /**
- * Whether `change` moved the activity time `shown` had, and showed nothing new besides.
- *
- * Each stored answer moves its conversation's revision by exactly one. A write
- * that changes nothing the push shows, such as the queue resumed while a turn
- * runs, moves it too: a push further on than one merged an answer with
- * another write, and is not an answer's.
+ * Whether `change` moved the activity time `shown` had and nothing else. Each write moves the
+ * revision by one, so a push further on than one merged an answer with another write, and is not
+ * an answer's.
  */
 function onlyActivityMoved(shown: ComparedThread | undefined, change: ComparedThread): boolean {
   if (!shown || shown.deleted || change.deleted) return false;
@@ -204,7 +173,6 @@ function onlyActivityMoved(shown: ComparedThread | undefined, change: ComparedTh
   return [...fields].every(
     (field) =>
       ACTIVITY_FIELDS.has(field) ||
-      // `===` compares each field whole: `ComparedThread` holds flat values only.
       shown[field as keyof ComparedThread] === change[field as keyof ComparedThread],
   );
 }
@@ -229,15 +197,9 @@ export function receiveSync(): void {
 }
 
 /**
- * Lay the newest pushed values over a job read from the API.
- *
- * A read that left before a change and arrived after its push must not put the
- * old title or state back; each row's revision says which of the two is newer.
- *
- * A push never ends a turn that is still active in the read. That turn's own
- * event stream does, after delivering its last events, and the reload it ends
- * with brings everything the push carried: ending it here would close that
- * stream before them.
+ * Lay the newest pushed values over a job read from the API; each row's revision says which is
+ * newer. A push never ends a turn that is still active in the read: that turn's own event stream
+ * does, after delivering its last events.
  */
 export function overlayPushed(job: AgentJobApi): AgentJobApi {
   let result = job;
@@ -275,11 +237,8 @@ export function overlayPushed(job: AgentJobApi): AgentJobApi {
 }
 
 /**
- * Whether `candidate` is an older read of a job's usage than `shown`.
- *
- * A read the tab asked for and one it was pushed can arrive in either order;
- * each carries its snapshot's version, and the greater saw everything the
- * lesser did. Without versions on both, nothing is known to be older.
+ * Whether `candidate` is an older read of a job's usage than `shown`, by their snapshots'
+ * versions.
  */
 export function isOlderUsage(
   candidate: AgentJobUsageApi,
@@ -307,7 +266,6 @@ type PushRelay =
   | { type: 'push-hint'; kind: AgentChangeHint; id: string; usage?: AgentJobUsageApi }
   | { type: 'push-live'; live: boolean };
 
-/** Hold the stream in this tab, and tell the account's other tabs what it says. */
 function holdChangeStream(relay: AccountLink | null): () => void {
   resetAgentPush();
   const tell = (message: PushRelay) => relay?.post(message);
@@ -316,7 +274,6 @@ function holdChangeStream(relay: AccountLink | null): () => void {
     clearTimeout(grace);
     grace = undefined;
   };
-  // This tab and every one following it stop being live together.
   const stopLive = () => {
     endGrace();
     setAgentPushLive(false);
@@ -343,9 +300,8 @@ function holdChangeStream(relay: AccountLink | null): () => void {
       receiveHint(kind, id, usage);
       tell({ type: 'push-hint', kind, id, usage });
     },
-    // A routine end says hello again within the grace, and the pollers keyed
-    // on `live` would otherwise each read twice more for nothing. The grace
-    // runs from the first drop: retries that fail within it do not extend it.
+    // A routine end says hello again within the grace. Retries that fail within it do not extend
+    // it.
     onDisconnect: () => {
       if (isAgentPushLive()) grace ??= setTimeout(stopLive, PUSH_LIVE_GRACE_MS);
     },
@@ -353,8 +309,6 @@ function holdChangeStream(relay: AccountLink | null): () => void {
     // Given up for good: nothing will say hello again.
     if (!controller.signal.aborted) stopLive();
   });
-  // A tab that starts following asks whether pushes are flowing. During a
-  // grace it is told they are, and told otherwise with the rest if it runs out.
   const unlisten = relay?.listen((message) => {
     if (message.type === 'join') tell({ type: 'push-live', live: isAgentPushLive() });
   });
@@ -366,7 +320,6 @@ function holdChangeStream(relay: AccountLink | null): () => void {
   };
 }
 
-/** Take what the leading tab's stream says as if this tab had heard it. */
 function followChangeStream(link: AccountLink): () => void {
   resetAgentPush();
   const unlisten = link.listen((received: AccountMessage) => {
@@ -378,9 +331,7 @@ function followChangeStream(link: AccountLink): () => void {
     else if (message.type === 'push-thread') receiveThreadChange(message.change);
     else if (message.type === 'push-hint') receiveHint(message.kind, message.id, message.usage);
     else if (message.type === 'push-live') setAgentPushLive(message.live);
-    // A tab that took over pushes nothing until its own stream says hello,
-    // and that hello has every tab read its lists again. A takeover follows a
-    // tab closing or crashing, not the stream's routine end: it has no grace.
+    // A tab that took over pushes nothing until its own stream says hello.
     else if (message.type === 'leader') setAgentPushLive(false);
   });
   link.post({ type: 'join' });
@@ -391,12 +342,8 @@ function followChangeStream(link: AccountLink): () => void {
 }
 
 /**
- * Hold the signed-in owner's change stream for every tab of the account.
- *
- * Mounted once by the agents shell. One tab per account holds the stream and
- * relays it to the others (`accountLeader.ts`); where the browser cannot
- * coordinate tabs, each tab holds its own. Where the deployment pushes nothing
- * the stream ends at once and every list keeps its own clock.
+ * Hold the signed-in owner's change stream for every tab of the account: one tab holds it and
+ * relays it (`accountLeader.ts`), or each its own where the browser cannot coordinate tabs.
  */
 export function useAgentChangeStream(userId: string | undefined): void {
   const link = useAccountLink(userId);

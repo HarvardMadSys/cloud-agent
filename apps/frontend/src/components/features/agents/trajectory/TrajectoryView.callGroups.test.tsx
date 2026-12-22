@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { storedOnClock } from '@/test/storedEvents';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -12,10 +13,6 @@ import { TrajectoryView } from './TrajectoryView';
 import type { StepFilter } from './trajectoryNavigation';
 import { buildTrajectorySteps } from './trajectorySteps';
 
-// Calls of one tool in a row, by one message, read as one line that says how
-// many there were. Whatever reaches a call inside opens the group, and a
-// search or a filter lists its matches as rows.
-
 vi.mock('@/lib/api/agents', () => ({
   AGENT_TRAJECTORY_TIMING_BATCH_SIZE: 100,
   getAgentTrajectoryTimings: vi.fn().mockRejectedValue(new Error('not measured')),
@@ -24,19 +21,8 @@ vi.mock('@/lib/api/agents', () => ({
 afterEach(cleanup);
 
 let id = 0;
-function event(event_type: string, payload: Record<string, unknown>): AgentThreadEventApi {
-  id += 1;
-  return {
-    id,
-    seq: id,
-    attempt_id: 1,
-    job_id: 'job-1',
-    turn_no: 1,
-    event_type,
-    payload,
-    created_at: new Date(Date.UTC(2026, 7, 19, 10, 0, id)).toISOString(),
-  } as AgentThreadEventApi;
-}
+const event = (type: string, payload: Record<string, unknown>) =>
+  storedOnClock((id += 1), type, payload);
 /** A call the message `usage` made, and its result. */
 function call(callId: string, name: string, usage: string, input: unknown, is_error = false) {
   return [
@@ -142,7 +128,6 @@ describe('repeated calls in the step list', () => {
 
   it('is reached by j, which opens it on the way', () => {
     render(<Harness />);
-    // The steps in order: the prompt, the message that read, then its four reads.
     for (let press = 0; press < 3; press += 1) fireEvent.keyDown(document.body, { key: 'j' });
     expect(group()).toHaveAttribute('aria-expanded', 'true');
     expect(row('r1')).toHaveAttribute('aria-current', 'true');

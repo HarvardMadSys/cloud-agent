@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { agentConfig, offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
-import { terminalListing } from '@/test/terminals';
-import { soleTurnConversationState } from '@/test/conversationState';
+import { navigation, pageConfig, threadQueue } from '@/test/jobDetailPage';
+import { deferred } from '@/test/deferred';
+import { displayJob } from '@/test/displayJob';
+import { offering, undeclaredEfforts } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -22,95 +23,24 @@ import { JobDetail } from './JobDetail';
 import { forgetRememberedDefaults } from './conversation/transcriptPresentation';
 import type { AgentJob } from './types';
 
-const navigation = vi.hoisted(() => ({ push: vi.fn() }));
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => navigation,
-  usePathname: () => '/job-first',
-}));
-
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  getAgentConfig: vi.fn(),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
-  getAgentJobFiles: vi.fn().mockResolvedValue({ path: '', kind: 'directory', entries: [] }),
-  getAgentJobGit: vi.fn().mockResolvedValue({ available: false }),
-  getAgentJobGitMetadata: vi.fn().mockResolvedValue({
-    available: false,
-    branch: '',
-    changes: [],
-    change_count: 0,
-  }),
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [], attempt_id: 1 }),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue({ skills: [] }) }));
-
-vi.mock('@/lib/api/attachments', () => ({
-  uploadAttachment: vi.fn(),
-  deleteAttachment: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  getThreadQueue: vi.fn(),
-  submitThreadMessage: vi.fn(),
-  sendPendingMessageNow: vi.fn(),
-}));
-
 function job(threadId = 'thread-first', overrides: Partial<AgentJob> = {}): AgentJob {
-  return {
+  return displayJob({
     id: `job-${threadId}`,
-    turnNo: 1,
     threadId,
-    title: 'Current task',
-    prompt: 'Fix the issue',
     state: 'running',
-    conversationState: soleTurnConversationState(overrides.state ?? 'running'),
-    repo: 'owner/repository',
-    baseRef: 'dev',
-    baseSha: 'abcdef1',
-    branch: 'agent/task',
-    runtime: 'claude-code',
-    model: 'qwen-test',
-    modelConnectionId: TEST_CONNECTION,
-    sandbox: 'container',
-    attempts: [{ no: 1, status: 'live' }],
-    currentAttemptNo: 1,
-    events: [],
-    diffFiles: [],
-    diffStat: { add: 0, del: 0 },
-    gates: [],
     ...overrides,
-  };
+  });
 }
 
 function queue(threadId: string, overrides: Partial<ThreadQueueApi> = {}): ThreadQueueApi {
-  return {
+  return threadQueue({
     thread_id: threadId,
-    pending_messages: [],
-    queue_paused_reason: null,
     latest_job_id: `job-${threadId}`,
     latest_turn_no: 1,
     latest_job_state: 'running',
     mid_turn_input_supported: true,
     ...overrides,
-  };
+  });
 }
 
 function pending(prompt: string, overrides: Partial<PendingMessageApi> = {}): PendingMessageApi {
@@ -127,30 +57,11 @@ function pending(prompt: string, overrides: Partial<PendingMessageApi> = {}): Pe
   };
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
-
 beforeEach(() => {
   localStorage.clear();
   forgetRememberedDefaults();
   sessionStorage.clear();
   vi.clearAllMocks();
-  vi.mocked(getAgentConfig).mockResolvedValue(
-    agentConfig({
-      repos: ['owner/repository'],
-      runtimes: ['claude-code'],
-      ...offering(['qwen-test']),
-      github_connected: true,
-      github_install_url: null,
-    }),
-  );
   vi.mocked(getThreadQueue)
     .mockReset()
     .mockImplementation(async (threadId) => queue(threadId));
@@ -223,7 +134,6 @@ describe('conversation work details', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Standard' }));
     expect(details).toHaveAccessibleName('Activity: Standard');
     expect(activity.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
-    // Each chip names its tool, then what the call ran on.
     expect(activity.getByTitle(/^Read: src\/main\.ts · /)).toBeVisible();
     expect(activity.getByText('src/main.ts')).toBeVisible();
     expect(activity.getByTitle(/^Bash: npm test · /)).toBeVisible();
@@ -440,7 +350,6 @@ describe('visible send modes', () => {
     const steer = await screen.findByRole('button', { name: 'Steer now' });
     const box = screen.getByLabelText('Add a follow-up');
     expect(box).toHaveAttribute('placeholder', 'Add a message for the agent, / for commands');
-    // It joins the run at the agent's next tool call; Queue waits for the run's end.
     expect(steer).toHaveAccessibleDescription(
       /^Redirect the agent now: it reads this before its next tool call — /,
     );
@@ -448,7 +357,6 @@ describe('visible send modes', () => {
     expect(screen.getByRole('button', { name: 'Queue' })).toHaveAccessibleDescription(
       'Send after the current run finishes',
     );
-    // The agent by its name, not its id.
     expect(box).toHaveAccessibleDescription(/^Continues with Claude Code/);
   });
 
@@ -476,12 +384,9 @@ describe('visible send modes', () => {
   it('queues, never steers, a draft that chose another model or source', async () => {
     const mine = 'mconn_0123456789abcdef0123456789abcdef';
     vi.mocked(getAgentConfig).mockResolvedValue(
-      agentConfig({
-        repos: ['owner/repository'],
-        runtimes: ['claude-code'],
-        model_connections_enabled: true,
+      pageConfig({
         model_connections: [
-          ...(offering(['qwen-test']).model_connections ?? []),
+          ...offering(['qwen-test']).model_connections,
           {
             id: mine,
             name: 'Other',
@@ -490,8 +395,6 @@ describe('visible send modes', () => {
             model_efforts: undeclaredEfforts({ 'qwen-test': ['claude-code'] }),
           },
         ],
-        github_connected: true,
-        github_install_url: null,
       }),
     );
     vi.mocked(submitThreadMessage).mockResolvedValue({
@@ -500,11 +403,9 @@ describe('visible send modes', () => {
     });
     render(<JobDetail job={job()} userId="alice" />);
     await screen.findByRole('button', { name: 'Steer now' });
-    // The standing help sits in Prompt options; the box is still described by it.
     expect(screen.getByLabelText('Add a follow-up')).toHaveAccessibleDescription(
       /to add to this run/,
     );
-    // The same model ID on another connection is another source, billed elsewhere.
     fireEvent.click(screen.getByLabelText('Model for this run'));
     fireEvent.click(screen.getByRole('option', { name: 'qwen-test · Other' }));
     expect(screen.queryByRole('button', { name: 'Steer now' })).not.toBeInTheDocument();

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { stored as storedEvent } from '@/test/storedEvents';
 import {
   blockOf,
   resultTextOf,
@@ -10,23 +10,12 @@ import {
   usageOf,
 } from './trajectoryStepRecords';
 
-function stored(
+const stored = (
   id: number,
-  event_type: string,
+  type: string,
   payload: Record<string, unknown> | null,
   created_at: string | null = null,
-): AgentThreadEventApi {
-  return {
-    id,
-    job_id: 'job-1',
-    turn_no: 1,
-    attempt_id: 2,
-    seq: id,
-    event_type,
-    payload,
-    created_at,
-  };
-}
+) => storedEvent(id, type, payload, { attempt_id: 2, created_at });
 
 const idle = { isAttemptActive: () => false };
 
@@ -202,11 +191,8 @@ describe('resultView', () => {
 describe('usageOf', () => {
   const NONE = {
     outputTokens: null,
-    inputTokens: null,
     reasoningTokens: null,
     contentTokens: null,
-    cacheReadTokens: null,
-    cacheWriteTokens: null,
   };
 
   it('reads nothing as unrecorded rather than zero', () => {
@@ -217,20 +203,17 @@ describe('usageOf', () => {
   it("reads each count from the latest record that states it, in a runtime's spellings", () => {
     const events = [
       stored(3, 'message', {
-        usage: { output_tokens: 9, prompt_tokens: 100, cached_tokens: 40, reasoning: 2 },
+        usage: { output_tokens: 9, reasoning: 2 },
       }),
       stored(1, 'message', {
-        usage: { completion_tokens: 1, text_tokens: 6, cache_creation_input_tokens: 5 },
+        usage: { completion_tokens: 1, text_tokens: 6 },
       }),
-      stored(2, 'thinking', { usage: { output_token_count: 4, cache_write_tokens: 7 } }),
+      stored(2, 'thinking', { usage: { output_token_count: 4 } }),
     ];
     expect(usageOf(events)).toEqual({
       outputTokens: 9,
-      inputTokens: 100,
       reasoningTokens: 2,
       contentTokens: 6,
-      cacheReadTokens: 40,
-      cacheWriteTokens: 7,
     });
     // The records keep their order; only the reading sorts them.
     expect(events.map((event) => event.id)).toEqual([3, 1, 2]);
@@ -238,28 +221,26 @@ describe('usageOf', () => {
 
   it('takes the first spelling a record states, and only finite non-negative counts', () => {
     const usage = {
-      input_tokens: -1,
-      input_token_count: Number.NaN,
-      prompt_tokens: 12,
       output_tokens: '5',
+      output_token_count: Number.NaN,
+      completion_tokens: 12,
       reasoning_tokens: 3,
       reasoning_output_tokens: 8,
-      cache_read_input_tokens: Number.POSITIVE_INFINITY,
-      content_tokens: 0,
+      content_tokens: -1,
+      text_tokens: 0,
     };
     expect(usageOf([stored(1, 'message', { usage })])).toEqual({
-      ...NONE,
-      inputTokens: 12,
+      outputTokens: 12,
       reasoningTokens: 3,
       contentTokens: 0,
     });
   });
 
   it("reads a pi usage record's payload as its counters, and skips attempt totals", () => {
-    const pi = stored(2, 'usage', { usage_id: 'm', input_tokens: 10, output_tokens: 5 });
+    const pi = stored(2, 'usage', { usage_id: 'm', output_tokens: 5 });
     const nested = stored(3, 'usage', { usage: { output_tokens: 6 } });
     const total = stored(4, 'usage', { usage_scope: 'attempt', output_tokens: 500 });
-    expect(usageOf([pi, total])).toEqual({ ...NONE, inputTokens: 10, outputTokens: 5 });
-    expect(usageOf([pi, nested])).toEqual({ ...NONE, inputTokens: 10, outputTokens: 6 });
+    expect(usageOf([pi, total])).toEqual({ ...NONE, outputTokens: 5 });
+    expect(usageOf([pi, nested])).toEqual({ ...NONE, outputTokens: 6 });
   });
 });

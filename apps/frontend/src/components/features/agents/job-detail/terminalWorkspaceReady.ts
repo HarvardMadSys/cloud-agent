@@ -5,9 +5,8 @@ import { isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
 
 /**
- * Whether the chat's Terminal tab can open a terminal: whenever no turn runs,
- * and during one only once its attempt has reported its workspace ready. There
- * is no container to open a terminal in before then.
+ * Whether the chat's Terminal tab can open a terminal: during a turn only once its attempt has
+ * reported its workspace ready, since there is no container before then.
  */
 export function useTerminalWorkspaceReady(job: AgentJob): boolean {
   const latestTerminalPhase = useMemo(() => {

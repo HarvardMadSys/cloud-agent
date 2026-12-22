@@ -5,11 +5,7 @@ import type { useAttachments } from '../attachments/useAttachments';
 import type { AgentJob } from '../types';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-/**
- * What the side chat says below its message box: that it waits for the main
- * task to finish, that it is archived or lost (with a button to discard what
- * was left unsent), and what failed, with restart and retry.
- */
+/** What the side chat says below its message box. */
 export function SideChatNotices({
   status,
   sendWhenReady,
@@ -36,9 +32,7 @@ export function SideChatNotices({
   setDraft: (draft: string) => void;
   attachments: Pick<ReturnType<typeof useAttachments>, 'entries'>;
   resetAttachments: () => void;
-  /** The side chat could not be opened. */
   error: string | null;
-  /** Its turn could not be loaded. */
   loadError: string | null;
   /** A `sideChat.*` key, or the service's words, from a send or stop. */
   actionError: string | null;
@@ -88,7 +82,6 @@ export function SideChatNotices({
   );
 }
 
-/** What the side chat waits for: the main task, and itself for a message held until then. */
 function SideChatProgress({ status, sendWhenReady }: { status: string; sendWhenReady: boolean }) {
   const t = useT();
   return (

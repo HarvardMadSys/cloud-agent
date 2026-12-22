@@ -19,7 +19,6 @@ vi.mock('../context/threadContextData', () => ({
   useOpenThreadContext: vi.fn(),
 }));
 
-// The line's words as an English reader sees them.
 const t: Translator = (key, vars) => translate('en', key, vars);
 
 function overview(statuses: Array<string | undefined>): ActivityOverview {
@@ -122,7 +121,6 @@ describe('ComposerStatusLine', () => {
     const { rerender } = render(line());
 
     const todos = screen.getByRole('button', { name: 'To-dos 2 of 4 done' });
-    // The name starts with the words shown, so a reader can say them to it.
     const shown = [...todos.querySelectorAll('span')].map((part) => part.textContent).join(' ');
     expect(shown).toBe('To-dos 2 of 4');
     expect(todos.getAttribute('aria-label')!.startsWith(shown)).toBe(true);
@@ -152,8 +150,6 @@ describe('ComposerStatusLine', () => {
     expect(dot).toHaveClass('motion-reduce:animate-none');
     expect(screen.getByRole('group', { name: 'Task totals' })).toContainElement(dot as HTMLElement);
 
-    // Queued, the steps before the agent's first output, finishing and
-    // stopping are all the run going on.
     const live: RunState[] = [
       'queued',
       'settingUp',
@@ -226,7 +222,6 @@ describe('ComposerStatusLine', () => {
       expect(todos()).toHaveClass('ui-pulse', 'motion-reduce:animate-none');
       act(() => vi.advanceTimersByTime(3000));
       expect(todos()).not.toHaveAttribute('data-fresh');
-      // With the pane open, the reader already sees the new to-do.
       rerender(pending(3, true));
       expect(todos()).not.toHaveAttribute('data-fresh');
     } finally {
@@ -248,7 +243,6 @@ describe('ComposerStatusLine', () => {
       expect(todos()).not.toHaveAttribute('data-fresh');
       rerender(pending(6, false));
       expect(todos()).not.toHaveAttribute('data-fresh');
-      // A to-do the agent adds once the page has read the conversation is news.
       rerender(pending(7, false));
       expect(todos()).toHaveAttribute('data-fresh', 'true');
       act(() => vi.advanceTimersByTime(3000));
@@ -287,7 +281,7 @@ describe('ComposerStatusLine', () => {
 });
 
 describe('ComposerStatusLine in Chinese', () => {
-  // Chinese loads on demand, and these tests read it synchronously.
+  // Loaded first: these tests read Chinese synchronously.
   beforeAll(async () => {
     await loadDictionary('zh-CN');
   });

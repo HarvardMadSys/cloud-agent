@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { rewritePrompt, type RewritePromptResult } from '@/lib/api/promptRewrite';
 import { APIError } from '@/lib/utils/errors';
+import { deferred } from '@/test/deferred';
 import { PromptRewrite } from './PromptRewrite';
 
 vi.mock('@/lib/api/promptRewrite', () => ({ rewritePrompt: vi.fn() }));
@@ -22,15 +23,7 @@ const OPTIMIZED = [
   '- Show revenue by week for the last 12 weeks.',
 ].join('\n');
 
-function deferred() {
-  let resolve!: (result: RewritePromptResult) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<RewritePromptResult>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
+type Deferred = ReturnType<typeof deferred<RewritePromptResult>>;
 
 function start() {
   fireEvent.click(screen.getByRole('button', { name: 'Improve prompt' }));
@@ -211,7 +204,7 @@ it('reverts to the owner’s own draft after improving the improved prompt again
 });
 
 it('leaves focus where the owner moved it while the result was on its way', async () => {
-  const request = deferred();
+  const request = deferred<RewritePromptResult>();
   rewrite.mockReturnValueOnce(request.promise);
   render(
     <>
@@ -227,7 +220,7 @@ it('leaves focus where the owner moved it while the result was on its way', asyn
 });
 
 it('drops a rewrite in flight once the draft is sent, and never offers its late result', async () => {
-  const request = deferred();
+  const request = deferred<RewritePromptResult>();
   const onApply = vi.fn();
   const onActiveChange = vi.fn();
   rewrite.mockReturnValueOnce(request.promise);
@@ -306,7 +299,7 @@ it('collects every clarification answer before generating and offering a compreh
 });
 
 it('blocks repeated requests while pending and cancels without offering a late response', async () => {
-  const request = deferred();
+  const request = deferred<RewritePromptResult>();
   rewrite.mockReturnValueOnce(request.promise);
   const onApply = vi.fn();
   const onActiveChange = vi.fn();
@@ -331,7 +324,7 @@ it('blocks repeated requests while pending and cancels without offering a late r
 // The progress used to be a line of its own beside the controls, which wrapped
 // under them and moved the composer down while the request ran.
 it('shows its progress inside the button, with Cancel beside it, and adds no line of its own', async () => {
-  const request = deferred();
+  const request = deferred<RewritePromptResult>();
   rewrite.mockReturnValueOnce(request.promise);
   render(<Composer onApply={vi.fn()} />);
   const controls = screen.getByRole('button', { name: 'Improve prompt' }).parentElement!;
@@ -360,7 +353,7 @@ it('shows its progress inside the button, with Cancel beside it, and adds no lin
 });
 
 it('says it is preparing questions in the button, then shows the work in Generate prompt', async () => {
-  const asked = deferred();
+  const asked = deferred<RewritePromptResult>();
   rewrite.mockReturnValueOnce(asked.promise);
   render(<Composer onApply={vi.fn()} />);
   fireEvent.click(screen.getByRole('checkbox', { name: 'Ask clarification questions first' }));
@@ -379,7 +372,7 @@ it('says it is preparing questions in the button, then shows the work in Generat
   fireEvent.change(screen.getByRole('textbox', { name: 'Which metrics matter?' }), {
     target: { value: 'Revenue' },
   });
-  const generated = deferred();
+  const generated = deferred<RewritePromptResult>();
   rewrite.mockReturnValueOnce(generated.promise);
   fireEvent.click(screen.getByRole('button', { name: 'Generate prompt' }));
   const generating = screen.getByRole('button', { name: 'Improving…' });
@@ -435,15 +428,14 @@ it('cancels clarification questions without changing the draft', async () => {
 // of all while a streaming turn keeps the page busy. Inside one `act` scope
 // the response is not drawn before the click.
 it.each([
-  ['questions', (request: ReturnType<typeof deferred>) => request.resolve(questions)],
-  ['an error', (request: ReturnType<typeof deferred>) => request.reject(new Error('Try later'))],
+  ['questions', (request: Deferred) => request.resolve(questions)],
+  ['an error', (request: Deferred) => request.reject(new Error('Try later'))],
   [
     'an improved prompt',
-    (request: ReturnType<typeof deferred>) =>
-      request.resolve({ kind: 'prompt', prompt: OPTIMIZED }),
+    (request: Deferred) => request.resolve({ kind: 'prompt', prompt: OPTIMIZED }),
   ],
 ])('cancels %s that landed just before Cancel was clicked', async (_, land) => {
-  const request = deferred();
+  const request = deferred<RewritePromptResult>();
   rewrite.mockReturnValueOnce(request.promise);
   const onActiveChange = vi.fn();
   render(<PromptRewrite {...initial} onApply={vi.fn()} onActiveChange={onActiveChange} />);
@@ -469,7 +461,7 @@ it.each([
 ])(
   'discards an outstanding response after the draft, model or source changes: %j',
   async (next) => {
-    const request = deferred();
+    const request = deferred<RewritePromptResult>();
     const onApply = vi.fn();
     const onActiveChange = vi.fn();
     rewrite.mockReturnValueOnce(request.promise);
@@ -580,7 +572,7 @@ it('preserves clarification answers after generation fails', async () => {
 });
 
 it('aborts on unmount and ignores a completed response', async () => {
-  const request = deferred();
+  const request = deferred<RewritePromptResult>();
   const onApply = vi.fn();
   const onActiveChange = vi.fn();
   rewrite.mockReturnValueOnce(request.promise);

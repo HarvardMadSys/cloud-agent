@@ -32,9 +32,8 @@ export function ActivityIcon() {
 }
 
 /**
- * Whether a click on a subagent card belongs to something inside it rather
- * than the card: its own controls, its expandable instructions, or the end of
- * selecting its text.
+ * Whether a click belongs to something inside a subagent card: its controls, its expandable
+ * instructions, or the end of selecting its text.
  */
 function ownClick(event: MouseEvent<HTMLElement>): boolean {
   const target = event.target as Element;
@@ -45,7 +44,6 @@ function ownClick(event: MouseEvent<HTMLElement>): boolean {
   );
 }
 
-/** The mark before a to-do: a check when completed, a dot while in progress, a ring otherwise. */
 function TodoMark({ status }: { status?: string }) {
   if (status === 'completed') {
     return (
@@ -76,7 +74,6 @@ function TodoMark({ status }: { status?: string }) {
   );
 }
 
-/** What else a to-do recorded: its description, its owner, what it waits on and what it blocks. */
 function TodoDetail({ id, task }: { id: string; task: ActivityTask }) {
   const t = useT();
   return (
@@ -114,8 +111,8 @@ function TodoDetail({ id, task }: { id: string; task: ActivityTask }) {
 }
 
 /**
- * One to-do: its mark, number, subject and status. A to-do with more recorded
- * (a description, an owner, what it blocks or waits on) opens to show it.
+ * A to-do with more recorded (a description, an owner, what it blocks or waits on) opens to show
+ * it.
  */
 function TodoRow({ task }: { task: ActivityTask }) {
   const t = useT();
@@ -136,7 +133,7 @@ function TodoRow({ task }: { task: ActivityTask }) {
       <span className="min-w-0 flex-1 break-words text-[13px] leading-5 text-foreground">
         {task.subject}
       </span>
-      {/* The mark says a common status; any other is written out. None recorded, none said. */}
+      {/* The mark says a common status; any other is written out. */}
       {status ? (
         <span className={MARKED.has(task.status ?? '') ? 'sr-only' : STATUS_TEXT}>{status}</span>
       ) : null}
@@ -215,11 +212,6 @@ const STATUS_TEXT = 'shrink-0 text-[12px] leading-5 text-muted';
 const HEADER_BUTTON =
   'ui-focus-ring rounded-md p-1.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground';
 
-/**
- * The selected turn's recorded to-dos, or the agents it delegated to, in the
- * pane beside the conversation (`JobActivityPane`): one list at a time, each
- * with its own way in.
- */
 export function ActivityWindow({
   kind,
   overview,
@@ -234,7 +226,6 @@ export function ActivityWindow({
   turnNo: number;
   attemptNo: number;
   onClose: () => void;
-  /** The subagent whose conversation the page is showing, if any. */
   openSubagentKey?: string | null;
   onOpenSubagent: (key: string) => void;
 }) {
@@ -244,7 +235,6 @@ export function ActivityWindow({
 
   const name = t(`activityWindow.name.${kind}`);
   const listTitle = t(kind === 'todos' ? 'activityWindow.tasks' : 'activityWindow.subagents');
-  // The to-do list goes by the call that recorded it, a plan or a task list.
   const title =
     kind === 'todos' && overview.taskActivity
       ? activityTitle(t, overview.taskActivity.title)
@@ -265,7 +255,6 @@ export function ActivityWindow({
         </div>
         <span className="shrink-0 text-[13px] tabular-nums text-muted">
           {kind === 'todos' ? (
-            // "6 of 6" where it is seen; the whole sentence where it is heard.
             <>
               <span aria-hidden="true">
                 {t('toolActivity.tasksProgress', { completed, total: tasks.length })}

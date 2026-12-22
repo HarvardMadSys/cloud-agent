@@ -1,12 +1,5 @@
 'use client';
 
-// The overview above the list is those same steps as a picture: one mark per
-// step, on its lane, projected either by the order it happened in (`steps`) or
-// by the time the platform recorded (`time`), over an axis of step counts or
-// elapsed time. It zooms around the pointer, pans with the right button and at
-// the edges, and selects an interval that dims the rows outside it. The
-// picture is a way to find a row, never a second list.
-
 import {
   useEffect,
   useRef,
@@ -54,19 +47,15 @@ const LANES: { key: TrajectoryLane; tone: string }[] = [
   { key: 'other', tone: LANE_TONE.other },
 ];
 
-/** One lane row: 20 pixels of rail and 6 of air, the pitch marks are placed on. */
+/** One lane row: 20 pixels of rail and 6 of air. */
 const LANE_PITCH_PX = 26;
 const LANE_HEIGHT_PX = 20;
 const MARK_HEIGHT_PX = 14;
-/**
- * Width of a mark whose interval is a single instant. Everything wider fills
- * the slot its step owns, so a lane reads as the band of work it is.
- */
+/** Width of a mark whose interval is a single instant. */
 const POINT_MARK_WIDTH_PX = 2;
 /**
- * The narrowest a mark is drawn in `steps`. Past about a hundred steps a slot
- * is narrower than this, and the marks of one lane then meet in a band rather
- * than thinning to hairlines.
+ * Past about a hundred steps a slot is narrower than this, and the marks of one lane meet in a
+ * band rather than thinning to hairlines.
  */
 const STEP_MARK_MIN_WIDTH_PX = 4;
 /** A click that moved less than this selects; more than this drags a range. */
@@ -77,19 +66,17 @@ const EDGE_PAN_ZONE_FRACTION = 0.08;
 const EDGE_PAN_FRAME_FRACTION = 0.01;
 const MAXIMUM_EDGE_PAN_PX = 32;
 
-/** Pointer capture, where the environment has it (jsdom does not). */
 function capturePointer(element: HTMLElement, pointerId: number): void {
   try {
     element.setPointerCapture?.(pointerId);
   } catch {
-    // A synthetic pointer has no active pointer to capture.
+    // A synthetic pointer has no active pointer to capture; jsdom has no capture at all.
   }
 }
 
 /**
- * A mark's tooltip: its name and kind, and the duration behind its width. A
- * model request's ends are receipt times, and a width whose start or end
- * is not recorded has a line that says so; one with neither has a dash.
+ * A mark's name, kind and duration. A width whose start or end is not recorded has a line that
+ * says so; one with neither has a dash.
  */
 function markTitle(t: Translator, span: TimelineModel['spans'][number]): string {
   const title = t('trajectory.spanTitle', {
@@ -101,7 +88,6 @@ function markTitle(t: Translator, span: TimelineModel['spans'][number]): string 
   return span.floor ? `${timed}\n${t('trajectory.spanPartial')}` : timed;
 }
 
-/** How strongly a mark is drawn: the open one in full, the ones a filter leaves out faintly. */
 function markEmphasis(open: boolean, muted: boolean, anySelected: boolean): string {
   if (open) {
     return 'z-10 opacity-100 ring-1 ring-gray-700 ring-offset-1 dark:ring-gray-200 dark:ring-offset-gray-900';
@@ -110,7 +96,6 @@ function markEmphasis(open: boolean, muted: boolean, anySelected: boolean): stri
   return anySelected ? 'opacity-50' : 'opacity-80';
 }
 
-/** The step a pointer event landed on, when it landed on a mark. */
 function spanKeyAt(target: EventTarget | null): string | null {
   const element =
     target instanceof HTMLElement ? target.closest<HTMLElement>('[data-span-key]') : null;
@@ -118,11 +103,9 @@ function spanKeyAt(target: EventTarget | null): string | null {
 }
 
 /**
- * The execution overview: one mark per step, projected onto four lanes.
- *
- * The timeline is not a scroll area: zoom and pan move a window over the
- * projection, and the marks are positioned in it, so a deep zoom never fights
- * the page for the wheel and never depends on a measured width.
+ * The step list as a picture: one mark per step, projected onto four lanes by order (`steps`) or
+ * recorded time (`time`). Not a scroll area: zoom and pan move a window over the projection, so a
+ * deep zoom never fights the page for the wheel. The right button pans.
  */
 export function ExecutionOverview({
   model,
@@ -163,7 +146,6 @@ export function ExecutionOverview({
     const tip = t('trajectory.laneSteps', { count });
     // In `time` a model bar is drawn between records, so its lane says how.
     const modelTime = model.mode === 'time' && lane.key === 'model';
-    // Other has no name of its own, so its tooltip says what it holds.
     const note = modelTime
       ? t('trajectory.modelLaneTime')
       : lane.key === 'other'
@@ -183,8 +165,10 @@ export function ExecutionOverview({
   const panRef = useRef<{
     pointerId: number;
     anchorClientX: number;
-    /** The window at pointer-down. A pan is measured from there, never from
-     * the window the previous move already produced. */
+    /**
+     * The window at pointer-down: measured from the window the last move produced, a pan would
+     * apply the same displacement again on every move.
+     */
     anchorStart: number;
     span: number;
     moved: boolean;
@@ -197,9 +181,8 @@ export function ExecutionOverview({
   } | null>(null);
   const edgeFrameRef = useRef<number | null>(null);
   const [viewport, setViewport] = useState<TimelineViewport>(null);
-  // The frame loop runs between renders, so it keeps its own copy of the window
-  // and of the projection it is walking: a step appended over SSE must reach a
-  // gesture that is already in flight.
+  // The edge-pan frame loop runs between renders, so it reads the window and the projection through
+  // these refs: a step appended over SSE must reach a gesture in flight.
   const viewportRef = useRef<TimelineViewport>(null);
   const modelRef = useRef<TimelineModel>(model);
   const [animate, setAnimate] = useState(false);
@@ -229,17 +212,15 @@ export function ExecutionOverview({
   const ticks = axisTicks(model, window_);
   const minimumMarkPx = mode === 'steps' ? STEP_MARK_MIN_WIDTH_PX : POINT_MARK_WIDTH_PX;
 
-  // The projection lives in its own layer, wider than the track by exactly the
-  // zoom: every mark is then positioned by its place in the whole run, and the
-  // layer decides which slice of it the reader sees.
+  // The projection's own layer, wider than the track by exactly the zoom: marks are positioned by
+  // their place in the whole run.
   const domainStyle: CSSProperties = {
     left: `${(-(window_.start - model.start) / windowSpan) * 100}%`,
     width: `${(fullSpan / windowSpan) * 100}%`,
   };
 
-  // React registers `wheel` at the root as a passive listener, so zooming is
-  // attached by hand: the handler has to be able to preventDefault, or the page
-  // scrolls away while the window shrinks.
+  // Attached by hand: React registers `wheel` as passive, and the handler has to be able to
+  // preventDefault.
   useEffect(() => {
     const element = trackRef.current;
     if (element === null) return undefined;
@@ -269,18 +250,15 @@ export function ExecutionOverview({
     };
   }, [model, viewport, window_]);
 
-  // A new projection is a new domain: a window from the old one would point at
-  // nothing a reader chose.
+  // A window from the old projection would point at nothing a reader chose.
   useEffect(() => {
     setViewport(null);
     setDraft(null);
     setHover(null);
   }, [mode]);
 
-  // A selection made anywhere — the picture, a hierarchy link, the chat's "View
-  // execution" — has to be on screen, so the window follows it. Only a new
-  // selection moves the window: an event arriving over SSE rebuilds the steps
-  // and would otherwise drag a reader who has looked somewhere else back.
+  // A selection made anywhere has to be on screen. Only a new selection moves the window: an event
+  // arriving over SSE must not drag the reader back.
   const followedKey = useRef<string | null>(null);
   useEffect(() => {
     if (selectedSpan === null) {
@@ -318,17 +296,8 @@ export function ExecutionOverview({
   };
 
   /**
-   * Walk the window while the pointer is held past an edge.
-   *
-   * A pointermove only arrives when the pointer moves, so a reader who drags to
-   * the edge and stops would otherwise get one step and then nothing, and could
-   * never select past what is on screen. The loop runs on frames until the
-   * pointer leaves the edge zone or the gesture ends.
-   *
-   * Every frame reads the projection through a ref rather than the render that
-   * started the gesture: a step appended while the pointer is held extends the
-   * domain, and a gesture that had already reached the old end has to be able to
-   * carry on into it.
+   * Walk the window while the pointer is held past an edge, since a pointermove only arrives when
+   * the pointer moves.
    */
   const runEdgePan = (): void => {
     if (edgeFrameRef.current !== null) return;
@@ -354,8 +323,8 @@ export function ExecutionOverview({
       if (drag !== null) {
         setDraft(orderedRange(drag.anchorValue, valueAtFraction(next, edge.fraction)));
       }
-      // Held at the end of the domain, the loop keeps its frame: the projection
-      // can grow under the same gesture.
+      // Held at the end of the domain, the loop keeps its frame: the projection can grow under the
+      // same gesture.
       edgeFrameRef.current = requestAnimationFrame(step);
     };
     edgeFrameRef.current = requestAnimationFrame(step);
@@ -400,8 +369,6 @@ export function ExecutionOverview({
     if (pan !== null && pan.pointerId === event.pointerId) {
       if (Math.abs(event.clientX - pan.anchorClientX) >= MINIMUM_DRAG_PX) pan.moved = true;
       if (viewport === null) return;
-      // Measured from the window at pointer-down: shifting the window the last
-      // move produced would apply the same displacement again on every move.
       setViewport(
         shiftedWindow(
           { start: pan.anchorStart, end: pan.anchorStart + pan.span },
@@ -438,8 +405,7 @@ export function ExecutionOverview({
     if (pan !== null && pan.pointerId === event.pointerId) {
       panRef.current = null;
       setPanning(false);
-      // A right click that did not pan clears the selection, the same gesture
-      // the desktop harness uses.
+      // A right click that did not pan clears the selection.
       if (!pan.moved && Math.abs(event.clientX - pan.anchorClientX) < MINIMUM_DRAG_PX) {
         commitRange(null);
       }
@@ -449,15 +415,14 @@ export function ExecutionOverview({
     if (drag === null || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
     const fraction = fractionAt(event);
-    // The window may have been walked by the edge loop, so read it rather than
-    // the render this handler was created in.
+    // The edge loop may have walked the window since this handler's render.
     const endWindow = activeWindow(viewportRef.current, model, model.minimumWindow);
     const point = valueAtFraction(endWindow, fraction);
     const selected = orderedRange(drag.anchorValue, point);
     setDraft(null);
     const click = Math.abs(event.clientX - drag.anchorClientX) < MINIMUM_DRAG_PX;
     if (click && drag.key !== null) {
-      // A mark is selected, not a range: the reader asked for that step.
+      // A mark is selected, not a range.
       commitRange(null);
       onSelect(drag.key);
       return;
@@ -471,10 +436,8 @@ export function ExecutionOverview({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Escape') return;
-    // Escape cancels the gesture in flight, not only what it has already
-    // produced. Without this, a draft interval and the frame loop walking the
-    // window would carry on after the reader asked for it to stop, and the
-    // release would commit the selection they just cancelled.
+    // Escape cancels the gesture in flight too, or the release would commit the selection just
+    // cancelled.
     const gesture = dragRef.current !== null || panRef.current !== null;
     stopEdgePan();
     dragRef.current = null;
@@ -583,16 +546,11 @@ export function ExecutionOverview({
                   (span.start <= activeRange.end && span.end >= activeRange.start);
                 const matches = searchMatchKeys === null || searchMatchKeys.has(span.key);
                 const muted = !inRange || !matches;
-                // Every mark is as wide as the interval it stands for: one
-                // operation in `steps`, its recorded interval in `time`. A lane
-                // therefore reads as the band of work it is, adjacent marks meet
-                // at a single transparent pixel, and zooming widens the marks
-                // with the projection instead of parting them.
+                // One operation wide in `steps`, its recorded interval in `time`.
                 const share = (span.end - span.start) / fullSpan;
                 const width = share > 0 ? `${share * 100}%` : `${POINT_MARK_WIDTH_PX}px`;
-                // A point mark at the end of the window would be drawn from the
-                // clip edge rightward and be invisible. It is anchored by its
-                // right edge instead, without making its recorded duration up.
+                // A point mark at the end of the window is anchored by its right edge, or it would
+                // be drawn past the clip edge.
                 const point = span.end <= span.start;
                 const atWindowEnd = point && span.start >= window_.end;
                 const lane = laneIndex.get(span.lane) ?? 0;

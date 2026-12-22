@@ -126,7 +126,7 @@ describe('conversation projection reuse', () => {
     expect(after.historyTurns?.[0]).toMatchObject({
       state: 'failed',
       forkable: true,
-      goalTurn: { source: 'goal', round: 2, reportDetail: 'Needs another round' },
+      goalTurn: { round: 2, reportDetail: 'Needs another round' },
     });
     expect(after.historyTurns?.[0].events.at(-1)).toMatchObject({ text: 'Late stored response' });
   });

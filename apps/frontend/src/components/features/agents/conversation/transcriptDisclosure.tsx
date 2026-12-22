@@ -17,19 +17,13 @@ export type DisclosureState = {
   presentation?: TranscriptPresentation;
 };
 
-// A compact process body is unmounted while folded. Its small state store
-// remembers the reader's disclosures without retaining the transcript DOM.
+// A folded process body is unmounted; this store remembers its disclosures without the DOM.
 export const ProcessDisclosureState = createContext<Map<string, DisclosureState> | null>(null);
 
 /**
- * Whether one of the transcript's disclosures is open: as the reader left it
- * under the same presentation, or else open only in the detailed one. A change
- * of presentation resets it.
- *
- * The third value says the reader opened it here, with a press: what it shows
- * then arrives (`ui-arrive`). One that starts open, is opened by a change of
- * presentation, or is mounted again as the reader left it draws as it is, so
- * a transcript does not fade in row by row as it is opened or scrolled.
+ * As the reader left it under the same presentation, or else open only in the detailed one. The
+ * third value says the reader opened it here with a press: only then does what it shows arrive
+ * (`ui-arrive`), so a transcript does not fade in row by row as it is opened or scrolled.
  */
 export function useToolDisclosure(key: string, presentation?: TranscriptPresentation) {
   const states = useContext(ProcessDisclosureState);

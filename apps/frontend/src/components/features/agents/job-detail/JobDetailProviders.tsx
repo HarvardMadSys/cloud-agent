@@ -9,16 +9,7 @@ import { ConversationMetricsProvider } from './conversationMetrics';
 import { LatestRequestProvider } from './latestRequestContext';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
-/**
- * What the conversation page hands everything inside it: transcript links
- * open workspace files, one read of the conversation's context serves the
- * main Context view, which `/context` opens, the status line on the composer
- * gets the conversation's elapsed time and tool-call count, which the
- * Trajectory's time breakdown shares, one read of the shown turn's usage
- * serves Chat's note under its reply and the Context view's token line, and
- * the latest request in the page's events serves the header's context meter and
- * the composer's context line.
- */
+/** What the conversation page hands everything inside it, each read once for all its readers. */
 export function JobDetailProviders({
   panels,
   events,
@@ -36,11 +27,8 @@ export function JobDetailProviders({
     | 'trajectorySteps'
     | 'trajectoryBuilt'
   >;
-  /** The conversation's stored events. */
   events: readonly StoredEvent[];
-  /** The page is still reading them. */
   eventsLoading: boolean;
-  /** Its last read of them failed. */
   eventsFailed: boolean;
   children: ReactNode;
 }) {

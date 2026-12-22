@@ -5,22 +5,13 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentEvent } from '../types';
-import { EventList, EventRow } from './ChatMessages';
+import { EventList } from './ChatMessages';
 import { SubagentLinks } from './SubagentSwitch';
 import type { TranscriptPresentation } from './transcriptPresentation';
-
-// A call that starts a subagent is where that subagent's work begins, so the
-// calls the subagent made are drawn under it, apart from the main agent's
-// calls and from another subagent's working at the same time. Each call keeps
-// the reading anchor `transcriptGeometry` measures, wherever it is drawn.
 
 type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 
 const jobId = 'ajob_1';
-const renderEvent = (event: AgentEvent, _index: number, blockKey: string) => (
-  <EventRow event={event} blockKey={blockKey} />
-);
-
 function launch(id: string, description: string, change: Partial<ToolUseEvent> = {}) {
   return {
     kind: 'tool_use',
@@ -62,10 +53,7 @@ const turn: AgentEvent[] = [
 function draw(events = turn, presentation: TranscriptPresentation = 'standard', completed = false) {
   // As the job page draws its turns: the window and the pane give the overview.
   return render(
-    <EventList
-      {...{ events, jobId, renderEvent, presentation, completed }}
-      showActivityDetails={false}
-    />,
+    <EventList {...{ events, jobId, presentation, completed }} showActivityDetails={false} />,
   );
 }
 
@@ -194,7 +182,6 @@ describe("a subagent's calls in the main conversation", () => {
         <EventList
           events={turn}
           jobId={jobId}
-          renderEvent={renderEvent}
           onInspectEvent={inspect}
           showActivityDetails={false}
         />

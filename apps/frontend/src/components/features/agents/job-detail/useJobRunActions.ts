@@ -6,7 +6,6 @@ import { cancelAgentJob, forkAgentJob, restoreAgentJob } from '@/lib/api/agents'
 import { failure, say } from '@/lib/i18n/translate';
 import { useRouter } from 'next/navigation';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import type { AgentJobApi } from '@/lib/api/agents';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { updateStoredComposerDraft } from '../composer/useComposerDraft';
@@ -23,21 +22,6 @@ interface ForkRequest {
   anchorJobId: string;
   /** Edit & rewind's message, for the new task's message box. */
   draft?: string;
-}
-
-/**
- * Put Edit & rewind's message in the new task's message box. It is the new
- * conversation's saved draft, so it is there however the owner opens the task
- * and after a reload. A page with no signed-in account keeps no drafts, so it
- * also leaves a one-shot copy for the child's page in this tab.
- */
-function keepRewindDraft(fork: AgentJobApi, draft: string, userId: string | undefined) {
-  if (userId && fork.thread_id) updateStoredComposerDraft(userId, fork.thread_id, () => draft);
-  try {
-    sessionStorage.setItem(`agent-rewind-draft-${fork.id}`, draft);
-  } catch {
-    // Blocked storage only loses the prefill, never the native fork.
-  }
 }
 
 /** Turn lifecycle mutations, including their duplicate-request guards and shortcuts. */
@@ -57,8 +41,7 @@ export function useJobRunActions({
   const isActive = isActiveJobState(job.state);
   const isArchived = Boolean(job.archivedAt);
   const contextLost = hasLostContext(job);
-  // The server's record of the Stop, so the run reads as stopping after a
-  // reload or a visit to another chat, until the turn has actually ended.
+  // The server's record of the Stop, so the run reads as stopping after a reload too.
   const stopRequested = isActive && Boolean(job.cancelRequested);
   const stopRequestedRef = useRef(false);
   const forkRequestedRef = useRef(false);
@@ -74,8 +57,8 @@ export function useJobRunActions({
     setForking(false);
     setForkRequest(null);
     return () => {
-      // A pending Fork belongs to the page/account that initiated it. Its
-      // completion must not navigate away from the user's next conversation.
+      // A pending Fork belongs to the page and account that initiated it: its completion must not
+      // navigate away from the user's next conversation.
       forkGenerationRef.current += 1;
     };
   }, [job.id, userId]);
@@ -108,11 +91,11 @@ export function useJobRunActions({
       const target = event.target instanceof Element ? event.target : null;
       if (
         !isFreshEscape(event) ||
-        // A field keeps its Escape, except the empty message box: there the
-        // key has nothing to edit, and the Stop button's hint names it.
+        // A field keeps its Escape, except the empty message box, where the key has nothing to
+        // edit.
         (target?.closest(KEYBOARD_INPUT_SELECTOR) && !isEmptyMessageBoxEscape(event)) ||
-        // The open mobile task list hides the conversation, and Escape closes
-        // the list. It must not also stop a run the owner cannot see.
+        // The open mobile task list hides the conversation: Escape must not stop a run the owner
+        // cannot see.
         document.getElementById('agents-workspace')?.hidden
       ) {
         return;
@@ -124,9 +107,8 @@ export function useJobRunActions({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isActive, stop, stopRequested]);
 
-  // Fork creates a second native session in this chat's shared workspace and
-  // navigates to its copied display history; draft prefills Edit & rewind.
-  // Asking opens the confirmation (`forkRequest`); only confirming creates it.
+  // Fork creates a second native session in this chat's shared workspace. This only asks for the
+  // confirmation.
   function forkFrom(anchorJobId: string, draft?: string) {
     if (forkRequestedRef.current || isArchived) return;
     setForkRequest({ anchorJobId, draft });
@@ -141,20 +123,19 @@ export function useJobRunActions({
     const progress = showForkProgress(t);
     try {
       const fork = await forkAgentJob(anchorJobId);
-      if (draft !== undefined) keepRewindDraft(fork, draft, userId);
-      // The sidebar lists the new task now, whether or not the change stream
-      // is flowing to tell it.
+      // Edit & rewind's message waits in the new task's message box, as its saved draft.
+      if (draft !== undefined && userId) {
+        updateStoredComposerDraft(userId, fork.thread_id, () => draft);
+      }
+      // The sidebar lists the new task now, whether or not pushes flow.
       announceAgentSessionsChanged({ threadIds: [fork.thread_id] });
       showForkReady(progress, fork.id, t);
       if (forkGenerationRef.current !== generation) return;
       router.push(`/${fork.id}`);
-      // Keep the source mutation guard closed until the child job actually
-      // replaces it. App Router intentionally leaves this component showing
-      // the source while the dynamic route loads; reopening here permits a
-      // second click with a newly cleared idempotency key.
+      // The guard stays closed until the child job replaces the source: reopening here permits a
+      // second click with a newly cleared idempotency key while the route loads.
     } catch (cause: unknown) {
-      // A response lost on the way back can hide a fork the server made: the
-      // task list reads again, so such a fork shows without a reload.
+      // A lost response can hide a fork the server made: have the task list read again.
       announceAgentSessionsChanged({ threadIds: [] });
       const reason = say(t, failure(cause, 'conversationPage.forkFailed'));
       // Left meanwhile: the page that would show the error is gone.
@@ -207,7 +188,7 @@ export function useJobRunActions({
     stop,
     forkFrom,
     unarchive,
-    /** Why the task menu's Fork cannot fork the shown turn, or null when it can. */
+    /** Why the task menu's Fork cannot fork the shown turn, or null. */
     forkBlocked: forkBlockedReason(job, forking),
     /** Why the messages' Fork from here and Edit & rewind cannot fork now, or null. */
     messageForkBlocked: messageForkBlocked(job),

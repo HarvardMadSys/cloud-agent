@@ -32,7 +32,6 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
     runtimes: ['claude-code'],
     github_connected: false,
     github_install_url: '/agents/integrations',
-    // Unless a test offers them, this deployment offers no model connections.
     model_connections_enabled: false,
     ...overrides,
   });
@@ -51,7 +50,6 @@ function page(conversations: AgentConversationApi[]) {
   return { conversations, next_cursor: null };
 }
 
-// What each reader of the answer sees, laid out so a test can compare them.
 function Reader({ name }: { name: string }) {
   const { newcomer, onlyThreadId, step } = useFirstRun();
   return <p data-testid={name}>{JSON.stringify({ newcomer, onlyThreadId, step })}</p>;
@@ -66,7 +64,6 @@ function app() {
   );
 }
 
-// The sidebar's Skip and the Settings row that undoes it.
 function Switch() {
   const { hidden, step, skip, show } = useFirstRun();
   return (
@@ -109,12 +106,10 @@ describe('FirstRunProvider', () => {
       .mockResolvedValue(page([conversation('thread_2'), conversation('thread_1')]));
     const view = render(app());
     await waitFor(() => expect(screen.getByTestId('page')).toHaveTextContent('"newcomer":true'));
-    // The step waits on a second answer, `/config`, asked only of a newcomer.
     await waitFor(() =>
       expect(screen.getByTestId('sidebar')).toHaveTextContent('"next":"connect","done":0'),
     );
     expect(screen.getByTestId('sidebar')).toHaveTextContent('"newcomer":true');
-    // Every reader gets the same answer.
     expect(screen.getByTestId('page')).toHaveTextContent(
       screen.getByTestId('sidebar').textContent ?? '',
     );
@@ -122,7 +117,6 @@ describe('FirstRunProvider', () => {
     expect(listAgentConversations).toHaveBeenCalledTimes(1);
     expect(listAgentConversations).toHaveBeenCalledWith({ includeArchived: true, limit: 2 });
 
-    // The first task is created on the new-task page and explained on its own.
     nav.pathname = '/job-thread_1';
     view.rerender(app());
     await waitFor(() =>
@@ -137,7 +131,6 @@ describe('FirstRunProvider', () => {
     );
     expect(listAgentConversations).toHaveBeenCalledTimes(3);
 
-    // Two settle it: nothing anyone is told depends on the answer any more.
     nav.pathname = '/job-thread_2';
     view.rerender(app());
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -181,7 +174,6 @@ describe('FirstRunProvider', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     expect(screen.getByTestId('row')).toHaveTextContent('{"hidden":true,"next":null}');
 
-    // Another visit in this browser: still put away, and Settings can say so.
     view.unmount();
     render(withSwitch());
     await waitFor(() =>
@@ -192,7 +184,7 @@ describe('FirstRunProvider', () => {
     await waitFor(() =>
       expect(screen.getByTestId('row')).toHaveTextContent('{"hidden":false,"next":"connect"}'),
     );
-    expect(localStorage.getItem('agents.gettingStarted.skipped.alice')).toBeNull();
+    expect(localStorage.getItem('agents.gettingStarted.skipped.alice')).toBe('0');
   });
 
   it('has nothing hidden from someone who is no longer new', async () => {
@@ -264,7 +256,6 @@ describe('FirstRunProvider', () => {
       config({ model_connections_enabled: true, model_connection_required: true }),
     );
     render(app());
-    // The model connection comes first: nothing runs without one.
     await waitFor(() =>
       expect(screen.getByTestId('page')).toHaveTextContent(
         '"step":{"next":"model","done":0,"total":4}',
@@ -284,8 +275,6 @@ describe('FirstRunProvider', () => {
     expect(getAgentConfig).toHaveBeenCalledTimes(2);
   });
 
-  // The Getting started settings page reads every step, ticked, whoever opens
-  // it. It showed none ticked, so a connected model read as one still to add.
   describe('for a page that shows every step', () => {
     function Steps() {
       const steps = useFirstRunSteps();
@@ -336,7 +325,6 @@ describe('FirstRunProvider', () => {
           '[{"id":"model","done":false},{"id":"connect","done":false},{"id":"repository","done":false},{"id":"task","done":false}]',
         ),
       );
-      // Skipped: the row still shows nothing.
       expect(screen.getByTestId('row')).toHaveTextContent('"step":null');
 
       vi.mocked(getAgentConfig).mockResolvedValue(
@@ -429,12 +417,10 @@ describe('firstRunSteps', () => {
       done: false,
       enable: true,
     });
-    // None of theirs could run once enabled: a connection is still to be added.
     expect(firstRunSteps(config({ ...model, disabled_model_connections: 0 }))[0]).toEqual({
       id: 'model',
       done: false,
     });
-    // Something runs already: the step is behind them, whatever else is disabled.
     expect(
       firstRunSteps(
         config({
@@ -461,7 +447,6 @@ describe('firstRunSteps', () => {
     expect(ids({ ...model, default_model_connection_id: 'sub_claude-code' })[0]).toBe(
       'model (done)',
     );
-    // A connection's id says nothing of the kind: the server's answer stands.
     expect(ids({ ...model, default_model_connection_id: 'mconn_test' })[0]).toBe('model');
   });
 

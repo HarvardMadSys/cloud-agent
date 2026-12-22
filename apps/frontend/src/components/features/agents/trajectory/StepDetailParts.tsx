@@ -1,9 +1,7 @@
 'use client';
 
-// Shared viewers for the trajectory inspector.
-//
-// Everything rendered here is untrusted stored data: it is shown as text, never
-// as HTML, and the copy actions copy exactly what was recorded.
+// Shared viewers for the trajectory inspector. Everything rendered here is untrusted stored data:
+// it is shown as text, never as HTML, and the copy actions copy exactly what was recorded.
 
 import { useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
@@ -12,9 +10,9 @@ import { useT } from '@/components/providers';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatBytes } from '@/lib/metricFormat';
 import { saveFile } from '@/lib/saveFile';
+import { isTruncatedPayload } from './payload';
 import type { StepStatus } from './trajectorySteps';
 
-/** A step's status, as the inspector names it. */
 export const STATUS_LABEL: Record<StepStatus, TranslationKey> = {
   completed: 'stepDetails.state.completed',
   failed: 'stepDetails.state.failed',
@@ -115,7 +113,7 @@ export function EmptyNote({ children }: { children: ReactNode }) {
   return <p className="text-[12px] text-secondary">{children}</p>;
 }
 
-/** A recorded payload may have been cut by the platform; that stays visible. */
+/** A recorded payload may have been cut by the platform. */
 export function TruncationNote({
   payload,
   className = '',
@@ -124,7 +122,7 @@ export function TruncationNote({
   className?: string;
 }) {
   const t = useT();
-  if (payload.truncated !== true && typeof payload.truncation_notice !== 'string') return null;
+  if (!isTruncatedPayload(payload)) return null;
   const bytes = payload.original_payload_bytes;
   const size = typeof bytes === 'number' ? formatBytes(bytes) : null;
   return (
@@ -150,7 +148,6 @@ function CopyRow({ text, what }: { text: string; what: string }) {
   );
 }
 
-/** Plain text as recorded, in a block that scrolls rather than growing. */
 export function TextBlock({
   text,
   what,
@@ -202,7 +199,6 @@ export function ValueBlock({
   return (
     <div className="space-y-1">
       <pre
-        // Wrapped like text: a long string value read sideways was cut at the panel's edge.
         className={`${maxHeight} overflow-auto whitespace-pre-wrap break-words rounded-md bg-gray-50 p-2.5 font-mono text-[12px] leading-relaxed text-gray-800 dark:bg-gray-950 dark:text-gray-200`}
       >
         {text}
@@ -257,7 +253,6 @@ export function DownloadButton({ text, filename }: { text: string; filename: str
   );
 }
 
-/** A tab strip with the ARIA relationships the design requires. */
 export function TabStrip<T extends string>({
   idPrefix,
   tabs,

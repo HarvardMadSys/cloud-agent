@@ -1,8 +1,7 @@
 'use client';
 
-// The transcript's own rows about the run rather than the agent's work: its
-// milestones, the sandbox getting ready, the model provider being retried, and
-// diagnostics. Each status that changes is one row that changes in place.
+// The transcript's rows about the run rather than the agent's work. Each status that changes is
+// one row that changes in place.
 
 import { useState, type ReactNode } from 'react';
 
@@ -22,8 +21,7 @@ import {
 
 type ModelRetryEvent = Extract<AgentEvent, { kind: 'model_retry' }>;
 
-// What a first run's milestones mean, said once: on the first turn of the
-// owner's first conversation, and never again. The rest need no gloss.
+// What milestones mean, shown on the first turn of the owner's first conversation only.
 const FIRST_RUN_CAPTIONS: Partial<Record<string, TranslationKey>> = {
   started: 'firstRun.started',
   workspace_preparing: 'firstRun.preparing',
@@ -34,8 +32,8 @@ const FIRST_RUN_CAPTIONS: Partial<Record<string, TranslationKey>> = {
 const ROW = 'flex items-center gap-2.5 text-[13px] text-secondary';
 
 /**
- * A row's mark: a tick for a milestone, a cross for one that needs attention,
- * a turning ring for one under way, or a dot for a note that claims no success.
+ * A tick for a milestone, a cross for one that needs attention, a turning ring for one under way,
+ * or a dot for a note that claims no success.
  */
 function StatusMark({ mark }: { mark: 'done' | 'attention' | 'working' | 'note' }) {
   // The mark that takes a turning ring's place fades in. One the row was
@@ -111,7 +109,6 @@ export function LifecycleRow({
   diagnostic?: boolean;
   /** Diagnostic reasons recorded with this row's error, such as `[ede_diagnostic]`. */
   diagnosticReasons?: string;
-  /** The Detailed view, which lists `diagnosticReasons` under the row. */
   detailed?: boolean;
 }) {
   const t = useT();
@@ -126,8 +123,7 @@ export function LifecycleRow({
     );
   }
 
-  // A phase this build does not recognise is a diagnostic, not an achievement:
-  // no tick, muted, and clearly a passthrough of what the runtime said.
+  // A phase this build does not recognise is a diagnostic, not an achievement.
   if (!milestone || diagnostic) {
     return (
       <div
@@ -155,10 +151,6 @@ export function LifecycleRow({
   );
 }
 
-/**
- * The seconds so far while the sandbox is being set up, or how long it took
- * once ready, when that was a second or more.
- */
 function SetupTime({ phases, running }: { phases: LifecycleEvent[]; running: boolean }) {
   const [observedAt] = useState(() => Date.now());
   const now = useNow(running);
@@ -178,7 +170,6 @@ function SetupTime({ phases, running }: { phases: LifecycleEvent[]; running: boo
   );
 }
 
-/** What the first run's milestones among `phases` mean, in order. */
 function firstRunCaptions(phases: LifecycleEvent[], t: Translator): string[] {
   return phases.flatMap(({ text }) => {
     const caption = FIRST_RUN_CAPTIONS[text];
@@ -187,9 +178,8 @@ function firstRunCaptions(phases: LifecycleEvent[], t: Translator): string[] {
 }
 
 /**
- * A sandbox's setup milestones as one row: "Setting up sandbox…" with the
- * seconds so far while it runs, then "Sandbox ready" with how long it took.
- * Each milestone keeps its reading anchor, laid over the row.
+ * A sandbox's setup milestones as one row. Each milestone keeps its reading anchor, laid over the
+ * row.
  */
 export function SandboxSetupRow({
   phases,
@@ -214,7 +204,6 @@ export function SandboxSetupRow({
           className="pointer-events-none absolute inset-0"
         />
       ))}
-      {/* `Captioned` gives the row its space below. */}
       <div className={`${ROW} pt-2`}>
         <StatusMark mark={running ? 'working' : 'done'} />
         <span>{t(running ? 'runStatus.settingUp' : 'runStatus.sandboxReady')}</span>
@@ -251,10 +240,7 @@ function liveRetryText(event: ModelRetryEvent, seconds: number, t: Translator): 
   return progress ? t('runStatus.retryingNow', { progress }) : t('runStatus.retryingNowPlain');
 }
 
-/**
- * What a retry row says about its latest notice. It is drawn anew for each
- * notice, so a notice without a recorded time counts down from when it arrived.
- */
+/** Drawn anew for each notice, so one without a recorded time counts down from when it arrived. */
 function RetryNotice({ event, live }: { event: ModelRetryEvent; live: boolean }) {
   const t = useT();
   const [observedAt] = useState(() => Date.now());
@@ -276,11 +262,6 @@ function RetryNotice({ event, live }: { event: ModelRetryEvent; live: boolean })
   );
 }
 
-/**
- * A model provider's refusals and the CLI's retries, as one row. While the
- * request is still being retried it says which try is next and when; once
- * anything follows, it says in the past tense how many tries it took.
- */
 export function ModelRetryRow({
   event,
   blockKey,

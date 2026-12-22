@@ -1,8 +1,5 @@
 'use client';
 
-// The tool detail's Result tab: what the call returned and its exit code, or
-// what the records say when no result was stored.
-
 import { useT } from '@/components/providers';
 
 import { DetailRow, DetailRows, EmptyNote, TextBlock, TruncationNote } from './StepDetailParts';
@@ -41,7 +38,6 @@ export function ResultState({ step }: { step: TrajectoryStep }) {
   return <EmptyNote>{t('stepDetails.noResult')}</EmptyNote>;
 }
 
-/** The Result tab's content, for the panel that holds it. */
 export function ToolResultTab({
   step,
   resultEvents,
