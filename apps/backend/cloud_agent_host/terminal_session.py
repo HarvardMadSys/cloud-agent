@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from cloud_agent_host.bounded_output import ReadyThread
     from cloud_agent_host.container.sandbox import TerminalProcess
 
 #: Its records keep the sandbox manager's logger name, which they had before
@@ -133,9 +134,15 @@ class _TerminalSession:
             name=f"workspace-terminal-{terminal_id[-8:]}",
         )
 
-    def start(self) -> None:
-        """Start draining output immediately so the PTY can never back up."""
-        self._pump_thread.start()
+    def start(self, ready: ReadyThread | None = None) -> None:
+        """Start draining output immediately so the PTY can never back up.
+
+        On ``ready`` when given: started before the shell, it cannot fail now.
+        """
+        if ready is not None:
+            self._pump_thread = ready.give(self._pump)
+        else:
+            self._pump_thread.start()
 
     def descriptor(self) -> dict[str, Any]:
         """Return the public, non-secret terminal state."""

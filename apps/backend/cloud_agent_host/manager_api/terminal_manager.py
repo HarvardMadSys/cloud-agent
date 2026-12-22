@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 
 from cloud_agent_host.action_receipts import ActionReceipts
+from cloud_agent_host.bounded_output import ReadyThread
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec, TerminalNotSupportedError
 from cloud_agent_host.environment_process import tool_environment
@@ -252,49 +253,52 @@ class _TerminalManager:
                             },
                         )
                     )
-                    previous = self._reserve_action_run(
-                        workspace_id,
-                        terminal_id,
-                        environment,
-                        action,
-                        on_closed=on_closed,
-                        now=now,
-                    )
-                    if previous is not None:
-                        return previous
-                    process = self._spawn_terminal_process(backend, spec, rows=rows, cols=cols)
-                    session = _TerminalSession(
-                        terminal_id=terminal_id,
-                        process=process,
-                        workdir=workdir if isinstance(workdir, Path) else None,
-                        rows=rows,
-                        cols=cols,
-                        now=now,
-                        idle_ttl_s=idle_ttl_s,
-                        on_closed=on_closed,
-                        secrets=environment.secrets() if environment else {},
-                        limits=self._limits,
-                        on_result=(
-                            lambda result: self._action_receipts.finish(
-                                workspace_id, terminal_id, result
-                            )
+                    with self._pump_thread(terminal_id) as pump_thread:
+                        previous = self._reserve_action_run(
+                            workspace_id,
+                            terminal_id,
+                            environment,
+                            action,
+                            on_closed=on_closed,
+                            now=now,
                         )
-                        if action
-                        else None,
-                    )
-                    session.operation_uid = int(spec.env["AGENT_ACTION_UID"]) if action else None
-                    # Draining before it is listed: whoever finds it listed, a
-                    # delete waiting on this workspace among them, may close
-                    # it, and closing joins the pump.
-                    session.start()
-                    with self._lock:
-                        self._spawning -= 1
-                        spawning = False
-                        # A reap or a delete may have unlisted this workspace
-                        # while it had no terminal.
-                        group = self._sessions.setdefault(workspace_id, {})
-                        evicted.extend(self._unlist_exited_locked(workspace_id))
-                        group[terminal_id] = session
+                        if previous is not None:
+                            return previous
+                        process = self._spawn_terminal_process(backend, spec, rows=rows, cols=cols)
+                        session = _TerminalSession(
+                            terminal_id=terminal_id,
+                            process=process,
+                            workdir=workdir if isinstance(workdir, Path) else None,
+                            rows=rows,
+                            cols=cols,
+                            now=now,
+                            idle_ttl_s=idle_ttl_s,
+                            on_closed=on_closed,
+                            secrets=environment.secrets() if environment else {},
+                            limits=self._limits,
+                            on_result=(
+                                lambda result: self._action_receipts.finish(
+                                    workspace_id, terminal_id, result
+                                )
+                            )
+                            if action
+                            else None,
+                        )
+                        session.operation_uid = (
+                            int(spec.env["AGENT_ACTION_UID"]) if action else None
+                        )
+                        # Draining before it is listed: whoever finds it listed, a
+                        # delete waiting on this workspace among them, may close
+                        # it, and closing joins the pump.
+                        session.start(pump_thread)
+                        with self._lock:
+                            self._spawning -= 1
+                            spawning = False
+                            # A reap or a delete may have unlisted this workspace
+                            # while it had no terminal.
+                            group = self._sessions.setdefault(workspace_id, {})
+                            evicted.extend(self._unlist_exited_locked(workspace_id))
+                            group[terminal_id] = session
                 finally:
                     if spawning:
                         with self._lock:
@@ -372,6 +376,18 @@ class _TerminalManager:
                     on_closed(now)
                 return previous
         return None
+
+    @staticmethod
+    def _pump_thread(terminal_id: str) -> ReadyThread:
+        """Start the thread that will drain a terminal, before anything it could leave behind.
+
+        A shell with no thread to read it would run unlisted, holding its
+        workspace's activity, and an action's receipt would refuse its rerun.
+        """
+        try:
+            return ReadyThread(f"workspace-terminal-{terminal_id[-8:]}")
+        except RuntimeError as exc:
+            raise HTTPException(status_code=502, detail="terminal could not be started") from exc
 
     @staticmethod
     def _spawn_terminal_process(

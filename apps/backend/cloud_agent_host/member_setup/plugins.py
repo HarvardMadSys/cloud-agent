@@ -16,7 +16,7 @@ import time
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.bounded_output import OutputPump, TextTail
+from cloud_agent_host.bounded_output import TextTail, pump_process
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR, MEMBER_TMPFS_ROOT, MEMBER_UID_BASE
 from cloud_agent_host.drivers import DriverError
 
@@ -47,7 +47,7 @@ def run_plugin_command(
         user_gid=manager.backend.gid,
         process_pidfile=f"{MEMBER_TMPFS_ROOT}/{slot_id}/resident-{secrets.token_hex(16)}.pid",
     )
-    output = OutputPump(process.chunks(), name="plugin-install-output")
+    output = pump_process(process, process.chunks(), name="plugin-install-output")
     receipt: Future[int] = Future()
 
     def wait_for_exit() -> None:
@@ -56,12 +56,12 @@ def run_plugin_command(
         except Exception as exc:
             receipt.set_exception(exc)
 
-    threading.Thread(target=wait_for_exit, daemon=True, name="plugin-install-wait").start()
     deadline = time.monotonic() + timeout_s
     tail = TextTail(limit=4096)
     completed = False
     output_finished = False
     try:
+        threading.Thread(target=wait_for_exit, daemon=True, name="plugin-install-wait").start()
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -88,8 +88,7 @@ def run_plugin_command(
     finally:
         if not completed:
             output.close(drain=True)
-            process.kill()
-            process.wait()
+            process.abandon()
         output.close()
 
 

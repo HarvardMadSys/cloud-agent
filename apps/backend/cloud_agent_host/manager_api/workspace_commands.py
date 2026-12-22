@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
-from cloud_agent_host.bounded_output import OutputPump
+from cloud_agent_host.bounded_output import pump_process
 from cloud_agent_host.container.sandbox import SandboxError, SandboxSpec
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.workspace_git import (
@@ -75,7 +75,7 @@ def _run_sandbox(
         # that closed its stdout and kept running.
         yield process.wait()
 
-    output = OutputPump(output_then_status(), name="workspace-command")
+    output = pump_process(process, output_then_status(), name="workspace-command")
     deadline = time.monotonic() + timeout_s
     chunks: list[str] = []
     size = 0
@@ -108,6 +108,13 @@ def _run_sandbox(
             stderr = stderr.encode("utf-8", errors="replace")[-max_output_bytes:].decode(
                 "utf-8", errors="replace"
             )
+    except HTTPException:
+        raise  # an overrun, whose command was stopped above
+    except BaseException:
+        if exit_code is None:
+            output.close(drain=True)
+            process.abandon()
+        raise
     finally:
         output.close()
     if isinstance(workdir, Path):

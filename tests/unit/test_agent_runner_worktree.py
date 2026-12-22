@@ -715,3 +715,34 @@ def test_the_base_probe_and_head_still_read_the_workspace(planted_workspace):
     assert source_preparation._retained_head(backend) == head
     assert not marker.exists()
     assert [spec.env for spec in backend.specs] == [SANDBOX_GIT_ENV, SANDBOX_GIT_ENV]
+
+
+class _ProbeEnds:
+    """A sandbox whose Git probe runs ``script`` in place of Git."""
+
+    def __init__(self, *scripts: str) -> None:
+        self.scripts = list(scripts)
+
+    def spawn(self, spec: SandboxSpec) -> SandboxProcess:
+        return ProcessBackend(acknowledged_unsafe=True).spawn(
+            SandboxSpec(argv=["/bin/sh", "-c", self.scripts.pop(0)], workdir="/", env={})
+        )
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        pytest.param("exec sleep 30", id="time-limit"),
+        pytest.param("head -c 100000 /dev/zero", id="size-limit"),
+        pytest.param("echo 'Error response from daemon' >&2; exit 1", id="docker-refused"),
+        pytest.param("exit 126", id="docker-could-not-run-it"),
+        pytest.param("exit 127", id="no-git"),
+        pytest.param("exit 137", id="killed-in-the-container"),
+        pytest.param("kill -9 $$", id="client-killed"),
+    ],
+)
+def test_a_probe_git_did_not_answer_is_not_a_missing_commit(monkeypatch, script: str):
+    """Reading it as missing would import a base the workspace may hold, or lose the chat."""
+    monkeypatch.setattr(source_preparation, "_GIT_TIMEOUT_S", 1.0)
+    with pytest.raises(WorktreeError, match="checking the pinned base commit"):
+        source_preparation._sandbox_has_commit(CHAT_WORKDIR, "a" * 40, _ProbeEnds(script))

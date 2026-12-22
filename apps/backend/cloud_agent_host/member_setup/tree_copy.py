@@ -118,6 +118,7 @@ def staged_tree(
                 read = reader.wait(timeout=30)
             except subprocess.TimeoutExpired:
                 reader.kill()
+                reader.wait()
                 read = -1
         if read != 0 or copied.returncode != 0:
             raise SandboxError(f"could not copy {what} into this chat")
