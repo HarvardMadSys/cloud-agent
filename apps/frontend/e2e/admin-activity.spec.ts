@@ -227,6 +227,38 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(page.getByLabel('Turn result')).toHaveText('All sessions');
   });
 
+  test('an email with room for only a few letters is left out, and the card has it', async ({
+    page,
+  }) => {
+    await page.goto('/admin/activity');
+    const table = page.getByRole('region', { name: 'Sessions table' });
+    // The email stays in the link's name, for a screen reader.
+    const link = table.getByRole('link', { name: 'Ada Lovelace ada@example.com' });
+    await expect(link).toBeVisible();
+    const email = () =>
+      link.evaluate((element) => {
+        const [name, contact] = element.children;
+        const box = contact.getBoundingClientRect();
+        const text = contact.firstElementChild!.getBoundingClientRect();
+        return {
+          sizes: [name, contact].map((part) => getComputedStyle(part).fontSize),
+          drawn: text.top < box.bottom && text.width > 0,
+        };
+      });
+    expect(await email()).toEqual({ sizes: ['12px', '12px'], drawn: false });
+    await link.focus();
+    await expect(page.getByRole('group', { name: 'About Ada Lovelace' })).toContainText(
+      'ada@example.com',
+    );
+    // With room for all of it, it is drawn again.
+    await link.evaluate((element) => {
+      element.closest('td')!.style.minWidth = '24rem';
+      element.closest('td')!.style.maxWidth = 'none';
+      element.closest('table')!.style.tableLayout = 'auto';
+    });
+    await expect.poll(async () => (await email()).drawn).toBe(true);
+  });
+
   test('a failed turn says why, links its people and places, and names its server', async ({
     page,
   }) => {

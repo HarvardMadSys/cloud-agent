@@ -209,7 +209,7 @@ function stateOf(
   return null;
 }
 
-/** Where the two do not fit, the second gives way first. */
+/** Where the two do not fit, the second gives way first, and goes once only a few letters fit. */
 function Words({ shown, label }: { shown: Shown; label?: string }) {
   const secondary = label ? null : shown.secondary;
   const idAlone = !label && shown.idOnly && !shown.secondary;
@@ -220,10 +220,15 @@ function Words({ shown, label }: { shown: Shown; label?: string }) {
       </span>
       {secondary && ' '}
       {secondary && (
-        <span
-          className={`min-w-0 truncate text-[0.92em] text-secondary ${shown.idOnly ? 'font-mono' : ''}`}
-        >
-          {secondary}
+        // One line tall. A longer email cut to under 80px names nobody, so it
+        // wraps below the empty first item, out of sight; the account's card
+        // and page still show it.
+        <span className="flex h-4 min-w-0 flex-wrap overflow-hidden text-xs text-secondary before:content-['\200b']">
+          <span
+            className={`min-w-0 max-w-max shrink grow basis-20 truncate ${shown.idOnly ? 'font-mono' : ''}`}
+          >
+            {secondary}
+          </span>
         </span>
       )}
     </>
@@ -279,7 +284,7 @@ export function AccountName({
       className={className}
     >
       {stateShown && ' '}
-      {stateShown && <span className="shrink-0 text-[0.92em] text-muted">{state}</span>}
+      {stateShown && <span className="shrink-0 text-xs text-muted">{state}</span>}
     </AccountAnchor>
   );
 }
