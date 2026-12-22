@@ -6,13 +6,17 @@ import asyncio
 import tempfile
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException, Query, Request
+from fastapi import HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.manager_api.context import supervisor_error
+from cloud_agent_host.manager_api.context import (
+    ProfilingContext,
+    StartSeq,
+    supervisor_error,
+)
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
     EnvironmentPrepareRequest,
     FileWriteRequest,
@@ -30,8 +34,6 @@ from cloud_agent_host.retained_workspace import (
 from cloud_agent_host.ssh_access import apply_ssh_access
 from cloud_agent_host.workspace_download import write_workspace_download
 from cloud_agent_host.workspace_git import run_git, run_git_metadata
-from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
-from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
 from cloud_agent_shared.workspace_browser import WorkspacePathError, normalize_workspace_path
 
 if TYPE_CHECKING:
@@ -56,19 +58,20 @@ class WorkspaceRoutes:
         self._context = context
 
     @route("GET", "/workspaces/{workspace_id}/files")
-    def files(
+    async def files(
         self,
         workspace_id: str,
-        request: Request,
+        start_seq: StartSeq,
+        profiling: ProfilingContext,
         path: str = Query("", max_length=4096),
     ) -> dict[str, Any]:
         """List a directory or open a file."""
-        settings = self._context.settings
-        start_seq = parse_start_fence(request.headers.get(START_FENCE_HEADER))
+        context = self._context
+        settings = context.settings
         relative = _relative_path(path)
         # Only the read can tell a file preview from a directory expansion.
         candidates = ("files.list", "files.open") if path else ("files.list",)
-        call = open_call(request.headers.get(PROFILING_CONTEXT_HEADER), operations=candidates)
+        call = open_call(profiling, operations=candidates)
 
         def _read(retained: Any, active: SandboxManagerCall) -> dict[str, Any]:
             body = read_retained_file(
@@ -85,49 +88,54 @@ class WorkspaceRoutes:
                 active.set_operation("files.open")
             return body
 
-        return self._context.retained_operation(workspace_id, _read, call=call, start_seq=start_seq)
+        return await context.endpoint_calls.run(
+            context.retained_operation, workspace_id, _read, call=call, start_seq=start_seq
+        )
 
     @route("GET", "/workspaces/{workspace_id}/files/image")
-    def file_image(
+    async def file_image(
         self,
         workspace_id: str,
-        request: Request,
+        start_seq: StartSeq,
         path: str = Query(..., min_length=1, max_length=4096),
     ) -> dict[str, Any]:
         """Open one image file under the image bound, which is larger than a preview's."""
         relative = _relative_path(path)
-        return self._context.retained_operation(
+        return await self._context.endpoint_calls.run(
+            self._context.retained_operation,
             workspace_id,
             lambda retained, _call: read_retained_image(retained, relative),
-            start_seq=parse_start_fence(request.headers.get(START_FENCE_HEADER)),
+            start_seq=start_seq,
         )
 
     @route("GET", "/workspaces/{workspace_id}/artifacts/images")
-    def artifact_images(
+    async def artifact_images(
         self,
         workspace_id: str,
-        request: Request,
+        start_seq: StartSeq,
         since: float = Query(0.0, ge=0.0),
     ) -> dict[str, Any]:
         """The images saved under the artifacts directory since a Unix time, newest first."""
-        return self._context.retained_operation(
+        return await self._context.endpoint_calls.run(
+            self._context.retained_operation,
             workspace_id,
             lambda retained, _call: list_retained_images(retained, since=since),
-            start_seq=parse_start_fence(request.headers.get(START_FENCE_HEADER)),
+            start_seq=start_seq,
         )
 
     @route("PUT", "/workspaces/{workspace_id}/files")
-    def write_file(
+    async def write_file(
         self,
         workspace_id: str,
-        request: Request,
+        start_seq: StartSeq,
         body: FileWriteRequest,
         path: str = Query(..., min_length=1, max_length=4096),
     ) -> dict[str, Any]:
         """Replace one file's content."""
         settings = self._context.settings
         relative = _relative_path(path)
-        return self._context.retained_operation(
+        return await self._context.endpoint_calls.run(
+            self._context.retained_operation,
             workspace_id,
             lambda retained, _call: write_retained_file(
                 retained,
@@ -137,11 +145,11 @@ class WorkspaceRoutes:
                 max_preview_bytes=int(settings.applied["workspace_file_preview_max_kib"]) * 1024,
                 max_directory_entries=int(settings.applied["workspace_directory_max_entries"]),
             ),
-            start_seq=parse_start_fence(request.headers.get(START_FENCE_HEADER)),
+            start_seq=start_seq,
         )
 
     @route("GET", "/workspaces/{workspace_id}/archive")
-    async def workspace_archive(self, workspace_id: str, request: Request) -> StreamingResponse:
+    async def workspace_archive(self, workspace_id: str, start_seq: StartSeq) -> StreamingResponse:
         """Send workspace files without Git metadata, or refuse the download whole.
 
         The archive is spooled before the first byte is sent, so a workspace over the limit is
@@ -171,11 +179,7 @@ class WorkspaceRoutes:
             return {}
 
         try:
-            await self._context.owner_command(
-                workspace_id,
-                export,
-                start_seq=parse_start_fence(request.headers.get(START_FENCE_HEADER)),
-            )
+            await self._context.owner_command(workspace_id, export, start_seq=start_seq)
         except BaseException:
             spool.close()
             raise
@@ -220,7 +224,7 @@ class WorkspaceRoutes:
 
     @route("POST", "/workspaces/{workspace_id}/environment/prepare")
     async def prepare_environment(
-        self, workspace_id: str, request: Request, body: EnvironmentPrepareRequest
+        self, workspace_id: str, start_seq: StartSeq, body: EnvironmentPrepareRequest
     ) -> dict[str, Any]:
         """Prepare the workspace for its exact environment binding."""
         context = self._context
@@ -232,7 +236,7 @@ class WorkspaceRoutes:
             body.environment,
             context.environment_preparation,
             activation_owner=body.activation_owner,
-            start_seq=parse_start_fence(request.headers.get(START_FENCE_HEADER)),
+            start_seq=start_seq,
         )
 
     @route("PUT", "/workspaces/{workspace_id}/ssh-access")
@@ -267,7 +271,7 @@ class WorkspaceRoutes:
     async def git(
         self,
         workspace_id: str,
-        request: Request,
+        start_seq: StartSeq,
         base_sha: str | None = Query(None, max_length=64),
         metadata: bool = False,
     ) -> dict[str, Any]:
@@ -285,5 +289,5 @@ class WorkspaceRoutes:
                 * 1024
                 * 1024,
             ),
-            start_seq=parse_start_fence(request.headers.get(START_FENCE_HEADER)),
+            start_seq=start_seq,
         )

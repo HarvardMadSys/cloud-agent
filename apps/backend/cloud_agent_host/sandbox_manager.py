@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
 from cloud_agent_host.archive.sandbox_archive_presigned import (
     PresignedS3ArchiveClient,
@@ -60,7 +60,7 @@ from cloud_agent_host.manager_api.terminals import TerminalRoutes
 from cloud_agent_host.manager_api.turns import TurnRoutes
 from cloud_agent_host.manager_api.workspaces import WorkspaceRoutes
 from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
-from cloud_agent_host.sandbox_incident_routes import install_incident_routes, sandbox_incidents_for
+from cloud_agent_host.sandbox_incident_routes import IncidentRoutes, sandbox_incidents_for
 from cloud_agent_host.session_lifecycle import DEFAULT_CHAT_IDLE_TIMEOUT_S
 from cloud_agent_host.supervisor.group_archive_policy import (
     ControllerArchivePolicy,
@@ -367,16 +367,17 @@ def create_app(
         archive_pool=ThreadPoolExecutor(thread_name_prefix="sandbox-archive"),
         environment_preparation=EnvironmentPreparation(),
         settings=ManagerSettings(local_settings),
-        authenticate=authenticator(expected_token),
         incidents=sandbox_incidents_for(lambda: shared_supervisor, retained_manager),
     )
-    # Schema and docs routes would be served outside the routes' auth dependency.
+    # Every route checks the token first, so one added later fails closed. Schema and docs
+    # routes would be served outside that dependency.
     app = FastAPI(
         title="Agent sandbox manager",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
         lifespan=_lifespan(sandbox, context),
+        dependencies=[Depends(authenticator(expected_token))],
     )
     install_error_handlers(app)
     app.state.terminal_manager = terminals
@@ -396,8 +397,8 @@ def create_app(
         retained_manager.network.guest_resync.configure(
             float(applied_settings["kata_guest_network_resync_s"])
         )
-    install_incident_routes(app, context.incidents, context.authenticate)
     for routes in (
+        IncidentRoutes(context),
         SettingsRoutes(context, app.state),
         SharedSessionRoutes(context, app.state),
         SnapshotRoutes(context),
@@ -406,7 +407,7 @@ def create_app(
         WorkspaceRoutes(context),
         TerminalRoutes(context),
     ):
-        bind(app.router, routes, authenticate=context.authenticate)
+        bind(app.router, routes)
     return app
 
 

@@ -9,11 +9,15 @@ import json
 import time
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException, Query, Request
+from fastapi import HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.manager_api.context import supervisor_error
+from cloud_agent_host.manager_api.context import (
+    ProfilingContext,
+    StartSeq,
+    supervisor_error,
+)
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
     TerminalCoordinationRequest,
     TerminalCreateRequest,
@@ -22,8 +26,6 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
 )
 from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.operation_call import open_call
-from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
-from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -70,16 +72,17 @@ class TerminalRoutes:
 
     @route("POST", "/workspaces/{workspace_id}/terminals")
     async def create_terminal(
-        self, workspace_id: str, request: Request, body: TerminalCreateRequest
+        self,
+        workspace_id: str,
+        start_seq: StartSeq,
+        profiling: ProfilingContext,
+        body: TerminalCreateRequest,
     ) -> dict[str, Any]:
         """Open one terminal, or run one environment action in it."""
         context = self._context
         endpoint_calls = context.endpoint_calls
-        call = open_call(
-            request.headers.get(PROFILING_CONTEXT_HEADER), operations=("terminal.open",)
-        )
+        call = open_call(profiling, operations=("terminal.open",))
         owner = await endpoint_calls.run(context.retained_owner, workspace_id)
-        start_seq = parse_start_fence(request.headers.get(START_FENCE_HEADER))
         terminal_token: str | None = None
         try:
             if body.sign_in is not None and (
@@ -169,13 +172,13 @@ class TerminalRoutes:
         return await endpoint_calls.run(self._context.terminals.resume, scope, job_id=body.job_id)
 
     @route("GET", "/workspaces/{workspace_id}/terminals")
-    async def list_terminals(self, workspace_id: str, request: Request) -> dict[str, Any]:
+    async def list_terminals(
+        self, workspace_id: str, profiling: ProfilingContext
+    ) -> dict[str, Any]:
         """List the group's open terminals and the limits a new one meets."""
         context = self._context
         terminals = context.terminals
-        call = open_call(
-            request.headers.get(PROFILING_CONTEXT_HEADER), operations=("terminal.open",)
-        )
+        call = open_call(profiling, operations=("terminal.open",))
         scope = await context.endpoint_calls.run(context.terminal_scope, workspace_id)
         with call.stage("list"):
             listed, max_sessions = await context.endpoint_calls.run(
@@ -193,14 +196,12 @@ class TerminalRoutes:
         self,
         workspace_id: str,
         terminal_id: str,
-        request: Request,
+        profiling: ProfilingContext,
         after: int = Query(0, ge=0),
     ) -> StreamingResponse:
         """Stream one terminal's output after ``after`` as server-sent events."""
         context = self._context
-        call = open_call(
-            request.headers.get(PROFILING_CONTEXT_HEADER), operations=("terminal.open",)
-        )
+        call = open_call(profiling, operations=("terminal.open",))
         scope = await context.endpoint_calls.run(context.terminal_scope, workspace_id)
         with call.stage("stream_attach"):
             session = await context.endpoint_calls.run(context.terminals.get, scope, terminal_id)

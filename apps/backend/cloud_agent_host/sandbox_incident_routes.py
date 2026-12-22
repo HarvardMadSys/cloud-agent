@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fastapi import Body, Depends
+from fastapi import Body
 
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.sandbox_incidents import (
     DRAIN_REPLY_MAX_BYTES,
     DRAIN_SCRIPT,
@@ -14,11 +15,10 @@ from cloud_agent_host.sandbox_incidents import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
-
-    from fastapi import FastAPI
+    from collections.abc import Callable
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
+    from cloud_agent_host.manager_api.context import ManagerContext
 
 DRAIN_TIMEOUT_S = 15
 ROOT_UID = 0
@@ -56,14 +56,16 @@ def sandbox_incidents_for(
     return SandboxIncidents(read_journals=read_journals)
 
 
-def install_incident_routes(
-    app: FastAPI, incidents: SandboxIncidents, authenticate: Callable[..., Awaitable[None]]
-) -> None:
-    """Add ``POST /sandbox-incidents/confirm``: forget rows the control plane stored."""
+class IncidentRoutes:
+    """``POST /sandbox-incidents/confirm``: forget rows the control plane stored."""
 
-    @app.post("/sandbox-incidents/confirm", dependencies=[Depends(authenticate)])
-    def confirm_incidents(
-        confirmed: dict[str, list[str]] = Body(..., embed=True),
+    def __init__(self, context: ManagerContext) -> None:
+        self._context = context
+
+    @route("POST", "/sandbox-incidents/confirm")
+    async def confirm_incidents(
+        self, confirmed: dict[str, list[str]] = Body(..., embed=True)
     ) -> dict[str, bool]:
-        incidents.confirm(confirmed)
+        """Forget the incidents the control plane confirmed it stored."""
+        await self._context.endpoint_calls.run(self._context.incidents.confirm, confirmed)
         return {"confirmed": True}

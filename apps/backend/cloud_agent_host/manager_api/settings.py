@@ -35,16 +35,21 @@ class SettingsRoutes:
         self._state = state
 
     @route("POST", "/profiling-policy")
-    def profiling_policy(self, body: dict[str, Any]) -> dict[str, Any]:
+    async def profiling_policy(self, body: dict[str, Any]) -> dict[str, Any]:
         """Accept the profiling policy this host's runner pushes."""
-        return sandbox_manager_profiling_policy.apply_received_policy(body)
+        return await self._context.endpoint_calls.run(
+            sandbox_manager_profiling_policy.apply_received_policy, body
+        )
 
     @route("POST", "/host-settings")
-    def host_settings(self, body: dict[str, Any]) -> dict[str, Any]:
+    async def host_settings(self, body: dict[str, Any]) -> dict[str, Any]:
         """Apply the complete admin configuration, with defaults for missing keys.
 
         Answers with what it now applies and what its own would be, this host's confirmation.
         """
+        return await self._context.endpoint_calls.run(self._apply_host_settings, body)
+
+    def _apply_host_settings(self, body: dict[str, Any]) -> dict[str, Any]:
         settings = self._context.settings
         admin = {
             **_DEFAULT_SETTINGS,
@@ -98,8 +103,11 @@ class SettingsRoutes:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @route("GET", "/health")
-    def health(self) -> dict[str, Any]:
+    async def health(self) -> dict[str, Any]:
         """Answer for this sandbox manager, with its archive's state."""
+        return await self._context.endpoint_calls.run(self._health)
+
+    def _health(self) -> dict[str, Any]:
         return {
             "ok": True,
             "sandbox_archives": self._archive_health(),
