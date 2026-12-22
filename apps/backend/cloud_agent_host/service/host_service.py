@@ -74,7 +74,7 @@ from cloud_agent_host.service.local_settings import (
     DEFAULT_LEASE_TTL_S,
     _runner_local_settings,
 )
-from cloud_agent_host.service.measurement_sender import _enqueue_delivery
+from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.service.profiling_policy import ProfilingPolicySync
 from cloud_agent_host.service.retained_sandbox_stop import RetainedSandboxStopWorker
 from cloud_agent_host.service.runner_stop import (
@@ -1059,7 +1059,7 @@ def _hand_over_turn(
     def deliver(outcome_stage: str) -> None:
         operation_profiling.finish(measurement, outcome="incomplete", failure_stage=outcome_stage)
         if delivery_job is not None:
-            _enqueue_delivery(
+            enqueue_delivery(
                 measurement,
                 job=delivery_job,
                 base_url=base_url,

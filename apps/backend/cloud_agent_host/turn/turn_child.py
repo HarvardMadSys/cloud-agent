@@ -32,7 +32,7 @@ from cloud_agent_host.service.local_settings import (
     DEFAULT_LEASE_TTL_S,
     _new_sandbox_storage_error,
 )
-from cloud_agent_host.service.measurement_sender import _enqueue_delivery
+from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.service.runner_stop import drain_on_sigterm as _drain_on_sigterm
 from cloud_agent_host.service.turn_launch import handed_worker_id, read_turn_input
 from cloud_agent_host.turn.shared_live_attempt import _run_shared_live_attempt
@@ -110,7 +110,7 @@ def run_turn(
         control.close()
         # A bounded sweep for a record the turn ended before queueing. A slow or
         # unreachable control plane must not hold this process open.
-        _enqueue_delivery(measurement, job=job, base_url=base_url, drain_s=DELIVERY_DRAIN_S)
+        enqueue_delivery(measurement, job=job, base_url=base_url, drain_s=DELIVERY_DRAIN_S)
 
 
 def _turn_host_settings(raw: Any) -> dict[str, float]:

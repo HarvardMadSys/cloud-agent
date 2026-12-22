@@ -644,7 +644,7 @@ async def test_the_startup_record_is_stored_while_the_turn_is_still_running(chai
             lease_token="acceptance-lease",
             timeout_s=60.0,
             measurement=measurement,
-            on_frozen=lambda frozen: measurement_sender._enqueue_delivery(
+            on_frozen=lambda frozen: measurement_sender.enqueue_delivery(
                 frozen,
                 job=job,
                 base_url=chain.base_url,
@@ -698,7 +698,7 @@ async def test_a_failed_startup_is_delivered_within_the_bounded_exit_wait(chain:
     try:
         started = asyncio.get_running_loop().time()
         await asyncio.to_thread(
-            measurement_sender._enqueue_delivery,
+            measurement_sender.enqueue_delivery,
             measurement,
             job=chain.claimed_job(),
             base_url=chain.base_url,
@@ -708,7 +708,7 @@ async def test_a_failed_startup_is_delivered_within_the_bounded_exit_wait(chain:
 
         assert waited >= DELIVERY_DRAIN_S * 0.8, "the drain must actually have been waited"
         assert waited <= DELIVERY_DRAIN_S + 1.0, "the exit wait outlived its bound"
-        assert measurement_sender._DELIVERY_DRAIN_TIMEOUTS == 1
+        assert measurement_sender.DELIVERIES.drain_timeouts == 1
     finally:
         await transaction.rollback()
         await chain.pool.release(lock)
@@ -866,13 +866,14 @@ async def test_profiling_off_collects_nothing_and_writes_nothing(chain_off: _Cha
         "failed": 0,
         "reasons": {},
     }
-    assert not measurement_sender._DELIVERED_MEASUREMENT_IDS
-    assert not measurement_sender._IN_FLIGHT_DELIVERIES
-    assert not measurement_sender._STARTING_DELIVERIES
-    assert not measurement_sender._DELIVERY_SIZES
-    assert measurement_sender._DELIVERY_PENDING_BYTES == 0
-    assert measurement_sender._DELIVERY_DROPPED_COUNT == 0
-    assert measurement_sender._DELIVERY_DRAIN_TIMEOUTS == 0
+    deliveries = measurement_sender.DELIVERIES
+    assert not deliveries.decided
+    assert not deliveries.in_flight
+    assert not deliveries._starting
+    assert not deliveries._sizes
+    assert deliveries.pending_bytes == 0
+    assert deliveries.dropped == 0
+    assert deliveries.drain_timeouts == 0
     assert await _measurement_count(chain.pool) == 0
     assert not chain.sink.exists(), "off must not open a sink"
 
@@ -886,7 +887,7 @@ async def test_the_admin_reads_back_the_startup_and_the_whole_interaction(chain:
     """
     measurement = _frozen_startup(chain)
     await asyncio.to_thread(
-        measurement_sender._enqueue_delivery,
+        measurement_sender.enqueue_delivery,
         measurement,
         job=chain.claimed_job(),
         base_url=chain.base_url,
