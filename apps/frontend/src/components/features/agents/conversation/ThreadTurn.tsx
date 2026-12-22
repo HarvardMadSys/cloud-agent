@@ -80,6 +80,7 @@ function ThreadTurnBody({
   message,
   busy,
   onFork,
+  endsTurn,
   onRewind,
   footer,
   blockKey,
@@ -88,6 +89,8 @@ function ThreadTurnBody({
 }: {
   message: AgentThreadMessage;
   footer?: ReactNode;
+  /** The reply an ended turn finished with (`AssistantMessage`). */
+  endsTurn?: boolean;
   busy?: boolean;
   onFork?: () => void;
   onRewind?: (content?: string) => void;
@@ -101,6 +104,7 @@ function ThreadTurnBody({
       <AssistantMessage
         text={message.content}
         footer={footer}
+        endsTurn={endsTurn}
         blockKey={blockKey}
         extraActions={
           onFork ? (

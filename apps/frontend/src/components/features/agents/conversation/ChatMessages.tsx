@@ -388,6 +388,7 @@ function EventRowView({
   onFork,
   busy,
   footer,
+  endsTurn,
   blockKey,
   firstRun,
   presentation,
@@ -398,6 +399,8 @@ function EventRowView({
   onFork?: () => void;
   busy?: boolean;
   footer?: ReactNode;
+  /** The message an ended turn finished with (`AssistantMessage`). */
+  endsTurn?: boolean;
   /** Stable row identity, so a layout change never moves a reader off it. */
   blockKey?: string;
   firstRun?: boolean;
@@ -424,6 +427,7 @@ function EventRowView({
       <AssistantMessage
         text={event.text}
         footer={footer}
+        endsTurn={endsTurn}
         blockKey={blockKey}
         extraActions={
           onFork ? (
@@ -547,6 +551,7 @@ export function HistoryTurn({
               presentation={presentation}
               jobId={jobId}
               onInspectEvent={onInspectEvent}
+              endsTurn={!live && index === lastEventMessageIndex}
               onFork={
                 event.kind === 'message' && index === lastEventMessageIndex && onFork
                   ? () => onFork(turn.jobId)
@@ -561,6 +566,7 @@ export function HistoryTurn({
             message={message}
             blockKey={messageBlockKey(jobId, message.id)}
             busy={busy}
+            endsTurn={message.id === lastFallbackMessageId}
             onFork={
               message.id === lastFallbackMessageId && onFork ? () => onFork(turn.jobId) : undefined
             }

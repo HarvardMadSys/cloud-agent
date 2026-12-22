@@ -381,6 +381,7 @@ export function JobTranscript({
                   ? usage.underReply
                   : undefined
               }
+              endsTurn={!live && lastVisibleMessageIndex < 0 && message.id === currentReplyId}
               busy={forking}
               onFork={
                 message.role === 'assistant' &&
@@ -479,6 +480,7 @@ export function JobTranscript({
                 busy={forking}
                 firstRun={firstRun}
                 footer={index === lastVisibleMessageIndex ? usage.underReply : undefined}
+                endsTurn={!live && index === lastVisibleMessageIndex}
                 onFork={
                   event.kind === 'message' &&
                   index === lastVisibleMessageIndex &&
