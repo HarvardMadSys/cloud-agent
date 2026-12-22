@@ -944,6 +944,38 @@ def test_pi_rpc_two_turns_and_native_abort(tmp_path):
     assert "-p" not in argv
 
 
+def test_pi_rpc_turn_starts_with_an_init_naming_its_session(tmp_path):
+    """RPC mode prints no ``session`` line: pi's taking the prompt is the turn's start.
+
+    It names the native session and reports no harness, since pi sends none.
+    """
+    process = _LiveProcess()
+    context, _spawned = _protocol_context(process, tmp_path)
+    process.feed = _turn_lines(
+        {
+            "id": "state-1",
+            "type": "response",
+            "command": "get_state",
+            "success": True,
+            "data": {"sessionId": "pi-a", "sessionFile": "/agent-state/pi-a.jsonl"},
+        }
+    )
+    session = driver_for(PiRuntime()).launch_live(context)
+    turn = session.start_turn(TurnInput(prompt="hello", model="m"))
+    prompt_id = json.loads(process.sent[-1])["id"]
+    process.feed = _turn_lines(
+        {"id": prompt_id, "type": "response", "command": "prompt", "success": True},
+        {"type": "agent_end", "messages": []},
+    )
+    events = list(turn.iter_events())
+
+    inits = [event for event in events if event.payload.get("phase") == "init"]
+    assert [(event.event_type, event.payload) for event in inits] == [
+        ("lifecycle", {"phase": "init", "session_id": "pi-a"})
+    ]
+    assert not [event for event in events if event.event_type == "raw"]
+
+
 def _codex_turn(tmp_path):
     process = _LiveProcess()
     context, _spawned = _protocol_context(process, tmp_path)
