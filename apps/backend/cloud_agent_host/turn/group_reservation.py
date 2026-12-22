@@ -199,6 +199,16 @@ def _group_limits(
     return memory_limit, cpu_limit, disk_limit_mib
 
 
+#: What the control plane must confirm exactly as this host asked it.
+_CONFIRMED_LIMITS = (
+    "resident_slot_capacity",
+    "memory_limit",
+    "cpu_limit",
+    "disk_limit_mib",
+    "stop_timeout_seconds",
+)
+
+
 def reserve_group(
     plan: GroupPlan,
     *,
@@ -207,23 +217,14 @@ def reserve_group(
     measurement: operation_profiling.Measurement | None,
 ) -> dict[str, Any]:
     """Reserve the group under this attempt's fence and check the limits it confirms."""
-    seed_spec = plan.seed_spec
+    requested = plan.seed_spec.reservation_fields()
     operation_profiling.mark(measurement, "reserve")
     try:
         reservation = control.reserve_chat_sandbox(
             {
-                "sandbox_id": seed_spec.sandbox_id,
-                "container_name": seed_spec.container_name,
-                "runtime_id": seed_spec.runtime_id,
-                "runtime_version": seed_spec.runtime_version,
-                "sandbox_image_digest": seed_spec.sandbox_image_digest,
+                **requested,
                 "execution_profile": plan.job.execution_profile,
                 "host": host,
-                "resident_slot_capacity": plan.capacity,
-                "memory_limit": seed_spec.memory_limit,
-                "cpu_limit": seed_spec.cpu_limit,
-                "disk_limit_mib": seed_spec.disk_limit_mib,
-                "stop_timeout_seconds": seed_spec.stop_timeout_s,
                 # The new container's image's, so Fork can ask it of this group
                 # after the host moves on. An existing group recorded its own.
                 "fork_helper_version": (
@@ -240,13 +241,7 @@ def reserve_group(
             f"could not reserve shared chat sandbox: {owner_visible_error(exc)}"
         ) from exc
 
-    if (
-        reservation.get("resident_slot_capacity") != plan.capacity
-        or reservation.get("memory_limit") != seed_spec.memory_limit
-        or reservation.get("cpu_limit") != seed_spec.cpu_limit
-        or reservation.get("disk_limit_mib") != seed_spec.disk_limit_mib
-        or reservation.get("stop_timeout_seconds") != seed_spec.stop_timeout_s
-    ):
+    if any(reservation.get(key) != requested[key] for key in _CONFIRMED_LIMITS):
         raise GroupRefused(
             "Site misconfigured: the control plane did not confirm the reserved "
             "container's sessions, stop timeout, and CPU, memory and disk limits. "
