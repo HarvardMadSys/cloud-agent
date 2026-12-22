@@ -12,19 +12,15 @@ import type { TrajectoryLane } from './trajectory';
 import { STEP_FILTERS, filterName, type StepFilter } from './trajectoryNavigation';
 
 const CHIP =
-  'ui-focus-ring inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-[12px] transition-colors';
+  'ui-focus-ring inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors';
 
 /** A chip's look: pressed, an error count to notice, or at rest. */
 function chipTone(filter: StepFilter, pressed: boolean, count: number): string {
-  if (pressed) {
-    return filter === 'errors'
-      ? 'border-rose-600 bg-rose-600 text-white dark:border-rose-500 dark:bg-rose-500'
-      : 'border-gray-900 bg-gray-900 text-white dark:border-gray-100 dark:bg-gray-100 dark:text-gray-900';
-  }
-  if (filter === 'errors' && count > 0) {
-    return 'border-rose-200 bg-rose-50 text-rose-700 hover:border-rose-300 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:border-rose-500/50';
-  }
-  return 'border-gray-200 text-gray-600 hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100';
+  // No frame: a pressed chip is a filled one, and Errors is red while there is
+  // one to find, so the row reads as words until one of them is on.
+  const ink = filter === 'errors' && count > 0 ? 'text-status-error' : '';
+  if (pressed) return `bg-surface-hover font-medium ${ink || 'text-foreground'}`;
+  return `hover:bg-surface-hover ${ink || 'text-muted hover:text-foreground'}`;
 }
 
 /** One line of chips, which scrolls sideways where the column is too narrow for them. */
@@ -57,7 +53,8 @@ export function StepFilterChips({
             onClick={() => onChange(pressed ? null : item)}
             className={`${CHIP} shrink-0 ${chipTone(item, pressed, counts[item])}`}
           >
-            {filterName(t, item)} <span className="tabular-nums opacity-80">{counts[item]}</span>
+            {filterName(t, item)}{' '}
+            <span className="font-normal tabular-nums opacity-80">{counts[item]}</span>
           </button>
         );
       })}
@@ -83,7 +80,7 @@ export function ShowKeysButton({
         aria-label={keysLabel}
         aria-keyshortcuts={singleKeys ? '?' : undefined}
         aria-haspopup="dialog"
-        className={`${CHIP} shrink-0 border-gray-200 font-mono text-gray-500 hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100`}
+        className={`${CHIP} shrink-0 font-mono text-muted hover:bg-surface-hover hover:text-foreground`}
       >
         ?
       </button>
@@ -113,7 +110,7 @@ export function LaneLabel({
   const t = useT();
   const content = (
     <>
-      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${tone}`} />
+      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-[2px] ${tone}`} />
       <span className="text-[12px] font-medium text-gray-600 dark:text-gray-300">
         {t(`trajectory.lane.${lane}`)}
       </span>{' '}
@@ -134,8 +131,8 @@ export function LaneLabel({
       aria-pressed={pressed}
       title={tip}
       onClick={() => onFilter(pressed ? null : lane)}
-      className={`ui-focus-ring -mx-1 flex h-5 w-[calc(100%+0.5rem)] items-center gap-2 rounded px-1 text-left transition-colors hover:bg-gray-100 dark:hover:bg-white/10 ${
-        pressed ? 'bg-gray-100 ring-1 ring-gray-300 dark:bg-white/10 dark:ring-white/20' : ''
+      className={`ui-focus-ring -mx-1 flex h-5 w-[calc(100%+0.5rem)] items-center gap-2 rounded px-1 text-left transition-colors hover:bg-surface-hover ${
+        pressed ? 'bg-surface-hover ring-1 ring-border-control' : ''
       }`}
     >
       {content}

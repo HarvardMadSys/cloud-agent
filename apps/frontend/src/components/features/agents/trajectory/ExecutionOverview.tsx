@@ -24,6 +24,7 @@ import type { StepFilter } from './trajectoryNavigation';
 import type { TrajectoryLane } from './trajectory';
 import { formatDuration } from '@/lib/metricFormat';
 import { BreakMarkers, OverviewAxis, OverviewControls, OverviewGrid } from './OverviewParts';
+import { LANE_TONE } from './OverviewStrip';
 import { axisTicks } from './trajectoryAxis';
 import {
   nearestSpan,
@@ -47,10 +48,10 @@ import {
 } from './trajectoryViewport';
 
 const LANES: { key: TrajectoryLane; tone: string }[] = [
-  { key: 'input', tone: 'bg-sky-400' },
-  { key: 'model', tone: 'bg-violet-400' },
-  { key: 'tools', tone: 'bg-amber-400' },
-  { key: 'other', tone: 'bg-gray-300 dark:bg-gray-600' },
+  { key: 'input', tone: LANE_TONE.input },
+  { key: 'model', tone: LANE_TONE.model },
+  { key: 'tools', tone: LANE_TONE.tools },
+  { key: 'other', tone: LANE_TONE.other },
 ];
 
 /** One lane row: 20 pixels of rail and 6 of air, the pitch marks are placed on. */
@@ -544,7 +545,7 @@ export function ExecutionOverview({
             <div
               key={lane.key}
               aria-hidden="true"
-              className="absolute inset-x-0 rounded-md bg-gray-50 dark:bg-white/[0.03]"
+              className="absolute inset-x-0 rounded-md bg-surface-muted"
               style={{ top: index * LANE_PITCH_PX, height: LANE_HEIGHT_PX }}
             />
           ))}

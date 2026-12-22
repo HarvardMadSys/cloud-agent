@@ -13,7 +13,7 @@ import { ShowKeysButton, StepFilterChips } from './TrajectoryFilters';
 import type { StepFilter } from './trajectoryNavigation';
 
 const BUTTON =
-  'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 text-[12px] text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100';
+  'ui-focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12px] text-muted transition-colors hover:bg-surface-hover hover:text-foreground';
 
 export function TrajectoryToolbar({
   searchRef,
@@ -86,7 +86,7 @@ export function TrajectoryToolbar({
             {t('trajectory.inRange', { count: inRange, total })}
           </button>
         ) : matching !== total ? (
-          <span className="shrink-0 text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
+          <span className="shrink-0 text-[12px] tabular-nums text-muted">
             {t('trajectory.matching', { count: matching, total })}
           </span>
         ) : null}

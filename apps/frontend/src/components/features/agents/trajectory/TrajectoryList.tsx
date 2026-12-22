@@ -66,7 +66,7 @@ function SectionItem({
   const { focused, narrowed, liveKey, onToggle } = list;
   const inside = focused && section.steps.some((step) => focused.has(step.key));
   return (
-    <div data-section="" className="border-b border-gray-100 last:border-b-0 dark:border-white/5">
+    <div data-section="">
       <SectionHeader
         section={section}
         open={open}
@@ -81,7 +81,7 @@ function SectionItem({
           id={sectionRowsId(section)}
           role="group"
           aria-label={todoName(t, section)}
-          className="ml-3 border-l border-t border-gray-100 dark:border-white/5"
+          className="ml-[15px] border-l border-border"
         >
           {children}
         </div>

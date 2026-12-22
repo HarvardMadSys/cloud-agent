@@ -63,9 +63,7 @@ export function DetailSection({
   return (
     <section className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-2">
-        <h4 className="text-[12px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
-          {title}
-        </h4>
+        <h4 className="text-[12px] font-medium text-muted">{title}</h4>
         {onOpen ? (
           <button
             type="button"

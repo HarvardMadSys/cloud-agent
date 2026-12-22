@@ -249,7 +249,7 @@ describe('TrajectoryTimeBreakdown', () => {
     expect(value('Other work')).toBe('—');
   });
 
-  it('writes a lane colour as a swatch beside the label, never on the number', () => {
+  it('writes a lane tone as a swatch beside the label, never on the number', () => {
     const zero = job();
     zero.resources!.tool_time_ms = 0;
     render(<TrajectoryTimeBreakdown jobs={[zero, job({ id: 'missing', resources: null })]} />);
@@ -258,7 +258,7 @@ describe('TrajectoryTimeBreakdown', () => {
     // A floor of no tool time is not a warning.
     expect(within(tools).getByText('0ms')).not.toHaveClass('text-amber-600');
     expect(within(tools).getByText('0ms').className).not.toMatch(/amber|violet/);
-    expect(tools.querySelector('dt span.bg-amber-400')).not.toBeNull();
+    expect(tools.querySelector('dt span.bg-gray-400')).not.toBeNull();
   });
 
   it('counts a running attempt up from its recorded start', () => {

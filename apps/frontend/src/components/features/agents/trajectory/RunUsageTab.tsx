@@ -52,7 +52,7 @@ export function RunUsageTab({
     t(own ? 'metric.cacheUnknown' : key);
   return (
     <>
-      <h4 className="text-[12px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+      <h4 className="text-[12px] font-medium text-muted">
         {t('runDetails.usageTitle', { number: turnNo })}
       </h4>
       {error ? <ErrorText className="text-[12px]">{error}</ErrorText> : null}

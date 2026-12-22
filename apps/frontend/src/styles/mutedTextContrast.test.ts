@@ -360,7 +360,7 @@ const underLeastSize = (classes: string[]) =>
 /**
  * The text that may stay under 12px: a glyph or a key in a box sized for it,
  * each named by its file and the classes that place it. The review mark, the
- * chevrons, the Esc key and the actor badges read at AA on their fills in both
+ * chevrons and the Esc key read at AA on their fills in both
  * themes. The to-do check (3.8:1 on white) and the count's dot are graphics
  * for a state, which need 3:1, and the dot takes its count's color.
  */
@@ -389,11 +389,6 @@ const SMALL = [
     path: 'components/features/agents/job-detail/JobDetailHeader.tsx',
     classes: 'rounded bg-surface-muted px-1 text-[10px] text-muted',
     mark: "the Stop button's Esc key, hidden from assistive technology",
-  },
-  {
-    path: 'components/features/agents/trajectory/TrajectoryStepRow.tsx',
-    classes: 'h-[19px] rounded px-1.5 text-[10px] font-semibold uppercase tracking-wide',
-    mark: "a trajectory step's actor badge, in the 76px slot every step aligns on",
   },
   {
     path: 'app/(agents)/admin/measurements/SamplesPanel.tsx',

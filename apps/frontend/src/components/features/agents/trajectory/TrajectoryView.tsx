@@ -358,7 +358,7 @@ export function TrajectoryView({
 
       {/* A container, so a list the open inspector narrows gives its durations'
           room to the summaries rather than cutting both short. */}
-      <div className="overflow-hidden rounded-lg border border-gray-200 [container-type:inline-size] dark:border-white/10">
+      <div className="[container-type:inline-size]">
         <TrajectoryList
           items={planView.items}
           steps={steps}
@@ -377,7 +377,7 @@ export function TrajectoryView({
         />
         {planView.dividerAfter ? divider : null}
         {visible.length === 0 ? (
-          <p className="px-3 py-6 text-center text-[12px] text-gray-500 dark:text-gray-400">
+          <p className="px-3 py-6 text-center text-[12px] text-muted">
             {emptyListNote(t, { total: steps.length, subagentFilter, query })}
           </p>
         ) : null}

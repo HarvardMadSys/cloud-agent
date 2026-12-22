@@ -163,9 +163,9 @@ describe('TrajectoryView', () => {
     expect(within(tool).getByText('→')).toBeInTheDocument();
     expect(within(tool).getByText('Cloud Agent control plane')).toBeInTheDocument();
     expect(tool).toHaveAttribute('data-parent-key', request.dataset.stepKey);
-    expect(tool).toHaveClass('pl-5');
-    expect(request.querySelector('[data-role-slot]')).toHaveClass('w-[76px]', 'justify-end');
-    expect(tool.querySelector('[data-role-slot]')).toHaveClass('w-[76px]', 'justify-end');
+    expect(tool).toHaveClass('pl-3');
+    expect(request.querySelector('[data-role-slot]')).toHaveClass('w-[68px]');
+    expect(tool.querySelector('[data-role-slot]')).toHaveClass('w-[68px]');
     expect(screen.queryByText('Assistant message')).not.toBeInTheDocument();
     expect(screen.getByTestId('trajectory-overview-toolbar')).toHaveClass('sticky', 'top-0');
     fireEvent.change(screen.getByLabelText('Search steps'), { target: { value: 'control plane' } });

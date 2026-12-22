@@ -36,13 +36,8 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
   ];
 
   return (
-    <section
-      aria-label={t('trajectory.time.title')}
-      className="border-t border-gray-100 px-4 py-3 dark:border-white/5"
-    >
-      <h3 className="text-[12px] font-medium text-gray-600 dark:text-gray-300">
-        {t('trajectory.time.title')}
-      </h3>
+    <section aria-label={t('trajectory.time.title')} className="border-t border-border px-4 py-3">
+      <h3 className="text-[12px] font-medium text-muted">{t('trajectory.time.title')}</h3>
       {attempts.length === 0 ? (
         <p className="mt-1 text-[12px] text-muted">{t('trajectory.time.none')}</p>
       ) : (
@@ -56,8 +51,8 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
               )}
               className="flex items-baseline gap-2"
             >
-              <dt className="text-gray-500 dark:text-gray-400">{t('trajectory.time.execution')}</dt>
-              <dd className="flex items-center gap-1.5 text-[13px] font-medium tabular-nums text-gray-800 dark:text-gray-200">
+              <dt className="text-muted">{t('trajectory.time.execution')}</dt>
+              <dd className="flex items-center gap-1.5 text-[13px] font-medium tabular-nums text-foreground">
                 {execution}
                 {live ? <LiveDot /> : null}
               </dd>
@@ -68,7 +63,7 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
             <div
               aria-hidden="true"
               data-time-bar="true"
-              className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10"
+              className="mt-2 flex h-1.5 gap-px overflow-hidden rounded-full bg-surface-hover"
             >
               <span className={TIME_SWATCH.tools} style={{ width: `${shares.tools * 100}%` }} />
               <span className={TIME_SWATCH.other} style={{ width: `${shares.other * 100}%` }} />
@@ -79,16 +74,16 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
           <dl className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
             {parts.map(({ label, tip: partTip, value, swatch }) => (
               <div key={label} title={partTip} className="flex items-center gap-1.5">
-                <dt className="flex items-center gap-1.5 text-gray-500 dark:text-gray-400">
-                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${swatch}`} />
+                <dt className="flex items-center gap-1.5 text-muted">
+                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-[2px] ${swatch}`} />
                   {label}
                 </dt>
-                <dd className="tabular-nums text-gray-700 dark:text-gray-300">{value}</dd>
+                <dd className="tabular-nums text-foreground">{value}</dd>
               </div>
             ))}
           </dl>
           {attempts.length > 1 ? (
-            <details className="mt-2 text-[12px] text-gray-500 dark:text-gray-400">
+            <details className="mt-2 text-[12px] text-muted">
               <summary className="cursor-pointer">
                 {t('trajectory.time.byAttempt', { count: attempts.length })}
               </summary>
