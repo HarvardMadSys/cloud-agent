@@ -252,7 +252,9 @@ async function archive(page: Page, count: number, wait: number | Promise<void> =
 test('the archive draws three rows while it is read, and its rows close the gap one leaves', async ({
   page,
 }) => {
-  await archive(page, 5, 400);
+  // Held until the outline has been looked at, however long that takes.
+  let answer = () => {};
+  await archive(page, 5, new Promise<void>((resolve) => (answer = resolve)));
   await page.goto('/archived');
   const outline = page.locator('[data-archive-skeleton="shown"]').first();
   await expect(outline).toBeVisible();
@@ -260,25 +262,45 @@ test('the archive draws three rows while it is read, and its rows close the gap 
   await expect(
     page.getByRole('status').filter({ hasText: 'Loading archived tasks…' }).first(),
   ).toBeAttached();
+  answer();
   await expect(page.getByRole('link', { name: /Archived task 5/ })).toBeVisible();
   await expect(page.locator('[data-archive-skeleton]')).toHaveCount(0);
 
   const row = page.locator('[data-flip-key="archived-3"]');
-  const drawn =
-    'document.querySelector(\'[data-flip-key="archived-3"]\')?.getBoundingClientRect().top';
   const before = (await row.boundingBox())!.y;
-  // Slow enough that a busy machine draws the movement too.
+  // Slow enough that a busy machine sees the slide before it is over.
   await playbackRate(page, 0.1);
+  // Where the slide starts, is partway and ends, by its own clock: few frames may be drawn.
+  const slide = row.evaluate(async (element) => {
+    const moving = () =>
+      element
+        .getAnimations()
+        .find(({ effect }) =>
+          (effect as KeyframeEffect).getKeyframes().some((frame) => 'transform' in frame),
+        );
+    const deadline = performance.now() + 10_000;
+    let animation = moving();
+    while (!animation) {
+      if (performance.now() > deadline) throw new Error('The row did not slide.');
+      await new Promise(requestAnimationFrame);
+      animation = moving();
+    }
+    const topAt = (time: number) => {
+      animation!.currentTime = time;
+      return element.getBoundingClientRect().top;
+    };
+    const end = Number(animation.effect!.getComputedTiming().endTime);
+    return { start: topAt(0), partway: topAt(60), rest: topAt(end) };
+  });
   await page.getByRole('button', { name: 'Unarchive Archived task 2' }).click();
   await expect(page.locator('[data-flip-key="archived-2"]')).toHaveCount(0);
-  const tops = await frames<number>(page, 1000, drawn);
+  const { start, partway, rest } = await slide;
   await expect(page.getByText('1 task returned to its original project')).toBeVisible();
-  await playbackRate(page, 1);
-  await settled(page.locator('body'));
-  // It moved through places between the two, and no row said it was loading.
-  const after = (await row.boundingBox())!.y;
-  expect(Math.abs(after - before)).toBeGreaterThan(3);
-  expect(new Set(tops.map(Math.round)).size).toBeGreaterThan(3);
+  // It closed the gap from where it was, by way of the places between, and no row said it was
+  // loading.
+  expect(start).toBeCloseTo(before, 0);
+  expect(partway).toBeLessThan(start - 1);
+  expect(partway).toBeGreaterThan(rest + 1);
   await expect(page.getByText('Loading archived tasks…')).toHaveCount(0);
 });
 

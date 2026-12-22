@@ -111,6 +111,51 @@ async function path(page: Page) {
   return { first, last, between: tops.filter((top) => top > low + 1 && top < high - 1).length };
 }
 
+/**
+ * Presses the process toggle twice, the second time partway through the slide the first began, and
+ * tells for each press where the element with exactly `text` was drawn and where its slide starts.
+ * Both are read by the animation's own clock: on a busy machine frames are dropped, and a slide
+ * seen on few of them looks like a jump.
+ */
+async function pressTwice(page: Page, text: string) {
+  return page.evaluate(async (words) => {
+    const button = [...document.querySelectorAll('button')].find((one) =>
+      /process/.test(one.textContent ?? ''),
+    )!;
+    const row = [...document.querySelectorAll('[data-block-key] *')].find(
+      (one) =>
+        !one.closest('[data-exit-ghost]') &&
+        [...one.childNodes].some(
+          (node) => node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim() === words,
+        ),
+    )!;
+    const top = () => row.getBoundingClientRect().top;
+    const slides = () =>
+      document.getAnimations().filter(({ effect }) => {
+        if (!(effect instanceof KeyframeEffect) || !effect.target?.contains(row)) return false;
+        return effect.getKeyframes().some((frame) => 'transform' in frame);
+      });
+    const press = async () => {
+      const pressedAt = top();
+      const before = new Set(slides());
+      const deadline = performance.now() + 5_000;
+      button.click();
+      let begun: Animation[] = [];
+      while (begun.length === 0) {
+        if (performance.now() > deadline) throw new Error('The press started no slide.');
+        await new Promise(requestAnimationFrame);
+        begun = slides().filter((slide) => !before.has(slide));
+      }
+      for (const slide of begun) slide.currentTime = 0;
+      return { pressedAt, startsAt: top(), begun };
+    };
+    const first = await press();
+    for (const slide of first.begun) slide.currentTime = 90;
+    const second = await press();
+    return [first, second].map(({ pressedAt, startsAt }) => ({ pressedAt, startsAt }));
+  }, text);
+}
+
 test.beforeEach(async ({ request, page }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
@@ -177,22 +222,14 @@ test('a disclosure holds its toggle still, moves the rest, and turns round midwa
   expect(opened.between).toBeGreaterThan(2);
   expect((await toggle.boundingBox())!.y).toBeCloseTo(held, 0);
 
-  // Closed and opened again before the first has ended, it lands where it was.
-  const jumps = await page.evaluate(async () => {
-    const button = [...document.querySelectorAll('button')].find((one) =>
-      /process/.test(one.textContent ?? ''),
-    )!;
-    const tops = (window as unknown as Noted).followed;
-    const from = tops.length;
-    button.click();
-    await new Promise((done) => setTimeout(done, 90));
-    button.click();
-    await new Promise((done) => setTimeout(done, 700));
-    const seen = tops.slice(from);
-    return seen.slice(1).map((top, index) => Math.abs(top - seen[index]));
-  });
-  const travel = opened.last - opened.first;
-  expect(Math.max(...jumps)).toBeLessThan(travel * 0.6);
+  // Closed, and opened again before that has ended: each slide starts from where the reply was
+  // drawn at the press, and it lands where it was.
+  const [closing, reopening] = await pressTwice(page, REPLY);
+  expect(closing.pressedAt).toBeCloseTo(opened.last, 0);
+  expect(closing.startsAt).toBeCloseTo(closing.pressedAt, 0);
+  expect(reopening.pressedAt).toBeGreaterThan(opened.first + 10);
+  expect(reopening.pressedAt).toBeLessThan(opened.last - 10);
+  expect(reopening.startsAt).toBeCloseTo(reopening.pressedAt, 0);
   expect((await path(page)).last).toBeCloseTo(opened.last, 0);
   expect((await toggle.boundingBox())!.y).toBeCloseTo(held, 0);
 });
