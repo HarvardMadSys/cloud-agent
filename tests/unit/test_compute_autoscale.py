@@ -15,6 +15,7 @@ from cloud_agent.application.compute_autoscale import (
 from cloud_agent.domain.chameleon import DEFAULT_CHAMELEON_NODE_TYPES
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import fingerprint
+from cloud_agent.ports.errors import ConflictCode, StorageConflict
 
 if TYPE_CHECKING:
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
@@ -321,6 +322,36 @@ async def test_below_minimum_queues_one_acquire_immediately() -> None:
     assert queued["parameters"]["configuration"]["node_types"] == list(DEFAULT_CLOUDLAB_NODE_TYPES)
     assert queued["parameters"]["configuration"]["node_type_binding"] == "phystype"
     assert queued["fingerprint"] == fingerprint("acquire", queued["parameters"])
+
+
+@pytest.mark.parametrize(
+    ("refusal", "blocker"),
+    [
+        # The policy or its runtime moved on: the next pass decides again.
+        (StorageConflict(ConflictCode.REVISION_CONFLICT), None),
+        (StorageConflict(ConflictCode.AUTOSCALING_RUNTIME_CONFLICT), None),
+        (StorageConflict(ConflictCode.AUTOSCALING_AT_CAPACITY), "autoscaling_at_capacity"),
+        # Only the store's code says a refusal is stale, never an error's text.
+        (ValueError("revision_conflict"), "revision_conflict"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_refused_action_is_a_blocker_unless_the_view_was_stale(
+    refusal: ValueError, blocker: str | None
+) -> None:
+    repository = Repository(
+        configured_policy=policy(min_hosts=1), configured_runtime=runtime(), members=[]
+    )
+
+    async def refuse(**_: Any) -> dict[str, Any]:
+        raise refusal
+
+    repository.create_autoscale_allocation_operation = refuse  # type: ignore[method-assign]
+
+    await autoscaler(repository, HostPool()).reconcile()
+
+    blockers = [update.get("blocker_code") for update in repository.runtime_updates]
+    assert (blocker in blockers) if blocker else not any(blockers)
 
 
 @pytest.mark.asyncio
