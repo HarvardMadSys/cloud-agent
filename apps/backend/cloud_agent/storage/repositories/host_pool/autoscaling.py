@@ -49,7 +49,81 @@ def _job_matches_host(execution_profile: _JobDemand, sandbox_runtime: _HostShape
     )
 
 
-def _maximum_compatible_jobs(jobs: Sequence[_JobDemand], hosts: Sequence[_HostCapacity]) -> int:  # noqa: C901, PLR0912 complexity baseline, #771
+#: Edges by start node. Each is ``[end, capacity left, index of its reverse edge]``.
+_FlowGraph = list[list[list[int]]]
+
+
+#: The node every waiting turn flows from. The sink is the graph's last node.
+_SOURCE = 0
+
+
+def _matching_graph(
+    job_counts: dict[_JobDemand, int], host_counts: dict[_HostShape, int]
+) -> _FlowGraph:
+    """Link the source to each kind of job, on to the host shapes it fits, and those to the sink."""
+    job_types = list(job_counts)
+    host_types = list(host_counts)
+    job_offset = _SOURCE + 1
+    host_offset = job_offset + len(job_types)
+    sink = host_offset + len(host_types)
+    graph: _FlowGraph = [[] for _ in range(sink + 1)]
+
+    def add_edge(start: int, end: int, capacity: int) -> None:
+        graph[start].append([end, capacity, len(graph[end])])
+        graph[end].append([start, 0, len(graph[start]) - 1])
+
+    for index, job in enumerate(job_types):
+        count = job_counts[job]
+        add_edge(_SOURCE, job_offset + index, count)
+        for host_index, host in enumerate(host_types):
+            if _job_matches_host(job, host):
+                add_edge(job_offset + index, host_offset + host_index, count)
+    for index, host in enumerate(host_types):
+        add_edge(host_offset + index, sink, host_counts[host])
+    return graph
+
+
+def _levels_from_source(graph: _FlowGraph) -> list[int]:
+    """Each node's distance from the source over edges with capacity left, -1 if unreachable."""
+    level = [-1] * len(graph)
+    level[_SOURCE] = 0
+    pending = deque([_SOURCE])
+    while pending:
+        node = pending.popleft()
+        for target, capacity, _reverse in graph[node]:
+            if capacity > 0 and level[target] < 0:
+                level[target] = level[node] + 1
+                pending.append(target)
+    return level
+
+
+def _push_along_levels(graph: _FlowGraph, level: list[int], available: int) -> int:
+    """Push flow from the source to the sink, one level at a time, until no path is left."""
+    sink = len(graph) - 1
+    next_edge = [0] * len(graph)
+
+    def send(node: int, available: int) -> int:
+        if node == sink:
+            return available
+        while next_edge[node] < len(graph[node]):
+            edge = graph[node][next_edge[node]]
+            target, capacity, reverse = edge
+            if capacity > 0 and level[target] == level[node] + 1:
+                pushed = send(target, min(available, capacity))
+                if pushed:
+                    edge[1] -= pushed
+                    graph[target][reverse][1] += pushed
+                    return pushed
+            next_edge[node] += 1
+        return 0
+
+    total = 0
+    while pushed := send(_SOURCE, available):
+        total += pushed
+    return total
+
+
+def _maximum_compatible_jobs(jobs: Sequence[_JobDemand], hosts: Sequence[_HostCapacity]) -> int:
     """Return the exact maximum cardinality of the job/host-capacity matching.
 
     Equal jobs and equal host shapes are aggregated before a small Dinic flow.
@@ -68,59 +142,13 @@ def _maximum_compatible_jobs(jobs: Sequence[_JobDemand], hosts: Sequence[_HostCa
     if not job_counts or not host_counts:
         return 0
 
-    job_types = list(job_counts)
-    host_types = list(host_counts)
-    source = 0
-    job_offset = 1
-    host_offset = job_offset + len(job_types)
-    sink = host_offset + len(host_types)
-    graph: list[list[list[int]]] = [[] for _ in range(sink + 1)]
-
-    def add_edge(start: int, end: int, capacity: int) -> None:
-        graph[start].append([end, capacity, len(graph[end])])
-        graph[end].append([start, 0, len(graph[start]) - 1])
-
-    for index, job in enumerate(job_types):
-        count = job_counts[job]
-        add_edge(source, job_offset + index, count)
-        for host_index, host in enumerate(host_types):
-            if _job_matches_host(job, host):
-                add_edge(job_offset + index, host_offset + host_index, count)
-    for index, host in enumerate(host_types):
-        add_edge(host_offset + index, sink, host_counts[host])
-
-    def send(node: int, available: int, level: list[int], next_edge: list[int]) -> int:
-        if node == sink:
-            return available
-        while next_edge[node] < len(graph[node]):
-            edge = graph[node][next_edge[node]]
-            target, capacity, reverse = edge
-            if capacity > 0 and level[target] == level[node] + 1:
-                pushed = send(target, min(available, capacity), level, next_edge)
-                if pushed:
-                    edge[1] -= pushed
-                    graph[target][reverse][1] += pushed
-                    return pushed
-            next_edge[node] += 1
-        return 0
-
+    graph = _matching_graph(job_counts, host_counts)
     total = 0
     while True:
-        level = [-1] * len(graph)
-        level[source] = 0
-        pending = deque([source])
-        while pending:
-            node = pending.popleft()
-            for target, capacity, _reverse in graph[node]:
-                if capacity > 0 and level[target] < 0:
-                    level[target] = level[node] + 1
-                    pending.append(target)
-        if level[sink] < 0:
+        level = _levels_from_source(graph)
+        if level[-1] < 0:
             return total
-
-        next_edge = [0] * len(graph)
-        while pushed := send(source, sum(job_counts.values()), level, next_edge):
-            total += pushed
+        total += _push_along_levels(graph, level, sum(job_counts.values()))
 
 
 #: The runnable queued turns, of these owners, of chats that already have a
