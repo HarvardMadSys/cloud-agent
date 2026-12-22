@@ -1178,6 +1178,16 @@
   .agent-conversation-changes-slot[data-shown='false'] {
     display: none;
   }
+
+  /* A subagent's conversation has no message box, so the to-dos' toggle is here. The tabs would be
+     cut past reading and touching to make room for it, so they keep their width and the row wraps
+     where it has to. That comes as the reader opens a subagent, not as a task loads. */
+  .agent-conversation-controls:has(
+      .agent-conversation-todos-slot[data-shown='true']:not([data-on-composer])
+    )
+    .agent-view-tabs {
+    flex: 0 1 auto;
+  }
 }
 
 /* No room for the place of a hidden activity control or Stop either, nor for the context meter. */

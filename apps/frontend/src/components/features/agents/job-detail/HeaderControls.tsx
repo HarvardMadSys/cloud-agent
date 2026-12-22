@@ -360,7 +360,7 @@ export function TodosSlot({
       empty={empty}
       onComposer={onComposer}
       sizes={[size]}
-      className="agent-conversation-list-slot grid"
+      className="agent-conversation-list-slot agent-conversation-todos-slot grid"
     >
       {children}
     </HeaderSlot>

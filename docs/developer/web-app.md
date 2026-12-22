@@ -467,9 +467,10 @@ the width the controls need: first the space between them, then the ends of
 with its name for a screen reader and in its tooltip, **Changes** comes before
 **Stop** and is as wide as its own count, and the to-dos toggle is left to the
 line on the message box, which has the same one; while a subagent's
-conversation is shown there is no message box, so the header keeps the toggle.
-Only a header so narrow that its controls would leave the tabs less than 5rem
-wraps them onto a second row.
+conversation is shown there is no message box, so the header keeps the toggle,
+and the controls wrap onto a second row where the whole tabs do not fit beside
+them. Otherwise they wrap only in a header so narrow that they would leave the
+tabs less than 5rem.
 
 The title row ends with one status pill for the shown turn's run
 (`RunStatusPill.tsx`). It reads **Queued**, **Setting up**, **Starting agent**,

@@ -87,6 +87,7 @@ function row(page: Page) {
         return {
           name: button.getAttribute('aria-label') ?? button.textContent,
           tab: button.closest('nav') !== null,
+          cut: button.scrollWidth > button.clientWidth,
           middle: found.top + found.height / 2,
           width: button.offsetWidth,
           height: button.offsetHeight,
@@ -96,16 +97,23 @@ function row(page: Page) {
     });
 }
 
-/** One row, every control in it whole and touch-sized. */
+/** Every control whole and touch-sized, and all in one row. */
 async function expectOneTouchRow(page: Page, count: number) {
+  const controls = await expectTouchSized(page, count);
+  for (const { name, middle } of controls) {
+    expect(middle, `${name} is in the row`).toBeCloseTo(controls[0].middle, 0);
+  }
+}
+
+async function expectTouchSized(page: Page, count: number) {
   const controls = await row(page);
   expect(controls.map(({ name }) => name)).toHaveLength(count);
-  for (const { name, tab, middle, width, height, inside } of controls) {
-    expect(middle, `${name} is in the row`).toBeCloseTo(controls[0].middle, 0);
+  for (const { name, tab, width, height, inside } of controls) {
     expect(inside, `${name} is in the header`).toBe(true);
     expect(height, name!).toBeGreaterThanOrEqual(44);
     if (!tab) expect(width, name!).toBeGreaterThanOrEqual(44);
   }
+  return controls;
 }
 
 test.afterEach(noUnknownCalls);
@@ -199,16 +207,29 @@ test.describe('on a touch screen', () => {
     await sheet.getByRole('button', { name: 'Close to-dos' }).click();
     await expect(sheet).toHaveCount(0);
     await expect(todos).toBeFocused();
-
-    // A subagent's conversation has no message box, so there the header has the toggle.
-    await subagents(page).click();
-    await page
-      .getByRole('dialog')
-      .getByRole('button', { name: /Look 1/ })
-      .click();
-    await expect(messageBox(page)).toBeHidden();
-    await expect(page.getByRole('button', { name: 'Show to-dos' })).toHaveText('0/2');
   });
+
+  // It has no message box, so the header has the to-dos' toggle, and wraps rather than cut a tab.
+  for (const width of [320, 360, 390]) {
+    test(`at ${width}px a subagent's conversation has the to-dos in the header, and whole view tabs`, async ({
+      page,
+      request,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
+      await busyRun(request, 'source', LONG);
+      await page.goto('/source');
+      await subagents(page).click();
+      const sheet = page.getByRole('dialog');
+      await sheet.getByRole('button', { name: /Look 1/ }).click();
+      await sheet.getByRole('button', { name: 'Close subagents' }).click();
+      await expect(sheet).toHaveCount(0);
+      await expect(messageBox(page)).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Show to-dos' })).toHaveText('0/2');
+      const controls = await expectTouchSized(page, 8);
+      expect(controls.filter(({ cut }) => cut)).toEqual([]);
+    });
+  }
 });
 
 // The window is as wide as a tablet's; the sidebar beside the header leaves it 446px.
