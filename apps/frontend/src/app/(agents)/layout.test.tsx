@@ -58,6 +58,7 @@ vi.mock('next/navigation', () => ({
   useRouter: () => router,
   usePathname: () => pathname,
   useSearchParams: () => new URLSearchParams(window.location.search),
+  useSelectedLayoutSegments: () => pathname.split('/').filter(Boolean),
 }));
 
 // Without access an account waits for approval in its own panel.
@@ -251,6 +252,8 @@ describe('AgentsLayout sidebar collapse', () => {
       expect(toggle()).toHaveAccessibleName('Expand task list');
       expect(screen.getByRole('banner')).toContainElement(toggle());
       expect(toggle().parentElement).toHaveClass('w-8', 'transition-[width,margin]');
+      // The list leaves at the exit's pace, and the header keeps it.
+      expect(toggle().parentElement).toHaveClass('duration-exit');
       // ...while the list, out of reach, shrinks away beside the page.
       expect(screen.getByTestId('sidebar-stub')).toBe(sidebar);
       expect(sidebar.parentElement).toHaveAttribute('inert');

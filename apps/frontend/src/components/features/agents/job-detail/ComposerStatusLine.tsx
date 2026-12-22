@@ -140,7 +140,7 @@ function Todos({
       aria-controls={ACTIVITY_PANE_ID}
       aria-label={t('composer.todosLabel', { done, total })}
       data-fresh={fresh ? 'true' : undefined}
-      className={`ui-focus-ring relative flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 transition-colors duration-[var(--ui-duration-fast)] ease-[var(--ui-ease)] hover:bg-surface-hover hover:text-foreground aria-expanded:text-foreground [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2.5 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-[''] ${
+      className={`ui-focus-ring relative flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:text-foreground [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2.5 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-[''] ${
         fresh ? 'ring-2 ring-amber-300/80 motion-safe:animate-pulse dark:ring-amber-500/40' : ''
       }`}
     >

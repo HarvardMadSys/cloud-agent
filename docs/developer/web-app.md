@@ -48,12 +48,26 @@ start. The fold does not change the remembered collapse preference, which only
 the toggle and its shortcut set (`sidebarFold.ts`, `sidebarFoldPreference.ts`).
 
 Opening or closing the sidebar beside the page, with the toggle, its shortcut
-or the fold, animates its width over 240 ms. The header's toggle and account
+or the fold, animates its width: opening takes 240 ms, the app's entrance
+duration, and closing 170 ms, its exit duration. The header's toggle and account
 menu, which show only while the sidebar is closed, take or give back their
 places at the same pace, so the page and the header move with the sidebar. A
 closing sidebar stays drawn, but inert, until it has shrunk away. With reduced motion,
 and on a phone, where the open list covers the page, the change is immediate
 (`sidebarMotion.ts`).
+
+Moving to another section of the shell, or to another task, fades the new page
+in over 240 ms, from half opacity and 4px higher, so the workspace does not cut
+from one page to the next. The page starts higher rather than lower so that a
+page that fits the workspace never reaches past its end and makes it scrollable
+during the motion. The new page is drawn at once, and nothing waits for the
+motion. A task opened from the sidebar fades in at the click, as its outline
+replaces the conversation; if its route answers before the fade ends, the
+conversation continues the fade from where the outline was. Moving between the
+tabs of one section, such as Admin's or those of **My settings**, or to another
+turn of the same conversation, does not fade. A dialog or sheet that opens over
+the page ends the motion at once, and the motion leaves no style behind on the
+page. With reduced motion the change is immediate (`pageEntrance.ts`).
 
 Tasks, Admin and **My settings** share this shell. Whether the sidebar is open
 is one remembered choice for all three, so its toggle and the account menu stay
@@ -459,6 +473,13 @@ visually hidden status text is positioned against the column, outside the
 transcript's scroller, so the row had content below its end. When something
 brought that text into view, the row scrolled: the chat column moved up and
 a blank band stayed under the composer until a reload.
+
+The composer's sticky block, its status line included, takes in the chat
+column's 16px bottom padding (`JobComposer.tsx`). The block ends at the
+transcript's lower edge both at the end and while the reader scrolls back, so
+the box stays where it is between the two. Sitting above that padding, the
+block dropped 16px as the reader began to scroll back and rose again at the
+end.
 
 [`steady-layout.spec.ts`](../../apps/frontend/e2e/steady-layout.spec.ts)
 checks these in a browser at 1046x685, with a run streaming.
