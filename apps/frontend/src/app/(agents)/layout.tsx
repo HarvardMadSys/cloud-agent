@@ -6,11 +6,12 @@ import NotFound from '@/app/not-found';
 import { WaitlistPanel } from '@/components/features/auth/WaitlistPanel';
 
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
 import { SessionSwitchWatcher } from '@/components/features/auth/SessionSwitchWatcher';
 import { AgentsSidebar } from '@/components/features/agents/sidebar/AgentsSidebar';
 import { SidebarFold } from '@/components/features/agents/sidebar/sidebarFold';
+import { SidebarMotionSignal } from '@/components/features/agents/sidebar/sidebarMotionSignal';
 import { useSidebarFoldPreference } from '@/components/features/agents/sidebar/sidebarFoldPreference';
 import { useAgentChangeStream } from '@/components/features/agents/agentPush';
 import { AgentNotifications } from '@/components/features/agents/AgentNotifications';
@@ -185,15 +186,18 @@ function CollapsedRail({
   shown,
   moving,
   toggle,
+  slotRef,
 }: {
   shown: boolean;
   moving: Direction | null;
   toggle: ToggleProps;
+  /** The rail's place, which the list's motion measures (`sidebarMotion.ts`). */
+  slotRef: RefObject<HTMLDivElement>;
 }) {
   const t = useT();
   const pathname = usePathname();
   return (
-    <div className={railSlot(shown, moving)}>
+    <div ref={slotRef} className={railSlot(shown, moving)}>
       {shown ? (
         <div
           id="agents-rail"
@@ -595,7 +599,12 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
               header={mobile ? undefined : header}
               rail={
                 chrome.rail ? (
-                  <CollapsedRail shown={collapsed} moving={motion.direction} toggle={toggle} />
+                  <CollapsedRail
+                    shown={collapsed}
+                    moving={motion.direction}
+                    toggle={toggle}
+                    slotRef={motion.railRef}
+                  />
                 ) : undefined
               }
               sidebarToggle={
@@ -608,7 +617,9 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
               mobileSidebarOpen={mobileSidebarOpen}
               onSidebarNavigate={closeMobileSidebar}
             >
-              <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
+              <SidebarMotionSignal.Provider value={motion.signal}>
+                <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
+              </SidebarMotionSignal.Provider>
             </AgentsShell>
             {/* No footer here. A strip of credits and build details under every
               page took its height from the conversation on short windows and
