@@ -54,7 +54,7 @@ import {
 import type { usePendingMessages } from '../composer/usePendingMessages';
 import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
 import { ComposerStatusLine, type ComposerTodosControl } from './ComposerStatusLine';
-import { composerBox, useComposerRest } from './composerRest';
+import { composerBox, restingView, useComposerRest } from './composerRest';
 import { SkillSelectionDialog } from './LazyPanels';
 import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
 import type { useJobComposerSettings } from './useJobComposerSettings';
@@ -308,9 +308,9 @@ export function JobComposer({
           queue={queue}
           disabled={closed}
           liveTurn={inherited}
-          // Over the Trajectory's steps it is one line until opened, so it
-          // stays clear of the search above them.
-          compact={view === 'trajectory'}
+          // Over the Trajectory's steps and the Context dashboard it is one
+          // line until opened, so it stays clear of what is read above it.
+          compact={restingView(view)}
         />
         <SandboxAsleepNote job={job} id={`${noteId}-asleep`} writing={followUp.trim().length > 0} />
         <ComposerStatusLine todo={todo} run={run} attached={!closed} />

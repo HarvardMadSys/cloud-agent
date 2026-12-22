@@ -423,12 +423,12 @@ The message box starts at one line, grows to eight and then scrolls. The **+**
 menu and **Prompt options** open as popovers here too, the menu above its
 button and the options above the composer.
 
-On the Trajectory tab the composer is one line high, with no controls, until
-it is used. Focus, a draft, an attachment or open prompt options keep it
+On the Trajectory and Context tabs the composer is one line high, with no
+controls, until it is used. Focus, a draft, an attachment or open prompt options keep it
 whole. It folds again once focus has left it and the press that moved focus
 has ended, so a click on a step row selects the row under the pointer
 (`composerRest.ts`). Skills and tool permissions, opened from the **+** menu,
-give focus back to the message box when they close, on either tab: the menu
+give focus back to the message box when they close, on every tab: the menu
 item that opened them is gone by then. The queue of messages waiting to be sent is one line
 there too until the reader opens it, and lists at most 8rem when open. While
 it is folded, that line says **Not sent** when the server refused a message,
@@ -1036,7 +1036,7 @@ not wrapped. It keeps that line's height while it has nothing to show. A
 screen narrower than 640 px, such as a phone, does not show the numbers,
 because the composer's controls already take more rows there. The Trajectory tab shows the elapsed
 time on every screen as **Elapsed**, and lists each tool call; Context's
-Timing stats shows it in the centre of its ring. A run's length has this one
+Timing stats shows it over its share bar. A run's length has this one
 number wherever these tabs show it. A number shown in more than one place
 comes from one function, and two numbers that measure different things have
 different names. Each number's hover text,
@@ -1045,9 +1045,9 @@ says what it counts and names the other view's number where the two differ:
 
 | Number | Shown in | Source |
 |---|---|---|
-| Elapsed time | The composer's status line, **Elapsed** in the Trajectory, and the centre of Timing stats in Context | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. Its tooltip says that runs are left out while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. A turn's **Tool call measurements** show its own attempt's part. |
+| Elapsed time | The composer's status line, **Elapsed** in the Trajectory, and the total of Timing stats in Context | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. Its tooltip says that runs are left out while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. A turn's **Tool call measurements** show its own attempt's part. |
 | Using tools, other work | The parts of **Elapsed** in the Trajectory, and a turn's time split | The tool windows the sandbox measured (`tool_time_ms`), overlapping calls once. Other work is the elapsed time minus it. The Trajectory's card draws the two as shares of one bar under **Elapsed**; its folded strip names them in the tooltip of **Elapsed**. What a total leaves out, what `—` means, and that some tool calls are timed from messages, is in each number's tooltip. |
-| Timing stats slices | The ring and the strip of Timing stats in Context | Each execution's first recorded event to its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the ring add up to its centre. Otherwise the ring is the spans alone, and on a partly loaded page the centre's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
+| Timing stats slices | The share bar and the strip of Timing stats in Context | Each execution's first recorded event to its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the bar add up to the total over it. Otherwise the bar is the spans alone, and on a partly loaded page the total's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
 | Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |
 | Tool calls | The composer's status line | The steps of `executionSteps` that start from a tool call's record, from every turn, loaded or not. Every runtime writes one record per call, so the count means the same for each. |
 | Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**, and the lane chips above the list count the same steps, so they add up to the step count. They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diff records or results whose call was not stored. |

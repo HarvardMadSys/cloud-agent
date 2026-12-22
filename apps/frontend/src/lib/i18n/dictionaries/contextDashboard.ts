@@ -24,7 +24,7 @@ export const contextDashboardEn = {
   'dashboard.cat.folded': 'Earlier items (folded)',
 
   'dashboard.tokens.title': 'Token stats',
-  'dashboard.tokens.basis': 'What the ring counts',
+  'dashboard.tokens.basis': 'What the total counts',
   'dashboard.tokens.recorded': 'Estimated',
   'dashboard.tokens.recordedTip':
     'Stored text by category, each item once, and the system prompt and tool schemas the latest run’s requests sent, estimated from characters.',
@@ -56,7 +56,7 @@ export const contextDashboardEn = {
   'dashboard.tokens.failed': 'Could not load the reported totals. Trying again shortly.',
 
   'dashboard.timing.title': 'Timing stats',
-  // Under the ring's centre: the conversation's Elapsed, as the Trajectory shows it.
+  // Under the total: the conversation's Elapsed, as the Trajectory shows it.
   'dashboard.timing.elapsed': 'elapsed',
   'dashboard.timing.reasoning': 'Thinking',
   'dashboard.timing.text': 'Answers',

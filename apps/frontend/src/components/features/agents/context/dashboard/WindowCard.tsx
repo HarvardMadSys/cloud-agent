@@ -217,8 +217,10 @@ function Observed({ observed, window }: { observed: number; window: number | nul
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3">
       <p className="tabular-nums text-foreground" title={t('dashboard.window.observedNote')}>
-        <b className="text-lg">{formatTokens(observed)}</b>
-        <span className="text-xs">
+        <b className="text-[2rem] font-semibold leading-10 tracking-[-0.03em]">
+          {formatTokens(observed)}
+        </b>
+        <span className="text-sm text-muted">
           {window ? ` / ${formatTokens(window)} ${unit}` : ` ${unit}`}
         </span>
         {window ? (

@@ -52,8 +52,10 @@ afterEach(() => {
 });
 
 describe('useComposerRest', () => {
-  it('rests on the Trajectory tab only, with nothing written, attached or opened', () => {
+  it('rests on the Trajectory and Context tabs only, with nothing written, attached or opened', () => {
     const { rerender } = render(<Composer />);
+    expect(resting()).toBe(true);
+    rerender(<Composer view="context" />);
     expect(resting()).toBe(true);
     rerender(<Composer view="chat" />);
     expect(resting()).toBe(false);

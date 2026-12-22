@@ -5,7 +5,7 @@ import { translate, type TranslationKey } from '@/lib/i18n/translate';
 import { basePoint, itemKey } from './ContextBrowser';
 import { TOP_PAIR_PX, TWO_COLUMNS_PX, layoutFor } from './ContextDashboard';
 import { shareText } from './DashCard';
-import { centerFont, donutArcs } from './Donut';
+import { shareSpans } from './ShareBar';
 import { timingRows } from './TimingStats';
 import { reportedValues } from './TokenStats';
 import { coverageOf } from './WindowCard';
@@ -53,34 +53,25 @@ function point(index: number, overrides: Partial<ContextPointApi> = {}): Context
 const t = (key: TranslationKey, vars?: Record<string, string | number>) =>
   translate('en', key, vars);
 
-describe('donutArcs', () => {
-  it('lays arcs from the top with a gap, skipping zero and invalid values', () => {
-    const arcs = donutArcs([
-      { key: 'a', stroke: 's', value: 75 },
-      { key: 'zero', stroke: 's', value: 0 },
-      { key: 'nan', stroke: 's', value: Number.NaN },
-      { key: 'b', stroke: 's', value: 25 },
+describe('shareSpans', () => {
+  it('gives each positive segment its share and drops the rest', () => {
+    const spans = shareSpans([
+      { key: 'a', bg: 'b', value: 75 },
+      { key: 'zero', bg: 'b', value: 0 },
+      { key: 'nan', bg: 'b', value: Number.NaN },
+      { key: 'b', bg: 'b', value: 25 },
     ]);
-    expect(arcs.map((arc) => arc.key)).toEqual(['a', 'b']);
-    expect(arcs[0].len).toBeCloseTo(74.5);
-    expect(arcs[0].offset).toBeCloseTo(124.75);
-    expect(arcs[1].len).toBeCloseTo(24.5);
-    expect(arcs[1].offset).toBeCloseTo(49.75);
+    expect(spans).toEqual([
+      { key: 'a', bg: 'b', pct: 75 },
+      { key: 'b', bg: 'b', pct: 25 },
+    ]);
   });
 
-  it('draws one value as a closed ring, and nothing for no values', () => {
-    expect(donutArcs([{ key: 'a', stroke: 's', value: 3 }])).toEqual([
-      { key: 'a', stroke: 's', len: 100, offset: 125 },
+  it('draws one segment as the whole bar, and nothing for no value', () => {
+    expect(shareSpans([{ key: 'a', bg: 'b', value: 3 }])).toEqual([
+      { key: 'a', bg: 'b', pct: 100 },
     ]);
-    expect(donutArcs([{ key: 'a', stroke: 's', value: 0 }])).toEqual([]);
-  });
-});
-
-describe('centerFont', () => {
-  it('shrinks a long centre value to stay inside the ring', () => {
-    expect(centerFont('13m', 104)).toBe(15);
-    expect(centerFont('1440m 30s', 104)).toBeLessThan(15);
-    expect(centerFont('1440m 30s', 104) * 9 * 0.6).toBeLessThanOrEqual(104 * 0.58);
+    expect(shareSpans([{ key: 'a', bg: 'b', value: 0 }])).toEqual([]);
   });
 });
 

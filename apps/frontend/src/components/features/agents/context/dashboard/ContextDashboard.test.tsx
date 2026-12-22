@@ -391,7 +391,7 @@ describe('ContextDashboard', () => {
     expect(overhead).toHaveTextContent('2s');
     expect(overhead).toHaveTextContent('17%');
     expect(overhead.title).toMatch(/^Each run’s time before its first recorded event/);
-    // The shares are of the ring, which adds up to the centre.
+    // The shares are of the bar, which adds up to the total.
     expect(within(timing).getByText('Tool runs').closest('li')).toHaveTextContent('33%');
     // The strip's axis names no second total.
     expect(within(timing).queryByText('10s')).not.toBeInTheDocument();
@@ -438,7 +438,7 @@ describe('ContextDashboard', () => {
       'aria-pressed',
       'true',
     );
-    // The estimates replace the reported counts in the ring.
+    // The estimates replace the reported counts in the bar.
     expect(within(tokens).getAllByText('1.2k').length).toBeGreaterThan(0);
     expect(within(tokens).queryByText('6k')).not.toBeInTheDocument();
   });

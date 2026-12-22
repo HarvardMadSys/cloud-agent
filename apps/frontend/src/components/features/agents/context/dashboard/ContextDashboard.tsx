@@ -120,7 +120,7 @@ export function ContextDashboard({
   const permissions = useMcpPermissionsDialog(job, permissionsButton);
   const closed = Boolean(job.archivedAt) || hasLostContext(job);
   const totals = (
-    <div className={layout === 'narrow' ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
+    <div className={layout === 'narrow' ? 'grid gap-8' : 'grid grid-cols-2 gap-x-12 gap-y-8'}>
       <TokenStats tokens={view.tokens} stats={stats} status={statsStatus} />
       <TimingStats timing={timing} loading={loading} />
     </div>
@@ -162,13 +162,13 @@ export function ContextDashboard({
     />
   );
   return (
-    <div ref={ref} data-layout={layout} className="grid gap-3">
+    <div ref={ref} data-layout={layout} className="grid gap-8">
       {/* One tree for every layout: a card that moved to another parent would
           mount again, and lose its open notes and the focus in them. */}
       <div
-        className={`grid gap-3 ${layout === 'wide' ? 'grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-start' : ''}`}
+        className={`grid gap-x-12 gap-y-8 ${layout === 'wide' ? 'grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-start' : ''}`}
       >
-        <div className="grid min-w-0 gap-3">
+        <div className="grid min-w-0 gap-8">
           {windowCard}
           {trend}
         </div>

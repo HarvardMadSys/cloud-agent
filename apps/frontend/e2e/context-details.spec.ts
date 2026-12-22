@@ -6,7 +6,7 @@ import { expect, test } from './network-change';
 // group is `hidden`, and a display class on it once overrode that and left
 // them on screen. A sent prompt names the files it carried over its bubble,
 // from the job the API returns, and the chips fit a laptop's and a phone's
-// Chat column. The Timing stats ring and the Trajectory's strip show the same
+// Chat column. The Timing stats bar and the Trajectory's strip show the same
 // Elapsed, read from the same attempts once.
 
 async function state(request: APIRequestContext) {
@@ -258,7 +258,7 @@ for (const { screen, width } of [
       await expect(events).toBeVisible();
     });
 
-    test('the Timing stats ring shows the Trajectory’s Elapsed, and what the spans leave out', async ({
+    test('the Timing stats bar shows the Trajectory’s Elapsed, and what the spans leave out', async ({
       page,
       request,
     }) => {

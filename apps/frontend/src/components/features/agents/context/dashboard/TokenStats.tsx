@@ -1,24 +1,24 @@
 'use client';
 
-// Token Stats: the conversation's tokens as a ring. Layout adapted from
+// Token Stats: the conversation's tokens as a share bar. Layout adapted from
 // bowenliang123/dsh-context `src/client/components/statsTokens.tsx`
 // (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001). Its accounting
 // is not: dsh-context scales estimated categories to the billed input
 // (`anchoredParts`), which here would invent system-prompt and schema sizes.
-// So the ring shows one basis at a time and never mixes their denominators:
+// So the bar shows one basis at a time and never mixes their denominators:
 //
 // - Reported (exact, the default): the tokens the agents reported for every
 //   turn, input split by cache, and output, summed. These are the
 //   conversation's totals (`GET …/thread/stats`, see `useThreadStats`), from
 //   the same per-turn rollups as each turn's usage line, so a one-turn
 //   conversation shows the same numbers here and there. The cache hit and the
-//   output speed beside the ring are theirs too. Until they are read the card
+//   output speed beside the total are theirs too. Until they are read the card
 //   says so, and a failed read says it failed, not that nothing was recorded.
 // - Estimated content: each stored item once, by category, priced from its
 //   characters; the system prompt and tool schemas every request carries are
 //   listed as not recorded, with no arc, until the request meter measured them.
 //
-// A count an agent did not report is never drawn as 0: the ring leaves it out
+// A count an agent did not report is never drawn as 0: the bar leaves it out
 // and the legend says it was not reported.
 
 import { useState } from 'react';
@@ -29,39 +29,24 @@ import { formatTokens } from '@/lib/metricFormat';
 import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
 import type { CardNote } from '../CardInfo';
 import { DashCard, Toggle, shareText } from './DashCard';
-import { Donut, type DonutSegment } from './Donut';
+import { ShareBar, type ShareSegment } from './ShareBar';
 import { SliceList, type SliceRow } from './SliceList';
 import { BILLING_SWATCH, PALETTE, labelOf, swatchOf } from './palette';
 
 type Basis = 'recorded' | 'provider';
 
-type Part = readonly [key: string, label: TranslationKey, bg: string, stroke: string];
+type Part = readonly [key: string, label: TranslationKey, bg: string];
 
 const SPLIT_PARTS: readonly Part[] = [
-  [
-    'uncached',
-    'dashboard.tokens.uncached',
-    BILLING_SWATCH.uncached.bg,
-    BILLING_SWATCH.uncached.stroke,
-  ],
-  [
-    'cache_read',
-    'dashboard.tokens.cacheRead',
-    BILLING_SWATCH.cache_read.bg,
-    BILLING_SWATCH.cache_read.stroke,
-  ],
-  [
-    'cache_write',
-    'dashboard.tokens.cacheWrite',
-    BILLING_SWATCH.cache_write.bg,
-    BILLING_SWATCH.cache_write.stroke,
-  ],
-  ['output', 'dashboard.tokens.output', BILLING_SWATCH.output.bg, BILLING_SWATCH.output.stroke],
+  ['uncached', 'dashboard.tokens.uncached', BILLING_SWATCH.uncached.bg],
+  ['cache_read', 'dashboard.tokens.cacheRead', BILLING_SWATCH.cache_read.bg],
+  ['cache_write', 'dashboard.tokens.cacheWrite', BILLING_SWATCH.cache_write.bg],
+  ['output', 'dashboard.tokens.output', BILLING_SWATCH.output.bg],
 ];
 /** When the agent's counters cannot be split by cache (an unverified agent). */
 const RAW_PARTS: readonly Part[] = [
-  ['input', 'dashboard.tokens.input', BILLING_SWATCH.uncached.bg, BILLING_SWATCH.uncached.stroke],
-  ['output', 'dashboard.tokens.output', BILLING_SWATCH.output.bg, BILLING_SWATCH.output.stroke],
+  ['input', 'dashboard.tokens.input', BILLING_SWATCH.uncached.bg],
+  ['output', 'dashboard.tokens.output', BILLING_SWATCH.output.bg],
 ];
 /** What each reported part counts, as every screen defines it. */
 const PART_TIP: Record<string, TranslationKey> = {
@@ -71,8 +56,8 @@ const PART_TIP: Record<string, TranslationKey> = {
   input: 'metric.inputRaw',
 };
 
-interface RingView {
-  segments: DonutSegment[];
+interface ShareView {
+  segments: ShareSegment[];
   rows: SliceRow[];
   center: string;
   sub: string;
@@ -80,7 +65,7 @@ interface RingView {
 }
 
 /**
- * The reported counts the ring draws, by part; null for a part not reported.
+ * The reported counts the bar draws, by part; null for a part not reported.
  * Null as a whole when the conversation's agents reported no counts at all.
  */
 export function reportedValues(
@@ -103,7 +88,7 @@ export function reportedValues(
   return { parts: RAW_PARTS, values: { input: stats.input_tokens, output: stats.output_tokens } };
 }
 
-function reportedView(stats: AgentThreadStatsApi | null, t: Translator): RingView {
+function reportedView(stats: AgentThreadStatsApi | null, t: Translator): ShareView {
   const sub = t('dashboard.tokens.providerSub');
   const reported = stats ? reportedValues(stats) : null;
   if (!stats || !reported) {
@@ -114,7 +99,7 @@ function reportedView(stats: AgentThreadStatsApi | null, t: Translator): RingVie
   const { parts, values } = reported;
   const total = parts.reduce((sum, [key]) => sum + (values[key] ?? 0), 0);
   return {
-    segments: parts.map(([key, , , stroke]) => ({ key, stroke, value: values[key] ?? 0 })),
+    segments: parts.map(([key, , bg]) => ({ key, bg, value: values[key] ?? 0 })),
     rows: parts.map(([key, label, bg]) => {
       const value = values[key];
       const tip = PART_TIP[key];
@@ -136,12 +121,12 @@ function reportedView(stats: AgentThreadStatsApi | null, t: Translator): RingVie
   };
 }
 
-function recordedView(tokens: SessionTokensApi, t: Translator, locale: string): RingView {
+function recordedView(tokens: SessionTokensApi, t: Translator, locale: string): ShareView {
   const total = tokens.recorded_total;
   return {
     segments: tokens.recorded.map((share) => ({
       key: share.key,
-      stroke: swatchOf(share.key).stroke,
+      bg: swatchOf(share.key).bg,
       value: share.tokens,
     })),
     rows: [
@@ -172,7 +157,7 @@ function recordedView(tokens: SessionTokensApi, t: Translator, locale: string): 
   };
 }
 
-/** The cache hit and output speed beside the ring, from the reported totals. */
+/** The cache hit and output speed beside the total, from the reported totals. */
 function ReportedRates({ stats }: { stats: AgentThreadStatsApi | null }) {
   const { t } = useLocale();
   const hit = stats?.cache_hit_ratio;
@@ -241,7 +226,7 @@ export function TokenStats({
   const [hover, setHover] = useState<string | null>(null);
   const notes = tokenNotes(tokens, stats, t);
   const aside = (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
       <ReportedRates stats={stats} />
       <Toggle
         label={t('dashboard.tokens.basis')}
@@ -278,22 +263,20 @@ export function TokenStats({
   const empty = view.segments.every((segment) => segment.value <= 0);
   return (
     <DashCard title={t('dashboard.tokens.title')} notes={notes} aside={aside}>
-      <div className="flex flex-wrap items-center gap-3">
-        <Donut
-          segments={view.segments}
-          centerTop={empty ? '—' : view.center}
-          centerSub={view.sub}
-          hoverKey={hover}
-          onHoverKey={setHover}
-        />
-        <SliceList
-          rows={view.rows}
-          hoverKey={hover}
-          onHoverKey={setHover}
-          label={t('dashboard.tokens.title')}
-        />
-      </div>
-      <p className="mt-2 text-[12px] tabular-nums text-muted">{view.note}</p>
+      <ShareBar
+        segments={view.segments}
+        total={empty ? '—' : view.center}
+        sub={view.sub}
+        hoverKey={hover}
+        onHoverKey={setHover}
+      />
+      <SliceList
+        rows={view.rows}
+        hoverKey={hover}
+        onHoverKey={setHover}
+        label={t('dashboard.tokens.title')}
+      />
+      <p className="mt-3 text-[12px] tabular-nums text-muted">{view.note}</p>
     </DashCard>
   );
 }
