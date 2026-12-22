@@ -161,6 +161,57 @@ function accountNames(profile: UserProfile | null, identity: AccountIdentity | u
   return { label: accountDisplayName(profile, identity?.user_name, signedInAs), signedInAs };
 }
 
+const TRIGGER = {
+  sidebar:
+    'flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13.5px] font-medium leading-5 text-foreground',
+  header:
+    'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',
+} as const;
+
+const AVATAR = 'flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-border';
+const AVATAR_SIZE = { sidebar: 'h-6 w-6', header: 'h-7 w-7' } as const;
+
+/** The account's picture, else the first letter of its name. */
+function Avatar({
+  size,
+  profile,
+  label,
+}: {
+  size: string;
+  profile: UserProfile | null;
+  label: string;
+}) {
+  const imageDataUrl = profile?.image_data_url ?? undefined;
+  const companionDataUrl = profile?.companion_data_url || undefined;
+  return (
+    <span
+      aria-hidden="true"
+      className={`${size} ${AVATAR} text-[12px] font-semibold text-foreground/80`}
+    >
+      {imageDataUrl || companionDataUrl ? (
+        <AvatarImage imageDataUrl={imageDataUrl} companionDataUrl={companionDataUrl} />
+      ) : (
+        (label.charAt(0) || '·').toUpperCase()
+      )}
+    </span>
+  );
+}
+
+/** The menu's place before the account's profile is known: the same size, and nobody's. */
+export function AccountMenuOutline({ variant }: { variant: 'sidebar' | 'header' }) {
+  return (
+    <span aria-hidden="true" className={TRIGGER[variant]}>
+      <span className={`${AVATAR_SIZE[variant]} ${AVATAR}`} />
+      {variant === 'sidebar' ? (
+        <>
+          <span className="flex-1" />
+          <MoreIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
+        </>
+      ) : null}
+    </span>
+  );
+}
+
 /**
  * The signed-in account and everything about it: preferences, help, About, signing out, and the way
  * to My settings and Admin. `sidebar` is the full row at the bottom of the task list; `header` is
@@ -200,8 +251,6 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   const showAbout = useOpenAbout(trigger);
 
   const { label, signedInAs } = accountNames(profile, state.user?.identity);
-  const imageDataUrl = profile?.image_data_url ?? undefined;
-  const companionDataUrl = profile?.companion_data_url || undefined;
   const docsLabel =
     branding.orgName || branding.appName
       ? t('nav.docsNamed', { name: branding.orgName || branding.appName })
@@ -367,19 +416,6 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     router.replace('/');
   };
 
-  const avatar = (size: string) => (
-    <span
-      aria-hidden="true"
-      className={`${size} flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-border text-[12px] font-semibold text-foreground/80`}
-    >
-      {imageDataUrl || companionDataUrl ? (
-        <AvatarImage imageDataUrl={imageDataUrl} companionDataUrl={companionDataUrl} />
-      ) : (
-        (label.charAt(0) || '·').toUpperCase()
-      )}
-    </span>
-  );
-
   const parentItem = (key: Submenu, icon: React.ReactNode, text: string) => (
     <button
       ref={(element) => {
@@ -433,13 +469,9 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
             setOpen(true);
           }
         }}
-        className={
-          variant === 'sidebar'
-            ? `ui-focus-ring flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13.5px] font-medium leading-5 text-foreground transition-colors hover:bg-surface-hover ${open ? 'bg-surface-hover' : ''}`
-            : 'ui-focus-ring inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11'
-        }
+        className={`ui-focus-ring ${TRIGGER[variant]} transition-colors hover:bg-surface-hover ${variant === 'sidebar' && open ? 'bg-surface-hover' : ''}`}
       >
-        {avatar(variant === 'sidebar' ? 'h-6 w-6' : 'h-7 w-7')}
+        <Avatar size={AVATAR_SIZE[variant]} profile={profile} label={label} />
         {variant === 'sidebar' ? (
           <>
             <span className="min-w-0 flex-1 truncate">{label}</span>

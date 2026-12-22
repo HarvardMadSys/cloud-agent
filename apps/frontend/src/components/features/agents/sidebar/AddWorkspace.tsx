@@ -31,6 +31,26 @@ function tabStops(panel: HTMLElement): HTMLElement[] {
   );
 }
 
+export function AddWorkspaceIcon() {
+  return (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.1"
+      aria-hidden="true"
+    >
+      <path
+        d="M14 6h-4L8 3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M19 2v8m-4-4h8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 /** Add an accessible repository to this account's sidebar without creating a task. */
 export function AddWorkspace({
   userId,
@@ -122,21 +142,7 @@ export function AddWorkspace({
             setOpenFor(userId);
           }}
         >
-          <svg
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.1"
-            aria-hidden="true"
-          >
-            <path
-              d="M14 6h-4L8 3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M19 2v8m-4-4h8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <AddWorkspaceIcon />
         </button>
       </Tooltip>
       {open &&

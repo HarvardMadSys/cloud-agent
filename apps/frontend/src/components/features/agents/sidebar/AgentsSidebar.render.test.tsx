@@ -51,7 +51,8 @@ vi.mock('@/lib/api/agents/readReceipts', () => ({
   listAgentReadReceipts: vi.fn(async () => ({ user_id: 'ada', receipts: [], next_cursor: null })),
   saveAgentReadReceipts: vi.fn(async () => ({ user_id: 'ada', receipts: [], next_cursor: null })),
 }));
-import { AgentsSidebar, SIDEBAR_WIDTH_STORAGE_KEY } from './AgentsSidebar';
+import { SIDEBAR_WIDTH_STORAGE_KEY } from '@/lib/sidebarPlace';
+import { AgentsSidebar } from './AgentsSidebar';
 
 function apiJob(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   return jobRow({

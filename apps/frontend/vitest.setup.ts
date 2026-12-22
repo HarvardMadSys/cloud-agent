@@ -5,6 +5,7 @@
 import { configure } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { clearAccountResources } from './src/components/features/profile/accountResource';
+import { resetRequestFacts } from './src/components/providers/requestFacts';
 import { resetAccountNames } from './src/app/(agents)/admin/accountNames';
 import { resetServerReach } from './src/lib/api/serverReach';
 // All the English: a test may render a part without the page that brings its strings.
@@ -40,6 +41,8 @@ function blockedFetch(input: RequestInfo | URL): never {
 beforeEach(() => {
   clearAccountResources();
   resetAccountNames();
+  // Each test loads its own document.
+  resetRequestFacts();
   // An outage one test reported must not reach the next, and no test asks the liveness check.
   resetServerReach(async () => false);
   blocked = [];

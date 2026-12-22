@@ -22,25 +22,74 @@ const SESSION_ERRORS = {
   invalid_response: { title: 'sessionGate.brokenTitle', body: 'sessionGate.invalidResponse' },
 } as const satisfies Record<string, { title: TranslationKey; body: TranslationKey }>;
 
+function SessionProblem({
+  error,
+  retry,
+}: {
+  error: keyof typeof SESSION_ERRORS;
+  retry: () => Promise<void>;
+}) {
+  const { t } = useLocale();
+  const text = SESSION_ERRORS[error];
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center">
+      <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">{t(text.title)}</h1>
+      <p className="text-sm text-secondary" role="alert">
+        {t(text.body)}
+      </p>
+      {error === 'configuration' && (
+        <Link href="/setup" className="text-sm underline">
+          {t('sessionGate.setup')}
+        </Link>
+      )}
+      {error === 'unavailable' && (
+        <button
+          type="button"
+          onClick={() => void retry()}
+          className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white dark:bg-gray-100 dark:text-gray-900"
+        >
+          {t('sessionGate.tryAgain')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Waiting({ opening }: { opening: ReactNode }) {
+  if (opening) return <>{opening}</>;
+  return (
+    <div className="flex min-h-screen items-center justify-center">
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-border border-t-accent" />
+    </div>
+  );
+}
+
 /**
  * `signedOut`, when given, is shown to a visitor without a session instead of going to `/login`,
- * already during the page's own session read when its request carried no session cookie.
+ * already during the page's own session read when its request carried no session.
  * `unavailable`, when given, replaces the notice shown when the session cannot be read.
+ *
+ * `children` read storage and the window as they first render, so they are drawn by the browser
+ * alone, after hydration. `opening`, when given, is what a signed-in reader sees until then, in the
+ * server's HTML too; it must render the same on both.
  */
 export function ProtectedRoute({
   children,
   signedOut,
   unavailable,
+  opening,
 }: {
   children: React.ReactNode;
   signedOut?: ReactNode;
   unavailable?: ReactNode;
+  opening?: ReactNode;
 }) {
   const { state, refreshUser, noSessionCookie } = useAuth();
   // Also waits for the reader's language, at most `SETTLE_LIMIT_MS`, so a page is not shown in
   // English first.
   const { settling, t } = useLocale();
-  const loading = state.loading || settling;
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   // A flag, translated as it is shown: the language may land after the refusal.
   const [signInRefused, setSignInRefused] = useState(false);
   // One redirect per mount: a second would mint a second verifier, invalidating the first.
@@ -65,31 +114,7 @@ export function ProtectedRoute({
 
   if (state.error === 'unavailable' && unavailable) return <>{unavailable}</>;
 
-  if (state.error) {
-    const text = SESSION_ERRORS[state.error];
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">{t(text.title)}</h1>
-        <p className="text-sm text-secondary" role="alert">
-          {t(text.body)}
-        </p>
-        {state.error === 'configuration' && (
-          <Link href="/setup" className="text-sm underline">
-            {t('sessionGate.setup')}
-          </Link>
-        )}
-        {state.error === 'unavailable' && (
-          <button
-            type="button"
-            onClick={() => void refreshUser()}
-            className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white dark:bg-gray-100 dark:text-gray-900"
-          >
-            {t('sessionGate.tryAgain')}
-          </button>
-        )}
-      </div>
-    );
-  }
+  if (state.error) return <SessionProblem error={state.error} retry={refreshUser} />;
 
   if (signInRefused) {
     return (
@@ -110,13 +135,8 @@ export function ProtectedRoute({
   const signedOutNow = !state.isAuthenticated && (!state.loading || noSessionCookie === true);
   if (signedOut && !settling && signedOutNow) return <>{signedOut}</>;
 
-  if (loading || !state.isAuthenticated) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-border border-t-accent" />
-      </div>
-    );
-  }
+  const signedIn = state.isAuthenticated && !state.loading;
+  if (!signedIn || settling || !mounted) return <Waiting opening={signedIn && opening} />;
 
   return <>{children}</>;
 }

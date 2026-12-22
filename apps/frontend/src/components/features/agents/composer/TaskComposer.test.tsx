@@ -1589,8 +1589,8 @@ describe('TaskComposer source-control onboarding', () => {
 
     render(<TaskComposer initialRepo="owner/deleted" />);
 
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'owner/deleted is not available to you',
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('owner/deleted is not available to you'),
     );
     expect(await repositoryButton()).toHaveAccessibleName('Project: Select project');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Fix it' } });
@@ -1677,7 +1677,7 @@ describe('TaskComposer source-control onboarding', () => {
       .mockResolvedValue(config({ repos: ['owner/repository', 'owner/requested'] }));
 
     render(<TaskComposer initialRepo="owner/requested" />);
-    expect(await screen.findByRole('status')).toHaveTextContent('owner/requested');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('owner/requested'));
     fireEvent.click(await repositoryButton());
     await act(async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }));

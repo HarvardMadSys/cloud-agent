@@ -18,38 +18,35 @@ import { AgentNotifications } from '@/components/features/agents/AgentNotificati
 import { NewVersionNotice } from '@/components/features/agents/NewVersionNotice';
 import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
 import { FirstRunProvider } from '@/components/features/agents/firstRun';
+import { OpeningContext, useOpening, type Opening } from '@/components/features/agents/opening';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
 import { returnToPage, useSectionPath } from '@/components/features/agents/sectionOpening';
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
 import { useAuth, useT } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { showsAdminSections, sidebarNavigation } from './sidebarNavigation';
-import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { AboutProvider } from '@/components/AboutDialog';
-import { BrandMark } from '@/components/BrandMark';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
 import { NewTaskIcon } from '@/components/features/agents/sidebar/SidebarBrand';
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
-import {
-  useApplePlatform,
-  useKeyboardShortcuts,
-} from '@/components/features/settings/keyboardShortcutPreferences';
+import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
 import { isChatPath, isSettingsPath } from '@/components/features/settings/navigation';
-import {
-  matchesShortcut,
-  shortcutAriaLabel,
-  shortcutKeys,
-  type ShortcutBinding,
-} from '@/lib/keyboardShortcuts';
-import type { TranslationKey } from '@/lib/i18n/translate';
+import { matchesShortcut } from '@/lib/keyboardShortcuts';
 import { quietPointerFocus } from '@/lib/pointerFocus';
 import { Tooltip } from '@/components/ui/Tooltip';
 
 import { AdminSessionOutage } from './admin/AdminSessionOutage';
+import { OpeningShell } from './OpeningShell';
 import { usePageEntrance } from './pageEntrance';
 import { SectionStage } from './SectionStage';
+import {
+  ShellHeader,
+  SidebarToggleButton,
+  SidebarToggleGhost,
+  type ToggleProps,
+} from './shellChrome';
 import { useSidebarMotion, type Direction } from './sidebarMotion';
-import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
+import { SIDEBAR_COLLAPSED_STORAGE_KEY } from '@/lib/sidebarPlace';
 
 // Rendered on the server too, so a request without a session gets the page in its HTML. The loader
 // is written out in the call so that Next can name the chunk and preload it. Nothing here asks for
@@ -112,25 +109,15 @@ function shellChrome({
 }
 
 function AgentsHeader({ chrome, toggle }: { chrome: ShellChrome; toggle: ToggleProps }) {
-  const { branding } = useSiteConfig();
   return (
-    <header className="flex h-[52px] shrink-0 items-center gap-1 bg-surface pl-2 pr-4">
-      {chrome.hasList ? (
-        <SidebarToggleButton {...toggle} sidebarCollapsed={chrome.listClosed} />
-      ) : null}
-      <Link
-        href="/"
-        className={`ui-focus-ring group flex min-w-0 items-center gap-[9px] rounded-md text-sm font-semibold tracking-[-0.01em] text-foreground ${chrome.hasList ? 'ml-1' : 'ml-2'}`}
-      >
-        <BrandMark className="h-[22px] w-[22px] transition-transform group-hover:-rotate-6" />
-        <span className="truncate">{branding.appName}</span>
-      </Link>
-      {chrome.headerAccount ? (
-        <span className="ml-auto flex shrink-0 items-center pl-2">
-          <AccountMenu variant="header" />
-        </span>
-      ) : null}
-    </header>
+    <ShellHeader
+      toggle={
+        chrome.hasList ? (
+          <SidebarToggleButton {...toggle} sidebarCollapsed={chrome.listClosed} />
+        ) : null
+      }
+      account={chrome.headerAccount ? <AccountMenu variant="header" /> : null}
+    />
   );
 }
 
@@ -187,78 +174,6 @@ function CollapsedRail({
   );
 }
 
-type ToggleProps = {
-  shortcut: ShortcutBinding | null;
-  settings: boolean;
-  admin: boolean;
-  onToggleSidebar: () => void;
-};
-
-function toggleLabel(
-  { settings, admin }: Pick<ToggleProps, 'settings' | 'admin'>,
-  collapsed: boolean,
-): TranslationKey {
-  if (settings) return collapsed ? 'settings.expandNavigation' : 'settings.collapseNavigation';
-  if (admin) return collapsed ? 'nav.expandAdminSections' : 'nav.collapseAdminSections';
-  return collapsed ? 'nav.expandTaskList' : 'nav.collapseTaskList';
-}
-
-function SidebarToggleButton({
-  sidebarCollapsed,
-  onToggleSidebar,
-  shortcut,
-  settings,
-  admin,
-  ghost = false,
-}: ToggleProps & {
-  sidebarCollapsed: boolean;
-  /**
-   * On its way out: drawn so that nothing jumps, but neither named nor reachable, as the live
-   * toggle is already in the other place.
-   */
-  ghost?: boolean;
-}) {
-  const t = useT();
-  const apple = useApplePlatform();
-  const label = t(toggleLabel({ settings, admin }, sidebarCollapsed));
-  const icon = (
-    <svg
-      aria-hidden="true"
-      className="h-4 w-4"
-      fill="none"
-      viewBox="0 0 16 16"
-      stroke="currentColor"
-      strokeWidth={1.3}
-    >
-      <rect x="2" y="3" width="12" height="10" rx="2.5" />
-      <path d="M6 3v10" />
-    </svg>
-  );
-  if (ghost) {
-    return (
-      <span aria-hidden="true" className={SIDEBAR_ICON_BUTTON}>
-        {icon}
-      </span>
-    );
-  }
-  return (
-    <Tooltip content={label} shortcut={shortcut ? shortcutKeys(shortcut, apple) : undefined}>
-      <button
-        id="agents-sidebar-toggle"
-        type="button"
-        onClick={onToggleSidebar}
-        aria-label={label}
-        aria-expanded={!sidebarCollapsed}
-        aria-controls="agents-sidebar"
-        aria-keyshortcuts={shortcutAriaLabel(shortcut, apple)}
-        className={SIDEBAR_ICON_BUTTON}
-      >
-        {icon}
-      </button>
-    </Tooltip>
-  );
-}
-
 function AgentChangeStream({ userId }: { userId: string | undefined }) {
   useAgentChangeStream(userId);
   return null;
@@ -289,6 +204,11 @@ function AgentsShell({
 }) {
   const { state } = useAuth();
   const workspace = usePageEntrance<HTMLElement>();
+  const opening = useOpening();
+  // The frame is gone, and the parts that took its place have seen that it was there.
+  useEffect(() => {
+    if (opening) opening.current.drawn = false;
+  }, [opening]);
 
   if (!hasAgentPermission(state.user?.agent_access, 'agent.use') && state.user) {
     return (
@@ -352,6 +272,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   const { state } = useAuth();
   const [shortcuts] = useKeyboardShortcuts(state.user?.id);
   const pathname = usePathname();
+  const path = pathname ?? '';
   const search = useSearchParams().toString();
   // The sidebar changes with the page: at the click, for a section being opened.
   const shownPath = useSectionPath();
@@ -513,63 +434,79 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
     admin: onAdmin,
     onToggleSidebar: toggleSidebar,
   };
+  const opening = useRef<Opening>({ drawn: false, typed: null });
   const header = chrome.header ? <AgentsHeader chrome={chrome} toggle={toggle} /> : null;
 
   return (
     <SessionSwitchWatcher>
-      <ProtectedRoute
-        signedOut={signedOutView(pathname ?? '')}
-        unavailable={areaOf(pathname ?? '') === 'admin' ? <AdminSessionOutage /> : undefined}
-      >
-        {/* Not in the account menu, which unmounts with the task list; the list's link handler
+      <OpeningContext.Provider value={opening}>
+        <ProtectedRoute
+          opening={
+            <OpeningShell
+              userId={state.user?.id}
+              pathname={path}
+              hasList={chrome.hasList}
+              taskList={!onSettings && !onAdmin}
+            />
+          }
+          signedOut={signedOutView(path)}
+          unavailable={areaOf(path) === 'admin' ? <AdminSessionOutage /> : undefined}
+        >
+          {/* Not in the account menu, which unmounts with the task list; the list's link handler
             would also close the phone's drawer on a link tapped in About. */}
-        <AboutProvider>
-          <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
-            {/* `not-sr-only` also sets the padding to 0, so the padding comes with the focus
+          <AboutProvider>
+            <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
+              {/* `not-sr-only` also sets the padding to 0, so the padding comes with the focus
                 too. */}
-            <a
-              href="#agents-workspace"
-              onClick={closeMobileSidebar}
-              className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface font-medium text-foreground shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:px-4 focus:py-3"
-            >
-              {t('nav.skipToWorkspace')}
-            </a>
-            {mobile ? header : null}
-            <ReconnectingNotice />
-            <NewVersionNotice />
-            <AgentsShell
-              {...sidebarNavigation(
-                { settings: onSettings, admin: onAdmin },
-                chatReturn.userId === state.user?.id ? chatReturn.href : '/',
-              )}
-              sidebarCollapsed={collapsed && !motion.closing}
-              sidebarFrame={motion.frameRef}
-              header={mobile ? undefined : header}
-              rail={
-                chrome.rail ? (
-                  <CollapsedRail
-                    shown={collapsed}
-                    moving={motion.direction}
-                    toggle={toggle}
-                    slotRef={motion.railRef}
-                  />
-                ) : undefined
-              }
-              sidebarToggle={
-                chrome.listTopRow ? (
-                  <SidebarToggleButton {...toggle} sidebarCollapsed={false} ghost={collapsed} />
-                ) : undefined
-              }
-              mobileSidebarOpen={mobileSidebarOpen}
-              onSidebarNavigate={closeMobileSidebar}
-            >
-              <SidebarMotionSignal.Provider value={motion.signal}>
-                <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
-              </SidebarMotionSignal.Provider>
-            </AgentsShell>
-          </div>
-        </AboutProvider>
-      </ProtectedRoute>
+              <a
+                href="#agents-workspace"
+                onClick={closeMobileSidebar}
+                className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface font-medium text-foreground shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:px-4 focus:py-3"
+              >
+                {t('nav.skipToWorkspace')}
+              </a>
+              {mobile ? header : null}
+              <ReconnectingNotice />
+              <NewVersionNotice />
+              <AgentsShell
+                {...sidebarNavigation(
+                  { settings: onSettings, admin: onAdmin },
+                  chatReturn.userId === state.user?.id ? chatReturn.href : '/',
+                )}
+                sidebarCollapsed={collapsed && !motion.closing}
+                sidebarFrame={motion.frameRef}
+                header={mobile ? undefined : header}
+                rail={
+                  chrome.rail ? (
+                    <CollapsedRail
+                      shown={collapsed}
+                      moving={motion.direction}
+                      toggle={toggle}
+                      slotRef={motion.railRef}
+                    />
+                  ) : undefined
+                }
+                sidebarToggle={
+                  chrome.listTopRow ? (
+                    collapsed ? (
+                      // On its way out: the live toggle is already in the rail.
+                      <SidebarToggleGhost />
+                    ) : (
+                      <SidebarToggleButton {...toggle} sidebarCollapsed={false} />
+                    )
+                  ) : undefined
+                }
+                mobileSidebarOpen={mobileSidebarOpen}
+                onSidebarNavigate={closeMobileSidebar}
+              >
+                <SidebarMotionSignal.Provider value={motion.signal}>
+                  <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
+                </SidebarMotionSignal.Provider>
+              </AgentsShell>
+            </div>
+          </AboutProvider>
+        </ProtectedRoute>
+      </OpeningContext.Provider>
     </SessionSwitchWatcher>
   );
 }

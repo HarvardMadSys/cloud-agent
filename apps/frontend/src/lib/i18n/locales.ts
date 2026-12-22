@@ -41,8 +41,7 @@ export function negotiateLocale(preferred: readonly string[]): Locale {
 
 /**
  * A copy of the stored choice that the browser sends with every request, so that the server can
- * render a signed-out page in this browser's language. Absent when there is no choice: the server
- * then negotiates from `Accept-Language`.
+ * render a page in this browser's language. Absent when there is no choice (`requestLocale`).
  */
 export const LOCALE_COOKIE = 'agents_locale';
 
@@ -55,7 +54,7 @@ export function writeLocaleCookie(locale: Locale | null): void {
       ? `${LOCALE_COOKIE}=${locale}; Path=/; Max-Age=${LOCALE_COOKIE_MAX_AGE}; SameSite=Lax${secure}`
       : `${LOCALE_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
   } catch {
-    // Without it a signed-out page renders in the negotiated language first.
+    // Without it the server renders a page in the negotiated language first.
   }
 }
 
@@ -77,9 +76,17 @@ export function acceptedLanguages(header: string | null | undefined): string[] {
     .map(({ tag }) => tag);
 }
 
-/** `LocaleProvider` picks the same way from storage and `navigator.languages`. */
-export function requestLocale(cookie: string | undefined, acceptLanguage: string | null): Locale {
-  return isLocale(cookie) ? cookie : negotiateLocale(acceptedLanguages(acceptLanguage));
+/**
+ * The language to render a request's page in: this browser's choice, else the language stored with
+ * the signed-in account, else the nearest to the browser's own.
+ */
+export function requestLocale(
+  cookie: string | undefined,
+  acceptLanguage: string | null,
+  account?: string | null,
+): Locale {
+  if (isLocale(cookie)) return cookie;
+  return isLocale(account) ? account : negotiateLocale(acceptedLanguages(acceptLanguage));
 }
 
 export function readStoredLocale(): Locale | null {
@@ -89,6 +96,11 @@ export function readStoredLocale(): Locale | null {
   } catch {
     return null;
   }
+}
+
+/** The language chosen in this browser, else the nearest to its own. */
+export function browserLocale(): Locale {
+  return readStoredLocale() ?? negotiateLocale(navigator.languages ?? [navigator.language]);
 }
 
 export function writeStoredLocale(locale: Locale): void {

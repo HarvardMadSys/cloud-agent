@@ -40,6 +40,7 @@ afterEach(() => {
 interface ServerRender {
   initialLocale?: Locale;
   strings?: Partial<Dictionary>;
+  frameOnly?: boolean;
 }
 
 async function mount(server: ServerRender = {}) {
@@ -258,5 +259,58 @@ describe('a page the server rendered in its language', () => {
     await chunk.deliver();
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
     expect(localeCookie()).toBe('en');
+  });
+});
+
+describe('a page the server opened with a signed-in reader’s frame', () => {
+  const frame: ServerRender = {
+    initialLocale: 'zh-CN',
+    strings: { 'settings.title': '我的设置' },
+    frameOnly: true,
+  };
+
+  it('shows the frame in Chinese at once, and holds the page until the dictionary is in', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    await mount(frame);
+    expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
+    expectSettling(true);
+
+    await chunk.deliver();
+    expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
+    expect(screen.getByTestId('unseeded')).toHaveTextContent('语言');
+    expectSettling(false);
+  });
+
+  it('opens the page in English throughout when the dictionary cannot load', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    await mount(frame);
+    await chunk.fail();
+    expectShown('en', 'zh-CN', 'My settings', 'en');
+    expectSettling(false);
+  });
+
+  it('keeps the account’s language in a browser with no choice of its own', async () => {
+    // jsdom's own list is English, so only the server's answer names Chinese.
+    auth.user = { id: 'acct', identity: { locale: 'zh-CN' } };
+    await mount(frame);
+    await chunk.deliver();
+    expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
+    expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('zh-CN');
+    expect(localeCookie()).toBe('zh-CN');
+    expect(api.saveAccountLocale).not.toHaveBeenCalled();
+  });
+
+  it('follows the choice stored here, not the frame’s, when the cookie was lost', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    markLocaleChoice({ chosenAt: '2026-10-29T10:00:05.000Z', owner: 'acct', stored: false });
+    auth.user = {
+      id: 'acct',
+      identity: { locale: 'en', locale_chosen_at: '2026-10-29T10:00:00.000Z' },
+    };
+    await mount({ initialLocale: 'en', frameOnly: true });
+    expectSettling(true);
+    await chunk.deliver();
+    expectShown('zh-CN', 'zh-CN', '我的设置', 'zh-Hans');
+    expect(api.saveAccountLocale).toHaveBeenCalledWith('zh-CN', '2026-10-29T10:00:05.000Z');
   });
 });

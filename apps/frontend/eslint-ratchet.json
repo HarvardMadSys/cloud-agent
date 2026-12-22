@@ -71,7 +71,10 @@
       "rules": { "complexity": ["error", 21] }
     },
     {
-      "files": ["src/components/features/agents/environment/EnvironmentPicker.tsx"],
+      "files": [
+        "src/components/features/agents/environment/EnvironmentPicker.tsx",
+        "src/components/features/agents/sidebar/AccountMenu.tsx"
+      ],
       "rules": { "complexity": ["error", 22] }
     },
     {
@@ -89,7 +92,6 @@
       "files": [
         "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
         "src/components/features/agents/conversation/TurnFooter.tsx",
-        "src/components/features/agents/sidebar/AccountMenu.tsx",
         "src/lib/api/agentChanges.ts"
       ],
       "rules": { "complexity": ["error", 25] }
@@ -158,7 +160,7 @@
     },
     {
       "files": ["src/components/features/agents/sidebar/AgentsSidebar.tsx"],
-      "rules": { "complexity": ["error", 43] }
+      "rules": { "complexity": ["error", 41] }
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],

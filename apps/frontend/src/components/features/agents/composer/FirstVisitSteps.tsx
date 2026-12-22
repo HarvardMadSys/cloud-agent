@@ -2,8 +2,9 @@
 
 import { useT } from '@/components/providers';
 
-export function FirstVisitSteps() {
+export function FirstVisitSteps({ shown }: { shown: boolean }) {
   const t = useT();
+  if (!shown) return null;
   return (
     <div className="mt-8 grid gap-3 sm:grid-cols-3">
       {(

@@ -1,11 +1,20 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { clearComposerDrafts } from '@/components/features/agents/composer/useComposerDraft';
 import { clearSideChatDrafts } from '@/components/features/agents/conversation/sideChatStorage';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { ACCOUNT_SWITCHED_EVENT, AUTH_EXPIRED_EVENT, pinAccount } from '@/lib/api/client';
 import { announceSession, listenForSession } from '@/lib/auth/sessionSync';
+import { sessionIdentity } from '@/lib/auth/sessionUser';
 import { APIError } from '@/lib/utils/errors';
 import {
   endSession,
@@ -15,24 +24,10 @@ import {
   type SessionUserApi,
 } from '@/lib/api/session';
 
-type User = SessionUserApi;
-
-/** Admit only the documented identity fields. */
-function sessionIdentity(me: SessionUserApi): User {
-  return {
-    id: me.id,
-    agent_access: me.agent_access,
-    email: me.email,
-    waitlist: me.waitlist,
-    identity: me.identity,
-    is_local_admin: me.is_local_admin,
-  };
-}
-
 interface AuthState {
   isAuthenticated: boolean;
   loading: boolean;
-  user: User | null;
+  user: SessionUserApi | null;
   error?: 'unavailable' | 'configuration' | 'invalid_response' | null;
   /** HTTP status of the failed read, or null when no answer came. */
   errorStatus?: number | null;
@@ -52,7 +47,7 @@ interface AuthContextValue {
   acknowledgeSessionSwitch: () => void;
   /**
    * True while the page load's own session read is unanswered and the page request carried no
-   * session cookie, so signed-out content may show without waiting.
+   * session, so signed-out content may show without waiting.
    */
   noSessionCookie: boolean;
 }
@@ -97,20 +92,29 @@ function failedRead(error: unknown): AuthState {
 export function AuthProvider({
   children,
   sessionCookie = true,
+  initialUser,
 }: {
   children: React.ReactNode;
-  /** Whether the page request may have carried a session cookie. Unknown counts as yes. */
+  /**
+   * Whether the page request may have carried a session cookie that still stands. Unknown counts as
+   * yes.
+   */
   sessionCookie?: boolean;
+  /**
+   * The account the control plane named for the page request, asked by the server that rendered the
+   * page. The page opens signed in to it and asks again without passing through loading.
+   */
+  initialUser?: SessionUserApi;
 }) {
-  const accountId = useRef<string | undefined>(undefined);
+  const accountId = useRef<string | undefined>(initialUser?.id);
   // Bumped by every session read and sign-out: a reply to an older read is dropped.
   const sessionEpoch = useRef(0);
   const reading = useRef(false);
-  const [state, setState] = useState<AuthState>({
-    isAuthenticated: false,
-    loading: true,
-    user: null,
-  });
+  const [state, setState] = useState<AuthState>(() =>
+    initialUser
+      ? { isAuthenticated: true, loading: false, user: sessionIdentity(initialUser) }
+      : { isAuthenticated: false, loading: true, user: null },
+  );
   const [sessionSwitched, setSessionSwitched] = useState(false);
   const [noSessionCookie, setNoSessionCookie] = useState(!sessionCookie);
   // The epoch of the read that loading the page started.
@@ -163,13 +167,6 @@ export function AuthProvider({
   const refreshUser = useCallback(() => readSession(false), [readSession]);
   const retrySession = useCallback(() => readSession(true), [readSession]);
 
-  useEffect(() => {
-    loadRead.current = sessionEpoch.current + 1;
-    refreshUser().catch((error) => {
-      console.error('Failed to refresh user:', error);
-    });
-  }, [refreshUser]);
-
   // Ask whether the cookie still names this tab's account, without the loading state.
   const lastCheck = useRef(0);
   const checkEpoch = useRef(0);
@@ -189,6 +186,25 @@ export function AuthProvider({
       // An outage is not a different account.
     }
   }, [refreshUser]);
+
+  // Before any effect of the page can send a request, and never on the server, where the pin would
+  // be every reader's.
+  useLayoutEffect(() => {
+    if (accountId.current !== undefined) pinAccount(accountId.current);
+  }, []);
+
+  useEffect(() => {
+    if (accountId.current !== undefined) {
+      // The page is already open as this account. It may have been left since the server asked.
+      announceSession(accountId.current);
+      void checkSession();
+      return;
+    }
+    loadRead.current = sessionEpoch.current + 1;
+    refreshUser().catch((error) => {
+      console.error('Failed to refresh user:', error);
+    });
+  }, [checkSession, refreshUser]);
 
   useEffect(
     () =>

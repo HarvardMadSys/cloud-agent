@@ -1,5 +1,4 @@
 'use client';
-import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
@@ -9,9 +8,12 @@ import { AdminSidebar } from '@/components/features/admin/AdminSidebar';
 import { useSidebarRowMotion } from './useSidebarRowMotion';
 import { useSidebarScroll } from './useSidebarScroll';
 import { AccountMenu } from './AccountMenu';
-import { NewTaskIcon, SidebarBrand, SIDEBAR_SECTION_LABEL } from './SidebarBrand';
+import { SidebarBrand, SIDEBAR_SECTION_LABEL } from './SidebarBrand';
+import { ArchivedTasksLink, NewTaskLink, ProjectsHeading } from './sidebarParts';
 import { SidebarSearchButton } from './SidebarSearchButton';
 import { say } from '@/lib/i18n/translate';
+import { SIDEBAR_WIDTH_STORAGE_KEY, SIDEBAR_WIDTHS } from '@/lib/sidebarPlace';
+import { useWasDrawn } from '../opening';
 import { useAgentReads } from '../AgentReadProvider';
 import { ArchiveDeleteDialog, scratchJobIds } from './ArchiveControls';
 import { createProjectRefreshTracker } from './sidebarProjectRefresh';
@@ -22,8 +24,7 @@ import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '
 import { changesSidebarRows, SIDEBAR_ACTIVITY_REFRESH_MS } from './sidebarRecordChanges';
 import { GettingStarted } from './GettingStarted';
 import { PaneResizer } from '../PaneResizer';
-import { SectionLink } from '../SectionLink';
-import { returnToPage, useSectionPath } from '../sectionOpening';
+import { useSectionPath } from '../sectionOpening';
 import { useStaleFade } from '../ReconnectingNotice';
 import { useAgentProjects } from '../useAgentProjects';
 import { useSidebarBackgroundRefresh } from './useSidebarBackgroundRefresh';
@@ -57,7 +58,6 @@ import {
   type RowActions,
 } from './SidebarRows';
 import { ErrorText } from '@/components/ui/ErrorText';
-export const SIDEBAR_WIDTH_STORAGE_KEY = 'agents.sidebar.width';
 
 /** What takes the task list's place on settings and admin pages. */
 function sidebarReplacement(settings?: { backHref: string }, admin?: { backHref: string }) {
@@ -93,6 +93,7 @@ export function AgentsSidebar({
   // The row menus are not portaled and reach over the task pane, so the dimmed list stands above
   // the pane and its composer (z-10), under the notice (z-40).
   const stale = useStaleFade('z-20');
+  const wasDrawn = useWasDrawn(shown);
   const { state } = useAuth();
   const userId = state.user?.id;
   const [shortcuts] = useKeyboardShortcuts(userId);
@@ -185,11 +186,8 @@ export function AgentsSidebar({
   const resultList = useRef<HTMLDivElement>(null);
   const pane = useResizablePane({
     storageKey: SIDEBAR_WIDTH_STORAGE_KEY,
-    defaultWidth: 288,
-    minWidth: 180,
-    maxWidth: 520,
+    ...SIDEBAR_WIDTHS,
     side: 'start',
-    maxViewportFraction: 0.4,
   });
   const current = currentConversation({
     selected,
@@ -395,7 +393,7 @@ export function AgentsSidebar({
         hidden={!shown}
         style={{ width: pane.width }}
         // A phone's list arrives with its frame instead (`AgentsShell`).
-        className={`${shown ? 'md:ui-enter flex' : 'hidden'} min-h-0 shrink-0 flex-col bg-surface-muted ${stale}`}
+        className={`${!shown ? 'hidden' : wasDrawn ? 'flex' : 'md:ui-enter flex'} min-h-0 shrink-0 flex-col bg-surface-muted ${stale}`}
       >
         <SidebarBrand action={shown && headerAction} />
         {/* Under a phone's header the list has no top row of its own, so it keeps a margin. */}
@@ -406,17 +404,7 @@ export function AgentsSidebar({
           className={`relative min-h-0 flex-1 overflow-y-auto px-2 pb-2 ${headerAction ? '' : 'pt-2'}`}
         >
           <ActiveRowSlide on={activeKey} list={scrollRef} />
-          {/* Prefetched in full, page and all, so the click does not wait for the server. */}
-          <Link
-            href="/"
-            prefetch
-            onNavigate={() => returnToPage('/')}
-            aria-current={sectionPath === '/' ? 'page' : undefined}
-            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md bg-surface-raised px-2 text-[13.5px] font-medium leading-5 text-foreground shadow-xs ring-1 ring-inset ring-border transition-[background-color,box-shadow] hover:ring-border-control active:bg-surface-hover [@media(pointer:coarse)]:min-h-11"
-          >
-            <NewTaskIcon />
-            {t('sidebar.newTask')}
-          </Link>
+          <NewTaskLink current={sectionPath === '/'} />
 
           {!searching && (pinnedRows.length > 0 || pinnedList.error) && (
             <section aria-labelledby="sidebar-pinned-heading" className="mt-5">
@@ -451,34 +439,31 @@ export function AgentsSidebar({
             </section>
           )}
 
-          <div className="mt-5 flex min-h-8 flex-wrap items-center justify-between gap-x-2 pl-2">
-            <span className={SIDEBAR_SECTION_LABEL}>{t('sidebar.projects')}</span>
-            <div className="ml-auto flex items-center">
-              <SidebarSearchButton
-                buttonRef={searchButton}
-                open={searchOpen}
-                viewChanged={viewChanged(preferences)}
-                shortcut={shortcuts.search}
-                onClick={() => {
-                  if (searchOpen) closeSearch();
-                  else setSearchOpen(true);
-                }}
-              />
-              <AddWorkspace
-                userId={userId}
-                existing={baseFolders.map((folder) => folder.repo)}
-                onSelect={(repo) => {
-                  closeSearch();
-                  updatePreferences((old) => ({
-                    ...old,
-                    group: 'project',
-                    addedProjects: [...new Set([...old.addedProjects, repo])],
-                    expanded: { ...old.expanded, [repo]: true },
-                  }));
-                }}
-              />
-            </div>
-          </div>
+          <ProjectsHeading>
+            <SidebarSearchButton
+              buttonRef={searchButton}
+              open={searchOpen}
+              viewChanged={viewChanged(preferences)}
+              shortcut={shortcuts.search}
+              onClick={() => {
+                if (searchOpen) closeSearch();
+                else setSearchOpen(true);
+              }}
+            />
+            <AddWorkspace
+              userId={userId}
+              existing={baseFolders.map((folder) => folder.repo)}
+              onSelect={(repo) => {
+                closeSearch();
+                updatePreferences((old) => ({
+                  ...old,
+                  group: 'project',
+                  addedProjects: [...new Set([...old.addedProjects, repo])],
+                  expanded: { ...old.expanded, [repo]: true },
+                }));
+              }}
+            />
+          </ProjectsHeading>
           {searchOpen && (
             <SearchControls
               inputRef={searchInput}
@@ -644,30 +629,7 @@ export function AgentsSidebar({
         {shown && <GettingStarted />}
 
         <div className="shrink-0 px-2 pb-2">
-          <SectionLink
-            href="/archived"
-            aria-current={sectionPath === '/archived' ? 'page' : undefined}
-            className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
-              sectionPath === '/archived'
-                ? 'relative bg-surface-hover font-medium text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent active:bg-border'
-                : 'text-secondary hover:bg-surface-hover hover:text-foreground active:bg-border'
-            }`}
-          >
-            <svg
-              className="h-[15px] w-[15px] shrink-0"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.3}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="2" y="3" width="12" height="3" rx="1" />
-              <path d="M3 6v5.5A1.5 1.5 0 0 0 4.5 13h7a1.5 1.5 0 0 0 1.5-1.5V6M6.5 9h3" />
-            </svg>
-            {t('sidebar.archived')}
-          </SectionLink>
+          <ArchivedTasksLink current={sectionPath === '/archived'} />
           <div aria-hidden="true" className="mx-2 my-2 h-px bg-border" />
           {shown && <AccountMenu variant="sidebar" />}
         </div>

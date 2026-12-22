@@ -5,7 +5,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAgentConfig, listRepoBranches, type AgentConfigApi } from '@/lib/api/agents';
+import {
+  createAgentJob,
+  getAgentConfig,
+  listRepoBranches,
+  type AgentConfigApi,
+} from '@/lib/api/agents';
 import {
   getGlobalEnvironment,
   listEnvironments,
@@ -18,6 +23,7 @@ import { listSkills } from '@/lib/api/skills';
 import { listSshServers } from '@/lib/api/sshServers';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { held } from '@/test/heldRequest';
 
 import { githubAccessUrl, leaveFor } from '../githubAccess';
 import { TaskComposer } from './TaskComposer';
@@ -167,6 +173,32 @@ describe('the task box', () => {
     render(<TaskComposer />);
     const box = await taskBox();
     await waitFor(() => expect(box).toHaveFocus());
+  });
+
+  it('takes the caret and typing while the choices under it still load, and keeps both', async () => {
+    pointer(true);
+    const answer = held<AgentConfigApi>();
+    vi.mocked(getAgentConfig).mockReturnValue(answer.promise);
+    render(<TaskComposer />);
+
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'What shall we build?' });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('What shall we build?');
+    expect(box).toHaveFocus();
+    expect(screen.getByText('Loading…')).toHaveAttribute('role', 'status');
+    fireEvent.change(box, { target: { value: 'Fix the flaky test' } });
+    box.setSelectionRange(4, 7);
+    // There is no model or repository to run it with yet.
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(createAgentJob).not.toHaveBeenCalled();
+
+    await answer.answer(config());
+
+    expect(await screen.findByRole('button', { name: /^Project:/ })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'What shall we build?' })).toBe(box);
+    expect(box).toHaveValue('Fix the flaky test');
+    expect(box).toHaveFocus();
+    expect([box.selectionStart, box.selectionEnd]).toEqual([4, 7]);
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
   });
 
   it('puts the caret after a draft it restored, so typing carries on from there', async () => {

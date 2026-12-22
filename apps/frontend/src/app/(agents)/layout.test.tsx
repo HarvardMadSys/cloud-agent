@@ -171,7 +171,7 @@ vi.mock('@/components/features/agents/sidebar/AgentsSidebar', () => ({
 }));
 
 import AgentsLayout from './layout';
-import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
+import { SIDEBAR_COLLAPSED_STORAGE_KEY } from '@/lib/sidebarPlace';
 
 const APP_NAME = 'FreeInference';
 
