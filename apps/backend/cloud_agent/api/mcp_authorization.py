@@ -325,17 +325,13 @@ async def _post_form(request: oauth.TokenRequest, *, policy: EgressPolicy) -> Ma
     """
     import httpx
 
-    from cloud_agent.mcp.net_policy import EndpointRejected, check_addresses, validate_endpoint
+    from cloud_agent.mcp.net_policy import EndpointRejected, resolve_checked, validate_endpoint
     from cloud_agent.mcp.network_failure import network_failure
     from cloud_agent.mcp.transports import TransportError, pinned_transport, read_bounded
 
     try:
         endpoint = validate_endpoint(request.url, policy)
-        check_addresses(
-            endpoint.host,
-            await oauth_authorization.resolve_addresses(endpoint.host, endpoint.port),
-            policy,
-        )
+        await resolve_checked(endpoint, policy)
     except EndpointRejected as exc:
         raise TransportError(str(exc), kind=exc.kind) from exc
     except OSError as exc:

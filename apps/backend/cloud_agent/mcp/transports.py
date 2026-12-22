@@ -53,9 +53,8 @@ from cloud_agent.mcp.net_policy import (
     EndpointRejected,
     NormalizedEndpoint,
     UncheckedTarget,
-    check_addresses,
-    dial_host,
     pinned_addresses,
+    resolve_checked,
     sanitize_headers,
     validate_endpoint,
 )
@@ -549,22 +548,20 @@ async def guard_target(
             f"{endpoint.origin} is not the origin this connection's credential belongs to",
             kind="blocked_target",
         )
+    await _resolve_or_refuse(endpoint, policy)
+    return endpoint
+
+
+async def _resolve_or_refuse(endpoint: NormalizedEndpoint, policy: EgressPolicy) -> None:
+    """Run the egress check on ``endpoint``, as a :class:`TransportError` if it fails."""
     try:
-        loop = asyncio.get_running_loop()
-        # Resolved under the name that will be dialled, not the one typed:
-        # ``getaddrinfo`` uses the 2003 IDNA codec, so a unicode label would be
-        # looked up as a different domain from the one the connection uses.
-        host = dial_host(endpoint.host)
-        infos = await loop.getaddrinfo(host, endpoint.port, type=0)
-        addresses = {str(info[4][0]) for info in infos}
-        check_addresses(endpoint.host, addresses, policy)
+        await resolve_checked(endpoint, policy)
     except EndpointRejected as exc:
         raise TransportError(str(exc), kind=exc.kind) from exc
     except OSError as exc:
         raise TransportError(
             f"{endpoint.host} could not be resolved: {network_failure(exc)}"
         ) from exc
-    return endpoint
 
 
 class StreamableHttpTransport(_HttpCore):
@@ -1060,20 +1057,7 @@ class HttpMetadataFetcher(MetadataFetcher):
             endpoint = validate_endpoint(url, policy)
         except EndpointRejected as exc:
             raise TransportError(str(exc), kind=exc.kind) from exc
-        try:
-            loop = asyncio.get_running_loop()
-            # The dialler's spelling again: a metadata document lives on the
-            # same name the endpoint does, and resolving a different one would
-            # check addresses that nothing connects to.
-            host = dial_host(endpoint.host)
-            infos = await loop.getaddrinfo(host, endpoint.port, type=0)
-            check_addresses(endpoint.host, {str(info[4][0]) for info in infos}, policy)
-        except EndpointRejected as exc:
-            raise TransportError(str(exc), kind=exc.kind) from exc
-        except OSError as exc:
-            raise TransportError(
-                f"{endpoint.host} could not be resolved: {network_failure(exc)}"
-            ) from exc
+        await _resolve_or_refuse(endpoint, policy)
         owned = self.client is None
         timeout = httpx.Timeout(
             self.timeout if self.timeout is not None else number_setting("mcp_metadata_timeout_s")
