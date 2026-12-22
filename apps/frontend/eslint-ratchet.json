@@ -75,7 +75,8 @@
         "src/app/(agents)/admin/hosts/HostSettings.tsx",
         "src/app/(agents)/admin/measurements/present.ts",
         "src/lib/workspaceLink.ts",
-        "src/lib/api/client.ts"
+        "src/lib/api/client.ts",
+        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx"
       ],
       "rules": {
         "complexity": ["error", 19]
@@ -86,8 +87,7 @@
         "src/components/features/agents/conversation/recordedTurnOutputs.ts",
         "src/components/features/agents/sidebar/useConversationReadState.ts",
         "src/components/features/teams/JoinTeamView.tsx",
-        "src/lib/api/agents/terminals.ts",
-        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx"
+        "src/lib/api/agents/terminals.ts"
       ],
       "rules": {
         "complexity": ["error", 20]

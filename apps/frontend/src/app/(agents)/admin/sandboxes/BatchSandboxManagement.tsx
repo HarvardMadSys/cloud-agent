@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { getAdminSandbox, type AdminSandboxDetail } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -214,10 +214,7 @@ export function BatchSandboxManagement({
   onChanged,
   onCompleted,
   onBusyChange,
-  count,
 }: {
-  /** What the row of actions ends with: the list's count, as the filter row does. */
-  count?: ReactNode;
   selected: SandboxObservation[];
   nowMs: number;
   onDenied: () => void;
@@ -349,7 +346,7 @@ export function BatchSandboxManagement({
     }
   }
 
-  // The row of actions takes the filter row's place while rows are selected.
+  // The row of actions sits under the filter row while rows are selected.
   // What a batch found and did stays under it after its rows leave the selection.
   if (selected.length === 0 && !review && results.length === 0) return null;
   return (
@@ -376,7 +373,6 @@ export function BatchSandboxManagement({
               Reviewing sandboxes…
             </span>
           )}
-          {count && <span className="ml-auto">{count}</span>}
         </div>
       )}
       {review && kind && (

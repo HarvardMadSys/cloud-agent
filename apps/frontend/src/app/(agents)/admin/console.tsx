@@ -100,7 +100,7 @@ export function Stat({
   note?: ReactNode;
 }) {
   return (
-    <div className="border-l border-border px-5 first:border-l-0 first:pl-0">
+    <div className="border-l border-border px-5 first:border-l-0 first:pl-0 max-sm:odd:border-l-0 max-sm:odd:pl-0">
       <dt className="text-xs leading-5 text-muted">{label}</dt>
       <dd className="mt-1">
         <span className="text-2xl font-semibold leading-8 tracking-[-0.02em] tabular-nums text-foreground">

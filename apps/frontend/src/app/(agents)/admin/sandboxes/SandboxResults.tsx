@@ -224,28 +224,25 @@ export function SandboxResults({
         {snapshot && <span>({snapshot.sandboxes.length})</span>}
       </h2>
       {snapshot && <FleetSummary sandboxes={snapshot.sandboxes} shown={visibleSandboxes} />}
-      {selectedSandboxes.length === 0 && (
-        <SandboxFilterRow
-          filters={filters}
-          setFilters={setFilters}
-          disabled={batchBusy}
-          hostChoices={hostOptions(hosts, servers, hostFilter)}
-          onSortDirection={() => sortBy(sort.key)}
-          onArchived={(archived) => {
-            setSnapshot(null);
-            setLoading(true);
-            setFilters((current) => ({ ...current, archived }));
-          }}
-          count={count}
-        />
-      )}
+      <SandboxFilterRow
+        filters={filters}
+        setFilters={setFilters}
+        disabled={batchBusy}
+        hostChoices={hostOptions(hosts, servers, hostFilter)}
+        onSortDirection={() => sortBy(sort.key)}
+        onArchived={(archived) => {
+          setSnapshot(null);
+          setLoading(true);
+          setFilters((current) => ({ ...current, archived }));
+        }}
+        count={count}
+      />
       <LiveBatchSandboxManagement
         selected={selectedSandboxes}
         onDenied={denyAccess}
         onChanged={stopped}
         onCompleted={completedBatch}
         onBusyChange={setBatchRunning}
-        count={count}
       />
       {error && (
         <ErrorNotice>

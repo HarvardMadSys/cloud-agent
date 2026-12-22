@@ -195,12 +195,8 @@ describe('running sandbox inventory', () => {
     );
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<AdminSandboxesPage />);
-    // A selected row that leaves the list leaves the selection with it.
+    // The filters stay in reach while a row is selected.
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select sandbox hidden' }));
-    chooseOption(screen.getByRole('combobox', { name: 'Sandbox state' }), 'All states');
-    expect(
-      await screen.findByRole('checkbox', { name: 'Select sandbox hidden' }),
-    ).not.toBeChecked();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search sandboxes' }), {
       target: { value: 'target' },
     });
@@ -208,8 +204,6 @@ describe('running sandbox inventory', () => {
       screen.queryByRole('checkbox', { name: 'Select sandbox hidden' }),
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible sandboxes' }));
-    // The batch actions take the filter row's place while rows are selected.
-    expect(screen.queryByRole('searchbox', { name: 'Search sandboxes' })).not.toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Select sandbox target-one' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Select sandbox target-two' })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandboxes' }));

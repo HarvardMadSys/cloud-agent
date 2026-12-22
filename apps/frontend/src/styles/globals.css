@@ -628,9 +628,10 @@
 
 /* The sidebar and resizable workspace change available width independently of
    the viewport, so these controls follow their own container. */
-/* Admin pages sit on a flat muted ground. Cards supply the only surface. */
+/* Admin pages sit on the plain surface: their tables and figures have no
+   frame, and a row tints against it under the pointer. */
 .admin-canvas {
-  background-color: rgb(var(--ui-surface-muted));
+  background-color: rgb(var(--ui-surface));
 }
 
 .agent-conversation-header {
