@@ -28,6 +28,7 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
+from cloud_agent_host.supervisor.shared_session_state import Fence
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -154,8 +155,7 @@ class InitialArchiveCapture:
                 group.life.end_exclusive_locked(barrier)
                 self._state.arm_idle_if_quiescent(group)
                 raise
-            observed = group.inspection
-            lifecycle_generation = group.life.generation
+            fence = Fence.of(group, member)
             authoritative_spec = group.spec
             authoritative_members = self._state.archive_members_locked(group)
             expected_container_id = group.inspection.container_id
@@ -170,7 +170,7 @@ class InitialArchiveCapture:
             if current.container_id != expected_container_id:
                 raise RetainedChatLost("shared sandbox container identity changed")
             with self._state.lock:
-                if group.inspection == observed:
+                if group.inspection == fence.inspection:
                     group.inspection = current
         except BaseException:
             with self._state.lock:
@@ -259,9 +259,8 @@ class InitialArchiveCapture:
             identity_error = identity_error or after
         with self._state.lock:
             lease_is_current = (
-                self._state.holds_locked(group, member)
+                self._state.fenced_locked(fence)
                 and group.life.stop is None
-                and group.life.generation == lifecycle_generation
                 and member.lease_token == token
             )
             # An exact stop can land after the inspection above: honour it.

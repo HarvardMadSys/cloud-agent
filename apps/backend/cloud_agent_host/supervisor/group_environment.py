@@ -6,10 +6,6 @@ import secrets
 import threading
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.container.chat_sandbox import (
-    ChatSandboxInspection,
-    RetainedChatLost,
-)
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.environment_preparation import prepared_in, runs_no_script
 from cloud_agent_host.session_lifecycle import (
@@ -21,6 +17,7 @@ from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
 from cloud_agent_host.supervisor.shared_session_state import (
     _SAME_RUN,
+    Fence,
     SharedSessionState,
     _Group,
     _Member,
@@ -71,17 +68,13 @@ class GroupEnvironmentPreparation:
             group, start_seq=start_seq, activation_owner=activation_owner
         )
         with self._state.lock:
-            group, member = self._state.member(thread_id)
-            observed = group.inspection
-            lifecycle_generation = group.life.generation
+            fence = Fence.of(*self._state.member(thread_id))
+        group, member = fence.group, fence.member
         backend = RetainedChatBackend(self._manager, group.spec)
         current = self._manager.inspect(group.spec.container_name)
         receipt = preparer.status(backend, environment.binding_id)
         with self._state.lock:
-            current_group, current_member = self._state.member(thread_id)
-            if current_group is not group or current_member is not member:
-                raise SessionLeaseLost("shared sandbox membership changed during observation")
-            self._accept_observation_locked(group, observed, lifecycle_generation, current)
+            self._state.accept_observation_locked(fence, current)
             if receipt.get("ready") and prepared_in(receipt, group.inspection):
                 return receipt
             hold, cancelled, generation, expected, slots = self._reserve_preparation_locked(
@@ -133,22 +126,6 @@ class GroupEnvironmentPreparation:
                     group.environment_cancel = None
                     group.environment_owner = None
                     self._state.arm_idle_if_quiescent(group)
-
-    def _accept_observation_locked(
-        self,
-        group: _Group,
-        observed: ChatSandboxInspection,
-        lifecycle_generation: int,
-        current: ChatSandboxInspection | None,
-    ) -> None:
-        """Accept an unlocked Docker observation no lifecycle call superseded."""
-        if group.inspection == observed and group.life.generation == lifecycle_generation:
-            if current is None:
-                self._state.mark_container_lost_locked(group)
-                raise RetainedChatLost("shared sandbox container is missing")
-            self._state.accept_inspection_locked(group, current)
-        elif group.life.container_lost:
-            raise RetainedChatLost("shared sandbox container identity was lost")
 
     def _reserve_preparation_locked(
         self,
