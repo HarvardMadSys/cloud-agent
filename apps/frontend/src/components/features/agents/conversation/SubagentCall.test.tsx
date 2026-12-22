@@ -52,9 +52,7 @@ const turn: AgentEvent[] = [
 
 function draw(events = turn, presentation: TranscriptPresentation = 'standard', completed = false) {
   // As the job page draws its turns: the window and the pane give the overview.
-  return render(
-    <EventList {...{ events, jobId, presentation, completed }} showActivityDetails={false} />,
-  );
+  return render(<EventList {...{ events, jobId, presentation, completed }} />);
 }
 
 function subagent(name: string): HTMLElement {
@@ -179,12 +177,7 @@ describe("a subagent's calls in the main conversation", () => {
             : undefined
         }
       >
-        <EventList
-          events={turn}
-          jobId={jobId}
-          onInspectEvent={inspect}
-          showActivityDetails={false}
-        />
+        <EventList events={turn} jobId={jobId} onInspectEvent={inspect} />
       </SubagentLinks.Provider>,
     );
 

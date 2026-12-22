@@ -22,7 +22,7 @@ import {
   usageFigures,
   type PendingFigures,
 } from './FooterFigures';
-import { callFailed } from './ToolCallChip';
+import { callFailed } from './callOutcome';
 import { useFooterControls, type FooterDisclosure } from './useFooterDisclosure';
 
 interface ToolTiming {

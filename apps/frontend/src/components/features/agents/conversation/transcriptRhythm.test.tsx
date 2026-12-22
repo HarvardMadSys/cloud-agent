@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { EventRow } from './ChatMessages';
+import { EventList, EventRow } from './ChatMessages';
 import type { AgentEvent } from '../types';
 
 afterEach(cleanup);
@@ -37,20 +37,20 @@ describe('the room a transcript row takes', () => {
 
   it('leaves a run’s calls to Step details, and lists them only in Detailed', () => {
     const inspect = vi.fn();
-    const props = { event: CALL, jobId: 'ajob_1', onInspectEvent: inspect };
-    const { rerender } = render(<EventRow {...props} presentation="standard" />);
+    const props = { events: [CALL], jobId: 'ajob_1', onInspectEvent: inspect };
+    const { rerender } = render(<EventList {...props} presentation="standard" />);
     expect(screen.queryByRole('button', { name: /^(Show|Hide) tool call$/ })).toBeNull();
     expect(screen.queryByText('Tests passed')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Inspect / }));
     expect(inspect).toHaveBeenCalledWith(CALL, 'ajob_1');
 
-    rerender(<EventRow {...props} presentation="detailed" />);
+    rerender(<EventList {...props} presentation="detailed" />);
     expect(screen.getByRole('button', { name: 'Hide tool call' })).toBeVisible();
     expect(screen.getByText('Tests passed')).toBeVisible();
   });
 
   it('keeps the toggle where a chip has nothing to open', () => {
-    render(<EventRow event={CALL} presentation="standard" />);
+    render(<EventList events={[CALL]} jobId="ajob_1" presentation="standard" />);
     fireEvent.click(screen.getByRole('button', { name: 'Show tool call' }));
     expect(screen.getByText('Tests passed')).toBeVisible();
   });

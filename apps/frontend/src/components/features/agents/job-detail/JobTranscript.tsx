@@ -14,7 +14,6 @@ import {
   type ReactNode,
 } from 'react';
 import { AttemptTurnFooter, shownAttemptId } from '../conversation/AttemptTurnFooter';
-import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
 import { useUsageNote } from '../conversation/LedgerUsage';
 import { EventList, EventRow, historyTurnParts } from '../conversation/ChatMessages';
 import { UserMessage } from '../conversation/MessageBubbles';
@@ -40,11 +39,7 @@ import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import { TurnSection } from '../conversation/TurnSection';
 import { EventsRead, useArrivals } from '../conversation/useArrivals';
 import { useFooterDisclosure } from '../conversation/useFooterDisclosure';
-import {
-  hasEndedTranscript,
-  isLiveTranscript,
-  showsLiveStatus,
-} from '../conversation/transcriptStatus';
+import { hasEndedTranscript, isLiveTranscript } from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
 import { OutgoingArrival, outgoingTurnParts, type OutgoingMessageView } from './OutgoingMessage';
@@ -374,7 +369,6 @@ export function JobTranscript({
   );
   const live = isLiveTranscript(job, selectedAttemptIsCurrent);
   const ended = hasEndedTranscript(job, selectedAttemptIsCurrent);
-  const statusShown = showsLiveStatus(live, visibleEvents, presentation);
   // What the running turn adds fades in (`useArrivals`). The rows the
   // subagent pane shows for now are known, so closing it fades nothing.
   const activity = useRef<HTMLDivElement>(null);
@@ -506,9 +500,14 @@ export function JobTranscript({
           <GlideOnChange
             target={activity}
             scope={`${job.id}:${attemptNo}`}
-            on={[shownKeys.length, shownKeys.at(-1), job.state, statusShown, presentation].join(
-              '|',
-            )}
+            on={[
+              shownKeys.length,
+              shownKeys.at(-1),
+              job.state,
+              // The running call's row takes over the line at the end.
+              job.liveTool?.call.id,
+              presentation,
+            ].join('|')}
             enabled={read && live}
           />
         </>
@@ -521,17 +520,14 @@ export function JobTranscript({
           presentation={presentation}
           completed={isSuccessfulState(job.state)}
           live={live}
+          running={{ job, run }}
           startedAt={job.startedAt}
           firstRun={firstRun}
           onInspectEvent={hasStoredEvents ? inspectTranscriptEvent : undefined}
-          showActivityDetails={false}
           jobId={job.id}
           renderEvent={(event, index, blockKey) => (
             <EventRow
               event={event}
-              presentation={presentation}
-              jobId={job.id}
-              onInspectEvent={hasStoredEvents ? inspectTranscriptEvent : undefined}
               blockKey={blockKey}
               busy={forking}
               firstRun={firstRun}
@@ -552,7 +548,6 @@ export function JobTranscript({
       }
       underRows={
         <>
-          <LiveAgentStatus job={job} run={run} inline hidden={!statusShown} />
           <CurrentTurnNoReply
             job={job}
             turn={currentTurn}
@@ -612,7 +607,6 @@ export function JobTranscript({
               outputs={recordedOutputs.get(turn.jobId)}
               onOpenFile={openStoredFile}
               threadId={job.threadId}
-              showActivityDetails={false}
               rewindAnchorJobId={rewindAnchorJobId}
               busy={forking}
               onFork={forkWorkspace && offersFork(turn) ? forkStoredTurn : undefined}

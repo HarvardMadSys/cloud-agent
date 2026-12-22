@@ -1,39 +1,29 @@
 'use client';
 
 import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
-import { Fragment, memo, type ReactNode } from 'react';
+import { memo, useMemo, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { ThreadTurn } from './ThreadTurn';
-import { EMPTY_TOOL_OUTPUT, lifecyclePhaseLabel } from '../adapt/events';
-import {
-  eventBlockKey,
-  messageBlockKey,
-  type ConversationTurnDescription,
-} from './conversationTurnNavigation';
+import { EMPTY_TOOL_OUTPUT } from '../adapt/events';
+import { messageBlockKey, type ConversationTurnDescription } from './conversationTurnNavigation';
 import { isActiveJobState, isSuccessfulState } from '../conversationJob';
-import type { AgentEvent, ToolUseEvent } from '../types';
-import { ReasoningGroup, ReasoningMessage } from './ReasoningMessage';
-import { subagentLaunches, subagentStatus, type SubagentLaunch } from './activityOverview';
-import { SubagentCall } from './SubagentCall';
-import type { InspectTranscriptEvent } from './ToolCallChip';
-import { RichToolActivity, ToolActivity, type ToolActivityItem } from './ToolRun';
+import type { RunState } from '../runState';
+import type { AgentEvent, AgentJob } from '../types';
+import { LiveAgentStatus, liveStatusOf } from './LiveAgentStatus';
 import { AssistantMessage, UserMessage } from './MessageBubbles';
 import { ForkIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
-import { parseToolActivity, recordedAgentStates, recordedTasks } from './toolActivity';
-import { toolNeedsAttention } from './toolSummary';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import { ProcessSection } from './ProcessSection';
-import { LifecycleRow, ModelRetryRow, SandboxSetupRow } from './StatusRows';
-import {
-  hiddenRows,
-  lastDrawnRow,
-  lifecycleNeedsAttention,
-  setupRun,
-  type LifecycleEvent,
-} from './transcriptStatus';
+import { LifecycleRow, ModelRetryRow, OverlaidAnchors, SandboxSetupRow } from './StatusRows';
 import { filesSentWith } from './SentAttachments';
+import { chatBlocks, chatRows } from './steps/chatRows';
+import { drawsLiveCall, liveSpeaker } from './steps/liveSpeaker';
+import { ReasoningLine } from './steps/ReasoningLine';
+import { StepRow } from './steps/StepRow';
+import { SubagentStep } from './steps/SubagentStep';
+import type { ChatRow, EventChatRow, InspectEvent, WorkStretchBlock } from './steps/types';
+import { WorkStretch } from './steps/WorkStretch';
 import { TurnActionRow } from './TurnActionRow';
 import { TurnSection, type TurnParts } from './TurnSection';
 import { NoReplyNotice } from './NoReplyNotice';
@@ -41,330 +31,143 @@ import { endedWithoutReply } from './turnReply';
 import { useSteerStep } from '../job-detail/conversationMetrics';
 import { SteerBadge } from '../trajectory/SteerBadge';
 
-type TranscriptRow = {
-  key: string;
-  node: ReactNode;
-  foldable: boolean;
-  process: boolean;
-  count: number;
-  attemptNo?: number;
-};
+/** The job of the running turn. Without `run`, its status is only what the live note says. */
+export interface RunningTurn {
+  job: AgentJob;
+  run?: RunState;
+}
 
-type RowContext = {
+type RenderEvent = (event: AgentEvent, index: number, blockKey: string) => ReactNode;
+
+/**
+ * A message or a note about the run. The box stands even without anchors to hold, so a message is
+ * not drawn anew when a call that draws nothing leaves it one.
+ */
+function EventBlock({
+  row,
+  retrying,
+  renderEvent,
+}: {
+  row: EventChatRow;
+  /** The request it names is still being tried again. */
+  retrying: boolean;
+  renderEvent: RenderEvent;
+}) {
+  const { event, index, anchors } = row;
+  const [blockKey, ...others] = anchors;
+  return (
+    <div className="relative">
+      <OverlaidAnchors anchors={others} />
+      {event.kind === 'model_retry' ? (
+        <ModelRetryRow event={event} blockKey={blockKey} live={retrying} />
+      ) : (
+        renderEvent(event, index, blockKey)
+      )}
+    </div>
+  );
+}
+
+interface EventListProps {
   events: AgentEvent[];
   jobId: string;
+  /** The place in `events` of the message an ended agent finished with. */
+  finalMessage?: number;
+  /** Draws a message, or a note about the run. Calls, reasoning and setup draw themselves. */
+  renderEvent?: RenderEvent;
   presentation?: TranscriptPresentation;
-  completed: boolean;
-  onInspectEvent?: InspectTranscriptEvent;
-  /**
-   * Rows not drawn where they were recorded: calls drawn under the call that started their
-   * subagent, and diagnostics outside the Detailed view.
-   */
-  skipped: ReadonlySet<number>;
-  isCompactActivity: (event: AgentEvent, index: number) => boolean;
-  /** The turn is running and shows its live attempt, so its newest status is current. */
-  live: boolean;
+  /** The turn ended as it should. */
+  completed?: boolean;
+  /** The turn is running and shows its live attempt. */
+  live?: boolean;
+  /** The live turn's job, for the list to say what its agent does now. */
+  running?: RunningTurn;
   /** When the turn's newest run started, as its row says. */
   startedAt?: string | null;
   /** The first turn of the owner's first conversation: milestones say what they mean. */
-  firstRun: boolean;
-  /** The last row drawn, which a status that is still current must be. */
-  last: number;
-};
-
-/** The reasoning and calls that draw as one run from `start`, and the index after its last. */
-function collectRun(
-  { events, jobId, completed, skipped, isCompactActivity }: RowContext,
-  start: number,
-) {
-  const first = events[start];
-  const owner = first.kind === 'tool_use' ? first.parentToolUseId : undefined;
-  const foldable = processMayFold(first);
-  const tools: ToolActivityItem[] = [];
-  const reasoning: { event: Extract<AgentEvent, { kind: 'thinking' }>; blockKey: string }[] = [];
-  let end = start;
-  for (; end < events.length; end += 1) {
-    if (skipped.has(end)) continue;
-    const event = events[end];
-    if (
-      !isCompactActivity(event, end) ||
-      event.attemptNo !== first.attemptNo ||
-      // Completed activity can fold around a call that still needs attention. Keep the same
-      // partitions in every mode so reading anchors stay put.
-      (completed && processMayFold(event) !== foldable) ||
-      (event.kind === 'tool_use' ? event.parentToolUseId : undefined) !== owner
-    )
-      break;
-    const blockKey = eventBlockKey(jobId, event, end);
-    if (event.kind === 'thinking') reasoning.push({ event, blockKey });
-    else if (event.kind === 'tool_use') tools.push({ event, blockKey });
-  }
-  return { tools, reasoning, end };
-}
-
-function runRow(
-  { events, jobId, presentation, onInspectEvent }: RowContext,
-  start: number,
-  { tools, reasoning }: ReturnType<typeof collectRun>,
-): TranscriptRow {
-  const firstReasoning = reasoning[0];
-  return {
-    key: eventBlockKey(jobId, events[start], start),
-    node: (
-      <Fragment>
-        {firstReasoning ? (
-          <div key="reasoning" data-block-key={firstReasoning.blockKey} className="relative">
-            <ReasoningGroup events={reasoning.map((item) => item.event)} />
-            {/* Grouped reasoning keeps each reading anchor at its shared section. */}
-            {reasoning.slice(1).map((item) => (
-              <span
-                key={item.blockKey}
-                data-block-key={item.blockKey}
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0"
-              />
-            ))}
-          </div>
-        ) : null}
-        {tools.length > 0 ? (
-          <ToolActivity key="tools" tools={tools} {...{ presentation, jobId, onInspectEvent }} />
-        ) : null}
-      </Fragment>
-    ),
-    foldable: tools.every(({ event: tool }) => processMayFold(tool)),
-    process: true,
-    count: tools.length + reasoning.length,
-    attemptNo: events[start].attemptNo,
-  };
-}
-
-function subagentRow(
-  { events, jobId, presentation, onInspectEvent }: RowContext,
-  index: number,
-  launch: SubagentLaunch,
-  rich: boolean,
-): TranscriptRow {
-  const event = events[index] as ToolUseEvent;
-  const blockKey = eventBlockKey(jobId, event, index);
-  const calls = launch.calls.map((call) => ({
-    event: events[call] as ToolUseEvent,
-    blockKey: eventBlockKey(jobId, events[call], call),
-  }));
-  return {
-    key: blockKey,
-    node: (
-      <SubagentCall
-        event={event}
-        blockKey={blockKey}
-        calls={calls}
-        status={launch.agent && subagentStatus(launch.agent)}
-        rich={rich}
-        {...{ presentation, jobId, onInspectEvent }}
-      />
-    ),
-    foldable: [event, ...calls.map((call) => call.event)].every(processMayFold),
-    process: true,
-    count: 1 + calls.length,
-    attemptNo: event.attemptNo,
-  };
+  firstRun?: boolean;
+  onInspectEvent?: InspectEvent;
 }
 
 /**
- * Neighbouring process rows of one attempt share a section, which Compact folds once completed.
- */
-function processSections(
-  rows: TranscriptRow[],
-  completed: boolean,
-  presentation?: TranscriptPresentation,
-): ReactNode[] {
-  const content: ReactNode[] = [];
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index];
-    if (!row.process) {
-      content.push(<Fragment key={row.key}>{row.node}</Fragment>);
-      continue;
-    }
-    const process = [row];
-    while (
-      index + 1 < rows.length &&
-      rows[index + 1].process &&
-      (!completed || rows[index + 1].foldable === row.foldable) &&
-      rows[index + 1].attemptNo === row.attemptNo
-    ) {
-      process.push(rows[++index]);
-    }
-    content.push(
-      <ProcessSection
-        key={row.key}
-        enabled={completed && presentation === 'compact' && process.every((item) => item.foldable)}
-        count={process.reduce((count, item) => count + item.count, 0)}
-      >
-        {process.map((item) => (
-          <Fragment key={item.key}>{item.node}</Fragment>
-        ))}
-      </ProcessSection>,
-    );
-  }
-  return content;
-}
-
-/**
- * A sandbox's setup milestones as one row outside the Detailed view; null where they stay as they
- * are.
- */
-function setupRow(context: RowContext, start: number) {
-  const { events, jobId, presentation, skipped, live, startedAt, firstRun } = context;
-  const run = presentation === 'detailed' ? null : setupRun(events, start, skipped, live);
-  if (!run) return null;
-  const phases = run.indices.map((index) => ({
-    event: events[index] as LifecycleEvent,
-    blockKey: eventBlockKey(jobId, events[index], index),
-  }));
-  const row: TranscriptRow = {
-    key: phases[0].blockKey,
-    node: <SandboxSetupRow {...{ phases, jobId, startedAt, firstRun }} state={run.state} />,
-    // A first run's milestones stay in view when the run's steps fold.
-    foldable: run.state === 'ready' && !firstRun,
-    process: true,
-    count: 1,
-    attemptNo: events[start].attemptNo,
-  };
-  return { row, end: run.indices[run.indices.length - 1] };
-}
-
-function eventRow(
-  context: RowContext,
-  index: number,
-  renderEvent: (event: AgentEvent, index: number, blockKey: string) => ReactNode,
-): TranscriptRow {
-  const { events, jobId, live, last, firstRun } = context;
-  const event = events[index];
-  const blockKey = eventBlockKey(jobId, event, index);
-  return {
-    key: blockKey,
-    node:
-      event.kind === 'model_retry' ? (
-        // Still being retried only while it is the running turn's newest row.
-        <ModelRetryRow event={event} blockKey={blockKey} live={live && index === last} />
-      ) : (
-        renderEvent(event, index, blockKey)
-      ),
-    foldable: processMayFold(event) && !(firstRun && event.kind === 'lifecycle'),
-    process: isProcessEvent(event),
-    count: 1,
-    attemptNo: event.attemptNo,
-  };
-}
-
-/**
- * Consecutive reasoning and calls share one activity group. A call that started a subagent is a
- * row of its own when that subagent's calls are here, with them drawn under it.
+ * What the agent did, as one level draws it. While it runs, what it does now is said once: by the
+ * running call's row, by Compact's line, or by a line at the end.
  */
 export function EventList({
   events,
   jobId,
-  showActivityDetails = true,
-  presentation,
+  presentation = 'standard',
   completed = false,
   live = false,
+  running,
   startedAt,
   firstRun = false,
   onInspectEvent,
   finalMessage = -1,
   renderEvent = (event, index, blockKey) => (
-    <EventRow
-      {...{ event, blockKey, firstRun, presentation, jobId, onInspectEvent }}
-      endsTurn={index === finalMessage}
-    />
+    <EventRow {...{ event, blockKey, firstRun }} endsTurn={index === finalMessage} />
   ),
-}: {
-  events: AgentEvent[];
-  jobId: string;
-  /** The place in `events` of the message an ended agent finished with. */
-  finalMessage?: number;
-  /** Draws a row on its own; reasoning and tool groups use the shared transcript views. */
-  renderEvent?: (event: AgentEvent, index: number, blockKey: string) => ReactNode;
-  /** Keep delegation calls compact when their overview is shown elsewhere. */
-  showActivityDetails?: boolean;
-  presentation?: TranscriptPresentation;
-  /** Only a recorded completed turn may fold. */
-  completed?: boolean;
-  live?: boolean;
-  /** When the turn's newest run started, as its row says. */
-  startedAt?: string | null;
-  firstRun?: boolean;
-  onInspectEvent?: InspectTranscriptEvent;
-}) {
-  const rows: TranscriptRow[] = [];
-  const richActivity =
-    presentation === 'detailed' || (presentation !== 'compact' && showActivityDetails);
-  const launches = new Map(
-    [...subagentLaunches(events)].filter(([, { calls }]) => calls.length > 0),
-  );
-  const hidden = new Set(hiddenRows(events, presentation));
-  const context: RowContext = {
-    events,
-    jobId,
-    presentation,
-    completed,
-    onInspectEvent,
-    skipped: new Set([...hidden, ...[...launches.values()].flatMap(({ calls }) => calls)]),
-    isCompactActivity: (event, index) =>
-      event.kind === 'thinking' ||
-      (event.kind === 'tool_use' &&
-        !launches.has(index) &&
-        (!richActivity || !parseToolActivity(event.tool, event.input, event.mcpServer))),
-    live,
-    startedAt,
-    firstRun,
-    last: lastDrawnRow(events, hidden),
+}: EventListProps) {
+  const { rows, blocks } = useMemo(() => {
+    const options = { jobId, live, completed };
+    const all = chatRows(events, options);
+    return { rows: all, blocks: chatBlocks(all, presentation, options) };
+  }, [events, jobId, live, completed, presentation]);
+  const lastRow = rows.at(-1);
+  const status = live && running ? liveStatusOf(running.job, running.run) : null;
+  const speaker = live ? liveSpeaker(blocks, status?.tool) : undefined;
+
+  const drawRow = (row: ChatRow): ReactNode => {
+    if (row.kind === 'event') {
+      return (
+        <EventBlock
+          key={row.key}
+          row={row}
+          retrying={live && row === lastRow}
+          renderEvent={renderEvent}
+        />
+      );
+    }
+    if (row.kind === 'reasoning') return <ReasoningLine key={row.key} row={row} />;
+    if (row.kind === 'setup') {
+      const { phases, state, anchors } = row;
+      return (
+        <SandboxSetupRow
+          key={row.key}
+          {...{ phases, state, anchors, jobId, startedAt, firstRun }}
+        />
+      );
+    }
+    const step = {
+      openByDefault: presentation === 'detailed',
+      jobId,
+      onInspectEvent,
+      liveTool: drawsLiveCall(row, status?.tool) ? status?.tool : undefined,
+    };
+    return row.kind === 'subagent' ? (
+      <SubagentStep key={row.key} row={row} {...step} />
+    ) : (
+      <StepRow key={row.key} row={row} {...step} />
+    );
   };
-
-  for (let index = 0; index < events.length; index += 1) {
-    if (context.skipped.has(index)) continue;
-    const launch = launches.get(index);
-    const setup = launch ? null : setupRow(context, index);
-    if (launch) {
-      rows.push(subagentRow(context, index, launch, richActivity));
-    } else if (setup) {
-      rows.push(setup.row);
-      index = setup.end;
-    } else if (context.isCompactActivity(events[index], index)) {
-      const run = collectRun(context, index);
-      rows.push(runRow(context, index, run));
-      index = run.end - 1;
-    } else {
-      rows.push(eventRow(context, index, renderEvent));
-    }
-  }
-  return <>{processSections(rows, completed, presentation)}</>;
-}
-
-/** Input, replies and incomplete or failed records stay readable. */
-function processMayFold(event: AgentEvent): boolean {
-  if (event.kind === 'tool_use') {
-    if (toolNeedsAttention(event)) return false;
-    const activity = parseToolActivity(event.tool, event.input, event.mcpServer);
-    if (activity) {
-      const output = event.output?.join('\n');
-      const states =
-        activity.kind === 'tasks'
-          ? [...activity.tasks, ...recordedTasks(output)]
-          : [...activity.states, ...recordedAgentStates(output)];
-      // A successful tool response does not establish that its delegated work succeeded.
-      if (states.some(({ status }) => !['completed', 'deleted', 'shutdown'].includes(status ?? '')))
-        return false;
-    }
-    return true;
-  }
-  if (event.kind === 'thinking' || event.kind === 'model_retry') return true;
-  if (event.kind === 'lifecycle')
-    return lifecyclePhaseLabel(event.text).milestone && !lifecycleNeedsAttention(event.text);
-  return false;
-}
-
-function isProcessEvent(event: AgentEvent): boolean {
-  return event.kind === 'tool_use' || processMayFold(event);
+  const drawStretch = (stretch: WorkStretchBlock) => (
+    <WorkStretch
+      key={stretch.key}
+      stretch={stretch}
+      completed={completed}
+      status={stretch === speaker ? status : null}
+    >
+      {/* As Standard draws them, which leaves reasoning out. */}
+      {() => stretch.rows.filter((row) => row.kind !== 'reasoning').map(drawRow)}
+    </WorkStretch>
+  );
+  return (
+    <>
+      {blocks.map((block) => (block.kind === 'row' ? drawRow(block.row) : drawStretch(block)))}
+      {running ? (
+        <LiveAgentStatus {...running} inline hidden={!live || speaker !== undefined} />
+      ) : null}
+    </>
+  );
 }
 
 /** A message sent into the running turn, marked with the step it arrived during. */
@@ -405,9 +208,6 @@ function EventRowView({
   endsTurn,
   blockKey,
   firstRun,
-  presentation,
-  jobId,
-  onInspectEvent,
 }: {
   event: AgentEvent;
   onFork?: () => void;
@@ -418,24 +218,10 @@ function EventRowView({
   /** Stable row identity, so a layout change never moves a reader off it. */
   blockKey?: string;
   firstRun?: boolean;
-  presentation?: TranscriptPresentation;
-  jobId?: string;
-  onInspectEvent?: InspectTranscriptEvent;
 }) {
   const t = useT();
   if (event.kind === 'lifecycle')
-    return (
-      <LifecycleRow
-        text={event.text}
-        blockKey={blockKey}
-        firstRun={firstRun}
-        diagnostic={event.diagnostic}
-        diagnosticReasons={event.diagnosticReasons}
-        detailed={presentation === 'detailed'}
-      />
-    );
-  if (event.kind === 'model_retry') return <ModelRetryRow event={event} blockKey={blockKey} />;
-  if (event.kind === 'thinking') return <ReasoningMessage event={event} blockKey={blockKey} />;
+    return <LifecycleRow text={event.text} blockKey={blockKey} firstRun={firstRun} />;
   if (event.kind === 'message') {
     return (
       <AssistantMessage
@@ -458,14 +244,6 @@ function EventRowView({
     );
   }
   if (event.kind === 'user_message') return <SteerMessage event={event} blockKey={blockKey} />;
-  if (event.kind === 'tool_use')
-    return (
-      <RichToolActivity
-        event={event}
-        blockKey={blockKey}
-        {...{ presentation, jobId, onInspectEvent }}
-      />
-    );
   if (event.kind === 'tool_result') {
     return (
       <details
@@ -488,7 +266,10 @@ function EventRowView({
   return null;
 }
 
-/** Drawn again only when its own props change (see `RichToolActivity`). */
+/**
+ * A message, a milestone, or a result no call took. A running turn draws its list for every
+ * streamed event, and most of its rows are as they were.
+ */
 export const EventRow = memo(EventRowView);
 
 interface HistoryTurnProps {
@@ -498,12 +279,12 @@ interface HistoryTurnProps {
   onFork?: (jobId: string) => void;
   onRewind?: (jobId: string, prompt: string) => void;
   onOpenRun?: (jobId: string, turnNo: number) => void;
-  showActivityDetails?: boolean;
   presentation?: TranscriptPresentation;
-  onInspectEvent?: InspectTranscriptEvent;
+  onInspectEvent?: InspectEvent;
   results?: ReactNode;
   className?: string;
   live?: boolean;
+  running?: RunningTurn;
   /** When the turn's newest run started: the newest turn's own job says it. */
   startedAt?: string | null;
 }
@@ -519,12 +300,12 @@ export function historyTurnParts({
   onFork,
   onRewind,
   onOpenRun,
-  showActivityDetails = true,
   presentation,
   onInspectEvent,
   results,
   className,
   live = false,
+  running,
   startedAt = turn.startedAt,
 }: HistoryTurnProps): TurnParts {
   const { jobId } = turn;
@@ -569,10 +350,10 @@ export function historyTurnParts({
       <EventList
         events={turn.events}
         jobId={jobId}
-        showActivityDetails={showActivityDetails}
         presentation={presentation}
         completed={isSuccessfulState(turn.state)}
         live={live}
+        running={running}
         startedAt={startedAt}
         onInspectEvent={onInspectEvent}
         renderEvent={(event, index, blockKey) => (
@@ -580,9 +361,6 @@ export function historyTurnParts({
             event={event}
             blockKey={blockKey}
             busy={busy}
-            presentation={presentation}
-            jobId={jobId}
-            onInspectEvent={onInspectEvent}
             endsTurn={ended && index === lastEventMessageIndex}
             onFork={
               event.kind === 'message' && index === lastEventMessageIndex && onFork

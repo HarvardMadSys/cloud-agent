@@ -20,7 +20,7 @@ import {
   type OverviewSubagent,
 } from './activityOverview';
 import { EventList } from './ChatMessages';
-import type { InspectTranscriptEvent } from './ToolCallChip';
+import type { InspectEvent } from './steps/types';
 import type { DelegationReply } from './toolActivity';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
@@ -74,7 +74,7 @@ function SubagentBox({
   presentation?: TranscriptPresentation;
   current: boolean;
   onOpen: () => void;
-  onInspectEvent?: InspectTranscriptEvent;
+  onInspectEvent?: InspectEvent;
 }) {
   const t = useT();
   const { agent, events } = record;
@@ -195,7 +195,7 @@ export function SubagentPane({
   openKey: string | null;
   onOpen: (key: string) => void;
   onClose: () => void;
-  onInspectEvent?: InspectTranscriptEvent;
+  onInspectEvent?: InspectEvent;
 }) {
   const t = useT();
   return (
