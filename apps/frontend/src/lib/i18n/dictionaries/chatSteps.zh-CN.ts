@@ -30,5 +30,7 @@ export const chatStepsZhCN: Record<keyof typeof chatStepsEn, string> = {
   'stretch.liveAfter': '{status}，此前已完成 {steps}',
   'stretch.notes': 'Agent 的说明',
 
+  'subagentStep.background': '已在后台启动',
+
   'reasoning.open': 'Agent 推理：{line}',
 };

@@ -34,5 +34,8 @@ export const chatStepsEn = english({
   'stretch.liveAfter': '{status}, after {steps}',
   'stretch.notes': 'Agent notes',
 
+  // A subagent's row (`steps/SubagentStep.tsx`).
+  'subagentStep.background': 'Started in the background',
+
   'reasoning.open': 'Agent reasoning: {line}',
 });
