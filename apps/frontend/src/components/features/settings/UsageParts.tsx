@@ -42,6 +42,8 @@ export function errorKey(cause: unknown): TranslationKey {
 
 // Hairlines drawn in the strip's one-pixel gaps: a background there would show as a grey block
 // where the last row has fewer cells.
+// The strip runs a pixel past its card, which cuts off the last column's line: it would double the
+// card's own border.
 const CELL_LINES =
   'shadow-[1px_0_0_0_rgb(var(--ui-border)),0_1px_0_0_rgb(var(--ui-border)),1px_1px_0_0_rgb(var(--ui-border))]';
 
@@ -49,7 +51,7 @@ export function StatStrip({ busy, children }: { busy?: boolean; children: React.
   return (
     <dl
       aria-busy={busy}
-      className={`grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-px bg-surface transition-opacity motion-reduce:transition-none ${busy ? 'opacity-60' : ''}`}
+      className={`-mr-px grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-px bg-surface transition-opacity motion-reduce:transition-none ${busy ? 'opacity-60' : ''}`}
     >
       {children}
     </dl>

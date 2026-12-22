@@ -37,6 +37,17 @@ for (const width of [1084, 768, 390]) {
   test(`keeps units, labels and columns whole at ${width}px`, async ({ page }) => {
     await open(page, width);
 
+    // Each strip ends past its card's inner edge, so its last line does not double the border.
+    const past = await page.locator('dl:has(> div > dt)').evaluateAll((strips) =>
+      strips.map((strip) => {
+        const card = strip.parentElement!;
+        const inner = card.getBoundingClientRect().left + card.clientLeft + card.clientWidth;
+        return strip.getBoundingClientRect().right - inner;
+      }),
+    );
+    expect(past.length).toBeGreaterThan(0);
+    for (const distance of past) expect(distance).toBeCloseTo(1, 1);
+
     // A unit stays on its number's line, set small in every tile.
     for (const label of ['Container running time', 'CPU', 'Memory']) {
       const value = history(page)
