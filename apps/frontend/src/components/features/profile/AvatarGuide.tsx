@@ -47,7 +47,7 @@ export function AvatarGuide() {
           strokeWidth={1.4}
           strokeLinecap="round"
           strokeLinejoin="round"
-          className="h-3 w-3 shrink-0 text-muted transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none"
+          className="h-3 w-3 shrink-0 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none"
         >
           <path d="m3 4.5 3 3 3-3" />
         </svg>

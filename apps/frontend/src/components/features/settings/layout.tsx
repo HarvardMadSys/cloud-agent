@@ -228,10 +228,10 @@ export function Switch({
     >
       <span
         aria-hidden="true"
-        className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors duration-150 motion-reduce:transition-none ${checked ? 'bg-foreground' : 'bg-border-strong'}`}
+        className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors motion-reduce:transition-none ${checked ? 'bg-foreground' : 'bg-border-strong'}`}
       >
         <span
-          className={`h-4 w-4 rounded-full bg-surface shadow-xs transition-transform duration-200 motion-reduce:transition-none ${checked ? 'translate-x-4' : ''}`}
+          className={`h-4 w-4 rounded-full bg-surface shadow-xs transition-transform motion-reduce:transition-none ${checked ? 'translate-x-4' : ''}`}
         />
       </span>
     </button>
@@ -249,7 +249,7 @@ export function DisclosureChevron({ open }: { open: boolean }) {
       strokeWidth={1.4}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={`h-3 w-3 shrink-0 text-muted transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+      className={`h-3 w-3 shrink-0 text-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
     >
       <path d="m3 4.5 3 3 3-3" />
     </svg>
