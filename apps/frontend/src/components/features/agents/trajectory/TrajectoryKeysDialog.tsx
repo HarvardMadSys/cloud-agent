@@ -3,74 +3,51 @@
 // The Trajectory tab's keys, opened with `?` or the list's `?` button.
 
 import Link from 'next/link';
-import { useId, useRef } from 'react';
-import { createPortal } from 'react-dom';
 
 import { useT } from '@/components/providers';
-import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
+import { DialogFrame } from '@/components/ui/DialogFrame';
 import { KeyCaps } from '@/components/ui/KeyCaps';
-import { useModalDialog } from '@/components/ui/useModalDialog';
 import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
 import { TRAJECTORY_KEYS } from '@/lib/keyboardShortcuts';
-import { ExitGhost } from '@/lib/exitGhost';
 
 function KeysPanel({ singleKeys, onClose }: { singleKeys: boolean; onClose: () => void }) {
   const t = useT();
-  const panel = useRef<HTMLDivElement>(null);
-  const titleId = useId();
-  useModalDialog(panel, { onClose, initialFocus: 'button[data-close]' });
-  return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={t('trajectory.keys.close')}
-        onClick={onClose}
-        className="ui-scrim absolute inset-0 cursor-default"
-      />
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="ui-dialog-panel ui-card relative max-h-full w-full max-w-sm overflow-y-auto p-5"
-      >
-        <div className="flex items-center justify-between gap-4">
-          <h2 id={titleId} className="min-w-0 text-base font-semibold text-foreground">
-            {t('trajectory.keys.title')}
-          </h2>
-          <DialogCloseButton label={t('trajectory.keys.close')} data-close onClick={onClose} />
-        </div>
-        {singleKeys ? (
-          <p className="mt-1 text-xs leading-5 text-secondary">{t('trajectory.keys.note')}</p>
+  return (
+    <DialogFrame
+      size="sm"
+      title={t('trajectory.keys.title')}
+      description={
+        singleKeys ? (
+          t('trajectory.keys.note')
         ) : (
-          <p className="mt-1 text-xs leading-5 text-foreground">
+          <span className="text-foreground">
             {t('trajectory.keys.off')}{' '}
             <Link href={SETTINGS_PATHS.shortcuts} className="ui-link ui-focus-ring rounded">
               {t('trajectory.keys.turnOn')}
             </Link>
-          </p>
-        )}
-        <dl className="mt-3 space-y-1 text-sm">
-          {TRAJECTORY_KEYS.map(({ action, key }) => (
-            <div key={action} className="flex items-center justify-between gap-3">
-              <dt className="text-foreground">{t(`trajectory.keys.${action}`)}</dt>
-              <dd className="shrink-0">
-                <KeyCaps keys={key} />
-              </dd>
-            </div>
-          ))}
-          <div className="flex items-center justify-between gap-3">
-            <dt className="text-foreground">{t('trajectory.keys.escape')}</dt>
+          </span>
+        )
+      }
+      closeLabel={t('trajectory.keys.close')}
+      onClose={onClose}
+    >
+      <dl className="space-y-1 text-sm">
+        {TRAJECTORY_KEYS.map(({ action, key }) => (
+          <div key={action} className="flex items-center justify-between gap-3">
+            <dt className="text-foreground">{t(`trajectory.keys.${action}`)}</dt>
             <dd className="shrink-0">
-              <KeyCaps keys="Esc" />
+              <KeyCaps keys={key} />
             </dd>
           </div>
-        </dl>
-      </div>
-      <ExitGhost />
-    </div>,
-    document.body,
+        ))}
+        <div className="flex items-center justify-between gap-3">
+          <dt className="text-foreground">{t('trajectory.keys.escape')}</dt>
+          <dd className="shrink-0">
+            <KeyCaps keys="Esc" />
+          </dd>
+        </div>
+      </dl>
+    </DialogFrame>
   );
 }
 

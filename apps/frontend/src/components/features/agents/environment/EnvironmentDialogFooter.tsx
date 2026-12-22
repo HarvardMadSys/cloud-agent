@@ -53,7 +53,7 @@ export function EnvironmentDialogFooter({
 }) {
   const t = useT();
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-6 py-3">
+    <>
       {confirmingClose ? (
         <>
           <p className="mr-auto text-sm text-foreground">{t('environment.discardConfirm')}</p>
@@ -106,6 +106,6 @@ export function EnvironmentDialogFooter({
           )}
         </>
       )}
-    </div>
+    </>
   );
 }

@@ -2,9 +2,8 @@
 
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
-import { useModalDialog } from '@/components/ui/useModalDialog';
+import { DialogFrame } from '@/components/ui/DialogFrame';
 import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
 import { getErrorMessage } from '@/lib/utils/errors';
 import type {
@@ -16,7 +15,6 @@ import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
 import { emptyEnvironment } from './emptyEnvironment';
 import { Badge, TeamBadge, TestBadge, variableCount } from './EnvironmentStatus';
 import { useLoadWhen } from '@/lib/onDemand';
-import { ExitGhost } from '@/lib/exitGhost';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 
 export interface EnvironmentSelection {
@@ -119,12 +117,6 @@ export function EnvironmentPicker({
   // An environment created from here is the one the task should use.
   const created = useRef<string | null>(null);
   const scope = temporary ? ':temporary' : repo;
-  const panel = useRef<HTMLDivElement>(null);
-  useModalDialog(panel, {
-    open: open && !!scope,
-    onClose,
-    initialFocus: temporary ? '[data-environment-done]' : 'input[type="radio"]:checked',
-  });
   useLoadWhen(open, DeferredEnvironmentDialog);
   useEffect(() => {
     let active = true;
@@ -198,7 +190,6 @@ export function EnvironmentPicker({
   ) : null;
   if (!scope) return null;
   if (!open) return errorNotice ? <div className="px-3 py-2">{errorNotice}</div> : null;
-  if (typeof document === 'undefined') return null;
   const option = (id: string, title: string, children: ReactNode) => (
     <label
       key={id || 'none'}
@@ -223,37 +214,71 @@ export function EnvironmentPicker({
       </span>
     </label>
   );
-  return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={t('environment.close')}
-        onClick={onClose}
-        className="ui-scrim absolute inset-0 cursor-default"
-      />
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="ui-dialog-panel relative flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card"
+  const name = temporary ? t('temporaryWorkspace.name') : repo;
+  return (
+    <>
+      <DialogFrame
+        title={t('environment.title')}
+        description={
+          <>
+            <span className="block truncate" title={name}>
+              {name}
+            </span>
+            <span className="mt-3 block">
+              {t(temporary ? 'environment.temporaryHint' : 'environment.automaticHint')}
+            </span>
+          </>
+        }
+        closeLabel={t('environment.close')}
+        onClose={onClose}
+        initialFocus={temporary ? '[data-environment-done]' : 'input[type="radio"]:checked'}
+        footer={
+          <>
+            {temporary ? (
+              <button
+                type="button"
+                className="ui-button ui-button-ghost"
+                disabled={!globals}
+                onClick={() => globals && setEditing({ config: globals, globals })}
+              >
+                {t('environment.editGlobals')}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="ui-button ui-button-ghost"
+                  disabled={!globals}
+                  onClick={() => globals && setEditing({ config: emptyEnvironment(repo), globals })}
+                >
+                  <span aria-hidden="true">+</span>
+                  {t('environment.new')}
+                </button>
+                {env ? (
+                  <button
+                    type="button"
+                    className="ui-button ui-button-ghost"
+                    onClick={() => globals && setEditing({ config: env, globals })}
+                  >
+                    {t(env.can_edit === false ? 'environment.viewItem' : 'environment.editItem', {
+                      name: env.name,
+                    })}
+                  </button>
+                ) : null}
+              </>
+            )}
+            <button
+              type="button"
+              data-environment-done
+              onClick={onClose}
+              className="ui-button ui-button-primary ml-auto"
+            >
+              {t('environment.done')}
+            </button>
+          </>
+        }
       >
-        <div className="shrink-0 px-6 pb-3 pt-5">
-          <h2 id={titleId} className="text-lg font-semibold text-foreground">
-            {t('environment.title')}
-          </h2>
-          <p
-            className="mt-0.5 truncate text-sm text-secondary"
-            title={temporary ? t('temporaryWorkspace.name') : repo}
-          >
-            {temporary ? t('temporaryWorkspace.name') : repo}
-          </p>
-          <p className="mt-3 text-sm text-secondary">
-            {t(temporary ? 'environment.temporaryHint' : 'environment.automaticHint')}
-          </p>
-        </div>
-        <div className="min-h-0 space-y-4 overflow-y-auto px-6 pb-5 text-sm">
+        <div className="space-y-4 text-sm">
           {errorNotice}
           {!globals && !error ? (
             <p role="status" className="text-muted">
@@ -308,50 +333,7 @@ export function EnvironmentPicker({
             </Disclosure>
           ) : null}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-6 py-3">
-          {temporary ? (
-            <button
-              type="button"
-              className="ui-button ui-button-ghost"
-              disabled={!globals}
-              onClick={() => globals && setEditing({ config: globals, globals })}
-            >
-              {t('environment.editGlobals')}
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="ui-button ui-button-ghost"
-                disabled={!globals}
-                onClick={() => globals && setEditing({ config: emptyEnvironment(repo), globals })}
-              >
-                <span aria-hidden="true">+</span>
-                {t('environment.new')}
-              </button>
-              {env ? (
-                <button
-                  type="button"
-                  className="ui-button ui-button-ghost"
-                  onClick={() => globals && setEditing({ config: env, globals })}
-                >
-                  {t(env.can_edit === false ? 'environment.viewItem' : 'environment.editItem', {
-                    name: env.name,
-                  })}
-                </button>
-              ) : null}
-            </>
-          )}
-          <button
-            type="button"
-            data-environment-done
-            onClick={onClose}
-            className="ui-button ui-button-primary ml-auto"
-          >
-            {t('environment.done')}
-          </button>
-        </div>
-      </div>
+      </DialogFrame>
       {editing ? (
         <DeferredEnvironmentDialog
           initial={editing.config}
@@ -367,8 +349,6 @@ export function EnvironmentPicker({
           }}
         />
       ) : null}
-      <ExitGhost />
-    </div>,
-    document.body,
+    </>
   );
 }

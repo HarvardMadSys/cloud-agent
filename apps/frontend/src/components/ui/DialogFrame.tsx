@@ -1,0 +1,247 @@
+'use client';
+
+import { useId, useRef, type FormEventHandler, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { ExitGhost } from '@/lib/exitGhost';
+import { DialogCloseButton } from './DialogCloseButton';
+import { AfterLoadingDialog, LoadingDialogExit } from './dialogMotion';
+import { MODAL_POPUP, useModalDialog } from './useModalDialog';
+
+const SIZES = {
+  sm: 'max-w-sm',
+  md: 'max-w-md',
+  lg: 'max-w-lg',
+  xl: 'max-w-xl',
+  '2xl': 'max-w-2xl',
+  '3xl': 'max-w-3xl',
+};
+
+/** Whether `target` is a text field of the dialog itself, not a menu's search box. */
+function isTextField(target: EventTarget, panel: HTMLElement): boolean {
+  if (!(target instanceof HTMLElement) || !panel.contains(target)) return false;
+  if (target.closest(`[${MODAL_POPUP}]`)) return false;
+  if (target instanceof HTMLTextAreaElement) return true;
+  return target instanceof HTMLInputElement && !['checkbox', 'radio'].includes(target.type);
+}
+
+interface ModalProps {
+  onClose: () => void;
+  /** A request is running: nothing closes the dialog until it ends. */
+  busy?: boolean;
+  /** Selector of the control to focus first. */
+  initialFocus?: string;
+  /** Where focus goes on close, when the dialog's opener is gone by then. */
+  returnFocus?: RefObject<HTMLElement>;
+  /**
+   * Whether a press outside closes the dialog. Left out, it does until something is typed in one of
+   * its text fields. `true` is for a dialog whose `onClose` asks before it drops anything.
+   */
+  closeOnScrim?: boolean;
+  /** The language of the words in it, for a page that is not in the reader's. */
+  lang?: string;
+  /** Shown while the code of the dialog that takes its place is downloading. */
+  standIn?: boolean;
+  children: ReactNode;
+}
+
+/**
+ * What every modal does, without a look: the scrim, focus, Escape, the entrance and the exit. Only
+ * a dialog that has a look of its own uses it; the others are a `DialogFrame`.
+ */
+export function ModalLayer({
+  onClose,
+  busy = false,
+  initialFocus,
+  returnFocus,
+  closeOnScrim,
+  lang,
+  standIn = false,
+  labelledBy,
+  describedBy,
+  layerClassName = 'p-4',
+  scrimClassName = '',
+  className,
+  children,
+}: ModalProps & {
+  labelledBy: string;
+  describedBy?: string;
+  /** The room kept around the panel. */
+  layerClassName?: string;
+  scrimClassName?: string;
+  className: string;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const typed = useRef(false);
+  useModalDialog(panel, { busy, onClose, initialFocus, returnFocus });
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(
+    <div className={`fixed inset-0 z-[60] flex items-center justify-center ${layerClassName}`}>
+      {/* Escape and the dialog's own buttons are its keyboard and screen reader equivalents. */}
+      <div
+        aria-hidden="true"
+        data-dialog-scrim=""
+        onClick={() => {
+          if (!busy && (closeOnScrim ?? !typed.current)) onClose();
+        }}
+        className={`ui-scrim absolute inset-0 cursor-default ${scrimClassName}`}
+      />
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={labelledBy}
+        aria-describedby={describedBy}
+        aria-busy={busy || undefined}
+        lang={lang}
+        onChange={(event) => {
+          if (isTextField(event.target, event.currentTarget)) typed.current = true;
+        }}
+        className={`ui-dialog-panel relative flex max-h-full w-full flex-col ${className}`}
+      >
+        {children}
+      </div>
+      {standIn ? (
+        <LoadingDialogExit />
+      ) : (
+        <>
+          <AfterLoadingDialog />
+          <ExitGhost />
+        </>
+      )}
+    </div>,
+    document.body,
+  );
+}
+
+export interface DialogFrameProps extends Omit<ModalProps, 'children'> {
+  title: ReactNode;
+  /** A mark beside the title, red for a dialog about to take something away. */
+  icon?: ReactNode;
+  iconTone?: 'neutral' | 'danger';
+  /** Above the title, such as the way back to the dialog before this one. */
+  back?: ReactNode;
+  description?: ReactNode;
+  /** Beside the close button: a count, or a menu of further actions. */
+  headerEnd?: ReactNode;
+  /** Names the close button. */
+  closeLabel: string;
+  /** Off for a question, whose footer has every answer to it. */
+  closeButton?: boolean;
+  /** Between the header and what scrolls, and always in view: tabs, or the fields above them. */
+  toolbar?: ReactNode;
+  children?: ReactNode;
+  /** The body is what the dialog says, so a screen reader reads it on opening. */
+  bodyDescribes?: boolean;
+  footer?: ReactNode;
+  /** Makes the body and the footer one form. */
+  onSubmit?: FormEventHandler<HTMLFormElement>;
+  noValidate?: boolean;
+  size?: keyof typeof SIZES;
+  /** One height whatever it shows, so that changing tabs does not resize it. */
+  tall?: boolean;
+}
+
+/**
+ * The app's one dialog: a title and its close button that stay in view, a body that scrolls, and a
+ * footer with the answers.
+ */
+export function DialogFrame({
+  title,
+  icon,
+  iconTone = 'neutral',
+  back,
+  description,
+  headerEnd,
+  closeLabel,
+  closeButton = true,
+  toolbar,
+  children,
+  bodyDescribes = false,
+  footer,
+  onSubmit,
+  noValidate,
+  size = 'xl',
+  tall = false,
+  initialFocus = 'button[data-close]',
+  ...modal
+}: DialogFrameProps) {
+  const id = useId();
+  const describedBy = description ? `${id}-description` : bodyDescribes ? `${id}-body` : undefined;
+  const content = (
+    <>
+      {toolbar ? <div className="shrink-0">{toolbar}</div> : null}
+      {children ? (
+        <div id={`${id}-body`} className="min-h-0 flex-auto overflow-y-auto px-6 pb-5">
+          {children}
+        </div>
+      ) : null}
+      {footer ? (
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-6 py-4">
+          {footer}
+        </div>
+      ) : null}
+    </>
+  );
+  return (
+    <ModalLayer
+      {...modal}
+      initialFocus={initialFocus}
+      labelledBy={`${id}-title`}
+      describedBy={describedBy}
+      className={`${SIZES[size]} overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-card ${tall ? 'h-[min(46rem,100%)]' : ''}`}
+    >
+      <div className="shrink-0 px-6 pb-4 pt-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-3">
+            {icon ? (
+              <span
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconTone === 'danger' ? 'bg-status-error/10 text-status-error' : 'bg-surface-muted text-foreground'}`}
+              >
+                {icon}
+              </span>
+            ) : null}
+            <div className="min-w-0">
+              {back}
+              <h2 id={`${id}-title`} className="break-words text-lg font-semibold text-foreground">
+                {title}
+              </h2>
+            </div>
+          </div>
+          {headerEnd || closeButton ? (
+            <div className="flex shrink-0 items-center gap-1">
+              {headerEnd}
+              {closeButton ? (
+                <DialogCloseButton
+                  label={closeLabel}
+                  data-close=""
+                  disabled={modal.busy}
+                  onClick={modal.onClose}
+                />
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        {description ? (
+          <div
+            id={`${id}-description`}
+            className={`mt-1 text-sm text-secondary ${icon ? 'sm:pl-12' : ''}`}
+          >
+            {description}
+          </div>
+        ) : null}
+      </div>
+      {onSubmit ? (
+        <form
+          onSubmit={onSubmit}
+          noValidate={noValidate}
+          className="flex min-h-0 flex-auto flex-col"
+        >
+          {content}
+        </form>
+      ) : (
+        content
+      )}
+    </ModalLayer>
+  );
+}

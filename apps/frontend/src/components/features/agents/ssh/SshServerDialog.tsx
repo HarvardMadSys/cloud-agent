@@ -9,7 +9,8 @@ import {
   type SshServerInput,
 } from '@/lib/api/sshServers';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { BUTTON, FIELD, PRIMARY, SshDialogFrame } from './SshDialogFrame';
+import { DialogFrame } from '@/components/ui/DialogFrame';
+import { BUTTON, FIELD, PRIMARY } from './sshStyles';
 import { ErrorText } from '@/components/ui/ErrorText';
 
 /** Changing how to reach a server sends it back to checking. */
@@ -64,20 +65,29 @@ export function SshServerDialog({
   }
 
   return (
-    <SshDialogFrame
+    <DialogFrame
+      size="lg"
       title={server ? t('ssh.formEditTitle', { name: server.name }) : t('ssh.formAddTitle')}
       closeLabel={t('ssh.close')}
       busy={busy}
       onClose={onClose}
       initialFocus="input"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+      footer={
+        <>
+          <button type="button" onClick={onClose} disabled={busy} className={BUTTON}>
+            {t('ssh.cancel')}
+          </button>
+          <button type="submit" disabled={busy} className={PRIMARY}>
+            {t('ssh.save')}
+          </button>
+        </>
+      }
     >
-      <form
-        className="mt-5 space-y-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save();
-        }}
-      >
+      <div className="space-y-4">
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
           {t('ssh.name')}
           <input
@@ -158,15 +168,7 @@ export function SshServerDialog({
             {error}
           </ErrorText>
         ) : null}
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={busy} className={BUTTON}>
-            {t('ssh.cancel')}
-          </button>
-          <button type="submit" disabled={busy} className={PRIMARY}>
-            {t('ssh.save')}
-          </button>
-        </div>
-      </form>
-    </SshDialogFrame>
+      </div>
+    </DialogFrame>
   );
 }

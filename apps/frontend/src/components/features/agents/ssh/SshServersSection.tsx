@@ -12,7 +12,7 @@ import {
 import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { ERROR_MESSAGES, getErrorMessage } from '@/lib/utils/errors';
 import { SshCheckDialog } from './SshCheckDialog';
-import { WAITING } from './SshDialogFrame';
+import { WAITING } from './sshStyles';
 import { SshServerDialog } from './SshServerDialog';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
 import {
