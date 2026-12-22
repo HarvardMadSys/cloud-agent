@@ -10,7 +10,7 @@ import { messageBlockKey, type ConversationTurnDescription } from './conversatio
 import { isActiveJobState, isSuccessfulState } from '../conversationJob';
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
-import { LiveAgentStatus, liveStatusOf } from './LiveAgentStatus';
+import { LiveAgentStatus, liveStatusOf, type LiveStatus } from './LiveAgentStatus';
 import { AssistantMessage, UserMessage } from './MessageBubbles';
 import { ForkIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
@@ -102,6 +102,8 @@ interface EventListProps {
   live?: boolean;
   /** The live turn's job, for the list to say what its agent does now. */
   running?: RunningTurn;
+  /** What it does now, for a subagent's list, which reads nothing out. */
+  now?: LiveStatus | null;
   /** When the turn's newest run started, as its row says. */
   startedAt?: string | null;
   /** The first turn of the owner's first conversation: milestones say what they mean. */
@@ -120,6 +122,7 @@ export function EventList({
   completed = false,
   live = false,
   running,
+  now = null,
   startedAt,
   firstRun = false,
   onInspectEvent,
@@ -132,7 +135,7 @@ export function EventList({
     const options = { jobId, live, completed };
     return chatBlocks(chatRows(events, options), presentation, options);
   }, [events, jobId, live, completed, presentation]);
-  const status = live && running ? liveStatusOf(running.job, running.run) : null;
+  const status = live && running ? liveStatusOf(running.job, running.run) : now;
   const background = backgroundCaller(blocks, status?.tool);
   const { open } = useRowDisclosure(background?.key ?? '', presentation === 'detailed');
   const speaker = live
