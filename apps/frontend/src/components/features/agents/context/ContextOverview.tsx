@@ -34,7 +34,7 @@ export function ContextOverview({ view }: { view: ThreadContextApi }) {
       : '—';
   const live = view.latest?.turn_active ? view.latest : null;
   return (
-    <div className="text-xs">
+    <div data-context-section="" className="text-xs">
       <dl className="flex flex-wrap gap-x-12 gap-y-3">
         {live ? <Fact label={t('context.latestRequest')} value={size(live.point)} /> : null}
         <Fact label={t('context.requests')} value={requests} />

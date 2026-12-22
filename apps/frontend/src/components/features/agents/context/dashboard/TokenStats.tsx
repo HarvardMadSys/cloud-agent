@@ -13,6 +13,7 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
 import type { CardNote } from '../CardInfo';
+import { useLateContent } from '../lateContent';
 import { DashCard, Toggle, shareText } from './DashCard';
 import { ShareBar, type ShareSegment } from './ShareBar';
 import { SliceList, type SliceRow } from './SliceList';
@@ -145,10 +146,13 @@ function ReportedRates({ stats }: { stats: AgentThreadStatsApi | null }) {
   const { t } = useLocale();
   const hit = stats?.cache_hit_ratio;
   const rate = stats?.output_tokens_per_second;
+  const lateHit = useLateContent<HTMLSpanElement>(typeof hit === 'number');
+  const lateRate = useLateContent<HTMLSpanElement>(typeof rate === 'number');
   return (
     <>
       {typeof hit === 'number' ? (
         <span
+          ref={lateHit}
           className="text-[12px] tabular-nums text-foreground"
           title={t('dashboard.tokens.cacheHitTip')}
         >
@@ -157,6 +161,7 @@ function ReportedRates({ stats }: { stats: AgentThreadStatsApi | null }) {
       ) : null}
       {typeof rate === 'number' ? (
         <span
+          ref={lateRate}
           className="text-[12px] tabular-nums text-foreground"
           title={t('dashboard.tokens.speedTip')}
         >
@@ -205,6 +210,7 @@ export function TokenStats({
   const [basis, setBasis] = useState<Basis>('provider');
   const [hover, setHover] = useState<string | null>(null);
   const notes = tokenNotes(tokens, stats, t);
+  const late = useLateContent<HTMLDivElement>(status === 'ready');
   const aside = (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
       <ReportedRates stats={stats} />
@@ -243,20 +249,23 @@ export function TokenStats({
   const empty = view.segments.every((segment) => segment.value <= 0);
   return (
     <DashCard title={t('dashboard.tokens.title')} notes={notes} aside={aside}>
-      <ShareBar
-        segments={view.segments}
-        total={empty ? '—' : view.center}
-        sub={view.sub}
-        hoverKey={hover}
-        onHoverKey={setHover}
-      />
-      <SliceList
-        rows={view.rows}
-        hoverKey={hover}
-        onHoverKey={setHover}
-        label={t('dashboard.tokens.title')}
-      />
-      <p className="mt-3 text-[12px] tabular-nums text-secondary">{view.note}</p>
+      {/* The estimate does not wait for the totals: it is on screen when they come. */}
+      <div ref={basis === 'provider' ? late : undefined}>
+        <ShareBar
+          segments={view.segments}
+          total={empty ? '—' : view.center}
+          sub={view.sub}
+          hoverKey={hover}
+          onHoverKey={setHover}
+        />
+        <SliceList
+          rows={view.rows}
+          hoverKey={hover}
+          onHoverKey={setHover}
+          label={t('dashboard.tokens.title')}
+        />
+        <p className="mt-3 text-[12px] tabular-nums text-secondary">{view.note}</p>
+      </div>
     </DashCard>
   );
 }

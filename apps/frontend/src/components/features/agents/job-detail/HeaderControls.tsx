@@ -1,6 +1,13 @@
 'use client';
 
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useLocale, useT } from '@/components/providers';
 import { useApplePlatform } from '@/components/features/settings/keyboardShortcutPreferences';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -11,6 +18,7 @@ import {
 } from '@/components/ui/useSlidingIndicator';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { shortcutAriaLabel, shortcutKeys } from '@/lib/keyboardShortcuts';
+import { UI_DURATION_ENTER_MS } from '@/lib/motion';
 import { ActivityIcon } from '../conversation/ActivityWindow';
 import { BoxesIcon } from '../conversation/SubagentPane';
 import { changeCountLabel, useChangeCount } from '../workspace/changeCount';
@@ -222,6 +230,10 @@ function StopFace({ label, shortcut }: { label: string; shortcut: boolean }) {
 /**
  * Stop, while the shown turn's run is live. Its place is as wide as the wider of Stop and
  * Stopping…; below 42rem, Stop alone.
+ *
+ * Once the run is over the button keeps the word it had while its place fades: Stop would read
+ * there as an offer to stop again. Then it is Stop again, unseen: the hidden button still has its
+ * place, and on a phone the wider word would hold the controls on a row of their own.
  */
 export function StopSlot({
   live,
@@ -233,6 +245,15 @@ export function StopSlot({
   onStop: () => void;
 }) {
   const t = useT();
+  const [said, setSaid] = useState(stopping);
+  if (live && said !== stopping) setSaid(stopping);
+  const held = live ? stopping : said;
+  useEffect(() => {
+    if (live || !said) return undefined;
+    // Longer than the fade.
+    const faded = setTimeout(() => setSaid(false), UI_DURATION_ENTER_MS);
+    return () => clearTimeout(faded);
+  }, [live, said]);
   const sizes = [
     <span key="stop" className={STOP_BUTTON}>
       <StopFace label={t('jobPage.stop')} shortcut />
@@ -246,12 +267,12 @@ export function StopSlot({
       {/* Held while it stops, not disabled: a browser takes focus from a disabled control. */}
       <button
         type="button"
-        onClick={stopping ? undefined : onStop}
-        aria-disabled={stopping || undefined}
+        onClick={held ? undefined : onStop}
+        aria-disabled={held || undefined}
         title={t('jobPage.stopTitle')}
         className={`${STOP_BUTTON} ui-button-held w-full`}
       >
-        <StopFace label={t(stopping ? 'jobPage.stopping' : 'jobPage.stop')} shortcut={!stopping} />
+        <StopFace label={t(held ? 'jobPage.stopping' : 'jobPage.stop')} shortcut={!held} />
       </button>
     </HeaderSlot>
   );

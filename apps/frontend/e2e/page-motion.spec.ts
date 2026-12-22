@@ -1,6 +1,6 @@
 import { type Page, type Route } from '@playwright/test';
 import { chatOnly, connectionList, connectionView, refusedStatus } from './modelConnectionFixtures';
-import { settled } from './motion';
+import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
 import { taskHeader } from './fixture';
 
@@ -217,13 +217,14 @@ test('leaving a task as it opens takes its outline along', async ({ page }) => {
 
 const REPO = 'fixture/repository';
 
-/** The archive with `count` tasks in it, each answer held for `ms`. */
-async function archive(page: Page, count: number, ms = 0) {
+/** The archive with `count` tasks in it, each answer held for `wait` ms or until it is over. */
+async function archive(page: Page, count: number, wait: number | Promise<void> = 0) {
   let left = Array.from({ length: count }, (_, index) => index + 1);
   const job = await (await page.request.get('/api/v1/agent/jobs/other')).json();
   await page.route('**/api/v1/agent/sessions?**', async (route) => {
     const url = new URL(route.request().url());
-    if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
+    if (typeof wait === 'number') await new Promise((resolve) => setTimeout(resolve, wait));
+    else await wait;
     await route.fulfill({
       json: {
         sessions: left.slice(0, Number(url.searchParams.get('limit') ?? 50)).map((id) => ({
@@ -266,19 +267,25 @@ test('the archive draws three rows while it is read, and its rows close the gap 
   const drawn =
     'document.querySelector(\'[data-flip-key="archived-3"]\')?.getBoundingClientRect().top';
   const before = (await row.boundingBox())!.y;
+  // Slow enough that a busy machine draws the movement too.
+  await playbackRate(page, 0.1);
   await page.getByRole('button', { name: 'Unarchive Archived task 2' }).click();
   await expect(page.locator('[data-flip-key="archived-2"]')).toHaveCount(0);
-  const tops = await frames<number>(page, 500, drawn);
+  const tops = await frames<number>(page, 1000, drawn);
   await expect(page.getByText('1 task returned to its original project')).toBeVisible();
+  await playbackRate(page, 1);
+  await settled(page.locator('body'));
   // It moved through places between the two, and no row said it was loading.
-  const after = tops.at(-1)!;
+  const after = (await row.boundingBox())!.y;
   expect(Math.abs(after - before)).toBeGreaterThan(3);
   expect(new Set(tops.map(Math.round)).size).toBeGreaterThan(3);
   await expect(page.getByText('Loading archived tasks…')).toHaveCount(0);
 });
 
-test('an archive read at once draws no outline', async ({ page }) => {
-  await archive(page, 2);
+test('an archive read within the wait draws no outline', async ({ page }) => {
+  let answer = () => {};
+  await archive(page, 2, new Promise<void>((resolve) => (answer = resolve)));
+  await page.clock.install();
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
   await page.evaluate(() => {
@@ -288,9 +295,17 @@ test('an archive read at once draws no outline', async ({ page }) => {
         (window as unknown as { shown: number }).shown += 1;
     }).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
+  const shown = () => page.evaluate(() => (window as unknown as { shown: number }).shown);
+  // The page's clock stands still, so the wait is as long on a busy machine.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await page.locator('#agents-sidebar a[href="/archived"]').click();
+  await expect(page.locator('[data-archive-skeleton="waiting"]').first()).toBeAttached();
+  await page.clock.runFor(140);
+  expect(await shown()).toBe(0);
+  answer();
   await expect(page.getByRole('link', { name: /Archived task 2/ })).toBeVisible();
-  expect(await page.evaluate(() => (window as unknown as { shown: number }).shown)).toBe(0);
+  await page.clock.runFor(1000);
+  expect(await shown()).toBe(0);
 });
 
 async function openModels(page: Page) {

@@ -264,3 +264,47 @@ test.describe('on a touch screen', () => {
     await expect(notes).toHaveCount(0);
   });
 });
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`the sections fade in once when they are read, motion: ${reducedMotion}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion });
+    await page.addInitScript(() => {
+      const faded: { delay: number; duration: number }[] = [];
+      Object.assign(window, { faded });
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (this: Element, frames, options) {
+        if (this.hasAttribute('data-context-section')) {
+          const { delay = 0, duration } = options as KeyframeAnimationOptions;
+          faded.push({ delay, duration: Number(duration) });
+        }
+        return animate.call(this, frames, options);
+      };
+    });
+    const faded = () =>
+      page.evaluate(
+        () => (window as unknown as { faded: { delay: number; duration: number }[] }).faded,
+      );
+    await routeContext(page);
+    let reads = 0;
+    await page.route(/\/thread\/context(\?|$)/, (route) => {
+      reads += 1;
+      const view = contextView();
+      return route.fulfill({ json: { ...view, latest: { ...view.latest, turn_active: true } } });
+    });
+    await page.goto('/source?view=context');
+    await expect(page.getByRole('heading', { name: 'What the agent sees now' })).toBeVisible();
+    const first = await faded();
+    const readsAtFirst = reads;
+    expect(first.length).toBeGreaterThan(2);
+    const still = reducedMotion === 'reduce';
+    expect(first.slice(0, 3).map(({ delay }) => delay)).toEqual(still ? [0, 0, 0] : [0, 30, 60]);
+    expect(new Set(first.map(({ duration }) => duration))).toEqual(new Set([still ? 160 : 240]));
+
+    // The next read of a turn that goes on is drawn over what is there.
+    await expect.poll(() => reads, { timeout: 10_000 }).toBeGreaterThan(readsAtFirst);
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+    expect(await faded()).toHaveLength(first.length);
+  });
+}

@@ -205,6 +205,7 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'stepDetails.state.notRecorded': '未记录',
   'stepDetails.openTab': '打开标签页',
   'stepDetails.copy': '复制',
+  'stepDetails.copiedLabel': '已复制',
   'stepDetails.copied': '{what}已复制',
   'stepDetails.copyFailed': '无法复制{what}',
   'stepDetails.download': '下载',

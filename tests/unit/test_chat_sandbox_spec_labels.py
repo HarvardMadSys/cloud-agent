@@ -1,4 +1,5 @@
-"""A shared group's identity survives the round trip through its Docker labels (#799)."""
+"""A shared group's identity survives the round trip through its Docker labels (#799) and its
+reservation record (#796)."""
 
 from __future__ import annotations
 
@@ -66,3 +67,34 @@ def test_from_labels_refuses_a_missing_identity_label():
 
     with pytest.raises(KeyError):
         ChatSandboxSpec.from_labels(labels)
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [_SPEC, replace(_SPEC, runtime_version=None, sandbox_image_digest=None, disk_limit_mib=0)],
+    ids=["full", "optional-unset"],
+)
+def test_from_reservation_reads_back_what_reservation_fields_asked_for(spec):
+    record = {**spec.reservation_fields(), "generation": spec.generation}
+
+    assert ChatSandboxSpec.from_reservation(record, origin_thread_id=spec.thread_id) == spec
+
+
+def test_from_reservation_takes_the_origin_thread_the_record_names():
+    record = {
+        **_SPEC.reservation_fields(),
+        "generation": _SPEC.generation,
+        "origin_thread_id": "athr_origin",
+    }
+
+    spec = ChatSandboxSpec.from_reservation(record, origin_thread_id="athr_member")
+
+    assert spec.thread_id == "athr_origin"
+
+
+def test_from_reservation_refuses_a_record_missing_a_limit():
+    record = {**_SPEC.reservation_fields(), "generation": _SPEC.generation}
+    del record["stop_timeout_seconds"]
+
+    with pytest.raises(KeyError):
+        ChatSandboxSpec.from_reservation(record, origin_thread_id=_SPEC.thread_id)

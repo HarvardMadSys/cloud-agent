@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExitGhost, leaveGhost } from '@/lib/exitGhost';
+import { ExitGhost, inertCopy, leaveGhost } from '@/lib/exitGhost';
 import { UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion';
 
 /** A browser that runs Web Animations and whose reader wants motion, or not. */
@@ -31,6 +31,19 @@ function Menu({ open }: { open: boolean }) {
     </div>
   );
 }
+
+describe('inertCopy', () => {
+  it('is no row, step or section that something could look up', () => {
+    const row = document.createElement('div');
+    row.innerHTML =
+      '<button id="x" data-step-key="s" aria-controls="y">Step</button><i data-call-group="g"></i>';
+    row.dataset.sectionKey = 'todo';
+    const copy = inertCopy(row);
+    expect(copy.outerHTML).not.toMatch(/data-(step|section)-key|data-call-group|id="/);
+    expect(copy.textContent).toBe('Step');
+    expect(row.querySelector('[data-step-key]')).not.toBeNull();
+  });
+});
 
 describe('ExitGhost', () => {
   const original = Element.prototype.animate;

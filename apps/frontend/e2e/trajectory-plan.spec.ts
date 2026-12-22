@@ -1,5 +1,6 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { emitEvents as emit, fromEnd, newSteps, noUnknownCalls, view } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 const TODOS = ['Generate logs', 'Write analyze.py', 'Write the tests', 'Run the checks'];
@@ -142,6 +143,8 @@ test.describe('a finished run', () => {
     await openTrajectory(page);
     await page.keyboard.press('Shift+O');
     await expect(row(page, 4, 11)).toBeAttached();
+    // The browser scrolls to where a row is drawn, not to where it is sliding.
+    await settled(view(page));
     await row(page, 3, 6).evaluate((node) => node.scrollIntoView({ block: 'start' }));
     await expect(header(page, 3)).not.toBeInViewport();
     await page.keyboard.press('o');
@@ -207,6 +210,8 @@ test.describe('a finished run', () => {
     await expect(row(page, 1, 3)).toHaveCount(0);
     await page.keyboard.press('Shift+O');
     await expect(row(page, 4, 11)).toBeAttached();
+    // The browser scrolls to where a row is drawn, not to where it is sliding.
+    await settled(view(page));
     await row(page, 3, 6).evaluate((node) => node.scrollIntoView({ block: 'start' }));
     await expect(header(page, 1)).not.toBeInViewport();
     await page.keyboard.press('o');

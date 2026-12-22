@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createRef, type ComponentProps } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { UI_DURATION_ENTER_MS, UI_DURATION_FAST_MS } from '@/lib/motion';
 import type { RunState } from '../runState';
 import type { AgentJob } from '../types';
 import { JobDetailHeader } from './JobDetailHeader';
@@ -355,6 +356,37 @@ it('holds Stop while it stops, keeping its focus, and ignores it until Stop goes
 
   rerender(header(undefined, job, 'stopped', 'chat', false, onStop));
   expect(screen.getByRole('button', { name: 'Show to-dos' })).toHaveFocus();
+});
+
+it('gives up the room of Stopping… once Stop has faded', () => {
+  vi.useFakeTimers();
+  try {
+    const { rerender } = render(header(undefined, job, 'stopping', 'chat', true));
+    const stop = screen.getByRole('button', { name: 'Stopping…' });
+    rerender(header(undefined, job, 'stopped', 'chat', false));
+    act(() => vi.advanceTimersByTime(UI_DURATION_FAST_MS));
+    expect(stop).toHaveTextContent('Stopping…');
+    // On a phone the wider word puts the header's controls on a row of their own.
+    act(() => vi.advanceTimersByTime(UI_DURATION_ENTER_MS));
+    expect(stop).toHaveTextContent('Stop');
+    expect(stop).not.toHaveTextContent('Stopping…');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps saying Stopping… while Stop fades, and says Stop for the next run', () => {
+  const { container, rerender } = render(header(undefined, job, 'stopping', 'chat', true));
+  const stop = screen.getByRole('button', { name: 'Stopping…' });
+
+  // The run is over and nothing is stopping any more, all in one update.
+  rerender(header(undefined, job, 'stopped', 'chat', false));
+  expect(stop).toHaveTextContent('Stopping…');
+  expect(stop).toHaveAttribute('aria-disabled', 'true');
+  expect(container).toContainElement(stop);
+
+  rerender(header(undefined, job, 'thinking', 'chat', false));
+  expect(screen.getByRole('button', { name: 'Stop' })).toBe(stop);
 });
 
 it('leaves focus the reader took elsewhere where it is when a control goes', () => {

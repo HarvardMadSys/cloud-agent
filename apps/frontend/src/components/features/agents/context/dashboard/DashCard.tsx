@@ -18,7 +18,7 @@ export function DashCard({
   children: ReactNode;
 }) {
   return (
-    <section className="min-w-0 border-t border-border pt-4">
+    <section data-context-section="" className="min-w-0 border-t border-border pt-4">
       <div className="mb-3 flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="flex items-center gap-1">
           <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">{title}</h3>
@@ -53,7 +53,7 @@ export function Toggle<T extends string>({
           disabled={option.disabled}
           title={option.tip}
           onClick={() => onChange(option.value)}
-          className={`ui-focus-ring rounded py-0.5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
+          className={`ui-focus-ring rounded py-0.5 ui-press-wide [@media(pointer:coarse)]:min-h-11 ${
             value === option.value
               ? 'font-medium text-foreground'
               : 'text-secondary hover:text-foreground'

@@ -1,4 +1,4 @@
-import { type Locator } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 
 /**
  * Waits until nothing in `locator` is still arriving. A sheet slides in, a
@@ -18,4 +18,14 @@ export async function settled(locator: Locator): Promise<void> {
       .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
     await Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
   });
+}
+
+/**
+ * Plays the page's animations at `rate` times their speed. A busy machine draws only a few frames
+ * of a short movement, so a test that reads the way between two places slows it down.
+ */
+export async function playbackRate(page: Page, rate: number): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Animation.enable');
+  await session.send('Animation.setPlaybackRate', { playbackRate: rate });
 }

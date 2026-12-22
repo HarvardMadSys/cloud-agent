@@ -183,12 +183,20 @@ def test_bridge_resets_reconnect_backoff_after_sse_heartbeat(monkeypatch, capsys
     assert capsys.readouterr().err.count("event stream reconnect 1: closed by server") == 2
 
 
-def test_bridge_waits_for_fresh_sse_after_idle_disconnect():
-    """A later turn cannot enter while the live-only stream reconnects."""
+@pytest.mark.parametrize(
+    ("runtime", "snapshot_policy"),
+    [("opencode", {}), ("kilo", {"snapshotInitialization": "wait"})],
+)
+def test_bridge_waits_for_fresh_sse_after_idle_disconnect(runtime, snapshot_policy):
+    """A later turn cannot enter while the live-only stream reconnects.
+
+    Kilo's prompt asks it to wait out a slow first snapshot, not to stop the turn
+    with a question.
+    """
     script = Path(__file__).resolve().parents[2] / "deploy/sandbox/http-agent-live-bridge"
     bridge_type = runpy.run_path(str(script))["Bridge"]
     bridge = object.__new__(bridge_type)
-    bridge.runtime = "opencode"
+    bridge.runtime = runtime
     bridge.session_id = "session-a"
     bridge.model = "model-a"
     bridge._events_connected = threading.Event()
@@ -236,6 +244,7 @@ def test_bridge_waits_for_fresh_sse_after_idle_disconnect():
             {
                 "model": {"providerID": "freeinference", "modelID": "model-a"},
                 "parts": [{"type": "text", "text": "hello"}],
+                **snapshot_policy,
             },
         )
     ]

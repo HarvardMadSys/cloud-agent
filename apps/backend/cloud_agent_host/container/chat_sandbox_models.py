@@ -5,11 +5,14 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent_shared.environment_snapshots import SNAPSHOT_LABEL
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS, MIN_RESIDENT_SLOTS
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 CHAT_SANDBOX_LABEL = "org.freeinference.chat-sandbox"
 CHAT_NAMESPACE_LABEL = "org.freeinference.sandbox-namespace"
@@ -271,6 +274,48 @@ class ChatSandboxSpec:
             stop_timeout_s=int(labels[CHAT_STOP_TIMEOUT_LABEL]),
             resident_slot_capacity=int(labels[CHAT_RESIDENT_CAPACITY_LABEL]),
             labels=({ENVIRONMENT_TEST_LABEL: environment_run} if environment_run else {}),
+        )
+
+    def reservation_fields(self) -> dict[str, Any]:
+        """The group as a reservation request names it.
+
+        :meth:`from_reservation` reads them back from the control plane's record, with the
+        generation the control plane assigns.
+        """
+        return {
+            "sandbox_id": self.sandbox_id,
+            "container_name": self.container_name,
+            "runtime_id": self.runtime_id,
+            "runtime_version": self.runtime_version,
+            "sandbox_image_digest": self.sandbox_image_digest,
+            "resident_slot_capacity": self.resident_slot_capacity,
+            "memory_limit": self.memory_limit,
+            "cpu_limit": self.cpu_limit,
+            "disk_limit_mib": self.disk_limit_mib,
+            "stop_timeout_seconds": self.stop_timeout_s,
+        }
+
+    @classmethod
+    def from_reservation(
+        cls, record: Mapping[str, Any], *, origin_thread_id: str
+    ) -> ChatSandboxSpec:
+        """The group a control-plane reservation record confirms.
+
+        ``origin_thread_id`` names the group's first chat when the record does not. Raises
+        ``KeyError`` for a record missing a field.
+        """
+        return cls(
+            thread_id=str(record.get("origin_thread_id") or origin_thread_id),
+            sandbox_id=str(record["sandbox_id"]),
+            generation=int(record["generation"]),
+            runtime_id=str(record["runtime_id"]),
+            runtime_version=record.get("runtime_version"),
+            sandbox_image_digest=record.get("sandbox_image_digest"),
+            resident_slot_capacity=int(record["resident_slot_capacity"]),
+            memory_limit=str(record["memory_limit"]),
+            cpu_limit=str(record["cpu_limit"]),
+            disk_limit_mib=int(record["disk_limit_mib"]),
+            stop_timeout_s=int(record["stop_timeout_seconds"]),
         )
 
 

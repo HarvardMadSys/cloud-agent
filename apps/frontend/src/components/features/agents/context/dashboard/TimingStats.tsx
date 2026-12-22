@@ -16,6 +16,7 @@ import { useConversationAttempts } from '../../job-detail/conversationMetrics';
 import { attemptSum, attemptTotal, leavesOutRuns } from '../../trajectory/attemptTimings';
 import { elapsedNote } from '../../trajectory/useTimeBreakdown';
 import type { CardNote } from '../CardInfo';
+import { useLateContent } from '../lateContent';
 import { DashCard, shareText } from './DashCard';
 import { ShareBar } from './ShareBar';
 import { SliceList, type SliceRow } from './SliceList';
@@ -130,6 +131,8 @@ export function TimingStats({
   const { t, locale } = useLocale();
   const [hover, setHover] = useState<string | null>(null);
   const elapsed = useElapsed(timing);
+  const recorded = timing !== null && timing.active_ms > 0;
+  const late = useLateContent<HTMLDivElement>(recorded);
   const note = elapsedNote(elapsed.text, elapsed.leftOut);
   const elapsedTip = note
     ? `${t('metric.recordedExecution')} ${t(note)}`
@@ -163,38 +166,40 @@ export function TimingStats({
   }
   return (
     <DashCard title={t('dashboard.timing.title')} notes={notes}>
-      <ShareBar
-        segments={segments}
-        total={elapsed.text}
-        sub={t('dashboard.timing.elapsed')}
-        tip={elapsedTip}
-        hoverKey={hover}
-        onHoverKey={setHover}
-      />
-      <SliceList
-        rows={timingRows(timing, t, elapsed.overheadMs)}
-        hoverKey={hover}
-        onHoverKey={setHover}
-        label={t('dashboard.timing.title')}
-      />
-      <TimingStrip timing={timing} hover={hover} onHover={setHover} />
-      <p className="mt-1 text-[12px] tabular-nums text-muted">
-        {t('dashboard.timing.counts', {
-          executions: counted(
-            timing.executions,
-            'dashboard.timing.executionsOne',
-            'dashboard.timing.executions',
-          ),
-          tools: counted(
-            timing.tool_calls,
-            'dashboard.timing.toolCallsOne',
-            'dashboard.timing.toolCalls',
-          ),
-        })}
-        {calls > 0
-          ? ` · ${t('dashboard.timing.untimed', { count: calls.toLocaleString(locale) })}`
-          : ''}
-      </p>
+      <div ref={late}>
+        <ShareBar
+          segments={segments}
+          total={elapsed.text}
+          sub={t('dashboard.timing.elapsed')}
+          tip={elapsedTip}
+          hoverKey={hover}
+          onHoverKey={setHover}
+        />
+        <SliceList
+          rows={timingRows(timing, t, elapsed.overheadMs)}
+          hoverKey={hover}
+          onHoverKey={setHover}
+          label={t('dashboard.timing.title')}
+        />
+        <TimingStrip timing={timing} hover={hover} onHover={setHover} />
+        <p className="mt-1 text-[12px] tabular-nums text-muted">
+          {t('dashboard.timing.counts', {
+            executions: counted(
+              timing.executions,
+              'dashboard.timing.executionsOne',
+              'dashboard.timing.executions',
+            ),
+            tools: counted(
+              timing.tool_calls,
+              'dashboard.timing.toolCallsOne',
+              'dashboard.timing.toolCalls',
+            ),
+          })}
+          {calls > 0
+            ? ` · ${t('dashboard.timing.untimed', { count: calls.toLocaleString(locale) })}`
+            : ''}
+        </p>
+      </div>
     </DashCard>
   );
 }

@@ -25,6 +25,7 @@ import {
   ProviderInput,
 } from '../RequestComposition';
 import { filterEntries, type EntryOrder } from '../requestPresent';
+import { useLateContent } from '../lateContent';
 import { DashCard, Toggle, shareText } from './DashCard';
 import { labelOf, swatchOf } from './palette';
 import { PrefixRows } from './PrefixRows';
@@ -71,6 +72,7 @@ export function ContextBrowser({
 }) {
   const { t, locale } = useLocale();
   const [base, setBase] = useState<Base>('step');
+  const late = useLateContent<HTMLDivElement>(current.value !== null);
   const point = points.find((p) => p.index === selected) ?? points.at(-1) ?? null;
   // While the selected request is read, the one before it stays, under its own name.
   const shown = (current.loading && current.value?.request) || point;
@@ -105,13 +107,15 @@ export function ContextBrowser({
       {current.error ? <Note>{t('contextRequest.error')}</Note> : null}
       {point.event_id === null ? <Note>{t('contextRequest.noEvent')}</Note> : null}
       {composition ? (
-        <Carried
-          composition={composition}
-          base={before.loading ? null : before.value}
-          jobId={jobId}
-          onOpenPoint={onOpenPoint}
-          onOpenTurn={onOpenTurn}
-        />
+        <div ref={late}>
+          <Carried
+            composition={composition}
+            base={before.loading ? null : before.value}
+            jobId={jobId}
+            onOpenPoint={onOpenPoint}
+            onOpenTurn={onOpenTurn}
+          />
+        </div>
       ) : null}
     </DashCard>
   );

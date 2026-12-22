@@ -11,7 +11,7 @@ import { ShowKeysButton, StepFilterChips } from './TrajectoryFilters';
 import type { StepFilter } from './trajectoryNavigation';
 
 const BUTTON =
-  'ui-focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12px] text-muted transition-colors hover:bg-surface-hover hover:text-foreground';
+  'ui-focus-ring inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12px] text-muted ui-press hover:bg-surface-hover hover:text-foreground';
 
 export function TrajectoryToolbar({
   searchRef,

@@ -121,6 +121,8 @@ export function useSectionToggles(
   { plan, items, folds, topKey }: PlanView,
   selectedKey: string | null,
   { holdSection, isInView }: Pick<TrajectoryScroll, 'holdSection' | 'isInView'>,
+  /** Told that the reader opens or folds sections, for the list to move with it. */
+  onFold: () => void,
 ) {
   const { isOpen, setOpen } = folds;
   const sections = items.flatMap(({ section }) => section ?? []);
@@ -129,9 +131,10 @@ export function useSectionToggles(
     (section: TodoSection) => {
       keepFocus(section.key);
       holdSection(section.key);
+      onFold();
       setOpen([section], !isOpen(section));
     },
-    [holdSection, isOpen, setOpen],
+    [holdSection, isOpen, onFold, setOpen],
   );
 
   /**
@@ -173,7 +176,10 @@ export function useSectionToggles(
       const open = !sections.every(isOpen);
       const focused = open ? undefined : sections.find(({ key }) => keepFocus(key));
       if (focused) holdSection(focused.key);
-      if (sections.length) setOpen(sections, open);
+      if (sections.length) {
+        onFold();
+        setOpen(sections, open);
+      }
       return sections.length > 0;
     },
   };

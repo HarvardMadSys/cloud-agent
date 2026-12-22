@@ -68,6 +68,7 @@ function MiniTimeline({ model, onOpen }: { model: TimelineModel; onOpen: () => v
       {lanes.map((lane, row) => (
         <div
           key={lane}
+          data-marks=""
           className="absolute inset-x-0 h-[3px] rounded-full bg-gray-100 dark:bg-white/[0.06]"
           style={{ top: row * 4 + (16 - lanes.length * 4 + 1) / 2 }}
         >
@@ -145,7 +146,7 @@ export function OverviewStrip({
           aria-expanded={false}
           onClick={onOpen}
           title={t('trajectory.overviewOpen')}
-          className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+          className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-secondary ui-press hover:bg-surface-hover hover:text-foreground"
         >
           <span className="trajectory-strip-title">{t('trajectory.overview')}</span>
           <OverviewChevron open={false} />
