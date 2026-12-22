@@ -323,7 +323,7 @@ describe('the signed-out home page', () => {
 
     // It opens on the new-task screen, with the portrait and a suggestion for the next request.
     expect(message()).toHaveAttribute('data-in', 'false');
-    expect(within(demo()).getByText('What should the agent do?')).toBeInTheDocument();
+    expect(within(demo()).getByText('What shall we build?')).toBeInTheDocument();
     expect(suggestion()).toHaveTextContent('Suggestions for your next request');
     expect(suggestion()).toHaveTextContent('Make success explicit');
     // The first example states its rule; it is not the one that follows the suggestion.

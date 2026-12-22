@@ -21,11 +21,13 @@ describe('NewTaskHeading', () => {
 
   it('keeps one short line under the heading for a returning reader', () => {
     const { container } = render(<NewTaskHeading temporary={false} firstVisit={false} />);
-    expect(screen.getByRole('heading', { name: 'What should the agent do?' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'What shall we build?' })).toBeVisible();
     // The design's line, not the first visit's explanation. It is always
     // there, so the box below does not move up.
     expect(container.querySelectorAll('p')).toHaveLength(1);
-    expect(container.querySelector('p')).toHaveTextContent(/^Runs in an isolated sandbox\.$/);
+    expect(container.querySelector('p')).toHaveTextContent(
+      /^Describe it\. The agent does the work in its own sandbox\.$/,
+    );
   });
 });
 

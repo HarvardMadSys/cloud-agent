@@ -54,7 +54,7 @@ export const landingZhCN: Record<keyof typeof landingEn, string> = {
   'landing.learnPromptRewrite': '改进提示词',
   'landing.demo.newTask': '新建任务',
   'landing.demo.projects': '项目',
-  'landing.demo.emptyTitle': '要让 Agent 做什么？',
+  'landing.demo.emptyTitle': '我们来做点什么？',
   'landing.demo.suggestions': '下一次请求的改进建议',
   'landing.demo.working': '工作中…',
   'landing.demo.prOpened': '草稿 PR #{number} 已创建',

@@ -63,7 +63,7 @@ function deferred() {
 }
 
 function taskBox() {
-  return screen.getByRole('textbox', { name: 'What should the agent do?' });
+  return screen.getByRole('textbox', { name: 'What shall we build?' });
 }
 
 function runButton() {

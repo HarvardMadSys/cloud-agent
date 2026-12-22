@@ -336,7 +336,7 @@ async function sentBody(choices: Choices): Promise<string> {
   if (choices.ssh) await turnOnSwitch(/SSH/, 'gpu');
   if (choices.plugin) await addPlugin();
   if (choices.effort) chooseHighEffort();
-  fireEvent.change(screen.getByRole('textbox', { name: 'What should the agent do?' }), {
+  fireEvent.change(screen.getByRole('textbox', { name: 'What shall we build?' }), {
     target: { value: choices.goal ? '/goal  Ship the release ' : '  Ship the release ' },
   });
   await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());

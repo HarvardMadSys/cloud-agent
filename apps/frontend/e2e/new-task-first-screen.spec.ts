@@ -74,7 +74,7 @@ test.afterEach(async ({ request }) => {
 
 async function arrive(page: Page) {
   await page.goto('/');
-  const box = page.getByRole('textbox', { name: 'What should the agent do?' });
+  const box = page.getByRole('textbox', { name: 'What shall we build?' });
   await expect(box).toBeVisible();
   await expect(box).toHaveAttribute('placeholder', 'Describe a task');
   // Marked once the offer is read: the last thing that could change the first screen.
@@ -131,7 +131,7 @@ test('the caret is in the box after the sidebar’s New task link', async ({ pag
     (window as Window & { stayed?: boolean }).stayed = true;
   });
   await link.click();
-  const box = page.getByRole('textbox', { name: 'What should the agent do?' });
+  const box = page.getByRole('textbox', { name: 'What shall we build?' });
   await expect(box).toBeVisible();
   // The same document: the router's navigation, not a full page load.
   expect(await page.evaluate(() => (window as Window & { stayed?: boolean }).stayed === true)).toBe(

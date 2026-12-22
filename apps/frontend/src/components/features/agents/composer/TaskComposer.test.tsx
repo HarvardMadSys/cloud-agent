@@ -331,7 +331,7 @@ describe('TaskComposer source-control onboarding', () => {
     await waitFor(() => expect(listEnvironments).toHaveBeenCalledWith('owner/repository'));
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     expect(screen.queryByText('What this task will use')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('textbox', { name: 'What should the agent do?' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'What shall we build?' }), {
       target: { value: 'Fix tests' },
     });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled());
@@ -383,7 +383,7 @@ describe('TaskComposer source-control onboarding', () => {
     fireEvent.click(item);
     expect(screen.getByRole('radio', { name: /No environment/ })).toBeChecked();
     fireEvent.keyDown(window, { key: 'Escape' });
-    fireEvent.change(screen.getByRole('textbox', { name: 'What should the agent do?' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'What shall we build?' }), {
       target: { value: 'Fix tests' },
     });
     await runWhenReady();
@@ -411,7 +411,7 @@ describe('TaskComposer source-control onboarding', () => {
     ).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Done' })).toHaveFocus();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'What should the agent do?' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'What shall we build?' }), {
       target: { value: 'Write hello.py' },
     });
     await runWhenReady();
@@ -440,7 +440,7 @@ describe('TaskComposer source-control onboarding', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /Environment/ }));
     expect(await screen.findByRole('radio', { name: /No environment/ })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
-    fireEvent.change(screen.getByRole('textbox', { name: 'What should the agent do?' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'What shall we build?' }), {
       target: { value: 'Fix tests' },
     });
     await runWhenReady();
@@ -463,7 +463,7 @@ describe('TaskComposer source-control onboarding', () => {
     await chooseRepository();
     expect(await screen.findByText(/Environments could not be loaded/)).toBeInTheDocument();
     expect(await repositoryButton()).toBeEnabled();
-    fireEvent.change(screen.getByRole('textbox', { name: 'What should the agent do?' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'What shall we build?' }), {
       target: { value: 'Fix tests' },
     });
     expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
@@ -491,7 +491,7 @@ describe('TaskComposer source-control onboarding', () => {
     render(<TaskComposer />);
     await chooseRepository();
     await screen.findByText(/Environments could not be loaded/);
-    fireEvent.change(screen.getByRole('textbox', { name: 'What should the agent do?' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'What shall we build?' }), {
       target: { value: 'Fix tests' },
     });
     await runWhenReady();
@@ -548,9 +548,9 @@ describe('TaskComposer source-control onboarding', () => {
     const image = await screen.findByRole('img', {
       name: 'Your Pokémon companion avatar',
     });
-    const heading = screen.getByRole('heading', { name: 'What should the agent do?' });
+    const heading = screen.getByRole('heading', { name: 'What shall we build?' });
     expect(image.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const box = screen.getByRole('textbox', { name: 'What should the agent do?' });
+    const box = screen.getByRole('textbox', { name: 'What shall we build?' });
     expect(box).toBeEnabled();
     const suggestions = screen.getByRole('region', { name: 'Suggestions for your next request' });
     expect(
@@ -622,7 +622,7 @@ describe('TaskComposer source-control onboarding', () => {
       screen.queryByRole('button', { name: 'Connect GitHub to use a repository' }),
     ).not.toBeInTheDocument();
     // Named in the heading's words, with an example of a task until typed over.
-    const box = screen.getByRole('textbox', { name: 'What should the agent do?' });
+    const box = screen.getByRole('textbox', { name: 'What shall we build?' });
     expect(box).toBeEnabled();
     expect(box).toHaveAttribute('placeholder', 'Describe a task');
     // The choice says where the files stay; the delete confirmation warns of losing them.
@@ -727,7 +727,7 @@ describe('TaskComposer source-control onboarding', () => {
         'Describe a task. The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText('Runs in an isolated sandbox.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/does the work in its own sandbox/)).not.toBeInTheDocument();
   });
 
   it('asks nothing itself: the answer is the app’s', async () => {
@@ -735,7 +735,7 @@ describe('TaskComposer source-control onboarding', () => {
 
     render(<TaskComposer />);
 
-    expect(await screen.findByRole('heading', { name: 'What should the agent do?' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'What shall we build?' })).toBeVisible();
     expect(listAgentConversations).not.toHaveBeenCalled();
   });
 
@@ -2063,7 +2063,7 @@ describe('TaskComposer plugins', () => {
     'sends selected plugins with %s',
     async (prompt) => {
       render(<TaskComposer initialRepo="owner/repository" />);
-      const box = await screen.findByRole('textbox', { name: 'What should the agent do?' });
+      const box = await screen.findByRole('textbox', { name: 'What shall we build?' });
       await selectPlugin();
       fireEvent.change(box, { target: { value: prompt } });
       await runWhenReady();

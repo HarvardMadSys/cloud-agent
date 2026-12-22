@@ -177,7 +177,7 @@ test('the column sits a little above the middle of a tall pane, and at the top o
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(`/?repo=${encodeURIComponent('fixture/repository')}`);
-  const heading = page.getByRole('heading', { level: 1, name: 'What should the agent do?' });
+  const heading = page.getByRole('heading', { level: 1, name: 'What shall we build?' });
   await expect(heading).toBeVisible();
   const placed = () =>
     page.locator('#agents-workspace').evaluate((pane) => {

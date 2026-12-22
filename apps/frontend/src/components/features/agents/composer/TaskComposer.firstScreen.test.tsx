@@ -101,7 +101,7 @@ function pointer(fine: boolean) {
   );
 }
 
-const taskBox = () => screen.findByRole('textbox', { name: 'What should the agent do?' });
+const taskBox = () => screen.findByRole('textbox', { name: 'What shall we build?' });
 
 beforeEach(() => {
   localStorage.clear();
@@ -127,13 +127,11 @@ describe('the task box', () => {
   it('is named on itself in the heading’s words and shows what a task looks like', async () => {
     render(<TaskComposer />);
     const box = await taskBox();
-    expect(box).toHaveAttribute('aria-label', 'What should the agent do?');
+    expect(box).toHaveAttribute('aria-label', 'What shall we build?');
     expect(box).not.toHaveAttribute('aria-labelledby');
     expect(box).toHaveAttribute('placeholder', 'Describe a task');
     // The page's heading stays, and the box is named the same.
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'What should the agent do?',
-    );
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('What shall we build?');
     // The keys hint still describes it.
     expect(box).toHaveAccessibleDescription(/Enter to run · Shift \+ Enter for a new line/);
   });
@@ -280,7 +278,7 @@ describe('the task box', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30_000);
       });
-      const box = screen.getByRole('textbox', { name: 'What should the agent do?' });
+      const box = screen.getByRole('textbox', { name: 'What shall we build?' });
       expect(box).toBeEnabled();
       expect(box).not.toHaveFocus();
       expect(document.body).toHaveFocus();
