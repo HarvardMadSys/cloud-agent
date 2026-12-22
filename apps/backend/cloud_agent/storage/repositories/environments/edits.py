@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
 
@@ -12,6 +12,7 @@ from cloud_agent.environments.environments import (
     EnvironmentForbidden,
     EnvironmentNotFound,
 )
+from cloud_agent.ports.environments import EnvironmentConfigurationRepository
 from cloud_agent.storage.repositories.environments._common import (
     _TEAM_EDITORS,
     EnvironmentRepositoryBase,
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
-class EditsMixin(EnvironmentRepositoryBase):
+class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
     """Save, archive, copy and restore environments."""
 
     @staticmethod
@@ -275,6 +276,7 @@ class EditsMixin(EnvironmentRepositoryBase):
             )
         return list(values.values()), changes
 
+    @override
     async def save_environment(
         self,
         user_id: str,
@@ -288,13 +290,6 @@ class EditsMixin(EnvironmentRepositoryBase):
         expected_global_revision: int | None = None,
         team_id: str | None = None,
     ) -> dict[str, Any]:
-        """Publish one atomic validated revision, never storing raw values.
-
-        ``team_id`` creates the environment for that team, which only its owner
-        and admins may do; it is ignored when saving an existing environment,
-        whose owner never changes. A team's environment is edited by its owner
-        and admins, and each change is recorded in the team's audit log.
-        """
         scripts, name, parsed = self._save_input(repo, name, document, edits)
         try:
             async with self._pool.acquire() as conn, conn.transaction():
@@ -347,15 +342,8 @@ class EditsMixin(EnvironmentRepositoryBase):
         except asyncpg.UniqueViolationError:
             raise EnvironmentConflict("An environment already uses this name") from None
 
+    @override
     async def archive_environment(self, user_id: str, environment_id: str, revision: int) -> None:
-        """Retain history and bindings while removing future default selection.
-
-        Every account's default that named it is cleared, a team's members'
-        included: none of them can select it any more. The owner of a personal
-        one keeps a default while another of their own remains for the
-        repository: the first of those created, the one that would have
-        become the default had the removed one never been saved.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await self._environment_lock(conn, user_id)
             row = await self._environment_row(conn, user_id, environment_id, edit=True)
@@ -384,10 +372,10 @@ class EditsMixin(EnvironmentRepositoryBase):
             )
             await self._team_environment_audit(conn, row, user_id, "environment_archived")
 
+    @override
     async def set_environment_default(
         self, user_id: str, repo: str, environment_id: str | None, revision: int
     ) -> dict[str, Any]:
-        """Atomically change only a default the owner has reviewed."""
         async with self._pool.acquire() as conn, conn.transaction():
             await self._environment_lock(conn, user_id)
             if environment_id is not None:
@@ -416,6 +404,7 @@ class EditsMixin(EnvironmentRepositoryBase):
                 )
             )
 
+    @override
     async def copy_environment(
         self,
         user_id: str,
@@ -427,12 +416,6 @@ class EditsMixin(EnvironmentRepositoryBase):
         idempotency_key: str | None = None,
         team_id: str | None = None,
     ) -> dict[str, Any]:
-        """Duplicate encrypted configuration without sharing future revisions.
-
-        The source is any environment the account may use. The copy is the
-        account's own, or with ``team_id`` that team's, which only its owner
-        and admins may add to.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await self._environment_lock(conn, user_id)
             name = name.strip()
@@ -522,10 +505,10 @@ class EditsMixin(EnvironmentRepositoryBase):
                 conn, row, _json(version["document"]), values, [{"operation": "copy"}]
             )
 
+    @override
     async def restore_environment(
         self, user_id: str, environment_id: str, *, revision: int, source_revision: int
     ) -> dict[str, Any]:
-        """Publish a historical snapshot as a new revision, preserving CAS."""
         async with self._pool.acquire() as conn, conn.transaction():
             await self._environment_lock(conn, user_id)
             row = await self._environment_row(conn, user_id, environment_id, edit=True)

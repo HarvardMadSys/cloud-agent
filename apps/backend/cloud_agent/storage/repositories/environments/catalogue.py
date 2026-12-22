@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.environments.environments import EnvironmentEncryptionError
+from cloud_agent.ports.environments import EnvironmentConfigurationRepository
 from cloud_agent.storage._sql import environment_catalogue
 from cloud_agent.storage.repositories.environments._common import (
     EnvironmentRepositoryBase,
@@ -39,19 +40,15 @@ WITH accessible AS (
 """
 
 
-class CatalogueMixin(EnvironmentRepositoryBase):
+class CatalogueMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
     """List and read environments and their versions."""
 
     _fingerprints: OrderedDict[tuple[str, str | None], str]
 
+    @override
     async def list_environments(
         self, user_id: str, repo: str | None = None
     ) -> builtins.list[dict[str, Any]]:
-        """List the account's own active configurations, then its teams', with test facts.
-
-        A team's environments appear while the account is an active member of
-        that active team. Defaults are the account's own, whichever kind they name.
-        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 _ACCESSIBLE_ENVIRONMENTS + "SELECT e.*, d.environment_id=e.id AS is_default, "
@@ -86,10 +83,10 @@ class CatalogueMixin(EnvironmentRepositoryBase):
                 for row in rows
             ]
 
+    @override
     async def current_setup_fingerprints(
         self, user_id: str, environment_ids: builtins.list[str]
     ) -> dict[str, str | None]:
-        """What a task started now would install, per environment; ``None`` without setup."""
         result: dict[str, str | None] = {}
         async with self._pool.acquire() as conn:
             global_id = await conn.fetchval(
@@ -153,15 +150,15 @@ class CatalogueMixin(EnvironmentRepositoryBase):
                 result[row["id"]] = self._fingerprints.get(key)
         return result
 
+    @override
     async def get_environment(self, user_id: str, environment_id: str) -> dict[str, Any]:
-        """Read the current owned configuration with write-only secrets."""
         async with self._pool.acquire() as conn:
             return await self._environment_public(
                 conn, await self._environment_row(conn, user_id, environment_id, archived=True)
             )
 
+    @override
     async def get_global_environment(self, user_id: str) -> dict[str, Any]:
-        """Read the global scope without creating an implicit configuration."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM agent_environments WHERE user_id=$1 AND repo IS NULL", user_id
@@ -179,10 +176,10 @@ class CatalogueMixin(EnvironmentRepositoryBase):
                 }
             )
 
+    @override
     async def list_environment_versions(
         self, user_id: str, environment_id: str, before: int | None = None
     ) -> builtins.list[dict[str, Any]]:
-        """Read at most fifty immutable history entries with secret-free values."""
         async with self._pool.acquire() as conn:
             row = await self._environment_row(conn, user_id, environment_id, archived=True)
             versions = await conn.fetch(
