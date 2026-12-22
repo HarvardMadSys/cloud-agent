@@ -350,10 +350,12 @@ try:
     if not stat.S_ISREG(original.st_mode):
         raise SystemExit(49)
     # Reserve the new content's blocks before overwriting any old byte, so a
-    # full disk or quota leaves the file exactly as it was.
+    # full disk or quota leaves the file exactly as it was. NFS can report
+    # either only once the reservation is flushed.
     try:
         if raw:
             os.posix_fallocate(file_fd, 0, len(raw))
+            os.fsync(file_fd)
     except OSError as exc:
         try:
             if existing is None:

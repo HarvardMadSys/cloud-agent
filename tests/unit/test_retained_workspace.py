@@ -315,7 +315,8 @@ def test_retained_writer_leaves_the_file_unchanged_when_the_new_content_has_no_r
 
 #: One system call made to fail as a full disk does, where a real one cannot be
 #: arranged: creating a file, or copying it up out of an image layer, can run
-#: out of room at its open; overwriting blocks that are shared (copy-on-write,
+#: out of room at its open; NFS can take the reservation and say only when it is
+#: flushed that it had no room; overwriting blocks that are shared (copy-on-write,
 #: reflinked copies) can run out after the reservation succeeded.
 _NO_ROOM_AT = {
     "open": (
@@ -326,6 +327,12 @@ _NO_ROOM_AT = {
         "        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))\n"
         "    return _open(path, flags, *args, **kwargs)\n"
         "os.open = _no_room_to_open\n"
+    ),
+    "reserve": (
+        "import errno, os\n"
+        "def _no_room_to_flush(_fd):\n"
+        "    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))\n"
+        "os.fsync = _no_room_to_flush\n"
     ),
     "write": (
         "import errno, os\n"
@@ -340,6 +347,7 @@ _NO_ROOM_AT = {
     ("stage", "returncode", "message"),
     [
         ("open", 47, "workspace has no room for this file; it was not changed"),
+        ("reserve", 47, "workspace has no room for this file; it was not changed"),
         ("write", 48, "workspace ran out of room while writing this file; it may be incomplete"),
     ],
 )
@@ -366,7 +374,7 @@ def test_retained_writer_names_a_full_workspace_wherever_room_runs_out(
     assert refused.returncode == returncode, refused.stderr
     error = _error_from_result(refused.returncode, refused.stdout, refused.stderr)
     assert (error.status_code, error.message) == (507, message)
-    if stage == "open":
+    if returncode == 47:
         assert target.read_text() == "original content\n"
 
 
