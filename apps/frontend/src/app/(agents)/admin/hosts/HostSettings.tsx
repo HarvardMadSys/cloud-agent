@@ -259,8 +259,8 @@ const SETTINGS_LINK_CLASS =
 /** Points from the Servers page to the settings every server shares. */
 export function ServerDefaultsNote() {
   return (
-    <p className="mt-6 max-w-3xl text-sm leading-6 text-secondary">
-      Settings for every server are in Settings:{' '}
+    <p className="mt-1 max-w-3xl text-sm leading-5 text-muted">
+      Settings for every server:{' '}
       <Link href="/admin/settings?tab=sandbox" className={SETTINGS_LINK_CLASS}>
         sandbox defaults
       </Link>
@@ -272,7 +272,7 @@ export function ServerDefaultsNote() {
       <Link href="/admin/settings?tab=compute" className={SETTINGS_LINK_CLASS}>
         compute setup
       </Link>
-      . To override a sandbox setting on one server, open its Details below.
+      .
     </p>
   );
 }

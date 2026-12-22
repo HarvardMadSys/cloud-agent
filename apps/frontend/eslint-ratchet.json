@@ -164,7 +164,7 @@
     {
       "files": ["src/app/(agents)/admin/hosts/page.tsx"],
       "rules": {
-        "complexity": ["error", 29]
+        "complexity": ["error", 27]
       }
     },
     {
@@ -303,17 +303,6 @@
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
       "rules": {
         "complexity": ["error", 50]
-      }
-    },
-    {
-      "files": ["src/app/(agents)/admin/hosts/page.tsx"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 801
-          }
-        ]
       }
     }
   ]

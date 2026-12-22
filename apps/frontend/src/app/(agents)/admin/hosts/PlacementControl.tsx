@@ -7,6 +7,7 @@ import { Select } from '@/components/ui/Select';
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
 
+import { FINE_PRINT } from '../console';
 import { placementLabel, UNAVAILABLE_PLACEMENT } from './format';
 
 interface PlacementControlProps {
@@ -36,32 +37,30 @@ export default function PlacementControl({
   onPin,
 }: PlacementControlProps) {
   return (
-    <div className="mb-4 rounded-2xl border border-border bg-surface p-4 shadow-subtle sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <label htmlFor="server-placement" className="text-sm font-semibold text-foreground">
-          New sandbox location
-        </label>
-        <Select
-          id="server-placement"
-          disabled={busy || !loaded}
-          value={activeHost ? (selectionUnavailable ? '__unavailable__' : activeHost) : ''}
-          onValueChange={(next) => void onPin(next || null)}
-          className="ui-input min-h-11 w-full sm:w-auto sm:min-w-64"
-          options={[
-            { value: '', label: 'Automatic — available servers' },
-            ...(selectionUnavailable ? [UNAVAILABLE_PLACEMENT] : []),
-            ...availableHosts.map((host) => ({
-              value: host.host,
-              label: placementLabel(host.host, servers, computeInventory),
-            })),
-          ]}
-        />
-      </div>
-      <p className="mt-3 text-sm leading-6 text-secondary">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+      <label htmlFor="server-placement" className="text-sm text-foreground">
+        New sandbox location
+      </label>
+      <Select
+        id="server-placement"
+        disabled={busy || !loaded}
+        value={activeHost ? (selectionUnavailable ? '__unavailable__' : activeHost) : ''}
+        onValueChange={(next) => void onPin(next || null)}
+        className="ui-input min-h-11 w-full sm:w-auto sm:min-w-56"
+        options={[
+          { value: '', label: 'Automatic — available servers' },
+          ...(selectionUnavailable ? [UNAVAILABLE_PLACEMENT] : []),
+          ...availableHosts.map((host) => ({
+            value: host.host,
+            label: placementLabel(host.host, servers, computeInventory),
+          })),
+        ]}
+      />
+      <p className={FINE_PRINT}>
         All new sandboxes use this location. Existing sandboxes stay on their current server.
       </p>
       {selectionUnavailable && (
-        <div role="alert" className="mt-3 text-sm text-amber-700 dark:text-amber-300">
+        <div role="alert" className="basis-full text-sm text-status-warning">
           The selected server cannot accept new chats.
           <button
             type="button"

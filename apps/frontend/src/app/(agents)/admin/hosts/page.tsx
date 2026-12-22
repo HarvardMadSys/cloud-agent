@@ -59,9 +59,11 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import CapacityPanel from './CapacityPanel';
 import ComputeResources from './ComputeResources';
 import HostRow from './HostRow';
+import HostsBanners from './HostsBanners';
 import { ServerDefaultsNote, ServerSettingsPanel } from './HostSettings';
 import { HostTableHead, StaleReadNote, TableSkeleton } from './HostTableHead';
 import PlacementControl from './PlacementControl';
+import UnavailableServers from './UnavailableServers';
 import hostStyles from './host-controls.module.css';
 import {
   type HostGroupCapacity,
@@ -70,6 +72,7 @@ import {
   monotonicNow,
 } from './capacity';
 import { countOf, curveSource, curveSourceHosts, formatAge, serverInventory } from './format';
+import { serverLoad } from './serverLoad';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { accessDenied, AdminRequired } from '../shared';
@@ -593,21 +596,18 @@ function HostsView() {
     const scopedVisible = scopedServers.filter(
       (server) => server.host && server.host.status !== 'disabled',
     );
-    const scopedInactive = scopedServers.filter(
-      (server) => !server.host || server.host.status === 'disabled',
-    );
     return (
-      <div className={hostStyles.controls}>
+      <div>
         {refreshFailed && <StaleReadNote observedAt={pool?.observedAt} />}
         {loading && pool === null ? (
           <TableSkeleton />
         ) : scopedVisible.length === 0 ? (
-          <p className="mt-4 text-sm text-secondary">No servers available.</p>
+          <p className="mt-4 text-sm text-muted">No servers available.</p>
         ) : (
-          <div className="mt-4 overflow-x-auto rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shadow-sm">
+          <div className="mt-4 overflow-x-auto border-y border-border">
             <table className={`${hostStyles.table} w-full text-left text-sm`}>
-              <HostTableHead className="border-b border-gray-100 bg-gray-50/60 text-xs text-gray-500 dark:border-white/5 dark:bg-white/[0.02] dark:text-gray-400" />
-              <tbody className="divide-y divide-gray-100 dark:divide-white/5">
+              <HostTableHead className="text-xs text-muted" />
+              <tbody className="divide-y divide-border">
                 {scopedVisible.map(({ name, host, members }) => {
                   if (!host) return null;
                   const facts = groupCapacityFacts(members, elapsedMs);
@@ -634,11 +634,10 @@ function HostsView() {
                         onRemove={() => handleRemoveClick(host)}
                       />
                       {open && openServer && openFacts && (
-                        // No second card inside this one: the band is the
-                        // detail surface, and the panel draws on it directly
-                        // at the table's own first-column padding.
-                        <tr className="bg-gray-50/70 dark:bg-white/[0.03]">
-                          <td colSpan={8} className="px-6 pb-6 pt-4">
+                        // The band is the detail surface, and the panel draws
+                        // on it directly.
+                        <tr>
+                          <td colSpan={8} className="pb-6 pt-4">
                             <CapacityPanel
                               id={panelId}
                               name={name}
@@ -685,37 +684,6 @@ function HostsView() {
             </table>
           </div>
         )}
-        {(scopedInactive.length > 0 || scopedHosts.some((host) => host.status === 'disabled')) && (
-          <details className="mt-4 text-sm text-secondary">
-            <summary className="cursor-pointer">
-              Unavailable servers and removed Host records
-            </summary>
-            <ul className="mt-2 space-y-2">
-              {scopedInactive
-                .filter((server) => !server.members.some((host) => host.status === 'disabled'))
-                .map((server) => (
-                  <li key={server.name}>
-                    {server.name} — {server.host?.status ?? 'unavailable'}
-                  </li>
-                ))}
-              {scopedHosts
-                .filter((host) => host.status === 'disabled')
-                .map((host) => (
-                  <li key={host.host} className="flex flex-wrap items-center gap-3">
-                    <span>{host.host} — disabled</span>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => handleForget(host.host)}
-                      className="rounded-md border border-gray-200 px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-40 dark:border-white/10 dark:hover:bg-white/5"
-                    >
-                      Forget {host.host}
-                    </button>
-                  </li>
-                ))}
-            </ul>
-          </details>
-        )}
       </div>
     );
   };
@@ -731,43 +699,32 @@ function HostsView() {
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section="Servers"
-          description="Manage compute resources, server capacity, and sandbox placement."
-        />
-        <AdminNavigation current="servers" />
-        <ServerDefaultsNote />
-        {error && (
-          <div className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-red-200 dark:border-red-500/25 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400">
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="shrink-0 font-medium hover:underline"
-            >
-              Retry
-            </button>
-          </div>
-        )}
-
-        {notice && (
-          <div
-            className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5 px-4 py-3 text-sm text-gray-700 dark:text-gray-300"
-            role="status"
-          >
-            {notice}
-          </div>
-        )}
-
-        {staleActive && (
-          <div className="mt-6 rounded-xl border border-amber-200 dark:border-amber-500/25 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
-            {staleActive.host} last reported{' '}
-            {formatAge(liveAgeSeconds(staleActive.seconds_since_seen, elapsedMs))}. New chats may be
-            unavailable. Existing retained chats stay on their owning server.
-          </div>
-        )}
-
         <ComputeResources
+          header={
+            <div className="min-w-0 flex-1 basis-80">
+              <AdminPageHeader
+                section="Servers"
+                description="Manage compute resources, server capacity, and sandbox placement."
+              />
+              <ServerDefaultsNote />
+            </div>
+          }
+          banners={
+            <>
+              <AdminNavigation current="servers" />
+              <HostsBanners
+                error={error}
+                onRetry={() => void load()}
+                notice={notice}
+                quiet={
+                  staleActive && {
+                    host: staleActive.host,
+                    age: formatAge(liveAgeSeconds(staleActive.seconds_since_seen, elapsedMs)),
+                  }
+                }
+              />
+            </>
+          }
           placementControl={
             <PlacementControl
               busy={busy}
@@ -779,6 +736,22 @@ function HostsView() {
               computeInventory={computeInventory}
               onPin={handlePin}
             />
+          }
+          footer={
+            <UnavailableServers
+              servers={servers}
+              hosts={hosts}
+              busy={busy}
+              onForget={handleForget}
+            />
+          }
+          loadOf={(ids) =>
+            serverLoad(
+              servers
+                .map((server) => server.members.filter((member) => ids.includes(member.host)))
+                .filter((members) => members.length > 0),
+              elapsedMs,
+            )
           }
           onHostsChanged={() => void load(true)}
           onInventory={setComputeInventory}
