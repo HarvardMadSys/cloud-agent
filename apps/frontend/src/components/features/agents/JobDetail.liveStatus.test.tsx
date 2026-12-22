@@ -134,7 +134,7 @@ describe('the end of a run', () => {
   );
 
   it('says the run is finishing everywhere until its row says it ended, then done everywhere', () => {
-    // Compact, the default, folds the rows once the run ends.
+    // Compact folds the rows once the run ends.
     localStorage.setItem(transcriptPresentationDefaultKey('reader'), 'standard');
     const { rerender } = render(page('running'));
     const pill = () => screen.getByRole('group', { name: 'Run status' });

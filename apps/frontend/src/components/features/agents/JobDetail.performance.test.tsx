@@ -313,7 +313,7 @@ describe('job page rendering work', () => {
   });
 
   it('still opens a subagent from a settled turn after the conversation has moved on', async () => {
-    // Compact, the default, folds a settled turn's calls.
+    // Compact folds a settled turn's calls.
     localStorage.setItem(transcriptPresentationDefaultKey(OWNER), 'standard');
     const view = render(<JobDetail job={conversation()} userId={OWNER} />);
     view.rerender(<JobDetail job={conversation([command('streamed', 200)])} userId={OWNER} />);
