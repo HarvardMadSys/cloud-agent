@@ -118,7 +118,7 @@ def test_a_turns_last_frame_carries_its_stderr_and_reason_uncut(failure):
         complete_turn=lambda *_args: None,
         abort_turn=lambda *_args: None,
     )
-    frames = turns._turn_frames(owner, "athr_source", "lease", Turn(), turns._TurnBoundary())  # type: ignore[arg-type]
+    frames = turns._TurnStream(owner, "athr_source", "lease", Turn()).frames()  # type: ignore[arg-type]
     (last,) = [json.loads(frame) for frame in frames if frame]
     if failure:
         assert (last["kind"], last["detail"]) == ("error", reason)

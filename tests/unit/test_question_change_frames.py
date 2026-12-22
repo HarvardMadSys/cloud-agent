@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from cloud_agent_host import question_change_signals
 from cloud_agent_host.claimed_job import LeaseLost
-from cloud_agent_host.manager_api.turns import _turn_frames, _TurnBoundary
+from cloud_agent_host.manager_api.turns import _TurnStream
 
 
 def _wait_for(predicate, timeout=2.0):
@@ -91,7 +91,7 @@ def test_shared_turn_emits_a_question_change_frame_while_native_output_is_silent
             gate.set()
             return None
 
-    frames = _turn_frames(Owner(), "thread", "lease", Turn(), _TurnBoundary())
+    frames = _TurnStream(Owner(), "thread", "lease", Turn()).frames()
     try:
         frame = json.loads(next(frames))
         assert frame == {"kind": "question_changed"}
