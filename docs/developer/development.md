@@ -311,9 +311,9 @@ push to `dev` or `main`, a manual dispatch, a change to CI itself (the
 workflows, the selection scripts and the list), a change to the web app's
 manifest, lock or configuration files, the test setup, a stylesheet, a deleted
 module, or a diff CI cannot read. ESLint checks every file when its
-configuration changes at any depth, from the repository root down, or a
-ratchet's shared limit changes, and Prettier when its own configuration or
-`.editorconfig` does.
+configuration changes at any depth, from the repository root down, a ratchet's
+shared limit changes, or a page is added, and Prettier when its own
+configuration or `.editorconfig` changes.
 
 Every run of the whole default tier records which test files read `docs/` or
 `apps/frontend/` (`tests/support/repository_reads.py`), and fails when one of

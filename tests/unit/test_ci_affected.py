@@ -265,6 +265,20 @@ def test_a_configuration_above_the_web_app_checks_every_file(
     assert (result.web_lint, result.web_format) == (lint, format_)
 
 
+@pytest.mark.parametrize(
+    ("path", "status", "lint"),
+    [
+        ("src/app/(agents)/reports/page.tsx", "A", "all"),
+        ("src/app/page.tsx", "A", "all"),
+        ("src/app/page.tsx", "M", "changed"),
+        ("src/app/(agents)/reports/layout.tsx", "A", "changed"),
+        ("src/components/homepage.tsx", "A", "changed"),
+    ],
+)
+def test_a_new_page_lints_the_files_that_may_link_to_it(path: str, status: str, lint: str) -> None:
+    assert _plan(WEB + path, status=status).web_lint == lint
+
+
 RATCHET = {
     "rules": {"max-lines": ["error", 300]},
     "overrides": [
@@ -502,6 +516,14 @@ def test_an_unreadable_pull_request_diff_runs_everything(
     assert outputs == Plan().outputs()
     assert "could not be read" in captured.err
     assert "could not be read" in summary.read_text()
+
+
+def test_a_diff_with_a_name_git_quotes_is_unreadable(monkeypatch: pytest.MonkeyPatch) -> None:
+    lines = ["M\tapps/frontend/src/a.ts", 'A\t"apps/frontend/src/a\\"b.ts"']
+    monkeypatch.setattr(ci_affected, "_git", lambda *_: "\n".join(lines))
+    assert ci_affected._diff("base", "head") is None
+    monkeypatch.setattr(ci_affected, "_git", lambda *_: lines[0])
+    assert ci_affected._diff("base", "head") == [("M", "apps/frontend/src/a.ts")]
 
 
 def test_a_push_plans_everything_from_the_command_line(capsys: pytest.CaptureFixture[str]) -> None:

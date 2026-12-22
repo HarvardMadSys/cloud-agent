@@ -30,6 +30,8 @@ cannot tell the effect of runs in full, so a wrong choice runs too much:
   package manifest or lock changed, or an ignore file uses a form this does
   not read. A change to an ESLint ratchet file also lints each file whose
   limits changed, and every file when a pattern or a top-level rule changed.
+  A new page lints every file, since one that links to it may now have to use
+  `next/link`.
 - `Web builds` is skipped when the web app's changes are only unit tests,
   Markdown, the ESLint ratchets or the backend's OpenAPI snapshot: the build,
   its runtime check and the browser tests read none of them, and the type
@@ -109,6 +111,9 @@ ESLINT_CONFIG = re.compile(
     r"(?:^|/)\.eslint(?:rc[^/]*|ignore)$"
     r"|^apps/frontend/(?:(?:.*/)?package\.json|package-lock\.json|tsconfig\.json)$"
 )
+#: The App Router's pages. `@next/next/no-html-link-for-pages` reads them all
+#: from disk, so a new one can fail an unchanged file that links to it.
+PAGE = re.compile(r"^apps/frontend/src/app/(?:.*/)?page\.[jt]sx?$")
 #: The same for Prettier, which also reads .editorconfig and a package.json's
 #: `prettier` key from every directory up to the root.
 PRETTIER_CONFIG = re.compile(
@@ -327,9 +332,12 @@ def plan(
 
     present = [path for path in local if exists(WEB + path)]
     eslint_config = [path for path in paths if ESLINT_CONFIG.search(path)]
+    new_pages = [path for status, path in changes if status == "A" and PAGE.search(path)]
     eslint_ignored = _ignored(".eslintignore", ESLINT_IGNORES, read_head)
     if eslint_config:
         result.reasons.append(f"ESLint: {eslint_config[0]} changed, every file is linted")
+    elif new_pages:
+        result.reasons.append(f"ESLint: {new_pages[0]} is a new page, every file is linted")
     elif eslint_ignored is None:
         result.reasons.append("ESLint: .eslintignore cannot be read here, every file is linted")
     else:
@@ -399,6 +407,10 @@ def _diff(base: str, head: str) -> list[tuple[str, str]] | None:
     pairs = []
     for line in text.splitlines():
         status, _, path = line.partition("\t")
+        # Git still quotes a name with a quote, a backslash or a control
+        # character, and no pattern here would match it.
+        if path.startswith('"'):
+            return None
         if path:
             pairs.append((status[:1], path))
     return pairs
