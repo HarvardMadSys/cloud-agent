@@ -238,9 +238,9 @@ describe('TokenStats, read late', () => {
   it('leaves the estimate on screen alone when the totals come after it was chosen', async () => {
     const view = render(card(null, 'loading'));
     fireEvent.click(screen.getByRole('button', { name: 'Estimated' }));
-    expect(screen.getByText('59.4k')).toBeInTheDocument();
+    expect(screen.getByText('59.4K')).toBeInTheDocument();
     await act(async () => view.rerender(card(makeStats(), 'ready')));
-    expect(faded.filter((words) => words.includes('59.4k'))).toEqual([]);
+    expect(faded.filter((words) => words.includes('59.4K'))).toEqual([]);
   });
 });
 
