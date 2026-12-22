@@ -4,7 +4,14 @@ import { render } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UI_DURATION_FAST_MS } from '@/lib/motion';
-import { glideAround, GlideOnChange, glideShift } from './glide';
+import {
+  clipWhileMoving,
+  fadeInPlace,
+  glideAround,
+  glideGround,
+  GlideOnChange,
+  glideShift,
+} from './glide';
 
 /** Where each element is drawn, by its id: jsdom lays nothing out. */
 const tops = new Map<string, number>();
@@ -40,7 +47,7 @@ beforeEach(() => {
     this: HTMLElement,
   ) {
     const top = tops.get(this.id) ?? 0;
-    return { top, left: 0, width: 100, height: 20 } as DOMRect;
+    return { top, bottom: top + 20, left: 0, width: 100, height: 20 } as DOMRect;
   });
   Object.defineProperty(HTMLElement.prototype, 'checkVisibility', {
     configurable: true,
@@ -111,6 +118,23 @@ describe('glideAround', () => {
     expect(copy.querySelector('[data-block-key]')).toBeNull();
   });
 
+  it('fades out a chart of thousands of marks as a copy with a few hundred', () => {
+    const box = page();
+    const card = document.getElementById('row')!;
+    const marks = '<button data-step-key="s" style="left: 1%"></button>'.repeat(5000);
+    card.innerHTML = `<h2>Overview</h2><div data-marks="">${marks}</div>`;
+    glideAround(box, { closing: [card] });
+    card.remove();
+    tops.set('after', 20);
+    layOut();
+    const ghost = document.querySelector('[data-exit-ghost]')!;
+    expect(ghost.querySelector('h2')).not.toBeNull();
+    const drawn = ghost.querySelectorAll('button').length;
+    expect(drawn).toBeGreaterThan(300);
+    expect(drawn).toBeLessThanOrEqual(400);
+    expect(ghost.querySelector('[data-step-key]')).toBeNull();
+  });
+
   it('draws two changes made before either is painted as one, from what was on screen', () => {
     const box = page();
     glideAround(box);
@@ -158,6 +182,54 @@ describe('glideAround', () => {
 
   it('reads no shift where nothing is moving', () => {
     expect(glideShift(page())).toBe(0);
+  });
+});
+
+describe('clipWhileMoving', () => {
+  it('cuts a page only for what starts past its end', () => {
+    page();
+    const root = document.getElementById('page')!;
+    // The page is drawn from 0 to 20.
+    const at = (top: number, by: number) => ({ to: { top, left: 0, width: 100, height: 5 }, by });
+    clipWhileMoving(root, [at(10, 3), at(0, -40)]);
+    expect(root.dataset.gliding).toBeUndefined();
+    // Something is on its way, or the cut would end at once.
+    glideAround(document.getElementById('box'));
+    tops.set('after', 140);
+    layOut();
+    clipWhileMoving(root, [at(10, 40)]);
+    expect(root.dataset.gliding).toBe('');
+  });
+});
+
+describe('glideGround', () => {
+  it('stretches the ground from the height it was drawn at to its new one', () => {
+    page();
+    const ground = document.getElementById('before')!;
+    const height = vi.spyOn(ground, 'offsetHeight', 'get').mockReturnValue(50);
+    glideGround(ground);
+    // Pressed twice before a frame, it is stretched once.
+    glideGround(ground);
+    layOut();
+    expect(animated).toEqual([{ id: 'before', from: 'scaleY(0.4)' }]);
+
+    height.mockReturnValue(20);
+    glideGround(ground);
+    layOut();
+    expect(animated).toHaveLength(1);
+  });
+});
+
+describe('fadeInPlace', () => {
+  it('waits for what slides across it, and not with reduced motion', () => {
+    page();
+    const row = document.getElementById('row')!;
+    fadeInPlace(row);
+    fadeInPlace(row, true);
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    fadeInPlace(row, true);
+    expect(faded.map(({ delay }) => delay)).toEqual([0, UI_DURATION_FAST_MS, 0]);
+    expect(animated).toEqual([]);
   });
 });
 

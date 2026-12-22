@@ -3,15 +3,18 @@
 // Shared viewers for the trajectory inspector. Everything rendered here is untrusted stored data:
 // it is shown as text, never as HTML, and the copy actions copy exactly what was recorded.
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers';
+import { useCopy } from '@/components/ui/CopyFeedback';
+import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import {
   SLIDING_INDICATOR,
   SLIDING_STRIP,
   useSlidingIndicator,
 } from '@/components/ui/useSlidingIndicator';
+import { announce } from '@/lib/announce';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatBytes } from '@/lib/metricFormat';
 import { saveFile } from '@/lib/saveFile';
@@ -42,7 +45,24 @@ export function recordedCount(value: number | null | undefined, t: Translator): 
     : t('stepDetails.notRecorded');
 }
 
-/** Copy `text`, and say whether it worked; `what` names it in the reader's language. */
+/**
+ * Copies `text()` for a control, which shows `copied` itself: only while it still offers what was
+ * copied, since another step can take its place. `what` names the text in the reader's language,
+ * for a screen reader and for the toast that says it could not be copied.
+ */
+export function useStepCopy(text: () => string, what: string) {
+  const t = useT();
+  const { state, copy } = useCopy();
+  const taken = useRef<string | null>(null);
+  const press = async () => {
+    taken.current = text();
+    if (await copy(taken.current)) announce(t('stepDetails.copied', { what }));
+    else toast.error(t('stepDetails.copyFailed', { what: what.toLowerCase() }));
+  };
+  return { copied: state === 'copied' && taken.current === text(), press };
+}
+
+/** Copy `text` for a shortcut, which has no control to say whether it worked. */
 export async function copyText(text: string, what: string, t: Translator): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
@@ -140,15 +160,27 @@ export function TruncationNote({
   );
 }
 
-function CopyRow({ text, what }: { text: string; what: string }) {
+/** A button that copies `text()` and says so in its own place. */
+export function CopyTextButton({
+  text,
+  what,
+  label,
+}: {
+  text: () => string;
+  what: string;
+  label: string;
+}) {
   const t = useT();
+  const { copied, press } = useStepCopy(text, what);
   return (
     <button
       type="button"
-      onClick={() => void copyText(text, what, t)}
-      className="rounded border border-gray-200 px-2 py-0.5 text-[12px] text-secondary transition-colors hover:border-gray-300 hover:text-foreground dark:border-white/10 dark:hover:border-white/20"
+      onClick={() => void press()}
+      className="ui-press rounded border border-gray-200 px-2 py-0.5 text-[12px] text-secondary hover:border-gray-300 hover:text-foreground dark:border-white/10 dark:hover:border-white/20"
     >
-      {t('stepDetails.copy')}
+      <CrossfadeLabel id={copied ? 'copied' : 'copy'}>
+        {copied ? t('stepDetails.copiedLabel') : label}
+      </CrossfadeLabel>
     </button>
   );
 }
@@ -174,7 +206,7 @@ export function TextBlock({
         {text}
       </pre>
       <div className="flex justify-end">
-        <CopyRow text={text} what={what} />
+        <CopyTextButton text={() => text} what={what} label={t('stepDetails.copy')} />
       </div>
     </div>
   );
@@ -209,7 +241,7 @@ export function ValueBlock({
         {text}
       </pre>
       <div className="flex justify-end">
-        <CopyRow text={text} what={what} />
+        <CopyTextButton text={() => text} what={what} label={t('stepDetails.copy')} />
       </div>
     </div>
   );
@@ -231,7 +263,11 @@ export function StoredRecord({ title, event }: { title: string; event: unknown }
         >
           {title}
         </button>
-        <CopyRow text={text} what={t('stepDetails.event')} />
+        <CopyTextButton
+          text={() => text}
+          what={t('stepDetails.event')}
+          label={t('stepDetails.copy')}
+        />
       </div>
       {open ? (
         <pre className="max-h-80 overflow-auto border-t border-gray-100 bg-gray-50 p-2.5 font-mono text-[12px] leading-relaxed text-gray-800 dark:border-white/5 dark:bg-gray-950 dark:text-gray-200">

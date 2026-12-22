@@ -15,7 +15,9 @@ import {
 } from 'react';
 
 import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
+import { finishGlides, glideShift } from '@/lib/glide';
 import { fadeIn } from '../conversation/useArrivals';
+import { dockOf, headerBottom, placeOf, scrollerOf, viewOf } from './listGeometry';
 import type { TodoSection } from './planSections';
 import {
   arrivedStepKeys,
@@ -41,14 +43,8 @@ const GESTURE_WINDOW_MS = 500;
 /** Keys the browser scrolls a focused region with. */
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
-/** The page's scroller, which the list shares with the composer that stays over its end. */
-function scrollerOf(section: HTMLElement): HTMLElement | null {
-  for (let node = section.parentElement; node; node = node.parentElement) {
-    const { overflowY } = getComputedStyle(node);
-    if (overflowY === 'auto' || overflowY === 'scroll') return node;
-  }
-  return null;
-}
+/** What the list keeps clear of its header when it takes the focus. */
+const PLACED = '[data-step-key], [data-section-key], [data-call-group], [data-turn-job]';
 
 /** The list's step rows and the headers of its to-do sections, in order. */
 interface Rows {
@@ -67,27 +63,21 @@ function rowsOf(section: HTMLElement | null, selectedKey: string | null): Rows {
 }
 
 /**
- * Where the list's sticky header ends once it sticks. At the top of the page the header itself is
- * lower, by the padding above it, so its own position would change with the scroll.
+ * Scrolls to where `row` is going, clear of the list's sticky header: the browser would scroll to
+ * where a glide draws it, and knows nothing of the header. The header's height is given to this row
+ * alone. As a property on the list it was inherited by every element of it, and each time the
+ * overview opened a list of thousands of steps had all of them styled again.
  */
-function headerBottom(section: HTMLElement, scroller: HTMLElement): number {
-  const header = section.querySelector('[data-trajectory-header]');
-  return scroller.getBoundingClientRect().top + (header?.getBoundingClientRect().height ?? 0);
+function scrollToRow(row: HTMLElement) {
+  if (glideShift(row) !== 0) finishGlides();
+  const header = row.closest('section')?.querySelector<HTMLElement>('[data-trajectory-header]');
+  if (header) row.style.scrollMarginTop = `calc(${header.offsetHeight}px + 0.5rem)`;
+  row.scrollIntoView?.({ block: 'nearest' });
+  row.style.scrollMarginTop = '';
 }
 
 function endOf(scroller: HTMLElement): ListEnd {
   return { top: scroller.scrollTop, max: scroller.scrollHeight - scroller.clientHeight };
-}
-
-function dockOf(scroller: HTMLElement): HTMLElement | null {
-  return scroller.querySelector<HTMLElement>('[data-composer-dock]');
-}
-
-/** Where rows show: from the list's sticky header down to the composer. */
-function viewOf(section: HTMLElement, scroller: HTMLElement): { edge: number; foot: number } {
-  const dock = dockOf(scroller);
-  const foot = dock ? dock.getBoundingClientRect().top : scroller.getBoundingClientRect().bottom;
-  return { edge: headerBottom(section, scroller), foot };
 }
 
 /**
@@ -110,11 +100,9 @@ interface Places {
 
 function placesOf({ all: rows, selected }: Rows, edge: number): Places {
   const place = (row: HTMLElement | undefined): RowPlace | null =>
-    row ? { key: placeKey(row), offset: row.getBoundingClientRect().top - edge } : null;
+    row ? { key: placeKey(row), offset: placeOf(row).top - edge } : null;
   return {
-    top: place(
-      rows[topRowIndex(rows.length, (at) => rows[at].getBoundingClientRect().bottom, edge)],
-    ),
+    top: place(rows[topRowIndex(rows.length, (at) => placeOf(rows[at]).bottom, edge)]),
     selected: place(selected),
   };
 }
@@ -281,7 +269,7 @@ export function useTrajectoryScroll({
     (node: HTMLElement, scroller: HTMLElement, place: RowPlace | null) => {
       const row = place && rows.current.all.find((item) => placeKey(item) === place.key);
       if (!row || !place) return;
-      const moved = row.getBoundingClientRect().top - headerBottom(node, scroller) - place.offset;
+      const moved = placeOf(row).top - headerBottom(node, scroller) - place.offset;
       if (Math.abs(moved) >= 1) scrollTo(scroller, scroller.scrollTop + moved);
     },
     [scrollTo],
@@ -295,12 +283,12 @@ export function useTrajectoryScroll({
       restore(node, scroller, selected?.key === selectedKey ? selected : top);
       const row = rows.current.selected;
       if (row) {
-        const { top: rowTop, bottom } = row.getBoundingClientRect();
+        const { top: rowTop, bottom } = placeOf(row);
         const foot = (dockOf(scroller) ?? scroller).getBoundingClientRect();
         const limit = dockOf(scroller) ? foot.top : foot.bottom;
         // Hidden until now, or scrolled out of the narrowed list.
         if (rowTop < headerBottom(node, scroller) - 1 || bottom > limit + 1) {
-          row.scrollIntoView({ block: 'nearest' });
+          scrollToRow(row);
           wrote.current = true;
         }
       }
@@ -336,8 +324,7 @@ export function useTrajectoryScroll({
       toggled.current = null;
       if (!held?.node.isConnected) return false;
       if (performance.now() - held.at >= GESTURE_WINDOW_MS) return false;
-      const moved =
-        held.node.getBoundingClientRect().top - headerBottom(node, scroller) - held.offset;
+      const moved = placeOf(held.node).top - headerBottom(node, scroller) - held.offset;
       if (Math.abs(moved) >= 1) scrollTo(scroller, scroller.scrollTop + moved);
       following.current &&= atListEnd(endOf(scroller));
       placed.current = true;
@@ -447,8 +434,24 @@ export function useTrajectoryScroll({
     const onClick = (event: MouseEvent) => {
       const node = event.target instanceof Element ? toggledBy(event.target) : null;
       if (!node) return;
-      const offset = node.getBoundingClientRect().top - headerBottom(section, scroller);
+      const offset = placeOf(node).top - headerBottom(section, scroller);
       toggled.current = { node, offset, at: performance.now() };
+    };
+    // A window the reader leaves keeps its focused element, and focuses it again as they return.
+    let kept: EventTarget | null = null;
+    const onFocusOut = (event: FocusEvent) => {
+      kept = document.activeElement === event.target ? event.target : null;
+    };
+    // Tab scrolls to a row by itself, and may leave it under the header.
+    const onFocusIn = (event: FocusEvent) => {
+      const returned = kept === event.target;
+      kept = null;
+      if (returned) return;
+      const target = event.target instanceof Element ? event.target : null;
+      const row = target?.closest<HTMLElement>(PLACED);
+      // A press that moved its own row away would not be a click on it.
+      if (!row || !target?.matches(':focus-visible')) return;
+      if (placeOf(row).top < headerBottom(section, scroller)) scrollToRow(row);
     };
     const onPointerDown = (event: PointerEvent) => {
       // A press on the scrollbar lands on the scroller itself.
@@ -467,6 +470,8 @@ export function useTrajectoryScroll({
     scroller.addEventListener('pointerdown', onPointerDown);
     scroller.addEventListener('keydown', onKeyDown);
     section.addEventListener('click', onClick);
+    section.addEventListener('focusout', onFocusOut);
+    section.addEventListener('focusin', onFocusIn);
     return () => {
       scroller.removeEventListener('scroll', onScroll);
       scroller.removeEventListener('wheel', noteGesture);
@@ -475,6 +480,8 @@ export function useTrajectoryScroll({
       scroller.removeEventListener('pointerdown', onPointerDown);
       scroller.removeEventListener('keydown', onKeyDown);
       section.removeEventListener('click', onClick);
+      section.removeEventListener('focusout', onFocusOut);
+      section.removeEventListener('focusin', onFocusIn);
     };
   }, [section, look, noteMoved]);
 
@@ -492,7 +499,7 @@ export function useTrajectoryScroll({
     (node: HTMLElement) => {
       const scroller = section && scrollerOf(section);
       const from = scroller?.scrollTop;
-      node.scrollIntoView?.({ block: 'nearest' });
+      scrollToRow(node);
       if (scroller && scroller.scrollTop !== from) wrote.current = true;
     },
     [section],
@@ -505,7 +512,7 @@ export function useTrajectoryScroll({
       if (!section || !scroller || !row) return;
       const { edge, foot } = viewOf(section, scroller);
       const limit = foot - row.offsetHeight;
-      const top = Math.max(edge, Math.min(row.getBoundingClientRect().top, limit));
+      const top = Math.max(edge, Math.min(placeOf(row).top, limit));
       const place = { key: sectionKey, offset: top - edge };
       pinned.current = { place, following: following.current };
       following.current = false;
@@ -520,7 +527,7 @@ export function useTrajectoryScroll({
       const row = rows.current.all.find((item) => placeKey(item) === key);
       if (!section || !scroller || !row) return row !== undefined;
       const { edge, foot } = viewOf(section, scroller);
-      const { top, bottom } = row.getBoundingClientRect();
+      const { top, bottom } = placeOf(row);
       return bottom > edge && top < foot;
     },
     [section],

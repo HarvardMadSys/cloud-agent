@@ -3,7 +3,7 @@ import { answerQueue } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { cancelAgentJob, getAgentAttemptTelemetry } from '@/lib/api/agents';
@@ -166,6 +166,21 @@ it('closes the step inspector before an Escape in the empty message box stops th
 
   fireEvent.keyDown(messageBox(), { key: 'Escape' });
   await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledWith('job-running'));
+});
+
+it('says Stop again when the request to stop fails', async () => {
+  let fail: (reason: Error) => void = () => {};
+  vi.mocked(cancelAgentJob).mockReturnValue(
+    new Promise((_, reject) => {
+      fail = reject;
+    }),
+  );
+  render(<JobDetail job={job} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  const stop = await screen.findByRole('button', { name: 'Stopping…' });
+  await act(async () => fail(new Error('unreachable')));
+  expect(stop).toHaveAccessibleName('Stop');
+  expect(stop).not.toHaveAttribute('aria-disabled');
 });
 
 it('reads as stopping from the server, after a reload, until the turn has ended', () => {

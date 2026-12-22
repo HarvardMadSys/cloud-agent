@@ -4,11 +4,12 @@
 // inspect. Runtime records are reachable per turn through Run details; unknown events remain
 // visible.
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
 import { isLiveRunState } from '../runState';
+import { MovingList } from './MovingList';
 import { NewSteps } from './NewSteps';
 import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
 import { executionSteps, filterSteps } from './trajectoryStepText';
@@ -23,7 +24,6 @@ import {
   withContext,
   type StepFilter,
 } from './trajectoryNavigation';
-import { useStickyHeight } from './useStickyHeight';
 import { useTrajectoryKeys, type TrajectoryKeyTargets } from './useTrajectoryKeys';
 import { TrajectoryOverviewCard } from './TrajectoryOverviewCard';
 import { TrajectoryList, type RunResults } from './TrajectoryList';
@@ -121,7 +121,6 @@ export function TrajectoryView({
   const [compressed, setCompressed] = useState(false);
   const [range, setRange] = useState<DomainRange | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
-  const [toolbarRef, toolbarHeight] = useStickyHeight();
   const searchRef = useRef<HTMLInputElement>(null);
   const steps = useMemo(() => executionSteps(allSteps), [allSteps]);
   const visible = useMemo(
@@ -165,7 +164,14 @@ export function TrajectoryView({
     topKey: planView.topKey,
   });
   const { bringIntoView } = scroll;
-  const { toggle, toggleCurrent, toggleAll } = useSectionToggles(planView, selectedKey, scroll);
+  const list = useRef<MovingList>(null);
+  const onFold = useCallback(() => list.current?.expectFold(), []);
+  const { toggle, toggleCurrent, toggleAll } = useSectionToggles(
+    planView,
+    selectedKey,
+    scroll,
+    onFold,
+  );
   const divider = inherited ? <TrajectoryForkDivider inherited={inherited} /> : null;
   const model = useMemo(() => deriveTimeline(steps, mode, compressed), [steps, mode, compressed]);
   const timed = useMemo(() => hasRecordedTiming(steps), [steps]);
@@ -268,21 +274,16 @@ export function TrajectoryView({
   }
 
   return (
-    <section
-      ref={scroll.sectionRef}
-      aria-label={t('trajectory.region')}
-      className="space-y-1.5"
-      style={{ '--trajectory-header': `${toolbarHeight ?? 320}px` } as CSSProperties}
-    >
+    <section ref={scroll.sectionRef} aria-label={t('trajectory.region')} className="space-y-1.5">
       <div
-        ref={toolbarRef}
-        className="sticky top-0 z-10 space-y-1.5 bg-white pb-1.5 dark:bg-gray-900"
+        className="sticky top-0 z-10 space-y-1.5 pb-1.5"
         data-trajectory-header=""
         data-testid="trajectory-overview-toolbar"
       >
         <TrajectoryOverviewCard
           jobs={jobs}
           stepCount={steps.length}
+          onFold={onFold}
           overview={{
             model,
             mode,
@@ -329,6 +330,11 @@ export function TrajectoryView({
           onDownload={download}
           onShowKeys={() => setKeysOpen(true)}
         />
+        {/* Its own element, to follow the toolbar when the overview opens (`glideGround`). */}
+        <div
+          data-header-ground=""
+          className="absolute inset-0 -z-10 !m-0 origin-top bg-white dark:bg-gray-900"
+        />
       </div>
       <TrajectoryKeysDialog
         open={keysOpen}
@@ -339,30 +345,33 @@ export function TrajectoryView({
       {/* A container, so a list the open inspector narrows gives its durations' room to the
           summaries. */}
       <div className="[container-type:inline-size]">
-        <TrajectoryList
-          items={planView.items}
-          steps={steps}
-          plan={plan}
-          results={{ jobs, outputs, onOpenFile }}
-          isOpen={folds.isOpen}
-          onToggle={toggle}
-          groups={planView.groups}
-          liveKey={planView.liveKey}
-          narrowed={narrowed}
-          selectedKey={selectedKey}
-          focused={focused}
-          running={running}
-          divider={divider}
-          onSelect={select}
-          onOpenRun={onOpenRun}
-        />
-        {planView.dividerAfter ? divider : null}
-        {visible.length === 0 ? (
-          <p className="px-3 py-6 text-center text-[12px] text-secondary">
-            {emptyListNote(t, { total: steps.length, subagentFilter, query })}
-          </p>
-        ) : null}
-        {liveRow}
+        <MovingList ref={list} filter={filter}>
+          <TrajectoryList
+            items={planView.items}
+            steps={steps}
+            plan={plan}
+            results={{ jobs, outputs, onOpenFile }}
+            isOpen={folds.isOpen}
+            onToggle={toggle}
+            onFold={onFold}
+            groups={planView.groups}
+            liveKey={planView.liveKey}
+            narrowed={narrowed}
+            selectedKey={selectedKey}
+            focused={focused}
+            running={running}
+            divider={divider}
+            onSelect={select}
+            onOpenRun={onOpenRun}
+          />
+          {planView.dividerAfter ? divider : null}
+          {visible.length === 0 ? (
+            <p data-list-row="" className="px-3 py-6 text-center text-[12px] text-secondary">
+              {emptyListNote(t, { total: steps.length, subagentFilter, query })}
+            </p>
+          ) : null}
+          {liveRow}
+        </MovingList>
       </div>
       <NewSteps count={scroll.newSteps} dockHeight={scroll.dockHeight} onGo={goToEnd} />
     </section>

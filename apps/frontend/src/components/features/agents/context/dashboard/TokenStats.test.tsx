@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { AgentThreadStatsApi, SessionTokensApi } from '@/lib/api/agents';
@@ -193,6 +193,53 @@ describe('TokenStats, estimated', () => {
     expect(within(card).getByText('59.4K')).toBeInTheDocument();
     expect(row(card, 'User messages')).toContain('9.9K');
     expect(within(card).getByText('estimated')).toBeInTheDocument();
+  });
+});
+
+describe('TokenStats, read late', () => {
+  const animate = HTMLElement.prototype.animate;
+  /** What faded in, by the words in it. */
+  let faded: string[] = [];
+
+  const card = (stats: AgentThreadStatsApi | null, status: ThreadStatsStatus) => (
+    <LocaleProvider>
+      <TokenStats tokens={TOKENS} stats={stats} status={status} />
+    </LocaleProvider>
+  );
+
+  beforeEach(() => {
+    faded = [];
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    HTMLElement.prototype.animate = function (this: HTMLElement) {
+      faded.push(this.textContent ?? '');
+      return {} as Animation;
+    };
+  });
+  afterEach(() => {
+    HTMLElement.prototype.animate = animate;
+    vi.unstubAllGlobals();
+  });
+
+  it('fades in the rates and the figures when the totals come', async () => {
+    const view = render(card(null, 'loading'));
+    await act(async () => view.rerender(card(makeStats(), 'ready')));
+    expect(faded).toHaveLength(3);
+    expect(faded[0]).toMatch(/cache hit/i);
+    expect(faded[1]).toMatch(/135/);
+    expect(faded[2]).toContain('5.8M');
+
+    await act(async () =>
+      view.rerender(card(makeStats({ output_tokens_per_second: 140 }), 'ready')),
+    );
+    expect(faded).toHaveLength(3);
+  });
+
+  it('leaves the estimate on screen alone when the totals come after it was chosen', async () => {
+    const view = render(card(null, 'loading'));
+    fireEvent.click(screen.getByRole('button', { name: 'Estimated' }));
+    expect(screen.getByText('59.4K')).toBeInTheDocument();
+    await act(async () => view.rerender(card(makeStats(), 'ready')));
+    expect(faded.filter((words) => words.includes('59.4K'))).toEqual([]);
   });
 });
 

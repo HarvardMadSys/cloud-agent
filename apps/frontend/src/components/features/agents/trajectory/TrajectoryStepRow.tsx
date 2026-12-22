@@ -108,8 +108,9 @@ export function TurnHeader({
   const { step } = row;
   return (
     <div
+      data-list-row=""
       data-turn-job={step.jobId}
-      className={`flex scroll-mt-[calc(var(--trajectory-header)+0.5rem)] items-center gap-2 border-b border-border px-3 pb-1.5 pt-3 ${row.tone}`}
+      className={`flex items-center gap-2 border-b border-border px-3 pb-1.5 pt-3 ${row.tone}`}
     >
       <span className="text-[12px] font-medium text-muted">
         {t('turnNavigation.turn', { turn: step.turnNo })}
@@ -118,7 +119,7 @@ export function TurnHeader({
         <button
           type="button"
           onClick={() => onOpenRun(step.jobId, step.turnNo)}
-          className="ui-focus-ring -mr-1.5 ml-auto rounded-md px-1.5 py-0.5 text-[12px] text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+          className="ui-focus-ring -mr-1.5 ml-auto rounded-md px-1.5 py-0.5 text-[12px] text-secondary ui-press hover:bg-surface-hover hover:text-foreground"
         >
           {t('trajectory.runDetails')}
         </button>
@@ -241,13 +242,14 @@ export function TrajectoryStepRow({
     >
       <button
         type="button"
+        data-list-row=""
         data-step-key={step.key}
         data-context-row={row.context || undefined}
         data-parent-key={step.parentKey}
         data-delegation-parent-key={step.delegationParentKey}
         onClick={() => onSelect(step.key)}
         aria-current={open ? 'true' : undefined}
-        className={`relative flex min-h-8 w-full scroll-mb-52 scroll-mt-[calc(var(--trajectory-header)+0.5rem)] items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors ${rowTone(step, open)} ${row.tone}`}
+        className={`relative flex min-h-8 w-full scroll-mb-52 items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors ${rowTone(step, open)} ${row.tone}`}
       >
         {row.context ? <span className="sr-only">{t('trajectory.contextRow')}</span> : null}
         <StepRole step={step} />

@@ -211,6 +211,7 @@ export const trajectoryEn = {
   'stepDetails.state.notRecorded': 'Not recorded',
   'stepDetails.openTab': 'Open tab',
   'stepDetails.copy': 'Copy',
+  'stepDetails.copiedLabel': 'Copied',
   'stepDetails.copied': '{what} copied',
   'stepDetails.copyFailed': 'Could not copy the {what}',
   'stepDetails.download': 'Download',

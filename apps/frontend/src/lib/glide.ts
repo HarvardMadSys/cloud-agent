@@ -1,8 +1,9 @@
 'use client';
 
 import { Component, type ReactNode, type RefObject } from 'react';
-import { inertCopy, isInertCopy } from '@/lib/exitGhost';
+import { copySize, inertCopy, isInertCopy } from '@/lib/exitGhost';
 import {
+  fadeAllowed,
   motionAllowed,
   UI_DURATION_ENTER_MS,
   UI_DURATION_EXIT_MS,
@@ -66,7 +67,7 @@ export function glideShift(element: Element): number {
 }
 
 /** Ends every glide where it was going. */
-function finishGlides() {
+export function finishGlides() {
   for (const animation of [...running.values()]) animation.cancel();
 }
 
@@ -81,11 +82,17 @@ function settle(element: Element, animation: Animation) {
 
 /** Slides `element` to its place from `from` px below it (negative: above). */
 export function slideFrom(element: HTMLElement, from: number, delay = 0) {
+  glide(element, [`translateY(${from}px)`, 'translateY(0)'], delay);
+}
+
+function glide(element: HTMLElement, [from, to]: [string, string], delay = 0) {
   running.get(element)?.cancel();
-  const animation = element.animate(
-    [{ transform: `translateY(${from}px)` }, { transform: 'translateY(0)' }],
-    { duration: UI_DURATION_SMOOTH_MS, easing: UI_SPRING_SMOOTH, delay, fill: 'backwards' },
-  );
+  const animation = element.animate([{ transform: from }, { transform: to }], {
+    duration: UI_DURATION_SMOOTH_MS,
+    easing: UI_SPRING_SMOOTH,
+    delay,
+    fill: 'backwards',
+  });
   if (running.size === 0) {
     window.addEventListener('wheel', finishGlides, { capture: true, passive: true });
     window.addEventListener('touchmove', finishGlides, { capture: true, passive: true });
@@ -107,6 +114,24 @@ export function arriveInOrder(rows: readonly HTMLElement[]) {
       fill: 'backwards',
     });
     slideFrom(row, UI_SHIFT_SM_PX, delay);
+  });
+}
+
+/**
+ * Fades `element` in where it stands. One that something slides across waits
+ * for that to pass, so that the two are not drawn over each other: the spring
+ * has done most of its way by then. With reduced motion nothing slides, and it
+ * fades at once, over `UI_DURATION_FAST_MS`.
+ */
+export function fadeInPlace(element: HTMLElement, crossed = false) {
+  if (!fadeAllowed(element)) return;
+  const moves = motionAllowed(element);
+  // To whatever opacity it has: a row outside a selected interval is faint.
+  element.animate([{ opacity: 0, offset: 0 }], {
+    duration: moves ? UI_DURATION_ENTER_MS : UI_DURATION_FAST_MS,
+    easing: UI_EASE,
+    delay: moves && crossed ? UI_DURATION_FAST_MS : 0,
+    fill: 'backwards',
   });
 }
 
@@ -215,7 +240,7 @@ export function drawn(element: Element): boolean {
 }
 
 function copyable(element: Element): boolean {
-  return element.querySelectorAll('*').length <= MOST_NODES;
+  return copySize(element) <= MOST_NODES;
 }
 
 function* ancestors(element: Element, top: Element) {
@@ -224,7 +249,7 @@ function* ancestors(element: Element, top: Element) {
 }
 
 /** Runs `then` once the page has been laid out again, before it is painted. */
-function afterLayout(element: Element, then: () => void) {
+export function afterLayout(element: Element, then: () => void) {
   const observer = new ResizeObserver(() => {
     // Observers answer in the order they were made, so a scroll position an
     // earlier one keeps (`useConversationScroll`) is already written.
@@ -235,7 +260,11 @@ function afterLayout(element: Element, then: () => void) {
 }
 
 /** Draws what left where it was, cut to what was in view, and fades it out. */
-function fadeAway(parts: Part[], host: Element, view: Box) {
+export function fadeAway(
+  parts: readonly Pick<Part, 'element' | 'box'>[],
+  host: Element,
+  view: Box,
+) {
   const shown = parts.filter((part) => copyable(part.element));
   if (!shown.length) return;
   const top = Math.max(view.top, Math.min(...shown.map(({ box }) => box.top)));
@@ -262,7 +291,6 @@ function fadeAway(parts: Part[], host: Element, view: Box) {
     const copy = inertCopy(element);
     // Nor is it a row: what looks one up by its key must not find the copy.
     for (const row of [copy, ...copy.querySelectorAll(ROWS)]) {
-      row.removeAttribute('data-block-key');
       row.removeAttribute(GLIDE_ROW);
     }
     copy.hidden = false;
@@ -309,25 +337,27 @@ function bringIn(
       if (box.height > 0 && inView(box, view)) added.push({ node: sibling, box });
     }
   }
-  for (const { node, box } of added) {
-    // It waits where something slides across its place, so that the two are
-    // not drawn over each other. The spring has done most of its way by then.
-    const crossed = slides.some(({ to, by }) => {
-      const top = to.top + Math.min(by, 0);
-      const bottom = to.top + to.height + Math.max(by, 0);
-      return top < box.top + box.height && bottom > box.top;
-    });
-    node.animate([{ opacity: 0 }, { opacity: 1 }], {
-      duration: UI_DURATION_ENTER_MS,
-      easing: UI_EASE,
-      delay: crossed ? UI_DURATION_FAST_MS : 0,
-      fill: 'backwards',
-    });
-  }
+  for (const { node, box } of added) fadeInPlace(node, crossed(box, slides));
 }
 
-/** While what is in `root` moves, nothing sliding past its end makes the page longer. */
-function clipWhileMoving(root: HTMLElement) {
+/** Whether one of `slides` passes over `box` on its way. */
+export function crossed(box: Box, slides: readonly Omit<Slide, 'target'>[]): boolean {
+  return slides.some(({ to, by }) => {
+    const top = to.top + Math.min(by, 0);
+    const bottom = to.top + to.height + Math.max(by, 0);
+    return top < box.top + box.height && bottom > box.top;
+  });
+}
+
+/**
+ * While what is in `root` moves, nothing sliding past its end makes the page
+ * longer. `slides` are what is about to move: without one that starts past the
+ * end there is nothing to cut, and cutting has the browser go over the whole
+ * of a long page twice.
+ */
+export function clipWhileMoving(root: HTMLElement, slides: readonly Omit<Slide, 'target'>[]) {
+  const end = root.getBoundingClientRect().bottom;
+  if (!slides.some(({ to, by }) => by > 0 && to.top + to.height + by > end)) return;
   if (root.dataset.gliding !== undefined) return;
   root.dataset.gliding = '';
   const release = () => {
@@ -395,13 +425,35 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
     const known = new Set<Element>(parts.map((part) => part.element));
     for (const { target } of moved) known.add(target);
     bringIn(element, root, known, slides, view);
-    if (slides.length) clipWhileMoving(root);
+    // Of the page: a narrower `within` only says which parts move.
+    const page = childHolding(scroller, element);
+    if (page instanceof HTMLElement) clipWhileMoving(page, slides);
     // Beside the element, which may itself be hidden now.
     if (left.length) fadeAway(left, element.parentElement ?? root, view);
   });
 }
 
-function ownShift(element: Element): number {
+/**
+ * Call just before a change of height, as `glideAround`: `ground`, a plain
+ * colour behind what is about to slide, keeps its lower edge with it. Else a
+ * header that opens would hide at once what has still to move out of its way.
+ */
+export function glideGround(ground: HTMLElement | null | undefined): void {
+  if (!ground || typeof ResizeObserver === 'undefined' || waiting.has(ground)) return;
+  if (!motionAllowed(ground) || document.visibilityState === 'hidden') return;
+  const { height } = ground.getBoundingClientRect();
+  waiting.set(ground, performance.now());
+  afterLayout(ground, () => {
+    waiting.delete(ground);
+    const to = ground.offsetHeight;
+    if (to > 0 && Math.abs(height - to) >= 1) {
+      glide(ground, [`scaleY(${height / to})`, 'scaleY(1)']);
+    }
+  });
+}
+
+/** How far below its place `element`'s own glide draws it, leaving out what holds it. */
+export function ownShift(element: Element): number {
   const { transform } = getComputedStyle(element);
   return transform && transform !== 'none' ? new DOMMatrixReadOnly(transform).f : 0;
 }

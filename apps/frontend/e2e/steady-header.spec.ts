@@ -234,6 +234,7 @@ test.describe('in a 1084x685 window', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/source');
     await expect(activity(page)).toBeVisible();
+    await expect(page.locator('#agents-workspace > [data-exit-ghost]')).toHaveCount(0);
     await settled(page.locator('main'));
     const slot = await activity(page).evaluate(
       (control) =>

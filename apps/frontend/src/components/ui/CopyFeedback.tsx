@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMountedRef } from '@/lib/useMountedRef';
 
 /** How long a control says it copied. A repeat press starts this again, and nothing else. */
@@ -39,29 +39,46 @@ export function useCopy(): { state: CopyState; copy: (text: string) => Promise<b
   return { state, copy };
 }
 
-const ICON = 'col-start-1 row-start-1 h-3.5 w-3.5';
+const ICON = 'col-start-1 row-start-1';
 /** The icon giving way shrinks and fades as the other arrives (`ui-icon-in`). */
 const GONE = 'scale-[0.8] opacity-0 transition-[opacity,transform]';
 
-/** The copy icon, which gives way to a check in the same place while `copied`. */
-export function CopyMark({ copied }: { copied: boolean }) {
+const COPY_ICON = (
+  <>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path strokeLinecap="round" d="M5 15V7a2 2 0 0 1 2-2h8" />
+  </>
+);
+
+/**
+ * The copy icon, which gives way to a check in the same place while `copied`.
+ * `icon` is the drawing of a control that copies something of its own, as a link.
+ */
+export function CopyMark({
+  copied,
+  icon = COPY_ICON,
+  size = 'h-3.5 w-3.5',
+}: {
+  copied: boolean;
+  icon?: ReactNode;
+  size?: string;
+}) {
   // The copy icon the control opened with is simply there; one that comes back arrives.
   const [used, setUsed] = useState(copied);
   if (copied && !used) setUsed(true);
   return (
     <span aria-hidden="true" data-copied={copied || undefined} className="inline-grid shrink-0">
       <svg
-        className={`${ICON} ${copied ? GONE : used ? 'ui-icon-in' : ''}`}
+        className={`${ICON} ${size} ${copied ? GONE : used ? 'ui-icon-in' : ''}`}
         fill="none"
         viewBox="0 0 24 24"
         stroke="currentColor"
         strokeWidth={2}
       >
-        <rect x="9" y="9" width="11" height="11" rx="2" />
-        <path strokeLinecap="round" d="M5 15V7a2 2 0 0 1 2-2h8" />
+        {icon}
       </svg>
       <svg
-        className={`${ICON} text-status-success ${copied ? 'ui-icon-in' : GONE}`}
+        className={`${ICON} ${size} text-status-success ${copied ? 'ui-icon-in' : GONE}`}
         fill="none"
         viewBox="0 0 24 24"
         stroke="currentColor"

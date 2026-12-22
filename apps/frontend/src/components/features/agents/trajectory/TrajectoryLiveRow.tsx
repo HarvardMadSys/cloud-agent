@@ -72,7 +72,11 @@ export function TrajectoryLiveRow({
   // Under its step's row it covers that row's border: the list's edge follows.
   const look = onStepRow ? '-mt-px' : 'py-1.5 leading-5 text-gray-600 dark:text-gray-300';
   return (
-    <div data-live-row={onStepRow ? 'step' : 'own'} className={`relative px-3 text-[12px] ${look}`}>
+    <div
+      data-list-row=""
+      data-live-row={onStepRow ? 'step' : 'own'}
+      className={`relative px-3 text-[12px] ${look}`}
+    >
       <div className={onStepRow ? 'sr-only' : 'flex items-center gap-2 pl-2'}>
         <RunningDot />
         <StatusWords said={said} agent={agent} tool={tool} />

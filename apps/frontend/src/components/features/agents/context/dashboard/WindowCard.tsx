@@ -14,6 +14,7 @@ import { relativeTime } from '@/components/features/settings/usagePresent';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import type { CardNote } from '../CardInfo';
+import { useLateContent } from '../lateContent';
 import { DashCard, shareText } from './DashCard';
 import { HATCH, labelOf, swatchOf } from './palette';
 import { requestLedger, type RequestLedger } from './requestLedger';
@@ -273,6 +274,7 @@ function Parts({
 }) {
   const { t, locale } = useLocale();
   const { ledger, coverage, point, partsOf } = reading;
+  const late = useLateContent<HTMLDivElement>(Boolean(ledger));
   if (!ledger) return <p className="mt-2 text-[12px] text-secondary">{t(state)}</p>;
   const estimate = formatTokens(coverage?.estimate ?? 0);
   let name = t('dashboard.window.parts');
@@ -282,7 +284,7 @@ function Parts({
   }
   const uncovered = coverage !== null && coverage.uncoveredPct > 0;
   return (
-    <div className="mt-2">
+    <div ref={late} className="mt-2">
       <p className="flex flex-wrap items-center gap-x-2 text-[12px] text-secondary">
         {name} <span className="font-medium tabular-nums text-foreground">{estimate}</span>
       </p>
