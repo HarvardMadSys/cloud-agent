@@ -14,10 +14,11 @@ from cloud_agent_host.platform_instructions import platform_instructions
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.drivers import DialectRuntime
     from cloud_agent_host.launch.facet import PrepareContext
     from cloud_agent_host.launch.runtime import RuntimeFacet
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
 
 
 class MemberLaunch:
@@ -29,6 +30,9 @@ class MemberLaunch:
     reaps_before_preparation: ClassVar[bool] = False
     #: Whether the CLI needs its MCP helpers on every launch, MCP or not.
     always_uses_mcp_helpers: ClassVar[bool] = False
+    #: Whether a native fork moves the live process itself onto the child, so the source is
+    #: closed before the files the fork wrote are shared.
+    fork_moves_process: ClassVar[bool] = False
 
     def prepare_member(
         self,
@@ -95,6 +99,64 @@ class MemberLaunch:
     def config_dir(self, launch: ResidentLaunch) -> str | None:
         """The member-private config directory the CLI is started with, if it has one."""
         return None
+
+    def fork_baseline(
+        self,
+        manager: ChatSandboxManager,
+        spec: ChatSandboxSpec,
+        launch: ResidentLaunch,
+        *,
+        source_id: str,
+    ) -> set[str] | None:
+        """The source's children before a fork, journaled so a lost one can be found.
+
+        ``None`` for a CLI whose lost fork cannot be found.
+        """
+        return None
+
+    def recover_preparing_fork(
+        self,
+        manager: ChatSandboxManager,
+        spec: ChatSandboxSpec,
+        launch: ResidentLaunch,
+        *,
+        journal: dict[str, object],
+        source_id: str,
+    ) -> tuple[set[str], str]:
+        """Pick up a fork a crash left preparing: its baseline and any child found."""
+        # A child may have been persisted just before the crash, and retrying would make a
+        # second hidden one: fail closed for the saga reconciler.
+        raise DriverError("native fork has an ambiguous preparing journal")
+
+    def fork_child(
+        self,
+        manager: ChatSandboxManager,
+        spec: ChatSandboxSpec,
+        source: ResidentTransport[DialectRuntime],
+        *,
+        operation_id: str,
+        source_id: str,
+        source_native_turn_no: int,
+        baseline: set[str] | None,
+    ) -> str:
+        """Ask the CLI for the fork's child session; return its id. By default, the live session."""
+        fork = getattr(source.session, "fork_native", None)
+        if fork is None:
+            raise DriverError(f"runtime {source.launch.runtime_id!r} has no live native fork")
+        return str(
+            fork(
+                source_session_id=source_id,
+                operation_id=operation_id,
+                source_native_turn_no=source_native_turn_no,
+            )
+            or ""
+        )
+
+    def release_fork_source(
+        self, manager: ChatSandboxManager, spec: ChatSandboxSpec, launch: ResidentLaunch
+    ) -> None:
+        """Clear what the closed fork source left in its private home. Nothing by default."""
+        return
 
 
 def append_system_prompt(
