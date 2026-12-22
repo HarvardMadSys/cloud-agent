@@ -8,13 +8,14 @@
 
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AgentThreadStatsApi, SessionTokensApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
 import type { CardNote } from '../CardInfo';
 import { useLateContent } from '../lateContent';
-import { DashCard, Toggle, shareText } from './DashCard';
+import { DashCard, shareText } from './DashCard';
 import { ShareBar, type ShareSegment } from './ShareBar';
 import { SliceList, type SliceRow } from './SliceList';
 import { BILLING_SWATCH, labelOf, swatchOf } from './palette';
@@ -214,20 +215,25 @@ export function TokenStats({
   const aside = (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
       <ReportedRates stats={stats} />
-      <Toggle
+      <SegmentedControl
+        kind="pressed"
+        size="sm"
+        className="-my-1"
         label={t('dashboard.tokens.basis')}
         value={basis}
         onChange={setBasis}
-        options={[
+        items={[
           {
             value: 'provider',
             label: t('dashboard.tokens.provider'),
-            tip: t('dashboard.tokens.providerTip'),
+            term: true,
+            title: t('dashboard.tokens.providerTip'),
           },
           {
             value: 'recorded',
             label: t('dashboard.tokens.recorded'),
-            tip: t('dashboard.tokens.recordedTip'),
+            term: true,
+            title: t('dashboard.tokens.recordedTip'),
           },
         ]}
       />

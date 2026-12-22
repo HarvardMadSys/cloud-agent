@@ -2,7 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SegmentedControl } from './SegmentedControl';
 
@@ -61,4 +61,27 @@ describe('SegmentedControl', () => {
       'false',
     );
   });
+
+  it.each(['radio', 'pressed'] as const)(
+    'explains a segment on hover, and keeps one that cannot be chosen, as %s',
+    (kind) => {
+      render(
+        <SegmentedControl
+          {...(kind === 'radio' ? { kind, name: 'view' } : { kind })}
+          label="View"
+          items={[
+            { value: 'areas', label: 'Areas', term: true, title: 'By category' },
+            { value: 'dna', label: 'DNA', title: 'Too many requests', disabled: true },
+          ]}
+          value="areas"
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.getByText('Areas')).toHaveClass('decoration-dotted');
+      expect(screen.getByTitle('By category')).toContainElement(screen.getByText('Areas'));
+      const dna = screen.getByRole(kind === 'radio' ? 'radio' : 'button', { name: 'DNA' });
+      expect(dna).toBeDisabled();
+      expect(screen.getByTitle('Too many requests')).toHaveTextContent('DNA');
+    },
+  );
 });

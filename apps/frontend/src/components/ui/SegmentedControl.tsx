@@ -9,11 +9,17 @@ import {
   type ChoiceItem,
   type ChoiceKind,
 } from './choiceItems';
+import { TERM_CLASS } from './Term';
 import { PILL_BAR, TravellingPill, useTravellingPill } from './travellingPill';
 
 export interface Segment<T extends string = string> extends ChoiceItem<T> {
   /** A quieter number after the label. */
   count?: string;
+  /** Its explanation, as hover text. */
+  title?: string;
+  /** Draws the label as one that `title` explains, as `Term` does. */
+  term?: boolean;
+  disabled?: boolean;
 }
 
 const SIZES = {
@@ -39,6 +45,7 @@ const SEGMENT =
   'ui-segment flex cursor-pointer items-center justify-center whitespace-nowrap rounded-md py-1 text-center font-medium transition-[color] group-data-[travelling]/pills:!bg-transparent group-data-[travelling]/pills:!shadow-none [@media(pointer:coarse)]:min-h-11';
 const CURRENT = 'bg-surface-raised text-foreground shadow-sm';
 const OTHER = 'text-secondary hover:text-foreground';
+const DISABLED = 'cursor-not-allowed opacity-50';
 
 type SegmentedControlProps<T extends string> = {
   /** What is chosen, for a screen reader. */
@@ -81,7 +88,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
 
   const content = (item: Segment<T>) => (
     <span className="min-w-0 truncate">
-      {item.label}
+      {item.term ? <span className={TERM_CLASS}>{item.label}</span> : item.label}
       {item.count ? (
         <>
           {' '}
@@ -101,15 +108,22 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
       <TravellingPill pill={pill} />
       {items.map((item) => {
         const current = item.value === value;
-        const look = `${SEGMENT} ${SIZES[size]} ${current ? CURRENT : OTHER}`;
+        const ink = current ? CURRENT : item.disabled ? 'text-secondary' : OTHER;
+        const look = `${SEGMENT} ${SIZES[size]} ${ink} ${item.disabled ? DISABLED : ''}`;
         const place = `relative ${LAYOUTS[layout].segment}`;
         return props.kind === 'radio' ? (
-          <label key={item.value} data-segment={item.value} className={`flex ${place}`}>
+          <label
+            key={item.value}
+            data-segment={item.value}
+            title={item.title}
+            className={`flex ${place}`}
+          >
             <input
               type="radio"
               name={props.name}
               value={item.value}
               checked={current}
+              disabled={item.disabled}
               onChange={() => onChange(item.value)}
               className="peer sr-only"
             />
@@ -125,6 +139,8 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
             data-segment={item.value}
             {...choiceAttributes(props.kind, item.value, current, props.idPrefix)}
             {...(props.onePanel ? { 'aria-controls': `${props.idPrefix}-panel` } : null)}
+            title={item.title}
+            disabled={item.disabled}
             onClick={() => onChange(item.value)}
             className={`${look} ${place} ui-focus-ring`}
           >
