@@ -1,9 +1,4 @@
-"""Terminal controls for the job router: keystrokes, resizes and kills.
-
-A control cannot start the container, so it takes neither the start fence nor
-a manifest registration, and a refusal from a manager that lost the chat is
-repaired once. These cases reuse the route suite's in-memory store.
-"""
+"""Terminal controls for the job router: keystrokes, resizes and kills."""
 
 from __future__ import annotations
 
@@ -48,13 +43,7 @@ def _registering(sandbox_manager: _TerminalSessionSandboxManager) -> list[str]:
 async def test_terminal_keystrokes_neither_fence_the_group_nor_register_it(
     store: FakeStorage, monkeypatch
 ):
-    """Input, a resize and a kill cannot start the container, so none takes the start fence.
-
-    The browser sends about one input per keystroke. Each used to write the
-    group's row for the fence and register the chat's manifest with the host,
-    a second trip over its tunnel, before the input itself. Opening, listing
-    and attaching a terminal may start the container, and still do both.
-    """
+    """Input, a resize and a kill cannot start the container, so none takes the start fence."""
     sandbox_manager = _TerminalSessionSandboxManager()
     registered = _registering(sandbox_manager)
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -99,11 +88,7 @@ async def test_terminal_keystrokes_neither_fence_the_group_nor_register_it(
 async def test_terminal_keystrokes_to_a_moved_or_stranded_group_keep_their_conflicts(
     store: FakeStorage, monkeypatch, state: str
 ):
-    """A group a checkpoint holds, or one on a removed host, answers as it always has.
-
-    Not the manager's 404 for a terminal it does not hold: the 409 that says a
-    message brings the files back, or that their server was removed.
-    """
+    """A group a checkpoint holds, or one on a removed host, answers as it always has."""
     from cloud_agent.api._workspace_access import _workspace_host_removed, _workspace_restoring
 
     sandbox_manager = _TerminalSessionSandboxManager()
@@ -131,13 +116,7 @@ async def test_terminal_keystrokes_to_a_moved_or_stranded_group_keep_their_confl
 async def test_a_keystroke_registers_a_chat_its_restarted_manager_forgot_and_is_sent_again(
     store: FakeStorage, monkeypatch
 ):
-    """A restarted manager has lost the forked chats' aliases with its terminals.
-
-    It refuses the keystroke as a workspace it does not hold, before touching
-    any terminal. The keystroke then takes the general path, which registers
-    the chat's manifest again, and is sent once more: its answer is the one a
-    keystroke got when each registered first. The next keystroke goes direct.
-    """
+    """A restarted manager has lost the forked chats' aliases with its terminals."""
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
     sandbox_manager = _TerminalSessionSandboxManager()
@@ -238,13 +217,7 @@ async def test_a_keystroke_first_resumes_a_settled_turns_terminals(store: FakeSt
 async def test_a_member_who_left_the_team_keeps_no_terminal_but_may_close_it(
     store: FakeStorage, monkeypatch
 ):
-    """A terminal of a chat on a team's environment runs a shell holding the team's values.
-
-    Only opening one rechecked the owner's team access; its keystrokes, resizes,
-    list and stream did not, so a member removed from the team went on using the
-    shell they had open. Now each answers 409, as opening one does, and only the
-    kill, which ends that shell, is still the owner's to send.
-    """
+    """A terminal of a chat on a team's environment runs a shell holding the team's values."""
     sandbox_manager = _TerminalSessionSandboxManager()
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
     app = _build_app(store)

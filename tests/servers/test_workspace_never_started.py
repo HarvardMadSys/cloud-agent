@@ -1,13 +1,4 @@
-"""A chat that never started a workspace says so in its Terminal and Files tabs.
-
-A chat's sandbox is made when a host first takes one of its turns. Stopped
-while still queued, or refused before any host took it, a chat has none, and
-nothing will make one until a new message is sent. Every workspace request
-then answers that, not that the workspace is locked while the agent prepares
-it or that the chat has no sandbox manager. A chat whose turn is still queued
-is waiting for its sandbox: its Terminal and Files tabs are both answered that
-the workspace is not ready yet, whichever of the chat's turns a request names.
-"""
+"""A chat that never started a workspace says so in its Terminal and Files tabs."""
 
 from __future__ import annotations
 
@@ -93,12 +84,7 @@ async def test_a_chat_stopped_while_queued_never_started_a_workspace(
 async def test_an_earlier_turn_waits_with_the_chat_whose_next_turn_is_queued(
     store: FakeStorage, monkeypatch
 ):
-    """A turn stopped before it ran belongs to a chat whose next message is on its way.
-
-    The chat is waiting for its sandbox, so a request that names the stopped
-    turn is answered as one naming the queued turn is, not told to send a
-    message that was already sent.
-    """
+    """A turn stopped before it ran belongs to a chat whose next message is on its way."""
     _no_host_took_it(store, monkeypatch)
     async with AsyncClient(
         transport=ASGITransport(app=_build_app(store)), base_url="http://test"

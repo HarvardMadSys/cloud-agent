@@ -21,8 +21,7 @@ class ReadinessView(BaseModel):
 async def readyz(request: Request, response: Response) -> ReadinessView:
     """Readiness: the database answers, the essential loops run and turns can start.
 
-    For deployment checks and monitoring. Do not restart the control plane on
-    it: a restart does not bring back a database.
+    Do not restart the control plane on it: a restart does not bring back a database.
     """
     failed = await request.app.state.readiness.failed_checks()
     response.headers["Cache-Control"] = "no-store"

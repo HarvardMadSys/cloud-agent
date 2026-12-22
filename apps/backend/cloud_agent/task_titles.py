@@ -1,16 +1,8 @@
 """Short task titles: a compact name taken from a conversation's first prompt.
 
-A conversation is titled from its first prompt when it is created, and its
-owner may rename it. The platform asks no model for a title. The name is the
-prompt's first meaningful sentence, tidied the way a person would title it: a
-link becomes its host and last path segment, list, heading and quote markers
-and fenced code are left out, and a request opener ("Can you …", "Please …",
-"请帮我…") and wrapping quotes are dropped. The web app fits the result to the
-width it has, so :data:`MAX_TITLE_CHARS` only keeps a long first sentence from
-becoming the whole name.
-
-An agent that names its own session during a turn names the conversation
-instead, unless its owner renamed it (:func:`agent_title` tidies that name).
+The name is the prompt's first meaningful sentence without markup, a request opener and wrapping
+quotes. No model is asked. An agent that names its own session names the conversation instead,
+unless its owner renamed it.
 """
 
 from __future__ import annotations
@@ -25,11 +17,9 @@ if TYPE_CHECKING:
 
 #: Characters an automatic title keeps, its ellipsis included.
 MAX_TITLE_CHARS = 80
-#: How far back from the limit a cut looks for a space to end on.
+#: How far back from the limit a cut looks for a space.
 _WORD_CUT_WINDOW = 24
-#: Characters of the prompt, outside fenced code, searched for a title. A
-#: prompt may hold 100,000 characters, and a title is taken while the request
-#: that creates the conversation waits.
+#: Characters of the prompt searched for a title, while the creating request waits.
 _SCAN_CHARS = 4096
 NO_TITLE = "New task"
 
@@ -45,14 +35,11 @@ _URL = re.compile(
 #: Punctuation that ends the sentence around a link rather than the link.
 _URL_TAIL = ".,;:!?)]}"
 _BOLD = re.compile(r"\*\*(?=[^\s*])([^*]+)(?<=\S)\*\*")
-#: A Latin sentence ends at ``.``, ``!`` or ``?`` before a space and a capital
-#: or an opening quote; a CJK one at its full-width mark.
+#: A Latin sentence ends before a space and a capital or quote; a CJK one at its mark.
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z\"'“\u2018(])|(?<=[。\uff01\uff1f])")
 _ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e|etc|vs|cf|approx|incl)\.$", re.IGNORECASE)
-#: A greeting ends at punctuation before a space or the end, so ``hello.py``
-#: and ``Hi-C`` are not greetings; a dash may also end one before a word. The
-#: word after the greeting is matched possessively, so a long run of dashes
-#: takes linear time.
+#: ``hello.py`` and ``Hi-C`` are not greetings. The word after the greeting is matched possessively,
+#: so a long run of dashes takes linear time.
 _GREETING = re.compile(
     r"^(?:hi|hello|hey|hiya)(?:\s+[^\s,!.:;—\u2013]++)?"
     r"(?:\s*[,!.:;—\u2013-]+(?:(?<=[—\u2013])|(?=\s|$))\s*|\s*$)",
@@ -84,11 +71,7 @@ def _printable(text: str) -> str:
 
 
 def _short_url(url: str) -> str:
-    """``https://www.host/a/b/c?q`` as ``host/…/c``: enough to tell links apart.
-
-    A last segment that is only a number keeps the one before it, so an issue
-    reads ``host/…/issues/123``.
-    """
+    """Shorten a link to ``host/…/c``, keeping two segments when the last is a number."""
     try:
         parts = urlsplit(url)
         host = (parts.hostname or "").removeprefix("www.")
@@ -140,11 +123,7 @@ def _sentences(text: str) -> list[str]:
 
 
 def _strip_quotes(text: str) -> str:
-    """Drop quotes that wrap the whole text, and one left open at either end.
-
-    A pair wraps the text only when its closing quote does not also occur
-    inside it: ``"Add" button should read "Save"`` quotes two phrases.
-    """
+    """Drop quotes that wrap the whole text, not two quoted phrases, and one left open."""
     while len(text) >= 2 and _QUOTE_PAIRS.get(text[0]) == text[-1] and text[-1] not in text[1:-1]:
         text = text[1:-1].strip()
     # An apostrophe at either end is usually part of a word ("the users'").
@@ -215,11 +194,7 @@ def _prompt_lines(prompt: str) -> Iterator[str]:
 
 
 def fallback_title(prompt: str) -> str:
-    """Return a short title for ``prompt``: its first meaningful sentence, tidied.
-
-    A sentence that is only a greeting ("Hi!") is passed over for the next one;
-    a prompt that is nothing but a greeting keeps it.
-    """
+    """Return a short title for ``prompt``: its first meaningful sentence, else its greeting."""
     greeting: str | None = None
     for line in _prompt_lines(prompt):
         for sentence in _sentences(_plain_line(line)):
@@ -231,11 +206,7 @@ def fallback_title(prompt: str) -> str:
 
 
 def agent_title(reported: object) -> str | None:
-    """The name an agent gave its session, tidied as a title; ``None`` when none is left.
-
-    Its first line with a word in it, printable, without wrapping quotes or
-    trailing punctuation, cut to :data:`MAX_TITLE_CHARS` like a prompt's title.
-    """
+    """The name an agent gave its session, tidied as a title; ``None`` when none is left."""
     if not isinstance(reported, str):
         return None
     for line in reported[:_SCAN_CHARS].splitlines():

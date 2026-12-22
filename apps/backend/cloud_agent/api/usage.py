@@ -16,12 +16,6 @@ if TYPE_CHECKING:
 
 
 class _UsageStorage(Protocol):
-    """The capabilities this module's handlers reach the store for.
-
-    Named here so that reaching for one more is a deliberate edit to
-    this list rather than a call that happens to type-check.
-    """
-
     conversation_queries: ConversationQueries
     ledger: LedgerRepository
 
@@ -32,13 +26,10 @@ router = APIRouter(prefix="/v1/agent", tags=["agent"])
 async def job_usage_response(
     store: _UsageStorage, *, job_id: str, user_id: str
 ) -> JobUsageResponse | None:
-    """An owner's job usage, as they read it here and are pushed it on change.
+    """An owner's job usage, or ``None`` when the job is not theirs.
 
-    Read from one snapshot, whose version it carries, so that a tab holding two
-    of them, one read and one pushed, keeps the newer. Summed from the job's
-    attempt rollups, each reduced only from the events it had not yet seen, so
-    a push after every model call no longer reads the whole turn. ``None`` when
-    the job is not theirs.
+    Read from one snapshot, whose version it carries, so a tab holding a read and a pushed one
+    keeps the newer.
     """
     reads = await store.ledger.job_usage_reads(job_id=job_id, user_id=user_id)
     if reads is None:
@@ -47,7 +38,6 @@ async def job_usage_response(
     usage = summarize_job_rollups(
         rollups=reads["rollups"],
         runtime=job.get("runtime"),
-        external_provider=bool(job.get("model_connection_id")),
         source=usage_source(job.get("model_connection_id")),
     )
     usage.version = reads["version"]
@@ -62,9 +52,6 @@ async def get_job_usage(
 ) -> JobUsageResponse:
     """Read what one owned job's agent reported about its model use."""
     job_store = require_store(store)
-    # The snapshot read is itself scoped to the caller's own, undeleted job:
-    # None covers another owner's job, a missing one, and a deleted
-    # conversation alike, and one 404 answers all three.
     usage = await job_usage_response(job_store, job_id=job_id, user_id=user["user_id"])
     if usage is None:
         raise typed_error(404, "not_found", f"No such agent job: {job_id}")

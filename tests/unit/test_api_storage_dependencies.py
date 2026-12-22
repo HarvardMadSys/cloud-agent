@@ -1,16 +1,4 @@
-"""What `Depends(get_storage)` hands a handler, checked against what it claims.
-
-`get_storage` returns `Storage`: the object that *holds* the capability ports,
-not one of them. A handler that annotates a single port instead narrows nothing
--- FastAPI erases the annotation, mypy sees `Any` through `Depends`, and the
-attribute lookup happens against the assembly at runtime.
-
-`verify_claiming_host` was annotated `HostPoolRepository` and called
-`store.authenticate_host(...)`, which no assembly has. Every
-`POST /v1/agent/worker/claim` answered 500, so no runner on staging could claim
-any job at all -- and nothing in the suite noticed, because the fake store the
-API tests use carries that method flat rather than behind a port.
-"""
+"""What `Depends(get_storage)` hands a handler, checked against what it claims."""
 
 from __future__ import annotations
 
@@ -34,13 +22,7 @@ PORT_CLASS = re.compile(r"^class (\w+)\(Protocol\)", re.MULTILINE)
 
 
 def port_names() -> set[str]:
-    """Every capability port's class name, read from the ports package itself.
-
-    Enumerated rather than listed here: each module declares its own assembly
-    protocol (`_JobsStorage`, `_HostsStorage`, `_AdminRunsStorage`), and a new
-    one must pass without editing this test. What must never appear is one of
-    the ports those assemblies hold.
-    """
+    """Every capability port's class name, read from the ports package itself."""
     found: set[str] = set()
     for path in (REPO_ROOT / "apps" / "backend" / "cloud_agent" / "ports").glob("*.py"):
         found |= set(PORT_CLASS.findall(path.read_text(encoding="utf-8")))

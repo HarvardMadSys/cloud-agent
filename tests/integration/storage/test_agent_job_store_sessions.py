@@ -508,7 +508,7 @@ async def test_deleting_an_idle_shared_session_keeps_workspace_sibling_and_billi
     )
     # Nothing the platform publishes holds a finished chat back any more.
     idle = await job_store.conversation_queries.list_sessions(user_id="user-1", archived=True)
-    assert idle["sessions"][0]["delete_block_reason"] is None
+    assert idle["sessions"][0]["can_delete"] is True
     sibling = await _create_job(job_store, task_prompt="forked sibling")
     async with job_pool.acquire() as conn:
         await conn.execute(

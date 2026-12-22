@@ -1,14 +1,4 @@
-"""The owner's view of a job: create, read, list, cancel, archive, pin, rename.
-
-Ten endpoints behind the session credential. Everything is scoped to
-``user_id`` — the ownership fence lives in ``_owner_auth._owned_job`` — so one
-account can never read or mutate another's job, and a job that belongs to
-somebody else is a 404 rather than a 403 so ids cannot be probed for existence.
-
-``_set_agent_thread_archived`` and ``_set_agent_thread_pinned``
-travel with it: each has callers only here, and a helper whose only caller moves
-has to move with it.
-"""
+"""The owner's view of a job: create, read, list, cancel, archive, pin, rename."""
 
 from __future__ import annotations
 
@@ -41,25 +31,31 @@ from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.goals.models import GoalConflict
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.schemas import (
-    MAX_TRAJECTORY_TIMING_ATTEMPTS,
-    AgentAttemptTelemetry,
-    AgentJobCancelResponse,
-    AgentJobCreate,
-    AgentJobListResponse,
-    AgentJobResponse,
+from cloud_agent.schemas.conversations import (
     AgentThreadArchiveResponse,
     AgentThreadPinResponse,
     AgentThreadRenameRequest,
     AgentThreadRenameResponse,
-    AgentTrajectoryAttemptTiming,
-    AgentTrajectoryJobTiming,
-    AgentTrajectoryTimingRequest,
-    AgentTrajectoryTimingResponse,
+)
+from cloud_agent.schemas.goals import (
     GoalClearedResponse,
     GoalRequest,
     GoalResponse,
     GoalRevisionRequest,
+)
+from cloud_agent.schemas.jobs import (
+    AgentJobCancelResponse,
+    AgentJobCreate,
+    AgentJobListResponse,
+    AgentJobResponse,
+)
+from cloud_agent.schemas.resources import (
+    MAX_TRAJECTORY_TIMING_ATTEMPTS,
+    AgentAttemptTelemetry,
+    AgentTrajectoryAttemptTiming,
+    AgentTrajectoryJobTiming,
+    AgentTrajectoryTimingRequest,
+    AgentTrajectoryTimingResponse,
 )
 from cloud_agent.source_control.source_control_runtime import (
     SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
@@ -89,29 +85,10 @@ from cloud_agent.api.errors import no_such_thread_error, typed_error
 
 router = APIRouter(prefix="/v1/agent")
 
-#: The moved handlers keep logging under the aggregator's logger name: the
-#: deployment's log pipeline selects on ``cloud_agent.api.routes``, and a
-#: relocation must not move this module's records to a logger nobody watches.
 logger = get_logger("cloud_agent.api.routes")
 
 
 class _JobsStorage(Protocol):
-    """The capabilities the job surface reaches the store for.
-
-    Ten of them, and four are reached through a helper rather than spelled
-    here: `application.job_admission.create_job_as` is typed against
-    `_JobCreationStorage`, which names `attachments` among them.
-
-    Four of these are reached through a helper rather than spelled here,
-    and leaving them out is not a narrowing: `cancel_agent_job` hands the whole
-    store (through `_resume_terminals_after_cancel`) to
-    `_workspace_access._sandbox_manager_for_job`, and `create_agent_job`
-    hands it to `application.job_admission.create_job_as`, which is typed against
-    `_JobCreationStorage` (`conversation_commands`, `mcp`, `skills`,
-    `source_control`). mypy says so at the call site, which is the point of
-    declaring capabilities rather than trusting a reader to trace them.
-    """
-
     attachments: AttachmentRepository
     attempt_commands: AttemptCommands
     conversation_commands: ConversationCommands
@@ -137,9 +114,8 @@ async def create_agent_job(
 ) -> AgentJobResponse:
     """Queue a new agent job for the authenticated user.
 
-    An ``Idempotency-Key`` names this one submission: a resend with the same
-    key returns the job the first send created, and the same key under
-    different content is a 409 ``idempotency_conflict``.
+    A resend with the same ``Idempotency-Key`` returns the job the first send created; the same
+    key under different content is a 409 ``idempotency_conflict``.
     """
     job_store = require_store(store)
     job = await create_job_as(
@@ -161,13 +137,7 @@ async def list_agent_jobs(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _JobsStorage | None = Depends(get_storage),
 ) -> AgentJobListResponse:
-    """List jobs from the authenticated user's active or archived threads.
-
-    ``repo`` narrows the page to one project. It is a filter over what the
-    caller already owns, not an access grant, so an unentitled repo is not an
-    error here — it simply matches none of their rows. ``temporary`` narrows it
-    to the temporary workspaces instead.
-    """
+    """List jobs from the authenticated user's active or archived threads."""
     require_single_project_filter(repo, temporary)
     job_store = require_store(store)
     jobs = await job_store.conversation_queries.list_jobs(
@@ -223,16 +193,12 @@ async def get_agent_job(
     """Fetch one of the caller's agent jobs, with what it has spent so far."""
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
-    # This is the read the goal band renders from, so it is the one that pays
-    # for the round count. The count is derived rather than stored (see
-    # the goal repository), and a list of conversations must not be charged for
+    # The round count is derived, so only this read, which the goal band renders from, pays for
     # it.
     if job.get("goal") is not None:
         job = {**job, "goal": await job_store.goals.get_goal(thread_id=str(job["thread_id"]))}
     attempt_telemetry = await job_store.execution_queries.job_attempts_telemetry(job_id=job_id)
     telemetry = attempt_telemetry[-1] if attempt_telemetry else None
-    # Existing clients keep the newest detail. The retry-aware client opts out
-    # and requests heavy rows only for the attempt currently selected.
     if telemetry and include_resources:
         telemetry = await job_store.execution_queries.job_turn_telemetry(
             job_id=job_id, attempt_id=attempt_telemetry[-1]["attempt_id"]
@@ -275,14 +241,9 @@ async def cancel_agent_job(
 ) -> AgentJobCancelResponse:
     """Request cancellation of one of the caller's agent jobs.
 
-    Queued jobs cancel immediately; a running job is flagged and the worker
-    performs the fenced terminal transition once its next event upload or
-    heartbeat tells it. The host running the turn is also asked to interrupt
-    it now, so a turn waiting on its model provider stops without waiting for
-    the worker to hear. Messages the owner has waiting are paused by the same
-    commit — Stop does not start the next one — and stay until the owner
-    continues. Stop answers whether or not the GitHub App can be loaded right
-    now (issue #47), and whether or not the workspace's host can be reached.
+    A running job is flagged, and its host asked to interrupt the turn now. Waiting messages are
+    paused by the same commit until the owner continues. Stop answers whether or not the GitHub
+    App or the host can be reached.
     """
     job_store = require_store(store)
     owned = await _owned_job(job_store.conversation_queries, job_id, user)
@@ -314,13 +275,7 @@ async def _settle_after_cancel(
     owners: Any,
     github_app: GitHubAppSource | None,
 ) -> None:
-    """Act on a cancel that may already have ended a turn.
-
-    A queued turn is cancelled in the request itself, and its ending is the
-    queue's to record now rather than at the next sweep. The pause the cancel
-    wrote means nothing is sent from here. Best effort: the cancel has
-    committed, and a settlement that fails is repeated by the sweep.
-    """
+    """Act on a cancel that may already have ended a turn; the sweep repeats a failure."""
     thread_id = job.get("thread_id")
     if thread_id is None:
         return
@@ -346,11 +301,7 @@ async def _settle_after_cancel(
 async def _resume_terminals_after_cancel(job_store: _JobsStorage, job: dict[str, Any]) -> None:
     """Resume the terminals of a turn the cancel ended; the reaper retries a failure.
 
-    Best effort, like the settlement before it: the cancel has committed, and
-    Stop must report it. A sandbox manager that cannot be reached or hydrated must
-    not turn into a 503 for a job that is already cancelled. The durable
-    resume marker stays set instead, so the reaper's next pass resumes it (as
-    does the owner's next terminal request).
+    The cancel has committed, and Stop must report it.
     """
     job_id = str(job["id"])
     try:
@@ -453,13 +404,6 @@ async def _set_agent_thread_pinned(
     )
 
 
-def _no_such_goal_error() -> HTTPException:
-    """A goal write against a conversation that no longer has one."""
-    return typed_error(
-        409, "goal_missing", "This conversation has had its goal cleared. Set a new one first."
-    )
-
-
 def _goal_conflict_error() -> HTTPException:
     """A goal write made against a revision the goal has already moved past."""
     return typed_error(
@@ -469,20 +413,39 @@ def _goal_conflict_error() -> HTTPException:
     )
 
 
+def _goal_response(thread_id: str, goal: dict[str, Any]) -> GoalResponse:
+    return GoalResponse(thread_id=thread_id, goal=_goal_view(goal), revision=int(goal["revision"]))
+
+
+async def _goal_to_change(
+    job_store: _JobsStorage,
+    thread_id: str,
+    user: dict[str, Any],
+    body: GoalRevisionRequest | None,
+) -> dict[str, Any]:
+    """The owner's goal, or the refusal of a change to none or to an outdated revision."""
+    state = await job_store.goals.get_thread_goal_state(
+        user_id=user["user_id"], thread_id=thread_id
+    )
+    if state is None:
+        raise no_such_thread_error(thread_id)
+    goal: dict[str, Any] | None = state["goal"]
+    if goal is None:
+        raise typed_error(
+            409, "goal_missing", "This conversation has had its goal cleared. Set a new one first."
+        )
+    if body is not None and body.revision not in (None, int(state["revision"])):
+        raise _goal_conflict_error()
+    return goal
+
+
 @router.get("/threads/{thread_id}/goal", response_model=GoalResponse)
 async def get_agent_goal(
     thread_id: str,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _JobsStorage | None = Depends(get_storage),
 ) -> GoalResponse:
-    """The conversation's goal, or the fact that it has none.
-
-    Answered from the thread rather than from a turn, and answered with the
-    *control revision* even when there is no goal: that revision is what the
-    next write's ``expected_revision`` is compared against, so a client can
-    create the first goal on a conversation it just read without a second
-    round trip.
-    """
+    """The conversation's goal, if any, and the revision the next write is made against."""
     job_store = require_store(store)
     state = await job_store.goals.get_thread_goal_state(
         user_id=user["user_id"], thread_id=thread_id
@@ -505,21 +468,10 @@ async def set_agent_goal(
 ) -> GoalResponse:
     """Create, replace or edit the conversation's completion condition.
 
-    A new objective is a new authorization: it mints a new goal identity, starts
-    the round count over, and becomes active. Editing the bound of an active
-    goal leaves the identity and the rounds spent alone; editing a paused one
-    leaves it paused, because changing the words is not resuming it.
-
-    ``max_rounds`` is the owner's own bound and is *optional*: omitted — what
-    every client sends — means the goal runs until it is finished, stopped,
-    cleared, blocked on the owner, or an existing run-time limit applies. There
-    is no default and no maximum. An explicit value is honored exactly, and is
-    distinguishable from its absence because absence is ``null``, never a large
-    integer.
-
-    ``revision`` is what makes two edits from two tabs resolvable — the second is
-    refused with a 409 rather than silently overwriting the first. Omitted means
-    "write it whatever it currently says", which is what a first set wants.
+    A new objective is a new authorization: it mints a new goal, starts the round count over and
+    becomes active. Editing the bound leaves all three alone. A write against an outdated
+    ``expected_revision`` is refused with a 409; omitted, it writes whatever the goal currently
+    says.
     """
     job_store = require_store(store)
     try:
@@ -543,11 +495,7 @@ async def set_agent_goal(
             "max_rounds": goal["max_rounds"],
         },
     )
-    return GoalResponse(
-        thread_id=thread_id,
-        goal=_goal_view(goal),
-        revision=int(goal["revision"]),
-    )
+    return _goal_response(thread_id, goal)
 
 
 @router.post("/threads/{thread_id}/goal/pause", response_model=GoalResponse)
@@ -557,25 +505,9 @@ async def pause_agent_goal(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _JobsStorage | None = Depends(get_storage),
 ) -> GoalResponse:
-    """Stop the goal continuing itself; leave the turn that is already running.
-
-    Queued automatic rounds are cancelled with it, so a round the goal asked for
-    cannot start after the owner stopped it. A *running* round is deliberately
-    left alone: "stop after this turn" and "stop this turn" are different
-    requests, and the second one is the existing stop button.
-    """
+    """Stop the goal continuing itself and cancel its queued rounds, not the running turn."""
     job_store = require_store(store)
-    state = await job_store.goals.get_thread_goal_state(
-        user_id=user["user_id"], thread_id=thread_id
-    )
-    if state is None:
-        raise no_such_thread_error(thread_id)
-    goal = state["goal"]
-    if goal is None:
-        raise _no_such_goal_error()
-    expected = body.revision if body is not None else None
-    if expected is not None and expected != int(state["revision"]):
-        raise _goal_conflict_error()
+    goal = await _goal_to_change(job_store, thread_id, user, body)
     if goal["state"] == "active":
         paused = await job_store.goals.pause_goal(
             thread_id=thread_id, revision=int(goal["revision"]), reason="user"
@@ -587,7 +519,7 @@ async def pause_agent_goal(
         "agent_goal_paused_by_owner",
         extra={"event": "agent_goal_paused_by_owner", "thread_id": thread_id},
     )
-    return GoalResponse(thread_id=thread_id, goal=_goal_view(goal), revision=int(goal["revision"]))
+    return _goal_response(thread_id, goal)
 
 
 @router.post("/threads/{thread_id}/goal/resume", response_model=GoalResponse)
@@ -599,35 +531,15 @@ async def resume_agent_goal(
 ) -> GoalResponse:
     """Start a paused goal moving again, and record the obligation to schedule.
 
-    The owner's authorization is the trigger: no model report is needed to start
-    working again, and the wakeup this writes is what makes the next round
-    happen — the request does not wait for it, and does not need to.
-
-    A goal that paused because it reached a bound the *owner* set is resumed
-    without that bound, and the response says so: ``max_rounds`` comes back
-    ``null``. Refusing instead would leave the only Resume control in the
-    product pointing at a state nothing can clear — the round bound has no
-    configuration surface — which is the dead end this endpoint exists to
-    remove.
+    A goal paused at a bound its owner set is resumed without that bound: nothing else could
+    clear it.
     """
     job_store = require_store(store)
-    state = await job_store.goals.get_thread_goal_state(
-        user_id=user["user_id"], thread_id=thread_id
-    )
-    if state is None:
-        raise no_such_thread_error(thread_id)
-    goal = state["goal"]
-    if goal is None:
-        raise _no_such_goal_error()
-    expected = body.revision if body is not None else None
-    if expected is not None and expected != int(state["revision"]):
-        raise _goal_conflict_error()
+    goal = await _goal_to_change(job_store, thread_id, user, body)
     if goal["state"] != "paused":
-        # Already active or complete. Active needs nothing; complete needs a new
-        # authorization, which is a set, not a resume.
-        return GoalResponse(
-            thread_id=thread_id, goal=_goal_view(goal), revision=int(goal["revision"])
-        )
+        # Active needs nothing; complete needs a new authorization, which is a set, not a
+        # resume.
+        return _goal_response(thread_id, goal)
     resumed = await job_store.goals.resume_goal(
         thread_id=thread_id, user_id=user["user_id"], revision=int(goal["revision"])
     )
@@ -637,9 +549,7 @@ async def resume_agent_goal(
         "agent_goal_resumed",
         extra={"event": "agent_goal_resumed", "thread_id": thread_id},
     )
-    return GoalResponse(
-        thread_id=thread_id, goal=_goal_view(resumed), revision=int(resumed["revision"])
-    )
+    return _goal_response(thread_id, resumed)
 
 
 @router.delete("/threads/{thread_id}/goal", response_model=GoalClearedResponse)
@@ -651,12 +561,7 @@ async def clear_agent_goal(
 ) -> GoalClearedResponse:
     """Remove the goal, and every automatic round that was queued for it.
 
-    The revision moves and the identity is cleared, so a report written about
-    the removed objective can never match whatever the owner sets next.
-
-    ``revision`` is the goal the owner confirmed removing: one that has moved
-    past it since, edited or replaced from another tab, is refused with a 409
-    rather than removed unseen. Omitted means "whatever it currently says".
+    One that has moved past ``revision`` since is refused with a 409.
     """
     job_store = require_store(store)
     try:

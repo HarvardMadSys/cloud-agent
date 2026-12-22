@@ -34,7 +34,7 @@ from cloud_agent.api.deps import (
     get_owner_directory,
     get_storage,
 )
-from cloud_agent.api.worker import verify_claiming_host
+from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.app import create_app
 from cloud_agent.storage.assembly import Storage
 from cloud_agent_shared.shared_protocol import (
@@ -80,7 +80,7 @@ async def http(pool, monkeypatch):
         "role": "free",
         "authenticated": True,
     }
-    app.dependency_overrides[verify_claiming_host] = lambda: {
+    app.dependency_overrides[authenticate_host] = lambda: {
         "host": _HOST,
         "credential_hash": _HOST_CREDENTIAL,
     }

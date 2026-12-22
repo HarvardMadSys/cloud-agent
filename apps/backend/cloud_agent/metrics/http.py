@@ -15,9 +15,8 @@ if TYPE_CHECKING:
 #: The route of a request no route matched, whatever its path was.
 UNMATCHED = "unmatched"
 
-#: The status class of a request whose client went away before it was answered,
-#: as in the middle of an upload or of an MCP call's approval wait. No response
-#: was sent, so it is no error of the API's (5xx) and no refusal (4xx).
+#: The status class of a request whose client went away before it was answered: neither an error of
+#: the API's nor a refusal.
 CLIENT_DISCONNECT = "client_disconnect"
 
 #: A caller may send any word as a method; the others share the label ``other``.
@@ -41,11 +40,9 @@ HTTP_DURATION = Histogram(
 def _template(scope: Scope) -> str:
     """The full path template of the route that matched ``scope``.
 
-    Routing writes the route into the scope. FastAPI keeps an included router
-    as it was defined, so that route's own path lacks the prefixes of the
-    routers that include it; the context FastAPI writes beside it has them.
-    That context is not public API: a test compares every route's label with
-    its template, and without the context the label is the route's own path.
+    An included router's own path lacks its prefixes; the context FastAPI writes beside it
+
+    has them. That context is not public API: a test compares every route's label.
     """
     route = scope.get("route")
     context = scope.get("fastapi", {}).get("effective_route_context")
@@ -55,11 +52,7 @@ def _template(scope: Scope) -> str:
 
 
 class HttpMetrics:
-    """Record each request when its response starts, and pass every message on as it is.
-
-    The time ends where the response starts, so a stream that stays open for
-    minutes does not read as a slow request. Plain ASGI: nothing is buffered.
-    """
+    """Record each request when its response starts, so a long stream is no slow request."""
 
     def __init__(self, app: ASGIApp) -> None:
         """Wrap ``app``."""
@@ -101,9 +94,8 @@ class HttpMetrics:
                 record(CLIENT_DISCONNECT)
             raise
         except asyncio.CancelledError:
-            # The MCP relay ends a call this way once it hears that its caller
-            # left. A request cancelled for another reason, as when the server
-            # stops, was not the client's doing and is not counted.
+            # The MCP relay ends a call this way once its caller left; any other cancellation is not
+            # counted.
             if left and not recorded:
                 record(CLIENT_DISCONNECT)
             raise
@@ -112,6 +104,3 @@ class HttpMetrics:
             if not recorded:
                 record("5xx")
             raise
-
-
-__all__ = ["CLIENT_DISCONNECT", "HTTP_DURATION", "HTTP_REQUESTS", "UNMATCHED", "HttpMetrics"]

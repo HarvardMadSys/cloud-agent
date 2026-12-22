@@ -9,6 +9,7 @@ that every route the rule names is one it serves, behind the admin gate.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -16,13 +17,12 @@ from fastapi.routing import APIRoute
 
 from cloud_agent.api.deps import verify_admin_access
 from cloud_agent.domain.admin_tokens import (
+    NAME_PATTERN,
     NEVER,
     READS,
-    SCOPES,
     WRITES,
     allows,
     never_reached,
-    valid_name,
 )
 
 
@@ -66,7 +66,7 @@ def admin_routes() -> set[tuple[str, str]]:
 def test_every_write_a_scope_allows_is_a_served_admin_route(admin_routes) -> None:
     missing = sorted(
         f"{method} {path}"
-        for scope in SCOPES
+        for scope in WRITES
         for method, path in WRITES[scope]
         if (method, path) not in admin_routes
     )
@@ -84,7 +84,7 @@ def test_no_scope_reaches_account_administration_or_the_tokens(admin_routes) -> 
     """Approve, withdraw, suspend, delete, erase, role and team changes: a person, always."""
     reached = sorted(
         f"{scope}: {method} {path}"
-        for scope in SCOPES
+        for scope in WRITES
         for method, path in admin_routes
         if never_reached(path) and allows(scope, method, path)
     )
@@ -115,13 +115,13 @@ def test_account_administration_is_among_the_served_routes_refused(admin_routes)
         ("GET", "/admin/agent/admin-tokens"),
     ):
         assert route in admin_routes, route
-        assert not any(allows(scope, *route) for scope in SCOPES), route
+        assert not any(allows(scope, *route) for scope in WRITES), route
 
 
 def test_every_scope_reads_outside_the_families_out_of_reach(admin_routes) -> None:
     reads = [(m, p) for m, p in admin_routes if m in READS and not never_reached(p)]
     assert ("GET", "/admin/agent/runner-hosts") in reads
-    for scope in SCOPES:
+    for scope in WRITES:
         assert all(allows(scope, method, path) for method, path in reads), scope
 
 
@@ -161,7 +161,7 @@ def test_a_write_the_rule_does_not_name_is_refused_to_every_scope(admin_routes) 
     named = set().union(*WRITES.values())
     unnamed = [(m, p) for m, p in admin_routes if m not in READS and (m, p) not in named]
     assert unnamed, "every admin write is open to some token; the rule lists too much"
-    for scope in SCOPES:
+    for scope in WRITES:
         assert not any(allows(scope, method, path) for method, path in unnamed), scope
 
 
@@ -192,4 +192,4 @@ def test_a_prefix_is_matched_as_a_path_segment() -> None:
     ],
 )
 def test_a_name_the_audit_log_can_show_as_it_is(name: str, valid: bool) -> None:
-    assert valid_name(name) is valid
+    assert (re.fullmatch(NAME_PATTERN, name) is not None) is valid

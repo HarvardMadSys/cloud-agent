@@ -34,10 +34,10 @@ class AgentAccess(BaseModel):
 
 
 class AgentAccessDecision(AgentAccess):
-    """An internal decision bound to the exact Gateway user requested."""
+    """An internal decision bound to the exact user requested."""
 
     user_id: str = Field(min_length=1)
 
     def public(self) -> AgentAccess:
-        """Return the decision without repeating the profile's user identifier."""
+        """Return the decision without repeating the user's id."""
         return AgentAccess(allowed=self.allowed, permissions=list(self.permissions))

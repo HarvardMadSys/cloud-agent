@@ -1,11 +1,4 @@
-"""The claim asks GitHub for one token: the runner's read-only clone token.
-
-The sandbox's own repository-scoped write token is gone: git and gh there hold
-a residency's GitHub relay placeholder instead (``github_credential`` on the
-residency). These cases pin what is left: an App that does not cover the
-repository is a settled answer, any other GitHub failure hands the claim back,
-and the claim never carries a GitHub token for the sandbox.
-"""
+"""The claim asks GitHub for one token: the runner's read-only clone token."""
 
 from __future__ import annotations
 

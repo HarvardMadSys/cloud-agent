@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from cloud_agent.schemas import WorkerTurnResourcesRequest
+from cloud_agent.schemas.resources import WorkerTurnResourcesRequest
 from cloud_agent_shared.turn_resources import (
     parse_cpu_capacity,
     summarize_run_resources,

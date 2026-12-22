@@ -1,10 +1,4 @@
-"""The wire shapes of a conversation's File Activity.
-
-Every field says which kind of number it carries, and the module keeps the
-distinctions the feature promises: a count of successfully recorded
-operations, cumulative recorded line churn, a bounded scan window, and a
-delta the record did not carry (``None``, never zero).
-"""
+"""The wire shapes of a conversation's File Activity: ``None`` is not recorded, never zero."""
 
 from __future__ import annotations
 
@@ -30,8 +24,7 @@ MAX_FILE_PAGE = 100
 #: Operations one expansion returns, and the most it may be asked for.
 DEFAULT_OPERATION_PAGE = 40
 MAX_OPERATION_PAGE = 200
-#: Characters of a recorded input text this read asks Postgres for. A longer
-#: write, edit or patch is marked clipped, and its delta stays unknown.
+#: Characters of a recorded input text one read keeps; a longer one's delta is unknown.
 MAX_RECORDED_TEXT = 60_000
 #: Stored event rows one read scans before reporting that it stopped at a bound.
 MAX_SCAN_EVENTS = 20_000
@@ -57,17 +50,13 @@ class FileOperation(BaseModel):
     attempt_no: int
     job_id: str
     turn_no: int
-    seq: int
     at: datetime | None = None
     tool: str
     action: str
     kind: OperationKind
     status: OperationStatus
     path: str | None = None
-    name: str | None = None
     path_basis: PathBasis = "unknown"
-    #: Lines the recorded content or patch adds and removes; None when the
-    #: record did not carry enough to compute it.
     added: int | None = None
     removed: int | None = None
     #: One section of a multi-file patch: its position and the patch's size.
@@ -89,59 +78,45 @@ class FileActivityRow(BaseModel):
 
     path: str
     name: str
-    #: A badge from the extension: a label, never evidence of activity.
+    #: A badge from the extension, never evidence of activity.
     type_label: str
     file_kind: FileKind
-    reads: int = Field(ge=0)
-    writes: int = Field(ge=0)
-    searches: int = Field(ge=0)
-    images: int = Field(ge=0)
-    failed: int = Field(ge=0)
-    pending: int = Field(ge=0)
-    not_recorded: int = Field(ge=0)
-    #: Cumulative recorded churn: a write's content, an edit's own strings, a
-    #: patch's hunk lines, added up across events. Not the current Git diff.
-    added: int = Field(ge=0)
-    removed: int = Field(ge=0)
+    reads: int = 0
+    writes: int = 0
+    searches: int = 0
+    images: int = 0
+    failed: int = 0
+    pending: int = 0
+    not_recorded: int = 0
+    #: Recorded churn summed over events, not the current Git diff.
+    added: int = 0
+    removed: int = 0
     #: Successful write/edit operations whose line count the record did not carry.
-    added_unknown_ops: int = Field(ge=0)
-    removed_unknown_ops: int = Field(ge=0)
-    operations: int = Field(ge=0)
-    events: int = Field(ge=0)
-    subagent_operations: int = Field(ge=0)
-    attempts: int = Field(ge=0)
-    first_at: datetime | None = None
+    added_unknown_ops: int = 0
+    removed_unknown_ops: int = 0
+    operations: int = 0
     last_at: datetime | None = None
 
 
 class FileActivityTotals(BaseModel):
-    """What the scanned window holds — a window, not a claim about all history."""
+    """What the scanned window holds, not a claim about all history."""
 
     model_config = ConfigDict(extra="forbid")
 
     files: int = Field(ge=0)
-    operations: int = Field(ge=0)
-    reads: int = Field(ge=0)
-    writes: int = Field(ge=0)
-    searches: int = Field(ge=0)
-    images: int = Field(ge=0)
     added: int = Field(ge=0)
     removed: int = Field(ge=0)
     #: Files carrying at least one successful write/edit with an unknown side.
     added_unknown_files: int = Field(ge=0)
     removed_unknown_files: int = Field(ge=0)
-    failed: int = Field(ge=0)
-    pending: int = Field(ge=0)
-    not_recorded: int = Field(ge=0)
-    #: File-shaped calls (and searches) with no usable path: counted, unnamed.
+    #: File-shaped calls with no usable path: counted, unnamed.
     unknown_path_operations: int = Field(ge=0)
-    #: Recorded searches whose scope names no file: counted, attached to none.
+    #: Recorded searches whose scope names no file.
     search_unknown_scope: int = Field(ge=0)
-    subagent_operations: int = Field(ge=0)
 
 
 class FileActivityCoverage(BaseModel):
-    """What the read covered, so a bounded window is never called the whole."""
+    """What the read covered."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -150,20 +125,6 @@ class FileActivityCoverage(BaseModel):
     events_scanned: int = Field(ge=0)
     #: The scan stopped at its bound: older operations are not in this view.
     events_capped: bool = False
-    window_first_at: datetime | None = None
-    window_last_at: datetime | None = None
-
-
-class FileActivitySemantics(BaseModel):
-    """What the numbers are — and are not — so nothing implies the rest."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    line_changes: Literal["cumulative_recorded"] = "cumulative_recorded"
-    net_git_diff: Literal["not_read"] = "not_read"
-    search_scope: Literal["explicit_path_only"] = "explicit_path_only"
-    image_evidence: Literal["explicit_only"] = "explicit_only"
-    counts: Literal["successful_operations"] = "successful_operations"
 
 
 class FileActivityView(BaseModel):
@@ -171,18 +132,12 @@ class FileActivityView(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    thread_id: str
     generated_at: datetime
-    sort: SortKey
-    filter: FilterKey
-    q: str
     totals: FileActivityTotals
     #: Files each filter would show under the current search.
     filter_counts: dict[str, int]
     coverage: FileActivityCoverage
-    semantics: FileActivitySemantics = Field(default_factory=FileActivitySemantics)
     files: list[FileActivityRow] = Field(default_factory=list)
-    has_more: bool = False
     next_cursor: str | None = None
 
 
@@ -191,20 +146,13 @@ class FileOperationsPage(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    thread_id: str
-    path: str
     total: int = Field(ge=0)
     operations: list[FileOperation] = Field(default_factory=list)
-    has_earlier: bool = False
     next_cursor: str | None = None
 
 
 class FileActivityCursor(BaseModel):
-    """Where a page ended, so the next one continues exactly.
-
-    The tuple is the page's own total order: its numeric key, its text key and
-    the path that always breaks a tie.
-    """
+    """Where a page ended: its last row's :func:`~.aggregate.order_key`."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -212,7 +160,6 @@ class FileActivityCursor(BaseModel):
     sort_number: int = 0
     key: str = ""
     path: str
-    last_at: datetime | None = None
 
 
 class OperationsCursor(BaseModel):
@@ -221,6 +168,5 @@ class OperationsCursor(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     scope: str
-    path: str
     at: datetime | None = None
     event_id: int

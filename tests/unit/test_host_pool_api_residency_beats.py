@@ -1,8 +1,4 @@
-"""The residencies a heartbeat extends and releases.
-
-A beat extends its live members' residencies in one batch and offers for
-release only those still open. These cases reuse the pool suite's fake store.
-"""
+"""The residencies a heartbeat extends and releases."""
 
 from __future__ import annotations
 
@@ -117,7 +113,7 @@ async def test_every_live_member_of_a_beat_is_extended_in_one_batch(residency_cl
 async def test_a_failed_residency_beat_is_never_answered_as_lost():
     """The host tears a sandbox down on a lost answer; a database failure is not one."""
 
-    from cloud_agent.schemas import HostHeartbeatRequest
+    from cloud_agent.schemas.hosts import HostHeartbeatRequest
 
     store = FakeHostPoolStore()
     store.seed("runner-a", credential_hash="credential-hash", enrolled=True)

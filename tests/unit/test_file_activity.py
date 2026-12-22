@@ -1,10 +1,4 @@
-"""File Activity's reducer: what a record proves, and what it does not.
-
-These are the rules the feature must not quietly break, each asserted against a
-recorded shape from a pinned runtime rather than against a made-up one:
-evidence-only classification, unknown-not-zero deltas, lexical path
-normalization, per-call dedup, and totals that never pretend to be pages.
-"""
+"""File Activity's reducer: what a record proves, and what it does not."""
 
 from __future__ import annotations
 
@@ -18,23 +12,24 @@ from typing import Any
 import pytest
 
 import cloud_agent.file_activity.normalize as normalize_module
+from cloud_agent.domain.cursors import decode_cursor
 from cloud_agent.file_activity.aggregate import (
     build_operations_page,
     build_view,
     group_files,
     sort_rows,
 )
-from cloud_agent.file_activity.cursor import CursorError, decode_cursor, encode_cursor, list_scope
 from cloud_agent.file_activity.models import (
+    FileActivityCoverage,
     FileActivityCursor,
     FileOperation,
     OperationsCursor,
 )
 from cloud_agent.file_activity.normalize import (
     ACTION_TOOL_NAMES,
+    CodexNotification,
     _diff_deltas,
     classify,
-    codex_operations,
     file_labels,
     line_count,
     normalize_path,
@@ -45,6 +40,12 @@ from cloud_agent.file_activity.scan import scan_operations
 from cloud_agent.storage._sql.file_activity import ACTION_TOOL_NAMES as SQL_TOOL_NAMES
 
 NOW = datetime(2026, 10, 31, 9, 0, tzinfo=UTC)
+
+
+def codex_operations(payload: dict[str, Any], cwd: str | None) -> list[FileOperation]:
+    """The operations one raw row alone proves."""
+    notification = CodexNotification.read(payload)
+    return [] if notification is None else notification.operations(cwd)
 
 
 def op(
@@ -68,14 +69,12 @@ def op(
         attempt_no=attempt,
         job_id=f"job-{attempt}",
         turn_no=attempt,
-        seq=event,
         at=at or NOW,
         tool="Read",
         action=kind,
         kind=kind,
         status=status,
         path=path,
-        name=path.rsplit("/", 1)[-1] if path else None,
         added=added,
         removed=removed,
         subagent=subagent,
@@ -191,11 +190,7 @@ def test_a_failed_write_has_no_delta_and_no_success():
     [("skipped", "skipped"), ("cancelled", "cancelled"), (None, "failed"), ("other", "failed")],
 )
 def test_an_error_the_adapter_marked_is_not_a_failure(native_status, status):
-    """An edit with nothing to change, or a call stopped on purpose, did not fail.
-
-    The status comes from the result's recorded ``native_tool_status``, so a
-    plain error stays failed; none of them changed the file or counts as a write.
-    """
+    """An edit with nothing to change, or a call stopped on purpose, did not fail."""
     payload = {
         "id": 1,
         "attempt_id": 1,
@@ -463,7 +458,7 @@ def test_codex_file_change_reads_only_its_own_notification():
         "attempt_id": 1,
         "job_id": "j",
         "file_change_method": "item/completed",
-        "file_change": __import__("json").dumps(item),
+        "file_change": json.dumps(item),
     }
     built = codex_operations(payload, "/w")
     by_path = {o.path: o for o in built}
@@ -502,8 +497,8 @@ def test_the_same_call_recorded_twice_counts_once():
             "input": {"file_path": "a.py"},
         },
     }
-    result = scan_operations([row, row], thread_id="t")
-    assert len(result.operations) == 1
+    operations = scan_operations([row, row])
+    assert len(operations) == 1
 
 
 def test_two_calls_with_their_own_ids_are_two_reads():
@@ -523,9 +518,9 @@ def test_two_calls_with_their_own_ids_are_two_reads():
             },
         }
 
-    result = scan_operations([row(1, "a"), row(2, "b")], thread_id="t")
-    assert len(result.operations) == 2
-    assert group_files(result.operations)[0].reads == 2
+    operations = scan_operations([row(1, "a"), row(2, "b")])
+    assert len(operations) == 2
+    assert group_files(operations)[0].reads == 2
 
 
 def test_relative_paths_resolve_against_their_own_attempts_cwd():
@@ -548,9 +543,9 @@ def test_relative_paths_resolve_against_their_own_attempts_cwd():
             "input": {"file_path": "a.py"},
         },
     }
-    result = scan_operations([lifecycle, use], thread_id="t")
-    assert result.operations[0].path == "/one/a.py"
-    assert result.operations[0].path_basis == "cwd_relative"
+    operations = scan_operations([lifecycle, use])
+    assert operations[0].path == "/one/a.py"
+    assert operations[0].path_basis == "cwd_relative"
 
 
 def test_filter_counts_and_totals_describe_the_search_not_the_page():
@@ -562,16 +557,12 @@ def test_filter_counts_and_totals_describe_the_search_not_the_page():
         ]
     )
     view = build_view(
-        thread_id="t",
         operations=[
             op("/w/a.py", "read", call="a"),
             op("/w/a.py", "write", added=5, call="b", event=3),
             op("/w/b.py", "search", call="c", event=5),
         ],
-        turns=1,
-        attempts=1,
-        events_scanned=6,
-        capped=False,
+        coverage=FileActivityCoverage(turns=2, attempts=3, events_scanned=6, events_capped=False),
         sort="active",
         filter_key="all",
         q="",
@@ -579,9 +570,9 @@ def test_filter_counts_and_totals_describe_the_search_not_the_page():
         limit=1,
         scope="s",
     )
-    assert view.totals.files == 2 and view.totals.operations == 3
+    assert view.totals.files == 2
     assert view.filter_counts == {"all": 2, "read": 1, "written": 1, "searched": 1, "images": 0}
-    assert len(view.files) == 1 and view.has_more is True
+    assert len(view.files) == 1 and view.next_cursor is not None
     assert rows  # grouping is the same input the view used
 
 
@@ -603,14 +594,6 @@ def test_a_retry_attempt_keeps_both_real_operations():
         [op("/w/a.py", "read", call="a", attempt=1), op("/w/a.py", "read", call="b", attempt=2)]
     )
     assert rows[0].reads == 2
-    assert rows[0].attempts == 2
-
-
-def test_superseded_and_subagent_operations_are_marked_not_dropped():
-    operation = op("/w/a.py", "read").model_copy(update={"superseded": True, "subagent": True})
-    row = group_files([operation])[0]
-    assert operation.superseded is True
-    assert row.subagent_operations == 1
 
 
 def test_every_sort_is_total_and_deterministic():
@@ -635,12 +618,10 @@ def test_paging_never_repeats_or_skips_a_file():
     cursor = None
     for _ in range(10):
         view = build_view(
-            thread_id="t",
             operations=operations,
-            turns=1,
-            attempts=1,
-            events_scanned=7,
-            capped=False,
+            coverage=FileActivityCoverage(
+                turns=2, attempts=3, events_scanned=7, events_capped=False
+            ),
             sort="path",
             filter_key="all",
             q="",
@@ -649,7 +630,7 @@ def test_paging_never_repeats_or_skips_a_file():
             scope="s",
         )
         seen.extend(row.path for row in view.files)
-        if not view.has_more:
+        if view.next_cursor is None:
             break
         cursor = decode_cursor(view.next_cursor, FileActivityCursor, "s")
     assert seen == [f"/w/f{index:02d}.py" for index in range(7)]
@@ -662,7 +643,7 @@ def test_operations_page_keeps_retries_and_reads_apart():
         op("/w/b.py", "read", call="c", event=5, at=NOW),
     ]
     page = build_operations_page(
-        thread_id="t", path="/w/a.py", operations=operations, cursor=None, limit=10, scope="s"
+        path="/w/a.py", operations=operations, cursor=None, limit=10, scope="s"
     )
     assert page.total == 2
     assert [operation.call_id for operation in page.operations] == ["b", "a"]
@@ -674,39 +655,20 @@ def test_operations_page_continues_without_repeating():
         for index in range(5)
     ]
     first = build_operations_page(
-        thread_id="t", path="/w/a.py", operations=operations, cursor=None, limit=2, scope="s"
+        path="/w/a.py", operations=operations, cursor=None, limit=2, scope="s"
     )
     cursor = decode_cursor(first.next_cursor, OperationsCursor, "s")
     rest = build_operations_page(
-        thread_id="t", path="/w/a.py", operations=operations, cursor=cursor, limit=10, scope="s"
+        path="/w/a.py", operations=operations, cursor=cursor, limit=10, scope="s"
     )
     ids = [operation.event_id for operation in first.operations + rest.operations]
     assert ids == [4, 3, 2, 1, 0]
 
 
-def test_a_cursor_is_bound_to_its_scope():
-    cursor = encode_cursor(
-        FileActivityCursor(scope=list_scope(thread="a"), sort_number=1, key="", path="/w/a.py")
-    )
-    assert decode_cursor(cursor, FileActivityCursor, list_scope(thread="a")) is not None
-    with pytest.raises(CursorError):
-        decode_cursor(cursor, FileActivityCursor, list_scope(thread="b"))
-
-
-def test_a_malformed_or_oversized_cursor_is_refused():
-    for value in ("", "not-base64!!", "e30", "x" * 3000):
-        with pytest.raises(CursorError):
-            decode_cursor(value, FileActivityCursor, "s")
-
-
-def test_coverage_reports_its_window_and_cap():
+def test_coverage_reports_its_events_and_cap():
     view = build_view(
-        thread_id="t",
         operations=[op("/w/a.py")],
-        turns=2,
-        attempts=3,
-        events_scanned=4,
-        capped=True,
+        coverage=FileActivityCoverage(turns=2, attempts=3, events_scanned=4, events_capped=True),
         sort="active",
         filter_key="all",
         q="",
@@ -714,11 +676,9 @@ def test_coverage_reports_its_window_and_cap():
         limit=10,
         scope="s",
     )
-    assert view.coverage.turns == 2
-    assert view.coverage.attempts == 3
+    assert (view.coverage.turns, view.coverage.attempts) == (2, 3)
     assert view.coverage.events_scanned == 4
     assert view.coverage.events_capped is True
-    assert view.coverage.window_first_at == NOW
 
 
 # ── Review regressions ──────────────────────────────────────────────────────
@@ -735,7 +695,7 @@ def _codex_row(event_id: int, seq: int, method: str, item: dict) -> dict:
             "seq": seq,
             "job_id": "j",
             "file_change_method": method,
-            "file_change": __import__("json").dumps(notification),
+            "file_change": json.dumps(notification),
         },
     }
 
@@ -758,9 +718,9 @@ def test_one_codex_item_announced_three_times_is_one_operation():
         _codex_row(2, 2, "item/updated", item_updated),
         _codex_row(3, 3, "item/completed", item_completed),
     ]
-    result = scan_operations(rows, thread_id="t")
-    assert len(result.operations) == 1
-    operation = result.operations[0]
+    operations = scan_operations(rows)
+    assert len(operations) == 1
+    operation = operations[0]
     # The completed notification is the one that counts, with its own churn.
     assert operation.status == "succeeded"
     assert (operation.added, operation.removed) == (2, 1)
@@ -774,9 +734,9 @@ def test_a_duplicated_completed_codex_item_counts_once():
         "changes": [{"path": "b.py", "kind": {"type": "add"}, "diff": "+x\n+y\n"}],
     }
     rows = [_codex_row(1, 1, "item/completed", item), _codex_row(2, 2, "item/completed", item)]
-    result = scan_operations(rows, thread_id="t")
-    assert len(result.operations) == 1
-    assert result.operations[0].added == 2
+    operations = scan_operations(rows)
+    assert len(operations) == 1
+    assert operations[0].added == 2
 
 
 def test_two_codex_items_with_their_own_ids_stay_two_operations():
@@ -791,9 +751,9 @@ def test_two_codex_items_with_their_own_ids_stay_two_operations():
         _codex_row(1, 1, "item/completed", first),
         _codex_row(2, 2, "item/completed", second),
     ]
-    result = scan_operations(rows, thread_id="t")
+    operations = scan_operations(rows)
     # No attempt recorded a cwd, so the relative paths stay relative.
-    assert sorted(op.path for op in result.operations if op.path) == ["a.py", "b.py"]
+    assert sorted(op.path for op in operations if op.path) == ["a.py", "b.py"]
 
 
 def test_a_clipped_codex_notification_is_reported_not_dropped():
@@ -811,12 +771,12 @@ def test_a_clipped_codex_notification_is_reported_not_dropped():
             "file_change_clipped": True,
         },
     }
-    result = scan_operations([row], thread_id="t")
-    assert len(result.operations) == 1
+    operations = scan_operations([row])
+    assert len(operations) == 1
     # The item is known, its files are not: no path is invented, and the
     # projection's clip is carried so the UI can say so.
-    assert result.operations[0].path is None
-    assert result.operations[0].status == "succeeded"
+    assert operations[0].path is None
+    assert operations[0].status == "succeeded"
 
 
 def test_codex_change_without_a_diff_keeps_both_sides_unknown():
@@ -917,12 +877,7 @@ def _announced(event_id: int, method: str, item: dict, *, projected: bool) -> di
 
 @pytest.mark.parametrize("projected", [True, False], ids=["projected", "body-only"])
 def test_a_read_decodes_each_codex_body_at_most_once(monkeypatch, projected):
-    """An item's rows are told apart by the projection's own item fields.
-
-    So a read decodes only each item's newest body, once. A row the projection
-    names no item for is decoded to find its id, and that decode is the one its
-    change list is read from.
-    """
+    """An item's rows are told apart by the projection's own item fields."""
     counting = _CountingJson()
     monkeypatch.setattr(normalize_module, "json", counting)
     rows: list[dict] = []
@@ -939,8 +894,8 @@ def test_a_read_decodes_each_codex_body_at_most_once(monkeypatch, projected):
             }
             rows.append(_announced(3 * n + offset + 1, method, item, projected=projected))
         newest.append(rows[-1]["payload"]["file_change"])
-    result = scan_operations(rows, thread_id="t")
-    assert [(op.status, op.added) for op in result.operations] == [("succeeded", 3)] * 3
+    operations = scan_operations(rows)
+    assert [(op.status, op.added) for op in operations] == [("succeeded", 3)] * 3
     assert max(counting.decoded.values()) == 1
     if projected:
         assert sorted(counting.decoded) == sorted(newest)
@@ -1118,15 +1073,7 @@ def _codex_item_rows(rng: random.Random, first_event: int, attempt: int) -> list
 
 
 def _reducer_corpus(seed: int) -> list[dict]:
-    """A fixed-seed conversation of Claude-style calls and Codex notifications.
-
-    It is only as fixed as the draws of ``random.Random(seed)``. Python promises
-    only that ``random()`` repeats its sequence for a seed; ``choice``,
-    ``randint`` and ``randrange`` may draw differently after an interpreter
-    upgrade, which would change the corpora, and so the recorded digests, with
-    the reducer untouched. A change that only upgrades the interpreter then
-    re-records them.
-    """
+    """A fixed-seed conversation of Claude-style calls and Codex notifications."""
     rng = random.Random(seed)
     rows: list[dict] = []
     event = 1
@@ -1155,7 +1102,7 @@ def _reducer_corpus(seed: int) -> list[dict]:
 def _reduced(seed: int) -> dict[str, Any]:
     """Everything the reducer derives from one corpus, as plain JSON."""
     rows = _reducer_corpus(seed)
-    result = scan_operations(rows, thread_id="t")
+    operations = scan_operations(rows)
     cwds = {1: "/w1", 2: "/w2"}
     one_row_at_a_time = [
         [
@@ -1169,10 +1116,7 @@ def _reduced(seed: int) -> dict[str, Any]:
         if row["event_type"] == "raw"
     ]
     return {
-        "operations": [operation.model_dump(mode="json") for operation in result.operations],
-        "events_scanned": result.events_scanned,
-        "attempts": result.attempts,
-        "turns": result.turns,
+        "operations": [operation.model_dump(mode="json") for operation in operations],
         "codex_operations": one_row_at_a_time,
     }
 
@@ -1182,29 +1126,17 @@ def _reduction_digest(reduced: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(reduced, sort_keys=True).encode()).hexdigest()
 
 
-#: SHA-256 of each corpus's reduction, as :func:`_reduction_digest` computes it.
-#: The test below says what they pin and how to re-record them.
+#: SHA-256 of each corpus's reduction.
 _RECORDED_REDUCTIONS: dict[int, str] = {
-    0: "5dee9c46568673b04ae941206b3ab6a6a67d71e925ba6049930adb2ac83d4446",
-    1: "1ceab7b2846e66a35faedd4c199fd4ac1cf0a85bf3c836489d4551d079d936ac",
-    2: "7939fce17fcfbed309ba241d16ba4fa3061e33b9f3a5e0b088c4e6aae237873a",
-    3: "97a2c7feda7b4e8b45f8eeaed5a2642a85442abf6eae65e1d7fee020c207dc22",
+    0: "c778e5c38a347b6539595aca82bd9d0b6c258cd77da83e69963645a512742354",
+    1: "b4a1fb8dcb93e3ee1724f9d3ac241a4170261b30f4eff5be96a7a091db9061b0",
+    2: "d331e684b5ddd61385f0c74b6babda16620d6d23a6d5744a1d0267d7bdbd3a48",
+    3: "d2b97bd74cc161005196775782530fa528b7330e058efc6a77683993f4aa0693",
 }
 
 
-def test_decoding_each_codex_body_once_changes_no_operation():
-    """Decoding each Codex body once changes no operation, its order, or a row's reading.
-
-    The digests pin that refactor (#1311) against dev 94e6c509, whose
-    reducer decoded every Codex body once per row and again for the newest
-    row. They show the output did not move, not that it is right, so
-    re-recording them is expected when a change moves the output on purpose:
-    compare ``_reduced(seed)`` before and after to see what moved, paste what
-    ``uv run python -c "from tests.unit.test_file_activity import print_reduction_digests; print_reduction_digests()"``
-    prints over :data:`_RECORDED_REDUCTIONS`, and say here what they pin from
-    then on. If the digests fail after an interpreter upgrade alone, the
-    corpora moved, not the reducer: see :func:`_reducer_corpus`.
-    """
+def test_the_recorded_corpora_reduce_to_the_same_operations():
+    """Pins the reducer's output, not that it is right."""
     reductions = {seed: _reduced(seed) for seed in sorted(_RECORDED_REDUCTIONS)}
     digests = {seed: _reduction_digest(reduced) for seed, reduced in reductions.items()}
     assert digests == _RECORDED_REDUCTIONS

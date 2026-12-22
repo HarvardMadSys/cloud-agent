@@ -1,10 +1,4 @@
-"""The metrics endpoint: what it says, what it never says, and where it is not.
-
-The endpoint is on a listener of its own, so the first thing checked is that
-the application behind the public edge has no route for it. The rest is what a
-scrape holds: fixed names, labels with nothing a user supplies in them, and an
-answer whether or not the database gives one.
-"""
+"""The metrics endpoint: what it says, what it never says, and where it is not."""
 
 from __future__ import annotations
 
@@ -303,11 +297,7 @@ def create():
 
 
 async def test_the_api_keeps_its_access_log_beside_the_listener(tmp_path) -> None:
-    """Both servers share uvicorn's process-wide loggers, so this runs the image's command.
-
-    The listener is configured last here, during the API's startup, and a
-    scrape comes before the logged request: either could silence the log.
-    """
+    """Both servers share uvicorn's process-wide loggers, so this runs the image's command."""
     api_port, metrics_port = _free_port(), _free_port()
     (tmp_path / "served.py").write_text(_SERVED.format(port=metrics_port))
     dockerfile = (ROOT / "deploy/control-plane/Dockerfile").read_text()

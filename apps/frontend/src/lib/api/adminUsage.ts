@@ -6,13 +6,12 @@ const USAGE = '/admin/agent/usage';
 /** An unreported metric is null, never zero. */
 type AdminUsageTotals = AgentUsageTotalsApi;
 
-type AdminUsageUnknownRows = Record<Exclude<keyof AdminUsageTotals, 'calls'>, number>;
+type AdminUsageUnknownRows = Record<keyof AdminUsageTotals, number>;
 
 export interface AdminUsageAggregate {
   run_count: number;
   totals: AdminUsageTotals | null;
   unknown_rows: AdminUsageUnknownRows | null;
-  oldest_queried_at: string | null;
   status_counts: Record<AgentUsageStatus, number>;
   active_runs: number;
 }

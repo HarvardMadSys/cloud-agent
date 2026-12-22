@@ -54,7 +54,7 @@ class _Accounts:
 async def mail(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "test-mail-admin")
     # Only Tencent SES refuses a message by its shape.
-    monkeypatch.setattr(delivery, "_provider", lambda: "smtp")
+    monkeypatch.setattr(delivery, "text_setting", lambda key: "smtp")
     accounts = _Accounts()
     app = FastAPI()
     app.state.storage = SimpleNamespace(local_accounts=accounts)

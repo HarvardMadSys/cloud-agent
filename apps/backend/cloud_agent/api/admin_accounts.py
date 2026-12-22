@@ -1,28 +1,8 @@
 """Local account administration: ``/v1/admin/accounts``.
 
-Who may sign in and who may use Agent, nothing else: no API keys, billing,
-model roles or Gateway operations. An administrator is an account holding
-current local ``agent.admin``, or the deployment's ``ADMIN_TOKEN``; a Gateway
-role confers nothing here.
-
-Every action names the version the administrator read and is refused with 409
-when the account has changed since. The change, its new version and its audit
-row commit in one transaction. An action that takes Agent use away (revoke,
-suspend, delete) then stops the account's queued, running and resident work;
-if that step fails, the enforcement pass repeats it within its interval.
-
-As in HybridInference (``routers/admin/users.py``, ``signup_domains.py``,
-``login_events.py``), an approval or rejection mails the account, the list
-searches identifiers and names, an administrator keeps a private note and the
-message a suspended account is shown, the signup domain allowlist is edited
-here, and sign-in events are purged by age or by account. A deleted account
-is resumed (sign-in only; Agent use needs a fresh approval) or erased. The
-console calls ``delete`` *Close account* and ``resume`` *Reopen account*; the
-action names and the stored ``deleted`` state stay as they are.
-
-Before an action is confirmed the console reads what it would reach
-(``/{id}/impact``), and before the sign-in provider's issuer changes, how many
-accounts are linked at the current one (``/provider-links``).
+Every action names the version the administrator read, and is refused with 409 when the
+account has changed since. One that takes Agent use away then stops the account's work;
+the enforcement pass repeats that step if it fails.
 """
 
 from __future__ import annotations
@@ -107,12 +87,7 @@ async def list_accounts(
     team: str | None = Query(None, min_length=1, max_length=128),
     _admin: str = Depends(verify_admin_access),
 ) -> AdminAccountsResponse:
-    """One page of accounts, newest first, filtered and searched, with counts per state.
-
-    ``q`` matches an email, login name, phone number or name anywhere, or an
-    account id by its prefix; ``team`` keeps that team's active members. Each
-    account names the active teams it is in.
-    """
+    """One page of accounts, newest first, filtered and searched, with counts per state."""
     accounts = local_accounts(request)
     records, total = await accounts.list_accounts(
         admission_status=status,
@@ -131,11 +106,7 @@ async def list_accounts(
 
 
 async def _listed(accounts: Any, records: list[Any]) -> list[AccountEntry]:
-    """The accounts as the list shows them: each with its teams and its last activity.
-
-    An application waiting for review also names the other accounts that have
-    its name, so a reviewer sees one that may pose as someone already here.
-    """
+    """The accounts with their teams, last activity and, while in review, namesakes."""
     ids = [record.id for record in records]
     teams = await accounts.team_memberships(ids)
     active = await accounts.last_activity(ids)
@@ -156,9 +127,6 @@ async def _listed(accounts: Any, records: list[Any]) -> list[AccountEntry]:
     ]
 
 
-# ── Static paths, before the parameterized ones ─────────────────────────
-
-#: The most accounts one lookup names: a page of any admin table.
 LOOKUP_LIMIT = 200
 
 
@@ -168,12 +136,7 @@ async def lookup_accounts(
     ids: list[str] = Query(..., min_length=1, max_length=LOOKUP_LIMIT, alias="id"),
     _admin: str = Depends(verify_admin_access),
 ) -> AccountLookupResponse:
-    """The accounts behind ids that other admin pages show, in the order asked.
-
-    Activity, Sandboxes, Usage and a review's reviewer carry only an account
-    id; this names them as Admin → Users does. An ``admin:`` actor prefix is
-    read as its account, and an id with no account is left out.
-    """
+    """The accounts behind ids that other admin pages show, in the order asked."""
     wanted = [
         account_id
         for account_id in dict.fromkeys(_actor_account(value) or value for value in ids)
@@ -193,13 +156,7 @@ async def provider_links(
     issuer: str = Query(..., min_length=1, max_length=MAX_ISSUER_CHARS),
     admin: str = Depends(verify_admin_access),
 ) -> ProviderLinksResponse:
-    """The accounts linked to the sign-in provider at ``issuer``, read-only.
-
-    A link is the issuer and the subject together, so changing the Issuer
-    setting from ``issuer`` leaves these links matching nothing: the review
-    of that change shows how many accounts, how many administrators, how many
-    have no other way to sign in, and whether the administrator asking is one.
-    """
+    """The accounts linked to the sign-in provider at ``issuer``, read-only."""
     counted = await require_store(app_storage(request)).admin_account_impact.provider_links(
         issuer.strip(), _actor_account(admin)
     )
@@ -296,9 +253,6 @@ async def remove_signup_domain(
     return _domains_response(await accounts.list_signup_domains())
 
 
-# ── One account ─────────────────────────────────────────────────────────
-
-
 @router.get("/{account_id}", response_model=AccountEntry)
 async def read_account(
     account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
@@ -320,12 +274,7 @@ async def change_account(
     background: BackgroundTasks,
     admin: str = Depends(verify_admin_access),
 ) -> AccountEntry:
-    """Apply one action at the version the administrator read.
-
-    What the administrator address list would grant back is refused in the
-    action's own transaction (``listed_admin_address``; see
-    :func:`cloud_agent.domain.accounts.refuse_undone_by_admin_list`).
-    """
+    """Apply one action at the version the administrator read."""
     reason = (body.reason or "").strip() or None
     result = await local_accounts(request).apply_admin_action(
         account_id=account_id,
@@ -337,8 +286,7 @@ async def change_account(
         admin_ip=get_client_ip(request),
     )
     if result.edit.ends_access:
-        # Committed already. The pass runs once the answer is sent, and the
-        # enforcement pass repeats whatever it leaves undone.
+        # Committed already; the enforcement pass repeats whatever this leaves undone.
         background.add_task(
             _terminate,
             require_store(app_storage(request)),
@@ -371,10 +319,7 @@ async def annotate_account(
     request: Request,
     admin: str = Depends(verify_admin_access),
 ) -> AccountEntry:
-    """Set the private administrator note and the message a suspended account is shown.
-
-    A field left out is unchanged; an empty one is cleared.
-    """
+    """Set the administrator note and the suspension message; an omitted field is unchanged."""
     fields = frozenset(body.model_fields_set & {"admin_note", "suspension_message"})
     if not fields:
         raise typed_error(422, "nothing_to_change", "Give admin_note or suspension_message.")
@@ -402,11 +347,7 @@ async def set_account_running_turns(
     request: Request,
     admin: str = Depends(verify_admin_access),
 ) -> AccountEntry:
-    """Set how many turns the account may run at once, in place of the deployment's cap.
-
-    ``default`` removes the account's own cap, ``unlimited`` sets no limit, and
-    ``limited`` takes ``limit``. A lower cap stops no running turn.
-    """
+    """Set the account's own cap on running turns; a lower one stops no running turn."""
     stored = {"default": None, "unlimited": 0, "limited": body.limit}[body.mode]
     record = await local_accounts(request).set_running_turns_cap(
         account_id=account_id,
@@ -437,12 +378,7 @@ async def account_login_events(
 async def account_credentials(
     account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
 ) -> ConnectedCredentialsResponse:
-    """What the account has connected that holds a credential, never the credential.
-
-    Its model keys, the vendor sign-ins kept for its chats, its GitHub and
-    GitLab connections, its MCP connections and its SSH servers. Read-only:
-    nothing here uses, changes or revokes one. 404 for an id no account has.
-    """
+    """What the account has connected that holds a credential, never the credential."""
     if await local_accounts(request).get_account(account_id) is None:
         raise AccountNotFound(account_id)
     listed = await connected_credentials(require_store(app_storage(request)), account_id=account_id)
@@ -455,12 +391,7 @@ async def account_credentials(
 async def account_impact(
     account_id: str, request: Request, _admin: str = Depends(verify_admin_access)
 ) -> AccountImpactResponse:
-    """What withdrawing access, suspending, closing or erasing the account would reach now.
-
-    Counted for the confirmation step, from the rows the termination pass and
-    erasure's own checks read. Read-only: nothing is locked, changed or
-    audited. 404 for an id no account has.
-    """
+    """What withdrawing access, suspending, closing or erasing the account would reach now."""
     if await local_accounts(request).get_account(account_id) is None:
         raise AccountNotFound(account_id)
     counted = await require_store(app_storage(request)).admin_account_impact.account_impact(
@@ -482,9 +413,7 @@ async def erase_account(
 ) -> EraseAccountResponse:
     """Erase a deleted account and all its Agent data; its id typed out again confirms it.
 
-    Sandbox deletion archives stay in the deployment's bucket, which the
-    control plane may not delete from; their keys come back (and are in the
-    audit row) for the operator's retention policy.
+    Sandbox deletion archives stay in the bucket; their keys come back for the operator.
     """
     if body.confirm.strip() != account_id:
         raise typed_error(400, "confirmation_mismatch", "Type the account id to confirm.")
@@ -524,11 +453,7 @@ async def transfer_team(
     request: Request,
     admin: str = Depends(verify_admin_access),
 ) -> OwnedTeamsResponse:
-    """Hand a deleted account's team to one of its members, so erasure leaves the team intact.
-
-    A deleted owner cannot sign in to transfer its teams, and erasure refuses
-    (``team_transfer_required``) while it owns one that others use.
-    """
+    """Hand a deleted account's team to one of its members, so erasure leaves the team intact."""
     teams = await local_accounts(request).transfer_owned_team(
         account_id=account_id,
         team_id=team_id,
@@ -548,6 +473,3 @@ async def _terminate(storage: Any, account_id: str, generation: int) -> None:
             exc_info=True,
             extra={"event": "agent_owner_access_termination_deferred", "user_id": account_id},
         )
-
-
-__all__ = ["router"]

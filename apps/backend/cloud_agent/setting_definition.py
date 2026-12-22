@@ -1,8 +1,4 @@
-"""One administrator setting's definition and the rules its values must meet.
-
-Kept apart from the registry in :mod:`cloud_agent.settings`, which lists every
-setting and owns the stored snapshot, and re-exported from it.
-"""
+"""One administrator setting's definition and the rules its values must meet."""
 
 from __future__ import annotations
 
@@ -20,30 +16,24 @@ if TYPE_CHECKING:
 
 SettingValue = str | int | float | bool
 SettingKind = Literal["string", "boolean", "integer", "number"]
-#: When a saved value reaches the code that uses it. ``unverified`` is the
-#: default and makes no promise; every other mode names a checked reader.
+#: When a saved value reaches the code that uses it; ``unverified`` makes no promise.
 ApplyMode = Literal["next_operation", "new_session", "restart", "host_reenroll", "unverified"]
 
 
 class InvalidSetting(ValueError):
-    """A value one setting refuses. ``key`` names the setting; nothing names the value."""
+    """A value one setting refuses, named by ``key``; nothing names the value."""
 
     def __init__(self, key: str, message: str) -> None:
-        """Keep the refused setting's key beside a message that holds no supplied data."""
         super().__init__(message)
         self.key = key
 
 
 class SettingTooShort(InvalidSetting):
-    """A value shorter than its setting's minimum length; otherwise acceptable."""
+    """A value shorter than its setting's minimum length, otherwise acceptable."""
 
 
 class RefusedSettingKept(InvalidSetting):
-    """A saved value its setting now refuses, kept because its default is elsewhere.
-
-    Raised only for a setting with ``keep_refused_saved_value``: its reader
-    refuses the kept value, so nothing is sent until it is replaced.
-    """
+    """A saved value refused now but kept, as its setting's ``keep_refused_saved_value`` asks."""
 
 
 class SettingsRevisionConflict(Exception):
@@ -65,58 +55,49 @@ class Setting:
     label: str
     category: str
     default: SettingValue
-    kind: SettingKind = "string"
-    env: str | None = None
-    #: What the administrator needs to know beyond the label, in one short
-    #: sentence of plain words; empty says nothing. The rest goes in ``guide``.
-    description: str = ""
-    #: The guide section that explains the setting at length, as
-    #: ``page.md#section`` under ``docs/developer``. The admin page links to it
-    #: as "Learn more"; empty links nowhere.
-    guide: str = ""
     minimum: float | None = None
     maximum: float | None = None
+    env: str | None = None
+    #: What the administrator needs to know beyond the label, in one short sentence.
+    description: str = ""
+    #: The section that explains the setting, as ``page.md#section`` under ``docs/developer``.
+    guide: str = ""
     choices: tuple[str, ...] = ()
     secret: bool = False
     url: bool = False
     minimum_bytes: int = 0
-    #: An empty environment value is imported as empty instead of meaning
-    #: "unset". Only for a text setting whose empty value is itself a choice;
-    #: its compose entry then defaults with ``${NAME-value}``, never ``:-``.
-    empty_env_imports: bool = False
     #: A URL the code that uses it requires to be HTTPS, with no query.
     https_only: bool = False
-    #: Also takes ``mailto:`` and one address: a support address is as likely
-    #: as a support page. One plain address only: header fields would let the
-    #: link prefill a message the user did not write.
+    #: Also takes ``mailto:`` and one address, without header fields, which could prefill a message.
     mailto: bool = False
-    #: This setting's own rule for its text, after its length, choices and URL
-    #: shape. It is given every such value, so it says whether empty is valid.
+    #: The setting's own rule for its text; it says whether empty is valid.
     check: Callable[[str], bool] | None = None
     #: What a valid value looks like, added to the message that refuses one.
     hint: str = ""
-    #: When a saved value takes effect, checked against its readers.
     apply_mode: ApplyMode = "unverified"
-    #: Which component must restart (``apply_mode="restart"``), or what else
-    #: the administrator should know about when the value is used.
+    #: Which component must restart, or what else to know about when the value is used.
     apply_description: str = ""
-    #: A saved value this registry now refuses is kept, and reported, rather
-    #: than replaced by the default. For a destination its reader sends
-    #: credentials to, whose default is another destination: the default would
-    #: send them somewhere the administrator never chose. The reader refuses
-    #: the kept value instead, so nothing is sent until it is replaced.
+    #: Keep a saved value this registry now refuses instead of using the default: for a destination
+    #: credentials are sent to, the default is another destination the administrator never chose.
+    #: Its reader refuses the kept value, so nothing is sent until it is replaced.
     keep_refused_saved_value: bool = False
-    #: For a secret: the settings that say where, and how, it is sent. While
-    #: the secret is saved, an update that changes one of them must replace or
-    #: clear it as well, so a write-only value never goes to a destination it
-    #: was not entered for.
+    #: For a secret: the settings that say where it is sent. An update that changes one must replace
+    #: or clear the secret as well, so it never goes where it was not entered for.
     sent_to: tuple[str, ...] = ()
+
+    @property
+    def kind(self) -> SettingKind:
+        """The kind of value the setting holds: its default's."""
+        if isinstance(self.default, bool):
+            return "boolean"
+        if isinstance(self.default, int):
+            return "integer"
+        return "number" if isinstance(self.default, float) else "string"
 
     def validate(self, value: Any, *, saved: bool = False) -> SettingValue:
         """Return a checked value, raising a message that contains no supplied data.
 
-        ``saved`` marks a value already stored or imported from the
-        environment rather than one an administrator is submitting now.
+        ``saved`` marks a value already stored or imported from the environment.
         """
         valid = True
         if self.kind == "boolean":
@@ -150,8 +131,8 @@ class Setting:
                 RefusedSettingKept if saved and self.keep_refused_saved_value else InvalidSetting
             )
             raise refusal(self.key, f"Invalid value for {self.label} ({self.key}){hint}")
-        # Last, and its own error: a saved key shorter than its minimum is
-        # still the key everything was signed or encrypted with.
+        # Its own error: a saved key shorter than its minimum is still the key everything was signed
+        # or encrypted with.
         if isinstance(value, str) and value and len(value.encode()) < self.minimum_bytes:
             raise SettingTooShort(
                 self.key,
@@ -162,12 +143,7 @@ class Setting:
 
     @property
     def refusal_hint(self) -> str:
-        """What a valid value looks like, for the message that refuses one.
-
-        The setting's ``hint`` when it has one; otherwise, for a link, the link
-        rule as ``https_only`` and ``mailto`` shape it. A link with a ``check``
-        of its own takes less than that rule, so it gives its own ``hint``.
-        """
+        """What a valid value looks like, for the message that refuses one."""
         if self.hint or not self.url or self.check is not None:
             return self.hint
         if self.https_only:
@@ -176,7 +152,6 @@ class Setting:
         return f"{web}, or mailto: and one address." if self.mailto else f"{web}."
 
     def _accepts_link(self, value: str, *, saved: bool) -> bool:
-        """Whether a value that is set is a link this setting may hold."""
         if self.mailto and value[:7].lower() == "mailto:":
             return bool(_CONTACT_MAILTO.fullmatch(value))
         parsed = _web_url(value)
@@ -218,9 +193,8 @@ def _web_url(value: str) -> SplitResult | None:
     if any(char.isspace() or ord(char) < 32 or 127 <= ord(char) <= 159 for char in value):
         return None
     try:
-        # The browser uses a WHATWG URL parser for saved appearance links.
-        # urlsplit alone accepts malformed hosts (such as percent signs or
-        # spaces) that would break the root layout.
+        # The browser parses saved links as WHATWG URLs; urlsplit alone accepts malformed hosts that
+        # would break the root layout.
         AnyHttpUrl(value)
         parsed = urlsplit(value)
         _ = parsed.port
@@ -240,9 +214,7 @@ def _web_url(value: str) -> SplitResult | None:
 def _package_registry_url(value: str) -> bool:
     """Empty, or an HTTPS registry; plain HTTP only to this machine or a private name.
 
-    Agent packages are verified against the registry's integrity hash, but the
-    hash comes from the same registry, so a registry reached over the public
-    internet must be reached over TLS.
+    A package's integrity hash comes from the same registry.
     """
     if not value:
         return True
@@ -255,8 +227,8 @@ def _package_registry_url(value: str) -> bool:
 def _private_host(host: str) -> bool:
     """Whether plain HTTP to ``host`` stays on this machine or a private network.
 
-    Loopback addresses and ``localhost`` names, and a single-label name such as
-    a Compose service (``verdaccio``), which public DNS cannot answer.
+    That is loopback, or a single-label name such as a Compose service, which public DNS cannot
+    answer.
     """
     host = host.lower().rstrip(".")
     if host == "localhost" or host.endswith(".localhost"):
@@ -267,8 +239,6 @@ def _private_host(host: str) -> bool:
         return bool(host) and "." not in host
 
 
-# The code that uses these three refuses anything else, so the editor asks it
-# rather than keeping a second copy of the rule.
 def _github_install_url(value: str) -> bool:
     from cloud_agent.source_control.source_control import github_install_url_is_usable
 
@@ -282,44 +252,12 @@ def _gitlab_redirect_uri(value: str) -> bool:
 
 
 def _github_api_url(value: str) -> bool:
-    # Never empty: the App has no request to make without an API to send it to.
+    # Never empty: the App needs an API to send requests to.
     from cloud_agent.source_control.source_control import github_api_url_is_usable
 
     return github_api_url_is_usable(value)
 
 
-def _numeric(
-    key: str,
-    label: str,
-    category: str,
-    default: int | float,
-    minimum: float,
-    maximum: float,
-    *,
-    env: str | None = None,
-    description: str = "",
-    guide: str = "",
-    apply_mode: ApplyMode = "unverified",
-    apply_description: str = "",
-) -> Setting:
-    return Setting(
-        key,
-        label,
-        category,
-        default,
-        kind="integer" if isinstance(default, int) else "number",
-        env=env,
-        minimum=minimum,
-        maximum=maximum,
-        description=description,
-        guide=guide,
-        apply_mode=apply_mode,
-        apply_description=apply_description,
-    )
-
-
-#: RFC 7518 §3.2's floor for an HS256 key, which the session key has always
-#: been held to. Below it a signing key is brute-forceable offline from any one
-#: value it signed, and every sandbox holds a worker token the control signing
-#: key signed; a bearer secret that short is guessable outright.
+#: RFC 7518 §3.2's floor for an HS256 key. Below it a signing key is brute-forceable offline from
+#: any one value it signed, and every sandbox holds a worker token the control signing key signed.
 MINIMUM_CREDENTIAL_BYTES = 32

@@ -6,7 +6,7 @@ from cloud_agent.domain.execution_profiles import (
     compatible_shared_sandbox_followup_attested,
     shared_sandbox_claim_attested,
 )
-from cloud_agent.schemas import WorkerClaimAttestation
+from cloud_agent.schemas.workers import WorkerClaimAttestation
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
     SHARED_SANDBOX_CAPABILITY,
@@ -62,11 +62,7 @@ def test_every_other_helper_is_required_for_a_follow_up_too(
 
 @pytest.mark.parametrize("fork_helper", [None, "1"])
 def test_only_creating_a_group_needs_the_pinned_fork_helper(fork_helper: str | None) -> None:
-    """A Fork of a new group runs that group's own helper; a follow-up runs none.
-
-    A helper that ignores the anchor would fork the latest message instead of
-    the one the owner chose, so creating a group needs it at the exact pin.
-    """
+    """A Fork of a new group runs that group's own helper; a follow-up runs none."""
     helpers = _helpers_without(FORK_HELPER)
     if fork_helper is not None:
         helpers[FORK_HELPER] = fork_helper

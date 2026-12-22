@@ -61,12 +61,7 @@ async def test_the_listener_ends_the_process_large_bodies_are_decoded_in(monkeyp
 
 
 async def test_the_relay_holds_every_running_turn_s_answer_open_at_once():
-    """A streamed answer holds its connection, and this one client carries every turn's.
-
-    httpx's default pool opened 100 connections: the next answer waited out the
-    pool timeout and was answered 502. The provider here is on loopback, checked
-    and pinned as a Base URL is, and dialled the real way.
-    """
+    """A streamed answer holds its connection, and this one client carries every turn's."""
     check_addresses("provider.test", ["127.0.0.1"], EgressPolicy(allow_private=True))
     async with HeldUpstream() as provider, model_relay.relay_client() as client:
         url = f"http://provider.test:{provider.port}/v1/chat/completions"

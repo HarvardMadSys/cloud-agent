@@ -9,12 +9,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS, encode_event_payload
 
-# Normalized event kinds (issue #1041) plus the control events the platform
-# appends. The pattern is the security-relevant part: an event type is
-# interpolated into the SSE ``event:`` field, so anything containing a newline
-# would let a worker inject arbitrary frames into the owner's stream. Keeping
-# the charset to lowercase/digits/underscore makes that structurally impossible
-# while still letting runtime adapters introduce new kinds.
+# An event type is interpolated into the SSE ``event:`` field, where a newline would let a
+# worker inject arbitrary frames into the owner's stream.
 EVENT_TYPE_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 
 
@@ -30,12 +26,7 @@ class AgentJobEvent(BaseModel):
 
 
 class AgentThreadEvent(AgentJobEvent):
-    """One event, with the turn it belongs to.
-
-    The per-job stream needs no such label — every row is the turn being
-    watched. Across a thread it is what lets a reader see where one turn
-    ended and the next began.
-    """
+    """One event, with the turn it belongs to."""
 
     job_id: str
     turn_no: int = 1
@@ -59,19 +50,14 @@ class WorkerEventRequest(BaseModel):
     """One normalized event reported by a worker: its type and bounded payload."""
 
     event_type: str = Field(
-        ...,
-        pattern=EVENT_TYPE_PATTERN,
-        description="thinking|message|tool_use|...|lifecycle",
+        ..., pattern=EVENT_TYPE_PATTERN, description="thinking|message|tool_use|...|lifecycle"
     )
     payload: dict[str, Any] | None = None
 
     @field_validator("payload")
     @classmethod
     def bound_payload(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
-        """Keep stored events bounded, whatever the worker sent, and encode each once.
-
-        The payload keeps the JSON its bound measured, which the store writes.
-        """
+        """Bound the payload; it keeps the JSON its bound measured, which the store writes."""
         return encode_event_payload(value) if value is not None else None
 
 
@@ -81,11 +67,7 @@ class WorkerBatchEvent(WorkerEventRequest):
     event_seq: int = Field(
         ...,
         ge=1,
-        description=(
-            "The worker's own number for this event within its attempt. A batch "
-            "whose answer was lost is sent again whole, and each number already "
-            "stored is answered with that event's id instead of a duplicate row."
-        ),
+        description="The worker's own number for this event; a replayed one is stored once.",
     )
 
 
@@ -110,11 +92,6 @@ class WorkerEventBatchRequest(BaseModel):
 class WorkerEventBatchResponse(BaseModel):
     """The id of each event in the batch, in the order it was sent, and whether to stop."""
 
-    event_ids: list[int]
     cancel_requested: bool = Field(
-        description=(
-            "Whether the job's owner has asked it to stop, as the append's own "
-            "transaction read it. The runner acts on it as on a heartbeat's answer, "
-            "so a Stop reaches a turn with its next upload instead of its next renewal."
-        )
+        description="Whether the job's owner has asked it to stop, so the runner learns before its heartbeat."
     )

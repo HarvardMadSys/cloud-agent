@@ -1,17 +1,6 @@
-"""The admin Teams page: every team, who is in it, and what happened to it.
+"""The admin Teams page, read-only: every team, who is in it, and what happened to it.
 
-Read-only. A team's owner and admins manage it from Settings; the platform
-administrator needs to see across all of them, deleted ones included, to
-answer a support question or spot a team stuck without anyone able to run it.
-Changing a team from here is a separate, audited operation this module does
-not offer.
-
-Members are named by their own profile and their account email, read per
-request and never stored, the way the team's own pages name them. An email
-that cannot be read is left out rather than failing the page. The owner, and
-each active member on a team's page, also carry their account's standing,
-read the same way: a team whose owner was suspended, deleted or lost Agent
-access has nobody who can appoint admins, transfer it or delete it.
+An email that cannot be read is left out rather than failing the page.
 """
 
 from __future__ import annotations
@@ -34,15 +23,13 @@ from cloud_agent.application.teams import (
 )
 from cloud_agent.domain.teams import ADMIN_TEAM_PAGE_LIMIT, AUDIT_PAGE_LIMIT, TeamNotFound
 from cloud_agent.ports import TeamAdminQueries  # noqa: TC001 — FastAPI resolves this at runtime.
-from cloud_agent.schemas import (
+from cloud_agent.schemas.teams import (
     AdminTeamAuditListResponse,
     AdminTeamDetailResponse,
     AdminTeamListResponse,
 )
 
-#: The longest search a request may send: a team name or id, or a user id.
 MAX_QUERY_CHARS = 256
-#: The longest team id a page cursor may name.
 MAX_TEAM_ID_CHARS = 64
 
 
@@ -88,12 +75,7 @@ async def list_teams(
     teams: TeamAdminQueries = Depends(get_team_admin_queries),
     owners: Any = Depends(get_owner_directory),
 ) -> AdminTeamListResponse:
-    """Teams newest first.
-
-    ``q`` matches part of a team's name, a team id, or the user id of anyone
-    who has been a member. A page continues after the team ``before`` names,
-    so teams created or deleted meanwhile neither repeat nor drop out of view.
-    """
+    """Teams newest first."""
     query = (q or "").strip() or None
     rows, more = await teams.list_teams_for_admin(
         query=query, state=state, limit=limit, before=before

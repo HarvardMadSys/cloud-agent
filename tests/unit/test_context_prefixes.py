@@ -136,29 +136,27 @@ def test_a_request_shows_its_attempts_prefix_with_its_tools_by_size():
     view = assemble_thread_context(thread_id="th", generated_at=T0, jobs=jobs, attempts=attempts)
     located = locate_request(point=view.requests[0], jobs=jobs, attempts=attempts)
     composition = assemble_request(
-        thread_id="th",
         located=located,
         usage_id="m1",
         prompts=[],
         events=[],
-        superseded={"entries": 0, "chars": 0},
+        superseded=0,
         snapshot=None,
         events_capped=False,
         prefix_record=agent,
     )
     prefix = composition.prefix
     assert prefix is not None
-    assert prefix.event_id == 101 and prefix.tool_count == 3 and prefix.other_prefixes == 1
+    assert prefix.tool_count == 3 and prefix.other_prefixes == 1
     assert [tool.label for tool in prefix.tools] == ["tool0", "tool1", "tool2"]
     assert all(tool.tokens > 0 for tool in prefix.tools) and prefix.tools_omitted == 0
     # Without the stored record, the sizes still show; the names are not listed.
     unnamed = assemble_request(
-        thread_id="th",
         located=located,
         usage_id="m1",
         prompts=[],
         events=[],
-        superseded={"entries": 0, "chars": 0},
+        superseded=0,
         snapshot=None,
         events_capped=False,
     ).prefix

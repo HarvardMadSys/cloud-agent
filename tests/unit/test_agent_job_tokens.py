@@ -9,8 +9,6 @@ import pytest
 from cloud_agent.tokens import (
     ENV_SIGNING_SECRET,
     InvalidAgentToken,
-    looks_like_host_token,
-    mint_host_token,
     mint_residency_mcp_token,
     mint_worker_token,
     parse_residency_mcp_token,
@@ -21,14 +19,6 @@ from cloud_agent_shared.shared_protocol import is_residency_mcp_credential
 
 @pytest.fixture(autouse=True)
 def _signing_secret(monkeypatch):
-    """Provide the signing secret these tokens derive from.
-
-    The one edit this file needed: the secret is now this service's own
-    (`AGENT_CONTROL_TOKEN_SECRET`), read straight from the environment, rather
-    than the gateway's `API_KEY_SECRET` behind a cached settings object. Every
-    assertion below is unchanged, which is the point — re-keying must not
-    change what a token *means*.
-    """
     monkeypatch.setenv(ENV_SIGNING_SECRET, "unit-test-secret")
 
 
@@ -66,12 +56,6 @@ def test_tampering_with_claims_is_rejected():
 
 
 def test_signature_from_a_different_secret_is_rejected(monkeypatch):
-    """A token minted under another secret does not verify.
-
-    This is what makes the re-key real rather than cosmetic: after the split a
-    token signed by the gateway's root is exactly "another secret" here, and
-    must be refused.
-    """
     token = mint_worker_token(job_id="ajob_abc", attempt_id=1, lease_generation=1)
     monkeypatch.setenv(ENV_SIGNING_SECRET, "a-different-secret")
     with pytest.raises(InvalidAgentToken):
@@ -88,16 +72,7 @@ def test_malformed_tokens_raise(bad):
         parse_worker_token(bad)
 
 
-def test_the_retired_mcp_scope_is_no_longer_minted_or_parsed():
-    """``mcp`` was the per-attempt tool credential every claim carried.
-
-    No host read it once each member's CLI held its residency's MCP credential
-    (#974), and the relay no longer accepts it. Minting refuses the scope, and a
-    correctly signed old ``mcp`` token no longer parses at all rather than
-    parsing into a scope nothing accepts.
-    """
-    with pytest.raises(ValueError):
-        mint_worker_token(job_id="j", attempt_id=1, lease_generation=1, scope="mcp")
+def test_a_worker_token_of_another_scope_does_not_parse():
     with pytest.raises(InvalidAgentToken, match="unknown scope"):
         parse_worker_token(_signed({"j": "j", "a": 1, "g": 1, "s": "mcp"}))
 
@@ -138,11 +113,3 @@ def test_a_tampered_residency_credential_is_rejected():
 def test_a_residency_credential_needs_a_thread_and_a_generation(thread_id, generation):
     with pytest.raises(ValueError):
         mint_residency_mcp_token(thread_id=thread_id, residency_generation=generation)
-
-
-def test_only_a_host_credential_looks_like_one():
-    """The prefix check the claim path makes before touching the signing key."""
-    assert looks_like_host_token(mint_host_token(host="host-a"))
-    worker = mint_worker_token(job_id="job-1", attempt_id=1, lease_generation=1)
-    for other in (worker, "aht", "ahtx.payload.sig", "Bearer aht.x.y", ""):
-        assert not looks_like_host_token(other)

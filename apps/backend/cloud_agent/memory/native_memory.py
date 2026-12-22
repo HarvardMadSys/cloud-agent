@@ -1,25 +1,10 @@
 """Memory made from the notes an agent's CLI keeps in its sandbox.
 
-Claude Code keeps an *auto memory* of its own in a chat's sandbox: one
-Markdown note per lesson. At the end of each settled turn the host reads those
-notes and gives them here (:mod:`cloud_agent_shared.native_memories`), and
-each one that makes a valid memory is imported into the chat's repository
-memory with the origin ``native``
-(``docs/agents/specs/2026-12-12-sandbox-memory-import.md``).
-
-A note is Markdown with optional YAML front matter (``name``, ``description``,
-``type``), whose body states the rule or fact first, then ``**Why:**`` and
-``**How to apply:**`` lines. Its memory is the first of these that is a valid
-memory (:func:`~cloud_agent.memory.agent_memory.normalize_memory`): the body's
-first paragraph with words in it, that paragraph's first sentence, and the
-front matter's ``description``. A note with a credential pattern anywhere in it
-gives none: one the memory tools refuse (``CREDENTIAL``), a credential this
-deployment mints (:data:`PLATFORM_CREDENTIAL`), or a value assigned to a name
-ending in ``TOKEN``, ``KEY``, ``SECRET`` or ``PASSWORD`` (:data:`ASSIGNED_SECRET`).
-The notes of a sandbox are shared by every member of its group, so a note may
-hold a sibling chat's credentials, which the settling turn's host cannot know.
-
-Like the memory tools, nothing here logs a note or a memory.
+A note's memory is the first of these that is a valid memory: its body's first
+paragraph with words in it, that paragraph's first sentence, and the front matter's
+``description``. A note with a credential pattern anywhere in it gives none: a sandbox's
+notes are shared by its whole group, so one may hold a sibling chat's credentials, which
+the settling turn's host cannot know. Nothing here logs a note or a memory.
 """
 
 from __future__ import annotations
@@ -42,10 +27,7 @@ if TYPE_CHECKING:
 #: Import records kept per owner and repository: those a turn sent most recently.
 IMPORT_RECORD_LIMIT = 512
 
-#: A credential this deployment mints: a worker, host or residency credential
-#: (``ajt.``, ``aht.``, ``amr.``, ``agh.``, ``amd.``), a session (``cals1.``)
-#: or a named admin token (``caat1.``), spelled from the prefixes their
-#: minters use.
+#: A credential this deployment mints, spelled from the prefixes its minters use.
 PLATFORM_CREDENTIAL = re.compile(
     r"(?<![A-Za-z0-9])(?:"
     + "|".join(
@@ -54,16 +36,11 @@ PLATFORM_CREDENTIAL = re.compile(
     )
     + r")[A-Za-z0-9_-]{16,}"
 )
-#: A value assigned to a name ending in ``TOKEN``, ``KEY``, ``SECRET`` or
-#: ``PASSWORD`` (``MCP_TOKEN=...``, ``export API_KEY=...``, ``"GH_TOKEN": ...``).
-#: Anything assigned to such a name in capitals, as an environment variable is
-#: named (one word, with something before the suffix: a bare ``KEY:``, as in
-#: ``PRIMARY KEY: id`` or ``API KEY: in the vault``, is prose), or after ``:``
-#: to one with an underscore. After ``=``, a name with an
-#: underscore counts only with a value that looks like a secret: 16 or more
-#: characters of a token's alphabet, a digit among them. Code such as
-#: ``key=len``, ``primary_key=True`` or ``cache_key = repo + sha``, and prose
-#: such as ``Key: the id``, is not one.
+#: A value assigned to a name ending in ``TOKEN``, ``KEY``, ``SECRET`` or ``PASSWORD``:
+#: any value for a name in capitals (one word, with something before the suffix, so
+#: prose like ``API KEY: in the vault`` is not one), or after ``:`` for a name with an
+#: underscore. After ``=``, a name with an underscore counts only with a value that looks
+#: like a secret, so code such as ``primary_key=True`` does not.
 ASSIGNED_SECRET = re.compile(
     r"(?<![A-Za-z0-9_])(?:"
     r"[A-Z0-9_]+(?:TOKEN|KEY|SECRET|PASSWORD)[\"'`]?\s*[:=]\s*[\"'`]?[^\s\"'`]|"
@@ -96,23 +73,18 @@ def _front_matter(text: str) -> tuple[dict[str, str], str]:
     fields: dict[str, str] = {}
     for line in match.group(1).splitlines():
         key, separator, value = line.partition(":")
-        # Top-level ``key: value`` lines only; a block scalar's text is on
-        # the lines after its ``|`` or ``>``, which are not read.
+        # A block scalar's text is on the lines after its ``|`` or ``>``, not read.
         if separator and key.strip() and not key[:1].isspace() and not _BLOCK.match(value):
             fields[key.strip()] = value.strip().strip("\"'")
     return fields, text[match.end() :]
 
 
 def _has_words(text: str) -> bool:
-    """Whether ``text`` holds a letter: a thematic break or a lone marker holds none."""
     return any(char.isalpha() for char in text)
 
 
 def _first_paragraph(body: str) -> str:
-    """The body's first paragraph with words in it, its lines joined, without markup.
-
-    Blank lines and headings end a paragraph.
-    """
+    """The body's first paragraph with words in it, its lines joined, without markup."""
     lines: list[str] = []
     for line in [*body.splitlines(), ""]:
         if line.strip() and not _HEADING.match(line):
@@ -179,10 +151,9 @@ async def import_native_memories(
 ) -> dict[str, Any] | None:
     """Import the memories a turn's sandbox notes make into its repository's memory.
 
-    ``None`` when the attempt no longer holds the job's live lease. Otherwise
-    what happened: ``state`` (``imported``, or why nothing was:
-    ``wrong_runtime``, ``no_repository``, ``memory_off``, ``stopped``), the notes that made no
-    memory (``unusable``) and, once imported, the counts by outcome.
+    ``None`` when the attempt no longer holds the job's live lease. Otherwise ``state``
+
+    (``imported``, or why nothing was), the ``unusable`` notes and the counts by outcome.
     """
     memories = native_memories(runtime, notes)
     outcome = await repository.import_native_memories(
@@ -195,12 +166,3 @@ async def import_native_memories(
     if outcome is None:
         return None
     return {**outcome, "unusable": len(notes) - len(memories)}
-
-
-__all__ = [
-    "IMPORT_RECORD_LIMIT",
-    "import_native_memories",
-    "native_memories",
-    "native_memory_digest",
-    "note_memory",
-]

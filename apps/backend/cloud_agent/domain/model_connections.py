@@ -1,26 +1,9 @@
 """Owner model connections: what a connection may hold and when a turn may use one.
 
-Pure rules, no I/O. The address checks that need a resolver live in
-``application.model_connections``; here is what the owner typed, normalized,
-and the one predicate every path that hands a connection to a turn asks.
-
-**Which APIs a model is reached on is per model, and only verified.** A model
-runs only on the native APIs its own verification at the connection's current
-``config_revision`` showed streaming a tool round trip (``model_checks``). The
-save that lists a model, or changes the key or Base URL, verifies it first and
-refuses to save a model no agent could use, so a saved model always carries
-its facts; one without them (never verified, or verified against an earlier
-key or Base URL) runs on nothing. Codex and Claude Code reach a model whose
-only verified API is Chat Completions through the member's compatibility
-helper; that path is derived here, never stored. There is no manual
-declaration of APIs.
-
-**Which reasoning levels a turn may ask for is per model too, and only
-declared.** A turn on a connection runs at Auto (no level: the CLI's and the
-provider's own default) unless it names a level the provider's listing
-declared for the API its plan finally calls, which the runtime's CLI can put
-on the wire (``domain.model_efforts``). A level is never renamed, rounded or
-dropped on the way: anything else is refused with what *is* offered.
+Pure rules, no I/O. A model runs only on the APIs its own verification at the connection's current
+``config_revision`` showed working, never on a manual declaration. A turn runs at Auto unless it
+names a reasoning level the provider's listing declared and the runtime's CLI can send
+(``domain.model_efforts``); any other level is refused, never rounded.
 """
 
 from __future__ import annotations
@@ -69,8 +52,7 @@ UnusableReason = Literal[
     "subscription_effort_auto",
 ]
 
-#: What the owner is told when a turn cannot run on its connection. Each names
-#: the owner's own action that would fix it; none falls back to anything.
+#: What the owner is told when a turn cannot run on its connection; none falls back to anything.
 UNUSABLE_MESSAGES: dict[str, str] = {
     "not_found": "That model connection does not exist.",
     "disabled": "This task's model connection is disabled. Enable it, or choose another model.",
@@ -110,8 +92,7 @@ UNUSABLE_MESSAGES: dict[str, str] = {
         "This task has no model connection, so it cannot run. Start a new task on a model "
         "from one of your own model connections."
     ),
-    # A model the deployment provides: its administrator's to fix, never the
-    # owner's, and never replaced by one of the owner's own connections.
+    # A provided model is its administrator's to fix.
     "provided_unavailable": (
         "This deployment no longer provides the model source this task ran on. "
         "Choose another model."
@@ -119,8 +100,6 @@ UNUSABLE_MESSAGES: dict[str, str] = {
     "provided_model_unavailable": (
         "This deployment no longer provides that model for this agent. Choose another model."
     ),
-    # An agent on its owner's own vendor sign-in: whether it is offered, and
-    # which models, are the administrator's; the sign-in is the owner's.
     "subscription_unavailable": (
         "This deployment does not let this agent run on your own subscription. "
         "Choose another model."
@@ -136,9 +115,7 @@ UNUSABLE_MESSAGES: dict[str, str] = {
     ),
 }
 
-#: What ``require_usable`` says of a model its connection cannot serve, which
-#: on a provided connection is the administrator's to fix and reads as one
-#: answer to the owner.
+#: ``require_usable``'s reasons that a provided connection reports to the owner as one.
 PROVIDED_MODEL_REASONS: frozenset[str] = frozenset(
     {"model_not_listed", "model_unverified", "protocol_unsupported"}
 )
@@ -160,10 +137,7 @@ class ModelConnectionUnusable(Exception):
     """A turn cannot run on the connection it names, for a reason its owner can act on."""
 
     def __init__(self, reason: UnusableReason, *, offered: list[str] | None = None) -> None:
-        """Carry the reason; the message is the owner-facing sentence for it.
-
-        ``offered`` is, for an effort refusal, the levels that would run.
-        """
+        """``offered`` is, for an effort refusal, the levels that would run."""
         message = UNUSABLE_MESSAGES[reason]
         if offered:
             message = f"{message} Offered: Auto, {', '.join(offered)}."
@@ -183,11 +157,8 @@ def clean_name(value: str) -> str:
 def clean_base_url(value: str) -> str:
     """The Base URL as the sandbox CLI and the check will both use it.
 
-    HTTPS on the default port only: a sandbox reaches public TCP 443 and the key
-    must not travel in the clear. No credentials, query or fragment, since a
-    CLI appends its own path (``/chat/completions``, ``/responses``,
-    ``/v1/messages`` after one trailing ``/v1`` -- see ``anthropic_base_url``)
-    to it. The trailing slash is dropped so they join the same way everywhere.
+    HTTPS on port 443 only: a sandbox reaches nothing else, and the key must not travel in the
+    clear. No credentials, query or fragment, since a CLI appends its own path to it.
     """
     raw = value.strip()
     if not raw or len(raw) > MAX_BASE_URL_CHARS:
@@ -237,10 +208,8 @@ def taken_model(
 ) -> tuple[str, str] | None:
     """The first of ``models`` another connection already lists, with that connection's name.
 
-    A model id is listed once among an owner's own connections, and once among
-    the connections a deployment provides, so a picker never shows one name
-    twice. ``others`` are the live connections of the same kind; ``other_than``
-    is the one being edited.
+    A model id is listed once among an owner's connections, and once among the provided ones, so a
+    picker never shows one name twice. ``other_than`` is the connection being edited.
     """
     for model in models:
         for row in others:
@@ -254,8 +223,7 @@ def is_connection_id(value: object) -> bool:
     return isinstance(value, str) and CONNECTION_ID.fullmatch(value) is not None
 
 
-#: A verification outcome for one native API: the round trip worked, the
-#: provider answered that it cannot, or it could not be determined.
+#: A verification outcome for one native API.
 SUPPORTED = "supported"
 UNSUPPORTED = "unsupported"
 FAILED = "failed"
@@ -290,12 +258,7 @@ def verified_protocols(connection: dict[str, Any], model: str) -> list[str]:
 
 
 def model_paths(connection: dict[str, Any], model: str) -> dict[str, ProtocolPlan]:
-    """Every runtime ``model`` can run on through ``connection``, with its plan.
-
-    Native first, then Codex and Claude Code over Chat Completions through the
-    helper (``protocol_plan``). Empty for a model that is not listed, not
-    verified, or verified with no API an agent can use.
-    """
+    """Every runtime ``model`` can run on through ``connection``, with its plan."""
     if model not in (connection.get("models") or []):
         return {}
     return runtime_plans(verified_protocols(connection, model))
@@ -310,15 +273,9 @@ def require_usable(
 ) -> ProtocolPlan:
     """The plan ``runtime`` will use on ``connection`` for ``model``, or refuse.
 
-    The plan is ``model_paths``': for this model, the runtime's own protocol
-    when it was verified, else one of the two translations onto
-    a verified Chat Completions.
-
-    The one predicate admission, follow-ups, waiting messages, goal rounds,
-    claims, residencies and Fork all ask, and the composer offers exactly what
-    it accepts. ``connection`` is the owner's own row: callers read it scoped
-    to the turn's owner, so another owner's connection is ``not_found`` here
-    exactly as a missing one is.
+    The one predicate admission, follow-ups, waiting messages, goal rounds, claims, residencies and
+    Fork all ask. Callers read ``connection`` scoped to the turn's owner, so another owner's is
+    ``not_found`` exactly as a missing one is.
     """
     if connection is None:
         raise ModelConnectionUnusable("not_found")
@@ -341,7 +298,7 @@ def require_usable(
 
 
 def model_effort_offer(connection: dict[str, Any], model: str, runtime: str) -> EffortOffer | None:
-    """What ``runtime`` may run ``model`` at on ``connection``; ``None`` when it cannot run it."""
+    """The levels ``runtime`` may run ``model`` at; ``None`` when it cannot run it."""
     plan = model_paths(connection, model).get(runtime)
     if plan is None:
         return None
@@ -355,29 +312,3 @@ def _require_offered(offer: EffortOffer | None, level: str) -> None:
         raise ModelConnectionUnusable("effort_unsupported")
     if level not in offer.levels:
         raise ModelConnectionUnusable("effort_level_unsupported", offered=offer.levels)
-
-
-__all__ = [
-    "FAILED",
-    "MAX_NAME_CHARS",
-    "PROVIDED_MODEL_REASONS",
-    "SUPPORTED",
-    "UNSUPPORTED",
-    "UNUSABLE_MESSAGES",
-    "ModelConnectionAccessEnded",
-    "ModelConnectionConflict",
-    "ModelConnectionInvalid",
-    "ModelConnectionUnusable",
-    "UnusableReason",
-    "clean_base_url",
-    "clean_models",
-    "clean_name",
-    "current_check",
-    "is_connection_id",
-    "model_effort_offer",
-    "model_paths",
-    "require_usable",
-    "supported_protocols",
-    "taken_model",
-    "verified_protocols",
-]

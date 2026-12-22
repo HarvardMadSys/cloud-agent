@@ -30,7 +30,7 @@ from cloud_agent.api.deps import (
     get_storage,
 )
 from cloud_agent.api.errors import install_domain_errors
-from cloud_agent.api.worker import verify_claiming_host
+from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
@@ -109,7 +109,7 @@ async def api(monkeypatch, db):
         "authenticated": True,
     }
     # /worker/claim is machine-to-machine; stand in for an enrolled host credential.
-    app.dependency_overrides[verify_claiming_host] = lambda: {
+    app.dependency_overrides[authenticate_host] = lambda: {
         "host": "runner-test",
         "credential_hash": "test-credential-hash",
     }
@@ -200,7 +200,6 @@ async def test_a_runners_batch_is_stored_in_order_through_the_real_endpoint(api)
     assert first.status_code == replay.status_code == 201
     assert first.json() == replay.json()
     events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
-    assert [event["id"] for event in events] == first.json()["event_ids"]
     assert [(event["seq"], event["event_type"]) for event in events] == [
         (1, "lifecycle"),
         (2, "message"),

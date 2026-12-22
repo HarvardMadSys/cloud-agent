@@ -11,21 +11,22 @@ import asyncio
 import time
 from typing import TYPE_CHECKING, Any, override
 
+from cloud_agent.domain.cursors import cursor_scope, decode_cursor
 from cloud_agent.file_activity.aggregate import (
     build_operations_page,
     build_view,
 )
-from cloud_agent.file_activity.cursor import CursorError, decode_cursor, list_scope
 from cloud_agent.file_activity.models import (
     EVENT_PAGE,
     MAX_RECORDED_TEXT,
     MAX_SCAN_EVENTS,
+    FileActivityCoverage,
     FileActivityCursor,
     FileActivityView,
     FileOperationsPage,
     OperationsCursor,
 )
-from cloud_agent.file_activity.scan import ScanResult, scan_operations
+from cloud_agent.file_activity.scan import Scan, scan_operations
 from cloud_agent.ports.file_activity import FileActivityQueries
 from cloud_agent.storage._sql.file_activity import (
     FILE_ACTIVITY_COVERAGE_SQL,
@@ -77,7 +78,7 @@ class PostgresFileActivityQueries(FileActivityQueries):
         user_id: str,
         preview_chars: int,
         deadline: float,
-    ) -> ScanResult:
+    ) -> Scan:
         """Every recorded file operation of the conversation, within the bounds.
 
         A scan that reaches ``deadline`` keeps the rows already read and is capped.
@@ -128,23 +129,23 @@ class PostgresFileActivityQueries(FileActivityQueries):
                         },
                     },
                 )
-        result = scan_operations(rows, thread_id=thread_id)
-        # The synthetic cwd rows are read to resolve paths, not scanned events.
-        result.events_scanned = scanned
-        result.capped = capped
+        counts = None
         if time.monotonic() < deadline:
-            coverage = await conn.fetchrow(FILE_ACTIVITY_COVERAGE_SQL, thread_id, user_id)
-            result.turns = int(coverage["turns"])
-            result.attempts = int(coverage["attempts"])
-        if not result.turns:
-            result.turns = len({str(row["job_id"]) for row in rows if row.get("job_id")})
-        if not result.attempts:
-            result.attempts = len({int(row["attempt_id"]) for row in rows})
-        return result
+            counts = await conn.fetchrow(FILE_ACTIVITY_COVERAGE_SQL, thread_id, user_id)
+        coverage = FileActivityCoverage(
+            turns=(counts and counts["turns"])
+            or len({str(row["job_id"]) for row in rows if row.get("job_id")}),
+            attempts=(counts and counts["attempts"])
+            or len({int(row["attempt_id"]) for row in rows}),
+            # The synthetic cwd rows are read to resolve paths, not scanned events.
+            events_scanned=scanned,
+            events_capped=capped,
+        )
+        return Scan(scan_operations(rows), coverage)
 
     async def _read_scoped(
         self, *, thread_id: str, user_id: str, preview_chars: int, deadline: float
-    ) -> ScanResult:
+    ) -> Scan:
         """The scan on its own connection, which a timeout or a disconnect gives back."""
         async with asyncio.timeout_at(deadline):
             async with self._pool.acquire() as conn, conn.transaction():
@@ -171,11 +172,8 @@ class PostgresFileActivityQueries(FileActivityQueries):
         cursor: str | None,
         limit: int,
     ) -> FileActivityView | None:
-        scope = list_scope(thread=job_id, sort=sort, filter=filter_key, q=q, view="files")
-        try:
-            parsed = decode_cursor(cursor, FileActivityCursor, scope)
-        except CursorError as exc:
-            raise ValueError(str(exc)) from exc
+        scope = cursor_scope(["files", job_id, sort, filter_key, q])
+        parsed = decode_cursor(cursor, FileActivityCursor, scope)
         deadline = time.monotonic() + READ_DEADLINE_S
         thread_id = await self._owned_thread(job_id, user_id, deadline)
         if thread_id is None:
@@ -186,13 +184,9 @@ class PostgresFileActivityQueries(FileActivityQueries):
             preview_chars=MAX_RECORDED_TEXT,
             deadline=deadline,
         )
-        view = build_view(
-            thread_id=thread_id,
+        return build_view(
             operations=result.operations,
-            turns=result.turns,
-            attempts=result.attempts,
-            events_scanned=result.events_scanned,
-            capped=result.capped,
+            coverage=result.coverage,
             sort=sort,  # type: ignore[arg-type]
             filter_key=filter_key,  # type: ignore[arg-type]
             q=q,
@@ -200,7 +194,6 @@ class PostgresFileActivityQueries(FileActivityQueries):
             limit=limit,
             scope=scope,
         )
-        return view
 
     @override
     async def file_operations(
@@ -212,11 +205,8 @@ class PostgresFileActivityQueries(FileActivityQueries):
         cursor: str | None,
         limit: int,
     ) -> FileOperationsPage | None:
-        scope = list_scope(thread=job_id, path=path, view="operations")
-        try:
-            parsed = decode_cursor(cursor, OperationsCursor, scope)
-        except CursorError as exc:
-            raise ValueError(str(exc)) from exc
+        scope = cursor_scope(["file-operations", job_id, path])
+        parsed = decode_cursor(cursor, OperationsCursor, scope)
         deadline = time.monotonic() + READ_DEADLINE_S
         thread_id = await self._owned_thread(job_id, user_id, deadline)
         if thread_id is None:
@@ -228,7 +218,6 @@ class PostgresFileActivityQueries(FileActivityQueries):
             deadline=deadline,
         )
         return build_operations_page(
-            thread_id=thread_id,
             path=path,
             operations=result.operations,
             cursor=parsed,

@@ -1,19 +1,9 @@
 """Queue, turn and Host values, from one cached read of the database.
 
-A scrape asks for the values and at most one read per :data:`READ_TTL_S`
-answers, however many scrapers there are. Nothing is read while nobody scrapes.
-
-**Turns are counted by comparing reads.** A turn ends on many paths (its Host
-reports it, its owner cancels it, a sweep fails it, its sandbox is lost), and
-all of them end in its row. Each read reports what is unfinished, what was at
-the read before, and what was created in between, so a turn is counted once
-whichever path ended it, and no new index or column is needed. The counts live
-in this process and restart from zero with it, which Prometheus's ``rate`` and
-``increase`` allow for. They miss a turn that ended while no control plane was
-running, or between the last read of one process and the first of the next; one
-whose row was deleted before a read saw it end; and, when nothing scraped for
-over an hour, one that began and ended in the part of that gap before the last
-hour.
+Turns are counted by comparing reads: each reports what is unfinished, what was at the
+read before, and what was created in between, so a turn is counted once whichever path
+ended it. The counts restart from zero with the process, which ``rate`` allows for, and
+miss a turn that ended while no control plane was reading.
 """
 
 from __future__ import annotations
@@ -48,8 +38,8 @@ logger = get_logger(__name__)
 READ_TTL_S = 10.0
 #: How long a scrape waits for a read, below Prometheus's own limit of 10 s.
 READ_TIMEOUT_S = 5.0
-#: A row carries the time its transaction began and appears when that commits.
-#: Each read looks this much further back than the last, to find late ones.
+#: A row carries the time its transaction began: each read looks this much further back than the
+#: last, to find late commits.
 COMMIT_DELAY = timedelta(seconds=60)
 
 
@@ -85,12 +75,11 @@ class DeploymentMetrics:
         registry.register(self)
 
     async def refresh(self) -> None:
-        """Have a read no older than the TTL, or mark the values unavailable.
+        """Have a read no older than the TTL, or mark the values unavailable; never raises.
 
-        Never raises. The read is a task of its own that a scrape stops
-        waiting for, so a database that does not even answer a cancellation
-        holds up no scrape, and the next scrape joins that read rather than
-        taking another connection.
+        The read is a task of its own, so a database that does not answer a cancellation holds up
+
+        no scrape, and the next scrape joins that read.
         """
         if self._task is None:
             if self._read_at is not None and time.monotonic() - self._read_at < READ_TTL_S:
@@ -140,8 +129,7 @@ class DeploymentMetrics:
     def _count(self, reading: DeploymentReading) -> None:
         """Count what changed since the last read, and follow what is unfinished.
 
-        A turn that ended stays in ``_ended`` while reads still report it, so
-        the overlap between two reads counts it once; ``_started`` likewise.
+        ``_ended`` and ``_started`` keep a turn while reads still report it, so overlaps count once.
         """
         if self._baseline is None:
             self._baseline = reading.read_at
@@ -183,7 +171,7 @@ def _deployment_gauges(reading: DeploymentReading) -> Iterator[Metric]:
         "How long the turn that has waited longest for a Host has waited; 0 when none waits.",
         value=reading.oldest_wait_s,
     )
-    # A gauge whose agreed name ends as a counter's does; the text format allows it.
+    # A gauge whose agreed name ends as a counter's does.
     slots = GaugeMetricFamily(
         "cloud_agent_host_slots_total", "Slots a connected Host may fill.", labels=("host",)
     )
@@ -196,6 +184,3 @@ def _deployment_gauges(reading: DeploymentReading) -> Iterator[Metric]:
             slots.add_metric((host.host,), host.slots)
     yield slots
     yield used
-
-
-__all__ = ["DeploymentMetrics"]

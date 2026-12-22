@@ -6,16 +6,14 @@ import copy
 import json
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import quote
 
 import httpx
 
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.tls import shared_tls_context
-from cloud_agent_shared.environment import (
-    environment_payload,
-)
+from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.operation_profiling import (
     MAX_CONTEXT_CHARS,
     PROFILING_CONTEXT_HEADER,
@@ -34,30 +32,41 @@ SHARED_SESSION_FORK_TIMEOUT_S = 180.0
 # A new member can install its selected plugins before opening the native CLI.
 SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S = 960.0
 
-#: The most this process buffers from one sandbox manager reply that carries workspace
-#: content: a file or listing, or Git inspection. The sandbox
-#: manager's own bounds, which a misbehaving host does not have to keep, stop
-#: those at 2 MiB of Git output plus 2 MiB of stderr, a 512 KiB preview or 5,000
-#: directory entries. JSON escapes a control byte as
-#: six bytes, the widest any character grows, so no honest reply passes 24 MiB.
+#: The most this process buffers from a reply carrying workspace content. The manager's
+#: own bounds, which a misbehaving host need not keep, stop an honest one at 24 MiB.
 MAX_SANDBOX_MANAGER_CONTENT_BYTES = 32 * 1024 * 1024
-#: The same for every other reply: lifecycle answers, terminal bookkeeping,
-#: the retained-sandbox inventory and native questions, which are themselves
-#: cut from protocol records of at most 8 MiB.
+#: The same for every other reply; native questions are the largest, at most 8 MiB.
 MAX_SANDBOX_MANAGER_CONTROL_BYTES = 16 * 1024 * 1024
 #: The route suffixes whose replies are workspace content.
 _CONTENT_ROUTES = frozenset({"files", "files/image", "git"})
 
 
+class _Words(NamedTuple):
+    """What the owner reads when a kind of request fails."""
+
+    unavailable: str
+    oversized: str
+    invalid: str
+
+
+_WORKSPACE = _Words(
+    "The live workspace is temporarily unavailable.",
+    "The live workspace returned more data than the control plane accepts.",
+    "The live workspace returned an invalid response.",
+)
+_CHAT_SANDBOX = _Words(
+    "The chat's sandbox is not answering. Try again in a moment.",
+    "The chat's sandbox returned more data than the control plane accepts.",
+    "The chat's sandbox gave an answer that could not be read. Try again.",
+)
+
+
 async def _read_capped(response: httpx.Response, limit: int) -> bytes | None:
     """Return the body, or ``None`` as soon as it passes ``limit`` bytes.
 
-    A host chooses both when the control plane reads from its sandbox manager and how
-    much it sends, and these reads run in the process every tenant shares. So
-    the body is consumed as a stream and abandoned at the ceiling, rather than
-    buffered whole and measured afterwards; ``Content-Length`` is not a
-    control, because the far side writes it. Compressed bodies are refused
-    before a decoder can expand them: the sandbox manager never compresses.
+    A host chooses how much it sends, into the process every tenant shares, so the body
+    is abandoned at the ceiling; ``Content-Length`` is no control, as the far side writes
+    it. Compressed bodies are refused before a decoder can expand them.
     """
     body = bytearray()
     async for chunk in iter_response_bytes(response):
@@ -68,11 +77,7 @@ async def _read_capped(response: httpx.Response, limit: int) -> bytes | None:
 
 
 def _stream_client() -> httpx.AsyncClient:
-    """A client of one stream's own: no read deadline, and the stream closes it.
-
-    It verifies with the process's shared TLS context (:mod:`cloud_agent.mcp.tls`)
-    rather than loading the CA bundle again for every terminal or download.
-    """
+    """A client of one stream's own: no read deadline, and the stream closes it."""
     return httpx.AsyncClient(
         timeout=httpx.Timeout(connect=10.0, read=None, write=10.0, pool=10.0),
         verify=shared_tls_context(),
@@ -91,10 +96,8 @@ def _json_object(body: bytes) -> dict[str, Any] | None:
 def identity_from_row(row: Mapping[str, Any], *, members: list[dict[str, Any]]) -> dict[str, Any]:
     """The wire identity of the group a durable sandbox row describes.
 
-    The row's container is the one the request expects, and its start fence
-    was read after the request's own was taken: the request may start the
-    container. ``members`` is the manifest the request carries
-    (:func:`~cloud_agent_shared.sandbox_manager_wire.member_manifest`).
+    The row's start fence must be read after the request's own was taken, since the
+    request may start the container.
     """
     return {
         "sandbox_id": row["sandbox_id"],
@@ -131,10 +134,7 @@ class SandboxManagerStream:
 
     _client: httpx.AsyncClient
     _response: httpx.Response
-    #: The sandbox manager's measurement answer for a streaming route, read from the
-    #: response headers because the body is the terminal's own bytes. ``None``
-    #: when the sandbox manager was not collecting, which leaves the caller's fragment
-    #: unanswered rather than inventing an answer it never received.
+    #: The measurement answer of a terminal stream; ``None`` when the manager collects none.
     profiling_answer: dict[str, Any] | None = None
     #: The body's size when the sandbox manager stated it, for a download's progress.
     content_length: int | None = None
@@ -162,18 +162,11 @@ class SandboxManagerClient:
         client: httpx.AsyncClient | None = None,
         borrow: Callable[[], AbstractAsyncContextManager[httpx.AsyncClient]] | None = None,
     ) -> None:
-        """Address one sandbox manager.
+        """Address one sandbox manager with the pool's shared credential.
 
-        Args:
-            base_url: The sandbox manager's origin, as its host reported it.
-            token: The pool's shared sandbox manager credential.
-            client: A client to borrow for request-shaped calls. These objects
-                are built per request — one per file read, per terminal
-                keystroke — so the pool cannot live on the instance; the
-                caller keeps it, keyed by ``base_url``, and closes it. Without
-                one, each call opens and closes its own connection as before.
-            borrow: Optional request lease that drains the shared pool safely
-                when its host is removed or changes address.
+        ``client`` is a pool the caller keeps and closes, as these objects are built per
+        request; without one, each call opens its own connection. ``borrow`` leases that
+        pool, so it drains safely when its host is removed or changes address.
         """
         self._base_url = base_url.rstrip("/")
         self._headers = {"X-Agent-Workspace-Token": token, **IDENTITY_ENCODING_HEADERS}
@@ -183,9 +176,7 @@ class SandboxManagerClient:
     def with_start_seq(self, start_seq: int | None) -> SandboxManagerClient:
         """This client, naming the start fence its caller's request took.
 
-        Every workspace request it sends may start the group's container, and
-        the sandbox manager labels the run the request joins with this fence
-        alone. ``None`` leaves the client as it is.
+        The manager labels the run the request joins with this fence alone.
         """
         if start_seq is None:
             return self
@@ -195,18 +186,7 @@ class SandboxManagerClient:
 
     @asynccontextmanager
     async def _http(self, timeout: float) -> AsyncIterator[httpx.AsyncClient]:
-        """Yield a client for one request-shaped call.
-
-        A borrowed client is left open — it outlives this object by design.
-        The timeout travels with the request rather than the client for the
-        same reason: the deadlines here differ per call (3s for a health
-        probe, 60s for the shared supervisor) and a shared client cannot carry
-        all of them.
-
-        The terminal *stream* deliberately does not come through here. It
-        needs ``read=None`` and it hands its client to the caller to close,
-        neither of which a shared pool can offer.
-        """
+        """Yield a client for one request-shaped call; a borrowed one is left open."""
         if self._borrow is not None:
             async with self._borrow() as client:
                 yield client
@@ -231,45 +211,58 @@ class SandboxManagerClient:
             message = detail
         return SandboxManagerError(status_code, message)
 
-    @staticmethod
     async def _exchange(
-        client: httpx.AsyncClient,
+        self,
         method: str,
-        url: str,
+        path: str,
         *,
-        limit: int,
+        timeout: float,
+        headers: Mapping[str, str] | None = None,
+        limit: int | None = None,
         read_success: bool = True,
         **request: Any,
     ) -> tuple[int, bytes | None]:
         """Send one request; return its status and its body read under ``limit``.
 
-        ``read_success=False`` leaves a success body unread, for a caller that
-        needs only the status. Error bodies are always read, for their detail.
+        ``limit`` defaults to the control cap. ``read_success=False`` leaves a success
+        body unread; an error's is always read.
         """
-        async with client.stream(method, url, **request) as response:
+        async with (
+            self._http(timeout) as client,
+            client.stream(
+                method,
+                f"{self._base_url}{path}",
+                headers=headers or self._headers,
+                timeout=timeout,
+                **request,
+            ) as response,
+        ):
             if response.status_code < 400 and not read_success:
                 return response.status_code, b""
-            return response.status_code, await _read_capped(response, limit)
-
-    @classmethod
-    def _reply(
-        cls, status_code: int, body: bytes | None, *, subject: str, invalid: str
-    ) -> dict[str, Any]:
-        """Turn one bounded sandbox manager reply into its JSON object, or raise.
-
-        A body that is not a JSON object is ``invalid`` — the same 502 the
-        caller always gave a non-object, and now also what a non-JSON body
-        gets instead of escaping as a bare decoding error.
-        """
-        if status_code >= 400:
-            raise cls._response_error(status_code, body)
-        if body is None:
-            raise SandboxManagerError(
-                502, f"{subject} returned more data than the control plane accepts."
+            return response.status_code, await _read_capped(
+                response, limit or MAX_SANDBOX_MANAGER_CONTROL_BYTES
             )
+
+    async def _call(
+        self, method: str, path: str, *, route: str, words: _Words, **request: Any
+    ) -> dict[str, Any]:
+        """Exchange one request for its JSON object, or raise an owner-safe failure."""
+        limit = (
+            MAX_SANDBOX_MANAGER_CONTENT_BYTES
+            if route in _CONTENT_ROUTES
+            else MAX_SANDBOX_MANAGER_CONTROL_BYTES
+        )
+        try:
+            status_code, body = await self._exchange(method, path, limit=limit, **request)
+        except httpx.HTTPError as exc:
+            raise SandboxManagerError(503, words.unavailable) from exc
+        if status_code >= 400:
+            raise self._response_error(status_code, body)
+        if body is None:
+            raise SandboxManagerError(502, words.oversized)
         decoded = _json_object(body)
         if decoded is None:
-            raise SandboxManagerError(502, invalid)
+            raise SandboxManagerError(502, words.invalid)
         return decoded
 
     async def _request(
@@ -283,32 +276,15 @@ class SandboxManagerClient:
         timeout: float = 30,
         headers: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
-        limit = (
-            MAX_SANDBOX_MANAGER_CONTENT_BYTES
-            if suffix in _CONTENT_ROUTES
-            else MAX_SANDBOX_MANAGER_CONTROL_BYTES
-        )
-        try:
-            async with self._http(timeout) as client:
-                status_code, body = await self._exchange(
-                    client,
-                    method,
-                    f"{self._base_url}/workspaces/{workspace_id}/{suffix}",
-                    limit=limit,
-                    headers=headers or self._headers,
-                    params=params,
-                    json=json,
-                    timeout=timeout,
-                )
-        except httpx.HTTPError as exc:
-            raise SandboxManagerError(
-                503, "The live workspace is temporarily unavailable."
-            ) from exc
-        return self._reply(
-            status_code,
-            body,
-            subject="The live workspace",
-            invalid="The live workspace returned an invalid response.",
+        return await self._call(
+            method,
+            f"/workspaces/{workspace_id}/{suffix}",
+            route=suffix,
+            words=_WORKSPACE,
+            params=params,
+            json=json,
+            timeout=timeout,
+            headers=headers,
         )
 
     async def _shared_sandbox_request(
@@ -319,66 +295,31 @@ class SandboxManagerClient:
         *,
         params: dict[str, Any] | None = None,
         json: dict[str, Any] | None = None,
-        content: AsyncIterator[bytes] | None = None,
-        headers: Mapping[str, str] | None = None,
         timeout: float = 60,
     ) -> dict[str, Any]:
         """Call the private shared-live supervisor for one membership."""
-        encoded = quote(thread_id, safe="")
-        path = f"/shared-sandboxes/{encoded}"
-        if suffix:
-            path += f"/{suffix}"
-        limit = (
-            MAX_SANDBOX_MANAGER_CONTENT_BYTES
-            if suffix in _CONTENT_ROUTES
-            else MAX_SANDBOX_MANAGER_CONTROL_BYTES
-        )
-        try:
-            async with self._http(timeout) as client:
-                status_code, body = await self._exchange(
-                    client,
-                    method,
-                    f"{self._base_url}{path}",
-                    limit=limit,
-                    headers={**self._headers, **(headers or {})},
-                    params=params,
-                    json=json,
-                    content=content,
-                    timeout=timeout,
-                )
-        except httpx.HTTPError as exc:
-            # The owner can see these words (a Fork, a kept sign-in), so they
-            # name the chat's sandbox, not the host process that runs it.
-            raise SandboxManagerError(
-                503, "The chat's sandbox is not answering. Try again in a moment."
-            ) from exc
-        return self._reply(
-            status_code,
-            body,
-            subject="The chat's sandbox",
-            invalid="The chat's sandbox gave an answer that could not be read. Try again.",
+        path = f"/shared-sandboxes/{quote(thread_id, safe='')}"
+        return await self._call(
+            method,
+            f"{path}/{suffix}" if suffix else path,
+            route=suffix,
+            words=_CHAT_SANDBOX,
+            params=params,
+            json=json,
+            timeout=timeout,
         )
 
     async def require_reachable(self) -> None:
-        """Require the actual authenticated broker replica to answer its health check.
+        """Require the authenticated manager to answer its health check, within five seconds.
 
-        Within five seconds, so a step that would hand it Secrets or wait on it
-        for far longer fails fast on one that is gone or stuck.
+        So a step that would hand it Secrets or wait far longer fails fast.
         """
         try:
-            async with self._http(5) as client:
-                status_code, body = await self._exchange(
-                    client,
-                    "GET",
-                    f"{self._base_url}/health",
-                    limit=MAX_SANDBOX_MANAGER_CONTROL_BYTES,
-                    headers=self._headers,
-                    timeout=5,
-                )
-            if status_code >= 400 or body is None or _json_object(body) is None:
-                raise ValueError("the sandbox manager gave no answer")
-        except (httpx.HTTPError, ValueError):
-            raise SandboxManagerError(503, "Sandbox manager is unavailable") from None
+            status_code, body = await self._exchange("GET", "/health", timeout=5)
+        except httpx.HTTPError:
+            body = None
+        if body is None or status_code >= 400 or _json_object(body) is None:
+            raise SandboxManagerError(503, "Sandbox manager is unavailable")
 
     async def prepare_environment(self, workspace_id: str, environment: Any) -> dict[str, Any]:
         """Require a reachable broker before sending value-bearing configuration.
@@ -399,8 +340,8 @@ class SandboxManagerClient:
     async def sync_ssh_access(self, workspace_id: str, access: Any) -> dict[str, Any]:
         """Push a running group's whole SSH state.
 
-        A push only ever takes access away from a running member: keys reach a
-        member with its next turn, whose runner masks them.
+        A push only ever takes access away from a running member: keys reach a member with
+        its next turn, whose runner masks them.
         """
         return await self._request(
             "PUT",
@@ -416,31 +357,16 @@ class SandboxManagerClient:
             "GET", workspace_id, "environment/status", params={"binding_id": binding_id}, timeout=5
         )
 
-    async def health(self, *, timeout: float = 3) -> None:
+    async def health(self) -> None:
         """Reach the sandbox manager and be recognised by it, or raise.
 
-        Not part of a job's path — this is what lets the control plane find out
-        at enrolment whether the address a host reported is one it can actually
-        use, rather than at the first terminal or file read of the first job.
-
-        `/health` is authenticated, which is why it is the right probe: it
-        answers reachability and credential in one call, and those were the two
-        ways this was misconfigured on the first remote host. An unauthenticated
-        endpoint would have said everything was fine while the token was wrong.
-
+        ``/health`` is authenticated, so it answers reachability and credential at once.
         Deliberately short: a hanging sandbox manager must not hold up a heartbeat.
         """
         try:
-            async with self._http(timeout) as client:
-                status_code, body = await self._exchange(
-                    client,
-                    "GET",
-                    f"{self._base_url}/health",
-                    limit=MAX_SANDBOX_MANAGER_CONTROL_BYTES,
-                    read_success=False,
-                    headers=self._headers,
-                    timeout=timeout,
-                )
+            status_code, body = await self._exchange(
+                "GET", "/health", timeout=3, read_success=False
+            )
         except httpx.HTTPError as exc:
             raise SandboxManagerError(503, f"unreachable: {exc}") from exc
         if status_code >= 400:
@@ -450,20 +376,13 @@ class SandboxManagerClient:
         self, *, timeout: float = 10, thread_id: str | None = None
     ) -> list[dict[str, Any]]:
         """Read retained-container inventory, optionally scoped to one shared group."""
-        selection: dict[str, Any] = (
-            {"params": {"thread_id": thread_id}} if thread_id is not None else {}
-        )
         try:
-            async with self._http(timeout) as client:
-                status_code, raw = await self._exchange(
-                    client,
-                    "GET",
-                    f"{self._base_url}/sandboxes",
-                    limit=MAX_SANDBOX_MANAGER_CONTROL_BYTES,
-                    headers=self._headers,
-                    timeout=timeout,
-                    **selection,
-                )
+            status_code, raw = await self._exchange(
+                "GET",
+                "/sandboxes",
+                timeout=timeout,
+                params={"thread_id": thread_id} if thread_id is not None else None,
+            )
         except httpx.HTTPError:
             raise SandboxManagerError(
                 503, "The sandbox manager inventory is unavailable."
@@ -484,12 +403,10 @@ class SandboxManagerClient:
         return rows
 
     def _profiling_headers(self, context: Mapping[str, Any] | None) -> dict[str, str]:
-        """Return this request's headers, carrying the inherited selection.
+        """This request's headers, carrying the inherited measurement selection.
 
-        The selection is measurement metadata, never an authorization token: the
-        sandbox manager validates it against its own switch, run and deadline and treats
-        it as absent when it cannot. It travels as one header rather than as a
-        query parameter so it cannot end up in an access log or a cache key.
+        Never an authorization token. A header rather than a query parameter, so it cannot
+        end up in an access log or a cache key.
         """
         if not context:
             return self._headers
@@ -543,8 +460,7 @@ class SandboxManagerClient:
     ) -> dict[str, Any]:
         """Open one interactive terminal in a durable workspace.
 
-        ``sign_in`` names a member whose own agent CLI runs its login there
-        instead of a shell: its runtime and version, slot and thread.
+        ``sign_in`` names a member whose own agent CLI runs its login there, not a shell.
         """
         if environment is not None and environment.required:
             await self.require_reachable()
@@ -573,10 +489,7 @@ class SandboxManagerClient:
     ) -> dict[str, Any]:
         """Take the sign-in the owner just made in a chat's Terminal, or give it back.
 
-        Without ``give_back``: ``changed`` and, when the chat holds a new
-        sign-in, its login file (``content``, base64) and ``digest``; the chat
-        is marked with it as it is taken. With it: the chat is marked new
-        again. The answer is the owner's credential: never log it.
+        The answer is the owner's credential: never log it.
         """
         return await self._shared_sandbox_request(
             "POST",
@@ -621,16 +534,24 @@ class SandboxManagerClient:
         profiling: Mapping[str, Any] | None = None,
     ) -> SandboxManagerStream:
         """Open and validate a terminal SSE stream before public headers are sent."""
+        client, response = await self._open_stream(
+            f"/workspaces/{workspace_id}/terminals/{quote(terminal_id, safe='')}/stream",
+            headers=self._profiling_headers(profiling),
+            params={"after": str(after)},
+        )
+        return SandboxManagerStream(
+            client, response, profiling_answer=answer_from_headers(response.headers)
+        )
+
+    async def _open_stream(
+        self, path: str, *, headers: dict[str, str], params: dict[str, str] | None = None
+    ) -> tuple[httpx.AsyncClient, httpx.Response]:
         client = _stream_client()
-        suffix = f"terminals/{quote(terminal_id, safe='')}/stream"
         response: httpx.Response | None = None
-        ownership_transferred = False
+        opened = False
         try:
             request = client.build_request(
-                "GET",
-                f"{self._base_url}/workspaces/{workspace_id}/{suffix}",
-                headers=self._profiling_headers(profiling),
-                params={"after": str(after)},
+                "GET", f"{self._base_url}{path}", headers=headers, params=params
             )
             response = await client.send(request, stream=True)
             if response.is_error:
@@ -638,22 +559,14 @@ class SandboxManagerClient:
                     response.status_code,
                     await _read_capped(response, MAX_SANDBOX_MANAGER_CONTROL_BYTES),
                 )
-            ownership_transferred = True
-            return SandboxManagerStream(
-                client, response, profiling_answer=answer_from_headers(response.headers)
-            )
-        except SandboxManagerError:
-            raise
+            opened = True
+            return client, response
         except httpx.HTTPError as exc:
-            raise SandboxManagerError(
-                503, "The live workspace is temporarily unavailable."
-            ) from exc
+            raise SandboxManagerError(503, _WORKSPACE.unavailable) from exc
         finally:
-            # ``asyncio.CancelledError`` is a BaseException, so exception-only
-            # cleanup leaks this dedicated client while a cancelled public SSE
-            # request is still connecting. Ownership moves to the returned
-            # stream only after a successful, validated response.
-            if not ownership_transferred:
+            # A cancelled request (``CancelledError`` is a BaseException) must not leak
+            # this dedicated client while it is still connecting.
+            if not opened:
                 try:
                     if response is not None:
                         await response.aclose()
@@ -663,45 +576,15 @@ class SandboxManagerClient:
     async def workspace_archive(self, workspace_id: str) -> SandboxManagerStream:
         """Open the whole workspace as a gzipped tar, validated before headers are sent.
 
-        The sandbox manager answers only once the archive is complete, so no
-        read deadline is set here: its own export deadline bounds the wait, and
-        a workspace over its download limit is refused before any byte moves.
+        The manager answers only once the archive is complete, under its own deadline.
         """
-        client = _stream_client()
-        response: httpx.Response | None = None
-        ownership_transferred = False
-        try:
-            request = client.build_request(
-                "GET",
-                f"{self._base_url}/workspaces/{workspace_id}/archive",
-                headers=self._headers,
-            )
-            response = await client.send(request, stream=True)
-            if response.is_error:
-                raise self._response_error(
-                    response.status_code,
-                    await _read_capped(response, MAX_SANDBOX_MANAGER_CONTROL_BYTES),
-                )
-            ownership_transferred = True
-            stated = response.headers.get("content-length", "")
-            return SandboxManagerStream(
-                client, response, content_length=int(stated) if stated.isdigit() else None
-            )
-        except SandboxManagerError:
-            raise
-        except httpx.HTTPError as exc:
-            raise SandboxManagerError(
-                503, "The live workspace is temporarily unavailable."
-            ) from exc
-        finally:
-            # As for the terminal stream: a cancelled request must not leak
-            # this dedicated client before the stream takes ownership of it.
-            if not ownership_transferred:
-                try:
-                    if response is not None:
-                        await response.aclose()
-                finally:
-                    await client.aclose()
+        client, response = await self._open_stream(
+            f"/workspaces/{workspace_id}/archive", headers=self._headers
+        )
+        stated = response.headers.get("content-length", "")
+        return SandboxManagerStream(
+            client, response, content_length=int(stated) if stated.isdigit() else None
+        )
 
     async def terminal_input(
         self, workspace_id: str, terminal_id: str, *, data: str
@@ -718,11 +601,7 @@ class SandboxManagerClient:
         return await self._request("POST", workspace_id, suffix, json={"rows": rows, "cols": cols})
 
     async def terminal_output(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:
-        """Read bounded private terminal output for a redacted operation summary.
-
-        The summary is stored, so what Postgres cannot store is replaced: a
-        command that printed a NUL has still finished.
-        """
+        """Read bounded private terminal output for a stored, redacted operation summary."""
         return storable_json(
             await self._request(
                 "GET", workspace_id, f"terminals/{quote(terminal_id, safe='')}/output"
@@ -793,10 +672,8 @@ class SandboxManagerClient:
     async def register_shared_sandbox(self, sandbox: dict[str, Any]) -> dict[str, Any]:
         """Rehydrate durable member aliases after a sandbox manager process restart.
 
-        Docker labels identify the group and its origin chat, but forked chat
-        aliases live in the control-plane ledger.  Workspace operations can
-        arrive before another Agent turn, so they carry that bounded manifest
-        back to the owning supervisor without starting or cloning a container.
+        Docker labels identify the group and its origin chat, but forked chat aliases live
+        in the control plane's ledger.
         """
         origin_thread_id = str(sandbox.get("origin_thread_id") or "")
         members = member_manifest(
@@ -819,12 +696,9 @@ class SandboxManagerClient:
     ) -> dict[str, Any]:
         """Give one member's turn the owner's message for the model's next step.
 
-        Answers ``{"accepted": bool, "reason": str | None}``: a turn that cannot
-        have it is an answer, not an error. Accepted, the turn's own stream
-        reports where the model got it, naming ``message_id``. ``owner`` names
-        the activation the caller saw, ``attempt:<id>``, so a later one never
-        receives it; one that has not started on the host yet gets it when it
-        does.
+        Answers ``{"accepted": bool, "reason": str | None}``: a turn that cannot have it is
+        an answer, not an error. ``owner`` names the activation the caller saw
+        (``attempt:<id>``), so a later one never receives it.
         """
         return await self._shared_sandbox_request(
             "POST",
@@ -837,8 +711,7 @@ class SandboxManagerClient:
     async def stop_shared_turn(self, thread_id: str, *, owner: str) -> dict[str, Any]:
         """Interrupt the running turn of ``owner`` (``attempt:<id>``) on the owner's Stop.
 
-        Answers ``{"interrupted": bool}``; False when that attempt runs no
-        turn on the host. A later attempt's turn is never interrupted.
+        A later attempt's turn is never interrupted.
         """
         return await self._shared_sandbox_request(
             "POST", thread_id, "stop-turn", json={"owner": owner}, timeout=5
@@ -897,8 +770,7 @@ class SandboxManagerClient:
     ) -> dict[str, Any]:
         """Materialize a prompt-free native child in the same sandbox.
 
-        ``identity`` is the group's (:func:`identity_from_row`); its start
-        fence is the one the Fork took, as it may start the source.
+        ``identity`` carries the start fence the Fork took, as it may start the source.
         """
         return await self._shared_sandbox_request(
             "POST",
@@ -920,10 +792,3 @@ class SandboxManagerClient:
                 else SHARED_SESSION_FORK_TIMEOUT_S
             ),
         )
-
-
-__all__ = [
-    "SandboxManagerClient",
-    "SandboxManagerError",
-    "SandboxManagerStream",
-]

@@ -43,7 +43,6 @@ const job = { id: 'ajob_1', state: 'done', runtime: 'claude-code' } as AgentJob;
 function usage(input = 1200, output = 80): AgentJobUsageApi {
   return {
     runtime: {
-      source: 'runtime',
       input_tokens: 200,
       normalized_input_tokens: input,
       output_tokens: output,
@@ -51,7 +50,6 @@ function usage(input = 1200, output = 80): AgentJobUsageApi {
       cache_write_tokens: 0,
       reasoning_tokens: null,
     },
-    external_provider: true,
   };
 }
 
@@ -107,7 +105,6 @@ describe('LedgerUsage', () => {
   it('keeps measured zeros and hides unknown values without inventing any', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue({
       runtime: {
-        source: 'runtime',
         input_tokens: 0,
         normalized_input_tokens: 0,
         output_tokens: 0,
@@ -127,7 +124,6 @@ describe('LedgerUsage', () => {
   it('shows no counts until the agent reports one', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue({
       runtime: {
-        source: 'runtime',
         input_tokens: 200,
         normalized_input_tokens: null,
         output_tokens: null,

@@ -17,7 +17,7 @@ from cloud_agent.usage.admin_usage import (
     prepare_jobs,
     resolve_usage_window,
 )
-from cloud_agent.usage.runtime_usage import NO_RUNTIME_REPORT, summarize_runtime_job
+from cloud_agent.usage.runtime_usage import summarize_runtime_job
 
 TERMINAL = ("succeeded", "failed", "cancelled")
 DAY = datetime(2026, 9, 9, tzinfo=UTC)
@@ -95,9 +95,6 @@ def test_the_same_job_is_summarized_once_with_the_per_turn_rules():
     summary = aggregate([job()])
     reference = summarize_runtime_job(job(), terminal=True)
     assert summary.run_count == 1
-    assert summary.attempt_count == len(reference.attempts)
-    assert summary.runs_with_snapshot == 1
-    assert summary.missing_attempts == reference.missing_attempts
     assert summary.totals is not None and reference.totals is not None
     assert summary.totals.model_dump() == reference.totals.model_dump()
     assert summary.unknown_rows == reference.unknown_rows
@@ -127,16 +124,12 @@ def test_input_is_cache_inclusive_only_where_the_agent_establishes_it():
         assert summary.unknown_rows is not None and summary.unknown_rows.tokens_in == 1
 
 
-def test_cost_reasoning_and_calls_are_never_invented():
+def test_reasoning_is_never_invented():
     summary = aggregate([job(), job(job_id="ajob_2")])
     assert summary.totals is not None and summary.unknown_rows is not None
-    assert summary.totals.spent_usd is None
     assert summary.totals.reasoning is None
-    assert summary.totals.calls is None
-    # Each reporting attempt is a row that lacked them.
-    assert summary.unknown_rows.spent_usd == 2
+    # Each reporting attempt is a row that lacked it.
     assert summary.unknown_rows.reasoning == 2
-    assert summary.estimated_calls == 0
 
 
 def test_a_job_without_a_report_contributes_coverage_and_no_zero_usage():
@@ -144,13 +137,10 @@ def test_a_job_without_a_report_contributes_coverage_and_no_zero_usage():
     silent = job(job_id="ajob_silent", usage=[attempt(saw_usage=False)])
     summary = aggregate([pending, silent])
     assert summary.run_count == 2
-    assert summary.runs_with_snapshot == 0
     assert summary.totals is None
     assert summary.status_counts["pending"] == 1
     assert summary.status_counts["unavailable"] == 1
-    assert summary.missing_attempts == 1
     assert summary.active_runs == 1
-    assert summarize_runtime_job(silent, terminal=True).attempts[0].reason == NO_RUNTIME_REPORT
 
 
 def test_a_queued_turn_is_as_unfinished_as_a_running_one():
@@ -172,8 +162,6 @@ def test_a_reported_zero_is_a_real_zero():
 def test_retries_add_each_attempts_own_report_and_count_the_silent_one():
     retried = job(usage=[attempt(attempt_no=1, saw_usage=False), attempt(attempt_no=2)])
     summary = aggregate([retried])
-    assert summary.attempt_count == 2
-    assert summary.missing_attempts == 1
     assert summary.status_counts["partial"] == 1
     assert summary.totals is not None and summary.totals.tokens_out == 10
     twice = aggregate([job(usage=[attempt(attempt_no=1), attempt(attempt_no=2)])])
@@ -272,7 +260,6 @@ def test_days_and_breakdowns_add_up_to_the_summary():
     users = breakdown(prepared(rows), dimension="user_id")
     models = breakdown(prepared(rows), dimension="model")
     assert sum(day.usage.run_count for day in days) == summary.run_count
-    assert sum(day.usage.attempt_count for day in days) == summary.attempt_count
     assert (
         sum(group.usage.run_count for group in users.groups)
         + (users.other.usage.run_count if users.other else 0)
@@ -349,8 +336,7 @@ def test_more_than_twenty_groups_are_ranked_and_the_remainder_is_aggregated():
     assert groups.other.usage.run_count == 5
     assert groups.other.usage.totals is not None
     assert groups.other.usage.totals.tokens_out == 15
-    # The remainder is a real aggregation, so its coverage is complete too.
-    assert groups.other.usage.runs_with_snapshot == 5
+    assert groups.other.usage.status_counts["available"] == 5
 
 
 def test_resolve_usage_window_defaults_bounds_and_rejects_bad_windows():
@@ -394,10 +380,8 @@ def test_resolve_usage_window_defaults_bounds_and_rejects_bad_windows():
 def test_empty_selection_reports_zero_counts_and_no_totals():
     summary = aggregate([])
     assert summary.run_count == 0
-    assert summary.attempt_count == 0
     assert summary.totals is None
     assert summary.unknown_rows is None
-    assert summary.oldest_queried_at is None
     assert sum(summary.status_counts.values()) == 0
     groups = breakdown(prepared([]), dimension="user_id")
     assert groups.group_count == 0

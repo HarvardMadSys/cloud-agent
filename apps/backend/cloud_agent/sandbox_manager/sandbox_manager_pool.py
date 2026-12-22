@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 class SandboxManagerPoolLease:
-    """Count request-shaped borrowers; retirement prevents any new borrower."""
+    """Count borrowers; retirement prevents any new one."""
 
     def __init__(self, client: httpx.AsyncClient) -> None:
         self.client = client

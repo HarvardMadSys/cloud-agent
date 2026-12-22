@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 from tests.unit.test_event_sender import _control, _Plane
 
-from cloud_agent.schemas import WorkerEventRequest
+from cloud_agent.schemas.events import WorkerEventRequest
 from cloud_agent_host import control_plane_client
 from cloud_agent_host.runtimes import NormalizedEvent
 from cloud_agent_shared.event_payloads import (

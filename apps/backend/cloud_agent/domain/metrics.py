@@ -1,7 +1,6 @@
-"""What one read of the database tells the metrics endpoint.
+"""What one read of the database tells the metrics endpoint: counts, ages and Host names only.
 
-Counts, ages and Host names only. The turn ids are how one read is compared
-with the next (:mod:`cloud_agent.metrics.turns`); they are never exposed.
+Turn ids only compare one read with the next; they are never exposed.
 """
 
 from __future__ import annotations
@@ -45,11 +44,9 @@ class HostSlots:
 class DeploymentReading:
     """The queue, the Hosts and the turns' progress, from one snapshot."""
 
-    #: The database's own time of the snapshot.
     read_at: datetime
-    #: Queued turns a Host could take now, or once their claim backoff ends;
-    #: not those behind an unfinished turn of their own conversation, nor those
-    #: that their owner's cap on running turns holds back.
+    #: Turns a Host could take now or after their claim backoff: not those behind an unfinished turn
+    #: of their conversation or held back by their owner's cap.
     queued: int
     #: How long the first of ``queued`` has waited; 0 when none does.
     oldest_wait_s: float

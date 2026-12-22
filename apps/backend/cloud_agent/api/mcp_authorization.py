@@ -1,11 +1,4 @@
-"""Browser sign-in for an OAuth MCP connection: starting it and completing its callback.
-
-Split from :mod:`cloud_agent.api.mcp_connections`, whose router serves these
-routes as its own. Starting a sign-in is `oauth_authorization.start_authorization`;
-the callback is answered here, because it is a browser navigation that must
-end at a page of the app rather than at an error body, and because it is
-fenced to the account and the flow that started it.
-"""
+"""Browser sign-in for an OAuth MCP connection: starting it and completing its callback."""
 
 from __future__ import annotations
 
@@ -40,19 +33,14 @@ from cloud_agent.settings import setting_env
 if TYPE_CHECKING:
     from cloud_agent.mcp.net_policy import EgressPolicy
 
-#: The records keep the name they had when every MCP owner route lived there.
+#: One logger for every MCP owner route.
 logger = get_logger("cloud_agent.api.mcp_connections")
 
 router = APIRouter(prefix="/v1/agent/mcp", tags=["agent-mcp"])
 
 
 class AuthorizeRequest(BaseModel):
-    """The client to authorize as, when the server cannot register one for us.
-
-    Optional, and it exists because some servers expect the user to bring a
-    client id: refusing to accept one would leave the browser flow permanently
-    unavailable on exactly the servers that document it as the way in.
-    """
+    """The client to authorize as, when the server cannot register one for us."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -76,13 +64,7 @@ async def authorize_connection(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _McpConnectionsStorage | None = Depends(get_storage),
 ) -> AuthorizeResponse:
-    """Start a browser authorization for an OAuth connection.
-
-    Discovery, registration and the challenge all happen here, so the browser
-    is sent to a URL this service built rather than one a caller supplied.
-    """
-    # The docstring is the operation's published description, so it stays as
-    # it was; the steps it names are `oauth_authorization.start_authorization`.
+    """Start a browser authorization for an OAuth connection."""
     job_store = _require_store(store)
     try:
         outcome = await oauth_authorization.start_authorization(
@@ -111,11 +93,8 @@ async def _callback_session_user(
 ) -> str | None:
     """The Agent account the returning browser is signed in as, or ``None``.
 
-    Read by the same verifier as every owner route, but answered rather than
-    raised: the callback is a browser navigation, and a 401 body is a dead end
-    where a redirect back to the app can say what to do. The cookie is ``Lax``,
-    so it travels on this top-level GET; a redirect cannot carry a bearer. A
-    local account must also still hold ``agent.use``.
+    Answered rather than raised: the callback is a browser navigation, and a 401 body is a dead
+    end.
     """
     try:
         user = await get_current_user(request, authorization=None, storage=storage)
@@ -125,8 +104,7 @@ async def _callback_session_user(
     return str(user["user_id"])
 
 
-#: Why a callback without the starting account's session was refused. Fixed
-#: text: nothing about the flow, or about who started it, is disclosed.
+#: Fixed text: nothing about the flow, or about who started it, is disclosed.
 _CALLBACK_NEEDS_SESSION = (
     "sign in to the account that started this authorization, then sign in to the server again"
 )
@@ -144,14 +122,10 @@ async def oauth_callback(
 ) -> Response:
     """Complete a browser authorization, fenced to the flow that started it.
 
-    The *state* identifies the flow; the Agent session decides who may finish
-    it. A flow is consumed only for the account that started it, before any
-    code is exchanged. Without that, a consent URL started by one user and
-    approved in another person's browser would store that person's provider
-    grant on the first user's connection -- the authorization-code injection
-    RFC 9700 describes, which PKCE does not stop because the platform holds
-    the verifier. The connection is still taken from the flow row, written by
-    an authenticated request, rather than from anything this request claims.
+    A flow is consumed only for the account that started it, before any code is exchanged.
+    Otherwise a consent URL started by one user and approved in another person's browser would
+    store that person's grant on the first user's connection (RFC 9700's code injection, which
+    PKCE does not stop because the platform holds the verifier).
     """
     job_store = _require_store(store)
     refusal = _callback_request_refusal(provider, error=error, state=state, code=code)
@@ -164,8 +138,7 @@ async def oauth_callback(
         state_hash=oauth.state_hash(state), user_id=session_user
     )
     if flow is None:
-        # Expired, already used, or started by another account: one answer,
-        # so a state value cannot be probed for whose flow it is.
+        # One answer for expired, used and another account's, so a state value cannot be probed.
         return _callback_redirect(
             provider,
             ok=False,
@@ -252,50 +225,26 @@ async def oauth_callback(
         scopes=list(tokens.scopes) or list(flow.get("scopes") or []),
         issuer=metadata.issuer,
         resource=str(flow["resource"]),
-        # Whether this issuer rotates refresh tokens is not knowable here.
-        # Being handed one at authorization time says nothing about whether the
-        # *next* refresh invalidates it -- RFC 6749 §6 lets a non-rotating
-        # issuer send one, and lets any issuer omit it -- so the fact is
-        # recorded where it can be observed, in ``oauth.apply_refresh``, when a
-        # refresh returns a different token. Claiming rotation now would turn
-        # that ordinary omission into a forced reconnection.
+        # Not knowable here (RFC 6749 §6); ``oauth.apply_refresh`` records it once observed.
         refresh_rotates=False,
         client_auth_method=identity.auth_method,
         registration=identity.registration,
-        # The client this authorization actually used, written with the
-        # credential it obtained. A dynamic registration is decided while the
-        # browser is being sent away and lives only in the flow row until here,
-        # so without this the connection keeps a token it has no client id to
-        # renew: the first refresh sends an empty one, and the authorization
-        # server refuses a grant it never issued to "nobody".
-        #
-        # Merged into ``auth_config`` inside the fenced write rather than
-        # recorded through ``set_mcp_client_registration``, which is the manual
-        # path: that one bumps the OAuth generation to invalidate a flow already
-        # in flight, and this *is* the flow. Bumping it here would refuse the
-        # write this same call is making.
+        # The client this authorization used, which every refresh needs. Merged inside the
+        # fenced write, because ``set_mcp_client_registration`` would bump the OAuth generation
+        # and refuse this very write.
         auth_config_patch=auth_config_patch,
-        # The managed app secret remains in encrypted settings, not the user's
-        # connection. Refresh resolves it there after checking GitHub's target.
-        # Otherwise retain the flow's ciphertext under its OAuth key domain.
-        # For a public client it is absent and any earlier secret is left alone:
-        # the authentication method written above is what decides whether one is
-        # sent, so a leftover secret cannot be used by accident.
+        # The managed app secret remains in encrypted settings, not the user's connection.
+        # Otherwise keep the flow's ciphertext under its OAuth key domain.
         client_secret_ciphertext=(
             None if uses_github_client else flow.get("client_secret_ciphertext")
         ),
         token_endpoint=metadata.token_endpoint,
         registration_endpoint=metadata.registration_endpoint,
-        # The previous refresh token is dead -- this is an authorization, so
-        # whatever was there before belonged to a different grant. The one in
-        # this response is not: it is what the connection renews with, and the
-        # store keeps it.
+        # The previous refresh token belonged to a different grant.
         clear_refresh=True,
         reset_status=True,
-        # Re-checked here rather than only before the exchange. The token
-        # request took real time, and a newer flow may have completed inside it:
-        # the epoch would not catch that, because re-authorizing the same
-        # connection is not a change of target.
+        # Re-checked here because a newer flow may have completed during the token request,
+        # which the epoch would not catch.
         expected_oauth_generation=int(flow["oauth_generation"])
         if flow.get("oauth_generation") is not None
         else None,
@@ -317,11 +266,8 @@ async def oauth_callback(
 async def _post_form(request: oauth.TokenRequest, *, policy: EgressPolicy) -> Mapping[str, Any]:
     """POST a token request under the egress policy.
 
-    Raises only the caller's own refusal type. A policy refusal, a name that
-    does not resolve, a transport failure or an answer that is not JSON all end
-    as one, because the callback's job is to take the browser back to a page
-    that says what happened -- not to raise a 500 out of a redirect it cannot
-    send.
+    Every failure ends as the caller's own refusal type, because the callback must redirect the
+    browser rather than raise a 500.
     """
     import httpx
 
@@ -346,9 +292,7 @@ async def _post_form(request: oauth.TokenRequest, *, policy: EgressPolicy) -> Ma
             headers=IDENTITY_ENCODING_HEADERS,
             transport=pinned_transport(),
         ) as client:
-            # Streamed for the same reason as everywhere else on this path: a
-            # token response is a body a server chooses the size of, and this
-            # one carries the access and refresh tokens.
+            # Streamed: the server chooses the size of its answer.
             response = await client.send(
                 client.build_request(
                     "POST",
@@ -368,11 +312,6 @@ async def _post_form(request: oauth.TokenRequest, *, policy: EgressPolicy) -> Ma
             finally:
                 await response.aclose()
     except (httpx.HTTPError, TransportError) as exc:
-        # Normalized here rather than left to escape: this is the second HTTP
-        # client in the OAuth path, and the fetcher above already made this
-        # conversion. A raw transport error would leave the browser at a 500
-        # with no diagnosis, which is a worse version of the failure the caller
-        # already knows how to report.
         reason = str(exc) if isinstance(exc, TransportError) else network_failure(exc)
         raise TransportError(f"the token endpoint could not be reached: {reason}") from exc
     if status >= 400:
@@ -388,14 +327,10 @@ async def _post_form(request: oauth.TokenRequest, *, policy: EgressPolicy) -> Ma
 
 def _callback_redirect(provider: str, *, ok: bool, message: str) -> Response:
     """Send the browser back to the app with a result it can display."""
-    # The registered callback belongs to the API; the result belongs to the web
-    # app, whose origin and mount path may differ (for example /agents/api vs /agents).
+    # The web app's origin and mount path may differ from the API's.
     base = (setting_env("AGENT_WEB_BASE_URL") or "").strip().rstrip("/")
     result = {"mcp_authorized": "1" if ok else "0", "mcp_connection": provider}
     if message:
         result["mcp_message"] = message
     target = f"{base}/settings/plugins?{urlencode(result)}"
     return RedirectResponse(url=target, status_code=302)
-
-
-__all__ = ["AuthorizeRequest", "AuthorizeResponse", "router"]

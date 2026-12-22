@@ -1,8 +1,4 @@
-"""Identity for the rows the control plane creates.
-
-Pure, and named once. Each prefix is part of a stored id, so it is a
-contract with everything that reads one back.
-"""
+"""Ids for the rows the control plane creates; each prefix is part of the stored id."""
 
 from __future__ import annotations
 

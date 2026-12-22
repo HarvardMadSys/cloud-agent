@@ -63,11 +63,8 @@ async def _refresh_terminal_activity(
 ) -> str | None:
     """Record the owning sandbox manager's current terminal census of the group.
 
-    The heartbeat's census can be missing, or up to 90 seconds old; this reads
-    the group's count, every member's terminals together, from the sandbox
-    manager itself and records it under the container's fence. Keep this
-    recovery independent of the optional Docker resource collector. A failed
-    probe leaves terminal activity unknown and stopping disabled.
+    The heartbeat's can be missing or 90 seconds old. A failed probe leaves terminal activity
+    unknown and stopping disabled.
     """
     sandbox = detail.sandbox
     host = await storage.host_pool.get_host(host=sandbox.host)
@@ -421,9 +418,8 @@ async def stop_admin_sandbox(
             and sandbox.container_id == payload.container_id
             and sandbox.last_activity_at == payload.last_activity_at
         ):
-            # A terminal opened since the last heartbeat is not in its census.
-            # Read the group's current one before the database closes admission,
-            # retaining every original stop fence.
+            # A terminal opened since the last heartbeat is not in its census: read the group's
+            # current one before the database closes admission.
             error = await _refresh_terminal_activity(reviewed, storage)
             if error is not None:
                 raise HTTPException(status_code=409, detail=error)
@@ -436,9 +432,8 @@ async def stop_admin_sandbox(
         admin_ip=get_client_ip(request),
     )
     if result == "activity_unknown":
-        # The census is missing or too old: the check above did not run, or
-        # it has aged past what the stop command accepts. Probe once more,
-        # then repeat every original stop fence.
+        # The census is missing or too old: probe once more, then repeat every original stop
+        # fence.
         current = await storage.admin_sandboxes.detail(sandbox_id)
         if current is not None:
             error = await _refresh_terminal_activity(
@@ -485,13 +480,7 @@ async def delete_admin_sandbox(
     archive_available: bool = Depends(admin_sandbox_deletion_available),
     store: _AdminSandboxesStorage | None = Depends(get_storage),
 ) -> AdminSandboxDetail:
-    """Queue deletion, with fail-closed recovery for a stale running or dead container.
-
-    The discard query removes the exact stopped or dead container without an S3 upload.
-    The default path still requires enabled sandbox archives. A discard of a
-    ``cold`` sandbox, which only its checkpoint holds, completes immediately once
-    its host is gone: no host holds anything to remove.
-    """
+    """Queue deletion, with fail-closed recovery for a stale running or dead container."""
     if not archive_available and not discard:
         raise HTTPException(
             status_code=503,

@@ -19,8 +19,7 @@ class UserAvatar(BaseModel):
     style: Literal["illustrated"] = "illustrated"
 
 
-# Work palettes color only the habitat; each Pokémon keeps its familiar colors.
-# Values are background, halo, platform, and badge fill, respectively.
+# Background, halo, platform and badge fill; work colors only the habitat.
 _PALETTES = (
     ("#E5EBFA", "#C5D1EE", "#5268A0", "#DAE3F7"),
     ("#E3F0E9", "#BDDACC", "#377968", "#D4EBDD"),
@@ -31,9 +30,8 @@ _PALETTES = (
     ("#F6E3EB", "#E4BDD0", "#A05E7D", "#EED1DE"),
 )
 
-# The keys are the work profile's ranked focus labels. Only these exact values
-# affect the image; no account data or arbitrary activity text enters the SVG.
-# Motifs use a fixed 24 by 24 canvas and show subjects of work, not achievement.
+# Only these exact focus labels affect the image; no account data enters the SVG. Each motif is on a
+# 24 by 24 canvas.
 _WORK_THEMES = {
     "Backend and APIs": (
         0,
@@ -65,8 +63,7 @@ _WORK_THEMES = {
     ),
 }
 
-# Each illustration is painted back to front: silhouette details, body, face,
-# then highlights. Geometry and colors are constants, never user-supplied SVG.
+# Painted back to front; geometry and colors are constants, never user-supplied SVG.
 _CREATURE_ARTWORK = {
     "pikachu": (
         '<g fill="#FFD34D" stroke="#71542E">'
@@ -210,7 +207,7 @@ _CREATURE_ARTWORK = {
     ),
 }
 
-# Face geometry is local artwork too: eye positions, size, iris, and mouth height.
+# Eye positions, eye row, eye radii, iris and mouth row.
 _FACE_LAYOUTS = {
     "pikachu": (107, 150, 122, 7, 10, "#383437", 141),
     "bulbasaur": (103, 153, 136, 9, 11, "#B44952", 154),
@@ -244,7 +241,6 @@ def _face(species: str, expression: int, seed: bytes) -> str:
             f'M146 158L144 {grin + 10}" fill="none" stroke="#B0A2BE" stroke-width="2"/>'
         )
     left, right, eye_y, rx, ry, iris, mouth_y = _FACE_LAYOUTS[species]
-    # Small account traits preserve the silhouette while adding individual charm.
     spacing = seed[4] % 3 - 1
     left, right = left - spacing, right + spacing
     eye_y += seed[5] % 3 - 1
@@ -304,11 +300,9 @@ def _work_badge(area: str, *, x: int, y: int, radius: int, scale: float) -> str:
 def generate_user_avatar(user_id: str, *, focus_areas: Sequence[str] = ()) -> UserAvatar:
     """Build a stable companion inside a habitat reflecting ranked recent work.
 
-    A versioned account hash selects species, expression, and pose independently
-    of activity. Work changes only the habitat palette and fixed ranked badges.
-    Unknown or repeated labels are ignored; no account data enters the SVG.
-    Every silhouette, highlight, and motif is drawn locally without image assets,
-    network access, model calls, or persisted state.
+    A versioned account hash selects species, expression and pose; work changes only the
+
+    habitat palette and badges. No account data enters the SVG.
     """
     seed = hashlib.sha256(b"cloud-agent-avatar-v2\0" + user_id.encode("utf-8")).digest()
     species = _SPECIES[seed[0] % len(_SPECIES)]

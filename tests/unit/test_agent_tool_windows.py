@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from cloud_agent.schemas import (
+from cloud_agent.schemas.resources import (
     WorkerProcessObservation,
     WorkerResourcesRequest,
     WorkerToolCallResources,

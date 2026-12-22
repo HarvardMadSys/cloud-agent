@@ -366,7 +366,6 @@ describe('reportedValues', () => {
     cache_hit_ratio: 0.7,
     output_tokens_per_second: null,
     tokens_source: 'runtime',
-    timing_source: 'events',
     ...overrides,
   });
 

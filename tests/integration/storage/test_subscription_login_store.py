@@ -86,9 +86,8 @@ async def test_a_forgotten_sign_in_is_replaced_only_by_a_new_one(job_store):
     claim = await _running_turn(job_store)
     logins = job_store.subscription_logins
     assert await _keep(job_store, claim, digest=_FIRST, base=None) == "kept"
-    listed = await logins.list_kept_logins(user_id=OWNER_ID)
-    assert [sorted(row) for row in listed] == [["runtime", "updated_at"]]
-    assert listed[0]["runtime"] == "codex"
+    # Which agent, and nothing of the sign-in itself.
+    assert await logins.list_kept_logins(user_id=OWNER_ID) == [{"runtime": "codex"}]
     assert await logins.forget_login(user_id=OWNER_ID, runtime="codex") is True
     assert await logins.forget_login(user_id=OWNER_ID, runtime="codex") is False
     row = await logins.kept_login(user_id=OWNER_ID, runtime="codex")

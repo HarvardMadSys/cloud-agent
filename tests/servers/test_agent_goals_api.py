@@ -1,12 +1,4 @@
-"""Owner routes for a conversation's goal, through the real HTTP surface.
-
-A goal belongs to the *thread*, and these cases pin the rules the routes are
-responsible for: the identity and the control version every accepted write
-leaves behind, what an edit does to the rounds already spent, what pause and
-clear cancel, and whose conversation answers at all. The store is the in-memory
-fake the other route tests use, so the assertions are about the rows those
-routes actually wrote.
-"""
+"""Owner routes for a conversation's goal, through the real HTTP surface."""
 
 from __future__ import annotations
 
@@ -38,13 +30,7 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.fixture(autouse=True)
 def _deployment_environment(monkeypatch):
-    """The environment every one of these cases needs.
-
-    Repeated rather than imported: the route tests' copy is an autouse fixture
-    in another module, and a fixture defined there does not travel with an
-    import — the failure mode is a 403 from the repository allowlist, which
-    would look like a goal bug and is not one.
-    """
+    """The environment every one of these cases needs."""
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "api-test-secret")
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "api-test-sandbox-manager-secret")
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "session-test-secret-32-bytes-minimum!")
@@ -80,13 +66,7 @@ async def _set(
     max_rounds: int | object | None = OMITTED,
     revision: int | None = None,
 ) -> dict[str, Any]:
-    """Write the goal and hand back the response body.
-
-    ``max_rounds`` is omitted unless the test asks for something, because that
-    is what every client does. Passing ``None`` *states* absence, which is the
-    only way to lift a bound; leaving the argument alone leaves the goal's own
-    bound where it is.
-    """
+    """Write the goal and hand back the response body."""
     goal: dict[str, Any] = {"objective": objective}
     if max_rounds is not OMITTED:
         goal["max_rounds"] = max_rounds
@@ -99,11 +79,7 @@ async def _set(
 
 
 async def _goal_round(store: FakeStorage, job_id: str, *, round_number: int = 1) -> dict:
-    """One automatic work round of the conversation, queued the way the controller does.
-
-    Through ``create_goal_round``, the controller's write, for the identity and
-    revision of the goal the conversation has now.
-    """
+    """One automatic work round of the conversation, queued the way the controller does."""
     thread_id = str(store.jobs[job_id]["thread_id"])
     goal = store.thread_goals[thread_id]
     created = await store.conversation_commands.create_goal_round(
@@ -195,14 +171,7 @@ async def test_a_stale_revision_is_refused_on_every_write(client, store):
 
 
 async def test_an_omitted_bound_is_kept_and_only_a_stated_null_lifts_it(client, store):
-    """Opening the editor and pressing Save must not delete a stated limit.
-
-    The inline editor edits one thing — the objective — so the request it sends
-    says nothing about the bound. If omission meant "no limit", every such edit
-    would silently remove a constraint the owner had written, with no prompt and
-    nothing to undo it. The other half of the tri-state: an explicit ``null``
-    does remove it.
-    """
+    """Opening the editor and pressing Save must not delete a stated limit."""
     _, thread_id = await _conversation(client, store)
     await _set(client, thread_id, objective="ship it", max_rounds=5)
 

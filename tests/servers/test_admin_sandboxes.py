@@ -1394,10 +1394,7 @@ async def test_delete_without_archive_configuration_does_not_fence_sandbox(setup
 
 
 async def test_a_cold_sandbox_without_a_container_is_deleted_without_its_host(setup):
-    """A failed restore leaves a cold sandbox no container: its deletion names none.
-
-    A discard deletion needs no archive configuration.
-    """
+    """A failed restore leaves a cold sandbox no container: its deletion names none."""
     from cloud_agent.schemas.admin_sandboxes import AdminSandboxDetail
 
     app, queries, _ = setup

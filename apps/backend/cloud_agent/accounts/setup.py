@@ -1,14 +1,9 @@
 """First-run setup: the one-time code that creates the first administrator.
 
-Adapted from HybridInference ``setup_state.py`` at
-``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c) 2026
-Harvard SEAS). While the deployment has no local administrator, one setup code
-is stored in ``agent_local_setup`` by the first process to boot, so every
-process accepts it and a restart keeps it; each process logs it at startup, at
-WARNING. ``POST /v1/auth/setup/admin`` exchanges it for an administrator that
-signs in with a login name, which needs no email and no SMTP. The code is
-stored in plaintext, as there: whoever can read that table can already read
-everything beside it.
+While the deployment has no administrator, one code is stored in ``agent_local_setup``, so every
+process accepts it and a restart keeps it, and each logs it at startup. ``POST
+/v1/auth/setup/admin`` exchanges it. It is stored in plaintext: whoever can read that table can
+already read everything beside it.
 """
 
 from __future__ import annotations
@@ -48,6 +43,3 @@ async def announce_setup_code(accounts: LocalAccountRepository) -> None:
             code,
             extra={"event": "agent_local_setup_pending"},
         )
-
-
-__all__ = ["announce_setup_code", "new_setup_code", "normalize_setup_code"]

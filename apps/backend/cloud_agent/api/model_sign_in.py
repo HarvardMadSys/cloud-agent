@@ -1,19 +1,7 @@
 """Owner routes for signing in at the deployment's model provider for a key.
 
-``POST /v1/agent/model-sign-in`` issues a state and a PKCE challenge bound to
-the owner and answers the provider's authorization page to send the browser
-to. ``POST /v1/agent/model-sign-in/finish`` takes the code and the state the
-provider sent back to the web app's callback page, and answers the connection
-it saved, with the configured models it left off. Where the provider makes the
-owner's account itself, ``POST /v1/agent/model-sign-in/account`` does it all in
-one click and answers the same way, and the other two refuse. The flow, and
-what is checked before a key is requested, is ``application.model_sign_in``.
-
-Every route is the owner's own and ``no-store``; the code, the state, the
-handle and the key are never answered or logged. A verification that refuses a
-save answers as creating a connection does (``api.model_connections``), except
-that the provider has by then issued a key, and the message says what became
-of it.
+The flow, and what is checked before a key is requested, is ``application.model_sign_in``.
+The code, the state, the handle and the key are never answered or logged.
 """
 
 from __future__ import annotations
@@ -25,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, require_store
-from cloud_agent.api.errors import typed_error
+from cloud_agent.api.errors import error_detail, typed_error
 from cloud_agent.api.model_connections import (
     _VERIFY_RESPONSES,
     ModelConnectionView,
@@ -71,8 +59,7 @@ class ModelSignInSaved(BaseModel):
     """The connection the sign-in saved, and the configured models it left off."""
 
     connection: ModelConnectionView
-    #: Configured models already on another of the owner's connections, or
-    #: that no agent can use with this key.
+    #: Already on another of the owner's connections, or usable by no agent with this key.
     skipped_models: list[str]
 
 
@@ -112,11 +99,7 @@ async def finish_model_sign_in(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: SignInStorage | None = Depends(get_storage),
 ) -> ModelSignInSaved:
-    """Exchange the provider's code for the owner's key and save the verified connection.
-
-    The state works once, for the owner it was issued to. Every refusal that
-    does not need the key comes before the code is exchanged.
-    """
+    """Exchange the provider's code for the owner's key and save the verified connection."""
     try:
         saved = await finish_sign_in(
             require_store(store), user_id=user["user_id"], code=body.code, state=body.state
@@ -137,17 +120,13 @@ async def finish_model_sign_in(
     except VerificationRefused as refused:
         raise HTTPException(
             422,
-            {
-                "error": {
-                    "type": "model_connection_verification_failed",
-                    "message": f"{_provider_name()} issued a key, but no model could be verified "
-                    "for any agent with it. Nothing was saved here; the key can be deleted at "
-                    "the provider.",
-                    "models": [
-                        ModelStatusView(**status).model_dump() for status in refused.statuses
-                    ],
-                }
-            },
+            error_detail(
+                "model_connection_verification_failed",
+                f"{_provider_name()} issued a key, but no model could be verified "
+                "for any agent with it. Nothing was saved here; the key can be deleted at "
+                "the provider.",
+                models=[ModelStatusView(**status).model_dump() for status in refused.statuses],
+            ),
         ) from None
     return ModelSignInSaved(connection=_view(saved.row), skipped_models=saved.skipped)
 
@@ -165,12 +144,7 @@ async def create_model_account(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: SignInStorage | None = Depends(get_storage),
 ) -> ModelSignInSaved:
-    """Have the provider make the owner's account there, and save the verified connection.
-
-    One click, without leaving this service: offered only where the provider
-    makes accounts (``ModelSignInOffer.creates_account``). Every refusal that
-    does not need a key comes before one is requested.
-    """
+    """Have the provider make the owner's account there, and save the verified connection."""
     try:
         saved = await create_account(require_store(store), user_id=user["user_id"])
     except CheckLimitReached:
@@ -188,18 +162,10 @@ async def create_model_account(
     except VerificationRefused as refused:
         raise HTTPException(
             422,
-            {
-                "error": {
-                    "type": "model_connection_verification_failed",
-                    "message": "No model could be verified for any agent, so nothing was "
-                    "saved. Try again later.",
-                    "models": [
-                        ModelStatusView(**status).model_dump() for status in refused.statuses
-                    ],
-                }
-            },
+            error_detail(
+                "model_connection_verification_failed",
+                "No model could be verified for any agent, so nothing was saved. Try again later.",
+                models=[ModelStatusView(**status).model_dump() for status in refused.statuses],
+            ),
         ) from None
     return ModelSignInSaved(connection=_view(saved.row), skipped_models=saved.skipped)
-
-
-__all__ = ["ModelSignInFinish", "ModelSignInSaved", "ModelSignInStart", "router"]

@@ -39,7 +39,6 @@ const WEEK = {
   preset: '7d' as const,
   since: '2026-10-09T00:00:00Z',
   until: '2026-10-15T12:00:00Z',
-  day_timezone: 'UTC' as const,
   bucket: 'day' as const,
   first_record_at: null,
 };
@@ -120,16 +119,13 @@ function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggr
   return {
     run_count: 3,
     totals: {
-      calls: 9,
       tokens_in: 120_000,
       tokens_out: 30_000,
       cache_read: 0,
       cache_write: 0,
       reasoning: null,
-      spent_usd: '12.3456',
     },
     unknown_rows: null,
-    oldest_queried_at: null,
     status_counts: { available: 3, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
     ...overrides,
@@ -292,7 +288,6 @@ describe('UsageSettings', () => {
       cache_read: 2,
       cache_write: 0,
       reasoning: 0,
-      spent_usd: 0,
     };
     vi.mocked(getOwnerTokens).mockResolvedValue(usage);
     section();
@@ -310,7 +305,6 @@ describe('UsageSettings', () => {
       cache_read: 0,
       cache_write: 0,
       reasoning: 3,
-      spent_usd: 0,
     };
     vi.mocked(getOwnerTokens).mockResolvedValue(usage);
     section();
@@ -397,13 +391,11 @@ function conversation(overrides: Partial<ConversationContext> = {}): Conversatio
     compactions: 1,
     usage: aggregate({
       totals: {
-        calls: 12,
         tokens_in: 80_000,
         tokens_out: 4_000,
         cache_read: 60_000,
         cache_write: 0,
         reasoning: null,
-        spent_usd: '2.5',
       },
     }),
     composition: null,

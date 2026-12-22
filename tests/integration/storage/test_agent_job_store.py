@@ -24,7 +24,7 @@ from tests.support.follow_ups import append_follow_up
 
 from cloud_agent.domain.conversation_refusals import SandboxContextLost, SelectedSessionForking
 from cloud_agent.mcp.registry import binding_from_row
-from cloud_agent.schemas import WorkerEventRequest
+from cloud_agent.schemas.events import WorkerEventRequest
 from cloud_agent.storage.assembly import Storage
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
@@ -653,7 +653,7 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     )
     assert (
         await job_store.conversation_queries.list_sessions(user_id=job["user_id"], archived=True)
-    )["sessions"][0]["delete_block_reason"] == "fork_in_progress"
+    )["sessions"][0]["can_delete"] is False
     with pytest.raises(SelectedSessionForking):
         await job_store.conversation_commands.delete_sessions(
             thread_ids=[job["thread_id"]], user_id=job["user_id"]
@@ -1908,7 +1908,6 @@ async def test_pin_and_unpin_owned_threads_are_idempotent_and_reorder_lists(
         "example-org/example-repo",
         "example-org/newer-repo",
     ]
-    assert projects[0]["pinned_count"] == 1
     assert projects[0]["pinned_at"] == pinned["pinned_at"]
     assert (
         await job_store.conversation_commands.set_thread_pinned(

@@ -125,7 +125,6 @@ async def test_the_owners_commands_are_assembled_with_summary_and_programs(ledge
     assert result["summary"]["total"] == 2
     assert result["summary"]["failed"] == 1
     assert result["summary"]["settled"] == 2
-    assert result["coverage"]["turns"] == 2
     assert [program["name"] for program in result["programs"]] == ["git", "npm"]
     assert result["slow_cutoff_ms"] == SLOW_COMMAND_MS
 
@@ -243,7 +242,6 @@ async def test_long_command_and_output_move_bounded(ledger_db, ledger_store):
         job_id=turn["job_id"], user_id=OWNER
     )
     execution = result["executions"][0]
-    assert execution["command_chars"] > 8_000
     assert execution["command_truncated"] is True
     assert len(execution["output_preview"]) <= 2_000
     assert execution["output_truncated"] is True
@@ -319,7 +317,7 @@ async def test_a_conversation_over_the_bound_reports_its_true_total(ledger_db, l
     assert page["summary"]["total"] == 60
     assert page["coverage"]["executions_total"] == 60
     assert page["coverage"]["truncated"] is False
-    assert page["page"]["returned"] == 10
+    assert len(page["executions"]) == 10
 
 
 async def test_results_of_every_turn_in_the_conversation_are_matched(ledger_db, ledger_store):
@@ -346,7 +344,6 @@ async def test_results_of_every_turn_in_the_conversation_are_matched(ledger_db, 
         "out2",
         "out3",
     }
-    assert page["coverage"]["turns"] == 3
 
 
 async def test_a_poll_result_matched_only_by_the_polls_own_id(ledger_db, ledger_store):

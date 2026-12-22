@@ -177,7 +177,7 @@ async def test_admin_reads_another_owner_but_owner_routes_are_unchanged(setup):
     assert body["usage"]["runtime"]["input_tokens"] == 200  # two attempts, not six blocks
     assert body["usage"]["runtime"]["normalized_input_tokens"] == 400
     # The agent's report alone: no Gateway ledger, conversation total or cost.
-    assert set(body["usage"]) == {"runtime", "external_provider", "source", "version"}
+    assert set(body["usage"]) == {"runtime", "source", "version"}
     assert "capabilities" not in body
     assert "private" not in admin.text
     assert "grant_id" not in admin.text
@@ -199,7 +199,6 @@ async def test_empty_terminal_turn_has_no_promised_future_usage(setup):
         "tool_seconds": None,
         "first_output_seconds": None,
         "output_tokens_per_second": None,
-        "timing_source": "message_events",
     }
 
 
@@ -236,7 +235,6 @@ async def test_session_statistics_reuses_safe_usage_inputs_without_additional_re
         "tool_seconds": 6,
         "first_output_seconds": 2,
         "output_tokens_per_second": 20,
-        "timing_source": "message_events",
     }
     assert "hashed-identity" not in response.text
     queries.usage_inputs.assert_awaited_once_with("ajob_other")
@@ -410,14 +408,13 @@ async def test_resource_read_preserves_the_measured_cpu_quota_and_nested_window(
     assert "duration_ms" not in summary
 
 
-@pytest.mark.parametrize("external", [True])
-async def test_admin_usage_preserves_the_turns_provider_source(setup, external):
+async def test_admin_usage_preserves_the_turns_provider_source(setup):
     """Whether the owner's provider bills the turn survives; which connection does not."""
     app, queries, _store, _ = setup
     connection = "mconn_" + "a" * 32
-    queries.get_run.return_value["model_connection_id"] = connection if external else None
+    queries.get_run.return_value["model_connection_id"] = connection
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(PREFIX + "/ajob_other", headers=ADMIN)
     assert response.status_code == 200
-    assert response.json()["usage"]["external_provider"] is external
+    assert response.json()["usage"]["source"] == "personal"
     assert connection not in response.json()["usage"].__repr__()

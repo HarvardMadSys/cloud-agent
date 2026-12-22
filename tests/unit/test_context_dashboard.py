@@ -1,8 +1,4 @@
-"""The Context dashboard's accounting and timing: only what records show.
-
-Profiles are built from stored event shapes; the view, the session token
-summary and the timing assembly then read them as the endpoints do.
-"""
+"""The Context dashboard's accounting and timing: only what records show."""
 
 from __future__ import annotations
 
@@ -12,7 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from cloud_agent.context.context_dashboard import session_tokens, step_durations
-from cloud_agent.context.context_dna import bands_for, prepare_rows
+from cloud_agent.context.context_dna import PreparedRows, bands_for
 from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent.context.context_request import RequestScope, walk_composition
 from cloud_agent.context.context_running import POINT_CATEGORIES, bound_intervals, merge_intervals
@@ -196,10 +192,6 @@ def test_turns_carry_the_kept_attempt_and_platform_context_into_the_next():
     # Each stored item once, kept attempts only; the retried 10,000 is not here.
     assert recorded == {"user": 50, "inject": 10, "skill": 20, "assistant": 110}
     assert tokens.not_recorded == ["system_prompt", "tool_schemas"]
-    # Every attempt's requests were sent: all three are in the provider's sum.
-    assert tokens.provider.requests == 3
-    assert tokens.provider.input_tokens == 910 + 1010 + 2010
-    assert tokens.provider.cache_hit == (900 + 1000 + 2000) / (910 + 1010 + 2010)
 
 
 def test_a_fork_counts_its_copied_turn_in_neither_its_requests_nor_its_totals():
@@ -223,7 +215,6 @@ def test_a_fork_counts_its_copied_turn_in_neither_its_requests_nor_its_totals():
 def test_a_conversation_without_profiles_says_so_and_has_no_numbers():
     tokens = session_tokens([_job("j1", 1)], {})
     assert tokens.turns_read == 0
-    assert tokens.provider.input_tokens == 0 and tokens.provider.cache_hit is None
     assert [share.key for share in tokens.recorded] == ["user"]
 
 
@@ -344,7 +335,7 @@ def test_dna_bands_select_exactly_what_the_composition_walk_carries():
         report_after_response=False,
         boundary_key=(1, 0, 3),
     )
-    bands = bands_for(located, prompts=prompts, rows=prepare_rows(events))
+    bands = bands_for(located, prompts=prompts, rows=PreparedRows(events))
 
     annotated = sorted(
         (
@@ -369,7 +360,7 @@ def test_dna_bands_select_exactly_what_the_composition_walk_carries():
         boundary_key=(1, 0, 3),
     )
     walk = walk_composition(
-        scope=scope, turns=prompts, events=annotated, superseded={}, tool_names={}
+        scope=scope, turns=prompts, events=annotated, superseded=0, tool_names={}
     )
     expected = [
         (f"e{event_id}" if event_id is not None else f"p{job_id}", category, tokens)
@@ -378,4 +369,3 @@ def test_dna_bands_select_exactly_what_the_composition_walk_carries():
 
     assert [tuple(item) for item in bands.items] == expected
     assert [key for key, _, _ in expected] == ["pj2", "e102", "e103", "e201", "e204"]
-    assert bands.folded_items == 0

@@ -1559,10 +1559,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                     "task_count": 0,
                     "active_count": 0,
                     "last_activity_at": None,
-                    "pinned_count": 0,
                     "pinned_at": None,
                     "_threads": set(),
-                    "_pinned_threads": set(),
                 },
             )
             project["_threads"].add(job["thread_id"])
@@ -1570,11 +1568,10 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             if job["state"] in {"queued", "running"}:
                 project["active_count"] += 1
             pinned_at = self.pinned_threads.get(job["thread_id"])
-            if pinned_at is not None:
-                project["_pinned_threads"].add(job["thread_id"])
-                project["pinned_count"] = len(project["_pinned_threads"])
-                if project["pinned_at"] is None or pinned_at > project["pinned_at"]:
-                    project["pinned_at"] = pinned_at
+            if pinned_at is not None and (
+                project["pinned_at"] is None or pinned_at > project["pinned_at"]
+            ):
+                project["pinned_at"] = pinned_at
             created = job.get("created_at")
             if created is not None and (
                 project["last_activity_at"] is None or created > project["last_activity_at"]
@@ -1582,7 +1579,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 project["last_activity_at"] = created
         for project in projects.values():
             project.pop("_threads")
-            project.pop("_pinned_threads")
         minimum = datetime.min.replace(tzinfo=UTC)
         return sorted(
             projects.values(),

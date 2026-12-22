@@ -14,7 +14,7 @@ from cloud_agent.storage._sql.jobs import (
     CONVERSATION_STATE_SQL,
     JOB_SELECT,
     QUALIFIED_JOB_SUMMARY_COLUMNS,
-    SESSION_DELETE_BLOCK_SQL,
+    SESSION_FORKING_SQL,
     read_job,
 )
 from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
@@ -419,9 +419,6 @@ class PostgresConversationQueries(ConversationQueries):
                            WHERE j.state IN ('queued', 'running')
                        ) AS active_count,
                        MAX(GREATEST(t.updated_at, j.updated_at)) AS last_activity_at,
-                       COUNT(DISTINCT j.thread_id) FILTER (
-                           WHERE t.pinned_at IS NOT NULL
-                       ) AS pinned_count,
                        MAX(t.pinned_at) AS pinned_at,
                        bit_xor(('x' || md5(ROW(j.id, j.revision, t.id, t.revision)::text))::bit(128))::text AS refresh_token,
                        bit_xor(('x' || md5(ROW(j.id, t.id)::text))::bit(128))::text AS membership_token
@@ -476,7 +473,7 @@ class PostgresConversationQueries(ConversationQueries):
             rows = await conn.fetch(
                 session_query(filter_repo=True)
                 + f"""
-                SELECT t.*, {SESSION_DELETE_BLOCK_SQL} AS delete_block_reason
+                SELECT t.*, NOT {SESSION_FORKING_SQL} AS can_delete
                 FROM matched t
                 WHERE ($6::timestamptz IS NULL OR (t.sort_at, t.session_id) < ($6, $7::text))
                 ORDER BY t.sort_at DESC, t.session_id DESC
@@ -506,8 +503,7 @@ class PostgresConversationQueries(ConversationQueries):
                     "title": row["session_title"],
                     "archived_at": row["archived_at"],
                     "job": job_row_to_dict(row),
-                    "can_delete": row["delete_block_reason"] is None,
-                    "delete_block_reason": row["delete_block_reason"],
+                    "can_delete": row["can_delete"],
                 }
                 for row in page
             ],

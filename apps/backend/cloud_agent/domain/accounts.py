@@ -1,20 +1,8 @@
 """Local accounts and the Agent waiting list: states, decisions and admin transitions.
 
-Identity and admission are separate on purpose. An account is who signs in;
-its admission is whether that person may use Agent. A verified account whose
-application is pending, rejected or revoked still signs in and reads its
-status; only an approved one is granted ``agent.use``, and only an account an
-administrator explicitly marked is granted ``agent.admin`` on top of it.
-
-An account's identity is *verified* when it has no unverified email and at
-least one verified sign-in identity: a confirmed email, a login name (created
-by the operator, so verified by construction) or a phone number confirmed by
-a code. The database computes the same rule in ``agent_local_account_access``;
-:attr:`AccountRecord.identity_verified` is read from there, never derived
-again from one identity kind.
-
-Everything here is pure: the storage layer applies a transition inside the
-transaction that read the row it judges, and the routes only translate.
+Identity (who signs in) and admission (whether they may use Agent) are separate. An identity is
+verified when it has no unverified email and at least one verified sign-in identity; the database
+computes that in ``agent_local_account_access``, never derive it again here.
 """
 
 from __future__ import annotations
@@ -27,10 +15,7 @@ if TYPE_CHECKING:
 
 AccountStatus = Literal["active", "suspended", "deleted"]
 AdmissionStatus = Literal["not_applied", "pending", "approved", "rejected", "revoked"]
-#: Whether an account may use Agent and, when it may not, the first reason an
-#: administrator acts on: the account's own state, then withdrawn access, then
-#: anything else that keeps ``agent.use`` from it (an application not approved,
-#: an identity not verified).
+#: Whether an account may use Agent and, when not, the first reason an administrator acts on.
 AccountStanding = Literal["active", "suspended", "deleted", "access_withdrawn", "no_access"]
 AdminAction = Literal[
     "approve",
@@ -44,16 +29,14 @@ AdminAction = Literal[
     "resume",
 ]
 
-#: The longest application purpose and review reason. The columns enforce it.
+#: The columns enforce these.
 MAX_PURPOSE_CHARS = 2000
 MAX_REASON_CHARS = 2000
 
-#: The highest cap on one account's running turns, as the
-#: ``turns.max_running_per_user`` setting's.
+#: The highest cap on one account's running turns, as the ``turns.max_running_per_user`` setting's.
 MAX_RUNNING_TURNS = 10_000
 
-#: Actions that give Agent use or administration, refused while an earlier
-#: revocation's cleanup is still open.
+#: Refused while an earlier revocation's cleanup is still open.
 ACCESS_GRANTING_ACTIONS = frozenset({"approve", "grant_admin"})
 
 
@@ -65,7 +48,6 @@ class AccountVersionConflict(Exception):
     """The account changed after the administrator read it."""
 
     def __init__(self, current_version: int) -> None:
-        """Remember the version the caller should re-read."""
         super().__init__(f"account is at version {current_version}")
         self.current_version = current_version
 
@@ -74,7 +56,6 @@ class AccountTransitionRefused(Exception):
     """The action does not apply to the account in its current state."""
 
     def __init__(self, message: str, *, code: str = "invalid_transition") -> None:
-        """Keep a fixed refusal code beside the sentence the admin reads."""
         super().__init__(message)
         self.code = code
 
@@ -120,15 +101,12 @@ class AccountRecord:
     locale: str | None = None
     locale_chosen_at: datetime | None = None
     reviewed_by: str | None = None
-    #: The email was proven by a link sent to it, or set by the operator, not
-    #: merely accepted because email verification is off.
+    #: Proven by a link sent to it, or set by the operator, not merely accepted because email
+    #: verification is off.
     email_proven: bool = False
-    #: ``<issuer> <subject>`` of the identity provider account it is linked to,
-    #: if any (``domain.sign_in_provider``).
+    #: ``<issuer> <subject>`` of the linked identity provider account.
     provider_key: str | None = None
-    #: This account's own cap on running turns, which replaces the
-    #: deployment's: ``None`` when it has none and the deployment's applies,
-    #: ``0`` for no limit (``storage/_sql/turn_caps.py``).
+    #: ``None`` applies the deployment's cap; ``0`` is no limit.
     max_running_turns: int | None = None
 
     @property
@@ -139,7 +117,7 @@ class AccountRecord:
 
 @dataclass(frozen=True)
 class AdmissionEdit:
-    """What one admin action writes: the new state and what the audit row records."""
+    """What one admin action writes."""
 
     account_status: AccountStatus
     is_admin: bool
@@ -152,10 +130,7 @@ class AdmissionEdit:
 def permissions_for(record: AccountRecord) -> list[str]:
     """The Agent permissions an account currently holds.
 
-    ``agent.use`` needs a verified, active, approved account. ``agent.admin``
-    needs all of that as well as the explicit flag: the flag alone grants
-    nothing, so an admin whose admission is revoked or who is suspended loses
-    the console with everything else.
+    The admin flag alone grants nothing: a revoked or suspended admin loses the console too.
     """
     if not (
         record.identity_verified
@@ -172,7 +147,7 @@ def may_sign_in(record: AccountRecord) -> bool:
 
 
 def account_standing(record: AccountRecord) -> AccountStanding:
-    """Whether the account may use Agent now, by :func:`permissions_for`, and if not, why."""
+    """Whether the account may use Agent now, and if not, why."""
     if record.status != "active":
         return record.status
     if permissions_for(record):
@@ -181,12 +156,7 @@ def account_standing(record: AccountRecord) -> AccountStanding:
 
 
 def keeps_a_way_in(record: AccountRecord, *, without: Literal["phone", "provider"]) -> bool:
-    """Whether the account could still sign in once its phone, or its provider link, is gone.
-
-    A password signs in only with a login name or a verified email to give
-    with it. An owner may remove one way in only while another remains:
-    without one, nobody could sign in to the account again.
-    """
+    """Whether the account could still sign in once its phone, or its provider link, is gone."""
     if record.has_password and (
         record.login_name is not None or (record.email is not None and record.email_verified)
     ):
@@ -223,9 +193,8 @@ def _revoke(record: AccountRecord, reason: str | None) -> AdmissionEdit:
 
 
 def _suspend(record: AccountRecord, reason: str | None) -> AdmissionEdit:
-    # Suspension withdraws Agent use and administration for good: approved
-    # access becomes revoked, so restoring the account later lets it sign in
-    # and reapply, never use Agent again without a fresh approval.
+    # Approved access becomes revoked, so restoring the account never brings Agent use back without
+    # a fresh approval.
     if record.status == "deleted":
         raise _refuse("A closed account cannot be suspended.")
     if record.status != "active":
@@ -262,10 +231,8 @@ def _revoke_admin(record: AccountRecord, _reason: str | None) -> AdmissionEdit:
 def deletion_edit(record: AccountRecord) -> AdmissionEdit:
     """What deleting an active or suspended account writes, by its owner or an admin.
 
-    As HybridInference's soft delete: the account keeps its data and can be
-    resumed by an administrator, but it signs in nowhere, holds no session
-    and no administration, and approved access becomes revoked, so resuming
-    it never brings Agent use back without a fresh approval.
+    The account keeps its data, and an administrator can resume it. Approved access becomes revoked,
+    so resuming never brings Agent use back without a fresh approval.
     """
     if record.status == "deleted":
         raise _refuse("The account is already closed.")
@@ -298,20 +265,15 @@ _TRANSITIONS = {
     "resume": _resume,
 }
 
-#: What an administrator may not do to their own account: each would leave the
-#: console without the person using it, and the deployment's ADMIN_TOKEN can.
+#: What an administrator may not do to their own account; the deployment's ADMIN_TOKEN can.
 _SELF_LOCKOUT = frozenset({"suspend", "revoke", "revoke_admin", "delete"})
 
 
 def require_actor_admin(actor: AccountRecord | None) -> None:
     """Refuse an action whose acting account is no longer an administrator.
 
-    Checked under the actor's row lock in the action's own transaction, so an
-    administrator suspended or demoted while their request was in flight
-    changes nothing.
-
-    Raises:
-        AccountTransitionRefused: ``actor_not_admin``.
+    Checked under the actor's row lock in the action's own transaction, so an administrator demoted
+    while their request was in flight changes nothing.
     """
     if actor is None or "agent.admin" not in permissions_for(actor):
         raise _refuse("Your administrator access has ended.", code="actor_not_admin")
@@ -320,17 +282,9 @@ def require_actor_admin(actor: AccountRecord | None) -> None:
 def plan_admin_action(
     record: AccountRecord, action: str, *, reason: str | None, actor_account_id: str | None
 ) -> AdmissionEdit:
-    """Decide what ``action`` does to ``record``, or refuse it.
+    """Decide what ``action`` does to ``record`` (read under its row lock), or refuse it.
 
-    Args:
-        record: The account as read under its row lock.
-        action: One of :data:`AdminAction`.
-        reason: The administrator's public reason; kept only for reject/revoke.
-        actor_account_id: The acting administrator's own account, or ``None``
-            for the deployment's infrastructure token.
-
-    Raises:
-        AccountTransitionRefused: The action does not apply now.
+    ``actor_account_id`` is ``None`` for the deployment's infrastructure token.
     """
     transition = _TRANSITIONS.get(action)
     if transition is None:
@@ -343,11 +297,7 @@ def plan_admin_action(
 def plan_self_deletion(record: AccountRecord) -> AdmissionEdit:
     """What an owner deleting their own account writes, or the refusal.
 
-    An administrator cannot delete itself, as in HybridInference: the
-    deployment must not lose its last administrator this way.
-
-    Raises:
-        SelfDeleteRefused: The account is an administrator or not active.
+    An administrator cannot: the deployment must not lose its last one this way.
     """
     if record.is_admin:
         raise SelfDeleteRefused("An administrator account cannot delete itself.")
@@ -357,32 +307,17 @@ def plan_self_deletion(record: AccountRecord) -> AdmissionEdit:
 
 
 def plan_waitlist_submission(record: AccountRecord) -> bool:
-    """Whether submitting changes the application; ``False`` for an idempotent repeat.
-
-    Raises:
-        WaitlistNotResubmittable: The account is already approved.
-    """
+    """Whether submitting changes the application; ``False`` for an idempotent repeat."""
     if record.admission_status == "approved":
         raise WaitlistNotResubmittable
     return record.admission_status != "pending"
 
 
-#: Actions the administrator address list would undo at the account's next sign-in.
 UNDONE_BY_ADMIN_LIST = frozenset({"revoke_admin", "revoke", "reject"})
 
 
 def refuse_undone_by_admin_list(record: AccountRecord, action: str, listed: set[str]) -> None:
-    """Refuse withdrawing what the administrator address list would grant back.
-
-    An account whose proven email is listed is made administrator again when
-    it signs in, as HybridInference's ``ADMIN_EMAILS``, so withdrawing its
-    administration or access, or declining it, is refused rather than
-    reported done: the address comes off the list first, or the account is
-    suspended.
-
-    Raises:
-        AccountTransitionRefused: ``listed_admin_address``.
-    """
+    """Refuse withdrawing what the administrator address list would grant back at sign-in."""
     if (
         action in UNDONE_BY_ADMIN_LIST
         and record.email_proven
@@ -395,34 +330,3 @@ def refuse_undone_by_admin_list(record: AccountRecord, action: str, listed: set[
             "address from that list first, or suspend the account.",
             code="listed_admin_address",
         )
-
-
-__all__ = [
-    "ACCESS_GRANTING_ACTIONS",
-    "MAX_PURPOSE_CHARS",
-    "MAX_REASON_CHARS",
-    "MAX_RUNNING_TURNS",
-    "UNDONE_BY_ADMIN_LIST",
-    "AccountNotFound",
-    "AccountRecord",
-    "AccountStanding",
-    "AccountStatus",
-    "AccountTransitionRefused",
-    "AccountVersionConflict",
-    "AdminAction",
-    "AdmissionEdit",
-    "AdmissionStatus",
-    "IdentifierTaken",
-    "SelfDeleteRefused",
-    "WaitlistNotResubmittable",
-    "account_standing",
-    "deletion_edit",
-    "keeps_a_way_in",
-    "may_sign_in",
-    "permissions_for",
-    "plan_admin_action",
-    "plan_self_deletion",
-    "plan_waitlist_submission",
-    "refuse_undone_by_admin_list",
-    "require_actor_admin",
-]

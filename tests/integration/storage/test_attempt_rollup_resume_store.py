@@ -17,11 +17,11 @@ from tests.support.usage import job_usage_inputs
 
 from cloud_agent.domain import thread_stats
 from cloud_agent.domain.attempt_rollup_state import RECENT_RESPONSES
-from cloud_agent.domain.thread_stats import AttemptStatsRollup, summarize_thread
+from cloud_agent.domain.thread_stats import AttemptStatsRollup, reduce_attempts, summarize_thread
 from cloud_agent.storage._sql import attempt_rollups
 from cloud_agent.storage._sql.attempt_rollups import STATE_REWRITE_EVENTS
 from cloud_agent.storage.assembly import Storage
-from cloud_agent.usage.turn_report import summarize_job_rollups, summarize_job_usage
+from cloud_agent.usage.turn_report import summarize_job_rollups
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -151,7 +151,7 @@ async def _usage_holds(measured: Storage, pool, job: dict[str, Any]) -> None:
     assert reads is not None
     assert summarize_job_rollups(
         rollups=reads["rollups"], runtime=job["runtime"]
-    ) == summarize_job_usage(runtime_inputs=inputs, runtime=job["runtime"])
+    ) == summarize_job_rollups(rollups=reduce_attempts(inputs["events"]), runtime=job["runtime"])
 
 
 async def test_resumed_reads_equal_the_full_reduction_through_the_batch_path(job_store, job_pool):

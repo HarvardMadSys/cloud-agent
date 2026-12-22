@@ -1,10 +1,4 @@
-"""The session routes that remain: who a browser is, and signing it out.
-
-Sign-in lives under ``/v1/auth``. These two reads are shared by every page, so
-what they refuse matters: an unknown or ended session is 401, a withdrawn
-account stays identifiable with a denied decision, and an unreadable store is
-503 rather than a stale answer.
-"""
+"""The session routes that remain: who a browser is, and signing it out."""
 
 from __future__ import annotations
 

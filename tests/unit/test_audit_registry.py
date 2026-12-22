@@ -39,14 +39,17 @@ _WRITERS = {
     "record_admin_action": None,
     "insert_audit_row": None,
     "_audit_admin_deletion": None,
-    "_set_status": None,
+    "record_change": 0,
 }
 
 #: Writes whose action is computed. Each is checked against what it expands to
 #: below, so a new computed name is a deliberate addition here.
 _COMPUTED = {
     ("api/admin_compute.py", "log_admin_action"),  # f"agent.compute.{action}", see _compute_actions
-    ("api/admin_hosts.py", "log_admin_action"),  # _set_status(action=...), literal at its callers
+    (
+        "api/admin_hosts.py",
+        "log_admin_action",
+    ),  # record_change(action, ...), literal at its callers
     ("storage/repositories/accounts.py", "write_audit"),  # f"agent.local_account.{action}"
     (
         "storage/repositories/sandbox/admin_deletion.py",

@@ -17,16 +17,12 @@ MAX_PROFILE_IMAGE_BYTES = 2 * 1024 * 1024
 MAX_PROFILE_IMAGE_DATA_URL = 4 * ((MAX_PROFILE_IMAGE_BYTES + 2) // 3) + 32
 MAX_PROFILE_REQUEST_BYTES = MAX_PROFILE_IMAGE_DATA_URL + 4096
 MAX_PROFILE_IMAGE_PIXELS = 16_000_000
-#: What a picture of a type or size the server does not take is told.
 PROFILE_IMAGE_CHOICE = "Choose a PNG, JPEG, or WebP image up to 2 MB."
-# What Pillow may call each declared type. Many phone cameras save a JPEG that
-# holds several pictures (MPO); it opens as a JPEG, and only its first picture
-# is kept, since every accepted image is saved again as PNG below.
+# What Pillow may call each declared type: many phone cameras save a JPEG that holds several
+# pictures (MPO).
 _IMAGE_FORMATS = {"image/png": {"PNG"}, "image/jpeg": {"JPEG", "MPO"}, "image/webp": {"WEBP"}}
-# The only parsers Pillow may run on an upload. Left to choose, it offers the
-# bytes to every format it knows until one claims them, and that format's
-# parser reads them before the check against the declared type below. MPO has
-# no parser of its own: the JPEG one opens it.
+# The only parsers Pillow may run on an upload: left to choose, it offers the bytes to every format
+# it knows before the declared type is checked.
 _IMAGE_PARSERS = ("PNG", "JPEG", "WEBP")
 
 
@@ -35,12 +31,7 @@ class ProfileConflict(ValueError):
 
 
 class ProfileResponse(ProfileView):
-    """Combine Agent-owned display fields with a read-only account email.
-
-    ``companion_data_url`` is the account's fixed Pokémon companion, shown
-    wherever no picture was uploaded. It depends on the account alone, unlike
-    the home page's, whose habitat follows recent work.
-    """
+    """The profile, the account email, and the account's fixed companion picture."""
 
     email: str
     companion_data_url: str
@@ -54,7 +45,7 @@ class UpdateProfile(BaseModel):
     first_name: str = Field(max_length=100)
     last_name: str = Field(max_length=100)
     expected_revision: int = Field(ge=0)
-    # Omitted means keep the saved image; null explicitly removes it.
+    # Omitted keeps the saved image; null removes it.
     image_data_url: str | None = Field(default=None, max_length=MAX_PROFILE_IMAGE_DATA_URL)
 
     @field_validator("first_name", "last_name")
@@ -67,12 +58,9 @@ class UpdateProfile(BaseModel):
 
 
 def sanitize_profile_image(data_url: str) -> str:
-    """Decode an allowed image, bound its pixels, and discard file metadata.
+    """Decode an allowed image, bound its pixels, and save it again as a PNG of at most 512 by 512.
 
-    Stored images are single-frame PNGs, at most 512 by 512. Arbitrary SVG,
-    declared MIME types that disagree with the image, and oversized files are
-    refused before storage. Re-encoding removes metadata and trailing payloads.
-    No parser but the PNG, JPEG and WebP ones reads the bytes.
+    Re-encoding removes metadata and trailing payloads.
     """
     prefix, separator, encoded = data_url.partition(",")
     media_type = prefix.removeprefix("data:").removesuffix(";base64")
@@ -97,7 +85,6 @@ def sanitize_profile_image(data_url: str) -> str:
                 source.load()
                 picture = ImageOps.exif_transpose(source).convert("RGBA")
                 picture.thumbnail((512, 512), Image.Resampling.LANCZOS)
-                # A fresh image carries no EXIF, comments, or other input metadata.
                 clean = Image.new("RGBA", picture.size)
                 clean.paste(picture)
                 output = io.BytesIO()

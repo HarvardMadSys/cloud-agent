@@ -1,31 +1,8 @@
 """Account email: links that prove a mailbox, and notices about the account.
 
-The templates and the SMTP delivery are adapted from HybridInference
-``apps/backend/serving/utils/email.py`` at
-``321e9a6c457dcc80d35977aaac472d54041204a8`` (MIT License, Copyright (c) 2026
-Harvard SEAS). What changed:
-
-- Links point at the web app's ``/verify-email#token=...`` and
-  ``/reset-password#token=...``. The token is in the fragment, which a browser
-  never sends, so it stays out of every access log between the reader and the
-  page. The page posts it to the API explicitly; opening the link changes
-  nothing.
-- A verification mail also shows a six-digit code, which proves the mailbox
-  as its link does: the owner can read it on one device and type it where they
-  signed up.
-- The base address is the configured ``AGENT_WEB_BASE_URL`` only, never a
-  request's ``Host``.
-- Settings are this service's own (``Admin → Settings → Accounts``, imported
-  from ``AGENT_SMTP_*``); nothing reads Gateway configuration. Delivery runs
-  on a worker thread, after the response.
-- Neither a recipient address, a link nor a code is ever logged.
-- The product is named by the deployment's application name
-  (``Admin → Settings → Appearance``), read when each message is rendered, as
-  the web app names it; ``Cloud Agent`` only when none is set.
-
-The notices follow HybridInference's: approval and rejection of an
-application, a new application for administrators, and the security notices
-for a changed password, a changed email address and a deleted account.
+A link's token is in the fragment, which a browser never sends, so it stays out of access logs; the
+page posts it explicitly. Links use the configured ``AGENT_WEB_BASE_URL``, never a request's
+``Host``. No recipient address, link or code is ever logged.
 """
 
 from __future__ import annotations
@@ -55,8 +32,7 @@ ENV_SMTP_FROM = "AGENT_SMTP_FROM"
 #: ``starttls`` (default), ``tls`` for implicit TLS, or ``none`` for a local relay.
 ENV_SMTP_SECURITY = "AGENT_SMTP_SECURITY"
 
-#: The only accepted ``AGENT_SMTP_SECURITY`` values. Anything else, a typo
-#: included, leaves mail unconfigured rather than falling back to plain SMTP.
+#: Anything else leaves mail unconfigured rather than falling back to plain SMTP.
 SMTP_SECURITY_MODES = frozenset({"starttls", "tls", "none"})
 
 _SMTP_TIMEOUT_S = 10.0
@@ -82,13 +58,7 @@ CREDENTIAL_KINDS = frozenset({"verify_email", "reset_password", "account_exists"
 
 @dataclass(frozen=True)
 class AccountMail:
-    """One message to one recipient. ``link`` and ``code`` may be credentials: never log them.
-
-    ``details`` carries the few values a notice shows (a rejection reason, the
-    new address, an applicant's name), already chosen by the caller. ``code``
-    is the six digits a verification mail shows beside its link, when the
-    transport can show them (:attr:`AccountMailer.carries_codes`).
-    """
+    """One message to one recipient. ``link`` and ``code`` may be credentials: never log them."""
 
     kind: MailKind
     to: str = field(repr=False)
@@ -97,7 +67,6 @@ class AccountMail:
     code: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
-        """Freeze the details with the message."""
         object.__setattr__(self, "details", MappingProxyType(dict(self.details)))
 
 
@@ -140,7 +109,6 @@ def _verification_lines(site: str, link: str, code: str) -> list[str]:
 
 
 def _lines(mail: AccountMail) -> tuple[str, list[str]]:
-    """The subject and the paragraphs of one message."""
     link, details, site = mail.link, mail.details, application_name()
     if mail.kind == "verify_email":
         return f"Verify your {site} account", _verification_lines(site, link, mail.code)
@@ -230,11 +198,7 @@ def _notice_lines(
 
 
 def render(mail: AccountMail) -> tuple[str, str, str]:
-    """Return ``(subject, text, html)`` for one message.
-
-    Administrator mail (``broadcast``) arrives rendered: its details carry the
-    subject, the text and the HTML the administrator previewed.
-    """
+    """Return ``(subject, text, html)`` for one message; administrator mail arrives rendered."""
     if mail.kind == "broadcast":
         details = mail.details
         return details.get("subject", ""), details.get("text", ""), details.get("html", "")
@@ -264,7 +228,6 @@ def _paragraph(line: str, mail: AccountMail) -> str:
 class SmtpAccountMailer:
     """SMTP delivery from ``AGENT_SMTP_*``, read when each message is sent."""
 
-    #: Its mail is rendered here, so a verification mail shows its code.
     carries_codes = True
 
     @property
@@ -331,13 +294,3 @@ def _security() -> str | None:
 
 def _env(name: str) -> str:
     return (setting_env(name) or "").strip()
-
-
-__all__ = [
-    "CREDENTIAL_KINDS",
-    "AccountMail",
-    "AccountMailer",
-    "MailKind",
-    "SmtpAccountMailer",
-    "render",
-]

@@ -16,15 +16,7 @@ from cloud_agent.schemas.accounts import (
 
 
 class SessionUserResponse(BaseModel):
-    """Who the session says the caller is.
-
-    ``id`` rather than ``user_id``: this is the shape ``apps/frontend/src/lib/api/
-    session.ts`` was written against, and it is the contract for all three
-    session routes.
-
-    ``email``, ``waitlist`` and ``identity`` describe the account; a field
-    with no value is left out of the body.
-    """
+    """Who the session says the caller is; a field with no value is left out of the body."""
 
     id: str
     agent_access: AgentAccess
@@ -35,11 +27,7 @@ class SessionUserResponse(BaseModel):
 
 
 class ProviderFinishResponse(BaseModel):
-    """What finishing a sign-in with the identity provider did.
-
-    ``signed_in`` and ``created`` carry the session ``POST /v1/auth/login``
-    answers; ``linked`` leaves the browser as it was and carries none.
-    """
+    """What finishing a sign-in with the identity provider did; ``linked`` carries no session."""
 
     outcome: Literal["signed_in", "created", "linked"]
     session: SessionUserResponse | None = None

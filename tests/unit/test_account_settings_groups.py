@@ -1,12 +1,4 @@
-"""Every setting has its place on Admin → Settings, and every account setting is under Accounts.
-
-Review finding F7: three settings of the registry were missing from the page's
-groups and fell into a stray group of their own. The page's grouping lives in
-the frontend; this reads it as text and compares the keys with the registry,
-so a setting added later without a group fails here. Listing a setting there
-also decides whether administrators change it or it is tuning, which the page
-collapses under Advanced.
-"""
+"""Every setting has its place on Admin → Settings, and every account setting is under Accounts."""
 
 from __future__ import annotations
 

@@ -1,11 +1,7 @@
 """The archive requests a host asks the control plane to sign, and the signed answers.
 
-A host holds no S3 credential. For each archive operation it sends the exact
-request it wants to make, named by the object's key, and receives a presigned
-URL with the headers that must accompany it. The control plane derives the
-bucket, the encryption and the expected bucket owner from its own policy, and
-signs the conditional, the checksum, the length and the metadata in, so the
-host cannot change any of them on the way to S3.
+The control plane derives the bucket, encryption and expected owner from its own
+policy and signs every header in, so the host cannot change any on the way to S3.
 """
 
 from __future__ import annotations
@@ -16,15 +12,11 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from cloud_agent_shared.sandbox_archive_settings import MAX_MULTIPART_PARTS
 
-#: The most operations one request may carry: the parts of a multipart upload
-#: are asked for together, a window at a time.
+#: The parts of a multipart upload are asked for together, a window at a time.
 MAX_ARCHIVE_OPERATIONS = 128
-#: How long a signed request stays valid, in seconds. A host asks just before it
-#: sends, so a few minutes cover any transfer start; S3 checks the expiry when a
-#: request begins.
+#: A host asks just before it sends, and S3 checks the expiry when a request begins.
 ARCHIVE_REQUEST_EXPIRES_S = 300
 
-#: The methods a signed archive request may use.
 ArchiveHttpMethod = Literal["HEAD", "GET", "PUT", "POST", "DELETE"]
 
 # Printable ASCII without spaces: S3's upload ids, version ids and entity tags.
@@ -137,11 +129,7 @@ class ArchiveRequestsRequest(BaseModel):
     bucket: str = Field(
         ...,
         pattern=r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$",
-        description=(
-            "The bucket the host's receipts for these objects name. A request for any "
-            "other bucket than the policy's is refused, so no object is stored anywhere "
-            "its receipt does not say; the bucket itself is the policy's, never the host's."
-        ),
+        description="The bucket the host's receipts name; any other than the policy's is refused.",
     )
     operations: list[ArchiveOperation] = Field(..., min_length=1, max_length=MAX_ARCHIVE_OPERATIONS)
 
@@ -161,23 +149,3 @@ class ArchiveRequestsResponse(BaseModel):
     """One signed request per operation asked for, in the same order."""
 
     requests: list[PresignedArchiveRequest]
-
-
-__all__ = [
-    "ARCHIVE_REQUEST_EXPIRES_S",
-    "MAX_ARCHIVE_OPERATIONS",
-    "AbortArchiveMultipartUpload",
-    "ArchiveHttpMethod",
-    "ArchiveObjectMetadata",
-    "ArchiveOperation",
-    "ArchiveRequestsRequest",
-    "ArchiveRequestsResponse",
-    "CompleteArchiveMultipartUpload",
-    "CreateArchiveMultipartUpload",
-    "DeleteArchiveObject",
-    "GetArchiveObject",
-    "HeadArchiveObject",
-    "PresignedArchiveRequest",
-    "PutArchiveObject",
-    "UploadArchivePart",
-]

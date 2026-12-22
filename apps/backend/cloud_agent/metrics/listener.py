@@ -1,11 +1,8 @@
 """The private listener that serves ``/metrics``, inside the application's process.
 
-A second server on a port of its own, on the application's event loop: the
-request and pool metrics are in this process's memory, so another process
-could not serve them. Only the containers start it
-(:func:`cloud_agent.app.create_control_plane_app` and the relays'
-``create_measured_*``), where the port is reachable from the Compose network
-and Compose publishes it nowhere.
+The metrics are in this process's memory, so another process could not serve them. Only
+
+the containers start it, and Compose publishes its port nowhere.
 """
 
 from __future__ import annotations
@@ -47,10 +44,9 @@ def build_registry(
 ) -> tuple[CollectorRegistry, DeploymentMetrics | None]:
     """Everything a scrape answers, and the part of it to refresh before each one.
 
-    ``loops`` is the API process's. A relay has ``None``, and answers with its
-    requests and its connection pool alone: nothing to refresh.
+    A relay has no ``loops``: its requests and its connection pool alone, nothing to refresh.
     """
-    # Each counter and histogram would add a series for when it was created.
+    # Without each counter's and histogram's creation-time series.
     disable_created_metrics()
     registry = CollectorRegistry()
     for process_metric in (HTTP_REQUESTS, HTTP_DURATION, POOL_WAIT):
@@ -59,7 +55,6 @@ def build_registry(
         registry.register(PoolGauges(source))
         return registry, None
     BackgroundLoopMetrics(loops, registry)
-    # With the pool's gauges among its own.
     return registry, DeploymentMetrics(source, registry)
 
 
@@ -75,8 +70,7 @@ def metrics_app(registry: CollectorRegistry, deployment: DeploymentMetrics | Non
         else:
             if deployment is not None:
                 await deployment.refresh()
-            # In a thread: writing out thousands of series takes milliseconds
-            # that every other request would wait for.
+            # In a thread: writing out thousands of series takes milliseconds.
             text = await asyncio.to_thread(generate_latest, registry)
             response = Response(text, headers={"Content-Type": CONTENT_TYPE_LATEST})
         await response(scope, receive, send)
@@ -87,8 +81,7 @@ def metrics_app(registry: CollectorRegistry, deployment: DeploymentMetrics | Non
 class _UnloggedProtocol(H11Protocol):
     """uvicorn's protocol without its line per request, for this listener alone.
 
-    ``access_log=False`` would not do: uvicorn applies it to the process-wide
-    ``uvicorn.access`` logger, and so silences the application's server too.
+    uvicorn applies ``access_log=False`` to a process-wide logger, silencing the application's too.
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -110,9 +103,7 @@ async def serve_metrics(
 ) -> AsyncIterator[None]:
     """Serve ``/metrics`` on ``host`` and ``port`` for as long as the context is open.
 
-    A port that cannot be opened is logged and leaves the application running
-    without metrics: they are not worth an outage. ``loops`` is as for
-    :func:`build_registry`.
+    A port that cannot be opened is logged and leaves the application running without metrics.
     """
     registry, deployment = build_registry(source, loops)
     try:
@@ -129,7 +120,6 @@ async def serve_metrics(
             lifespan="off",
             ws="none",
             http=_UnloggedProtocol,
-            # The process's logging is the application's server's to configure.
             log_config=None,
             timeout_graceful_shutdown=2,
         )
@@ -156,17 +146,13 @@ def install_metrics(
 ) -> None:
     """Time ``app``'s requests, and serve its metrics on ``host``:``port`` while it runs.
 
-    ``deployment_values`` adds the queue, turn and Host values and the state of
-    the background loops. Exactly one process of a deployment, the API, serves
-    them; the relays pass ``False``.
+    ``deployment_values`` is for exactly one process of a deployment, the API. Call it once
 
-    Call it once ``app`` has its other middleware, so that this one is
-    outermost and sees the status each caller got.
+    ``app`` has its other middleware, so this one is outermost and sees each final status.
 
-    The listener opens once the application's own lifespan has started, and
-    closes before that one stops anything. So a scrape before the end of
-    start-up or during shutdown is refused, and none finds a background loop
-    missing or stopped only because the process is starting or ending.
+    The listener opens after the application's own lifespan starts and closes before that one
+
+    stops, so no scrape finds a loop missing only because the process is starting or ending.
     """
     app.add_middleware(HttpMetrics)
     application_lifespan = app.router.lifespan_context
@@ -177,7 +163,6 @@ def install_metrics(
             application_lifespan(running) as state,
             serve_metrics(
                 app.state.storage.metrics,
-                # Not asked for where it is not served: a relay may have none.
                 app.state.background_loops if deployment_values else None,
                 host=host,
                 port=port,
@@ -186,6 +171,3 @@ def install_metrics(
             yield state
 
     app.router.lifespan_context = lifespan
-
-
-__all__ = ["METRICS_PORT", "build_registry", "install_metrics", "metrics_app", "serve_metrics"]

@@ -1,9 +1,4 @@
-"""Opaque pagination cursors, bound to the query they continue.
-
-Admin and owner reads share these: a cursor is a small versioned model,
-encoded without exposing SQL values, and refused unless its scope matches the
-filters of the request that presents it.
-"""
+"""Opaque pagination cursors, refused unless their scope matches the request's filters."""
 
 from __future__ import annotations
 

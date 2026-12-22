@@ -1,10 +1,8 @@
 """The platform memory tools: agents save, replace and archive durable memories.
 
-Like Claude Code's automatic memory, the agent doing the task decides what is
-worth keeping. The relay serves these tools itself; the owner and the task come
-from the turn the caller's credential is fenced to, never from the arguments, so
-a sandbox can only write memories for the task it runs and the repository that
-task belongs to.
+The owner and the task come from the turn the caller's credential is fenced to, never from
+
+the arguments, so a sandbox can only write memories for its own task and repository.
 """
 
 from __future__ import annotations
@@ -28,8 +26,8 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: A non-secret marker that makes the runtime load the merged MCP endpoint
-#: even when a conversation selected no user-owned connections.
+#: A non-secret marker that makes the runtime load the merged MCP endpoint even when a conversation
+#: selected no connections.
 RUNTIME_SERVER_ID = PLATFORM_MCP_SERVER_PREFIX + "memory"
 SAVE = "memory_save"
 UPDATE = "memory_update"
@@ -141,8 +139,7 @@ async def call(
 ) -> dict[str, Any]:
     """Run one memory tool for the fenced task; failures are tool errors, not faults.
 
-    Answers use fixed text and the stored memory only: neither the arguments
-    nor saved memories are logged.
+    Neither the arguments nor saved memories are logged.
     """
     values = arguments if isinstance(arguments, dict) else {}
     try:

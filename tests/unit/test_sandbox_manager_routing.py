@@ -1,11 +1,4 @@
-"""Requests reach the enrolled host that owns the retained container.
-
-The bug this prevents is quiet, which is why it gets its own file. With one
-With a process-global fallback and several hosts, a file listing for a job on
-host B could be answered by host A's sandbox manager: not an error, not a 500 — a
-plausible directory listing of the wrong container. Everything here is about
-the persisted host ownership fence.
-"""
+"""Requests reach the enrolled host that owns the retained container."""
 
 from __future__ import annotations
 
@@ -180,15 +173,7 @@ async def test_live_sandbox_manager_policy_blocks_stored_urls_and_retires_cached
 
 
 class TestAdvertisedSandboxManagerUrl:
-    """What a runner *reports* is not always what it *uses*.
-
-    Both readings are of one address until the control plane moves to another
-    machine. Then the compose service name the runner dials is unresolvable
-    from there, and reporting it verbatim stores an address the control plane
-    cannot reach — 503 on every terminal, file listing and git status, and jobs
-    that die at the first one. The first real job on staging failed three
-    times, once per attempt, on exactly this.
-    """
+    """What a runner *reports* is not always what it *uses*."""
 
     def test_it_reports_the_url_it_uses_when_nothing_says_otherwise(self, monkeypatch) -> None:
         """The co-located shape, and the default: one address, no drift."""
@@ -210,13 +195,7 @@ class TestAdvertisedSandboxManagerUrl:
 
 
 class TestSandboxManagerProbe:
-    """Finding out at enrolment instead of at the first job.
-
-    Both ways the first remote host was misconfigured were invisible until a
-    job needed the sandbox manager: an address that resolved nowhere, and a shared token
-    that did not match. Six minutes and three attempts to surface, with `503`
-    as the only clue.
-    """
+    """Finding out at enrolment instead of at the first job."""
 
     @pytest.fixture(autouse=True)
     def _token_and_clean_cache(self, monkeypatch):
@@ -239,13 +218,7 @@ class TestSandboxManagerProbe:
 
     @pytest.mark.asyncio
     async def test_a_refused_credential_is_reported_with_its_address(self, monkeypatch) -> None:
-        """Why the probe uses an authenticated endpoint.
-
-        The second misconfiguration was a sandbox manager token that did not match. A
-        probe against something unauthenticated would have answered "fine" and
-        left it to the first job to find out. The address is in the message
-        because, as often as not, the address is the mistake.
-        """
+        """Why the probe uses an authenticated endpoint."""
         self._health(monkeypatch, SandboxManagerError(401, "invalid sandbox manager credential"))
 
         error = await sandbox_manager_routing.probe_sandbox_manager(

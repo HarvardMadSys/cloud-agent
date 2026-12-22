@@ -2,11 +2,8 @@
 
 Adapted from HybridInference ``routers/admin/broadcast.py`` at
 ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c)
-2026 Harvard SEAS): preview the audience and the message, send it to
-yourself as a test, create it (now or at a time), list it, read each
-recipient's outcome, and cancel it while it waits. The audience is chosen
-by account state and Agent application state, and only verified addresses
-receive it; see :mod:`cloud_agent.accounts.broadcast`.
+2026 Harvard SEAS). Only verified addresses receive it; see
+:mod:`cloud_agent.accounts.broadcast`.
 """
 
 from __future__ import annotations
@@ -56,9 +53,7 @@ def _render(body: BroadcastPreviewRequest) -> RenderedBroadcast:
         raise typed_error(422, "invalid_message", str(exc)) from None
 
 
-#: What a preview says when sending would answer 503: the same condition as
-#: :func:`_require_mail`, which needs a transport and nothing else, since an
-#: announcement carries no sign-in link.
+#: What a preview says when sending would answer 503 (:func:`_require_mail`).
 NO_TRANSPORT = (
     "Account mail is not configured, so this message cannot be sent, scheduled or tested. "
     "Set up account email under Admin → Settings → Accounts."
@@ -77,17 +72,12 @@ def _require_deliverable(rendered: RenderedBroadcast) -> None:
         raise typed_error(422, "undeliverable_message", problem)
 
 
-#: How long ago a ``scheduled_at`` may be: the skew between the browser's
-#: clock and this server's, and the time spent confirming.
+#: The skew between the browser's clock and this server's, and the time spent confirming.
 SCHEDULE_GRACE = timedelta(minutes=1)
 
 
 def _require_to_come(body: CreateBroadcastRequest) -> None:
-    """Refuse a time already past: the next pass would send it at once, not then.
-
-    It takes the validated request, whose type holds ``scheduled_at`` in UTC,
-    so the comparison never meets a time without an offset.
-    """
+    """Refuse a time already past: the next pass would send it at once, not then."""
     scheduled_at = body.scheduled_at
     if scheduled_at is not None and scheduled_at < datetime.now(UTC) - SCHEDULE_GRACE:
         raise typed_error(
@@ -227,6 +217,3 @@ async def cancel(
     if status != "cancelled":
         raise typed_error(409, "not_cancellable", f"A {status} message cannot be cancelled.")
     return OkResponse()
-
-
-__all__ = ["router"]

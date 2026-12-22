@@ -1,8 +1,4 @@
-"""The control plane's half of importing the memory an agent keeps in its sandbox.
-
-Which memory a Claude Code note makes, and the worker route a host gives a
-turn's notes to: fenced by the job's lease, bounded, and never repeating a note.
-"""
+"""The control plane's half of importing the memory an agent keeps in its sandbox."""
 
 from __future__ import annotations
 

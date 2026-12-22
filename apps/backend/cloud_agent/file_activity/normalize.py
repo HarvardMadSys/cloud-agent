@@ -1,28 +1,13 @@
 """Turn one recorded event into the file operations it proves.
 
-The module reads only what a stored row already carries: a tool call's
-arguments, the result paired to it, and — for Codex — the ``fileChange``
-notification the host stored as a raw row. It never reads a file, runs a
-command, or asks a runtime anything.
+Evidence only: a shell command is never scanned for paths, a search's matches are never
+turned into files, and an image is one only when the tool or its result says so. A
+number the record does not carry is None, never zero. Paths are joined lexically to the
+cwd the turn recorded, never resolved against a disk. Each section of a multi-file patch
+is one operation.
 
-Four rules shape every branch:
-
-* **Evidence only.** A shell command is never scanned for paths. A search that
-  names a pattern, a glob or a directory attaches to no file, and matches a
-  result lists are never turned into files. An image is an image only when the
-  tool or the recorded result says so — an extension is a label, not proof.
-* **A missing number is None.** A write over a file whose old content was not
-  recorded, a deleted file's removed lines, a clipped patch: None, never zero.
-  Zero appears only where the record proves it (an added file removes nothing).
-* **Paths are data.** They are joined lexically to the cwd the turn recorded,
-  keeping roots and case; nothing is resolved against a disk.
-* **One section of a multi-file patch is one operation**, so add, delete,
-  rename and multi-file patches keep their own identities and statuses.
-
-The payload keys read here are the ones
-:mod:`cloud_agent.storage._sql.file_activity` computes in Postgres, where every
-supported runtime's spelling is folded into one name and the exact line counts
-of the principal text fields are computed on the whole recorded text.
+The payload keys are the ones :mod:`cloud_agent.storage._sql.file_activity` computes in
+Postgres, which folds every runtime's spelling into one name.
 """
 
 from __future__ import annotations
@@ -31,7 +16,8 @@ import json
 import posixpath
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 from cloud_agent.file_activity.models import (
@@ -76,16 +62,19 @@ SEARCH_TOOLS = frozenset(
 )
 IMAGE_TOOLS = frozenset({"view_image", "read_image", "image", "images", "screenshot"})
 
-#: Every exact name the classifier accepts, as a sorted tuple. The SQL
-#: prefilter keeps its own copy of these names; a test asserts the two sets are
-#: equal, so a name added to one without the other fails rather than silently
-#: reading nothing.
-ACTION_TOOL_NAMES = tuple(
-    sorted(READ_TOOLS | WRITE_TOOLS | PATCH_TOOLS | EDIT_TOOLS | SEARCH_TOOLS | IMAGE_TOOLS)
-)
+#: The operation each name records, and the action it is shown as. A test holds the SQL
+#: prefilter's copy of the names equal.
+_CLASSES: dict[str, tuple[OperationKind, str]] = {
+    **dict.fromkeys(SEARCH_TOOLS, ("search", "search")),
+    **dict.fromkeys(EDIT_TOOLS, ("edit", "edit")),
+    **dict.fromkeys(PATCH_TOOLS, ("edit", "apply_patch")),
+    **dict.fromkeys(WRITE_TOOLS, ("write", "write")),
+    **dict.fromkeys(READ_TOOLS, ("read", "read")),
+    **dict.fromkeys(IMAGE_TOOLS, ("image", "image")),
+}
+ACTION_TOOL_NAMES = frozenset(_CLASSES)
 
-#: Extension labels. The badge names a kind of file from its name alone; it is
-#: never evidence that the file was read, written, searched or viewed.
+#: The badge of each extension, never evidence of activity.
 _EXTENSIONS: dict[str, tuple[str, FileKind]] = {
     "ts": ("TS", "code"),
     "tsx": ("TSX", "code"),
@@ -157,18 +146,16 @@ _PATCH_MOVE = re.compile(r"^\*\*\* Move to: (.+?)\s*$")
 _WINDOWS_PATH = re.compile(r"^[A-Za-z]:[\\/]")
 
 
+@dataclass
 class PatchSection:
     """One file's section of an ``apply_patch`` body, before it is a model."""
 
-    __slots__ = ("action", "added", "change", "path", "removed", "rename_to")
-
-    def __init__(self, change: str, path: str) -> None:
-        self.change = change
-        self.path = path
-        self.rename_to: str | None = None
-        self.added = 0
-        self.removed: int | None = 0
-        self.action = "apply_patch"
+    change: str
+    path: str
+    rename_to: str | None = None
+    added: int = 0
+    removed: int | None = 0
+    action: str = "apply_patch"
 
 
 def tool_key(tool: Any) -> str:
@@ -185,41 +172,18 @@ def tool_key(tool: Any) -> str:
 
 def classify(tool: Any) -> tuple[OperationKind | None, str]:
     """The operation a tool name records, and the action it is shown as."""
-    key = tool_key(tool)
-    if key in IMAGE_TOOLS:
-        return "image", "image"
-    if key in READ_TOOLS:
-        return "read", "read"
-    if key in WRITE_TOOLS:
-        return "write", "write"
-    if key in PATCH_TOOLS:
-        return "edit", "apply_patch"
-    if key in EDIT_TOOLS:
-        return "edit", "edit"
-    if key in SEARCH_TOOLS:
-        return "search", "search"
-    return None, "unknown"
+    return _CLASSES.get(tool_key(tool), (None, "unknown"))
 
 
 def line_count(text: str) -> int:
-    r"""The file lines a recorded string holds.
-
-    ``""`` holds none. A trailing newline ends the last line instead of
-    starting an empty one, so ``"a\\n"`` and ``"a"`` both count one.
-    """
+    """The file lines a recorded string holds; a trailing newline starts no line."""
     if not text:
         return 0
     return text.count("\n") + (0 if text.endswith("\n") else 1)
 
 
 def normalize_path(raw: str, cwd: str | None) -> tuple[str, PathBasis]:
-    """Resolve ``raw`` lexically, as recorded, without touching a filesystem.
-
-    An absolute path keeps its root and its case. A relative path joins the
-    cwd the turn recorded — and only when that cwd is absolute, so a relative
-    path can never merge with an absolute path that ends the same way. ``.``
-    and ``..`` are resolved in the string; nothing is stat'ed.
-    """
+    """Resolve ``raw`` lexically, as recorded: a relative path joins only an absolute cwd."""
     if _WINDOWS_PATH.match(raw):
         return posixpath.normpath(raw.replace("\\", "/")), "absolute"
     if raw.startswith("/"):
@@ -237,15 +201,10 @@ def file_labels(path: str) -> tuple[str, FileKind]:
 
 
 def is_image_result(content: Any) -> bool:
-    """Whether a recorded tool result is an image content block.
+    """Whether a recorded tool result is an image content block, or a list holding one.
 
-    The adapters flatten a result's blocks into text, so the only structure
-    left is JSON. Only two canonical shapes count: a root content block whose
-    ``type`` is ``image``, or a root *list* of content blocks with an image
-    element. A nested document — a schema that describes an image block — is
-    not evidence, and text that does not parse is not either. Keys may be in
-    any order; the projection collapses a huge base64 payload to a marker
-    before this sees it.
+    A nested document that describes an image block is not evidence, nor is text that does
+    not parse.
     """
     if not isinstance(content, str) or not content.strip():
         return False
@@ -293,10 +252,8 @@ def _fields(payload: Mapping[str, Any]) -> Mapping[str, Any]:
 def _explicit_file(payload: Mapping[str, Any]) -> str | None:
     """The path of one file, from a field a runtime records as one.
 
-    A generic ``path`` counts only when the call carries no search-shaped
-    argument: for a search it usually names a directory, and calling that a
-    file would invent one. ``file_path``/``filePath``/``notebook_path`` are
-    always a file.
+    A generic ``path`` counts only without a search-shaped argument: for a search it
+    usually names a directory.
     """
     fields = _fields(payload)
     for key in ("file_path", "filePath", "notebook_path"):
@@ -319,9 +276,7 @@ def _is_search_shaped(fields: Mapping[str, Any]) -> bool:
 def parse_patch(text: str) -> list[PatchSection]:
     """Split an ``apply_patch`` body into its files, counting hunk lines.
 
-    A section's header decides what is proven: an added file removes nothing;
-    a deleted file's removed side is unknown, because the body does not carry
-    its content; a moved file also names its destination.
+    A deleted file's removed side is unknown: the body does not carry its content.
     """
     sections: list[PatchSection] = []
     current: PatchSection | None = None
@@ -338,19 +293,14 @@ def parse_patch(text: str) -> list[PatchSection]:
             current.rename_to = move.group(1).strip()
             current.action = "rename"
             continue
-        # An ``apply_patch`` body marks hunks with ``@@`` and files with
-        # ``***``. A line beginning ``+++`` or ``---`` here is hunk content —
-        # an added line whose text starts with ``++``, or a removed one whose
-        # text starts with ``--`` — not a file header, so it is counted.
-        if line.startswith("@@"):
-            continue
+        # ``+++`` or ``---`` here is hunk content, not a file header.
         if line.startswith("+"):
             current.added += 1
         elif line.startswith("-"):
             current.removed = (current.removed or 0) + 1
     for section in sections:
         if section.change == "add":
-            section.removed = 0
+            section.removed = 0  # an added file removes nothing
         elif section.change == "delete":
             section.removed = None
     return sections
@@ -367,8 +317,7 @@ def _multi_edit(payload: Mapping[str, Any]) -> tuple[int | None, int | None]:
             return None, None
         new = pair.get("new_string")
         old = pair.get("old_string")
-        # A side clipped by the projection cannot be counted: its length is
-        # shorter than the recorded text it came from.
+        # A side the projection clipped cannot be counted.
         if not isinstance(new, str) or len(new) < int(pair.get("new_chars") or 0):
             return None, None
         if old is not None and len(old) < int(pair.get("old_chars") or 0):
@@ -385,30 +334,21 @@ def _write_edit_deltas(
     if kind == "write":
         if payload.get("content_lines") is None:
             return None, None
-        # Overwriting a file whose previous lines were not recorded: the added
-        # side is known, the removed side is not.
+        # What the write replaced was not recorded.
         return int(payload["content_lines"]), None
     if payload.get("edits") is not None:
-        # The projection kept each pair, with the whole side's length so a
-        # clipped pair is recognized rather than summed short.
         return _multi_edit(payload)
     if fields.get("replace_all"):
         # How many occurrences were replaced is not recorded.
         return None, None
     if payload.get("edit_added_lines") is None:
         return None, None
-    added = int(payload["edit_added_lines"])
-    removed = (
-        int(payload["edit_removed_lines"])
-        if payload.get("edit_removed_lines") is not None
-        else None
-    )
-    return added, removed
+    removed = payload.get("edit_removed_lines")
+    return int(payload["edit_added_lines"]), None if removed is None else int(removed)
 
 
-#: An error result the runtime adapter marked as no failure of the call, by its
-#: ``native_tool_status``: an edit with nothing to change, or a call stopped on
-#: purpose. Neither changed the file, and neither is counted as failed.
+#: Error results the runtime adapter marked (``native_tool_status``) as no failure: an
+#: edit with nothing to change, or a call stopped on purpose.
 _SETTLED_ERRORS: dict[str, OperationStatus] = {"skipped": "skipped", "cancelled": "cancelled"}
 
 
@@ -441,7 +381,6 @@ def _base(
         "attempt_no": int(payload.get("attempt_no") or 0),
         "job_id": str(payload["job_id"]),
         "turn_no": int(payload.get("turn_no") or 0),
-        "seq": int(payload.get("seq") or 0),
         "at": payload.get("created_at"),
         "tool": tool,
         "action": action,
@@ -470,10 +409,6 @@ def _file_operation(
     if status == "succeeded" and kind in {"write", "edit"}:
         added, removed = _write_edit_deltas(payload, fields, kind)
     if kind == "read" and is_image_result(payload.get("result_skeleton")):
-        # The recorded result parsed as an image content block: this read is
-        # image activity. The projection collapsed a huge payload to a marker,
-        # so a large image still parses; a document that merely describes one
-        # does not.
         kind, action = "image", "image"
     return FileOperation(
         **_base(
@@ -484,7 +419,6 @@ def _file_operation(
             status=status,
         ),
         path=path,
-        name=posixpath.basename(path) if path else None,
         path_basis=basis,
         added=added,
         removed=removed,
@@ -514,7 +448,6 @@ def _patch_operations(
                     status=status,
                 ),
                 path=path,
-                name=posixpath.basename(path),
                 path_basis=basis,
                 added=section.added if status == "succeeded" else None,
                 removed=section.removed if status == "succeeded" else None,
@@ -527,19 +460,9 @@ def _patch_operations(
 
 
 def _search_operation(payload: Mapping[str, Any], cwd: str | None) -> FileOperation:
-    """A search: attached to a file only when its input names one explicitly.
-
-    A pattern, a glob or a directory is not a file, so such a search is
-    recorded with no path and attaches to nothing. Matches a result lists are
-    never turned into files: a match proves the pattern found it, not that the
-    search read every matching file.
-    """
+    """A search: attached to a file only when its input names one explicitly."""
     fields = _fields(payload)
-    raw = None
-    for key in ("file_path", "filePath"):
-        raw = _usable_path(fields.get(key))
-        if raw is not None:
-            break
+    raw = _usable_path(fields.get("file_path")) or _usable_path(fields.get("filePath"))
     if raw is None and not _is_search_shaped(fields):
         raw = _usable_path(fields.get("path"))
     path: str | None = None
@@ -555,7 +478,6 @@ def _search_operation(payload: Mapping[str, Any], cwd: str | None) -> FileOperat
             status=_operation_status(payload),
         ),
         path=path,
-        name=posixpath.basename(path) if path else None,
         path_basis=basis,
     )
 
@@ -580,8 +502,7 @@ def tool_operations(payload: Mapping[str, Any], cwd: str | None) -> list[FileOpe
             sections = parse_patch(text)
             if sections:
                 return _patch_operations(payload, cwd, sections)
-        # A patch that names no file (clipped or empty) is still a real edit,
-        # but there is no path to attribute it to.
+        # A patch that names no file (clipped or empty) is still a real edit.
         return [
             FileOperation(
                 **_base(
@@ -600,10 +521,8 @@ def tool_operations(payload: Mapping[str, Any], cwd: str | None) -> list[FileOpe
 def _diff_deltas(diff: str) -> tuple[int, int]:
     """Count a unified diff's own added and removed lines.
 
-    ``diff --git``, ``index``, ``---``, ``+++`` and ``@@`` are headers: they are
-    read only before the first hunk, because inside a hunk a line beginning
-    ``+++``/``---`` is content. Once a hunk starts, only a hunk header ends it,
-    so ``+++x`` counts as one added line and ``---x`` as one removed.
+    ``---``/``+++`` are file headers only before the first hunk; inside one they are content.
+    A bare body without a hunk header counts from its first +/- line.
     """
     added = removed = 0
     in_hunk = False
@@ -612,16 +531,9 @@ def _diff_deltas(diff: str) -> tuple[int, int]:
             in_hunk = True
             continue
         if not in_hunk:
-            # Before any hunk header: ``diff --git``, ``index``, ``---``/``+++``
-            # file headers and metadata are not content.
-            if line.startswith(("--- ", "+++ ")):
+            if line.startswith(("--- ", "+++ ")) or not line.startswith(("+", "-")):
                 continue
-            # A bare body without a hunk header is still content once a
-            # +/- line appears; Codex's fileChange diff can be exactly that.
-            if line.startswith(("+", "-,", "-")):
-                in_hunk = True
-            else:
-                continue
+            in_hunk = True
         if line.startswith("+"):
             added += 1
         elif line.startswith("-"):
@@ -635,111 +547,34 @@ def _change_kind(value: Any) -> str:
     return str(value or "update")
 
 
-@dataclass
-class CodexChange:
-    """One native ``fileChange`` item as a notification recorded it.
-
-    Codex's app-server announces the same item at ``item/started``, may update
-    it, and ends it at ``item/completed``. The platform stores each
-    notification as its own raw row, so the item's own id — not the ledger
-    event id — is what makes those rows one change.
-    """
-
-    item_id: str
-    event_id: int
-    seq: int
-    at: Any
-    status: OperationStatus
-    changes: list[Any]
-    #: The bounded body was clipped, so ``changes`` is incomplete, not empty.
-    clipped: bool = False
-
-
-def _codex_native(payload: Mapping[str, Any]) -> tuple[str | None, str | None, str | None]:
-    """The item's own id, status and type, read from the projection.
-
-    These are projected separately from the bounded notification body, so a
-    long change list clipped out of ``file_change`` still leaves the item's
-    identity and outcome readable.
-    """
-
-    def text(key: str) -> str | None:
-        value = payload.get(key)
-        return value if isinstance(value, str) and value else None
-
-    return (
-        text("file_change_item_id"),
-        text("file_change_item_status"),
-        text("file_change_item_type"),
-    )
-
-
-def _codex_item(payload: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The native item one raw notification row carries, if it carries one."""
+def _codex_item(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """The native item one raw notification row carries, empty when it carries none."""
     raw = payload.get("file_change")
     if not isinstance(raw, str):
-        return None
+        return {}
     try:
         parsed = json.loads(raw)
-    except (json.JSONDecodeError, ValueError):
-        return None
-    if not isinstance(parsed, dict):
-        return None
-    params = parsed.get("params")
+    except ValueError:
+        return {}
+    params = parsed.get("params") if isinstance(parsed, dict) else None
     item = params.get("item") if isinstance(params, dict) else None
-    if not isinstance(item, dict):
-        return None
-    return item
+    return item if isinstance(item, dict) else {}
 
 
 #: The notifications that announce an item: each proves something of its outcome.
 _CODEX_ITEM_METHODS = ("item/started", "item/updated", "item/completed")
 
 
-def _codex_status(method: str, item_status: Any) -> OperationStatus:
-    """What one of :data:`_CODEX_ITEM_METHODS` proves about the item's outcome."""
-    if method.endswith("item/completed"):
-        return "failed" if item_status in {"failed", "declined"} else "succeeded"
-    return "pending"
-
-
-def _codex_item_id(item: Mapping[str, Any], payload: Mapping[str, Any]) -> str:
-    """The native item's identity, scoped to its attempt by the caller.
-
-    A pinned app-server names every item. A shape that somehow does not falls
-    back to its call id, then to its own ledger event, so it is still one
-    change rather than none.
-    """
-    for value in (item.get("id"), payload.get("tool_id")):
-        if isinstance(value, str) and value:
-            return value[:512]
-    return f"event:{payload['id']}"
-
-
-@dataclass(frozen=True, slots=True, eq=False)
+@dataclass(eq=False)
 class CodexNotification:
-    """One raw row's ``fileChange`` notification, its body decoded at most once.
+    """One raw row's ``fileChange`` notification.
 
-    The item's id, status and type come from the projection's own small
-    fields, so a notification whose change body was clipped still keeps one
-    identity and an honest outcome — and telling an item's notifications apart
-    decodes nothing. The bounded body is decoded only for the change list, or
-    for the item's id when the projection carries none; that decode is kept on
-    this row and read again by :meth:`change`, never repeated.
-
-    Build one with :meth:`read`. It is a handle on one row for one read, so it
-    compares and hashes by identity rather than by its payload.
+    The item's id, status and type are projected apart from the bounded body, so a clipped
+    one keeps its identity and outcome, and telling notifications apart decodes nothing.
     """
 
     payload: Mapping[str, Any]
     method: str
-    item_id: str
-    native_status: str | None
-    #: The decoded body, when finding the item's id already needed it. Only
-    #: :meth:`read` sets these two, so no caller can hand in a body that
-    #: :meth:`change` would ignore.
-    item: dict[str, Any] | None = field(default=None, init=False)
-    decoded: bool = field(default=False, init=False)
 
     @classmethod
     def read(cls, payload: Mapping[str, Any]) -> CodexNotification | None:
@@ -747,140 +582,72 @@ class CodexNotification:
         method = str(payload.get("file_change_method") or "")
         if not method.endswith(_CODEX_ITEM_METHODS):
             return None
-        native_id, native_status, native_type = _codex_native(payload)
-        if native_type is not None and native_type != "fileChange":
+        if (payload.get("file_change_item_type") or "fileChange") != "fileChange":
             return None
-        if native_id is not None:
-            return cls(payload, method, native_id, native_status)
-        # The projection names no item, so its id is the body's own.
-        item = _codex_item(payload)
-        notification = cls(payload, method, _codex_item_id(item or {}, payload), native_status)
-        # ``object.__setattr__`` because the dataclass is frozen: the body
-        # decoded for the id is kept for :meth:`change`, not decoded again.
-        object.__setattr__(notification, "item", item)
-        object.__setattr__(notification, "decoded", True)
-        return notification
+        return cls(payload, method)
 
-    def change(self) -> CodexChange:
-        """This row's state of the item; ``clipped`` says its change list is incomplete."""
-        item = self.item if self.decoded else _codex_item(self.payload)
-        status = _codex_status(self.method, self.native_status or (item or {}).get("status"))
-        changes: list[Any] = []
-        if item is not None:
-            raw_changes = item.get("changes")
-            changes = raw_changes if isinstance(raw_changes, list) else []
-        return CodexChange(
-            item_id=self.item_id,
-            event_id=int(self.payload["id"]),
-            seq=int(self.payload.get("seq") or 0),
-            at=self.payload.get("created_at"),
-            status=status,
-            changes=changes,
-            clipped=bool(self.payload.get("file_change_clipped")),
-        )
+    @cached_property
+    def item(self) -> dict[str, Any]:
+        """The decoded body: bounded but large, so read only when needed, and once."""
+        return _codex_item(self.payload)
+
+    @property
+    def item_id(self) -> str:
+        """The native item's identity within its attempt, else its ledger event's."""
+        if native := self.payload.get("file_change_item_id"):
+            return str(native)
+        for value in (self.item.get("id"), self.payload.get("tool_id")):
+            if isinstance(value, str) and value:
+                return value[:512]
+        return f"event:{self.payload['id']}"
+
+    def status(self) -> OperationStatus:
+        """What the notification proves about the item's outcome."""
+        if not self.method.endswith("item/completed"):
+            return "pending"
+        native = self.payload.get("file_change_item_status") or self.item.get("status")
+        return "failed" if native in {"failed", "declined"} else "succeeded"
 
     def operations(self, cwd: str | None) -> list[FileOperation]:
-        """The file changes this notification proves; see :func:`codex_operations`."""
-        return _codex_change_operations(self.payload, self.change(), cwd)
+        """The file changes this notification proves."""
+        status = self.status()
+
+        def base(action: str, kind: OperationKind) -> dict[str, Any]:
+            fields = _base(self.payload, tool="fileChange", action=action, kind=kind, status=status)
+            return {**fields, "call_id": None, "result_event_id": None}
+
+        changes = self.item.get("changes")
+        if not isinstance(changes, list) or not changes:
+            # A clipped notification's item is known, its files are not.
+            clipped = self.payload.get("file_change_clipped")
+            return [FileOperation(**base("edit", "edit"), clipped=True)] if clipped else []
+        built: list[FileOperation] = []
+        for index, change in enumerate(changes, start=1):
+            raw = _usable_path(change.get("path")) if isinstance(change, dict) else None
+            if raw is None:
+                continue
+            path, basis = normalize_path(raw, cwd)
+            kind, action = _CHANGE_KIND.get(_change_kind(change.get("kind")), ("edit", "edit"))
+            added, removed = _change_deltas(action, change.get("diff"))
+            built.append(
+                FileOperation(
+                    **base(action, kind),
+                    path=path,
+                    path_basis=basis,
+                    added=added if status == "succeeded" else None,
+                    removed=removed if status == "succeeded" else None,
+                    patch_index=index,
+                    patch_files=len(changes),
+                )
+            )
+        return built
 
 
-def _change_without_diff(
-    action: str, added: int | None, removed: int | None
-) -> tuple[int | None, int | None]:
-    """A change's line counts, keeping what its kind proves without a diff."""
+def _change_deltas(action: str, diff: Any) -> tuple[int | None, int | None]:
+    """A change's line counts: its diff's, or only what its kind proves without one."""
+    added, removed = _diff_deltas(diff) if isinstance(diff, str) else (None, None)
     if action == "write":
-        # An added file removes nothing; its added side needs the diff.
         return added, 0
     if action == "delete":
-        # A delete removes the whole file; its removed lines need the diff.
         return 0, removed
     return added, removed
-
-
-def codex_operations(payload: Mapping[str, Any], cwd: str | None) -> list[FileOperation]:
-    """The file changes one recorded ``fileChange`` notification proves.
-
-    Codex's app-server reports file changes outside its tool-call items, so the
-    host stores each notification as a raw row. Only that item is read; a shell
-    command's text is never scanned for paths.
-
-    A missing ``diff`` stays unknown: only a diff the notification really
-    carried — including an explicitly empty one — is counted as zero.
-    """
-    notification = CodexNotification.read(payload)
-    return [] if notification is None else notification.operations(cwd)
-
-
-def _codex_change_operations(
-    payload: Mapping[str, Any], record: CodexChange, cwd: str | None
-) -> list[FileOperation]:
-    """The operations one notification's record of its item proves."""
-    if not record.changes and record.clipped:
-        # The notification was clipped: its item is known, its files are not.
-        return [
-            FileOperation(
-                event_id=record.event_id,
-                attempt_id=int(payload["attempt_id"]),
-                attempt_no=int(payload.get("attempt_no") or 0),
-                job_id=str(payload["job_id"]),
-                turn_no=int(payload.get("turn_no") or 0),
-                seq=record.seq,
-                at=record.at,
-                tool="fileChange",
-                action="edit",
-                kind="edit",
-                status=record.status,
-                path=None,
-                path_basis="unknown",
-                subagent=bool(payload.get("subagent")),
-                superseded=bool(payload.get("superseded")),
-                clipped=True,
-            )
-        ]
-    if not record.changes:
-        # A well-formed item that changed no file: nothing to record.
-        return []
-    total = len(record.changes)
-    built: list[FileOperation] = []
-    for index, change in enumerate(record.changes, start=1):
-        if not isinstance(change, dict):
-            continue
-        raw = _usable_path(change.get("path"))
-        if raw is None:
-            continue
-        path, basis = normalize_path(raw, cwd)
-        kind, action = _CHANGE_KIND.get(_change_kind(change.get("kind")), ("edit", "edit"))
-        raw_diff = change.get("diff")
-        if isinstance(raw_diff, str):
-            added, removed = _diff_deltas(raw_diff)
-        else:
-            # No diff was recorded: neither side is known.
-            added, removed = None, None
-        added, removed = _change_without_diff(action, added, removed)
-        if record.status != "succeeded":
-            added = removed = None
-        built.append(
-            FileOperation(
-                event_id=record.event_id,
-                attempt_id=int(payload["attempt_id"]),
-                attempt_no=int(payload.get("attempt_no") or 0),
-                job_id=str(payload["job_id"]),
-                turn_no=int(payload.get("turn_no") or 0),
-                seq=record.seq,
-                at=record.at,
-                tool="fileChange",
-                action=action,
-                kind=kind,
-                status=record.status,
-                path=path,
-                name=posixpath.basename(path),
-                path_basis=basis,
-                added=added,
-                removed=removed,
-                patch_index=index,
-                patch_files=total,
-                subagent=bool(payload.get("subagent")),
-                superseded=bool(payload.get("superseded")),
-            )
-        )
-    return built

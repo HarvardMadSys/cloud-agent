@@ -1,17 +1,4 @@
-"""A composition builds a model only for the entries it lists, and answers as before.
-
-A request's composition walks every stored item its turns carried: the
-category totals, the excluded counts and the entry total cover them all. It
-lists only the ``MAX_REQUEST_ENTRIES`` items with the most tokens, so a model
-is built only for those. The seeded conversation of
-:mod:`tests.unit.test_context_dna_window` is read as the composition read
-reads it, its rows given the tool ids, previews and clipping marks
-``_REQUEST_EVENTS_SQL`` also projects; each request must compose to the JSON
-recorded before the walk stopped building a model per item
-(``tests/fixtures/context_request_compositions.json``, written by
-:func:`record`), with ``MAX_REQUEST_ENTRIES`` lowered to ``LISTED`` so the
-fixture stays small and the cut falls where ties can be got wrong.
-"""
+"""A composition builds a model only for the entries it lists, and answers as before."""
 
 from __future__ import annotations
 
@@ -100,10 +87,8 @@ def _projected(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 #: One request as ``request_composition`` reads it: located, its usage id, the
 #: carried rows newest first, the carried turns' prompts, the superseded
-#: attempts' totals, and whether the read stopped at its bound.
-_Case = tuple[
-    "LocatedRequest", str | None, list[dict[str, Any]], list[dict[str, Any]], dict[str, int], bool
-]
+#: attempts' row count, and whether the read stopped at its bound.
+_Case = tuple["LocatedRequest", str | None, list[dict[str, Any]], list[dict[str, Any]], int, bool]
 
 
 def _cases() -> dict[str, _Case]:
@@ -135,13 +120,12 @@ def _cases() -> dict[str, _Case]:
             if row["attempt_id"] in located.carried_attempts
             and (row["attempt_id"] != point.attempt_id or row["seq"] < point.seq)
         ][:limit]
-        superseded = [r for r in content if r["attempt_id"] in located.superseded_attempts]
         cases[name] = (
             located,
             usage.get(point.event_id),
             rows,
             [p for p in prompts if p["job_id"] in located.carried_jobs],
-            {"entries": len(superseded), "chars": sum(r["chars"] for r in superseded)},
+            sum(r["attempt_id"] in located.superseded_attempts for r in content),
             len(rows) >= limit,
         )
     return cases
@@ -150,7 +134,6 @@ def _cases() -> dict[str, _Case]:
 def _compose(case: _Case) -> RequestComposition:
     located, usage_id, rows, prompts, superseded, capped = case
     return assemble_request(
-        thread_id="th",
         located=located,
         usage_id=usage_id,
         prompts=prompts,
@@ -174,10 +157,7 @@ def _lines(composition: RequestComposition) -> str:
 
 
 def record() -> None:
-    """Write each case's composition to the fixture, a line per listed entry.
-
-    ``uv run python -c "from tests.unit.test_context_request_entries import record; record()"``
-    """
+    """Write each case's composition to the fixture, a line per listed entry."""
     limit, context_request.MAX_REQUEST_ENTRIES = context_request.MAX_REQUEST_ENTRIES, LISTED
     try:
         lines = [
@@ -220,7 +200,7 @@ def test_each_request_composes_to_the_json_recorded_before_entries_were_built_la
     # A summary whose stored copy is clipped is listed as truncated.
     compaction = rebuilt["after a compaction"].entries
     assert next(e for e in compaction if e.category == "compaction_summary").truncated
-    excluded = {key for c in rebuilt.values() for key, tally in c.excluded.items() if tally.entries}
+    excluded = {key for c in rebuilt.values() for key, tally in c.excluded.items() if tally}
     assert excluded == {"compacted", "superseded_attempts", "subagent", "this_request_output"}
     assert rebuilt["capped"].events_capped and not rebuilt["last"].events_capped
 
@@ -242,5 +222,5 @@ def test_a_composition_builds_a_model_only_for_each_entry_it_lists(
     monkeypatch.setattr(_Counted, "built", 0)
     rebuilt = _compose(_cases()["last"]).reconstructed
 
-    assert rebuilt.entries_total > context_request.MAX_REQUEST_ENTRIES
+    assert rebuilt.entries_omitted > 0
     assert _Counted.built == len(rebuilt.entries) == context_request.MAX_REQUEST_ENTRIES

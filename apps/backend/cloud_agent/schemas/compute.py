@@ -1,8 +1,4 @@
-"""Write contracts for administrator-owned compute resources.
-
-Provider configuration is checked by the selected adapter before persistence.
-Secrets have their own write-only field and never enter operation requests.
-"""
+"""Write contracts for administrator-owned compute resources."""
 
 from __future__ import annotations
 
@@ -47,9 +43,7 @@ class ComputeRequest(BaseModel):
 
 
 def _keep_exact_text(value: Any, handler: ValidatorFunctionWrapHandler) -> SecretStr:
-    # The model strips identifiers and labels, but deployment inputs are
-    # stored byte for byte: an OpenSSH key needs its final newline. A value
-    # that is only whitespace stays stripped, so the length limit refuses it.
+    # Deployment inputs are stored byte for byte: an OpenSSH key needs its final newline.
     secret = handler(value)
     if isinstance(value, str) and secret.get_secret_value():
         return SecretStr(value)
@@ -85,12 +79,7 @@ class CloudLabDefaults(ComputeRequest):
 
 
 class ChameleonDefaults(ComputeRequest):
-    """Non-secret defaults for new Chameleon servers and auto-scaling policies.
-
-    A new server, or an auto-scaling policy when it is saved, takes one for each
-    field it leaves out. A saved policy then keeps its own values, and every lease
-    it queues uses them, until they are changed in the policy.
-    """
+    """Non-secret defaults for new Chameleon servers and auto-scaling policies."""
 
     duration: int = Field(default=DEFAULT_CHAMELEON_DURATION, ge=1, le=MAX_CHAMELEON_DURATION)
     node_types: list[Annotated[str, Field(pattern=CHAMELEON_NODE_TYPE)]] = Field(
@@ -117,15 +106,11 @@ class ChameleonDefaults(ComputeRequest):
 
 
 class RenewalPolicy(ComputeRequest):
-    """Independent resource deadlines, expressed in seconds.
+    """Independent resource deadlines, in seconds.
 
-    With rotation, ``renew_before_seconds`` is also when a node is replaced:
-    an extension is tried first; a refused one, or a node at its maximum age,
-    starts a move of the whole Host to a newly allocated node instead.
-
-    Without rotation, ``move_out_before_seconds`` is when the Host starts
-    moving its groups out one at a time, through their checkpoints, to
-    another Host; 0 turns that off. An extension is tried before it starts.
+    ``renew_before_seconds`` is when an extension is tried; with rotation, a refused
+    one moves the Host to a new node. Without rotation, ``move_out_before_seconds``
+    is when its groups start moving to another Host; 0 turns that off.
     """
 
     enabled: bool = False
@@ -137,7 +122,7 @@ class RenewalPolicy(ComputeRequest):
     reason: str = Field(default="", max_length=2000)
     rotation_enabled: bool = False
     max_node_age_seconds: int = Field(default=604800, ge=3600, le=2592000)
-    # Hardware for a replacement node, tried in order (newest first).
+    # In the order tried.
     node_types: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")]] = Field(
         default_factory=list, max_length=MAX_CLOUDLAB_NODE_TYPES
     )
@@ -176,11 +161,7 @@ class CloudLabAutoscalingSlotPolicy(ComputeRequest):
 
 
 class CloudLabAutoscalingPolicy(ComputeRequest):
-    """Desired singleton policy; provider secrets remain connection references.
-
-    One provider at a time grows the pool: CloudLab experiments or Chameleon
-    leases. The provider can change only while the pool has no live member.
-    """
+    """Desired singleton policy; provider secrets remain connection references."""
 
     enabled: bool = False
     provider_id: Literal["cloudlab", "chameleon"] = "cloudlab"
@@ -289,10 +270,7 @@ class SignInKey(ComputeRequest):
 
 
 class SetupMachine(ComputeRequest):
-    """A stable infrastructure machine reached through an existing verified key.
-
-    Left out, the key is the one every server signs in with (Settings → Compute).
-    """
+    """A stable infrastructure machine reached through an existing verified key."""
 
     connection_id: str | None = Field(default=None, min_length=1, max_length=128)
     address: str = Field(min_length=1, max_length=253, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9.:-]*$")
@@ -364,12 +342,7 @@ class AutomaticDeploymentSetup(ComputeRequest):
 
 
 class AddServerRequest(ComputeRequest):
-    """Acquire or attach a resource and deploy a configured Host profile.
-
-    ``connection_id`` names a CloudLab or Chameleon account. Every server,
-    an existing SSH one included, signs in with the one SSH key named in
-    Settings → Compute, so no request names a key.
-    """
+    """Acquire or attach a resource and deploy a configured Host profile."""
 
     request_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=120)
@@ -398,12 +371,7 @@ class AddServerRequest(ComputeRequest):
 
 
 class CheckServerRequest(ComputeRequest):
-    """Check an existing SSH machine against server setup before it is added.
-
-    The fields are those of the server it would add. Only a machine that
-    exists before it is added can be checked: CloudLab's nodes do not. It
-    signs in with the one SSH key named in Settings → Compute.
-    """
+    """Check an existing SSH machine against server setup before it is added."""
 
     provider_id: Literal["existing_ssh"]
     configuration: dict[str, Any] = Field(default_factory=dict)

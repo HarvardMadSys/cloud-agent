@@ -1,9 +1,6 @@
-"""Server-owned execution profiles for sandbox scheduling.
+"""Server-owned execution profiles: the minimum boundary a turn runs behind.
 
-An execution profile is a platform policy, not job metadata.  Callers choose
-what work to run; the deployment chooses the minimum boundary that work must
-run behind.  Keeping the value in its own column makes that distinction
-enforceable at claim time and inheritable across a thread.
+A platform policy, not job metadata: callers choose the work, the deployment chooses the profile.
 """
 
 from __future__ import annotations
@@ -47,11 +44,10 @@ RESERVED_EXECUTION_METADATA_KEYS = frozenset(
 def _shared_sandbox_claim_attested(
     attestation: Mapping[str, object], *, creates_group: bool
 ) -> bool:
-    """Validate the image/runtime proof both claim gates share.
+    """The image and runtime proof both claim gates share.
 
-    Only a replica that may create a group must prove the fork helper. A Fork
-    of that group runs it inside the group's own container; an ordinary turn
-    never runs it.
+    Only a replica that may create a group must prove the fork helper, which runs inside the group's
+    container.
     """
     digest = attestation.get("sandbox_image_digest")
     if not isinstance(digest, str) or not digest.strip():
@@ -80,13 +76,9 @@ def shared_sandbox_claim_attested(
 ) -> bool:
     """Whether this exact replica may create a group or claim new work.
 
-    A host heartbeat is machine-level and is shared by every runner replica on
-    that machine. During a rolling deployment it can therefore describe a new
-    replica while an old replica is the one actually polling. The claim carries
-    this second, replica-local proof so an old or partially configured process
-    skips shared work instead of borrowing its sibling's advertised capability.
-    Creating a group additionally requires the completed deployment marker;
-    readiness and scheduling therefore enforce the same exact-SHA fence.
+    A host heartbeat is shared by every runner replica on the machine, so the claim carries this
+    replica-local proof: during a deployment an old process must not borrow its sibling's
+    capability. The capability names the exact deployed SHA.
     """
     capabilities = attestation.get("runner_capabilities")
     return (
@@ -102,12 +94,9 @@ def shared_sandbox_claim_attested(
 def compatible_shared_sandbox_followup_attested(attestation: Mapping[str, object]) -> bool:
     """Whether a replica may continue a retained group it already owns.
 
-    A follow-up needs neither the completed target deployment nor the fork
-    helper: during a deploy, a host that owns groups keeps serving their
-    ordinary follow-ups from the commit it runs until it is replaced, and an
-    ordinary turn never runs the fork helper. Every Agent CLI and every other
-    helper must still match exactly, so a replica whose turn-time contract
-    changed stays refused until its compatibility is reviewed here.
+    During a deployment a host keeps serving its groups' follow-ups from the commit it runs, so this
+    needs neither the target deployment nor the fork helper. Every Agent CLI and other helper must
+    still match exactly.
     """
     return _shared_sandbox_claim_attested(attestation, creates_group=False)
 
@@ -115,10 +104,7 @@ def compatible_shared_sandbox_followup_attested(attestation: Mapping[str, object
 def default_execution_profile(env: Mapping[str, str] | None = None) -> ExecutionProfile:
     """Return the deployment policy for newly created root threads.
 
-    Existing deployments default to ``trusted-v1`` so upgrading the control
-    plane cannot strand their queue.  Opting into public/untrusted work is an
-    explicit deployment change, and an invalid value refuses job creation
-    instead of silently weakening to the trusted profile.
+    An invalid value refuses job creation instead of silently weakening to the trusted profile.
     """
     from cloud_agent.settings import settings_environment
 

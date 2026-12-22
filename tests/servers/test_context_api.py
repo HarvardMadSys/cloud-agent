@@ -14,7 +14,11 @@ from tests.support.owners import SESSIONS, use_session_secret
 
 from cloud_agent.api import context
 from cloud_agent.api.deps import get_owner_directory, get_storage
-from cloud_agent.context.context_insights import ContextInsightsCursor, context_cursor_scope
+from cloud_agent.context.context_insights import (
+    ContextInsightsCursor,
+    InsightsFilters,
+    context_cursor_scope,
+)
 from cloud_agent.domain.cursors import encode_cursor
 
 NOW = datetime(2026, 10, 15, 12, tzinfo=UTC)
@@ -25,7 +29,6 @@ _SUMMARY = {
     "subagent_requests": 0,
     "compactions": 0,
     "peak_prompt_tokens": None,
-    "peak_thread_id": None,
     "deleted_conversation_runs": 0,
 }
 
@@ -48,7 +51,6 @@ def _row(thread_id: str) -> dict:
         "archived": False,
         "latest_job_id": f"{thread_id}-j1",
         "turns": 1,
-        "first_turn_at": NOW,
         "last_turn_at": NOW,
         "runtimes": ["codex"],
         "models": ["m"],
@@ -58,7 +60,6 @@ def _row(thread_id: str) -> dict:
         "subagent_requests": 0,
         "peak_prompt_tokens": 1000,
         "latest_prompt_tokens": 900,
-        "latest_observed_at": NOW,
         "context_window": None,
         "compactions": 0,
         "sort_number": 1000,
@@ -139,7 +140,6 @@ async def test_the_view_is_assembled_for_its_owner_off_the_event_loop_and_not_ca
     assert response.headers["cache-control"] == "no-store"
     body = response.json()
     assert body["thread_id"] == "athr_1" and body["latest"] is None
-    assert body["capabilities"][0]["live_occupancy"] == "not_collected"
     assert threads and threading.main_thread() not in threads
 
 
@@ -159,7 +159,6 @@ async def test_insights_page_ranks_the_owners_runs_and_says_what_is_pending(app)
     assert body["profiling"] == {
         "pending_attempts": 3,
         "pending_capped": False,
-        "refreshed": 2,
         "complete": False,
     }
     assert [c["thread_id"] for c in body["conversations"]] == ["athr_1"]
@@ -173,7 +172,7 @@ async def test_insights_page_ranks_the_owners_runs_and_says_what_is_pending(app)
 async def test_a_later_page_keeps_the_first_pages_interval(app):
     since, until = datetime(2026, 9, 1, tzinfo=UTC), datetime(2026, 9, 30, tzinfo=UTC)
     cursor = ContextInsightsCursor(
-        scope=context_cursor_scope("recent", "all"),
+        scope=context_cursor_scope("recent", "all", InsightsFilters()),
         since=since,
         until=until,
         number=0,
@@ -197,7 +196,7 @@ async def test_a_later_page_keeps_the_first_pages_interval(app):
             "range": "7d",
             "cursor": encode_cursor(
                 ContextInsightsCursor(
-                    scope=context_cursor_scope("peak", "7d"),
+                    scope=context_cursor_scope("peak", "7d", InsightsFilters()),
                     since=NOW,
                     until=NOW,
                     number=0,
@@ -286,8 +285,6 @@ async def test_filters_reach_the_query_and_bind_the_cursor(app):
                 "turns_truncated": 0,
                 "prompt_tokens": 12,
                 "tool_results": 300,
-                "main_requests": 2,
-                "main_prompt_tokens": 2_000,
             },
             {"thread_id": "athr_9", "turns": 4, "turns_profiled": 4, "prompt_tokens": 8},
         ],
@@ -307,17 +304,10 @@ async def test_filters_reach_the_query_and_bind_the_cursor(app):
     assert filters.day_since == today
     assert filters.day_until == today + timedelta(days=1)
     body = response.json()
-    assert body["filters"] == {
-        "q": "Login",
-        "repo": None,
-        "temporary": True,
-        "day": today.date().isoformat(),
-    }
     assert body["activity"][0]["day"] == "2026-10-14"
     assert body["projects"][0]["repo"] is None
     # The chart sums every matching conversation; each row carries its own.
     assert body["composition"]["recorded"]["total_tokens"] == 12 + 300 + 8
-    assert body["composition"]["provider"]["prompt_tokens"] == 2_000
     first = body["conversations"][0]["composition"]
     assert first["recorded"]["total_tokens"] == 312
     # The cursor belongs to this search, project and day, and no other.
@@ -385,13 +375,11 @@ async def test_dna_reads_the_owners_requests_in_one_window(app):
     response = await _get(app, "/v1/agent/jobs/j1/thread/context/dna", **{"from": 0, "to": 59})
     assert response.status_code == 404
     app.state.queries.dna_bands.return_value = {
-        "basis": "chars_cjk_v1",
         "requests": [
             {
                 "index": 0,
                 "event_id": 9,
                 "items": [["e1", "user", 12]],
-                "folded_items": 0,
                 "folded_tokens": 0,
             }
         ],
@@ -406,7 +394,6 @@ async def test_dna_reads_the_owners_requests_in_one_window(app):
 
 
 _COMMAND_PAGE = {
-    "thread_id": "athr_1",
     "generated_at": NOW.isoformat(),
     "slow_cutoff_ms": 10_000,
     "summary": {
@@ -426,19 +413,14 @@ _COMMAND_PAGE = {
         "executions_total": 2,
         "executions_covered": 2,
         "truncated": False,
-        "turns": 1,
-        "attempts": 1,
         "copied_jobs_excluded": 0,
         "unsupported_runtimes": [],
     },
     "counts": {"all": 2, "failed": 1, "slow": 0, "background": 0},
     "attention": {"slowest": None, "failing": None, "repeats": None, "background": 0},
-    "programs": [{"name": "git", "count": 2, "share": 1.0, "fallback": False}],
+    "programs": [{"name": "git", "count": 2, "share": 1.0}],
     "executions": [],
-    "page": {"total": 2, "returned": 0, "limit": 50, "next_cursor": None},
-    "filter": "all",
-    "sort": "latest",
-    "q": "",
+    "page": {"total": 2, "next_cursor": None},
     "program": None,
 }
 

@@ -1,23 +1,7 @@
 """Module loggers for the control plane.
 
-Mirrors the host package's shim and exists for the same reason: the gateway's
-``get_logger`` couples module loggers to its JSON formatter and per-request
-context, none of which this service has. The JSON formatter and the uvicorn
-hand-over are the same in the host, so both come from
-:mod:`cloud_agent_shared.logging_utils`. Both images ship that package, so it
-adds no dependency between the two deployment units. Configuration stays here
-because it is this service's own. The entrypoint installs a handler and keeps
-it, and :func:`apply_logging_settings` changes that handler when an
-administrator saves new settings.
-
-Call sites throughout this package pass structured fields —
-``extra={"event": ..., "job_id": ..., "duration_ms": ...}``. The text format
-appends them to the line as ``key=value``
-(:class:`~cloud_agent_shared.logging_utils.TextLogFormatter`); the admin
-Settings page's JSON format renders one object per record instead. Environment
-values bootstrap logging and seed settings on first startup. Text stays the
-default because it is what an operator reading ``docker logs`` by eye already
-has.
+The entrypoint installs a handler from the environment and :func:`apply_logging_settings` changes it
+when an administrator saves new settings. Call sites pass structured fields in ``extra``.
 """
 
 from __future__ import annotations
@@ -32,12 +16,9 @@ from cloud_agent_shared.logging_utils import (
     adopt_uvicorn_loggers,
 )
 
-#: Set the control plane's log level without touching code or flags.
 ENV_LOG_LEVEL = "AGENT_LOG_LEVEL"
 
-#: ``json`` renders one JSON object per record; anything else keeps the text
-#: format. The entrypoint reads this during bootstrap; the saved admin value
-#: controls subsequent changes to the handler the control plane owns.
+#: ``json`` renders one JSON object per record; anything else keeps the text format.
 ENV_LOG_FORMAT = "AGENT_LOG_FORMAT"
 
 _process_handler: logging.StreamHandler[Any] | None = None
@@ -50,17 +31,7 @@ def get_logger(name: str | None = None) -> logging.Logger:
 
 
 def configure_process_logging(level: str | None = None, log_format: str | None = None) -> None:
-    """Configure root logging for the control plane's entrypoint.
-
-    Defers to any configuration already in place, so an embedding process — or
-    pytest's capture — keeps its own setup.
-
-    Args:
-        level: Level name to use; defaults to ``AGENT_LOG_LEVEL`` or INFO.
-        log_format: ``json`` or ``text``; defaults to ``AGENT_LOG_FORMAT`` or
-            text. An unrecognised value falls back to text and says so, because
-            a misspelled log format is not worth refusing to serve over.
-    """
+    """Configure root logging for the entrypoint, deferring to any configuration in place."""
     global _process_handler, _process_owns_uvicorn
     resolved = (level or os.environ.get(ENV_LOG_LEVEL) or "INFO").upper()
     requested = (log_format or os.environ.get(ENV_LOG_FORMAT) or "text").strip().lower()
@@ -80,13 +51,7 @@ def configure_process_logging(level: str | None = None, log_format: str | None =
 
 
 def apply_logging_settings(level: str, log_format: str) -> bool:
-    """Update logging owned by this service, leaving embedding configuration alone.
-
-    A handler installed before this service, or additional root handlers added
-    later by an embedding process, keep their formatter and logging threshold.
-    The bootstrap handler is retained across updates instead of accumulating
-    handlers whenever settings synchronize.
-    """
+    """Update the handler this service installed; False when an embedding process owns logging."""
     global _process_owns_uvicorn
     root = logging.getLogger()
     handler = _process_handler

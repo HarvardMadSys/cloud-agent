@@ -1,9 +1,6 @@
 """The Usage settings page: an owner's containers, their past use, and model usage.
 
-Every read is the signed-in owner's own and never cached. Model usage is the
-admin Usage aggregation selected for this owner's runs: the same
-agent-reported tokens summed the same way, so the two pages cannot disagree.
-The owner's provider keeps their bill; no cost is known here.
+Model usage is the admin Usage aggregation selected for this owner's runs.
 """
 
 from __future__ import annotations
@@ -15,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.api.errors import error_detail
 from cloud_agent.domain.cursors import decode_cursor
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import (
@@ -42,12 +40,6 @@ logger = get_logger(__name__)
 
 
 class _OwnerUsageStorage(Protocol):
-    """The capabilities this module's handlers reach the store for.
-
-    ``admin_usage`` is the bounded usage projection, not an admin authority:
-    every call here passes the owner's own ``user_id`` as its filter.
-    """
-
     owner_usage: OwnerUsageQueries
     admin_usage: AdminUsageQueries
 
@@ -77,7 +69,6 @@ RANGE_QUERY = Query(
         "owner's earliest retained run or container and is never narrowed."
     ),
 )
-#: What a read that names no range covers.
 DEFAULT_RANGE: RangePreset = "7d"
 
 _TOO_LARGE = "usage_query_too_large"
@@ -89,7 +80,7 @@ def usage_error(status: int, error_type: str, message: str) -> HTTPException:
     """The client's error envelope: its ``type`` is what a page translates."""
     return HTTPException(
         status_code=status,
-        detail={"error": {"type": error_type, "message": message, "code": status}},
+        detail=error_detail(error_type, message, code=status),
     )
 
 
@@ -147,16 +138,7 @@ async def read_owner_tokens(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _OwnerUsageStorage | None = Depends(get_storage),
 ) -> OwnerTokenUsage:
-    """Agent-reported model usage of the owner's runs created in the range.
-
-    A range larger than one bounded selection is summed in bounded batches
-    (:mod:`cloud_agent.usage.usage_batches`), never narrowed.
-
-    Raises:
-        HTTPException: 422 when even a minimal batch exceeds the aggregation's
-            bounds or the response would, 503 when it cannot be read in time.
-            Neither returns a partial sum.
-    """
+    """Agent-reported model usage of the owner's runs created in the range; never a partial sum."""
     usage_store = require_store(store)
     resolved = await resolve_period(usage_store, user["user_id"], period)
     generated_at = datetime.now(UTC)
@@ -180,9 +162,7 @@ async def read_owner_tokens(
         days=usage.buckets,
         by_model=usage.by_model,
         period=resolved,
-        batches=usage.batches,
     )
     if len(result.model_dump_json().encode()) > MAX_USAGE_RESPONSE_BYTES:
-        # Refused whole, never trimmed.
         raise usage_error(422, _RESPONSE_TOO_LARGE, "This period's usage is too large to send.")
     return result

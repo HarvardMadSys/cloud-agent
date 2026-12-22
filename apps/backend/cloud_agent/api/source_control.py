@@ -1,13 +1,4 @@
-"""Source-control integrations: what is connected, and connecting it.
-
-The GitHub App installation flow, the GitLab OAuth flow, and the branch list
-the composer offers. Every step is scoped to the calling user: a connection
-somebody else added is invisible here, not merely refused.
-
-The four helpers travel with it — `_oauth_error`, `_connect_github_for_user`,
-`_source_control_providers` and `_mcp_integrations` — because each is reached
-only from this module's handlers.
-"""
+"""Source-control integrations, scoped to the calling user: what is connected, and connecting it."""
 
 from __future__ import annotations
 
@@ -30,11 +21,10 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.registry import resolve_connection
-from cloud_agent.schemas import (
+from cloud_agent.schemas.integrations import (
     CreateGitHubRepositoryRequest,
     CreateGitHubRepositoryResponse,
     GitHubConnectionResponse,
-    McpIntegrationResponse,
     OAuthConnectRequest,
     RepoBranchesResponse,
     SourceControlAccount,
@@ -42,6 +32,7 @@ from cloud_agent.schemas import (
     SourceControlProviderResponse,
     SourceControlRepository,
 )
+from cloud_agent.schemas.mcp import McpIntegrationResponse
 from cloud_agent.settings import setting_env
 from cloud_agent.source_control.entitlement import (
     RepoNotAllowed,
@@ -82,9 +73,6 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/v1/agent")
 
-#: The moved handlers keep logging under the aggregator's logger name: the
-#: deployment's log pipeline selects on ``cloud_agent.api.routes``, and a
-#: relocation must not move this module's records to a logger nobody watches.
 logger = get_logger("cloud_agent.api.routes")
 
 
@@ -106,11 +94,6 @@ def _oauth_error(exc: Exception) -> HTTPException:
     return typed_error(400, error_type, message)
 
 
-def _repository_error(status: int, error_type: str, message: str) -> HTTPException:
-    """Build a stable creation error containing no upstream credential material."""
-    return typed_error(status, error_type, message)
-
-
 @router.post("/repositories", response_model=CreateGitHubRepositoryResponse, status_code=201)
 async def create_github_repository(
     body: CreateGitHubRepositoryRequest,
@@ -121,7 +104,7 @@ async def create_github_repository(
     """Create an initialized personal repository and check existing Agent access."""
     source_control = require_store(store).source_control
     if app_credentials is None or not github_connect_configured(app_credentials):
-        raise _repository_error(
+        raise typed_error(
             503, "github_not_configured", "GitHub repository creation is not configured."
         )
     user_id = user["user_id"]
@@ -130,13 +113,13 @@ async def create_github_repository(
             user_id, store=source_control, app_credentials=app_credentials
         )
     except (GitHubAppError, UserTokenUnavailable, SourceControlError, httpx.RequestError) as exc:
-        raise _repository_error(
+        raise typed_error(
             503,
             "github_unavailable",
             "Your GitHub connection is temporarily unavailable. Try again later.",
         ) from exc
     if token is None:
-        raise _repository_error(
+        raise typed_error(
             409, "github_reconnect_required", "Connect GitHub before creating a repository."
         )
     try:
@@ -152,7 +135,7 @@ async def create_github_repository(
     except UserAuthorizationRevoked as exc:
         await forget_revoked_token(user_id, token, store=source_control)
         app_credentials.forget_user(user_id)
-        raise _repository_error(
+        raise typed_error(
             409, "github_reconnect_required", "Reconnect GitHub before creating a repository."
         ) from exc
     except RepositoryCreationError as exc:
@@ -180,33 +163,29 @@ async def create_github_repository(
         }
         error = errors.get(exc.reason)
         if error is not None:
-            raise _repository_error(*error) from exc
-        raise _repository_error(
+            raise typed_error(*error) from exc
+        raise typed_error(
             503,
             "repository_creation_unavailable",
             "The repository creation result could not be confirmed. Check your GitHub repositories before trying again.",
         ) from exc
     except (ValidationError, KeyError, TypeError) as exc:
-        raise _repository_error(
+        raise typed_error(
             503,
             "repository_creation_unavailable",
             "The repository creation result could not be confirmed. Check your GitHub repositories before trying again.",
         ) from exc
-    # Creating a repository does not grant this App access to it. Existing
-    # installation permissions and operator allowlists remain the only sources
-    # of entitlement; a selected-repository installation may need an update.
+    # Creating a repository does not grant this App access to it.
     app_credentials.forget_user(user_id)
     try:
         await require_entitled_repo(
             result.repo, user_id, store=source_control, app_credentials=app_credentials
         )
-        # An operator allowlist can authorize a repository without the App
-        # covering it. The new workspace also needs that coverage for checkout;
-        # failure here cannot undo the successful creation.
+        # An operator allowlist can authorize a repository the App does not cover, and checkout
+        # needs that coverage.
         await app_credentials.installation_id_for(result.repo)
     except Exception:
-        # Creation already succeeded. A failed status lookup must leave a
-        # created repository waiting for access, not invite another POST.
+        # Creation succeeded: a failed status lookup must not invite another POST.
         pass
     else:
         result.accessible = True
@@ -230,9 +209,8 @@ async def _connect_github_for_user(
         user_id=user_id,
         provider="github",
     )
-    # GitHub revokes a user's whole App authorization, not one access token.
-    # Start serialization before exchanging the code so a concurrent disconnect
-    # cannot revoke the just-minted grant before this callback stores it.
+    # GitHub revokes a user's whole App authorization, not one token: serialized before the code
+    # is exchanged, so a concurrent disconnect cannot revoke the just-minted grant.
     async with store.source_control.serialize_github_account(user_id=user_id) as account_store:
         profile, installations = await _complete_github_connection(
             body=body,
@@ -241,19 +219,16 @@ async def _connect_github_for_user(
             app_credentials=app_credentials,
         )
     install_url = None
-    # Offered whenever the App is not on the user's own account — not only when
-    # it is on no account at all. A member of an organization that already had
-    # the App found that installation, skipped GitHub's install page, and never
-    # learned that their own repositories needed one: the first user to connect
-    # saw the page only because nothing was installed anywhere yet.
+    # Offered whenever the App is not on the user's own account: a member of an organization
+    # that has it would otherwise never learn their own repositories need it.
     own_account_installed = any(
         installation.get("account_id") == profile["id"] for installation in installations
     )
     if not own_account_installed:
         github_install_url = (setting_env("AGENT_GITHUB_APP_INSTALL_URL") or "").strip()
         if github_install_url:
-            # This independent state write happens after the account lock has
-            # released its connection, so a one-connection pool cannot deadlock.
+            # After the account lock released its connection, so a one-connection pool cannot
+            # deadlock.
             install_state = await issue_oauth_state(
                 store.source_control, user_id=user_id, provider="github"
             )
@@ -278,12 +253,9 @@ async def _complete_github_connection(
     tokens = await app_credentials.exchange_user_code(body.code)
     profile = await app_credentials.user_profile(tokens.access_token)
     installations = await app_credentials.installations_for_user(tokens.access_token)
-    # The account is recorded even with no installation: the user *has*
-    # connected, and what they lack is repository access. Treating the two as
-    # one sent them back to a Connect button they had just pressed.
-    # The token is kept — encrypted, in this service only — because which
-    # repositories the user may work on is asked of GitHub as them, long after
-    # this request: the GitHub relay and the goal controller check again.
+    # Recorded even with no installation: the user has connected, and lacks only repository
+    # access. The encrypted token is kept because GitHub is asked as them later (the relay, the
+    # goal controller).
     cipher = app_credentials.cipher
     await account_store.connect_github_account(
         user_id=user_id,
@@ -349,10 +321,8 @@ async def _source_control_providers(
 ) -> list[SourceControlProviderResponse]:
     """Build user-scoped provider status with no credential material.
 
-    A provider that is ``unavailable`` arrives here with no client, so it
-    reads as unconfigured in every field but ``load_status`` — no connect link,
-    no repository list — while the user's own connections still come from
-    their records: an outage must not look like a lost connection.
+    An unavailable provider has no client, so it offers no connect link, while the user's own
+    connections still come from their records.
     """
     github_install_url = (setting_env("AGENT_GITHUB_APP_INSTALL_URL") or "").strip()
     github_configured = github_connect_configured(app_credentials)
@@ -370,20 +340,12 @@ async def _source_control_providers(
 
     grants = await store.source_control.list_repo_grants(user_id=user_id)
     github_account = await store.source_control.get_github_account(user_id=user_id)
-    # Connected is a connection GitHub can still be asked about as the user:
-    # one made before users' tokens were kept, or whose token GitHub refused,
-    # reads as not connected, and its Connect button is the way back. Whether
-    # any repository came with it is a separate question, answered by
-    # ``repositories``.
+    # Connected is a connection GitHub can still be asked about as the user; whether any
+    # repository came with it is a separate question.
     github_connected = bool(github_account and github_account.get("access_token_ciphertext"))
-    # The install URL is the wrong way to *start* a connection — GitHub sends
-    # an already-installed App there straight to its settings page instead of
-    # through the callback — but that settings page is the only route to
-    # adding or removing the App's repositories, and GitHub routes user and
-    # organization installations to the right one without us having to know
-    # which this is. State rides along because a changed installation comes
-    # back through the same callback, and it is issued separately from the
-    # connect state so that following one link cannot invalidate the other.
+    # The only route to adding or removing the App's repositories. A changed installation comes
+    # back through the same callback, so it carries a state, separate from the connect one so
+    # that following one link cannot invalidate the other.
     github_manage_url = None
     if github_configured and github_connected:
         try:
@@ -392,9 +354,8 @@ async def _source_control_providers(
             )
             github_manage_url = github_authorization_url(github_install_url, state=manage_state)
         except SourceControlError as exc:
-            # A malformed install URL no longer breaks connecting, so it must
-            # not surface as a connection error — but an operator still needs
-            # to hear that the management link is missing because of it.
+            # Not a connection error, but an operator needs to hear why the management link is
+            # missing.
             logger.warning(
                 "agent_github_manage_url_unavailable",
                 extra={"event": "agent_github_manage_url_unavailable", "reason": str(exc)},
@@ -481,14 +442,7 @@ async def _source_control_providers(
 async def _mcp_integrations(
     *, user_id: str, store: _SourceControlStorage
 ) -> list[McpIntegrationResponse]:
-    """This user's MCP connections, in the aggregate integrations response.
-
-    Read from the connections themselves rather than from a provider list, so
-    a server with no template appears here exactly like one with a template.
-    The management endpoints under ``/v1/agent/mcp`` are where a connection is
-    added, tested or removed; this is the summary the settings page folds in
-    beside source control.
-    """
+    """This user's MCP connections, in the aggregate integrations response."""
     rows = await store.mcp.list_mcp_connections(user_id=user_id)
     rendered: list[McpIntegrationResponse] = []
     for row in rows:
@@ -520,16 +474,7 @@ async def list_source_control_integrations(
     gitlab_oauth: GitLabOAuthClient | None = Depends(get_agent_gitlab_oauth),
     gitlab_load_status: LoadStatus = Depends(get_gitlab_load_status),
 ) -> SourceControlIntegrationsResponse:
-    """Return configured and connected state for source control and MCP.
-
-    One response for one page, deliberately: the settings screen shows both
-    kinds of connection together, and two requests would let it render a
-    half-refreshed state after a disconnect. The MCP half is a summary — adding,
-    testing and selecting a connection live under ``/v1/agent/mcp``.
-
-    Answers while the GitHub App is unavailable, and says so, rather than
-    failing the whole page: that is the one place a user sees the outage.
-    """
+    """Return configured and connected state for source control and MCP."""
     job_store = require_store(store)
     return SourceControlIntegrationsResponse(
         providers=await _source_control_providers(
@@ -647,8 +592,8 @@ async def disconnect_gitlab_integration(
                     gitlab_oauth.cipher.decrypt(connection["access_token_ciphertext"])
                 )
             except Exception:
-                # Keep reconnect behind the lock until the old token's best-effort
-                # revocation completes, matching the GitHub whole-account boundary.
+                # Reconnect stays behind the lock until the old token's best-effort revocation
+                # completes.
                 logger.warning("agent_gitlab_revoke_failed", exc_info=True)
     return SourceControlIntegrationsResponse(
         providers=await _source_control_providers(
@@ -659,9 +604,7 @@ async def disconnect_gitlab_integration(
             github_load_status=github.load_status,
             gitlab_load_status=gitlab_load_status,
         ),
-        # This response replaces the page's whole state, so it has to carry the
-        # part this endpoint did not touch. Omitted, it would default to an
-        # empty list and read as "you have no MCP connections".
+        # This response replaces the page's whole state.
         mcp=await _mcp_integrations(user_id=user["user_id"], store=job_store),
     )
 
@@ -676,12 +619,7 @@ async def disconnect_github_integration(
     store: _SourceControlStorage | None = Depends(get_storage),
     github: GitHubAppState = Depends(get_github_app_state),
 ) -> GitHubConnectionResponse:
-    """Drop only the authenticated user's GitHub installation grant.
-
-    Works while the App is unavailable: the grant is this service's own row,
-    and a user who wants a connection gone should not have to wait for an
-    outage to end.
-    """
+    """Drop only the authenticated user's GitHub installation grant."""
     job_store = require_store(store)
     await job_store.source_control.revoke_repo_grant(
         user_id=user["user_id"], installation_id=installation_id
@@ -706,10 +644,7 @@ async def disconnect_github_account(
 ) -> SourceControlIntegrationsResponse:
     """Forget this user's GitHub connection: the account, its token, every grant.
 
-    The stored token is why this exists: removing installations one by one
-    leaves it behind. GitHub is also asked to withdraw the App's authorization,
-    best effort — the local rows go whether or not it answers. Works while the
-    App is unavailable: these are this service's own rows.
+    GitHub is also asked to withdraw the authorization, best effort.
     """
     job_store = require_store(store)
     credentials = github.credentials
@@ -724,9 +659,8 @@ async def disconnect_github_account(
                         credentials.cipher.decrypt(account["access_token_ciphertext"])
                     )
                 except Exception:
-                    # The local disconnect remains authoritative. Holding the
-                    # serialization lock through this best-effort call prevents a
-                    # live reconnect from minting a grant that this revoke removes.
+                    # The local disconnect stands. The lock is held so a live reconnect cannot
+                    # mint a grant that this revoke removes.
                     logger.warning("agent_github_revoke_failed", exc_info=True)
             credentials.forget_user(user["user_id"])
     logger.info("agent_github_disconnected", extra={"event": "agent_github_disconnected"})
@@ -752,9 +686,8 @@ async def list_repo_branches(
 ) -> RepoBranchesResponse:
     """List a repository's branches, for the composer's branch picker.
 
-    Entitlement first: this reads a repository through the platform's own
-    installation, so without the check it would be a way to enumerate branches
-    of any repository the App happens to cover.
+    Entitlement first: this reads through the platform's own installation, so without the check
+    it would enumerate any covered repository.
     """
     job_store = require_store(store)
     try:

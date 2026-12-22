@@ -23,7 +23,6 @@ JOB_OWN_COLUMNS = (
     "metadata, skills, attachments, fork_source_job_id, "
     "turn_source, goal_round, goal_round_kind, goal_revision, goal_id, "
     "goal_report_parse, goal_report_outcome, goal_report_reason, goal_report_detail, "
-    "goal_repair_round, "
     "input_seq_at_create, created_at, updated_at, revision"
 )
 
@@ -108,21 +107,18 @@ async def read_job(conn: Any, job_id: str) -> dict[str, Any] | None:
     return job_row_to_dict(row) if row else None
 
 
-# Only a Fork in flight refuses a permanent deletion: it is a short
-# shared-workspace transition another chat may depend on.
-SESSION_DELETE_BLOCK_SQL = """
-CASE
-    WHEN EXISTS (
+#: Of a session row ``t``: a Fork is in flight, the one thing that refuses a permanent deletion.
+#: It is a short shared-workspace transition another chat may depend on.
+SESSION_FORKING_SQL = """(
+    EXISTS (
         SELECT 1 FROM agent_session_forks f
         WHERE (f.source_thread_id = t.session_id OR f.target_thread_id = t.session_id)
           AND f.state IN ('preparing', 'materialized')
     ) OR EXISTS (
         SELECT 1 FROM agent_thread_sandbox_memberships m
         WHERE m.thread_id = t.session_id AND m.fork_operation_id IS NOT NULL
-    ) THEN 'fork_in_progress'
-    ELSE NULL
-END
-"""
+    )
+)"""
 
 
 def first_unfinished_turn(job: str) -> str:

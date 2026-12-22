@@ -82,7 +82,7 @@ _RUNNING_SQL = f"""
 _PAGE_SQL = f"""
     WITH page AS (
         SELECT g.id, g.state, g.deletion_state, g.origin_thread_id,
-               g.memory_limit, g.cpu_limit, g.disk_limit_mib,
+               g.memory_limit, g.cpu_limit,
                g.resource_snapshot, g.resource_sampled_at,
                g.created_at, g.last_activity_at, g.idle_deadline,
                {_RANK} AS rank
@@ -286,7 +286,6 @@ class PostgresOwnerUsageRepository(OwnerUsageQueries):
         containers = []
         for row in rows[:limit]:
             state = container_state(row["state"], row["deletion_state"])
-            disk_mib = int(row["disk_limit_mib"] or 0)
             containers.append(
                 OwnerContainer(
                     id=row["id"],
@@ -299,7 +298,6 @@ class PostgresOwnerUsageRepository(OwnerUsageQueries):
                     chat_count=int(row["chat_count"]),
                     cpu_limit_cores=cpu_limit_cores(row["cpu_limit"]),
                     memory_limit_bytes=memory_limit_bytes(row["memory_limit"]),
-                    disk_limit_bytes=disk_mib * 1024**2 if disk_mib > 0 else None,
                     # Only a running container's sample describes it now; a
                     # stopping one's is its last moment before the stop.
                     reading=(

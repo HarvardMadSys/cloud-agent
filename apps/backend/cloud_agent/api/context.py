@@ -1,10 +1,4 @@
-"""Context reads: one conversation's Context view, and the Usage page's insights.
-
-Both are the signed-in owner's own and never cached. The view answers 404 for a
-conversation that is not the caller's or is deleted, the same as its stats; the
-insights list only the caller's runs. Neither returns another owner's data,
-any credential, or the content of an event: profiles hold sizes and counts.
-"""
+"""Context reads: one conversation's Context view, and the Usage page's insights."""
 
 from __future__ import annotations
 
@@ -41,7 +35,6 @@ from cloud_agent.context.context_insights import (
     ContextProject,
     ContextSort,
     ConversationContext,
-    InsightsFilterEcho,
     InsightsFilters,
     compose,
     context_cursor_scope,
@@ -96,10 +89,8 @@ async def get_thread_context(
     )
     if result is None:
         raise typed_error(404, "not_found", f"No thread for {job_id}")
-    # The walk over every request is CPU work that grows with the conversation:
-    # tens of milliseconds at 50 turns of 1,000 requests, read every 5 s while
-    # a turn runs. This process serves every request, host heartbeat and event
-    # stream from one event loop, so it runs on a thread.
+    # Tens of milliseconds of CPU at 50 turns of 1,000 requests, read every 5 s, so it leaves
+    # the event loop.
     return await asyncio.to_thread(
         assemble_thread_context,
         thread_id=result["thread_id"],
@@ -115,13 +106,7 @@ async def get_thread_context_timing(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ContextStorage | None = Depends(get_storage),
 ) -> ThreadTiming:
-    """Where the caller's conversation's execution time went.
-
-    Read when the dashboard asks, never at settlement: the attempts' recorded
-    spans and tool windows. No request log is recorded for an owner's own
-    model connection, so each execution's model and harness time is reported
-    together, not split. Nothing is asked of a CLI.
-    """
+    """Where the caller's conversation's execution time went."""
     context_store: _ContextStorage = require_store(store)
     result = await context_store.context_queries.thread_context(
         job_id=job_id, user_id=user["user_id"]
@@ -139,11 +124,7 @@ async def get_thread_context_dna(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ContextStorage | None = Depends(get_storage),
 ) -> DnaBands:
-    """The items each request in ``from``..``to`` carried (recorded estimates).
-
-    At most ``MAX_DNA_REQUESTS`` requests per read: the trend asks for the
-    bars it shows, never the whole history.
-    """
+    """The items each request in ``from``..``to`` carried (recorded estimates)."""
     if last < first or last - first + 1 > MAX_DNA_REQUESTS:
         raise typed_error(
             422, "invalid_range", f"Ask for 1 to {MAX_DNA_REQUESTS} requests at a time."
@@ -181,18 +162,7 @@ async def get_thread_context_commands(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ContextStorage | None = Depends(get_storage),
 ) -> CommandExecutions:
-    """One page of the caller's conversation's command executions.
-
-    The summary and the program histogram cover every covered execution; the
-    counts and the list follow the search, the program and the filter. A
-    bounded read says how many executions exist in total, so a page is never
-    presented as the whole conversation. Search and filters are resolved
-    here, before the cursor is accepted, and the cursor is bound to them.
-
-    Raises:
-        HTTPException: 404 when the conversation is not the caller's, 422 for
-            a cursor from another list.
-    """
+    """One page of the caller's conversation's command executions."""
     context_store: _ContextStorage = require_store(store)
     try:
         page = await context_store.command_executions.command_executions(
@@ -212,7 +182,6 @@ async def get_thread_context_commands(
     return CommandExecutions.model_validate(page)
 
 
-#: Characters of one stored event a content read returns.
 MAX_CONTENT_WINDOW = 20_000
 
 
@@ -261,10 +230,7 @@ async def get_event_content(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ContextStorage | None = Depends(get_storage),
 ) -> EventContent:
-    """A window of one stored content event of the caller's conversation.
-
-    The text is what the platform stored, already masked when it was recorded.
-    """
+    """A window of one stored content event of the caller's conversation, already masked."""
     context_store: _ContextStorage = require_store(store)
     row = await context_store.context_queries.event_content(
         job_id=job_id,
@@ -297,7 +263,6 @@ def _conversation(row: dict[str, Any]) -> ConversationContext:
         archived=bool(row.get("archived")),
         latest_job_id=row["latest_job_id"],
         turns=int(row["turns"]),
-        first_turn_at=row["first_turn_at"],
         last_turn_at=row["last_turn_at"],
         runtimes=sorted(value for value in row.get("runtimes") or [] if value),
         models=sorted(value for value in row.get("models") or [] if value),
@@ -307,7 +272,6 @@ def _conversation(row: dict[str, Any]) -> ConversationContext:
         subagent_requests=int(row["subagent_requests"]),
         peak_prompt_tokens=row.get("peak_prompt_tokens"),
         latest_prompt_tokens=row.get("latest_prompt_tokens"),
-        latest_observed_at=row.get("latest_observed_at"),
         context_window=row.get("context_window"),
         compactions=int(row["compactions"]),
     )
@@ -354,16 +318,7 @@ async def read_context_insights(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ContextStorage | None = Depends(get_storage),
 ) -> ContextInsightsPage:
-    """A ranked page of the owner's conversations with runs in the range.
-
-    Search, project and day narrow the whole range on the server, before it
-    is ranked and paged; a cursor is bound to all of them.
-
-    Raises:
-        HTTPException: 422 for a cursor from another list or a day outside the
-            range, 503 when the page's usage cannot be summed in time; never a
-            partial sum.
-    """
+    """A ranked page of the owner's conversations with runs in the range."""
     context_store: _ContextStorage = require_store(store)
     filters = _filters(q, repo, temporary, day)
     scope = context_cursor_scope(sort, period, filters)
@@ -372,14 +327,12 @@ async def read_context_insights(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if after is not None:
-        # A later page continues the first page's interval, not a new "now".
         resolved = (await resolve_period(context_store, user["user_id"], period)).model_copy(
             update={"since": after.since, "until": after.until}
         )
     else:
         resolved = await resolve_period(context_store, user["user_id"], period)
     if filters.day_since is not None and not (resolved.since <= filters.day_since < resolved.until):
-        # Every preset starts at a UTC midnight, so each of its days is whole.
         raise _invalid("The day is outside the selected range.")
     result = await context_store.context_queries.insights_page(
         user_id=user["user_id"],
@@ -432,23 +385,15 @@ async def read_context_insights(
     pending = int(result["pending"])
     return ContextInsightsPage(
         period=resolved,
-        sort=sort,
         generated_at=datetime.now(UTC),
         summary=ContextInsightsSummary(**result["summary"]),
         profiling=ContextProfiling(
             pending_attempts=min(pending, PENDING_COUNT_CAP),
             pending_capped=pending > PENDING_COUNT_CAP,
-            refreshed=int(result["refreshed"]),
             complete=pending == 0,
         ),
         conversations=conversations,
         next_cursor=next_cursor,
-        filters=InsightsFilterEcho(
-            q=filters.q,
-            repo=filters.repo,
-            temporary=filters.temporary,
-            day=day,
-        ),
         activity=(
             [ContextActivityDay(**row) for row in result["activity"]]
             if after is None and "activity" in result

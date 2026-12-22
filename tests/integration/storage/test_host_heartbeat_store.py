@@ -29,7 +29,7 @@ from tests.support.sandbox_checkpoints import checkpoint as _checkpoint
 
 from cloud_agent.api import hosts
 from cloud_agent.domain.host_pool import HEARTBEAT_INTERVAL_S
-from cloud_agent.schemas import HostHeartbeatRequest
+from cloud_agent.schemas.hosts import HostHeartbeatRequest
 from cloud_agent.storage._sql.sandbox_observations import (
     IDLE_DEADLINE_DRIFT_S,
     IDLE_DEADLINE_EXACT_S,

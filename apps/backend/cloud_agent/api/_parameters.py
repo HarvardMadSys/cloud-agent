@@ -1,35 +1,12 @@
-r"""Parameters Postgres cannot take, refused before any route runs.
+r"""Parameters and bodies Postgres cannot take, refused with a 422 before any route runs.
 
-A parameter reaches a query as it was sent. Postgres refuses NUL in ``text``,
-and asyncpg refuses an integer its column cannot hold, so either answered as
-an unhandled 500 from whichever query met it first. This dependency runs ahead
-of every route's own and answers both with a 422, in the shape FastAPI gives
-any other invalid parameter: the one the ``^[^\x00]*$`` patterns a few
-parameters carried already gave.
+Postgres refuses NUL in ``text`` and asyncpg an integer beyond ``bigint`` or half a
+surrogate pair, which would otherwise be a 500 from whichever query met it first.
 
-An integer is held to ``bigint``, the widest integer column there is. Which
-parameters are integers is the route's own declaration: a search for twenty
-digits is not one.
-
-A JSON body is checked too when a person wrote it: on a route an owner or an
-administrator calls, and on a route whose own class marks its body as a
-person's. The account routes' class does, for sign-up, sign-in, recovery, the
-waiting list, an account's own settings and the administrators' account pages,
-signed in or not. Each account router sets that class for every route it
-serves, so a route added there is checked without asking, and the class's 422
-repeats no value, so a refused password is never echoed. Any string in the
-body, a key included, holding NUL or half a surrogate pair is refused, and the
-first such string, in the order the body is written, is the one reported.
-Neither character means anything in what a person writes, and asyncpg cannot
-send a surrogate at all. What hosts and sandboxes report is not refused here,
-since refusing a report loses it: their models replace those characters
-(``cloud_agent_shared.storable_text``).
-
-A person's JSON body is also held to ``MAX_PERSON_BODY_ENTRIES`` keys and list
-items in all, nested ones included. The same walk counts them, and stops at the
-object or list that takes the count past the bound: everything after this check,
-FastAPI's validation and the route included, takes time in proportion to them.
-Such a body is refused as a whole, at ``body``, and none of it is repeated.
+A JSON body is checked only when a person wrote it, and held to
+``MAX_PERSON_BODY_ENTRIES`` keys and items, since everything after this check takes time
+in proportion to them. A host's report is not refused here, since refusing a report
+loses it: its models replace those characters (``cloud_agent_shared.storable_text``).
 """
 
 from __future__ import annotations
@@ -49,18 +26,13 @@ if TYPE_CHECKING:
 
 BIGINT_MIN = -(2**63)
 BIGINT_MAX = 2**63 - 1
-#: The pattern a parameter refusing NUL declared, which a refusal here names.
 NO_NUL_PATTERN = "^[^\\x00]*$"
 #: Any decimal this long or shorter fits a ``bigint``, sign included.
 _SHORT_DIGITS = 18
 _INTEGER: TypeAdapter[int] = TypeAdapter(int)
 _SURROGATE = re.compile("[\ud800-\udfff]")
-#: The most keys and list items a person's JSON body may hold, nested ones
-#: included. The longest list a person's route declares holds 1,024 items, and
-#: the maps none bounds by count are keyed by setting, secret, server or MCP
-#: capability: tens of keys, or hundreds. The exception is a body that names
-#: every capability of an MCP server, since nothing yet bounds how many a
-#: server lists: one that lists thousands can take such a body past the bound.
+#: Far above what any person's route takes, except a body naming every capability of an
+#: MCP server that lists thousands.
 MAX_PERSON_BODY_ENTRIES = 10_000
 
 
@@ -100,12 +72,9 @@ def _people() -> frozenset[Callable[..., Any]]:
 
 
 def _written_by_a_person(route: object) -> bool:
-    """Whether a person writes ``route``'s body.
+    """Whether ``route``'s own class says a person writes its body, or it admits one.
 
-    Its own class says so by setting ``body_written_by_a_person`` itself, as the
-    account routes' class does (``api/_local_auth.py``), or it authenticates an
-    owner or an administrator. A subclass does not inherit the mark, so one that
-    serves another kind of body is not refused by it.
+    A subclass does not inherit the mark.
     """
     if vars(type(route)).get("body_written_by_a_person") is True:
         return True
@@ -140,7 +109,6 @@ def _holds_nul(loc: tuple[str | int, ...], value: str) -> dict[str, Any]:
 
 
 def _holds_surrogate(loc: tuple[str | int, ...], value: str) -> dict[str, Any]:
-    """Pydantic's own refusal of a string that is not Unicode text."""
     return {
         "type": "string_unicode",
         "loc": loc,
@@ -150,10 +118,6 @@ def _holds_surrogate(loc: tuple[str | int, ...], value: str) -> dict[str, Any]:
 
 
 def _too_many_entries() -> dict[str, Any]:
-    """The refusal of a body holding more keys and list items than it may.
-
-    It is located at the whole body, which it does not repeat.
-    """
     return {
         "type": "too_long",
         "loc": ("body",),
@@ -174,8 +138,7 @@ def _out_of_range(loc: tuple[str | int, ...], value: str, number: int) -> dict[s
     }
 
 
-#: Where a walk stands in a JSON value: the key or index of its last step, and
-#: where it took that step from, or ``None`` at the top.
+#: Where a walk stands: its last step, and where it took that step from.
 _Link = tuple[str | int, Any] | None
 
 
@@ -194,15 +157,7 @@ class _TooManyEntries(Exception):
 
 
 def _strings(value: Any) -> Iterator[tuple[str, _Link]]:
-    """Every string in a JSON value, object keys included, in the order it is written.
-
-    A key comes before its value. Each string comes with a link to where it is,
-    which ``_location`` spells out.
-
-    Each object's keys and each list's items are counted as the walk reaches
-    it. One that takes the count past ``MAX_PERSON_BODY_ENTRIES`` raises
-    ``_TooManyEntries`` before any of its children is stacked.
-    """
+    """Every string in a JSON value, keys included, in the order it is written."""
     pending: list[tuple[Any, _Link]] = [(value, None)]
     entries = 0
     while pending:
@@ -213,7 +168,7 @@ def _strings(value: Any) -> Iterator[tuple[str, _Link]]:
             entries += len(item)
             if entries > MAX_PERSON_BODY_ENTRIES:
                 raise _TooManyEntries
-            # Stacked last first, so the first key comes off first, each before its value.
+            # Stacked last first, so each key comes off before its value.
             for key, child in reversed(item.items()):
                 here = (key, at)
                 pending.append((child, here))
@@ -227,13 +182,7 @@ def _strings(value: Any) -> Iterator[tuple[str, _Link]]:
 
 
 def _read_as_json(content_type: str) -> bool:
-    """Whether FastAPI reads a body sent with this ``Content-Type`` as JSON.
-
-    Its own rule (``fastapi.routing``), so the check reads exactly the bodies
-    FastAPI parsed. This assumes FastAPI's strict default, under which a body
-    with no type is not read as JSON (no route here turns it off), and that no
-    route whose body this check reads takes a form.
-    """
+    """Whether FastAPI reads a body sent with this ``Content-Type`` as JSON, by its own rule."""
     if not content_type:
         return False
     message = email.message.Message()
@@ -245,14 +194,9 @@ def _read_as_json(content_type: str) -> bool:
 
 
 async def _body_refusal(request: Request, route: object) -> dict[str, Any] | None:
-    """The refusal for a person's JSON body, which FastAPI parsed before this runs.
+    """The first refusal of a person's JSON body, in the order it is written.
 
-    Only the first refusal the walk meets is reported, in the order the body is
-    written: a string, or the object or list that takes the body past
-    ``MAX_PERSON_BODY_ENTRIES`` keys and list items.
-
-    Any other body is not read at all: nothing in it would be refused, and a
-    runner's event batch, the body hosts send most often, is the largest.
+    Any other body is not read at all: a runner's event batch is the largest.
     """
     if not isinstance(route, APIRoute) or route.body_field is None:
         return None
@@ -265,15 +209,13 @@ async def _body_refusal(request: Request, route: object) -> dict[str, Any] | Non
     try:
         body = await request.json()
     except (ValueError, RecursionError):
-        # A body that is not JSON after all, or nests deeper than it can be
-        # read, is left to FastAPI, as it is without this check.
+        # Not JSON after all, or nested too deep to read: left to FastAPI.
         return None
     try:
         for text, at in _strings(body):
             if "\x00" in text:
                 return _holds_nul(("body", *_location(at)), text)
-            # Whether a string is ASCII is known without reading it, and an
-            # ASCII string holds no surrogate.
+            # ``isascii`` is known without reading the string.
             if not text.isascii() and _SURROGATE.search(text):
                 return _holds_surrogate(("body", *_location(at)), text)
     except _TooManyEntries:
@@ -282,10 +224,7 @@ async def _body_refusal(request: Request, route: object) -> dict[str, Any] | Non
 
 
 async def refuse_unstorable_parameters(request: Request) -> None:
-    """Answer 422 for a parameter or a person's body that Postgres cannot take.
-
-    A person's body holding more keys and list items than it may is refused too.
-    """
+    """Answer 422 for a parameter or a person's body that Postgres cannot take."""
     route = request.scope.get("route")
     errors: list[dict[str, Any]] = []
     integers: set[tuple[str, str]] | None = None

@@ -1,10 +1,4 @@
-"""The bounded write queue: every bound, and what each one counts.
-
-The queue exists so that diagnostics cannot slow the business path, which
-means its *limits* are the feature -- an unbounded queue absorbs congestion by
-growing until the service stops answering, which is the failure this is here to
-prevent. Each test pins one bound and the count it produces.
-"""
+"""The bounded write queue: every bound, and what each one counts."""
 
 from __future__ import annotations
 
@@ -43,12 +37,7 @@ async def test_a_full_queue_drops_and_counts_rather_than_growing():
 
 
 async def test_the_byte_budget_bounds_records_the_count_would_allow():
-    """A few large records must not hold more than the byte budget.
-
-    Offered without yielding, so no worker has taken one yet and all the bytes
-    are still queued. Room for one record but not two is exactly the case a
-    count-only bound would miss.
-    """
+    """A few large records must not hold more than the byte budget."""
     one = record_size(_payload(100))
     writer = MeasurementWriter(max_count=1000, max_bytes=one + 1)
 
@@ -117,10 +106,7 @@ async def test_a_failing_write_is_counted_by_exception_name():
     ],
 )
 async def test_each_store_outcome_lands_in_its_own_counter(result: str, field: str):
-    """A refusal is not a store: the counters have to say which happened.
-
-    Offering returns before the write happens.
-    """
+    """A refusal is not a store: the counters have to say which happened."""
     writer = MeasurementWriter()
     written: list[str] = []
 
@@ -165,11 +151,7 @@ async def test_a_shutdown_finishes_the_queue_within_its_bound():
 
 
 async def test_shutdown_counts_a_write_already_taken_by_a_worker():
-    """An in-flight write is not invisible merely because it left the queue.
-
-    A destination that is not answering must not hold the stop open: what it
-    abandons, queued or in flight, is counted so an operator can see the loss.
-    """
+    """An in-flight write is not invisible merely because it left the queue."""
     writer = MeasurementWriter(max_concurrent=1)
     started = asyncio.Event()
 

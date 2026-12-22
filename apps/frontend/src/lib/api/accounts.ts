@@ -92,7 +92,7 @@ export interface AuthOptions {
   /** Whether verification mail shows a six-digit code that can be typed instead. */
   email_code?: boolean;
   require_email_verification: boolean;
-  phone: { enabled: boolean; default_country_code: string; allowed_prefixes: string[] };
+  phone: { enabled: boolean; default_country_code: string };
   turnstile_site_key: string;
   terms_url: string;
   terms_text: string;

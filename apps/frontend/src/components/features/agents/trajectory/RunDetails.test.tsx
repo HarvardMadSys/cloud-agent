@@ -104,7 +104,7 @@ const CURRENT_JOB: AgentJob = {
 
 function usage(): AgentJobUsageApi {
   return {
-    runtime: { source: 'runtime', input_tokens: 1000, output_tokens: 200, cache_read_tokens: null },
+    runtime: { input_tokens: 1000, output_tokens: 200, cache_read_tokens: null },
   };
 }
 
@@ -431,7 +431,6 @@ describe('RunDetails', () => {
   it('says a turn on a provided model ran on the deployment’s key, not the owner’s provider', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue({
       ...usage(),
-      external_provider: true,
       source: 'provided',
     });
     renderPanel(
@@ -452,7 +451,7 @@ describe('RunDetails', () => {
 
   it('shows what the agent reported, with no billing line for a turn on an owner connection, and stops polling', async () => {
     vi.useFakeTimers();
-    vi.mocked(getAgentJobUsage).mockResolvedValue({ ...usage(), external_provider: true });
+    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
     renderPanel(
       <RunDetails
         jobId="ajob_0"

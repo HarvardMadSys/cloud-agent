@@ -1,22 +1,4 @@
-"""The agent API's surface, pinned: coverage, order, and the served contract.
-
-Three properties the R3 split established and nothing would notice breaking:
-
-* every route the surface routers in `routes.SURFACE_ROUTERS` declare is served
-  under the agent prefix, and each surface is mounted exactly once;
-* no two of those surfaces shadow each other — the mount order in
-  `api/routes.py` is only safe because their patterns do not overlap (design
-  §6.4), so a new pattern that could match a sibling's URL has to fail here
-  rather than change which handler answers;
-* the OpenAPI document the app produces is the one committed as
-  `apps/backend/openapi.json`, so that a change to
-  the published shape is a diff somebody chose rather than a drift.
-
-What this file deliberately does **not** pin: absolute route positions, the
-number of `_IncludedRouter` wrappers, or any function's AST. All three changed
-at every step of the split while the API stayed identical, so a test that
-asserted them would have been rewritten each time and would have proved nothing.
-"""
+"""The agent API's surface, pinned: coverage, order, and the served contract."""
 
 from __future__ import annotations
 
@@ -48,12 +30,7 @@ def served() -> dict[str, Any]:
 
 
 def _surface_routes() -> list[tuple[APIRouter, APIRoute]]:
-    """Every route the surfaces declare, with the surface it came from.
-
-    The router object is the identity and not its prefix: every surface
-    carries ``/v1/agent``, so a comparison that tells them apart by prefix
-    tells nothing apart at all.
-    """
+    """Every route the surfaces declare, with the surface it came from."""
     found: list[tuple[APIRouter, APIRoute]] = []
     for surface in routes.SURFACE_ROUTERS:
         for route in surface.routes:
@@ -63,11 +40,7 @@ def _surface_routes() -> list[tuple[APIRouter, APIRoute]]:
 
 
 def _registrations(surfaces: list[tuple[APIRouter, APIRoute]]) -> list[tuple[str, str]]:
-    """Every ``(path, method)`` declared, **duplicates included**.
-
-    A list, not a set: collapsing the duplicates is what hid them. ``route.path``
-    carries the router's prefix, so these are full paths.
-    """
+    """Every ``(path, method)`` declared, **duplicates included**."""
     return [
         (route.path, method)
         for _surface, route in surfaces
@@ -88,13 +61,7 @@ def _duplicate_registrations(surfaces: list[tuple[APIRouter, APIRoute]]) -> list
 
 
 def _shadowing_pairs(surfaces: list[tuple[APIRouter, APIRoute]]) -> list[str]:
-    """Routes of two *different* surfaces whose patterns can match one URL.
-
-    Method-agnostic on purpose: `Allow` and FastAPI's static-over-parameter
-    preference both follow pattern order, so an overlap is a hazard even when
-    the methods differ. Routes within one surface are not compared — an
-    ordering inside a single router is that router's own business.
-    """
+    """Routes of two *different* surfaces whose patterns can match one URL."""
     sample = lambda route: re.sub(r"\{[^}]+\}", "sample", route.path)  # noqa: E731
     overlapping: list[str] = []
     for left_surface, left in surfaces:
@@ -120,15 +87,7 @@ def _fake_surfaces(*routers: APIRouter) -> list[tuple[APIRouter, APIRoute]]:
 
 
 def test_every_agent_route_comes_from_a_surface_router(served: dict[str, Any]) -> None:
-    """What the app publishes under the agent prefix is what the surfaces declare.
-
-    The served side is read from the OpenAPI document and not from
-    ``app.routes``: on FastAPI 0.141.1 the app holds lazy ``_IncludedRouter``
-    wrappers rather than ``APIRoute``s, and the flattening that would see
-    through them is a property of this version rather than of the API — the
-    kind of check that has to be rewritten when the framework changes and
-    proves nothing about the surface in the meantime.
-    """
+    """What the app publishes under the agent prefix is what the surfaces declare."""
     routes_served = {
         (path, method.upper())
         for path, item in served["paths"].items()
@@ -149,13 +108,7 @@ def test_every_agent_route_comes_from_a_surface_router(served: dict[str, Any]) -
 
 
 def test_no_surface_router_registers_a_route_twice() -> None:
-    """Two surfaces claiming one method and path is a silent overwrite.
-
-    Counted over the raw registrations, not by comparing two sets: the previous
-    version of this check asserted ``len(declared) == len(declared)``, because
-    both sides were the same deduplicated comprehension. A duplicate collapses
-    into the set and the lengths stay equal however many routers contributed it.
-    """
+    """Two surfaces claiming one method and path is a silent overwrite."""
     duplicates = _duplicate_registrations(_surface_routes())
     assert not duplicates, (
         "two surface routers register the same method and path, so the mount order "
@@ -170,15 +123,7 @@ def test_the_duplicate_check_sees_a_duplicate() -> None:
 
 
 def test_no_two_surfaces_shadow_each_other() -> None:
-    """No surface's pattern can match another surface's URL.
-
-    The pairs are told apart by router identity. They used to be skipped by
-    comparing prefixes — and every surface carries ``/v1/agent``, so every
-    pair was skipped and the loop below compared nothing.
-
-    The overlaps between the *other* routers the app mounts predate this split
-    and are not this test's subject — the surfaces in ``SURFACE_ROUTERS`` are.
-    """
+    """No surface's pattern can match another surface's URL."""
     overlapping = _shadowing_pairs(_surface_routes())
 
     assert not overlapping, (

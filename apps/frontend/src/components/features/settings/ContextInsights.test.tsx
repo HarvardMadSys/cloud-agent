@@ -23,7 +23,6 @@ const ALL = {
   preset: 'all' as const,
   since: '2023-01-02T00:00:00Z',
   until: '2026-10-15T12:00:00Z',
-  day_timezone: 'UTC' as const,
   bucket: 'month' as const,
   first_record_at: '2023-01-02T08:00:00Z',
 };
@@ -32,16 +31,13 @@ function usage(spent: string | null, cacheRead: number | null): AdminUsageAggreg
   return {
     run_count: 2,
     totals: {
-      calls: 4,
       tokens_in: 100_000,
       tokens_out: 1_000,
       cache_read: cacheRead,
       cache_write: 0,
       reasoning: null,
-      spent_usd: spent,
     },
     unknown_rows: null,
-    oldest_queried_at: null,
     status_counts: { available: 2, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
   };

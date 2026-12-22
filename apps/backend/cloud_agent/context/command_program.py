@@ -1,11 +1,8 @@
-"""Command program resolution: pure shell-text tokenization.
+"""Name the program a reader would call the subject of a recorded shell command.
 
-This module names the program a reader would call the subject of a
-recorded command. Nothing here executes, expands or shells out.
-Launchers, leading assignments and navigation are skipped, pipelines
-contribute their first program, and an unresolvable construct is
-grouped under ``shell`` rather than guessed. A program is never
-invented.
+Nothing here executes or expands anything. Launchers, leading assignments and
+navigation are skipped, a pipeline contributes its first program, and a construct
+the parser cannot resolve is ``shell`` rather than a guess.
 """
 
 from __future__ import annotations
@@ -15,24 +12,21 @@ import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+#: What an unresolvable construct is grouped under.
+SHELL = "shell"
 #: Characters of a program name retained.
 MAX_PROGRAM_CHARS = 120
-#: Commands whose resolved program is remembered, in one LRU per process. A
-#: command-executions read covers at most 2,000 executions and walks them in
-#: the same order on every poll, so dashboards polled in turn find their
-#: commands again only while all of their reads fit: 8,192 covers four
-#: dashboards at that bound. Past that the LRU evicts each command before its
-#: next poll, and a poll tokenizes every command again, as it would with no
-#: cache. An entry is a 16-byte digest of the command and the resolved name of
-#: at most 120 characters, so its size does not depend on the command's length.
+#: Commands whose resolved program is remembered, in one LRU per process: four polled
+#: dashboards at a read's bound of 2,000 executions. Past what fits, a poll walking
+#: the same order evicts each command before its next use. An entry is a digest and a
+#: bounded name, whatever the command's length.
 _REMEMBERED_COMMANDS = 8192
 
-ParseBasis = Literal["executable", "shell"]
 
 #: Launchers in front of the real program, and the options that take a value.
 _LAUNCHERS: dict[str, frozenset[str]] = {
@@ -74,8 +68,7 @@ _LAUNCHERS: dict[str, frozenset[str]] = {
     "nocorrect": frozenset(),
     "builtin": frozenset(),
 }
-#: Shell builtins that run no program of their own; a segment made of one is
-#: navigation/setup, and the next segment is the command's subject.
+#: Builtins that run no program of their own; the next segment is the command's subject.
 _SETUP_BUILTINS = frozenset(
     {
         "cd",
@@ -121,14 +114,13 @@ _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _PROGRAM = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._+-]*$")
 #: A ``timeout`` duration: bare seconds or a GNU time spec.
 _DURATION = re.compile(r"^[0-9]+(?:\.[0-9]+)?[smhd]?$")
-#: A program name made of an expansion cannot be named without running it.
+#: A name made of an expansion cannot be known without running it.
 _EXPANSION = re.compile(r"[$`]")
 
 
 @dataclass(frozen=True)
 class _Token:
     text: str
-    #: True for a separator token.
     separator: bool = False
 
 
@@ -163,15 +155,10 @@ def _separator(command: str, index: int) -> tuple[str, int] | None:
     return char, index + 1
 
 
-def _tokenize(command: str) -> tuple[list[_Token], bool]:
-    """Split a shell command into words and separators, respecting quotes.
-
-    Returns the tokens and whether the command contains a heredoc redirection.
-    No substitution is performed; a quoted word keeps its literal text.
-    """
+def _tokenize(command: str) -> list[_Token]:
+    """Split a command into words and separators; a quoted word keeps its literal text."""
     tokens: list[_Token] = []
     word: list[str] = []
-    heredoc = False
     index = 0
     length = len(command)
 
@@ -203,8 +190,6 @@ def _tokenize(command: str) -> tuple[list[_Token], bool]:
             text, index = separator
             tokens.append(_Token(text, separator=True))
             continue
-        if char == "<" and command.startswith("<<", index):
-            heredoc = True
         if char in {"(", ")", "{", "}"}:
             # Grouping punctuation belongs to the construct around the program.
             flush()
@@ -214,7 +199,7 @@ def _tokenize(command: str) -> tuple[list[_Token], bool]:
         word.append(char)
         index += 1
     flush()
-    return tokens, heredoc
+    return tokens
 
 
 def _skip_launcher(tokens: Sequence[_Token], start: int) -> int | None:
@@ -229,23 +214,20 @@ def _skip_launcher(tokens: Sequence[_Token], start: int) -> int | None:
         if text == "--":
             return index + 1
         if text.startswith("-") and text != "-":
-            if text in options:
-                index += 2
-            else:
-                index += 1
+            index += 2 if text in options else 1
             continue
-        if tokens[start].text.lower() == "env" and _ASSIGNMENT.match(text):
-            index += 1
-            continue
-        if tokens[start].text.lower() == "timeout" and _DURATION.match(text):
-            # ``timeout 30 npm``: the duration is the launcher's, not a program.
+        launcher = tokens[start].text.lower()
+        if (launcher == "env" and _ASSIGNMENT.match(text)) or (
+            launcher == "timeout" and _DURATION.match(text)
+        ):
+            # An environment assignment or a duration is the launcher's, not a program.
             index += 1
             continue
         return index
     return None
 
 
-def _resolve_program(tokens: Sequence[_Token], index: int) -> tuple[str, ParseBasis]:
+def _resolve_program(tokens: Sequence[_Token], index: int) -> str:
     """Walk from ``index`` to the program a reader would name, or the shell group."""
     while index < len(tokens):
         token = tokens[index]
@@ -254,7 +236,7 @@ def _resolve_program(tokens: Sequence[_Token], index: int) -> tuple[str, ParseBa
             index += 1
             continue
         if text in _CONTROL:
-            return "shell", "shell"
+            return SHELL
         lowered = text.lower()
         # Navigation and assignment are setup, never the program.
         if _ASSIGNMENT.match(text):
@@ -267,43 +249,38 @@ def _resolve_program(tokens: Sequence[_Token], index: int) -> tuple[str, ParseBa
         if lowered in _LAUNCHERS:
             next_index = _skip_launcher(tokens, index)
             if next_index is None:
-                return "shell", "shell"
+                return SHELL
             # What follows a launcher can itself be another launcher.
             index = next_index
             continue
         if text in {"[", "[[", "test", "eval"}:
-            return "shell", "shell"
+            return SHELL
         if _EXPANSION.search(text) or text.startswith("-") or not text:
-            return "shell", "shell"
+            return SHELL
         # A path names its executable by its last component.
         name = text.rstrip("/").rsplit("/", 1)[-1].strip()
         if not name or len(name) > MAX_PROGRAM_CHARS or not _PROGRAM.match(name):
-            return "shell", "shell"
-        return name, "executable"
-    return "shell", "shell"
+            return SHELL
+        return name
+    return SHELL
 
 
 class _RememberedPrograms:
-    """A bounded LRU from command digests to resolved programs, safe across threads.
-
-    The lock covers only the map: a caller resolves a missing command without
-    holding it, so two threads may resolve the same command at once and store
-    the same answer.
-    """
+    """A bounded LRU from command digests to resolved programs, safe across threads."""
 
     def __init__(self, capacity: int) -> None:
         self._capacity = capacity
         self._lock = threading.Lock()
-        self._programs: OrderedDict[bytes, tuple[str, ParseBasis]] = OrderedDict()
+        self._programs: OrderedDict[bytes, str] = OrderedDict()
 
-    def get(self, key: bytes) -> tuple[str, ParseBasis] | None:
+    def get(self, key: bytes) -> str | None:
         with self._lock:
             program = self._programs.get(key)
             if program is not None:
                 self._programs.move_to_end(key)
             return program
 
-    def put(self, key: bytes, program: tuple[str, ParseBasis]) -> None:
+    def put(self, key: bytes, program: str) -> None:
         with self._lock:
             self._programs[key] = program
             self._programs.move_to_end(key)
@@ -318,20 +295,13 @@ class _RememberedPrograms:
 _PROGRAMS = _RememberedPrograms(_REMEMBERED_COMMANDS)
 
 
-def parse_program(command: str) -> tuple[str, ParseBasis]:
-    """The program a reader would call the subject of ``command``.
+def parse_program(command: str) -> str:
+    """The program a reader would call the subject of ``command``, or ``shell``.
 
-    Returns the program name and whether it is an executable or the ``shell``
-    group an unresolvable construct falls under. Navigation, assignments and
-    launchers are skipped only when the parser has evidence of a following
-    command; a command whose head is only ``cd`` reports ``shell``, not ``cd``.
-
-    The answer depends on nothing but ``command``, so it is remembered under a
-    digest of the command: the Context dashboard polls the same conversation's
-    commands every few seconds, and tokenizing them again dominated each read.
+    Remembered, because the dashboard polls the same commands every few seconds and
+    tokenizing them again dominated each read.
     """
-    # ``surrogatepass`` encodes every string, lone surrogates included, and
-    # distinct strings to distinct bytes.
+    # ``surrogatepass`` encodes every string, and distinct strings to distinct bytes.
     key = hashlib.blake2b(command.encode("utf-8", "surrogatepass"), digest_size=16).digest()
     program = _PROGRAMS.get(key)
     if program is None:
@@ -340,12 +310,8 @@ def parse_program(command: str) -> tuple[str, ParseBasis]:
     return program
 
 
-def _parse_program(command: str) -> tuple[str, ParseBasis]:
-    """Resolve ``command`` without the cache; :func:`parse_program` remembers it."""
-    text = command.strip()
-    if not text:
-        return "shell", "shell"
-    tokens, _heredoc = _tokenize(text)
+def _parse_program(command: str) -> str:
+    tokens = _tokenize(command.strip())
     index = 0
     # Optional leading grouping or negation before the subject.
     while (

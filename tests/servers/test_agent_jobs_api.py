@@ -1,25 +1,4 @@
-"""API-surface tests for the agent-sandbox job router.
-
-Runs against a minimal in-memory stand-in for the storage layer so the default
-(no-database) suite covers the HTTP contract: owner scoping, capability-token
-authentication, the fenced-write → 409 mapping, and SSE framing. The store's
-own concurrency semantics are pinned separately by the ``dbtest`` suite.
-
-Ported from the gateway with assertions untouched. Two things the router no
-longer holds are supplied by the test app instead of by an import:
-
-- **The owner's models and the MCP registry** come from the owner's own
-  connections now, so the test app stands in an owner directory and a store.
-- **The auth dependencies** are real now, so nothing stands in for them
-  any more: ``get_current_user`` verifies this service's own session token and
-  ``verify_admin_access`` compares ``ADMIN_TOKEN``. There is no API-key branch
-  to stand in for since 2026-08-04 — it was deleted, along with the operational
-  store it read; the session is the only owner credential here.
-
-Workspace operations always route through the attempt's enrolled host. The
-fake store returns one test host row and individual cases replace the client
-factory with their in-memory sandbox manager; there is no global sandbox manager fallback.
-"""
+"""API-surface tests for the agent-sandbox job router."""
 
 from __future__ import annotations
 
@@ -67,6 +46,7 @@ from tests.support.owners import (
 
 from cloud_agent.api import worker, workspace as agent_workspace
 from cloud_agent.api._owner_auth import authenticate_agent_owner
+from cloud_agent.application.residency import residency_ttl_s
 from cloud_agent.attachments.models import AttachmentError
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.tokens import (
@@ -250,14 +230,7 @@ async def test_conversation_search_requires_owner_and_accepts_browser_session(
 async def test_thread_reads_answer_from_the_owner_scoped_query_alone(
     client: AsyncClient, store: FakeStorage
 ):
-    """Thread, stats, and event pages fence and serve in one owner-scoped read.
-
-    The query that serves each read is already scoped to the caller's own,
-    undeleted job, so a whole-job fetch before it — sandbox subqueries,
-    skill summaries, conversation state — buys the handler nothing: it
-    discards the row. Someone else's job and a missing one must stay one
-    indistinguishable 404.
-    """
+    """Thread, stats, and event pages fence and serve in one owner-scoped read."""
     job_id = await _create_job(client)
     foreign_id = await _create_job(client)
     store.jobs[foreign_id]["user_id"] = _OTHER
@@ -325,12 +298,7 @@ async def test_follow_up_response_inherits_the_thread_pin(client: AsyncClient, s
 async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_context(
     client: AsyncClient, store: FakeStorage
 ):
-    """A user can send the next message while the current turn is active.
-
-    It waits in the queue — editable, not yet in the transcript — and becomes
-    the next turn when the current one finishes, continuing the same native
-    session rather than a replayed one.
-    """
+    """A user can send the next message while the current turn is active."""
     parent_id = await _create_job(client)
     sent = await _send(
         client,
@@ -394,13 +362,7 @@ async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_cont
 async def test_a_waiting_message_is_held_when_its_owners_agent_access_was_withdrawn(
     client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch
 ):
-    """The turn in front ending is not the owner asking again.
-
-    A waiting message is sent by the settlement, with no request of its
-    owner's behind it, so only the settlement can notice that the Gateway no
-    longer admits them. It holds the message with the reason instead of
-    turning it into a turn that would run anyway.
-    """
+    """The turn in front ending is not the owner asking again."""
     parent_id = await _create_job(client)
     sent = await _send(client, store, parent_id, {"prompt": "now add a regression test"})
     assert sent.status_code == 201
@@ -472,12 +434,7 @@ async def test_an_unregistered_runtime_is_refused_at_create(client: AsyncClient)
 async def test_a_first_turn_is_bounded_like_every_later_message(
     client: AsyncClient, store: FakeStorage, change: dict[str, Any]
 ):
-    """Whitespace is not a task, and nothing a turn stores is unbounded.
-
-    The first turn's prompt is stored twice and its metadata is copied onto
-    every later turn and returned with every job read, so neither may be
-    larger than a message to the same conversation could be.
-    """
+    """Whitespace is not a task, and nothing a turn stores is unbounded."""
     response = await client.post(
         "/v1/agent/jobs",
         json=on_connection(
@@ -491,13 +448,7 @@ async def test_a_first_turn_is_bounded_like_every_later_message(
 async def test_an_upload_lost_between_resolving_and_claiming_is_a_400(
     client: AsyncClient, store: FakeStorage, monkeypatch
 ):
-    """The claim inside the create's transaction is the boundary, and says why.
-
-    Another submission, the stale-upload sweep or a waiting message can take a
-    file after the selection resolved. The store then refuses the claim and
-    writes nothing; the owner gets the same refusal a vanished upload always
-    gets, not a bare ``500 Internal Server Error``.
-    """
+    """The claim inside the create's transaction is the boundary, and says why."""
     upload = {"id": 7, "path": "notes.md", "size_bytes": 5, "content_type": "text/plain"}
     monkeypatch.setattr(
         store, "select_attachments", AsyncMock(return_value=[upload]), raising=False
@@ -525,12 +476,7 @@ async def test_an_upload_lost_between_resolving_and_claiming_is_a_400(
 
 
 async def test_a_message_cannot_name_a_harness(client: AsyncClient, store: FakeStorage):
-    """The harness is fixed per thread; its session is the memory.
-
-    A message has no ``runtime`` field at all — not even one echoing the
-    thread's own, which the removed follow-up route tolerated. A request that
-    names one is refused outright rather than having the field dropped.
-    """
+    """The harness is fixed per thread; its session is the memory."""
     parent_id = await _create_job(client)
     for runtime in ("codex", "claude-code", "no-such-harness"):
         response = await _send(client, store, parent_id, {"prompt": "continue", "runtime": runtime})
@@ -636,10 +582,7 @@ async def test_fork_is_advertised_only_from_a_succeeded_turn_with_a_native_ordin
     client: AsyncClient,
     store: FakeStorage,
 ):
-    """A failed turn is neither advertised nor accepted as a fork anchor.
-
-    A successful turn needs a persisted native ordinal before fork is advertised.
-    """
+    """A failed turn is neither advertised nor accepted as a fork anchor."""
     job_id = await _create_job(client)
     job = store.jobs[job_id]
     job.update(
@@ -1204,12 +1147,7 @@ async def test_retained_mutations_honor_thread_fence_even_through_a_settled_turn
 async def test_a_live_terminal_stream_ends_at_the_owner_stream_cap_between_frames(
     store: FakeStorage, monkeypatch
 ):
-    """Admission is checked when a stream opens, so a live shell's is not open forever.
-
-    The relay stops after the cap, and only where a frame ends: the browser
-    resumes after the last sequence it applied, and that request is admitted
-    again. The sandbox manager's stream is released.
-    """
+    """Admission is checked when a stream opens, so a live shell's is not open forever."""
     sandbox_manager = _TerminalSessionSandboxManager()
     sandbox_manager.stream = _EndlessTerminalStream()  # type: ignore[assignment]
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -1582,11 +1520,7 @@ async def test_cancel_reports_its_commit_when_the_workspace_host_cannot_be_reach
     store: FakeStorage,
     monkeypatch,
 ):
-    """Stop answers with the cancel it committed, not with the host it could not reach.
-
-    The retained group's sandbox manager cannot be hydrated, so the terminals are not
-    resumed now; the durable marker stays set for the reaper's next pass.
-    """
+    """Stop answers with the cancel it committed, not with the host it could not reach."""
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
     sandbox_manager = _TerminalSessionSandboxManager()
@@ -1631,7 +1565,7 @@ async def test_worker_flow_claim_event_finish(client: AsyncClient, store: FakeSt
         headers=auth,
     )
     assert event.status_code == 201
-    assert event.json()["event_ids"] == [1]
+    assert event.json() == {"cancel_requested": False}
 
     # The owner can read the event back. Git changes remain in the retained
     # workspace and are never uploaded as a per-turn worker artifact.
@@ -1695,6 +1629,7 @@ async def test_worker_residency_establish_uses_the_token_attempt_fence(
     assert calls[0]["lease_generation"] == 1
     assert calls[0]["thread_id"] == store.jobs[job_id]["thread_id"]
     assert calls[0]["host"] == "runner-test"
+    assert calls[0]["ttl_seconds"] == residency_ttl_s()
     assert records == [
         {
             "thread_id": store.jobs[job_id]["thread_id"],
@@ -1789,12 +1724,7 @@ async def test_retained_lifecycle_writes_echo_every_generation_fence(
 async def test_marking_a_group_running_pushes_its_ssh_state_as_it_is_now(
     client: AsyncClient, store: FakeStorage, monkeypatch
 ):
-    """A change made while the group started reached no push; this one reaches it.
-
-    The claim's SSH state was read before the group was reserved, and an
-    owner's change only looks for running groups. Once the group is running,
-    every later change finds it, and this push covers the ones before.
-    """
+    """A change made while the group started reached no push; this one reaches it."""
     job_id = await _create_job(client)
     claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
@@ -1929,7 +1859,7 @@ async def test_worker_api_bounds_oversized_events_without_failing_or_duplicating
     first = await client.post(path, json=body, headers=auth)
     replay = await client.post(path, json=body, headers=auth)
     assert first.status_code == replay.status_code == 201
-    assert first.json()["event_ids"] == replay.json()["event_ids"]
+    assert first.json() == replay.json()
     assert len(store.events) == 1
     payload = store.events[0]["payload"]
     assert len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) <= 256 * 1024
@@ -2024,12 +1954,7 @@ async def test_missing_store_returns_503(store: FakeStorage):
 
 
 async def test_claim_requires_an_enrolled_host_identity(store: FakeStorage):
-    """An ordinary customer cannot dequeue and read another tenant's job.
-
-    Regression: claim_job takes the oldest queued job across all tenants and
-    the response carries that job's repo, prompt, metadata, and a working
-    capability token — so plain API-key auth here was a cross-tenant leak.
-    """
+    """An ordinary customer cannot dequeue and read another tenant's job."""
     await store.conversation_commands.create_job(
         user_id="somebody-else",
         repo="private/repo",  # entitled below; the point here is the auth gate
@@ -2056,12 +1981,7 @@ async def test_claim_requires_an_enrolled_host_identity(store: FakeStorage):
 async def test_worker_cannot_inject_sse_frames_via_event_type(
     client: AsyncClient, store: FakeStorage
 ):
-    """A newline in event_type must not break out of the SSE event field.
-
-    Regression: event_type was interpolated raw into "event: {type}", so a
-    worker could append a crafted type and inject arbitrary frames — including
-    a fake job_finished — into the owner's live stream.
-    """
+    """A newline in event_type must not break out of the SSE event field."""
     job_id = await _create_job(client)
     claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
@@ -2100,12 +2020,7 @@ async def test_worker_cannot_inject_sse_frames_via_event_type(
 
 
 async def test_lease_ttl_is_capped_server_side(client: AsyncClient):
-    """A worker cannot pick a lease long enough to outlive the reaper.
-
-    Regression: lease_ttl_seconds had no upper bound, so a worker could claim
-    with a decade-long lease. The reaper would never reclaim the job, making
-    the attempt's capability token neither self-revoking nor cancellable.
-    """
+    """A worker cannot pick a lease long enough to outlive the reaper."""
     await _create_job(client)
     response = await client.post(
         "/v1/agent/worker/claim",
@@ -2115,12 +2030,7 @@ async def test_lease_ttl_is_capped_server_side(client: AsyncClient):
 
 
 async def test_terminal_stream_drains_beyond_one_page(client: AsyncClient, store: FakeStorage):
-    """A finished job with multiple pages of backlog delivers every event.
-
-    Regression: the terminal path drained exactly one extra page before
-    emitting job_finished, so a client attaching to a finished job with a
-    large backlog silently lost everything past the second page.
-    """
+    """A finished job with multiple pages of backlog delivers every event."""
     job_id = await _create_job(client)
     claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
@@ -2151,11 +2061,7 @@ async def test_terminal_stream_drains_beyond_one_page(client: AsyncClient, store
 async def test_the_claim_hands_over_the_owners_connection_and_no_sandbox_grant(
     client: AsyncClient, store: FakeStorage
 ):
-    """The runner gets its control token and the turn's connection; there is no grant.
-
-    The runner's control token parses in this service's own namespace; the
-    sandbox's CLI runs on the owner's provider key from the connection.
-    """
+    """The runner gets its control token and the turn's connection; there is no grant."""
     await _create_job(client)
     body = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     assert "sandbox_token" not in body
@@ -2167,15 +2073,7 @@ async def test_the_claim_hands_over_the_owners_connection_and_no_sandbox_grant(
 
 
 async def test_the_sandbox_credential_cannot_write_job_state(client: AsyncClient):
-    """A credential leaked from inside the sandbox cannot poison the job.
-
-    This is the payoff of running the runner outside the sandbox: the MCP
-    credential a member's CLI holds (its residency's) opens the MCP relay, not
-    event-log writes, terminal transitions, or lease renewal. The claim hands
-    the sandbox nothing in the worker namespace: the ``mcp``-scoped token it
-    used to carry got a 403 here, and the residency's credential is not a
-    worker token at all, so it fails to parse and gets a 401.
-    """
+    """A credential leaked from inside the sandbox cannot poison the job."""
     job_id = await _create_job(client)
     body = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     assert "mcp_token" not in body
@@ -2234,11 +2132,7 @@ async def test_the_claim_carries_a_read_only_clone_credential(store: FakeStorage
 async def test_an_uninstalled_app_hands_the_job_over_without_a_credential(
     store: FakeStorage,
 ):
-    """A settled "not installed here" must not block the job.
-
-    A public repository clones anonymously, and a private one fails with a
-    message the owner can act on — which retrying would not improve.
-    """
+    """A settled "not installed here" must not block the job."""
     from cloud_agent.api.deps import get_agent_app_credentials
     from cloud_agent.source_control.github_app import AppNotInstalled
 
@@ -2260,13 +2154,7 @@ async def test_an_uninstalled_app_hands_the_job_over_without_a_credential(
 
 
 async def test_a_transient_credential_error_is_retryable_not_terminal(store: FakeStorage):
-    """GitHub having a bad minute must not permanently fail someone's job.
-
-    Handing the runner a null token here sends it off to clone anonymously,
-    fail on a private repository, and mark the job *terminally* failed.
-    Abandoning the attempt instead is the retryable path: the lease expires
-    unheartbeated and the reaper requeues it.
-    """
+    """GitHub having a bad minute must not permanently fail someone's job."""
     from cloud_agent.api.deps import get_agent_app_credentials
 
     class FlakyApp:
@@ -2289,12 +2177,7 @@ async def test_a_transient_credential_error_is_retryable_not_terminal(store: Fak
 
 
 async def test_an_unentitled_repo_is_refused_at_creation(client: AsyncClient):
-    """The requester picks the repo; the platform supplies the GitHub authority.
-
-    Without this check the two combine into a confused deputy: name any
-    repository the App can reach, and read it back through your own job's
-    events and retained workspace browser.
-    """
+    """The requester picks the repo; the platform supplies the GitHub authority."""
     response = await client.post(
         "/v1/agent/jobs",
         json=on_connection(
@@ -2309,10 +2192,7 @@ async def test_an_unentitled_repo_is_refused_at_creation(client: AsyncClient):
 async def test_an_unentitled_row_gets_no_credential_and_does_not_block_the_next_job(
     store: FakeStorage,
 ):
-    """A row written before the check existed must not yield a token now.
-
-    The refusal is definitive: it ends that oldest job, so it cannot block the next.
-    """
+    """A row written before the check existed must not yield a token now."""
     from cloud_agent.api.deps import get_agent_app_credentials
 
     minted: list[str] = []

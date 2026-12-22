@@ -1842,12 +1842,9 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"One upstream MCP protocol session that a control-plane listener holds for"
-" one attempt. Written when it opens; deleted when it closes or a newer "
-"lease of the attempt replaces it."
-msgstr ""
-"控制平面的某个监听进程为一个 attempt 持有的一个上游 MCP 协议会话。会话打开时写入；关闭时，或被该 attempt "
-"更新的租约取代时删除。"
+"Unused: nothing writes or reads it. It recorded the upstream MCP protocol"
+" sessions a control-plane listener held."
+msgstr "未使用：没有任何代码读写它。它曾记录控制平面监听进程持有的上游 MCP 协议会话。"
 
 #: ../developer/database-schema.md
 msgid "`agent_mcp_catalog_snapshots`"

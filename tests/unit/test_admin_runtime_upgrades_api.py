@@ -107,7 +107,7 @@ def _registry(*, reachable: bool = True) -> RegistryClient:
 async def api(monkeypatch):
     audited: list[tuple[str, dict[str, Any]]] = []
 
-    async def record(_store, _ip, action, _target, details, **_kwargs):
+    async def record(_store, _ip, action, details, **_kwargs):
         audited.append((action, details))
 
     monkeypatch.setattr(admin_runtime_upgrades, "log_admin_action", record)

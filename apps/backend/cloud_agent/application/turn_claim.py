@@ -42,13 +42,13 @@ from cloud_agent.memory import memory_tool
 from cloud_agent.memory.agent_memory import claim_agent_memories, claim_native_import
 from cloud_agent.providers import web_search
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent.schemas import WorkerClaimResponse
+from cloud_agent.schemas.workers import WorkerClaimResponse
 from cloud_agent.source_control.entitlement import (
     RepoAccessUnavailable,
     RepoNotAllowed,
     require_entitled_repo,
 )
-from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
+from cloud_agent.tokens import mint_worker_token
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.runtime_catalog import runtimes_supporting_mcp
 
@@ -69,7 +69,7 @@ if TYPE_CHECKING:
     from cloud_agent.ports.environments import EnvironmentExecutionRepository
     from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
     from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
-    from cloud_agent.schemas import WorkerClaimAttestation
+    from cloud_agent.schemas.workers import WorkerClaimAttestation
     from cloud_agent_shared.environment import BoundEnvironment
     from cloud_agent_shared.kept_logins import KeptLogin
     from cloud_agent_shared.model_connections import ModelConnectionAccess
@@ -402,7 +402,7 @@ async def _mint_credentials(
 ) -> _Credentials:
     """Mint the turn's credentials, now that it is known to be runnable."""
     # The runner's own control credential; it never enters the sandbox.
-    worker_token = mint_worker_token(**claim_fence(claim), scope=SCOPE_FULL)
+    worker_token = mint_worker_token(**claim_fence(claim))
     model_connection = await claim_model_connection(store, claim, capabilities)
     # The host puts a kept sign-in in the chat before its CLI starts.
     kept_login = (

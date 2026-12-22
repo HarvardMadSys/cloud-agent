@@ -1,23 +1,4 @@
-"""The merged host endpoint: every connection of one job behind a single URL.
-
-The platform owns the protocol here: it answers ``initialize``, merges the
-catalogues, namespaces the tool names and routes a call back to the connection
-it came from.
-
-Three properties carry the weight, and each is a way a merged surface could go
-wrong:
-
-- **A held call is the owner's to decide.** ``confirm`` records the same
-  pending invocation the Integrations page lists, so an approval granted there
-  is consumed by the retry that matches it.
-- **Routing is a catalogue lookup, not a string split.** An alias may itself
-  contain the separator, so ``a__b`` plus tool ``c`` and alias ``a`` plus tool
-  ``b__c`` present the same string; only the map built from the catalogue can
-  tell them apart.
-- **One broken connection does not empty the catalogue.** A server that is
-  disconnected or needs re-authorization is skipped with a log, because losing
-  every other tool is a far worse outcome than the failure that caused it.
-"""
+"""The merged host endpoint: every connection of one job behind a single URL."""
 
 from __future__ import annotations
 
@@ -329,13 +310,7 @@ class FakeStore(AllCapabilities):
 
 
 class StubHost:
-    """A protocol host that records what the endpoint asked it to do.
-
-    The endpoint's contract is "given a fence and a catalogue, what do I
-    answer"; the transport underneath is covered by the host's own tests and by
-    the bridge verification against a real CLI, so substituting it here keeps
-    these cases about routing and authorization.
-    """
+    """A protocol host that records what the endpoint asked it to do."""
 
     def __init__(self) -> None:
         """Start with nothing opened and a canned successful result."""
@@ -384,11 +359,7 @@ def store() -> FakeStore:
 
 
 def _token() -> str:
-    """The test chat's residency MCP credential, which a member's CLI holds.
-
-    The store resolves it to the test job's attempt, the turn its residency is
-    serving: the only credential the relay accepts.
-    """
+    """The test chat's residency MCP credential, which a member's CLI holds."""
     return mint_residency_mcp_token(thread_id=_THREAD, residency_generation=_RESIDENCY)
 
 
@@ -415,11 +386,7 @@ def _tool_names(response: Any) -> list[str]:
 
 
 def _catalogue(*connections: str) -> list[str]:
-    """The names the merged catalogue advertises, in listing order.
-
-    The connections' namespaced tools, plus the platform's memory tools, which
-    every task is offered whatever connections it selected.
-    """
+    """The names the merged catalogue advertises, in listing order."""
     return sorted([*connections, *memory_tool.TOOL_NAMES])
 
 
@@ -489,12 +456,7 @@ class TestTheMergedCatalogue:
     async def test_a_capability_the_session_did_not_enable_is_not_advertised(
         self, client: AsyncClient, store: FakeStore
     ) -> None:
-        """The merged surface is not a way around a session's own selection.
-
-        Two connections appear as one catalogue, each tool namespaced by its
-        alias, since a single URL has to distinguish two servers' tools by name
-        alone; a tool the server offers but the session did not select is absent.
-        """
+        """The merged surface is not a way around a session's own selection."""
         store.snapshots[7] = _snapshot(7, "get_issue", "delete_everything")
         response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
         assert response.status_code == 200
@@ -516,11 +478,7 @@ class TestTheMergedCatalogue:
     async def test_a_connection_that_no_longer_exists_is_skipped_and_the_rest_survive(
         self, client: AsyncClient, store: FakeStore
     ) -> None:
-        """The binding survived; the row it names did not: skipped, not a crash.
-
-        One binding whose connection is gone must not turn the whole listing
-        into a server error and take every other connection's tools with it.
-        """
+        """The binding survived; the row it names did not: skipped, not a crash."""
         del store.connections[7]
 
         response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
@@ -535,12 +493,7 @@ class TestTheMergedCatalogue:
         host: StubHost,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """A binding whose connection is another owner's is not this job's to use.
-
-        The owner is read from the fence rather than from the caller, so a
-        binding must name the job's owner before its connection is listed,
-        refreshed or dialled with that other owner's credential.
-        """
+        """A binding whose connection is another owner's is not this job's to use."""
         store.connections[7] = _connection(7, "GitHub", user_id="someone-else")
         store.bindings[0]["owner_id"] = "someone-else"
         refreshed: list[int] = []
@@ -583,11 +536,7 @@ class TestRoutingACall:
         tool: str,
         presented: str,
     ) -> None:
-        """The model sees the namespaced name; the upstream sees its own.
-
-        Routing one call does not read and decrypt every bound connection, and
-        the chat's residency credential reaches the turn it is serving.
-        """
+        """The model sees the namespaced name; the upstream sees its own."""
         store.bindings[1]["rules"] = {tool: {"policy": "allow", "fingerprint": ""}}
         store.snapshots[8] = _snapshot(8, tool)
         read: list[int] = []
@@ -620,15 +569,7 @@ class TestRoutingACall:
     async def test_a_refresh_runs_under_the_deployment_egress_policy(
         self, client: AsyncClient, host: StubHost, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The refresh before a call uses the policy authorization and Test use.
-
-        This deployment admits private plain-HTTP targets, as one whose MCP
-        servers live on its own network does. A refresh that fell back to
-        the default policy would refuse that token endpoint only when a job
-        asked, and the connection would read as needing reconnection mid-job
-        while Test, which refreshes under the deployment's policy, kept
-        succeeding.
-        """
+        """The refresh before a call uses the policy authorization and Test use."""
         monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "1")
         monkeypatch.setenv("AGENT_MCP_ALLOW_PLAIN_HTTP", "1")
         seen: list[EgressPolicy | None] = []
@@ -707,12 +648,7 @@ class TestRoutingACall:
     async def test_a_call_too_large_to_review_is_refused_rather_than_held(
         self, client: AsyncClient, store: FakeStore, host: StubHost
     ) -> None:
-        """A held call's arguments are stored for its owner, so they are bounded.
-
-        The body is well inside the relay's request bound, and still far more
-        than a person reviews before approving; storing it would only grow a
-        table every tenant shares.
-        """
+        """A held call's arguments are stored for its owner, so they are bounded."""
         store.bindings = [
             _binding(7, "github", rules={"get_issue": {"policy": "confirm", "fingerprint": ""}})
         ]
@@ -764,15 +700,7 @@ class TestTheHandshake:
     async def test_an_implemented_revision_is_echoed_with_every_surface_advertised(
         self, client: AsyncClient
     ) -> None:
-        """The client decides in this era; answering with something else ends it.
-
-        A well-behaved client asks for what the handshake claimed, and no more.
-        This surface answers ``tools/*``, ``resources/*`` and ``prompts/*``. A
-        handshake that named only ``tools`` left the other two never asked for,
-        and a capability the platform serves but does not claim is, from the
-        client's side, indistinguishable from one it does not have. The
-        instructions tell the model where the namespaced tools come from.
-        """
+        """The client decides in this era; answering with something else ends it."""
         response = await client.post(
             _HOST_URL,
             json=_rpc("initialize", protocolVersion="2025-11-25"),
@@ -803,10 +731,7 @@ class TestTheHandshake:
     async def test_a_stateless_client_gets_a_discriminated_result(
         self, client: AsyncClient
     ) -> None:
-        """The revision requires ``resultType`` on every result it asked for.
-
-        And the older, handshake era is not given a field it never defined.
-        """
+        """The revision requires ``resultType`` on every result it asked for."""
         handshake = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
         assert "resultType" not in _result(handshake)
         response = await client.post(
@@ -850,11 +775,7 @@ class TestTheBarePrefix:
     async def test_an_alias_has_no_route_of_its_own(
         self, client: AsyncClient, store: FakeStore
     ) -> None:
-        """A connection is reached through the catalogue, never at ``/<alias>``.
-
-        A connection literally named ``host`` is listed like any other, and the
-        address its alias would name answers nothing.
-        """
+        """A connection is reached through the catalogue, never at ``/<alias>``."""
         store.bindings = [
             _binding(7, "host", rules={"get_issue": {"policy": "allow", "fingerprint": ""}})
         ]
@@ -938,14 +859,7 @@ class TestTheRequestBounds:
 
 
 class FakeUpstream:
-    """A stand-in MCP server, at the JSON-RPC level.
-
-    The merged endpoint is a *client* of the servers behind it, so the only way
-    to know the host path works is to let it run against something that speaks
-    the protocol back. The transport is mocked rather than the host, which is
-    what keeps the protocol, the era detection and the result rendering inside
-    the test's blast radius.
-    """
+    """A stand-in MCP server, at the JSON-RPC level."""
 
     def __init__(self, tools: dict[str, str] | None = None) -> None:
         """Serve ``tools`` (name to reply text) from one server."""
@@ -1008,15 +922,7 @@ class FakeUpstream:
 
 @pytest.fixture()
 def real_host(monkeypatch: pytest.MonkeyPatch) -> FakeUpstream:
-    """Drive the merged endpoint through the real host against a fake server.
-
-    Two things are arranged rather than mocked away. The connection's URL is an
-    https loopback literal, so the egress check keeps its default scheme rule
-    and needs no resolver; only the private-address rule is widened, the way a
-    deployment with MCP servers on a private network widens it. The transport is then
-    mocked, so everything above it -- version negotiation, ``tools/list``, the
-    call itself, the result rendering -- is the code that runs in production.
-    """
+    """Drive the merged endpoint through the real host against a fake server."""
     upstream = FakeUpstream()
     monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "1")
     monkeypatch.setattr(
@@ -1102,13 +1008,7 @@ class TestAgainstARealProtocolHost:
 
 
 class TestResourcesAndPrompts:
-    """The other two surfaces, under their own scopes.
-
-    The design gives resources and prompts separate reading and selection scopes
-    so that they are not a way round tool authorization. These pin that they are
-    resolved through the same catalogue and decided by the same function, and
-    that what a session did not enable is neither listed nor readable.
-    """
+    """The other two surfaces, under their own scopes."""
 
     @pytest.fixture(autouse=True)
     def _offer(self, store: FakeStore) -> None:
@@ -1167,12 +1067,7 @@ class TestResourcesAndPrompts:
     async def test_a_prompt_is_listed_namespaced_and_fetched_by_its_own_name(
         self, client: AsyncClient, host: StubHost
     ) -> None:
-        """Two connections may both offer `summarize`; only one name is callable.
-
-        A prompt has no URI to disambiguate it, so it is namespaced like a tool
-        and mapped back on the way out -- the same reason the tool catalogue is
-        keyed by the presented name rather than the server's.
-        """
+        """Two connections may both offer `summarize`; only one name is callable."""
         listed = await client.post(_HOST_URL, json=_rpc("prompts/list"), headers=_auth())
         fetched = await client.post(
             _HOST_URL,
@@ -1199,12 +1094,7 @@ class TestResourcesAndPrompts:
     ("kind", "change"), [("tool", "reorder"), ("tool", "disable"), ("prompt", "reorder")]
 )
 async def test_a_cached_name_cannot_move_to_another_connection(client, store, host, kind, change):
-    """A separator collision cannot redirect a cached call after catalogue changes.
-
-    ``a__b`` plus ``c`` and ``a`` plus ``b__c`` present the same string. Routing
-    is a lookup in the catalogue built from the bindings, so the call reaches
-    the right connection *and* carries that connection's own name.
-    """
+    """A separator collision cannot redirect a cached call after catalogue changes."""
     tools = kind == "tool"
     store.bindings = [
         _binding(7, "a__b", rules={"c": {"policy": "allow"}}, prompt_rules={"c": "allow"}),

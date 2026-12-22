@@ -6,12 +6,9 @@ from typing import Any
 
 from cloud_agent.api._job_views import _iso, _job_response
 from cloud_agent.domain.thread_history import THREAD_PAGE_BYTES, entry_key, history_cursor
-from cloud_agent.schemas import (
-    AgentJobResponse,
-    AgentThreadForkSource,
-    AgentThreadMessageResponse,
-    AgentThreadResponse,
-)
+from cloud_agent.schemas.conversations import AgentThreadForkSource, AgentThreadResponse
+from cloud_agent.schemas.jobs import AgentJobResponse  # noqa: TC001
+from cloud_agent.schemas.messages import AgentThreadMessageResponse
 
 
 def message_response(message: dict[str, Any], offset: int = 0) -> AgentThreadMessageResponse:

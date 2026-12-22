@@ -1,16 +1,4 @@
-"""Real HTTP: the hosts that ask for the configuration within a second share one read.
-
-Every host asks for the configuration in force every five seconds while a run
-is in force and every thirty otherwise, and each ask read the control row and
-its run. The main API now keeps one read for a second
-(:class:`~cloud_agent.application.profiling_control.PolicySnapshots`): what
-these tests pin is that the asks really share it, that a Start or a Stop this
-process takes reaches the very next ask, and that nothing older or failed is
-ever shared.
-
-The routers, their dependencies and the transport are real; storage is the
-in-memory control capability the exchange's own tests use, counting its reads.
-"""
+"""Real HTTP: the hosts that ask for the configuration within a second share one read."""
 
 from __future__ import annotations
 
@@ -57,11 +45,7 @@ class _Clock:
 
 
 class _CountedControl(_FakeControl):
-    """The control capability, counting the reads a host's ask makes.
-
-    A read sees the row as it stood when the read began. ``held``, when set,
-    keeps each read waiting until it is set; ``fail`` makes the next read raise.
-    """
+    """The control capability, counting the reads a host's ask makes."""
 
     def __init__(self) -> None:
         super().__init__()

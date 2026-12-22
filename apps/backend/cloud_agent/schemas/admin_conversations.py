@@ -86,10 +86,7 @@ class AdminConversationDetail(BaseModel):
 
 
 def turns_scope(
-    thread_id: str,
-    filters: RunFilters,
-    since: datetime | None,
-    until: datetime | None,
+    thread_id: str, filters: RunFilters, since: datetime | None, until: datetime | None
 ) -> str:
     """Bind turn pagination to its conversation and optional originating cohort."""
     return cursor_scope(

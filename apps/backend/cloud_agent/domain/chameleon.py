@@ -3,7 +3,6 @@
 from typing import Final
 
 #: The longest node type preference list a Chameleon server or policy may hold.
-#: Blazar refuses a type it cannot reserve at once, so each costs one request.
 MAX_CHAMELEON_NODE_TYPES: Final = 20
 
 #: A node type, as Chameleon's reference API names them.
@@ -18,12 +17,9 @@ CHAMELEON_SITES: Final[tuple[tuple[str, str], ...]] = (
     ("CHI@UC", "https://chi.uc.chameleoncloud.org:5000/v3"),
 )
 
-#: General-purpose x86 bare-metal types, strongest first, from Chameleon's
-#: reference API (api.chameleoncloud.org/sites/{tacc,uc}/clusters/chameleon/
-#: nodes.json, read 2026-12-13): logical CPUs, RAM, and nodes per site. Blazar
-#: refuses a type with no node free for the whole lease at once, before it
-#: stores anything, so the next type costs one request; a site without a type
-#: refuses it the same way.
+#: General-purpose x86 bare-metal types, strongest first, from
+#: api.chameleoncloud.org/sites/{tacc,uc}/clusters/chameleon/nodes.json (2026-12-13): logical CPUs,
+#: RAM, and nodes per site.
 DEFAULT_CHAMELEON_NODE_TYPES: Final[tuple[str, ...]] = (
     "compute_zen3",  # 2x EPYC 7763; 256 threads; 256 GiB; TACC 32
     "compute_icelake_r650",  # 2x Xeon Platinum 8380; 160 threads; 256 GiB; TACC 52
@@ -34,9 +30,7 @@ DEFAULT_CHAMELEON_NODE_TYPES: Final[tuple[str, ...]] = (
     "compute_haswell",  # 2x E5-2670 v3; 48 threads; 128 GiB; TACC 27
 )
 
-#: Defaults for a new server: Chameleon's supported Ubuntu image, its
-#: bare-metal flavor, shared tenant network and public network, and its
-#: images' login user.
+#: Defaults for a new server.
 DEFAULT_CHAMELEON_IMAGE: Final = "CC-Ubuntu24.04"
 DEFAULT_CHAMELEON_FLAVOR: Final = "baremetal"
 DEFAULT_CHAMELEON_NETWORK: Final = "sharednet1"
@@ -46,8 +40,6 @@ DEFAULT_CHAMELEON_SSH_USER: Final = "cc"
 DEFAULT_CHAMELEON_DURATION: Final = 24
 MAX_CHAMELEON_DURATION: Final = 168
 
-#: Sandbox storage on a node the product creates. Every type above has one
-#: disk, its root disk, with nothing mounted beside it (reference API, read
-#: 2026-12-20), so the node's first-boot document binds this folder onto
-#: itself on that disk, as a one-disk machine is prepared by hand.
+#: Sandbox storage on a node the product creates. Every type above has only a root disk, so the
+#: first-boot document binds this folder onto itself there.
 CHAMELEON_SANDBOX_STORAGE_PATH: Final = "/srv/cloud-agent"

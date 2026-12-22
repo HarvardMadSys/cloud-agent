@@ -1,10 +1,4 @@
-"""A heartbeat's answer is made of the policy its own write read.
-
-The write reads the settings, archive policy and agent versions under the beat's
-own lock, so the answer needs no read of its own. A part that does not decode
-is read again once the beat's work is done, and fails only the answer. These
-cases reuse the pool suite's fake store.
-"""
+"""A heartbeat's answer is made of the policy its own write read."""
 
 from __future__ import annotations
 
@@ -27,11 +21,7 @@ from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyErro
 
 
 async def test_a_heartbeat_answers_from_the_policy_its_own_write_read(client, monkeypatch):
-    """The policy the beat's write share-locks is the one the answer is made of.
-
-    Nothing reads it again, and with no agent update waiting, nothing tries
-    to switch one.
-    """
+    """The policy the beat's write share-locks is the one the answer is made of."""
     async_client, store = client
     credential = await _enroll(async_client, store)
     _enabled_archive(store, checkpoints_enabled=False)
@@ -95,16 +85,7 @@ async def test_the_beat_that_switches_an_update_answers_with_what_it_switched_to
 async def test_a_policy_that_does_not_decode_fails_only_the_answer(
     residency_client, part: str, error: type[Exception], message: str
 ):
-    """The beat's own work is done before a policy part that does not decode fails it.
-
-    The heartbeat now reads the policy in its own write. A stored archive
-    policy, set of global settings or record of agent versions that does not
-    decode used to fail only the answer, with the error of its own read, once
-    the beat had extended its residencies and reconciled its observations,
-    and it still does. A beat that cannot read whether an agent update waits
-    still tries to switch one, which reads the updates itself, as every beat
-    did then.
-    """
+    """The beat's own work is done before a policy part that does not decode fails it."""
     client, store = residency_client
     credential = await _enroll(client, store)
     setattr(store, f"{part}_undecodable", True)
@@ -130,13 +111,7 @@ async def test_a_policy_that_does_not_decode_fails_only_the_answer(
 async def test_a_policy_that_does_not_decode_still_lets_the_beat_switch_an_update(
     client, part: str, error: type[Exception]
 ):
-    """The agent update a beat completes switches before the policy fails the answer.
-
-    Until the beat read the policy itself, the switch came before the answer
-    read the policy, and a part that did not decode failed only the answer.
-    Reading the part again first kept every waiting update from switching for
-    as long as it stayed broken.
-    """
+    """The agent update a beat completes switches before the policy fails the answer."""
     async_client, store = client
     credential = await _enroll(async_client, store)
     store.runtime_upgrades["claude-code"] = dict(_TARGET)

@@ -11,7 +11,7 @@ afterEach(cleanup);
 function show(turnActive: boolean) {
   const point = { index: 1, prompt_tokens: 9_000, turn_no: 2 };
   const view = {
-    latest: { point, window_share: null, compacted_after: false, turn_active: turnActive },
+    latest: { point, compacted_after: false, turn_active: turnActive },
     peak: { index: 0, prompt_tokens: 60_000, turn_no: 1 },
     coverage: { attempts_observed: 1, main_requests: 2, subagent_requests: 0 },
   } as unknown as ThreadContextApi;

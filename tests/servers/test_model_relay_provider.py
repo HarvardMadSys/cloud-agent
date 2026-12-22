@@ -49,11 +49,7 @@ _COUNT = "/v1/messages/count_tokens"
 async def test_the_key_goes_as_the_paths_api_takes_it_whatever_the_client_used(
     path, params, carried
 ) -> None:
-    """As the connection's check sent it: ``x-api-key`` to Anthropic, a bearer token elsewhere.
-
-    A client cannot have the key sent another way, which the provider might
-    refuse with a 401 that would read as the key's.
-    """
+    """As the connection's check sent it: ``x-api-key`` to Anthropic, a bearer token elsewhere."""
     store, provider = _Store(), _Provider()
     placeholder = _placeholder()
     credential = f"Bearer {placeholder}" if carried == "authorization" else placeholder
@@ -251,11 +247,7 @@ async def test_a_model_on_an_owners_connection_no_agent_can_use_is_refused(check
 
 
 class _Refusing:
-    """A provider that refuses every relayed request with 401, and answers its listing as told.
-
-    ``listing`` is the status each way of asking for the listing gets, in
-    order; ``None`` is a provider that cannot be reached for it.
-    """
+    """A provider that refuses every relayed request with 401, and answers its listing as told."""
 
     def __init__(self, *listing: int | None) -> None:
         self.requests: list[httpx.Request] = []

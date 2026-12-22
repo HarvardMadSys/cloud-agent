@@ -1,15 +1,4 @@
-"""The runner's event uploads, in batches.
-
-Part of the worker surface (:mod:`cloud_agent.api.worker`), fenced the same
-way: the worker token names the attempt and its lease generation, and an
-attempt that lost its lease is answered 409. A runner sends its events in
-batches, one transaction each.
-
-The answer also says whether the job's owner has asked it to stop, read in the
-append's own transaction. A runner uploads every few hundred milliseconds while
-its turn's output flows, so it learns of a Stop from this answer well before
-its next heartbeat.
-"""
+"""The runner's event uploads, in batches, fenced like :mod:`cloud_agent.api.worker`."""
 
 from __future__ import annotations
 
@@ -20,7 +9,7 @@ from fastapi import APIRouter, Depends, Header, Response
 from cloud_agent.api._body_limits import HostBodyLimitRoute
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.worker import _lease_lost, _worker_claims
-from cloud_agent.schemas import (
+from cloud_agent.schemas.events import (
     WorkerEventBatchRequest,
     WorkerEventBatchResponse,
     WorkerEventRequest,
@@ -65,8 +54,7 @@ async def worker_notify_question_change(
     claims = _worker_claims(authorization, job_id)
     notified = await job_store.attempt_commands.notify_question_change(
         job_id=job_id,
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
     )
     if not notified:
         raise _lease_lost()
@@ -84,36 +72,29 @@ async def worker_append_events(
     authorization: str | None = Header(None),
     store: _EventStorage | None = Depends(get_storage),
 ) -> WorkerEventBatchResponse:
-    """Append normalized events, oldest first, in one fenced transaction.
+    """Append events, oldest first, in one fenced transaction.
 
-    One token check, one lease check and one commit for the batch. Every event
-    is stored or none is, and a replayed ``event_seq`` answers with the stored
-    event's id, so a batch whose answer was lost is sent again whole.
+    A replayed ``event_seq`` succeeds. The answer says whether the owner asked to stop.
     """
     job_store = require_store(store)
     claims = _worker_claims(authorization, job_id)
     appended = await job_store.attempt_commands.append_events(
-        attempt_id=claims["attempt_id"],
-        lease_generation=claims["lease_generation"],
+        **claims,
         events=[(event.event_type, event.payload, event.event_seq) for event in body.events],
     )
     if appended is None:
         raise _lease_lost()
-    # After the commit and in the batch's order: the receipt has its own
-    # fenced transaction, which locks the job.
+    # After the commit: the receipt has its own fenced transaction, which locks the job.
     for event in body.events:
         await _record_environment_preparation(job_store, job_id, claims, event)
         await _record_listed_models(job_store, job_id, claims, event)
         await _record_session_title(job_store, job_id, claims, event)
-    return WorkerEventBatchResponse(
-        event_ids=appended.event_ids, cancel_requested=appended.cancel_requested
-    )
+    return WorkerEventBatchResponse(cancel_requested=appended.cancel_requested)
 
 
 async def _record_environment_preparation(
     job_store: _EventStorage, job_id: str, claims: dict[str, Any], event: WorkerEventRequest
 ) -> None:
-    """Keep an environment's preparation receipt once its event is stored."""
     if (
         event.event_type == "lifecycle"
         and event.payload
@@ -127,13 +108,6 @@ async def _record_environment_preparation(
 async def _record_listed_models(
     job_store: _EventStorage, job_id: str, claims: dict[str, Any], event: WorkerEventRequest
 ) -> None:
-    """Keep the models a subscription CLI listed for the job's owner, once its event is stored.
-
-    Only the model ids among what was reported, at most as many as a model
-    connection lists; a report of none, or for an agent with no vendor,
-    changes nothing. The store hears it only for a job on that agent's
-    subscription.
-    """
     payload = event.payload
     if event.event_type != "lifecycle" or not payload or payload.get("phase") != MODELS_LISTED:
         return
@@ -145,8 +119,7 @@ async def _record_listed_models(
     if models:
         await job_store.subscription_models.record_listed_models(
             job_id=job_id,
-            attempt_id=claims["attempt_id"],
-            lease_generation=claims["lease_generation"],
+            **claims,
             runtime=str(runtime),
             models=models,
         )
@@ -155,12 +128,6 @@ async def _record_listed_models(
 async def _record_session_title(
     job_store: _EventStorage, job_id: str, claims: dict[str, Any], event: WorkerEventRequest
 ) -> None:
-    """Name the conversation after the name its agent gave the session, once its event is stored.
-
-    The name is tidied as a title first; one with no word left changes
-    nothing. The store keeps it from the turn's live attempt, over the
-    prompt's title or an earlier agent name only.
-    """
     payload = event.payload
     if event.event_type != "lifecycle" or not payload or payload.get("phase") != SESSION_TITLE:
         return
@@ -168,7 +135,6 @@ async def _record_session_title(
     if title is not None:
         await job_store.conversation_commands.adopt_agent_title(
             job_id=job_id,
-            attempt_id=claims["attempt_id"],
-            lease_generation=claims["lease_generation"],
+            **claims,
             title=title,
         )

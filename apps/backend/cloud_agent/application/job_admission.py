@@ -23,10 +23,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.binding_aliases import binding_aliases, default_alias
 from cloud_agent.mcp.models import ToolPolicy
 from cloud_agent.mcp.registry import resolve_connection
-from cloud_agent.schemas import (
-    BASE_REF_METADATA_KEY,
-    RESET_REASONING_EFFORT,
-)
+from cloud_agent.schemas.jobs import BASE_REF_METADATA_KEY, RESET_REASONING_EFFORT
 from cloud_agent.settings import integer_setting
 from cloud_agent.skills.models import SkillError
 from cloud_agent.skills.selection import resolve_skills
@@ -50,7 +47,7 @@ if TYPE_CHECKING:
         SkillRepository,
         SourceControlRepository as SourceControlPort,
     )
-    from cloud_agent.schemas import AgentJobCreate
+    from cloud_agent.schemas.jobs import AgentJobCreate
 
 
 #: The routes' logger name, which the deployment's log pipeline selects on.

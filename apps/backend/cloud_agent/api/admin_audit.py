@@ -1,15 +1,4 @@
-"""The admin audit trail, read back for the Audit log page.
-
-What is recorded, and how each action is filed, is declared once in
-:mod:`cloud_agent.domain.audit`. This route answers "who did what, to whom,
-with what result": newest first, a page at a time, by default only what
-people did — an administrator's session, a named admin token an administrator
-owns, or break-glass access — and on request everything, the automation, the
-control plane's own policy and accounts changing themselves included. It
-narrows to one filter, one affected user or one target, one action, a stretch
-of time, and text in who acted, what was acted on or anywhere in the row; the
-page's export reads the same pages.
-"""
+"""The admin audit trail (:mod:`cloud_agent.domain.audit`), read back for the Audit log page."""
 
 from __future__ import annotations
 
@@ -28,20 +17,17 @@ from cloud_agent.domain.audit import (
     audit_action,
 )
 from cloud_agent.ports import AuditLogQueries  # noqa: TC001 — FastAPI resolves this at runtime.
-from cloud_agent.schemas import (
+from cloud_agent.schemas.audit import (
     AdminAuditLogEntry,
     AdminAuditLogResponse,
     AuditActorToken,
     AuditWriteFailures,
 )
 
-#: The most entries one page may ask for.
 MAX_PAGE = 100
 
-#: How far back the page's "audit writes failed" notice looks.
 FAILURE_WINDOW = timedelta(days=7)
 
-#: The longest text a text filter takes.
 MAX_TEXT = 200
 
 
@@ -199,8 +185,7 @@ async def list_admin_audit_log(
         since=since,
         until=until,
         before_id=before,
-        # One more than asked for says whether an older page exists without
-        # counting the whole table.
+        # One more than asked for says whether an older page exists.
         limit=limit + 1,
     )
     page = rows[:limit]

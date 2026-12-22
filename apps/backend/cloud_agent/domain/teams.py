@@ -1,13 +1,6 @@
 """Team membership vocabulary, limits and refusals, independent of storage and HTTP.
 
-A team is a set of accounts with exactly one owner. Besides membership, a
-team owns environments its members share (see
-``storage/repositories/environments/``); threads and sandboxes stay each
-member's own. See ``docs/agents/specs/2026-10-15-team-shared-workspace-design.zh-CN.md``.
-
-Every refusal here carries a stable ``code`` the API returns as the error type,
-so a client can tell "the team changed under you" from "you are not the owner"
-without parsing a sentence.
+A team is a set of accounts with exactly one owner; it also owns environments its members share.
 """
 
 from __future__ import annotations
@@ -23,12 +16,10 @@ if TYPE_CHECKING:
 MAX_TEAM_NAME_CHARS = 80
 #: Active members one team may have, the owner included. Approval refuses past it.
 MAX_TEAM_MEMBERS = 50
-#: Live teams an account may already own and still create another. Checked on
-#: creation only: a transfer can hand someone a team past it.
+#: Live teams an account may own and still create another. A transfer can go past it.
 MAX_OWNED_TEAMS = 20
 #: Unexpired, unclaimed invitations one team may have outstanding.
 MAX_OPEN_INVITATIONS = 20
-#: How long a link stays claimable, and how long the owner has to decide.
 INVITATION_TTL = timedelta(hours=24)
 #: Rows one listing returns; older invitations and requests age out of view.
 LISTING_LIMIT = 50
@@ -51,7 +42,6 @@ class TeamError(Exception):
     code = "team_error"
 
     def __init__(self, message: str, *, code: str | None = None) -> None:
-        """Keep a user-readable sentence and, optionally, a narrower code."""
         super().__init__(message)
         self.message = message
         if code is not None:
@@ -61,8 +51,7 @@ class TeamError(Exception):
 class TeamNotFound(TeamError):
     """The team, or the row inside it, does not exist for this caller.
 
-    Also raised when the caller is not an active member, so team ids cannot be
-    probed for existence across accounts.
+    Also raised when the caller is not an active member, so team ids cannot be probed.
     """
 
     code = "not_found"
@@ -81,11 +70,7 @@ class TeamConflict(TeamError):
 
 
 class InvitationUnavailable(TeamError):
-    """The link is unknown, expired, revoked, or already claimed by someone else.
-
-    One refusal for all four: whoever holds a dead link learns only that it is
-    dead, not whether it ever existed.
-    """
+    """The link is unknown, expired, revoked or claimed: one refusal, which says no more."""
 
     code = "invitation_unavailable"
 
@@ -167,9 +152,6 @@ class AuditRecord:
     created_at: datetime
 
 
-# ── The platform administrator's read-only view ─────────────────────────────
-
-
 @dataclass(frozen=True)
 class AdminTeamRecord:
     """One team as the platform administrator sees it, deleted ones included."""
@@ -221,10 +203,9 @@ class AdminTeamDetail:
     """Everything the administrator's team page shows, read in one snapshot."""
 
     team: AdminTeamRecord
-    #: Every active member, and the :data:`LISTING_LIMIT` latest departures.
+    #: Active members, and the :data:`LISTING_LIMIT` latest departures.
     members: list[AdminMemberRecord]
     join_requests: list[ApplicantRecord]
-    #: Invitations by status: open, expired, claimed and revoked.
     invitations: dict[str, int]
-    #: Every membership that ended, listed in ``members`` or not.
+    #: Every membership that ended, listed or not.
     departed_count: int

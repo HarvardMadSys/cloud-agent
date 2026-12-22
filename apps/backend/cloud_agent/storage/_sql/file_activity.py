@@ -255,7 +255,6 @@ FILE_ACTIVITY_EVENT_SQL = rf"""
            result.id AS result_id,
            (result.payload->>'is_error')::boolean AS result_error,
            result.payload->>'native_tool_status' AS result_status,
-           left(COALESCE(result.payload->>'content', ''), 4000) AS result_content,
            -- The result with its bulky string values emptied, for image
            -- evidence. The string token is JSON's own grammar, so valid input
            -- stays valid and malformed input stays malformed for json.loads.
@@ -292,6 +291,13 @@ FILE_ACTIVITY_CWD_SQL = """
       AND length(e.payload->>'cwd') <= 4096
     ORDER BY e.attempt_id, e.id
 """
+
+__all__ = [
+    "ACTION_TOOL_NAMES",
+    "FILE_ACTIVITY_CWD_SQL",
+    "FILE_ACTIVITY_EVENT_SQL",
+    "line_count_sql",
+]
 
 FILE_ACTIVITY_COVERAGE_SQL = """
     /* file_activity_coverage */

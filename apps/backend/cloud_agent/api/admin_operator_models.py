@@ -1,33 +1,10 @@
 """Admin routes for the models this deployment provides.
 
-A provided connection is the deployment's own inference endpoint: a name, a
-Base URL and the deployment's key, offered to every admitted owner without
-any setup of theirs. Its models are the ones the provider lists for that key,
-in the provider's order, with the prices that listing gives: the provider,
-not this form, decides what the deployment offers, and an administrator
-limits it by limiting the key. Creating one, and an edit that changes its key
-or Base URL, reads the listing and verifies every model inside the same
-request, and writes nothing unless at least one has an agent that can use
-it; a model no agent can use is kept with its facts and offered to nobody.
-Refreshing reads the listing again with the stored key.
-
-The key is write-only, encrypted under the settings root key in a domain of
-its own, and leaves the control plane in no claim, residency, response, log
-or audit row: turns reach the provider through the model relay. It goes only
-to the Base URL it was saved with: an edit that changes the Base URL must
-send the key again. Nothing here limits what an owner may use; the
-provider's own budget on the key does.
-
-A new connection is disabled. A new Base URL, disabling and deleting close
-every member process still running on the old state. A new key does not: no
-process holds the key.
-
-An administrator may describe each model in a few words and recommend some
-(``PUT …/model-notes``), for owners choosing one in the composer's Model
-menu. The notes are the administrator's alone: nothing is read from the
-provider for them, and a model the key stops listing takes its note along.
-
-Every write is recorded in the admin audit trail; a key is never in it.
+A provided connection is the deployment's own endpoint and key, offered to every admitted owner;
+its models and prices are what the provider lists for that key. The key is write-only, leaves
+the control plane in no claim, response, log or audit row, and goes only to the Base URL it was
+saved with. A new Base URL, disabling and deleting close every member process still running on
+the old state; a new key does not, as no process holds it.
 """
 
 from __future__ import annotations
@@ -46,7 +23,7 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
-from cloud_agent.api.errors import typed_error
+from cloud_agent.api.errors import error_detail, typed_error
 from cloud_agent.api.model_connections import (
     _VERIFY_RESPONSES,
     ModelStatusView,
@@ -78,14 +55,14 @@ from cloud_agent.application.operator_models import (
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.model_connections import ModelConnectionConflict, taken_model
 from cloud_agent.domain.operator_models import listed_context_length, listed_prices, model_notes
-from cloud_agent.schemas import (
+from cloud_agent.schemas.config import ProvidedModelNote
+from cloud_agent.schemas.operator_models import (
     OperatorModelConnectionList,
     OperatorModelConnectionView,
     OperatorModelNotesUpdate,
     OperatorModelPrices,
     OperatorModelUsageResponse,
     OperatorModelUsageRow,
-    ProvidedModelNote,
 )
 from cloud_agent_shared.model_connections import (
     MAX_API_KEY_CHARS,
@@ -103,7 +80,6 @@ if TYPE_CHECKING:
         OperatorModelRepository,
     )
 
-#: The most usage rows one answer carries, and the longest range it covers.
 _MAX_USAGE_ROWS = 2000
 _MAX_USAGE_DAYS = 92
 
@@ -128,17 +104,11 @@ class OperatorModelConnectionCreate(_Fields):
 
     name: str = Field(..., max_length=200)
     base_url: str = Field(..., max_length=1024)
-    #: Write-only: encrypted before it is stored and never answered.
     api_key: str = Field(..., max_length=MAX_API_KEY_CHARS + 64, repr=False)
 
 
 class OperatorModelConnectionUpdate(_Fields):
-    """Change some fields; an omitted field keeps its value. ``api_key`` rotates the key.
-
-    A new key or Base URL reads the provider's listing again and verifies
-    every model it lists before anything is saved. A new Base URL needs
-    ``api_key`` sent with it, even when the key itself is unchanged.
-    """
+    """Change some fields; an omitted field keeps its value. ``api_key`` rotates the key."""
 
     name: str | None = Field(None, max_length=200)
     base_url: str | None = Field(None, max_length=1024)
@@ -231,11 +201,7 @@ def _changed() -> HTTPException:
 
 
 async def _model_taken(store: _Storage, models: list[str], *, other_than: str = "") -> None:
-    """Refuse a model another provided connection lists, before anything is verified.
-
-    Each model id is provided by one connection at most, so an owner's
-    composer never lists one name twice.
-    """
+    """Refuse a model another provided connection lists, before anything is verified."""
     rows = await store.operator_models.list_operator_connections()
     taken = taken_model(models, rows, other_than=other_than)
     if taken is None:
@@ -243,13 +209,11 @@ async def _model_taken(store: _Storage, models: list[str], *, other_than: str = 
     model, name = taken
     raise HTTPException(
         409,
-        {
-            "error": {
-                "type": "operator_model_model_taken",
-                "message": f"{model} is already provided by {name}.",
-                "taken": {"model": model, "connection": name},
-            }
-        },
+        error_detail(
+            "operator_model_model_taken",
+            f"{model} is already provided by {name}.",
+            taken={"model": model, "connection": name},
+        ),
     )
 
 
@@ -259,11 +223,7 @@ async def _name_taken(store: _Storage, name: str, *, other_than: str = "") -> bo
 
 
 async def _listing(*, base_url: str, api_key: str) -> list[ListedModel]:
-    """What the provider lists for this key, or the refusal that saves nothing.
-
-    A provider whose key lists more than ``MAX_MODELS`` models is refused
-    rather than cut short: which ones to offer is the key's to say.
-    """
+    """What the provider lists for this key, or the refusal that saves nothing."""
     try:
         listed = await discover_listing(base_url=base_url, api_key=api_key)
     except CheckStop as stop:
@@ -305,10 +265,7 @@ async def _store_listing(store: _Storage, connection_id: str, listed: list[Liste
 
 
 async def _verified(*, base_url: str, api_key: str, models: list[str]) -> dict[str, dict[str, Any]]:
-    """Every model's facts at this endpoint, or the HTTP refusal that saves nothing.
-
-    Refused only when no model has an agent that can use it.
-    """
+    """Every model's facts at this endpoint, or the HTTP refusal that saves nothing."""
     try:
         return await verify_endpoint(base_url=base_url, api_key=api_key, models=models, every=False)
     except VerificationTimedOut:
@@ -320,16 +277,11 @@ async def _verified(*, base_url: str, api_key: str, models: list[str]) -> dict[s
     except VerificationRefused as refused:
         raise HTTPException(
             422,
-            {
-                "error": {
-                    "type": "model_connection_verification_failed",
-                    "message": "No model this key lists could be verified for any agent. "
-                    "Nothing was saved.",
-                    "models": [
-                        ModelStatusView(**status).model_dump() for status in refused.statuses
-                    ],
-                }
-            },
+            error_detail(
+                "model_connection_verification_failed",
+                "No model this key lists could be verified for any agent. Nothing was saved.",
+                models=[ModelStatusView(**status).model_dump() for status in refused.statuses],
+            ),
         ) from None
 
 
@@ -345,7 +297,6 @@ async def _audit(
         store,
         get_client_ip(request),
         action,
-        None,
         {"connection_id": row["id"], "name": row["name"], **(details or {})},
         actor_id=actor,
     )
@@ -378,11 +329,7 @@ async def create_connection(
     actor: str = Depends(verify_admin_access),
     store: _Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionView:
-    """Read what the key lists, verify it, then add the connection, disabled.
-
-    Nothing is stored when the listing cannot be read, lists nothing or more
-    than ``MAX_MODELS``, or no model it lists has an agent that can use it.
-    """
+    """Read what the key lists, verify it, then add the connection, disabled."""
     _require_enabled()
     store = require_store(store)
     cipher = _cipher()
@@ -438,21 +385,16 @@ async def update_connection(
 ) -> OperatorModelConnectionView:
     """Rename, rotate the key of, move, enable or disable a provided connection.
 
-    A new key or Base URL reads the provider's listing with it and verifies
-    every model it lists; the edit is committed only if that passes and the
-    connection did not change meanwhile (409). A new Base URL is accepted only
-    with the key sent alongside it, the stored one included (422
-    ``operator_model_connection_key_required`` otherwise): the stored key is
-    never sent to an endpoint it was not saved with. A field sent with the
-    value it already has is not a change.
+    A new key or Base URL verifies every model it lists before anything is saved. A new Base URL
+    needs the key sent alongside it, the stored one included.
     """
     store = require_store(store)
     row = await _live(store, connection_id)
     requested: dict[str, Any] = body.model_dump(exclude_unset=True, include={"name", "base_url"})
     base_url = requested.get("base_url") or row["base_url"]
     if base_url != row["base_url"] and body.api_key is None:
-        # Checked before any provider call: a different endpoint gets only a
-        # key the administrator entered for it.
+        # Checked before any provider call: the stored key is never sent to an endpoint it was
+        # not saved with.
         raise typed_error(
             422,
             "operator_model_connection_key_required",
@@ -506,13 +448,7 @@ async def refresh_models(
     actor: str = Depends(verify_admin_access),
     store: _Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionView:
-    """Read the provider's listing again with the stored key, and follow it.
-
-    A model the key now lists is verified and added, one it no longer lists
-    is removed, and every model's prices and context size are read again. For a key whose
-    models were changed at the provider. Nothing is saved unless the listing
-    could be read and every added model was verified.
-    """
+    """Read the provider's listing again with the stored key, and follow it."""
     _require_enabled()
     store = require_store(store)
     row = await _live(store, connection_id)
@@ -536,14 +472,7 @@ async def set_model_notes(
     actor: str = Depends(verify_admin_access),
     store: _Storage | None = Depends(get_storage),
 ) -> OperatorModelConnectionView:
-    """Say what each model is for, and recommend some, for owners choosing one.
-
-    Replaces every note at once: a model left out has none afterwards. Each
-    note must name a model the connection lists (422
-    ``operator_model_note_unknown_model`` otherwise). Nothing reaches the
-    provider and no running process is closed: owners see the notes the next
-    time their composer reads its choices.
-    """
+    """Say what each model is for, and recommend some; replaces every note at once."""
     store = require_store(store)
     row = await _live(store, connection_id)
     unknown = sorted(set(body.notes) - set(row["models"]))
@@ -578,10 +507,7 @@ async def set_model_notes(
 async def _commit(
     store: _Storage, row: dict[str, Any], plan: EditPlan, settings: dict[str, Any]
 ) -> dict[str, Any]:
-    """Apply an edit: what it adds is verified first, the rest needs no provider call.
-
-    Enabling is applied after a verified part committed.
-    """
+    """Apply an edit: what it adds is verified first, the rest needs no provider call."""
     connection_id = row["id"]
     changes = {**plan.changes, **settings}
     if plan.verify:
@@ -667,10 +593,7 @@ async def delete_connection(
     actor: str = Depends(verify_admin_access),
     store: _Storage | None = Depends(get_storage),
 ) -> Response:
-    """Delete a provided connection: its key is erased and its running processes are closed.
-
-    Turns that name it are refused from now on, never moved elsewhere.
-    """
+    """Delete a provided connection: its key is erased and its running processes are closed."""
     store = require_store(store)
     row = await _live(store, connection_id)
     await store.operator_models.delete_operator_connection(connection_id=connection_id)
@@ -696,13 +619,7 @@ async def usage(
     end: date | None = Query(None, alias="to"),
     store: _Storage | None = Depends(get_storage),
 ) -> OperatorModelUsageResponse:
-    """What each account used of each model per UTC day, and what it cost.
-
-    Read outside the sandbox, from the provider's own answers: the requests it
-    served, the tokens each answer said it used, and those tokens at the
-    model's listed prices at the time. Not the provider's bill. The last seven days
-    when no range is given, and at most ``_MAX_USAGE_DAYS`` of them.
-    """
+    """What each account used of each model per UTC day, at the listed prices of the time."""
     store = require_store(store)
     await _live(store, connection_id)
     today = datetime.now(UTC).date()

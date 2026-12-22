@@ -95,7 +95,7 @@ def _build_app(store, *, role: str = "admin", claim_auth: bool = True):
     # Override identity only; every request still exercises account admission.
     app.dependency_overrides[authenticate_agent_owner] = lambda: identity
     if claim_auth:
-        app.dependency_overrides[worker.verify_claiming_host] = lambda: {
+        app.dependency_overrides[worker.authenticate_host] = lambda: {
             "host": "runner-test",
             "credential_hash": "test-credential-hash",
         }
