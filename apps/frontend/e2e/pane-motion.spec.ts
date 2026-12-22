@@ -35,7 +35,8 @@ async function watchMotion(page: Page) {
       window.started.push({
         on: this.id || this.getAttribute('data-side-pane') || this.className.toString(),
         moves:
-          typeof first?.transform === 'string' && !/\(0(px)?(, 0(px)?)?\)/.test(first.transform),
+          first?.translate !== undefined ||
+          (typeof first?.transform === 'string' && !/\(0(px)?(, 0(px)?)?\)/.test(first.transform)),
         duration: typeof options === 'object' ? options.duration : options,
       });
       if (window.hold !== null) {
@@ -66,9 +67,11 @@ async function release(page: Page) {
   });
 }
 
-/** Where the conversation, the composer and the workspace are drawn. */
+/** Where the conversation, the composer and the workspace are drawn, once laid out. */
 function drawn(page: Page) {
-  return page.evaluate(() => {
+  return page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
     const at = (selector: string) => {
       const element = document.querySelector<HTMLElement>(selector);
       if (!element?.getClientRects().length) return null;
@@ -137,7 +140,7 @@ test.describe('beside the conversation', () => {
     expect(opened.column.left).toBeLessThan(closed.column.left - 50);
     expect(opened.pane!.right).toBe(1440);
     expect(start.pane!.left - opened.pane!.left).toBeCloseTo(24, 0);
-    await expect(page.locator('[data-conversation] > *')).toHaveCSS('transform', 'none');
+    await expect(page.locator('[data-conversation] > *')).toHaveCSS('translate', 'none');
     await expect(workspace(page)).toHaveCSS('transform', 'none');
 
     await hold(page, 60);
@@ -161,6 +164,65 @@ test.describe('beside the conversation', () => {
     await settled(page.locator('body'));
     expect(await drawn(page)).toEqual(closed);
     expect(await page.evaluate(() => window.shifts)).toBeLessThan(0.02);
+  });
+
+  test('in a long transcript only what is in view is moved, and all of it is', async ({
+    page,
+    request,
+  }) => {
+    const source = Array.from({ length: 200 }, (_, index) => ({
+      id: index + 1,
+      seq: index + 1,
+      attempt_id: 1,
+      job_id: 'source',
+      turn_no: 1,
+      created_at: '2026-10-17T00:00:05Z',
+      event_type: 'message',
+      payload: {
+        text: `Part ${index}. ${'A line of the reply. '.repeat(24)}`,
+        usage_id: `m${index}`,
+      },
+    }));
+    await request.post('/__fixture/config', { data: { threadEvents: { source } } });
+    await page.addInitScript(() =>
+      localStorage.setItem('agents.transcript.presentation.default:browser-owner', 'detailed'),
+    );
+    await open(page);
+    /** Where each paragraph on screen is drawn, and the tallest thing being moved. */
+    const read = () =>
+      page.evaluate(async () => {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        const scroller = document.querySelector('[data-conversation]')!;
+        const view = scroller.getBoundingClientRect();
+        const lefts = [...scroller.querySelectorAll('p')]
+          .map((paragraph) => paragraph.getBoundingClientRect())
+          .filter((box) => box.height > 0 && box.bottom > view.top && box.top < view.bottom)
+          .map((box) => Math.round(box.left));
+        const moved = window.held
+          .map((animation) => (animation.effect as KeyframeEffect).target!)
+          .filter((target) => scroller.contains(target))
+          .map((target) => target.getBoundingClientRect().height);
+        return {
+          lefts: [...new Set(lefts)],
+          tallest: Math.max(0, ...moved),
+          all: scroller.scrollHeight,
+        };
+      });
+    const closed = await read();
+    expect(closed.all).toBeGreaterThan(9000);
+    expect(closed.lefts).toHaveLength(1);
+
+    await hold(page, 0);
+    await toggle(page).click();
+    const start = await read();
+    expect(start.lefts).toEqual(closed.lefts);
+    expect(start.tallest).toBeGreaterThan(0);
+    expect(start.tallest).toBeLessThan(1800);
+    await release(page);
+    await settled(page.locator('body'));
+    const [left] = (await read()).lefts;
+    expect(left).toBeLessThan(closed.lefts[0]);
   });
 
   test('toggled midway, everything turns round from where it is drawn', async ({ page }) => {

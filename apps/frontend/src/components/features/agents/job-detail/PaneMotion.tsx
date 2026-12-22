@@ -31,9 +31,9 @@ import type { JobDetailPanels } from './useJobDetailPanels';
 
 /** Names a pane of the row, so that this finds it: a child of the row, whose value is its name. */
 const SIDE_PANE = 'data-side-pane';
-/** Marks the conversation's scroller, whose content is the column that slides. */
+/** Marks the conversation's scroller. Its one child is the column that slides. */
 const CONVERSATION = 'data-conversation';
-/** While the column slides, what it draws past the scroller's edge is not a reason to scroll. */
+/** While the conversation slides, what is drawn past the scroller's edge does not scroll it. */
 const GLIDING = 'data-gliding-x';
 
 /** A pane beside the conversation, a sheet over the page, or the whole window. */
@@ -64,11 +64,57 @@ function placeOf(pane: HTMLElement): Place {
   return getComputedStyle(pane).position === 'fixed' ? 'sheet' : 'beside';
 }
 
+/** The column, or a part of it, taller than this many views is slid by what is in it. */
+const TALL_VIEWS = 2;
+
+interface Glide {
+  scroller: HTMLElement;
+  parts: HTMLElement[];
+  animations: Animation[];
+  /** What was too tall to slide itself, and may cut what slides in it (`overflow-clip-margin`). */
+  opened: HTMLElement[];
+}
+
+/** How far right a slide has `part`. It is not a `transform`: a row's own glide uses that. */
+function slidBy(part: HTMLElement): number {
+  return Number.parseFloat(getComputedStyle(part).translate) || 0;
+}
+
+/**
+ * What of `parent` slides: its parts in view, and in one much taller than the view, the parts of
+ * that. The browser paints all of what it moves, so sliding a long transcript whole costs a frame.
+ * Null where `parent` can only move whole, as a long paragraph.
+ */
+function partsInView(
+  parent: HTMLElement,
+  view: DOMRect,
+  opened: HTMLElement[],
+): HTMLElement[] | null {
+  const parts: HTMLElement[] = [];
+  for (const node of parent.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim()) return null;
+    if (!(node instanceof HTMLElement)) continue;
+    const box = node.getBoundingClientRect();
+    if (box.height === 0 || box.bottom <= view.top || box.top >= view.bottom) continue;
+    if (getComputedStyle(node).display === 'inline') return null;
+    const inner = isTall(box, view) ? partsInView(node, view, opened) : null;
+    if (inner) opened.push(node);
+    parts.push(...(inner ?? [node]));
+  }
+  return parts;
+}
+
+function isTall(box: DOMRect, view: DOMRect): boolean {
+  return box.height > view.height * TALL_VIEWS;
+}
+
 /** The motion of one row of panes: what is moving in it, and each turn to a new state. */
 class PaneMotionController {
   private readonly entering = new Map<HTMLElement, Animation[]>();
   private readonly leaving = new Map<string, Leaving>();
-  private glide: { column: HTMLElement; animation: Animation } | null = null;
+  private glide: Glide | null = null;
+  /** The slide waiting for the page to be laid out, and where the column was drawn before it. */
+  private due: { from: number; observer: ResizeObserver } | null = null;
 
   constructor(private readonly row: HTMLElement) {}
 
@@ -92,7 +138,28 @@ class PaneMotionController {
       const moving = this.leaving.has(name) || this.entering.has(pane);
       panes.set(name, { ...drawn, place: placeOf(pane), moving });
     }
-    return { scope, view, panes, column: this.column()?.getBoundingClientRect().left ?? null };
+    return { scope, view, panes, column: this.columnLeft() };
+  }
+
+  /** Where the conversation's column is drawn. */
+  private columnLeft(): number | null {
+    if (this.due) return this.due.from;
+    const column = this.column();
+    if (!column) return null;
+    const [part] = this.glide?.parts ?? [];
+    const { left } = column.getBoundingClientRect();
+    return part && part !== column ? left + slidBy(part) : left;
+  }
+
+  /** The panes the page now has open, by name, without one there only to be seen leaving. */
+  private shown(seen: Seen): Map<string, HTMLElement> {
+    const shown = new Map<string, HTMLElement>();
+    for (const pane of this.panes()) {
+      const name = pane.getAttribute(SIDE_PANE) ?? '';
+      const putBack = this.leaving.get(name)?.putBack && pane === seen.panes.get(name)?.element;
+      if (!pane.hidden && !putBack) shown.set(name, pane);
+    }
+    return shown;
   }
 
   turn(seen: Seen, { scope, view }: PanePage) {
@@ -100,12 +167,7 @@ class PaneMotionController {
       this.stop();
       return;
     }
-    const shown = new Map<string, HTMLElement>();
-    for (const pane of this.panes()) {
-      const name = pane.getAttribute(SIDE_PANE) ?? '';
-      const putBack = this.leaving.get(name)?.putBack && pane === seen.panes.get(name)?.element;
-      if (!pane.hidden && !putBack) shown.set(name, pane);
-    }
+    const shown = this.shown(seen);
     // First what left: nothing may measure the page before it is drawn again.
     for (const [name, was] of seen.panes) {
       if (!shown.has(name) && !this.leaving.has(name)) this.leave(name, was);
@@ -120,7 +182,8 @@ class PaneMotionController {
       if (!was || returning) this.enter(pane, was);
       else if (was.place !== placeOf(pane)) this.crossfade(pane, was);
     }
-    if (seen.view === view) this.slideColumn(seen.column);
+    this.settleColumn();
+    if (seen.view === view && seen.column !== null) this.slide(seen.column);
   }
 
   private track(pane: HTMLElement, animations: Animation[]) {
@@ -187,36 +250,73 @@ class PaneMotionController {
     this.leaving.set(name, leaving);
   }
 
-  private slideColumn(from: number | null) {
-    this.settleColumn();
+  /**
+   * Slides the column from where it was drawn. A tall one waits for the transcript to put its
+   * reader back (`useConversationScroll`, whose observer was made earlier and so answers first),
+   * still before the paint: only then is it known what is in view.
+   */
+  private slide(from: number) {
     const column = this.column();
     const scroller = column?.parentElement;
-    if (!column || !scroller || from === null || !motionAllowed(column)) return;
-    const by = from - column.getBoundingClientRect().left;
+    if (!column || !scroller || !motionAllowed(column)) return;
+    const tall = isTall(column.getBoundingClientRect(), scroller.getBoundingClientRect());
+    if (!tall || typeof ResizeObserver === 'undefined') {
+      this.slideColumn(column, scroller, from);
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      observer.disconnect();
+      this.due = null;
+      this.slideColumn(column, scroller, from);
+    });
+    this.due = { from, observer };
+    observer.observe(column);
+  }
+
+  private slideColumn(column: HTMLElement, scroller: HTMLElement, from: number) {
+    const box = column.getBoundingClientRect();
+    const by = from - box.left;
     // A popup open in the column is placed against the window, which a column
     // with a transform would take the place of.
     if (Math.abs(by) < 1 || column.querySelector('[aria-haspopup][aria-expanded="true"]')) return;
-    const animation = column.animate(
-      [{ transform: `translateX(${by}px)` }, { transform: 'translateX(0)' }],
-      { duration: UI_DURATION_SMOOTH_MS, easing: UI_SPRING_SMOOTH },
+    const opened: HTMLElement[] = [];
+    const view = scroller.getBoundingClientRect();
+    const inner = isTall(box, view) ? partsInView(column, view, opened) : null;
+    const parts = inner ?? [column];
+    const animations = parts.map((part) =>
+      part.animate([{ translate: `${by}px` }, { translate: '0px' }], {
+        duration: UI_DURATION_SMOOTH_MS,
+        easing: UI_SPRING_SMOOTH,
+      }),
     );
-    this.glide = { column, animation };
+    const glide = { scroller, parts, animations, opened };
+    this.glide = glide;
     scroller.setAttribute(GLIDING, '');
+    for (const part of opened) part.style.setProperty('overflow-clip-margin', '100vw');
     // What floats over the column keeps to the scroller's edges, and its place there is new.
     for (const layer of scroller.parentElement?.children ?? []) {
       if (layer !== scroller) this.fade(layer as HTMLElement, 0);
     }
-    const done = () => {
-      if (this.glide?.animation === animation) this.settleColumn();
-    };
-    animation.finished.then(done, done);
+    // The reader's own scrolling brings in parts that are not sliding.
+    const settle = () => this.settleColumn();
+    scroller.addEventListener('wheel', settle, { passive: true, once: true });
+    scroller.addEventListener('touchmove', settle, { passive: true, once: true });
+    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+      scroller.removeEventListener('wheel', settle);
+      scroller.removeEventListener('touchmove', settle);
+      if (this.glide === glide) this.settleColumn();
+    });
   }
 
   private settleColumn() {
+    this.due?.observer.disconnect();
+    this.due = null;
     const glide = this.glide;
     this.glide = null;
-    glide?.column.parentElement?.removeAttribute(GLIDING);
-    glide?.animation.cancel();
+    if (!glide) return;
+    glide.scroller.removeAttribute(GLIDING);
+    for (const part of glide.opened) part.style.removeProperty('overflow-clip-margin');
+    for (const animation of glide.animations) animation.cancel();
   }
 
   /**
@@ -225,7 +325,7 @@ class PaneMotionController {
    * window's place for as long as it moved.
    */
   settleAround(target: Element) {
-    if (this.glide?.column.contains(target)) this.settleColumn();
+    if (this.column()?.contains(target)) this.settleColumn();
     for (const pane of [...this.entering.keys()]) {
       if (pane.contains(target)) this.cancelEntrance(pane);
     }

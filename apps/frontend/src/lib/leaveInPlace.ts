@@ -97,6 +97,17 @@ export interface LeaveOptions {
   onEnd?: () => void;
 }
 
+/** Something above the element may be what it is placed against, instead of the window. */
+function correctPlace({ element, left, top }: Drawn) {
+  const at = element.getBoundingClientRect();
+  const { x, y } = movedBy(getComputedStyle(element));
+  const right = left - (at.left - x);
+  const down = top - (at.top - y);
+  if (Math.abs(right) < 0.5 && Math.abs(down) < 0.5) return;
+  element.style.setProperty('left', `${left + right}px`, 'important');
+  element.style.setProperty('top', `${top + down}px`, 'important');
+}
+
 /**
  * Fades `seen.element` out from how it was drawn. Call it once the page has
  * hidden, emptied or removed it, before anything measures the page: until
@@ -117,8 +128,8 @@ export function leaveInPlace(seen: Drawn, options: LeaveOptions): Leaving {
   for (const [name, value] of Object.entries(marks)) element.setAttribute(name, value);
   const style: Record<string, string> = {
     position: options.position,
-    left: '0px',
-    top: '0px',
+    left: `${seen.left}px`,
+    top: `${seen.top}px`,
     width: `${seen.width}px`,
     height: `${seen.height}px`,
     'max-width': 'none',
@@ -131,11 +142,7 @@ export function leaveInPlace(seen: Drawn, options: LeaveOptions): Leaving {
   for (const [name, value] of Object.entries(style)) {
     element.style.setProperty(name, value, 'important');
   }
-  // Something above it may be what it is placed against, instead of the window.
-  const at = element.getBoundingClientRect();
-  const { x, y } = movedBy(getComputedStyle(element));
-  element.style.setProperty('left', `${seen.left - (at.left - x)}px`, 'important');
-  element.style.setProperty('top', `${seen.top - (at.top - y)}px`, 'important');
+  correctPlace(seen);
   if (added.length) {
     for (const node of added) if (node instanceof HTMLElement) stopEntrances(node);
     for (const [part, top, left] of seen.scrolled) part.scrollTo({ top, left });
