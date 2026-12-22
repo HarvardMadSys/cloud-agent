@@ -61,7 +61,7 @@ export const landingEn = {
   'landing.learnPromptRewrite': 'Improve prompt',
   'landing.demo.newTask': 'New task',
   'landing.demo.projects': 'Projects',
-  'landing.demo.emptyTitle': 'What should the agent do?',
+  'landing.demo.emptyTitle': 'What shall we build?',
   'landing.demo.suggestions': 'Suggestions for your next request',
   'landing.demo.working': 'Working…',
   'landing.demo.prOpened': 'Draft PR #{number} opened',

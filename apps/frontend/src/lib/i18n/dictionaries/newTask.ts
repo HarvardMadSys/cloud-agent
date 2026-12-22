@@ -5,9 +5,9 @@
 // `./modelSelection.ts`, and a conversation's own composer in `./composer.ts`.
 
 export const newTaskEn = {
-  'composer.heading': 'What should the agent do?',
+  'composer.heading': 'What shall we build?',
   // Under the heading for a returning reader; a first visit's line says more.
-  'composer.subheading': 'Runs in an isolated sandbox.',
+  'composer.subheading': 'Describe it. The agent does the work in its own sandbox.',
   'composer.subheadingFirstVisit':
     'Describe a task. The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',
   'composer.subheadingTemporary':

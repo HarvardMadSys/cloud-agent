@@ -301,7 +301,7 @@ test.describe('on a short touch screen', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await settled(page);
-    const box = page.getByRole('textbox', { name: 'What should the agent do?' });
+    const box = page.getByRole('textbox', { name: 'What shall we build?' });
     await expect(page.getByRole('button', { name: /^Project:/ })).toBeVisible();
     await box.tap();
     await page.keyboard.type('/');

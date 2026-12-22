@@ -66,7 +66,7 @@ async function expectInWindow(page: Page, locator: Locator) {
 
 async function newTask(page: Page) {
   await page.goto('/?repo=fixture%2Frepository');
-  const field = page.getByRole('textbox', { name: 'What should the agent do?' });
+  const field = page.getByRole('textbox', { name: 'What shall we build?' });
   await expect(field).toBeVisible();
   await expect(page.getByRole('button', { name: 'Project: fixture/repository' })).toBeVisible();
   return field;

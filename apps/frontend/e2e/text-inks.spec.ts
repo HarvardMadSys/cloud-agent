@@ -342,7 +342,7 @@ const SCREENS = [
   {
     name: 'the home page',
     path: '/',
-    shown: ['What should the agent do?', 'Other conversation', 'fixture-model'],
+    shown: ['What shall we build?', 'Other conversation', 'fixture-model'],
   },
   {
     name: "a task's Chat",
