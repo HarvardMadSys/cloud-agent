@@ -4,9 +4,13 @@ import { useT } from '@/components/providers';
 import { isActiveConversationState } from '../conversationJob';
 import { ArchiveIcon } from './ArchiveControls';
 import { projectLabel, projectTitle } from './conversations';
-import { ConversationStatusIcon, useRowStatus } from './ConversationStatusIcon';
+import { REVIEW_MARK, useRowStatus } from './ConversationStatusIcon';
+import { FamilyStatusIcon } from './FamilyStatusIcon';
+import { ForkChevron, forkIndent, parentLayout } from './ForkChevron';
 import { activityLabel } from './relativeTime';
 import type { ConversationReader } from './sidebarReadQueue';
+import type { TreeRow } from './sidebarTree';
+import { useForkTree, type ForkOptions } from './useForkTree';
 import { byRecentActivity } from './sidebarSort';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import { useSessionReview } from './useSessionReview';
@@ -83,19 +87,36 @@ function titleSaysFork(title: string): boolean {
   return title.endsWith('(fork)');
 }
 
-/** The title a row is named by: a copy whose title lost its suffix says so. */
-function rowTitle(row: SidebarConversation, t: ReturnType<typeof useT>): string {
+/**
+ * The title a row is named by. A fork under its parent says whose it is, since only its place shows
+ * that; another copy whose title lost its suffix says that it is one.
+ */
+function rowTitle(
+  row: SidebarConversation,
+  tree: TreeRow | undefined,
+  t: ReturnType<typeof useT>,
+): string {
   const { title } = row.job;
+  if (tree?.parent) return t('sidebar.forkOf', { title, parent: tree.parent.job.title });
   return row.forked && !titleSaysFork(title) ? t('sidebar.forkedTitle', { title }) : title;
 }
 
 /**
  * A copied conversation's mark, before its title, where truncation cannot hide it. Hidden from
- * screen readers when the title already says so.
+ * screen readers when the title already says so. A copy under its parent has none: its place says
+ * it.
  */
-function ForkMark({ forked, title }: { forked?: boolean; title: string }) {
+function ForkMark({
+  forked,
+  title,
+  tree,
+}: {
+  forked?: boolean;
+  title: string;
+  tree: TreeRow | undefined;
+}) {
   const t = useT();
-  if (!forked) return null;
+  if (!forked || tree?.parent) return null;
   return (
     <svg
       role="img"
@@ -197,6 +218,8 @@ export function TaskRow({
   query = '',
   search = false,
   reorderProps,
+  tree,
+  forks,
   activeKey,
   isUnread,
   onRead,
@@ -212,6 +235,9 @@ export function TaskRow({
   query?: string;
   search?: boolean;
   reorderProps?: SidebarReorderProps;
+  /** Where the row stands among the forks of its list; absent in a list that is flat. */
+  tree?: TreeRow;
+  forks?: ForkOptions;
 }) {
   const t = useT();
   const { key, job } = row;
@@ -232,6 +258,7 @@ export function TaskRow({
     if (isActive && !inProgress) onRead(row);
   }, [isActive, inProgress, row, onRead]);
   const activity = activityLabel(row.lastActivityAt, Date.now(), t);
+  const layout = parentLayout(tree, forks, activity, FADE_UNDER_ACTIONS);
   const pin = () => onSetPinned(key, job.id, !job.pinnedAt);
   const archive = () => onArchive(key, job.id);
   return (
@@ -257,8 +284,8 @@ export function TaskRow({
         }}
         aria-label={
           flat
-            ? `${rowTitle(row, t)} · ${projectTitle(job.repo, t)}${row.archived ? ` · ${t('sidebar.archived')}` : ''}`
-            : rowTitle(row, t)
+            ? `${rowTitle(row, tree, t)} · ${projectTitle(job.repo, t)}${row.archived ? ` · ${t('sidebar.archived')}` : ''}`
+            : rowTitle(row, tree, t)
         }
         aria-current={isActive ? 'page' : undefined}
         aria-describedby={needsReview ? undefined : statusId}
@@ -267,10 +294,11 @@ export function TaskRow({
         className={`ui-focus-ring flex min-h-[34px] w-full items-center rounded-md py-1 pr-2 text-left text-[13.5px] leading-5 transition-colors max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none] ${ROW_INDENT[flat ? 'flat' : 'project']} ${rowTone(isActive, status === 'stopped')}`}
       >
         <span
-          className={`flex min-w-0 flex-1 items-center gap-2 group-aria-busy:ui-pulse ${FADE_UNDER_ACTIONS}`}
+          style={forkIndent(tree)}
+          className={`flex min-w-0 flex-1 items-center gap-2 group-aria-busy:ui-pulse ${layout.fade}`}
         >
-          <ForkMark forked={row.forked} title={job.title} />
-          <span className="min-w-0 flex-1 truncate">
+          <ForkMark forked={row.forked} title={job.title} tree={tree} />
+          <span className={`min-w-0 flex-1 truncate ${layout.title}`}>
             <Highlight text={job.title} query={query} />
             <SessionReviewBadge shown={needsReview} className="block truncate text-[12px]" />
             {flat && (
@@ -281,14 +309,9 @@ export function TaskRow({
             )}
           </span>
           {needsReview ? (
-            <span
-              aria-hidden="true"
-              className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-status-warning/10 text-[10px] font-bold text-status-warning"
-            >
-              !
-            </span>
+            REVIEW_MARK
           ) : (
-            <ConversationStatusIcon job={job} since={row.lastActivityAt} id={statusId} />
+            <FamilyStatusIcon tree={tree} job={job} since={row.lastActivityAt} id={statusId} />
           )}
           {!inProgress && !isActive && isUnread(row) ? (
             <span
@@ -301,14 +324,15 @@ export function TaskRow({
             <span
               aria-hidden="true"
               // One column for every row's time, so the times line up.
-              className={`min-w-7 shrink-0 whitespace-nowrap text-right text-[12px] font-normal tabular-nums text-muted ${GIVES_WAY_TO_ACTIONS} max-md:hidden [@media(pointer:coarse)]:hidden`}
+              className={`min-w-7 shrink-0 whitespace-nowrap text-right text-[12px] font-normal tabular-nums text-muted ${GIVES_WAY_TO_ACTIONS} max-md:hidden [@media(pointer:coarse)]:hidden ${layout.time}`}
             >
               {activity}
             </span>
           )}
         </span>
       </Link>
-      <div className={ROW_ACTIONS}>
+      <ForkChevron tree={tree} forks={forks} className={layout.chevron} describedBy={statusId} />
+      <div className={`${ROW_ACTIONS} ${layout.actions}`}>
         <RowQuickActions
           pinned={Boolean(job.pinnedAt)}
           pinDisabled={pinDisabled}
@@ -430,6 +454,7 @@ export function ProjectFolder({
   registerRows,
   orderRows,
   taskReorder,
+  forks,
   reorderProps,
   ...actions
 }: RowActions & {
@@ -452,7 +477,8 @@ export function ProjectFolder({
   pinUpdates: ReadonlyMap<string, SidebarPinUpdate>;
   registerRows: (rows: SidebarConversation[], loadedRefresh: number | null) => void;
   orderRows: (rows: SidebarConversation[]) => SidebarConversation[];
-  taskReorder: (rows: SidebarConversation[], row: SidebarConversation) => SidebarReorderProps;
+  taskReorder: (entry: TreeRow) => SidebarReorderProps;
+  forks: ForkOptions;
   reorderProps: SidebarReorderProps;
 }) {
   const t = useT();
@@ -475,9 +501,6 @@ export function ProjectFolder({
   useEffect(() => {
     registerRows(list.rows, list.loadedRefresh);
   }, [list.rows, list.loadedRefresh, registerRows]);
-  // Keep pagination and loaded rows while settings replaces the chat sidebar, but unmount the rows
-  // themselves so hidden sessions do not keep polling.
-  if (!enabled) return null;
   const loaded = [...list.rows];
   if (selected && !selected.archived && !loaded.some((row) => row.key === selected.key))
     loaded.push(selected);
@@ -492,8 +515,13 @@ export function ProjectFolder({
       )
       .sort(byRecentActivity),
   );
-  const selectedIndex = rows.findIndex((row) => row.key === actions.activeKey);
-  const visible = rows.slice(0, Math.max(shown, selectedIndex + 1));
+  const tree = useForkTree(rows, forks, actions.activeKey);
+  // Keep pagination and loaded rows while settings replaces the chat sidebar, but unmount the rows
+  // themselves so hidden sessions do not keep polling.
+  if (!enabled) return null;
+  // The limit counts the rows drawn: a fork under its parent is one, a folded one is none.
+  const selectedIndex = tree.findIndex(({ row }) => row.key === actions.activeKey);
+  const visible = tree.slice(0, Math.max(shown, selectedIndex + 1));
   const listId = `project-${encodeURIComponent(repo)}`;
   return (
     <div data-flip-key={`project:${repo}`}>
@@ -563,18 +591,25 @@ export function ProjectFolder({
         // Opacity only: a row's menu is drawn inside this at a fixed position,
         // which a transform here, even a passing one, would re-anchor.
         <div id={listId} className={`space-y-px ${opened ? 'ui-enter' : ''}`}>
-          {visible.map((row) => (
-            <TaskRow key={row.key} row={row} {...actions} reorderProps={taskReorder(rows, row)} />
+          {visible.map((entry) => (
+            <TaskRow
+              key={entry.row.key}
+              row={entry.row}
+              tree={entry}
+              forks={forks}
+              {...actions}
+              reorderProps={taskReorder(entry)}
+            />
           ))}
           <ListStatus
             loading={list.showLoading}
             error={list.error}
             empty={!rows.length}
             inset
-            more={rows.length > visible.length || Boolean(list.cursor)}
+            more={tree.length > visible.length || Boolean(list.cursor)}
             onMore={() => {
               setShown((v) => v + 15);
-              if (rows.length <= visible.length + 15) list.loadMore();
+              if (tree.length <= visible.length + 15) list.loadMore();
             }}
             onRetry={list.reload}
           />

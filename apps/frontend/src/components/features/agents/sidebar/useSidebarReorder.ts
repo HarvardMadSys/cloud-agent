@@ -3,6 +3,7 @@ import type { Translator } from '@/lib/i18n/translate';
 import { moveBeside, withGroupOrder } from './sidebarManualOrder';
 import { manualOrder, type SidebarPreferences } from './sidebarPreferences';
 import type { SidebarReorderProps } from './SidebarRows';
+import type { TreeRow } from './sidebarTree';
 import type { SidebarConversation } from './useConversationList';
 
 /**
@@ -128,5 +129,17 @@ export function useSidebarReorder(
       row.key,
     );
   }
-  return { announcement, reorderProps, orderedRows, taskReorder };
+  /**
+   * A row of a list drawn as a tree moves among its siblings, and its family with it. Below a
+   * family, the place a drop would take is marked after the family's last row.
+   */
+  function treeReorder(entry: TreeRow, group = `repo:${entry.row.job.repo}`): SidebarReorderProps {
+    const props = taskReorder(entry.siblings, entry.row, group);
+    if (!('draggable' in props)) return props;
+    const { id, position } = dropTarget?.group === group ? dropTarget : {};
+    const after = position === 'after' && id !== undefined && entry.closes.includes(id);
+    const before = position === 'before' && id === entry.row.key;
+    return { ...props, 'data-drop-position': after ? 'after' : before ? 'before' : undefined };
+  }
+  return { announcement, reorderProps, orderedRows, taskReorder, treeReorder };
 }

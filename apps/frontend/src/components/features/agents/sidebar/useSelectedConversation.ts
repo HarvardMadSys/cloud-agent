@@ -93,6 +93,7 @@ export function useSelectedConversation({
           title: thread?.title ?? job.title ?? job.task_prompt.split('\n')[0],
           archived: Boolean(thread?.archived_at),
           last_activity_at: thread?.updated_at ?? latest.created_at ?? null,
+          forked_from_thread_id: thread?.forked_from?.thread_id,
         });
         row.jobIds = [...new Set([id, ...(thread?.jobs.map((turn) => turn.id) ?? [])])];
         knownRows.set(row.key, row);

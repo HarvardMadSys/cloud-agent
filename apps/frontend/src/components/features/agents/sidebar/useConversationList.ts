@@ -15,10 +15,12 @@ export interface SidebarConversation {
   archived: boolean;
   lastActivityAt: string | null;
   /**
-   * Its title is still the one a Fork, an Edit & rewind or a side chat copied from another
-   * conversation.
+   * It is a copy of another conversation: the service names that one, or the title is still the one
+   * a Fork, an Edit & rewind or a side chat copied.
    */
   forked?: boolean;
+  /** The conversation it was copied from, while the owner still has that one. */
+  forkedFrom?: string;
 }
 export function conversationRow(row: AgentConversationApi): SidebarConversation {
   return {
@@ -27,8 +29,12 @@ export function conversationRow(row: AgentConversationApi): SidebarConversation 
     jobIds: [row.job.id],
     archived: row.archived,
     lastActivityAt: row.last_activity_at,
-    forked: row.job.title_source === 'inherited',
+    forked: isCopy(row.job.title_source, row.forked_from_thread_id),
+    forkedFrom: row.forked_from_thread_id ?? undefined,
   };
+}
+function isCopy(titleSource: string | null | undefined, source: string | null | undefined) {
+  return Boolean(source) || titleSource === 'inherited';
 }
 /** Whether a change gives a conversation a title other than a generated one. */
 function renamed(change: { title?: string; titleSource?: 'generated' }): boolean {
@@ -173,8 +179,9 @@ export function useConversationList({
               {
                 ...row,
                 archived: change.archived ?? row.archived,
-                // An owner's own title replaces the copied one, and with it the mark.
-                forked: renamed(change) ? false : row.forked,
+                // An owner's own title replaces the copied one, which is all that marks a copy
+                // whose source is gone.
+                forked: renamed(change) ? isCopy(null, row.forkedFrom) : row.forked,
                 job: {
                   ...row.job,
                   title: change.title ?? row.job.title,
@@ -206,7 +213,7 @@ export function useConversationList({
               ...row,
               forked:
                 thread.title_source !== undefined
-                  ? thread.title_source === 'inherited'
+                  ? isCopy(thread.title_source, row.forkedFrom)
                   : row.forked,
               job: {
                 ...row.job,

@@ -29,6 +29,7 @@ import { announcePaneResize, useResizablePane } from '../useResizablePane';
 import { useSidebarPreferences, manualOrder } from './sidebarPreferences';
 import { withNewProjects, withNewTasks, withViewOption } from './sidebarManualOrder';
 import { useSidebarReorder } from './useSidebarReorder';
+import { useForkOptions, useForkTree } from './useForkTree';
 import { useSearchResults, useSearchShortcut, useSearchState } from './useSidebarSearch';
 import { conversationActions, useConversationActionState } from './conversationActions';
 import {
@@ -327,7 +328,7 @@ export function AgentsSidebar({
       ? manualOrder(baseFolders, preferences.projects, (p) => p.repo)
       : baseFolders;
   const defaultRepo = activeRepo ?? folders[0]?.repo;
-  const { announcement, reorderProps, orderedRows, taskReorder } = useSidebarReorder(
+  const { announcement, reorderProps, orderedRows, taskReorder, treeReorder } = useSidebarReorder(
     preferences,
     updatePreferences,
     searching,
@@ -360,6 +361,8 @@ export function AgentsSidebar({
     onDelete: requestDelete,
   };
   const flatRows = orderedRows(flatListRows(list, pinUpdates, current, hiddenThreads), 'flat');
+  const forks = useForkOptions(preferences, updatePreferences, pane.width);
+  const flatTree = useForkTree(flatRows, forks, activeKey);
   const pinnedRows = orderedRows(
     pinnedListRows(pinnedList, pinUpdates, current, hiddenThreads),
     'pinned',
@@ -553,13 +556,15 @@ export function AgentsSidebar({
             </div>
           ) : preferences.group === 'flat' ? (
             <div className="space-y-px">
-              {(active ? flatRows : []).map((row) => (
+              {(active ? flatTree : []).map((entry) => (
                 <TaskRow
-                  key={row.key}
-                  row={row}
+                  key={entry.row.key}
+                  row={entry.row}
+                  tree={entry}
+                  forks={forks}
                   flat
                   {...actions}
-                  reorderProps={taskReorder(flatRows, row, 'flat')}
+                  reorderProps={treeReorder(entry, 'flat')}
                 />
               ))}
               <ListStatus
@@ -599,7 +604,8 @@ export function AgentsSidebar({
                   pinUpdates={pinUpdates}
                   registerRows={registerRows}
                   orderRows={orderedRows}
-                  taskReorder={taskReorder}
+                  taskReorder={treeReorder}
+                  forks={forks}
                   reorderProps={reorderProps(
                     'projects',
                     folders.map((p) => p.repo),
