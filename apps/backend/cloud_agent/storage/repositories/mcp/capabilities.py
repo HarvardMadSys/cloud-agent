@@ -3,18 +3,19 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, override
 
+from cloud_agent.ports.mcp import McpConnectionRepository
 from cloud_agent.storage._sql.mcp import ensure_mcp_bindings, mcp_binding_row
 from cloud_agent.storage._sql.rows import load_json as _load_json
 from cloud_agent.storage.repositories.mcp._common import McpRepositoryBase
 
 
-class CapabilitiesMixin(McpRepositoryBase):
+class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
     """Store capabilities and a session's bindings."""
 
+    @override
     async def get_mcp_capabilities(self, *, connection_id: int) -> dict[str, Any] | None:
-        """The stored capability snapshot for one connection."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM agent_mcp_capabilities WHERE connection_id = $1",
@@ -27,6 +28,7 @@ class CapabilitiesMixin(McpRepositoryBase):
             record[key] = _load_json(record.get(key)) or ({} if key == "support" else [])
         return record
 
+    @override
     async def save_mcp_capabilities(
         self,
         *,
@@ -45,15 +47,6 @@ class CapabilitiesMixin(McpRepositoryBase):
         expected_capability_revision: int | None = None,
         expected_credential_version: int | None = None,
     ) -> int:
-        """Store a discovery result and return the new capability revision.
-
-        The revision is incremented in the same statement that writes the
-        snapshot, so a binding's fence can never be checked against a snapshot
-        written by a different discovery. ``partial`` records a discovery that
-        succeeded on some surfaces and failed on others: the connection is
-        usable, and the interface says which part is missing rather than
-        presenting a short catalogue as the whole truth.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             revision = await conn.fetchval(
                 """
@@ -109,8 +102,8 @@ class CapabilitiesMixin(McpRepositoryBase):
             )
         return int(revision)
 
+    @override
     async def list_mcp_bindings(self, *, thread_id: str) -> list[dict[str, Any]]:
-        """Ensure default bindings for the owner's servers and return all overrides."""
         async with self._pool.acquire() as conn, conn.transaction():
             await ensure_mcp_bindings(conn, thread_id=thread_id)
             rows = await conn.fetch(
@@ -135,14 +128,10 @@ class CapabilitiesMixin(McpRepositoryBase):
             bindings.append(record)
         return bindings
 
+    @override
     async def replace_mcp_bindings(
         self, *, thread_id: str, bindings: list[dict[str, Any]], merge: bool = False
     ) -> None:
-        """Replace a conversation's selection wholesale.
-
-        With merge=True only named servers change. Otherwise unmentioned
-        existing bindings become disabled opt-outs instead of disappearing.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             # Serialize replacements even when the old selection is empty.
             await conn.fetchval("SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE", thread_id)

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
+from cloud_agent.ports.mcp import McpConnectionRepository
 from cloud_agent.storage.repositories.mcp._common import McpRepositoryBase
 
 if TYPE_CHECKING:
@@ -40,13 +41,13 @@ def _create_kwargs(item: Mapping[str, Any]) -> dict[str, Any]:
     return kwargs
 
 
-class ConnectionsMixin(McpRepositoryBase):
+class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
     """Create, read, change and disconnect connections."""
 
+    @override
     async def list_mcp_connections(
         self, *, user_id: str, include_deleted: bool = False
     ) -> list[dict[str, Any]]:
-        """Every connection this user owns, newest label order stable."""
         clause = "" if include_deleted else " AND deleted_at IS NULL"
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
@@ -60,10 +61,10 @@ class ConnectionsMixin(McpRepositoryBase):
             )
         return [self._mcp_connection(row) for row in rows]
 
+    @override
     async def get_mcp_connection(
         self, *, connection_id: int, user_id: str | None = None
     ) -> dict[str, Any] | None:
-        """One connection by immutable id, optionally checked against its owner."""
         async with self._pool.acquire() as conn:
             if user_id is None:
                 row = await conn.fetchrow(
@@ -79,6 +80,7 @@ class ConnectionsMixin(McpRepositoryBase):
                 )
         return self._mcp_connection(row) if row is not None else None
 
+    @override
     async def create_mcp_connection(
         self,
         *,
@@ -98,22 +100,6 @@ class ConnectionsMixin(McpRepositoryBase):
         auth_config_patch: Mapping[str, Any] | None = None,
         sealed_launch_spec: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Insert a connection and return it, at revision one.
-
-        New rows start ``draft`` rather than ``active``: nothing has been tested
-        and no capability has been discovered, and a connection that reads as
-        active before either has happened is a lie the Integrations page would
-        repeat.
-
-        ``reuse_pending`` resumes an identical remote setup without credentials
-        instead of inserting another row. Existing credentials, settings, and
-        approvals are never changed; authenticated accounts remain independent.
-
-        ``access_token_ciphertext`` and ``sealed_launch_spec`` are written in
-        the same transaction as the insert. A rejected write raises
-        :class:`~cloud_agent.mcp.errors.McpCredentialWriteRejected` and leaves
-        no row.
-        """
         rows = await self.create_mcp_connections(
             connections=[
                 {
@@ -137,15 +123,10 @@ class ConnectionsMixin(McpRepositoryBase):
         )
         return rows[0]
 
+    @override
     async def create_mcp_connections(
         self, *, connections: Sequence[Mapping[str, Any]]
     ) -> list[dict[str, Any]]:
-        """Insert every draft, with its credentials, in one transaction.
-
-        One rejected credential write or a later insert failure rolls the whole
-        batch back. Callers encrypt before this call, so a missing key never
-        reaches it.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             return [
                 await self._insert_mcp_connection(conn, **_create_kwargs(item))
@@ -248,6 +229,7 @@ class ConnectionsMixin(McpRepositoryBase):
         )
         return self._mcp_connection(row)
 
+    @override
     async def update_mcp_connection(
         self,
         *,
@@ -265,21 +247,6 @@ class ConnectionsMixin(McpRepositoryBase):
         request_timeout_s: float | None = None,
         reset_status: bool = False,
     ) -> dict[str, Any] | None:
-        """Apply a configuration edit, refusing a stale revision.
-
-        Every field that decides *what is reached* -- transport, location,
-        endpoint, launch spec, authentication -- moves both the config revision
-        and the authorization epoch, which invalidates the thread bindings that
-        were approved against the previous target. A label edit moves neither:
-        renaming a connection is not a reason to make every session re-approve
-        the tools it already has.
-
-        Target changes reset diagnosis and remove the old discovery and OAuth
-        flows, finished ones included, in the same transaction as the edit. A change of address,
-        transport, location or authentication kind also clears the stored
-        credential and the OAuth state behind it, so the next request cannot
-        carry a token or secret to a target it was not issued for.
-        """
         security_relevant = any(
             value is not None
             for value in (transport, location, url, launch_spec, auth_kind, auth_config)
@@ -374,21 +341,8 @@ class ConnectionsMixin(McpRepositoryBase):
                 )
         return self._mcp_connection(row) if row is not None else None
 
+    @override
     async def disconnect_mcp_connection(self, *, connection_id: int, user_id: str) -> bool:
-        """Soft-disconnect one connection: tombstone it and bump the epoch.
-
-        The row is kept so that the bindings pointing at it can say *this was
-        disconnected* rather than *this never existed*, and so a session that
-        was authorized against it fails the epoch check instead of quietly
-        resolving to nothing. Every stored secret is cleared in the same
-        statement, because a tombstone that still holds one is not a
-        disconnect: the tokens, the OAuth client secret, a program's sealed
-        keys (``env_secrets`` in ``launch_spec``), and the four characters of
-        a static key kept as its ``hint`` in ``auth_config``. The rest of the
-        launch is kept, as the address of a remote connection is: it names
-        what was connected. The connection's OAuth flows hold the client
-        secret too, the finished ones included, so all of them are deleted.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
                 """
@@ -418,10 +372,10 @@ class ConnectionsMixin(McpRepositoryBase):
                 )
         return row is not None
 
+    @override
     async def set_mcp_connection_enabled(
         self, *, connection_id: int, user_id: str, enabled: bool
     ) -> dict[str, Any] | None:
-        """Toggle account-wide availability without deleting credentials or tool choices."""
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
                 f"""
@@ -444,6 +398,7 @@ class ConnectionsMixin(McpRepositoryBase):
                 )
         return self._mcp_connection(row) if row is not None else None
 
+    @override
     async def set_mcp_connection_status(
         self,
         *,
@@ -456,7 +411,6 @@ class ConnectionsMixin(McpRepositoryBase):
         expected_capability_revision: int | None = None,
         expected_credential_version: int | None = None,
     ) -> bool:
-        """Record what the last test or discovery found."""
         async with self._pool.acquire() as conn:
             updated = await conn.fetchval(
                 """

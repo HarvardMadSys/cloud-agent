@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import Any, override
 
 from cloud_agent.mcp.models import Capability, CapabilityKind
+from cloud_agent.ports.mcp import McpConnectionRepository
 from cloud_agent.storage._sql.mcp import mcp_binding_row
 from cloud_agent.storage._sql.mcp_maintenance import ALLOW_GROUP_PAGE, pending_allow_groups
 from cloud_agent.storage._sql.mcp_residency import lock_mcp_residency, residency_fence_sql
@@ -110,7 +111,7 @@ def _invocation_fence_sql(
     return "".join(clauses)
 
 
-class InvocationsMixin(McpRepositoryBase):
+class InvocationsMixin(McpRepositoryBase, McpConnectionRepository):
     """Create, decide, claim, finish and expire invocations."""
 
     _allow_after: tuple[str, int] | None
@@ -124,6 +125,7 @@ class InvocationsMixin(McpRepositoryBase):
             )
         )
 
+    @override
     async def create_mcp_invocation(
         self,
         *,
@@ -143,7 +145,6 @@ class InvocationsMixin(McpRepositoryBase):
         capability_kind: str = "tool",
         residency_generation: int | None = None,
     ) -> dict[str, Any]:
-        """Record a call that is waiting for its owner."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -173,14 +174,15 @@ class InvocationsMixin(McpRepositoryBase):
             )
         return dict(row)
 
+    @override
     async def get_mcp_invocation(self, *, invocation_id: int) -> dict[str, Any] | None:
-        """One invocation by id."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM agent_mcp_invocations WHERE id = $1", invocation_id
             )
         return dict(row) if row is not None else None
 
+    @override
     async def list_mcp_invocations(
         self,
         *,
@@ -191,27 +193,6 @@ class InvocationsMixin(McpRepositoryBase):
         limit: int = 50,
         before_id: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Invocations filtered by job, thread, state or owner, newest first.
-
-        ``user_id`` scopes through the job rather than a column on the
-        invocation, because an invocation belongs to whoever owns the job that
-        made it. Filtering the *list* is not a convenience: the rows carry the
-        decrypted arguments, so a listing that does not scope by owner hands one
-        user another user's tool call bodies. Callers that serve a request must
-        pass it. Owner-scoped reads omit deleted conversations; unscoped
-        internal audit reads retain their invocation history.
-
-        ``before_id`` continues strictly below the previous page's last id,
-        so new calls cannot shift rows between pages. A pending state filter
-        omits calls whose deadline has passed, even before the expiry worker
-        persists that transition. Reads never change invocation state.
-
-        A read of all the owner's calls, such as the pending inbox every tab
-        polls, is planned for the owner every time (``CUSTOM_PLANS_SQL``). Its
-        generic plan gathered every job the owner has ever run before reading
-        a call: with 50,000 jobs, 150 ms instead of half a millisecond. A job
-        or a conversation narrows the read to its own calls in either plan.
-        """
         clauses: list[str] = []
         params: list[Any] = []
         if user_id is not None:
@@ -250,6 +231,7 @@ class InvocationsMixin(McpRepositoryBase):
                     rows = await conn.fetch(query, *params)
         return [dict(row) for row in rows]
 
+    @override
     async def decide_mcp_invocation(
         self,
         *,
@@ -258,13 +240,6 @@ class InvocationsMixin(McpRepositoryBase):
         decided_by: str,
         always_allow_rule: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        """Approve or deny one pending call.
-
-        Only a pending call may be decided, enforced in the predicate rather
-        than by reading first: an approval that arrives after the call expired
-        must not revive it, and a check-then-write would let exactly that race
-        through.
-        """
         if always_allow_rule is not None and not approve:
             raise ValueError("Always allow requires approval")
         target = "approved" if approve else "denied"
@@ -300,6 +275,7 @@ class InvocationsMixin(McpRepositoryBase):
             await self._flush_remembered_approvals(row)
         return dict(row) if row is not None else None
 
+    @override
     async def claim_mcp_invocation(  # noqa: PLR0912 complexity baseline, #771
         self,
         *,
@@ -312,21 +288,6 @@ class InvocationsMixin(McpRepositoryBase):
         lease_generation: int | None = None,
         residency_generation: int | None = None,
     ) -> dict[str, Any] | None:
-        """Take exclusive ownership of dispatching one approved call.
-
-        The final ``UPDATE ... WHERE status = 'approved'`` is the
-        mutual-exclusion point. Two workers may both arrive; one matches the
-        row, the other matches nothing and must not send. ``dispatch_generation``
-        is bumped so that a worker whose lease was superseded can be refused by
-        the upstream side even if it still holds this record.
-
-        The fence is in the same predicate, for the same reason the status is:
-        the window between "this approval is still valid" and "I am dispatching
-        it" is exactly where a connection gets repointed, and a check performed
-        before the ``UPDATE`` is a check that races with it. Requiring the
-        versions here means an approval whose target moved is not merely
-        discouraged but unmatchable.
-        """
         fence = _invocation_fence_sql(
             config_revision=config_revision,
             authorization_epoch=authorization_epoch,
@@ -482,14 +443,10 @@ class InvocationsMixin(McpRepositoryBase):
         except Exception:
             logger.warning("agent_mcp_remembered_approval_failed", exc_info=True)
 
+    @override
     async def apply_pending_mcp_allow_rules(
         self, *, thread_id: str | None = None, connection_id: int | None = None
     ) -> int:
-        """Persist remembered approvals after held calls leave the dispatch queue.
-
-        Durable intents are merged under thread, connection and binding locks.
-        A cancelled pass resumes after its last attempted group.
-        """
         background = thread_id is None and connection_id is None
         async with self._pool.acquire() as conn:
             groups = await pending_allow_groups(
@@ -605,6 +562,7 @@ class InvocationsMixin(McpRepositoryBase):
             )
             return len(valid)
 
+    @override
     async def finish_mcp_invocation(
         self,
         *,
@@ -613,7 +571,6 @@ class InvocationsMixin(McpRepositoryBase):
         status: str,
         result_summary: str | None = None,
     ) -> bool:
-        """Record the outcome of a dispatched call, fenced by generation."""
         if status not in ("completed", "failed", "outcome_unknown"):
             raise ValueError(f"invalid terminal invocation status: {status!r}")
         async with self._pool.acquire() as conn:
@@ -631,6 +588,7 @@ class InvocationsMixin(McpRepositoryBase):
             )
         return updated is not None
 
+    @override
     async def find_approved_mcp_invocation(
         self,
         *,
@@ -647,19 +605,6 @@ class InvocationsMixin(McpRepositoryBase):
         lease_generation: int | None = None,
         residency_generation: int | None = None,
     ) -> dict[str, Any] | None:
-        """The oldest approval of one call that is still valid for it.
-
-        Matching on the argument digest as well as the name is what makes an
-        approval an approval *of something*: a session-wide "allow" is a rule,
-        while this is one decision about one call, and reusing it for different
-        arguments would turn a single confirmation into a standing grant.
-
-        The fence is part of the lookup, not a check after it. An approval was
-        given for a target, a catalogue and a session *as they were*, and the
-        owner agreed to that call and nothing else -- so once the connection is
-        repointed, the catalogue grows or the job changes hands, the approval
-        describes something that no longer exists and must not be found at all.
-        """
         fence = _invocation_fence_sql(
             config_revision=config_revision,
             authorization_epoch=authorization_epoch,
@@ -697,8 +642,8 @@ class InvocationsMixin(McpRepositoryBase):
             )
         return dict(row) if row is not None else None
 
+    @override
     async def expire_mcp_invocations(self) -> int:
-        """Expire every pending or approved call whose deadline has passed."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
@@ -714,8 +659,8 @@ class InvocationsMixin(McpRepositoryBase):
             )
         return len(rows)
 
+    @override
     async def expire_mcp_invocation(self, *, invocation_id: int) -> bool:
-        """Expire one undispatched call when its waiting client or authorization is gone."""
         async with self._pool.acquire() as conn:
             updated = await conn.fetchval(
                 f"UPDATE agent_mcp_invocations SET {self._EXPIRED} "
