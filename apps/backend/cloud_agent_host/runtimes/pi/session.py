@@ -11,7 +11,7 @@ from cloud_agent_host.drivers import (
     TurnInput,
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.runtimes import ERROR, PiRuntime, cut_by_runner, one_of
+from cloud_agent_host.runtimes import ERROR, LIFECYCLE, PiRuntime, cut_by_runner, one_of
 from cloud_agent_host.runtimes.unreadable import OPTIONAL_FLAG, OPTIONAL_TEXT, require, unreadable
 
 
@@ -81,6 +81,15 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             and value.get("success") is False
         )
 
+    @staticmethod
+    def _prompt_accepted(value: dict[str, Any], turn: JsonResidentTurn[PiRuntime]) -> bool:
+        """Whether ``value`` is pi's answer that it took this turn's prompt."""
+        return (
+            value.get("type") == "response"
+            and value.get("id") == turn.protocol_turn_id
+            and value.get("success") is True
+        )
+
     def unreadable_answer(
         self, value: dict[str, Any], turn: JsonResidentTurn[PiRuntime]
     ) -> str | None:
@@ -122,6 +131,11 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         if value is not None and self._prompt_refused(value, turn):
             text = str(value.get("error") or "pi did not accept the prompt")
             return [HarnessEvent(ERROR, cut_by_runner({"text": text}, text=2000), raw_line=line)]
+        if value is not None and self._prompt_accepted(value, turn):
+            # RPC mode has no ``session`` line, so the turn's own start is this answer. pi
+            # reports no model, tools or system prompt here: the event carries no harness.
+            started = {"phase": "init", "session_id": self.runtime.session_id}
+            return [HarnessEvent(LIFECYCLE, started, raw_line=line)]
         return [
             HarnessEvent(event.event_type, event.payload, raw_line=line)
             for event in self.runtime.parse_events(line)
