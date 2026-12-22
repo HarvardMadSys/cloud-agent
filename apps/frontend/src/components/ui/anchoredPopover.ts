@@ -269,8 +269,9 @@ export function useAnchoredPopover(
         : clear.top - gap - Math.min(natural, height);
       const next: CSSProperties = {
         position: 'fixed',
-        left: intendedLeft - base.x,
-        top: intendedTop - base.y,
+        // Whole pixels, so the panel's hairlines are sharp.
+        left: Math.round(intendedLeft) - base.x,
+        top: Math.round(intendedTop) - base.y,
         minWidth,
         maxWidth: maxW,
         ...(width !== undefined ? { width: minWidth } : {}),

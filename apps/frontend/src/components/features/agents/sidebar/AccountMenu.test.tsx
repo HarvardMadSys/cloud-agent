@@ -321,6 +321,21 @@ describe('account menu', () => {
     ).toBeInTheDocument();
   });
 
+  it('opens on whole pixels from a trigger on a fraction of one', async () => {
+    vi.stubGlobal('innerWidth', 1200);
+    vi.stubGlobal('innerHeight', 800);
+    renderMenu();
+    const trigger = await screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
+    trigger.getBoundingClientRect = () =>
+      ({ left: 0, right: 305, width: 305, top: 435.18, bottom: 475.18, height: 40 }) as DOMRect;
+    fireEvent.click(trigger);
+    // (305 - 248) / 2 and 435.18 - 6; jsdom gives the menu no height.
+    expect(screen.getByRole('menu', { name: 'Account menu' })).toHaveStyle({
+      left: '29px',
+      top: '429px',
+    });
+  });
+
   it('keeps a centered menu on screen next to a trigger at the edge', async () => {
     vi.stubGlobal('innerWidth', 1200);
     vi.stubGlobal('innerHeight', 800);
