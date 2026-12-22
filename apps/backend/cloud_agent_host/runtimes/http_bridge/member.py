@@ -71,6 +71,12 @@ class HttpBridgeMember(MemberLaunch):
         """The config's ``instructions`` file list, which the image's wrapper writes."""
         return argv, {**env, f"{self.runtime_id.upper()}_FREEINFERENCE_INSTRUCTIONS": instructions}
 
+    @override
+    def release_fork_source(
+        self, manager: ChatSandboxManager, spec: ChatSandboxSpec, launch: ResidentLaunch
+    ) -> None:
+        clear_member_locks(manager, spec, launch)
+
 
 class KiloMember(HttpBridgeMember):
     """Kilo's steps: OpenCode's, and the deployment's isolated Kilo MCP runtime."""

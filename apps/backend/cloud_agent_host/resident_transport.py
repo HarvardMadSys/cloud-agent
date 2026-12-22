@@ -73,10 +73,8 @@ from cloud_agent_host.runtimes import (
     meter_launch,
 )
 from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER
-from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.codex import member as codex_member
 from cloud_agent_host.runtimes.codex.fork_state import CODEX_REBASE_ROLLOUT_PATHS
-from cloud_agent_host.runtimes.http_bridge import member as http_member
 from cloud_agent_host.runtimes.live import get_driver, member_launch
 from cloud_agent_host.subscription_sign_in import member_login_dir, require_signed_in
 from cloud_agent_shared.plugins import validate_sandbox_plugins
@@ -799,14 +797,9 @@ class ResidentTransportFactory:
         existing: dict[str, object],
         source_id: str,
     ) -> tuple[set[str], str]:
-        """Pick up a fork a crash left preparing: its Codex baseline and any child found."""
-        if source.launch.runtime_id != "codex":
-            # A child may have been persisted just before the crash, and retrying would make
-            # a second hidden one: fail closed for the saga reconciler.
-            raise DriverError("native fork has an ambiguous preparing journal")
-        baseline = codex_member.journal_baseline(existing)
-        return baseline, codex_member.recover_fork(
-            self._manager, spec, source.launch, source_id=source_id, baseline=baseline
+        """Pick up a fork a crash left preparing: its baseline and any child found."""
+        return member_launch(source.launch.runtime_id).recover_preparing_fork(
+            self._manager, spec, source.launch, journal=existing, source_id=source_id
         )
 
     def _begin_fork_journal(
@@ -817,16 +810,15 @@ class ResidentTransportFactory:
         expected: dict[str, object],
         source_id: str,
     ) -> set[str] | None:
-        """Journal a new fork as preparing, with Codex's children before it."""
+        """Journal a new fork as preparing, with the source's children before it if kept."""
         preparing = {**expected, "state": "preparing"}
-        codex_baseline: set[str] | None = None
-        if source.launch.runtime_id == "codex":
-            codex_baseline = codex_member.fork_children(
-                self._manager, spec, source.launch, source_id=source_id
-            )
-            preparing["source_child_session_ids"] = sorted(codex_baseline)
+        baseline = member_launch(source.launch.runtime_id).fork_baseline(
+            self._manager, spec, source.launch, source_id=source_id
+        )
+        if baseline is not None:
+            preparing["source_child_session_ids"] = sorted(baseline)
         self._write_fork_journal(spec, operation_id, preparing)
-        return codex_baseline
+        return baseline
 
     def _make_fork_child(
         self,
@@ -835,41 +827,18 @@ class ResidentTransportFactory:
         operation_id: str,
         source_id: str,
         source_native_turn_no: int,
-        codex_baseline: set[str] | None,
+        baseline: set[str] | None,
     ) -> str:
         """Ask the runtime for the fork's child session and return its id."""
-        runtime_id = source.launch.runtime_id
-        if runtime_id == "claude-code":
-            # Claude's result can precede the asynchronous transcript write: EOF and reap the
-            # settled source before the helper reads its historical boundary.
-            source.close()
-            return claude_member.fork_session(
-                self._manager, spec, source_id, source.launch, source_native_turn_no
-            )
-        fork = getattr(source.session, "fork_native", None)
-        if fork is None:
-            raise DriverError(f"runtime {runtime_id!r} has no live native fork")
-        try:
-            return str(
-                fork(
-                    source_session_id=source_id,
-                    operation_id=operation_id,
-                    source_native_turn_no=source_native_turn_no,
-                )
-                or ""
-            )
-        except Exception:
-            if codex_baseline is None:
-                raise
-            # Codex writes the child rollout before returning the RPC, so a severed answer
-            # is recoverable when exactly one new child points at this source. Zero may mean
-            # it is not visible yet: stay PREPARING for the idempotent HTTP retry.
-            recovered = codex_member.new_fork_children(
-                self._manager, spec, source.launch, source_id=source_id, baseline=codex_baseline
-            )
-            if len(recovered) != 1:
-                raise
-            return next(iter(recovered))
+        return member_launch(source.launch.runtime_id).fork_child(
+            self._manager,
+            spec,
+            source,
+            operation_id=operation_id,
+            source_id=source_id,
+            source_native_turn_no=source_native_turn_no,
+            baseline=baseline,
+        )
 
     def _settle_forked_state(
         self,
@@ -879,20 +848,19 @@ class ResidentTransportFactory:
     ) -> None:
         """Flush, copy and share the files the fork wrote, before the target resumes."""
         runtime_id = source.launch.runtime_id
+        steps = member_launch(runtime_id)
         normalization_slot = source.launch.slot_id
         if runtime_id in PRIVATE_MEMBER_STATE_ROOTS:
             # Stop the quiescent source so its state is flushed, publish its workspace
             # writes, and copy its private home into the child's. The supervisor resumes the
             # exact source right after.
             source.close()
-            if runtime_id in {"opencode", "kilo"}:
-                http_member.clear_member_locks(self._manager, spec, source.launch)
+            steps.release_fork_source(self._manager, spec, source.launch)
             self._normalize_member_files(spec, source.launch.slot_id)
             self._clone_private_member_state(spec, source.launch, target_launch)
             normalization_slot = target_launch.slot_id
-        elif runtime_id == "pi":
-            # Pi's fork switches the process itself onto the child, whose session file the
-            # source UID wrote: close it, and share that UID's files with the group.
+        elif steps.fork_moves_process:
+            # Close it, and share the source UID's files with the group.
             source.close()
         self._normalize_member_files(spec, normalization_slot)
 
