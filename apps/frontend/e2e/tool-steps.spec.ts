@@ -110,6 +110,37 @@ for (const width of [1046, 404]) {
   });
 }
 
+test('results start at one place, whatever the tool’s name and the duration', async ({
+  page,
+  request,
+}) => {
+  const calls = [
+    { name: 'Bash', input: { command: 'ls' }, seconds: 0.2 },
+    { name: 'TaskUpdate', input: { taskId: '1', status: 'completed' }, seconds: 81 },
+    { name: 'mcp__tracker__search_issues', input: { query: 'open' }, seconds: 4 },
+  ];
+  const events = calls.flatMap(({ name, input, seconds }, index) => {
+    const at = (offset: number) =>
+      new Date(Date.UTC(2026, 9, 17, 0, index * 5) + offset * 1000).toISOString();
+    const use = { id: `r${index}`, name, input, usage_id: 'msg_1' };
+    const result = { tool_use_id: `r${index}`, content: 'done' };
+    return [
+      { ...stored(index * 2 + 1, 'tool_use', use), created_at: at(0) },
+      { ...stored(index * 2 + 2, 'tool_result', result), created_at: at(seconds) },
+    ];
+  });
+  await configure(request, { threadEvents: { source: events } });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openTrajectory(page);
+
+  const starts = await Promise.all(
+    calls.map(
+      async ({ name }) => (await box(row(page, name).getByText('done', { exact: true }))).x,
+    ),
+  );
+  for (const start of starts) expect(start).toBeCloseTo(starts[0], 0);
+});
+
 // The overview and the message box leave the step list a sliver of a 685px window.
 test('a failed command’s details show its exit code and the end of its output', async ({
   page,
