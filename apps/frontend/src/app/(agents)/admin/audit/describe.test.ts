@@ -173,17 +173,17 @@ describe('describeAuditEntry', () => {
     expect(said('agent.runner_host.set_active', { old_host: null, new_host: 'gpu-2' })).toBe(
       'Sent new sandboxes to gpu-2',
     );
-    expect(said('agent.compute.allocation.policy')).toBe("Changed a server's lease policy");
+    expect(said('agent.compute.allocation.policy')).toBe('Changed a server’s lease policy');
     expect(said('agent.compute.cloudlab_defaults.set')).toBe('Changed CloudLab defaults');
     expect(said('agent.compute.chameleon_defaults.set')).toBe('Changed Chameleon defaults');
   });
 
   it('counts the days of a sign-in history purge in the right number', () => {
     expect(said('agent.local_login_events.purge', { older_than_days: 1 })).toBe(
-      "Purged everyone's sign-in history older than 1 day",
+      'Purged everyone’s sign-in history older than 1 day',
     );
     expect(said('agent.local_login_events.purge', { older_than_days: 30 })).toBe(
-      "Purged everyone's sign-in history older than 30 days",
+      'Purged everyone’s sign-in history older than 30 days',
     );
   });
 
@@ -402,13 +402,13 @@ describe('accounts', () => {
         about,
       );
     expect(change('default', 5)).toBe(
-      "Set alice@example.com (…045CW6)'s running turns limit to 5 (was the default)",
+      'Set alice@example.com (…045CW6)’s running turns limit to 5 (was the default)',
     );
     expect(change(5, 'no limit')).toBe(
-      "Set alice@example.com (…045CW6)'s running turns limit to no limit (was 5)",
+      'Set alice@example.com (…045CW6)’s running turns limit to no limit (was 5)',
     );
     expect(change('no limit', 'default')).toBe(
-      "Set alice@example.com (…045CW6)'s running turns limit to the default (was no limit)",
+      'Set alice@example.com (…045CW6)’s running turns limit to the default (was no limit)',
     );
   });
 
@@ -487,7 +487,7 @@ describe('accounts', () => {
           subject_label: 'bob',
         },
       ),
-    ).toBe("Requested deleting bob (owner-1)'s sandbox asbx_1");
+    ).toBe('Requested deleting bob (owner-1)’s sandbox asbx_1');
   });
 
   it('describes sign-up domains and mail to accounts', () => {

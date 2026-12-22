@@ -249,7 +249,7 @@ export const taskPageEn = {
   'terminal.loading': 'Loading terminals…',
   'terminal.none': 'No open terminals',
   'terminal.emptyNote':
-    "Terminal changes appear in this workspace's Git and Files views, but do not automatically update an existing pull request.",
+    'Terminal changes appear in this workspace’s Git and Files views, but do not automatically update an existing pull request.',
   'terminal.new': 'New terminal',
   'terminal.label': 'Terminal {number}',
   'terminal.exited': 'exited',

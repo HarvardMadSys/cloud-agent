@@ -425,7 +425,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
             <AdminPageHeader
               section="Settings"
               description="Configure the workspace, its integrations, and the servers its agents run on."
-              details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models and the GitHub App are saved when you add or change them."
+              details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models, and the GitHub App are saved when you add or change them."
             />
           </div>
           <SettingsSearch
@@ -547,7 +547,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                       version || null,
                       version
                         ? `New ${agentName(runtime)} sandboxes use ${version}. Existing sessions keep their version.`
-                        : `New ${agentName(runtime)} sandboxes use each server's default version.`,
+                        : `New ${agentName(runtime)} sandboxes use each server’s default version.`,
                     )
                   }
                   updates={updates.items}
@@ -560,7 +560,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                     saveVersion(
                       runtime,
                       version,
-                      `New ${agentName(runtime)} sandboxes use ${version ?? "each server's default version"} again. Existing sessions keep their version.`,
+                      `New ${agentName(runtime)} sandboxes use ${version ?? 'each server’s default version'} again. Existing sessions keep their version.`,
                     )
                   }
                 />

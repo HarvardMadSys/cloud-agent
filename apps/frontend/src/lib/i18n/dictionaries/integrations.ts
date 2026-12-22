@@ -1,7 +1,7 @@
 export const integrationsEn = {
   'integrations.sourceControl': 'Source control',
   'integrations.githubDescription':
-    'Connect GitHub for tasks on your repositories and enhanced codebase context',
+    'Connect GitHub for tasks on your repositories and enhanced codebase context.',
   'integrations.gitlabDescription': 'Tasks and merge requests on GitLab are not supported yet.',
   'integrations.loadingStatus': 'Loading connection status…',
   'integrations.statusUnavailable': 'Connection status is unavailable',
@@ -64,7 +64,7 @@ export const integrationsEn = {
   'integrations.authError.temporarilyUnavailable':
     'The server is temporarily unavailable ({code}).',
   'integrations.authError.redirectUriMismatch':
-    "The app's registered callback address does not match this site ({code}).",
+    'The app’s registered callback address does not match this site ({code}).',
   'integrations.authError.applicationSuspended': 'The app has been suspended ({code}).',
   'integrations.authError.incomplete': '{name} did not complete the authorization.',
   // `{detail}` is what the link carried, never the app's words.

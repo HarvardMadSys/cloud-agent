@@ -150,7 +150,7 @@ function Refused({
     <>
       <h2 className="text-base font-semibold text-foreground">Session not accepted</h2>
       <p role="alert" className="mt-1.5 text-sm leading-6 text-secondary">
-        The Agent service refused this browser&apos;s session (HTTP {status}), so the console cannot
+        The Agent service refused this browser’s session (HTTP {status}), so the console cannot
         confirm your admin access. Sign in again to continue.
       </p>
       <p role="status" className="mt-0.5 min-h-5 text-xs text-secondary">

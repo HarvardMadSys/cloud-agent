@@ -142,7 +142,7 @@ describe('how the avatar is generated', () => {
     expect(
       within(guide).getByText(/worked out from your latest requests each time you open New task/),
     ).toHaveTextContent(
-      'Nothing is stored, and memory settings do not affect them; your companion, pose and expression never change.',
+      'Nothing is stored, and memory settings do not affect them; your companion, pose, and expression never change.',
     );
 
     const legend = within(guide).getByRole('list');

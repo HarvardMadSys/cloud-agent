@@ -293,7 +293,7 @@ export default function CloudLabExperimentSettings({
       <NodeTypesField value={nodeTypes} onChange={onNodeTypes} />
       <p className={`${FORM_ROW} text-xs leading-5 text-secondary`}>
         Allocations try each type from top to bottom. Enter one type per line, or separate with
-        commas. Free counts below do not change this order. Leave blank to use the profile&apos;s
+        commas. Free counts below do not change this order. Leave blank to use the profile’s
         hardware.
       </p>
       <Field label="Node type profile parameter">

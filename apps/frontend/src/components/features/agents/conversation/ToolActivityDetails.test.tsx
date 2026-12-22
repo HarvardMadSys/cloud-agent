@@ -265,11 +265,11 @@ describe('DelegationReplyDetails', () => {
   });
 
   it.each([
-    [{ state: 'waiting' } as const, "Waiting for the agent's reply…"],
-    [{ state: 'not_recorded' } as const, "The agent's reply was not recorded."],
+    [{ state: 'waiting' } as const, 'Waiting for the agent’s reply…'],
+    [{ state: 'not_recorded' } as const, 'The agent’s reply was not recorded.'],
     [
       { state: 'background', status: 'async_launched' } as const,
-      "Started in the background. This call returned only a launch notice, not the agent's reply.",
+      'Started in the background. This call returned only a launch notice, not the agent’s reply.',
     ],
     [{ state: 'received' } as const, 'No text was returned.'],
   ])('says plainly when there is no answer to show: %o', (reply, note) => {

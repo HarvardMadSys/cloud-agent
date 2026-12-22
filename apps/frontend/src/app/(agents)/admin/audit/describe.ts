@@ -67,7 +67,7 @@ const FIXED: Record<string, string> = {
   'agent.compute.cloudlab_autoscaling.set': 'Changed autoscaling',
   'agent.compute.server.remove': 'Removed a server from the inventory',
   'agent.compute.server.force_remove':
-    "Forced a server's removal, stating its machine is gone without the provider's confirmation",
+    'Forced a server’s removal, stating its machine is gone without the provider’s confirmation',
   'agent.compute.allocation.rotate': 'Requested replacing a server',
   'agent.compute.operation.confirm_absent':
     'Confirmed a server operation left nothing behind at the provider',
@@ -76,7 +76,7 @@ const FIXED: Record<string, string> = {
   'agent.compute.cloudlab_defaults.set': 'Changed CloudLab defaults',
   'agent.compute.ssh_key.set': 'Changed the SSH key every server signs in with',
   'agent.compute.chameleon_defaults.set': 'Changed Chameleon defaults',
-  'agent.compute.allocation.policy': "Changed a server's lease policy",
+  'agent.compute.allocation.policy': 'Changed a server’s lease policy',
   'agent.compute.server.add': 'Requested a new server',
   'agent.compute.server.preflight': 'Requested a check of a server before adding it',
   'agent.compute.allocation.import': 'Requested importing an existing server',
@@ -204,23 +204,23 @@ function subject(entry: AdminAuditLogEntry): string {
 
 function sandbox(entry: AdminAuditLogEntry, details: Details): string {
   const id = text(details.sandbox_id) ?? entry.target_id;
-  return entry.target_user_id ? `${subject(entry)}'s sandbox ${id}` : `sandbox ${id}`;
+  return entry.target_user_id ? `${subject(entry)}’s sandbox ${id}` : `sandbox ${id}`;
 }
 
 /** The stored `delete` and `resume` read as the console names them. */
 const ACCOUNT: Record<string, (who: string) => string> = {
   approve: (who) => `Approved ${who}`,
-  reject: (who) => `Rejected ${who}'s application`,
-  revoke: (who) => `Revoked ${who}'s access to Agent`,
+  reject: (who) => `Rejected ${who}’s application`,
+  revoke: (who) => `Revoked ${who}’s access to Agent`,
   suspend: (who) => `Suspended ${who}`,
   restore: (who) => `Lifted the suspension of ${who}`,
   grant_admin: (who) => `Made ${who} an administrator`,
-  revoke_admin: (who) => `Removed ${who}'s administrator access`,
+  revoke_admin: (who) => `Removed ${who}’s administrator access`,
   delete: (who) => `Closed account ${who}`,
   resume: (who) => `Reopened account ${who}`,
   annotate: (who) => `Edited the note or suspension message of ${who}`,
   erase: (who) => `Erased ${who} and all of its data`,
-  transfer_team: (who) => `Handed ${who}'s team to another member`,
+  transfer_team: (who) => `Handed ${who}’s team to another member`,
   setup_admin: (who) => `Created the first administrator, ${who}`,
   import: (who) => `Imported ${who} from another service, approved`,
   signup: (who) => `${who} signed up`,
@@ -327,14 +327,14 @@ const SENTENCES: Record<string, Sentence> = {
   ...ACCOUNT_SENTENCES,
   ...PROVIDED_SENTENCES,
   'agent.local_account.set_running_turns': ({ details, entry }) =>
-    `Set ${subject(entry)}'s running turns limit to ${runningTurns(details.to)} (was ${runningTurns(details.from)})`,
+    `Set ${subject(entry)}’s running turns limit to ${runningTurns(details.to)} (was ${runningTurns(details.from)})`,
   ...TOKEN_SENTENCES,
   'agent.local_login_events.purge': ({ details, entry }) => {
     const days = count(details.older_than_days);
     const age = days === null ? '' : ` older than ${countOf(days, 'day', 'days')}`;
     return entry.target_user_id
-      ? `Purged ${subject(entry)}'s sign-in history${age}`
-      : `Purged everyone's sign-in history${age}`;
+      ? `Purged ${subject(entry)}’s sign-in history${age}`
+      : `Purged everyone’s sign-in history${age}`;
   },
   'agent.local_broadcast.create': ({ details }) => {
     const recipients = count(details.recipients);
@@ -481,7 +481,7 @@ function noAccount(raw: string): AuditActor {
     return {
       label: BREAK_GLASS[raw],
       warning: 'No person attached',
-      title: "The deployment's ADMIN_TOKEN, which belongs to no person",
+      title: 'The deployment’s ADMIN_TOKEN, which belongs to no person',
       tone: 'alert',
     };
   }

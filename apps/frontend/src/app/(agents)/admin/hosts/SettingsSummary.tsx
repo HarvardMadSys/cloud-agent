@@ -73,7 +73,7 @@ export function SshKeySummary({
           <SshKeyName sshKey={sshKey} />
           <p className="text-sm leading-6 text-secondary">
             Every server signs in with this key.
-            {install && " Add its public key to the SSH user's ~/.ssh/authorized_keys here."}
+            {install && ' Add its public key to the SSH user’s ~/.ssh/authorized_keys here.'}
           </p>
           {install && <SshKeyFacts connection={sshKey} />}
         </div>

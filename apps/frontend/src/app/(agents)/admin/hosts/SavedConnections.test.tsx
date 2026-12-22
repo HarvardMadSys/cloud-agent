@@ -280,7 +280,7 @@ describe('SavedConnections', () => {
     expect(web).toHaveTextContent('[203.0.113.7]:2222, a hashed host name · ECDSA SHA256:webEcdsa');
     // A line OpenSSH skips is not taken for none.
     expect(row('garbled key')).toHaveTextContent(
-      "Verified host keysOne saved line can't be read, so OpenSSH skips it and this key covers no machine yet. Replace it with Edit.",
+      'Verified host keysOne saved line can’t be read, so OpenSSH skips it and this key covers no machine yet. Replace it with Edit.',
     );
     // An account holds neither.
     expect(row('lab account')).not.toHaveTextContent('Verified host keys');

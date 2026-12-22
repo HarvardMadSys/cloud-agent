@@ -102,7 +102,7 @@ describe('one scope of durable memories', () => {
     render(panel());
     const row = (await screen.findByText(imported.content)).closest('li')!;
     expect(
-      within(row).getByText(/Imported from an agent's own notes · Last used/),
+      within(row).getByText(/Imported from an agent’s own notes · Last used/),
     ).toBeInTheDocument();
   });
 

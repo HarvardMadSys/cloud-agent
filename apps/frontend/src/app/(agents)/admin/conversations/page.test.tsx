@@ -214,7 +214,7 @@ describe('session navigation', () => {
     expect(await screen.findByRole('heading', { name: 'Session in org/repo' })).toBeInTheDocument();
     expect(screen.getAllByText('thread-1')).toHaveLength(1);
     expect(
-      screen.getByText("Admin pages do not show titles taken from the owner's prompt."),
+      screen.getByText('Admin pages do not show titles taken from the owner’s prompt.'),
     ).toBeInTheDocument();
     cleanup();
     vi.mocked(getAdminConversation).mockResolvedValue({

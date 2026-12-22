@@ -76,7 +76,7 @@ export default function CloudLabSettings(page: ProviderDefaultsProps) {
               editor={editor}
               name={NODE_TYPES_LABEL}
               rows={6}
-              hint="New allocations try each type from top to bottom. Put one type per line, or separate with commas. The curated defaults favor newer general-purpose types with more than 20 nodes in total. Leave blank to use the profile's hardware."
+              hint="New allocations try each type from top to bottom. Put one type per line, or separate with commas. The curated defaults favor newer general-purpose types with more than 20 nodes in total. Leave blank to use the profile’s hardware."
             />
           </SettingsSection>
 
@@ -105,7 +105,7 @@ export default function CloudLabSettings(page: ProviderDefaultsProps) {
             />
             <DefaultField
               label="Node type profile parameter"
-              hint="Profile parameter used to select hardware, usually phystype. An explicit value in an allocation's profile parameters pins that type."
+              hint="Profile parameter used to select hardware, usually phystype. An explicit value in an allocation’s profile parameters pins that type."
               was={editor.was}
               maxLength={64}
               pattern="[A-Za-z][A-Za-z0-9_]{0,63}"

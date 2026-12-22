@@ -87,7 +87,7 @@ describe('SubagentPane', () => {
 
   it('follows a reply that arrives while the subagent’s own records stay the same', () => {
     const { rerender } = render(<Pane agent={subagent()} />);
-    expect(screen.getByText("Waiting for the agent's reply…")).toBeInTheDocument();
+    expect(screen.getByText('Waiting for the agent’s reply…')).toBeInTheDocument();
     const geometry = scrollGeometry(screen.getByRole('group', { name: 'Subagent activity' }));
 
     // The reader is at the end, so the reply is brought into view.

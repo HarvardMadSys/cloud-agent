@@ -219,7 +219,7 @@ export function SkillImportDialog({
                   setMode(value);
                   setError(null);
                 }}
-                className={`border-b-2 pb-3 text-sm ${mode === value ? 'border-gray-900 font-medium text-gray-900 dark:border-gray-100 dark:text-gray-100' : 'border-transparent text-secondary'}`}
+                className={`border-b-2 pb-3 text-sm ${mode === value ? 'border-accent font-medium text-foreground' : 'border-transparent text-secondary'}`}
               >
                 {value === 'github' ? 'GitHub' : 'Upload SKILL.md'}
               </button>

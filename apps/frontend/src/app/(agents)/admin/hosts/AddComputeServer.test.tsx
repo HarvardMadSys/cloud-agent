@@ -127,7 +127,7 @@ describe('adding an existing SSH server', () => {
     expect(await screen.findByRole('button', { name: 'Add server' })).toBeEnabled();
     // It names no key: the machine must hold the one key every server signs in with.
     expect(screen.getByRole('region', { name: 'SSH key' })).toHaveTextContent(
-      "Lab keySHA256:labKeyEvery server signs in with this key. Add its public key to the SSH user's ~/.ssh/authorized_keys here.",
+      'Lab keySHA256:labKeyEvery server signs in with this key. Add its public key to the SSH user’s ~/.ssh/authorized_keys here.',
     );
     expect(screen.queryByRole('combobox', { name: /SSH key/ })).not.toBeInTheDocument();
     const checked = {

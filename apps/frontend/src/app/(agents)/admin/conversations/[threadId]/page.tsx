@@ -132,7 +132,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
             <Section
               id="session-turns-heading"
               title={`Turns (${page.conversation.turn_count})`}
-              note="Newest first. Open a turn to inspect its usage, resources and model requests."
+              note="Newest first. Open a turn to inspect its usage, resources, and model requests."
             >
               {linked.linked && (
                 <div className="mb-3">
@@ -196,7 +196,7 @@ function SessionHead({
     >
       {conversation && !conversation.title && (
         <p className={`mt-1 ${FINE_PRINT}`}>
-          Admin pages do not show titles taken from the owner&apos;s prompt.
+          Admin pages do not show titles taken from the owner’s prompt.
         </p>
       )}
     </DetailHead>

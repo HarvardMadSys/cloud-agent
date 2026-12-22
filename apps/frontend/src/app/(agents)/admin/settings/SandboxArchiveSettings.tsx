@@ -360,7 +360,7 @@ export default function SandboxArchiveSettingsCard({
                 <ChangedMark changed={!!was('Enable sandbox archives')} />
                 <span id="archive-enabled-description" className={`block ${SETTING_HELP}`}>
                   Keeps an initial and a final copy of each sandbox in S3. While off, a deleted
-                  chat&apos;s sandbox is removed without one.
+                  chat’s sandbox is removed without one.
                 </span>
               </span>
             </label>
@@ -379,7 +379,7 @@ export default function SandboxArchiveSettingsCard({
                 <span className={SETTING_LABEL}>Save restorable checkpoints</span>
                 <ChangedMark changed={!!was('Save restorable checkpoints')} />
                 <span id="archive-checkpoints-description" className={`block ${SETTING_HELP}`}>
-                  On by default with archives. At each clean stop, also store the container&apos;s
+                  On by default with archives. At each clean stop, also store the container’s
                   changes over its image, so another server can restore the chat once this one is
                   removed. Adds a commit and export to each stop.
                 </span>

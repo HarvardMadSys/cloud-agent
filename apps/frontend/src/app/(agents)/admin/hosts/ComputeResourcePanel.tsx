@@ -442,9 +442,9 @@ export default function ComputeResourcePanel({
           <summary className={SUMMARY}>Replace node now</summary>
           <div className="mt-3 space-y-3">
             <p className="text-sm leading-6 text-secondary">
-              Moves this server&apos;s Host, with every session and sandbox, to a newly allocated
-              node of the first available type, then releases this node. New work queues while
-              running turns finish and the server moves.
+              Moves this server’s Host, with every session and sandbox, to a newly allocated node of
+              the first available type, then releases this node. New work queues while running turns
+              finish and the server moves.
             </p>
             <button
               type="button"

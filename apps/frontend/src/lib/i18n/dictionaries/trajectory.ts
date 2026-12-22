@@ -69,7 +69,7 @@ export const trajectoryEn = {
   'trajectory.steerDuringStep': 'Steer · during step {step}',
   'trajectory.steerTitle': 'Sent while the turn ran',
   'trajectory.steerDuringStepTitle':
-    "Sent while the turn ran. It arrived during step {step} of the turn's trajectory.",
+    'Sent while the turn ran. It arrived during step {step} of the turn’s trajectory.',
   'trajectory.actor.user': 'user',
   'trajectory.actor.assistant': 'assistant',
   'trajectory.actor.tool': 'tool',
@@ -293,7 +293,7 @@ export const trajectoryEn = {
   'stepDetails.model': 'Model',
   'stepDetails.permissionMode': 'Permission mode',
   'stepDetails.permissionNote':
-    "The permission mode is the CLI's own statement of what it ran under. The platform asks for bypassPermissions because the sandbox, not an interactive prompt, is the boundary.",
+    'The permission mode is the CLI’s own statement of what it ran under. The platform asks for bypassPermissions because the sandbox, not an interactive prompt, is the boundary.',
 
   'runDetails.summary': 'Run {number} summary',
   'runDetails.notRecorded': 'Status not recorded',

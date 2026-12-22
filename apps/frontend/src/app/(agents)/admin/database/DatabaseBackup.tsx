@@ -97,9 +97,9 @@ export function DatabaseBackupNotes({ backup }: { backup: DatabaseBackupState })
     <section className="flex max-w-3xl flex-col gap-2 border-t border-border pt-5">
       <h2 className={SECTION_HEADING}>Database backup</h2>
       <p className={FINE_PRINT}>
-        Download a full backup of the Agent database to this computer, in pg_dump&apos;s custom
-        format. It holds every account, conversation and setting: keep it as safe as the database
-        itself. Saved secrets stay encrypted under the settings root key, which it does not include.
+        Download a full backup of the Agent database to this computer, in pg_dump’s custom format.
+        It holds every account, conversation and setting: keep it as safe as the database itself.
+        Saved secrets stay encrypted under the settings root key, which it does not include.
       </p>
       {!status && !error && (
         <p role="status" className="text-sm text-secondary">

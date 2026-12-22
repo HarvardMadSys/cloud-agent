@@ -83,7 +83,7 @@ describe('creating the App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue on GitHub' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Enter the organization's GitHub login, such as my-org.",
+      'Enter the organization’s GitHub login, such as my-org.',
     );
     expect(startGitHubAppManifest).not.toHaveBeenCalled();
     expect(postManifestToGitHub).not.toHaveBeenCalled();

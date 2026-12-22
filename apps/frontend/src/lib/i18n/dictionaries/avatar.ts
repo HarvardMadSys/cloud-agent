@@ -28,5 +28,5 @@ export const avatarEn = {
   'avatarGuide.legend.data': 'Database · Teal · Data and storage',
   'avatarGuide.legend.deployment': 'Cloud · Peach · Deployment and infrastructure',
   'avatarGuide.controls':
-    'The habitat and badges are worked out from your latest requests each time you open New task. Nothing is stored, and memory settings do not affect them; your companion, pose and expression never change.',
+    'The habitat and badges are worked out from your latest requests each time you open New task. Nothing is stored, and memory settings do not affect them; your companion, pose, and expression never change.',
 };

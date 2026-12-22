@@ -30,7 +30,7 @@ export const composerEn = {
   'rewrite.asking': 'Preparing questions…',
   'rewrite.cancel': 'Cancel',
   'rewrite.error': 'Could not improve your prompt. Please try again.',
-  'rewrite.invalidResponse': "The model's answer was incomplete. Please try again.",
+  'rewrite.invalidResponse': 'The model’s answer was incomplete. Please try again.',
   'rewrite.applied': 'Prompt improved. Review it before sending.',
   'rewrite.refused.running':
     'Another prompt of yours is still being improved. Wait for it or cancel it.',

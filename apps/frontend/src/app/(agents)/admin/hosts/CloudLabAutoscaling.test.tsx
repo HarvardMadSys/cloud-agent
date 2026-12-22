@@ -1017,7 +1017,7 @@ describe('Chameleon auto-scaling', () => {
     fireEvent.click(reviewButton());
     const review = screen.getByRole('dialog', { name: 'Review changes' });
     expect(review).toHaveTextContent(/ProviderCurrent valueCloudLabNew valueChameleon/);
-    expect(review).toHaveTextContent("The old provider's settings do not carry over.");
+    expect(review).toHaveTextContent('The old provider’s settings do not carry over.');
     expect(review).toHaveTextContent(
       /Verified accountCurrent valueFAST CloudLabNew valueTACC lease account/,
     );
