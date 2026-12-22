@@ -19,7 +19,7 @@ const SEARCH_DELAY_MS = 300;
 /** A filter's select: sharing the row on a phone, its own width beside the search. */
 const SELECT = 'ui-input h-9 min-w-[8.5rem] flex-1 text-sm sm:flex-none';
 /** The account state's select, as small as the view pills it sits beside. */
-const STATE_SELECT = 'ui-input h-9 min-h-0 rounded-lg px-3 py-0 text-sm';
+const STATE_SELECT = 'ui-input h-9 rounded-lg px-3 py-0 text-sm';
 /** The list's small outlined buttons: Refresh, Previous and Next. */
 export const SMALL_BUTTON =
   'ui-focus-ring h-9 rounded-lg border border-border-control bg-surface px-3 text-sm text-foreground transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50';
