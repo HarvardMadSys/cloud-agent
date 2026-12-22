@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
-import { useLocale, useT } from '@/components/providers';
+import { useLocale } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useMountedRef } from '@/lib/useMountedRef';
 
@@ -10,87 +10,19 @@ import type { AgentJob } from '../types';
 import { useWorkspaceFiles, type WorkspaceDirectory } from './useWorkspaceFiles';
 import { PANE_RESIZE_EVENT } from '../useResizablePane';
 import { FileView, PaneMessage, type MarkdownView } from './WorkspaceFileView';
-import { deletedWorkspacePaths } from './workspaceGitMetadata';
+import { basename, ChangedList, dirname } from './WorkspaceChangedList';
+import { changedFileCount } from './workspaceGitMetadata';
 import { useRefreshFromEmpty, WorkspaceFilesEmpty, workspaceIsEmpty } from './WorkspaceFilesEmpty';
 import { FileTreeToggle } from './FileTreeToggle';
-import { FileGlyph } from './FileGlyph';
 import { TreeLevel } from './WorkspaceFileTree';
 import { useSettledCount } from './useSettledCount';
+import { useWorkspaceChanges } from './useWorkspaceChanges';
 import { ErrorText, StatusLine } from '@/components/ui/ErrorText';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
 /** Below this the tree and the file take turns instead of sharing the width. */
 const TWO_PANE_MIN_WIDTH = 560;
 
 type SidebarMode = 'files' | 'changes';
-
-function basename(path: string): string {
-  return path.split('/').filter(Boolean).pop() ?? path;
-}
-
-function dirname(path: string): string {
-  const parts = path.split('/').filter(Boolean);
-  parts.pop();
-  return parts.join('/');
-}
-
-function ChangedList({
-  job,
-  selected,
-  onOpen,
-}: {
-  job: Pick<AgentJob, 'diffFiles' | 'diffFileDetails'>;
-  selected: string | null;
-  onOpen: (path: string) => void;
-}) {
-  const t = useT();
-  const details = job.diffFileDetails ?? [];
-  const rows = job.diffFiles.map((path) => ({
-    path,
-    stat: details.find((file) => file.path === path),
-  }));
-
-  if (rows.length === 0) {
-    return <p className="px-3 py-4 text-[12px] text-secondary">{t('workspaceFiles.noChanges')}</p>;
-  }
-
-  return (
-    <>
-      {rows.map((row) => (
-        <button
-          key={row.path}
-          type="button"
-          onClick={() => onOpen(row.path)}
-          aria-label={row.path}
-          aria-current={selected === row.path ? 'true' : undefined}
-          data-workspace-file={row.path}
-          title={row.path}
-          className={`ui-focus-ring flex min-h-10 w-full items-center gap-2 rounded-md py-2 pl-2 pr-2 text-left text-[13px] ${
-            selected === row.path
-              ? 'bg-gray-200/60 dark:bg-white/10 text-gray-900 dark:text-gray-50'
-              : 'text-gray-800 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/10'
-          }`}
-        >
-          <FileGlyph name={basename(row.path)} />
-          <span className="min-w-0 flex-1">
-            <span className="block break-all">{basename(row.path)}</span>
-            {dirname(row.path) ? (
-              <span className="mt-0.5 block break-all text-[12px] text-secondary">
-                {dirname(row.path)}
-              </span>
-            ) : null}
-          </span>
-          {row.stat ? (
-            <span aria-hidden="true" className="shrink-0 font-mono text-[12px] text-secondary">
-              <span className={CHANGE_INK.added}>+{row.stat.add}</span>{' '}
-              <span className={CHANGE_INK.deleted}>−{row.stat.del}</span>
-            </span>
-          ) : null}
-        </button>
-      ))}
-    </>
-  );
-}
 
 /** The header's note while the pane has not read the live workspace, or could not. */
 function sourceNote(
@@ -109,14 +41,26 @@ export function WorkspaceFiles({
   requestedPath,
   requestToken,
 }: {
-  job: Pick<AgentJob, 'id' | 'state' | 'diffFiles' | 'diffFileDetails' | 'workspaceGitChanges'>;
+  job: Pick<
+    AgentJob,
+    | 'id'
+    | 'threadId'
+    | 'sandboxId'
+    | 'state'
+    | 'diffFiles'
+    | 'diffFileDetails'
+    | 'workspaceChangeCount'
+    | 'workspaceGitChanges'
+    | 'workspaceGitRevision'
+  >;
   active: boolean;
   requestedPath?: string | null;
   /** Increment to reopen the same path after a new conversation action. */
   requestToken?: number;
 }) {
   const { locale, t } = useLocale();
-  const settledDiffCount = useSettledCount(job.diffFiles.length);
+  const changeCount = changedFileCount(job);
+  const settledDiffCount = useSettledCount(changeCount);
   const {
     directories,
     expanded,
@@ -135,12 +79,12 @@ export function WorkspaceFiles({
     closeFile,
     reload,
   } = useWorkspaceFiles(job.id, active, `${job.state}:${settledDiffCount}`);
-  // A path the run deleted has nothing to read; the diff says why, and no retry would find it.
-  const deletedPaths = useMemo(
-    () => deletedWorkspacePaths(job.diffFileDetails, job.workspaceGitChanges),
-    [job.diffFileDetails, job.workspaceGitChanges],
-  );
-  const selectedDeleted = Boolean(fileMissing && selected && deletedPaths.has(selected));
+  const [mode, setMode] = useState<SidebarMode>('files');
+  const changes = useWorkspaceChanges(job, {
+    active,
+    shown: mode === 'changes',
+    missing: fileMissing ? selected : null,
+  });
   const processedRequest = useRef<{
     jobId: string;
     path: string;
@@ -167,7 +111,6 @@ export function WorkspaceFiles({
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paneWidth, setPaneWidth] = useState(0);
-  const [mode, setMode] = useState<SidebarMode>('files');
   const [markdownView, setMarkdownView] = useState<MarkdownView>('preview');
   const listId = useId();
   const [pathInput, setPathInput] = useState('');
@@ -280,7 +223,7 @@ export function WorkspaceFiles({
 
   const sourceKey = sourceNote(directories[directoryPath ?? ''], file, source);
   const sourceLabel = sourceKey && t(sourceKey);
-  const empty = workspaceIsEmpty(root, { directoryPath, selected, changes: job.diffFiles.length });
+  const empty = workspaceIsEmpty(root, { directoryPath, selected, changes: changeCount });
   // With the tree hidden, the preview is all that replaces the empty state.
   const refreshEmpty = useRefreshFromEmpty(
     empty,
@@ -436,9 +379,9 @@ export function WorkspaceFiles({
                       className="ui-focus-ring ui-press my-1.5 min-h-7 rounded-md px-2 font-medium text-secondary hover:text-foreground aria-selected:bg-surface-hover aria-selected:text-foreground [@media(pointer:coarse)]:min-h-11"
                     >
                       {t(key === 'files' ? 'workspaceFiles.allFiles' : 'jobPage.changes')}
-                      {key === 'changes' && job.diffFiles.length ? (
+                      {key === 'changes' && changeCount ? (
                         <span className="ml-1 text-[12px] text-muted">
-                          {job.diffFiles.length.toLocaleString(locale)}
+                          {changeCount.toLocaleString(locale)}
                         </span>
                       ) : null}
                     </button>
@@ -508,7 +451,12 @@ export function WorkspaceFiles({
                 className="min-h-0 flex-1 overflow-auto px-1 py-1"
               >
                 {mode === 'changes' ? (
-                  <ChangedList job={job} selected={selected} onOpen={chooseFile} />
+                  <ChangedList
+                    changes={changes}
+                    details={job.diffFileDetails}
+                    selected={selected}
+                    onOpen={chooseFile}
+                  />
                 ) : null}
               </div>
             </aside>
@@ -535,7 +483,7 @@ export function WorkspaceFiles({
           >
             {fileLoading ? (
               <PaneMessage>{t('workspaceFiles.loadingFile')}</PaneMessage>
-            ) : fileError && selectedDeleted ? (
+            ) : fileError && changes.missingDeleted ? (
               <PaneMessage>{t('workspaceFiles.deleted')}</PaneMessage>
             ) : fileError ? (
               <PaneMessage>

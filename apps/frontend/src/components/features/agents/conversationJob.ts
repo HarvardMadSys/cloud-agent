@@ -1,5 +1,6 @@
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { AgentJob, AgentJobState, ConversationState } from './types';
+import { changedFileCount } from './workspace/workspaceGitMetadata';
 
 export function latestJob(jobs: readonly AgentJobApi[]): AgentJobApi | undefined {
   return jobs.reduce<AgentJobApi | undefined>(
@@ -65,6 +66,8 @@ export function latestAttempt(job: AgentJob): number {
   return job.currentAttemptNo ?? job.attempts.at(-1)?.no ?? 0;
 }
 /** Whether the chat ever had a workspace: its sandbox, or a turn's own changes. */
-export function workspaceStarted(job: Pick<AgentJob, 'sandboxId' | 'diffFiles'>): boolean {
-  return Boolean(job.sandboxId) || job.diffFiles.length > 0;
+export function workspaceStarted(
+  job: Pick<AgentJob, 'sandboxId' | 'diffFiles' | 'workspaceChangeCount'>,
+): boolean {
+  return Boolean(job.sandboxId) || changedFileCount(job) > 0;
 }

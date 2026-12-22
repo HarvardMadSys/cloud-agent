@@ -18,6 +18,7 @@ import {
   GitReadNotice,
   NoChanges,
   gitReadFailure,
+  knownFailure,
   type GitReadFailure,
 } from './GitReadState';
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
@@ -168,6 +169,7 @@ export function GitPanel({
     | 'workspaceGitRevision'
     | 'workspaceGitMetadataPending'
     | 'workspaceGitAvailable'
+    | 'workspaceGitTooLarge'
   >;
   active: boolean;
   onReview?: () => void;
@@ -181,9 +183,10 @@ export function GitPanel({
   const [view, setView] = useState<GitView>(views[0]);
   const gitId = useId();
   const [live, setLive] = useState<AgentGitWorkspaceApi | null>(null);
-  const [loading, setLoading] = useState(true);
+  // What the status read already says of the full one is there from the first frame.
+  const [loading, setLoading] = useState(!job.workspaceGitTooLarge);
   // Translated as it is shown, so a change of language does not read the workspace again.
-  const [error, setError] = useState<GitReadFailure | null>(null);
+  const [error, setError] = useState<GitReadFailure | null>(() => knownFailure(job));
   const [refreshKey, setRefreshKey] = useState(0);
   const appliedRefresh = useRef(0);
   const gitTarget = useMemo(
@@ -214,6 +217,12 @@ export function GitPanel({
     let cancelled = false;
     const refresh = refreshKey > appliedRefresh.current;
     if (refresh) appliedRefresh.current = refreshKey;
+    if (job.workspaceGitTooLarge && !refresh) {
+      setLive(null);
+      setLoading(false);
+      setError('too-large');
+      return undefined;
+    }
     setLoading(true);
     setError(null);
     loadWorkspaceGit(gitTarget, { refresh })
@@ -240,6 +249,7 @@ export function GitPanel({
     job.workspaceGitChanges,
     job.workspaceGitMetadataPending,
     job.workspaceGitRevision,
+    job.workspaceGitTooLarge,
     refreshKey,
   ]);
 

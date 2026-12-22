@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { deletedWorkspacePaths, workspaceGitProjection } from './workspaceGitMetadata';
+import {
+  changedFileCount,
+  deletedWorkspacePaths,
+  knownChangeCount,
+  workspaceGitProjection,
+} from './workspaceGitMetadata';
 
 describe('workspace Git metadata projection', () => {
   it('projects distinct changed paths without claiming a parsed diff', () => {
@@ -22,6 +27,31 @@ describe('workspace Git metadata projection', () => {
       workspaceGitRevision: 'a'.repeat(64),
       workspaceGitAvailable: true,
     });
+  });
+
+  it('counts the files of a list the read left out, and says when the full view is too large', () => {
+    const job = workspaceGitProjection({
+      gitMetadata: {
+        available: true,
+        revision: 'a'.repeat(64),
+        branch: 'agent/work',
+        changes: [],
+        change_count: 2464,
+        changes_omitted: true,
+        too_large: true,
+      },
+    });
+    expect(job.diffFiles).toEqual([]);
+    expect(job.workspaceGitTooLarge).toBe(true);
+    expect(changedFileCount(job)).toBe(2464);
+    expect(knownChangeCount(job)).toBe(2464);
+  });
+
+  it('knows no count until a read has answered, or when it failed', () => {
+    const none = { available: true, branch: 'main', changes: [] };
+    expect(knownChangeCount(workspaceGitProjection({ gitMetadataPending: true }))).toBeUndefined();
+    expect(knownChangeCount(workspaceGitProjection({ gitMetadata: null }))).toBeUndefined();
+    expect(knownChangeCount(workspaceGitProjection({ gitMetadata: none }))).toBe(0);
   });
 
   it('combines patch and metadata deletions into unreadable live paths', () => {

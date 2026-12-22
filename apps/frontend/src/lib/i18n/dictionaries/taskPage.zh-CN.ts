@@ -221,6 +221,8 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'workspaceFiles.allFiles': '全部文件',
   'workspaceFiles.noFileOpen': '未打开文件',
   'workspaceFiles.noChanges': '本次运行没有改动文件。',
+  'workspaceFiles.changesFailed': '无法加载改动的文件',
+  'workspaceFiles.changesTooMany': '改动的文件太多，无法在这里列出。',
   'workspaceFiles.filePreview': '文件预览',
   'workspaceFiles.loadingFile': '正在加载文件…',
   'workspaceFiles.deleted': '此文件已被本次运行删除。',

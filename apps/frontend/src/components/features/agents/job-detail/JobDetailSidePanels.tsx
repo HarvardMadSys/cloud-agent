@@ -19,6 +19,7 @@ import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs'
 import type { AgentJob } from '../types';
 import { useInspectorSteps, type ForkLineage } from '../fork/useForkLineage';
 import type { SideChatTab, WorkspaceTab } from '../workspace/useWorkspaceTabs';
+import { changedFileCount } from '../workspace/workspaceGitMetadata';
 import { WorkspaceTabBar } from '../workspace/WorkspaceTabBar';
 import { GitPanel } from './GitPanel';
 import { OTHER_DIALOG, SheetScrim, sheetRole, useNarrowLayout, useSheet } from './narrowSheet';
@@ -44,10 +45,12 @@ const WORKSPACE_JOB_FIELDS = [
   'prUrl',
   'diffFiles',
   'diffFileDetails',
+  'workspaceChangeCount',
   'workspaceGitChanges',
   'workspaceGitRevision',
   'workspaceGitMetadataPending',
   'workspaceGitAvailable',
+  'workspaceGitTooLarge',
   'sandboxId',
   'workspaceShared',
   'model',
@@ -186,7 +189,7 @@ function WorkspacePanelsView({
         key={`${userId}:${job.threadId}`}
         selected={tab}
         chats={chats}
-        diffCount={job.diffFiles.length}
+        diffCount={changedFileCount(job)}
         onSelect={onSelect}
         onAdd={onAddChat}
         onClose={onCloseChat}

@@ -11,10 +11,13 @@ type WorkspaceGitProjection = Pick<AgentJob, 'diffFiles'> &
   Partial<
     Pick<
       AgentJob,
+      | 'workspaceChangeCount'
       | 'workspaceGitChanges'
       | 'workspaceGitRevision'
       | 'workspaceGitMetadataPending'
+      | 'workspaceGitMetadataFailed'
       | 'workspaceGitAvailable'
+      | 'workspaceGitTooLarge'
     >
   >;
 
@@ -23,7 +26,7 @@ type WorkspaceGitProjection = Pick<AgentJob, 'diffFiles'> &
 const changedPathLists = new WeakMap<AgentWorkspaceGitChange[], string[]>();
 const NO_CHANGED_PATHS: string[] = [];
 
-function changedPaths(changes: AgentWorkspaceGitChange[] | undefined): string[] {
+export function changedPaths(changes: AgentWorkspaceGitChange[] | undefined): string[] {
   if (!changes) return NO_CHANGED_PATHS;
   let paths = changedPathLists.get(changes);
   if (paths === undefined) {
@@ -41,8 +44,32 @@ export function workspaceGitProjection(options: WorkspaceGitOptions): WorkspaceG
     ...(metadata ? { workspaceGitChanges: metadata.changes } : {}),
     ...(metadata?.revision ? { workspaceGitRevision: metadata.revision } : {}),
     ...(options.gitMetadataPending ? { workspaceGitMetadataPending: true } : {}),
+    ...(metadata === null ? { workspaceGitMetadataFailed: true } : {}),
     ...(metadata ? { workspaceGitAvailable: metadata.available } : {}),
+    ...(metadata?.changes_omitted ? { workspaceChangeCount: metadata.change_count } : {}),
+    ...(metadata?.too_large ? { workspaceGitTooLarge: true } : {}),
   };
+}
+
+/** How many files the workspace changed, as the last read of it says. */
+export function changedFileCount(
+  job: Pick<AgentJob, 'diffFiles' | 'workspaceChangeCount'>,
+): number {
+  return job.workspaceChangeCount ?? job.diffFiles.length;
+}
+
+/** `changedFileCount`, or `undefined` until a read has answered, or when it failed. */
+export function knownChangeCount(
+  job: Pick<
+    AgentJob,
+    | 'diffFiles'
+    | 'workspaceChangeCount'
+    | 'workspaceGitMetadataPending'
+    | 'workspaceGitMetadataFailed'
+  >,
+): number | undefined {
+  const unread = job.workspaceGitMetadataPending || job.workspaceGitMetadataFailed;
+  return unread ? undefined : changedFileCount(job);
 }
 
 function deletedByDiff(file: AgentDiffFile): boolean {

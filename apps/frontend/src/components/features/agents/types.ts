@@ -324,12 +324,19 @@ export interface AgentJob {
   liveNoteStartedAt?: string;
   liveStage?: LiveStage;
   liveTool?: LiveTool;
+  /** The changed files, or none when there are too many to list: `changedFileCount` counts them. */
   diffFiles: string[];
+  /** How many files changed, when the status read left their list out. */
+  workspaceChangeCount?: number;
   workspaceGitChanges?: AgentWorkspaceGitChange[];
   /** Opaque base-relative workspace fingerprint used by the full-view cache. */
   workspaceGitRevision?: string;
   /** The metadata request is in flight; defer a full Git read. */
   workspaceGitMetadataPending?: boolean;
+  /** The metadata request failed, so how many files changed is not known. */
+  workspaceGitMetadataFailed?: boolean;
+  /** The full Git view is known to be larger than the host returns. */
+  workspaceGitTooLarge?: boolean;
   /** False when the retained workspace is not materialized. */
   workspaceGitAvailable?: boolean;
   diffFileDetails?: AgentDiffFile[];

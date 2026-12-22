@@ -133,6 +133,43 @@ describe('Git panel without a file to draw', () => {
   });
 });
 
+describe('Git panel for changes the status read found too large', () => {
+  const large = (revision: string) => ({
+    ...job(),
+    workspaceGitRevision: revision,
+    workspaceGitTooLarge: true,
+  });
+
+  it('says so in its first render, without asking for them', () => {
+    render(<GitPanel job={large('r1')} active />);
+
+    expect(screen.getByText('These changes are too large to preview here.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading changes…')).not.toBeInTheDocument();
+    expect(loadWorkspaceGit).not.toHaveBeenCalled();
+  });
+
+  it('asks for them on Refresh', async () => {
+    vi.mocked(loadWorkspaceGit).mockResolvedValue(EMPTY);
+    render(<GitPanel job={large('r1')} active />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    expect(await screen.findByText('No changes yet.')).toBeInTheDocument();
+    expect(loadWorkspaceGit).toHaveBeenCalledTimes(1);
+    expect(loadWorkspaceGit).toHaveBeenCalledWith(expect.anything(), { refresh: true });
+  });
+
+  it('reads them once the workspace has changed and they fit', async () => {
+    vi.mocked(loadWorkspaceGit).mockResolvedValue(EMPTY);
+    const { rerender } = render(<GitPanel job={large('r1')} active />);
+
+    rerender(<GitPanel job={{ ...job(), workspaceGitRevision: 'r2' }} active />);
+
+    expect(await screen.findByText('No changes yet.')).toBeInTheDocument();
+    expect(screen.queryByText('These changes are too large to preview here.')).toBeNull();
+  });
+});
+
 describe('Git panel without a file to draw, in Chinese', () => {
   // Loaded first: these tests read Chinese synchronously.
   beforeAll(async () => {

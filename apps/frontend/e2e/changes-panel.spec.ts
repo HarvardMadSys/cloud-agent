@@ -73,7 +73,7 @@ async function openChanges(
       return undefined;
     });
   }
-  await page.route('**/api/v1/agent/jobs/source/git/metadata', (route) =>
+  await page.route('**/api/v1/agent/jobs/source/git/metadata*', (route) =>
     route.fulfill({
       json: {
         available: true,

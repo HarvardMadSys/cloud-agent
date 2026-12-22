@@ -149,14 +149,14 @@
       "rules": { "complexity": ["error", 37] }
     },
     {
-      "files": ["src/components/features/agents/goal/GoalBar.tsx"],
+      "files": [
+        "src/components/features/agents/goal/GoalBar.tsx",
+        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
+      ],
       "rules": { "complexity": ["error", 38] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx",
-        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/ComputeResourcePanel.tsx"],
       "rules": { "complexity": ["error", 39] }
     },
     {
