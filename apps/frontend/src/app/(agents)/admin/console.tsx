@@ -131,7 +131,7 @@ export const VIEW_TABS = 'flex flex-wrap gap-x-5 border-b border-border';
  * or `aria-selected="true"` on a tab, and takes the underline from either.
  */
 export const VIEW_TAB =
-  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-selected:border-foreground aria-selected:font-medium aria-selected:text-foreground';
+  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-[current=page]:border-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-selected:border-accent aria-selected:font-medium aria-selected:text-foreground';
 
 /** A quiet filter chip, for a quick view with its count. Pressed when chosen. */
 export const QUICK_VIEW =

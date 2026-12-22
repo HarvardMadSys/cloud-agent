@@ -53,7 +53,7 @@ export const TEXT_LINK =
  */
 export const PRESSED_TABS = 'flex flex-wrap gap-x-5 border-b border-border';
 export const PRESSED_TAB =
-  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground';
+  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-pressed:border-accent aria-pressed:font-medium aria-pressed:text-foreground';
 
 /**
  * One section of a panel or a form: a heading with its actions at the far

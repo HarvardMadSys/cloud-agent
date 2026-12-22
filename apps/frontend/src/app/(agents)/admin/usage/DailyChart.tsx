@@ -33,7 +33,7 @@ const CHART_METRICS: { metric: UsageMetric; label: string }[] = [
 
 // Its underline is one rule that slides between the metrics (`useSlidingIndicator`), and the tab's
 // own until that is placed.
-const METRIC_TAB = `${VIEW_TAB} aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group-data-[sliding]/strip:aria-pressed:border-b-transparent`;
+const METRIC_TAB = `${VIEW_TAB} aria-pressed:border-accent aria-pressed:font-medium aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group-data-[sliding]/strip:aria-pressed:border-b-transparent`;
 
 export function DailyChart({
   days,
@@ -76,7 +76,7 @@ export function DailyChart({
           <span
             ref={rule.indicator}
             aria-hidden="true"
-            className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-foreground`}
+            className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-accent`}
           />
         </div>
         <p className="ml-auto py-2 text-xs leading-5 tabular-nums text-foreground">

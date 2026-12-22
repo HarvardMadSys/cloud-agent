@@ -70,7 +70,7 @@ const LEVELS = [
 //: toggle buttons, so the underline follows `aria-pressed`. One rule slides
 //: between them (`useSlidingIndicator`); the tab draws its own until that is placed.
 const LEVEL_TAB =
-  'ui-focus-ring -mb-px inline-flex min-h-11 items-center rounded-sm border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground group-data-[sliding]/strip:aria-pressed:border-b-transparent';
+  'ui-focus-ring -mb-px inline-flex min-h-11 items-center rounded-sm border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-pressed:border-accent aria-pressed:font-medium aria-pressed:text-foreground group-data-[sliding]/strip:aria-pressed:border-b-transparent';
 
 export default function AdminConversationsPage() {
   const { state } = useAuth();
@@ -194,7 +194,7 @@ function ConversationsList() {
           <span
             ref={rule.indicator}
             aria-hidden="true"
-            className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-foreground`}
+            className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-accent`}
           />
         </div>
         {/* Which turns match: one row of filters, for sessions and turns alike. */}
