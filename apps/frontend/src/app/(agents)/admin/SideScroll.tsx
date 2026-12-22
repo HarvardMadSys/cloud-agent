@@ -1,18 +1,18 @@
 'use client';
 
-// The People table is wider than its card beside the task list on a screen
-// about 1,100px wide, and on a phone: the columns past the card's end edge are
-// reached by scrolling it sideways. While any are out of view, that edge fades,
-// and a button beside the header row scrolls to them; at the end, the same
-// button goes back to the first columns. The button sits in a strip of its own
-// past the table, so no column passes under it. A trackpad, a mouse and the
+// The tables of People, Servers and the Audit log are wider than their box beside
+// the sidebar on a screen about 1,100px wide, and on a phone: the columns past the
+// box's end edge are reached by scrolling it sideways. While any are out of view,
+// that edge fades, and a button beside the header row scrolls to them; at the end,
+// the same button goes back to the first columns. The button sits in a strip of its
+// own past the table, so no column passes under it. A trackpad, a mouse and the
 // keyboard all reach every column, and the fade says they are there. Edges and
 // scrolling follow the writing direction.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { useT } from '@/components/providers/LocaleProvider';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { motionAllowed } from '@/lib/motion';
+import { useWords } from './accountNames';
 
 /** How the table sits in its card: wider or not, at its end or not, and its header's height. */
 interface Overflow {
@@ -36,8 +36,17 @@ function overflowOf(element: HTMLElement): Overflow {
   };
 }
 
-export function SideScroll({ className, children }: { className: string; children: ReactNode }) {
-  const t = useT();
+export function SideScroll({
+  localized = false,
+  className,
+  children,
+}: {
+  /** The page follows the administrator's language (People). */
+  localized?: boolean;
+  className: string;
+  children: ReactNode;
+}) {
+  const { t } = useWords(localized);
   const scroller = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState<Overflow>({ wider: false, atEnd: true, head: 0 });
   const measure = useCallback(() => {

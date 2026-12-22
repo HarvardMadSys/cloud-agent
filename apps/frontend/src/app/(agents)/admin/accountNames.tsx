@@ -172,7 +172,7 @@ export function sameNameAs(account: AccountEntry): SameName | null {
 }
 
 /** The administrator's language on a page that follows it (People), else English. */
-function useWords(localized: boolean): { t: Translator; lang: string } {
+export function useWords(localized: boolean): { t: Translator; lang: string } {
   const { locale, t } = useLocale();
   if (localized) return { t, lang: LOCALE_HTML_LANG[locale] };
   return { t: (key, vars) => translate('en', key, vars), lang: 'en' };

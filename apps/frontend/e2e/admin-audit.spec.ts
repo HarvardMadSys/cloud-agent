@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { hintRoom } from './hintRoom';
 import { expect, test } from './network-change';
 
 function entry(id: number, over: Record<string, unknown> = {}) {
@@ -157,6 +158,35 @@ test.describe('at the width an administrator reads it', () => {
   });
 });
 
+test.describe('beside the sidebar at 1,000px, where the log is wider than its box', () => {
+  test.use({ viewport: { width: 1000, height: 760 } });
+
+  test('the columns past the box fade, a button scrolls to them, and the search shows its hint', async ({
+    page,
+  }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/audit');
+    const when = page.getByRole('columnheader', { name: 'When' });
+    await expect(when).toBeAttached();
+    const scroller = page.locator('table').locator('..');
+    const inView = async () => {
+      const box = (await scroller.boundingBox())!;
+      const header = (await when.boundingBox())!;
+      // A pixel of slack for the fractions of one a layout leaves.
+      return header.x + header.width <= box.x + box.width + 1;
+    };
+    expect(await inView()).toBe(false);
+    await expect(page.getByTestId('more-columns-fade')).toBeVisible();
+    await page.getByRole('button', { name: 'Show the remaining columns' }).click();
+    await expect.poll(inView).toBe(true);
+    await expect(page.getByTestId('more-columns-fade')).toBeHidden();
+
+    // The hint names every field the search covers, so it is read whole.
+    const search = page.getByRole('searchbox', { name: 'Search' });
+    expect(await hintRoom(search)).toBeGreaterThanOrEqual(0);
+  });
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 404, height: 760 }, isMobile: true, hasTouch: true });
 
@@ -177,9 +207,10 @@ test.describe('on a phone', () => {
         workspace: workspace.scrollWidth - workspace.clientWidth,
         formRight: form.right - window.innerWidth,
         boxRight: box.getBoundingClientRect().right - window.innerWidth,
+        fade: !!document.querySelector('[data-testid="more-columns-fade"]'),
         logScrolls: box.scrollWidth > box.clientWidth,
         changesLeft: changes.getBoundingClientRect().left,
-        changesRight: changes.getBoundingClientRect().right - window.innerWidth,
+        changesRight: changes.getBoundingClientRect().right - box.getBoundingClientRect().right,
       };
     });
     expect(overflow.page).toBeLessThanOrEqual(0);
@@ -187,6 +218,7 @@ test.describe('on a phone', () => {
     expect(overflow.formRight).toBeLessThanOrEqual(0);
     expect(overflow.boxRight).toBeLessThanOrEqual(0);
     expect(overflow.logScrolls).toBe(true);
+    expect(overflow.fade).toBe(true);
     expect(overflow.changesLeft).toBeGreaterThanOrEqual(0);
     expect(overflow.changesRight).toBeLessThanOrEqual(0);
   });

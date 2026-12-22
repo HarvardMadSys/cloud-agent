@@ -18,6 +18,7 @@ import {
   TABLE_SCROLL,
 } from '../console';
 import { timeTitle } from '../shared';
+import { SideScroll } from '../SideScroll';
 import { buttonClass, inputClass, remainingTime } from './compute-ui';
 import type { LoadCell, ServerLoad } from './serverLoad';
 import {
@@ -334,7 +335,7 @@ export default function ComputeServerList({
               : 'Add your first server to run sandboxes.'}
         </p>
       ) : (
-        <div className={TABLE_SCROLL}>
+        <SideScroll className={TABLE_SCROLL}>
           <table aria-label="Server inventory" className={`${DATA_TABLE} min-w-[880px]`}>
             <ServerTableHead />
             <tbody>
@@ -388,7 +389,7 @@ export default function ComputeServerList({
               })}
             </tbody>
           </table>
-        </div>
+        </SideScroll>
       )}
       <p className={FINE_PRINT}>
         A server&apos;s name opens its details: slot setting, capacity history, per-server sandbox

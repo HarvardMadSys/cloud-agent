@@ -599,7 +599,7 @@ export function UserTable({
     // `container-type` lets an open row's detail size itself to the visible
     // width (100cqw) rather than the scrolled table's, so on a phone it can be
     // read and used without panning across every column.
-    <SideScroll className={`${TABLE_SCROLL} [container-type:inline-size]`}>
+    <SideScroll localized className={`${TABLE_SCROLL} [container-type:inline-size]`}>
       <table className={DATA_TABLE}>
         <thead>
           <tr>
