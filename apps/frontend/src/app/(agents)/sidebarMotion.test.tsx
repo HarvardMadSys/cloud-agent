@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ListMotion } from '@/components/features/agents/sidebar/sidebarMotionSignal';
 import { UI_DURATION_ENTER_MS, UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion';
 import { useSidebarMotion } from './sidebarMotion';
 
@@ -27,11 +28,17 @@ type FakeAnimation = {
 let animations: FakeAnimation[] = [];
 /** Where a running motion has drawn the frame; null when nothing holds it. */
 let drawn: number | null = null;
+/** The rail's place as drawn, which grows as the list closes. */
+let railNow = 0;
+const RAIL_WIDTH = 48;
 let reducedMotion = false;
+/** What the layout last handed the page beside the list. */
+let signal: ListMotion;
 
 function installBrowser() {
   animations = [];
   drawn = null;
+  railNow = 0;
   reducedMotion = false;
   Object.defineProperty(HTMLDivElement.prototype, 'animate', {
     configurable: true,
@@ -53,7 +60,8 @@ function installBrowser() {
   Object.defineProperty(HTMLDivElement.prototype, 'getBoundingClientRect', {
     configurable: true,
     value(this: HTMLDivElement) {
-      const width = drawn ?? (this.querySelector('aside') ? LIST_WIDTH : 0);
+      const rail = { rail: railNow, 'rail-drawn': RAIL_WIDTH }[this.dataset.testid ?? ''];
+      const width = rail ?? drawn ?? (this.querySelector('aside') ? LIST_WIDTH : 0);
       return { width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0 };
     },
   });
@@ -73,10 +81,14 @@ function removeBrowser() {
   vi.unstubAllGlobals();
 }
 
-/** The layout in small: a toggle, and the list inside its frame. */
-function Shell({ enabled = true, startCollapsed = false }) {
+/**
+ * The layout in small: a toggle, and the list inside its frame; with `rail`,
+ * the place of the rail a closed list leaves beside the page.
+ */
+function Shell({ enabled = true, startCollapsed = false, rail = false }) {
   const [collapsed, setCollapsed] = useState(startCollapsed);
   const motion = useSidebarMotion(collapsed, enabled);
+  signal = motion.signal;
   return (
     <>
       <button
@@ -95,6 +107,11 @@ function Shell({ enabled = true, startCollapsed = false }) {
       <div ref={motion.frameRef} data-testid="frame">
         {collapsed && !motion.closing ? null : <aside data-testid="list">tasks</aside>}
       </div>
+      {rail ? (
+        <div ref={motion.railRef} data-testid="rail">
+          {collapsed ? <div data-testid="rail-drawn" /> : null}
+        </div>
+      ) : null}
     </>
   );
 }
@@ -218,6 +235,58 @@ describe('useSidebarMotion', () => {
     expect(animations[0].cancelled).toBe(true);
     expect(frame()).not.toHaveAttribute('inert');
     expect(screen.getByTestId('moving')).toHaveTextContent('false');
+  });
+
+  it('tells the page how much it will grow until the motion ends', () => {
+    const { unmount } = render(<Shell />);
+    expect(signal.moving).toBe(false);
+    expect(signal.pageGrowth()).toBeNull();
+
+    // Closing: the page will gain what the list is still drawn at.
+    fireEvent.click(toggle());
+    expect(signal.moving).toBe(true);
+    expect(signal.pageGrowth()).toBe(LIST_WIDTH);
+    drawn = 100;
+    expect(signal.pageGrowth()).toBe(100);
+    const closing = signal;
+
+    // Turned back: the same motion, now to the list's width.
+    fireEvent.click(toggle());
+    expect(signal).toBe(closing);
+    drawn = 120;
+    expect(signal.pageGrowth()).toBe(120 - LIST_WIDTH);
+
+    act(() => animations[1].onfinish?.());
+    expect(signal.moving).toBe(false);
+    expect(signal.pageGrowth()).toBeNull();
+
+    // A motion cut short by its unmounting leaves no end behind.
+    fireEvent.click(toggle());
+    const pageGrowth = signal.pageGrowth;
+    expect(pageGrowth()).toBe(LIST_WIDTH);
+    unmount();
+    expect(pageGrowth()).toBeNull();
+  });
+
+  it('counts the rail a closed list leaves in how much the page will grow', () => {
+    render(<Shell rail />);
+
+    // Closing: the page gains what the list is still drawn at, less what the
+    // rail's place has yet to grow.
+    fireEvent.click(toggle());
+    expect(signal.pageGrowth()).toBe(LIST_WIDTH - RAIL_WIDTH);
+    drawn = 100;
+    railNow = 30;
+    expect(signal.pageGrowth()).toBe(100 - (RAIL_WIDTH - 30));
+    drawn = null;
+    act(() => animations[0].onfinish?.());
+
+    // Opening: the page loses the list's width, less the rail's place it
+    // gets back as that shrinks to nothing.
+    railNow = RAIL_WIDTH;
+    fireEvent.click(toggle());
+    drawn = 0;
+    expect(signal.pageGrowth()).toBe(RAIL_WIDTH - LIST_WIDTH);
   });
 
   it('starts nothing for a change that is not made', () => {

@@ -628,68 +628,128 @@
   container: conversation-header / inline-size;
 }
 
-@container conversation-header (min-width: 900px) {
-  .agent-conversation-toolbar {
-    flex-direction: row;
-    align-items: center;
-    gap: 1rem;
-  }
-
-  .agent-conversation-context {
-    flex: 0 1 20rem;
-  }
-
-  /* The controls keep one row; the title gives up its width first. */
-  .agent-conversation-controls {
-    flex: 1 0 auto;
-  }
-
-  /* Beside the controls the title stays on one line, so the header keeps its
-     height when Changes and Stop appear. The repository name gives up its
-     width before the title does. */
-  .agent-conversation-title {
-    flex-wrap: nowrap;
-  }
-
-  .agent-conversation-repo,
-  .agent-conversation-fork {
-    flex-shrink: 1000;
-  }
-
-  /* A fork's Shared workspace badge keeps its icon here, so the title keeps
-     its width; the name is still the badge's text and its tooltip explains. */
-  .agent-conversation-badge-label {
-    @apply sr-only;
-  }
+/* The header puts the title beside the controls on one row where it has the
+   room for every control that can show and a title of 12rem, which leaves the
+   conversation more of a short window's height (`data-rows`, decided by
+   `useHeaderRows.ts`). Elsewhere it has two rows, the title's above the
+   controls'. */
+.agent-conversation-header[data-rows='one'] .agent-conversation-toolbar {
+  flex-direction: row;
+  align-items: center;
+  gap: 1rem;
 }
 
-/* Below this width the title can wrap its repository name onto a second line,
-   so the run's status pill keeps one width, that of its longest state and time
+/* The controls keep their own width, and the title has the rest. */
+.agent-conversation-header[data-rows='one'] .agent-conversation-context {
+  flex: 1 1 0;
+}
+
+.agent-conversation-header[data-rows='one'] .agent-conversation-controls {
+  flex: 0 0 auto;
+}
+
+/* Beside the controls the title stays on one line, so the header keeps its
+   height when Changes and Stop appear. The repository name gives up its width
+   before the title does. */
+.agent-conversation-header[data-rows='one'] .agent-conversation-title {
+  flex-wrap: nowrap;
+}
+
+.agent-conversation-header[data-rows='one'] .agent-conversation-repo,
+.agent-conversation-header[data-rows='one'] .agent-conversation-fork {
+  flex-shrink: 1000;
+}
+
+/* A fork's Shared workspace badge keeps its icon here, so the title keeps its
+   width; the name is still the badge's text and its tooltip explains. */
+.agent-conversation-header[data-rows='one'] .agent-conversation-badge-label {
+  @apply sr-only;
+}
+
+/* The run's status pill keeps one width, that of its longest state and time
    (`RunStatusPill.tsx`). A pill that grew as the run went from Thinking to
-   Running tool would move the title and change the header's height. */
-@container conversation-header (width < 900px) {
-  .agent-conversation-status {
-    min-width: 10.75rem;
-  }
+   Running tool would move the title, and in two rows, where the title can wrap
+   its repository name onto a second line, change the header's height. The
+   longest are "Starting agent" and "Awaiting reply" in English and
+   "正在启动 Agent" in Chinese, with a time such as "23h 59m"; 12rem holds each
+   of them in the fonts the browser tests use (`steady-header.spec.ts`). */
+.agent-conversation-status {
+  min-width: 12rem;
 }
 
-/* Below this width the controls' row cannot hold the Activity control's label
-   beside Changes and Stop, and it wrapped onto a second row. The control keeps
-   its icon, with its label as its accessible name and tooltip, and Stop drops
-   its Esc hint, which its tooltip still gives. The status pill shows the time
-   while the run is live and the state once it has ended, at the width of the
-   longer of the two. */
+/* Below this width the controls' row cannot hold every place beside the view
+   tabs, and it wrapped onto a second row. Stop drops its Esc hint, which its
+   tooltip still gives. Stop's place holds Stop alone, not the wider
+   Stopping…, and Changes' place a count of hundreds, not a rounded count of
+   thousands (`HeaderControls.tsx`). The to-dos' and subagents' toggles take
+   no room before the turn has to-dos or subagents. The status pill shows the
+   time while the run is live and the state once it has ended, at the width of
+   the longer of the two. */
 @container conversation-header (width < 42rem) {
   .agent-conversation-label {
     @apply sr-only;
   }
 
-  .agent-conversation-shortcut {
+  .agent-conversation-list-slot[data-shown='false'] {
+    display: none;
+  }
+
+  .agent-conversation-shortcut,
+  .agent-conversation-stopping-size,
+  .agent-conversation-changes-size {
     display: none;
   }
 
   .agent-conversation-status {
     min-width: 5.25rem;
+  }
+}
+
+/* A narrow header has no room to keep for a control that is not shown
+   (`HeaderControls.tsx`): kept, its place would wrap the controls' row onto a
+   second for every task. Below 34rem, a tablet's beside the open sidebar,
+   Changes takes none before the turn has changed a file. Below 22.5rem, a
+   phone's narrower than 384px, neither do Chat's activity control on another
+   tab nor Stop between runs, and the row wraps when Stop comes. */
+@container conversation-header (width < 34rem) {
+  .agent-conversation-changes-slot[data-shown='false'] {
+    display: none;
+  }
+}
+
+@container conversation-header (width < 22.5rem) {
+  .agent-conversation-slot[data-shown='false'] {
+    display: none;
+  }
+}
+
+/* Forced colours (Windows High Contrast) drop fills, shadows and rings, draw
+   every text in one colour, and draw a transparent border in the text's
+   colour. So the current view tab's rule, drawn as a fill, is drawn in the
+   system's highlight colour; the rule has no text, so nothing sits on a
+   backplate. Of the workspace's tabs only the current one shows its
+   underline, in that colour, and the others' underline takes the page's
+   colour. The tabs inside the workspace's views, Git's, Files' and the
+   terminals', mark the current one with a fill, so it gets an outline in that
+   colour instead, except while it has focus, which its focus ring marks. */
+@media (forced-colors: active) {
+  .agent-view-tabs > [aria-current='page']::after {
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+
+  .ui-tab,
+  .ui-tab:hover {
+    border-bottom-color: Canvas;
+  }
+
+  .ui-tab[aria-selected='true'] {
+    border-bottom-color: Highlight;
+  }
+
+  #job-workspace-pane [role='tab'][aria-selected='true']:not(.ui-tab):not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 
