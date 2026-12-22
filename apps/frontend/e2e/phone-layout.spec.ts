@@ -267,7 +267,7 @@ test('a desktop window keeps the conversation totals on the composer', async ({
   await expect(page.getByLabel('Task totals', { exact: true })).toHaveText('Elapsed 12s');
 });
 
-test('a desktop row keeps its title’s width on hover and focus, with More over the time', async ({
+test('a desktop row keeps its title’s width on hover and focus, with Pin, Archive and More over the time', async ({
   page,
 }) => {
   const longTitle = 'A long conversation title that fills the available sidebar width';
@@ -291,8 +291,10 @@ test('a desktop row keeps its title’s width on hover and focus, with More over
   const more = row
     .locator('..')
     .getByRole('button', { name: `More actions for ${longTitle}`, exact: true });
-  // The row's only button: Pin and Archive are in More's menu.
-  await expect(row.locator('..').getByRole('button')).toHaveCount(1);
+  // Pin and Archive are buttons of the row for a mouse, before More.
+  const pin = row.locator('..').getByRole('button', { name: 'Pin task', exact: true });
+  const archive = row.locator('..').getByRole('button', { name: 'Archive task', exact: true });
+  await expect(row.locator('..').getByRole('button')).toHaveCount(3);
   await expect(row).toBeVisible();
   await page.mouse.move(0, 0);
   const left = (locator: Locator) =>
@@ -302,14 +304,18 @@ test('a desktop row keeps its title’s width on hover and focus, with More over
     row.evaluate((element) => getComputedStyle(element.firstElementChild!).maskImage);
   const restRight = await titleRight();
   await expect(date).toBeVisible();
-  await expect(more).toHaveCSS('opacity', '0');
+  for (const button of [pin, archive, more]) await expect(button).toHaveCSS('opacity', '0');
   expect(restRight).toBeLessThan(await left(date));
   expect(await fade()).toBe('none');
 
-  // On hover More takes the time's place, and the title does not move.
+  // On hover the buttons take the time's place, and the title does not move.
   await row.hover();
   await expect(date).toBeHidden();
-  await expect(more).toHaveCSS('opacity', '1');
+  for (const button of [pin, archive, more]) await expect(button).toHaveCSS('opacity', '1');
+  expect(await left(pin)).toBeLessThan(await left(archive));
+  expect(await left(archive)).toBeLessThan(await left(more));
+  // Neither is a tab stop: the keyboard reaches both through More.
+  for (const button of [pin, archive]) await expect(button).toHaveAttribute('tabindex', '-1');
   expect(await titleRight()).toBe(restRight);
   expect(await left(more)).toBeGreaterThan(restRight);
   expect(await fade()).toMatch(/^linear-gradient/);

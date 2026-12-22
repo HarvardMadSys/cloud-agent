@@ -1,4 +1,4 @@
-import type { KeyboardEventHandler, Ref } from 'react';
+import type { KeyboardEventHandler, ReactNode, Ref } from 'react';
 import { useT } from '@/components/providers';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { CONVERSATION_SEARCH_MAX_CHARS } from '@/lib/api/agents/threads';
@@ -15,6 +15,7 @@ export function SearchControls({
   onIncludeArchivedChange,
   onClose,
   onInputKeyDown,
+  viewMenu,
 }: {
   inputRef: Ref<HTMLInputElement>;
   query: string;
@@ -26,6 +27,8 @@ export function SearchControls({
   onIncludeArchivedChange: (value: boolean) => void;
   onClose: () => void;
   onInputKeyDown: KeyboardEventHandler<HTMLInputElement>;
+  /** The list's grouping and order, which sit beside the search field. */
+  viewMenu?: ReactNode;
 }) {
   const t = useT();
   const currentOnly = scope === 'current';
@@ -46,48 +49,51 @@ export function SearchControls({
         }
       }}
     >
-      <div className="flex min-w-0 items-center gap-1 rounded-lg border border-border bg-surface pl-2.5 pr-1 transition-colors focus-within:border-focus focus-within:ring-1 focus-within:ring-focus">
-        <svg
-          className="h-3.5 w-3.5 shrink-0 text-muted"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          aria-hidden="true"
-        >
-          <circle cx="10" cy="10" r="6.5" />
-          <path d="m15 15 5 5" />
-        </svg>
-        <input
-          ref={inputRef}
-          value={query}
-          // The API's limit: a longer search is refused, not truncated.
-          maxLength={CONVERSATION_SEARCH_MAX_CHARS}
-          aria-label={t('sidebar.search')}
-          placeholder={t('sidebar.searchPlaceholder')}
-          onChange={(event) => onQueryChange(event.target.value)}
-          onKeyDown={onInputKeyDown}
-          className="min-w-0 flex-1 bg-transparent px-1 py-2 text-[13px] text-foreground outline-none placeholder:text-muted"
-        />
-        <Tooltip content={`${t('sidebar.closeSearch')} (Esc)`}>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('sidebar.closeSearch')}
-            className="ui-focus-ring flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+      <div className="flex min-w-0 items-center">
+        <div className="flex min-w-0 flex-1 items-center gap-1 rounded-lg border border-border bg-surface pl-2.5 pr-1 transition-colors focus-within:border-focus focus-within:ring-1 focus-within:ring-focus">
+          <svg
+            className="h-3.5 w-3.5 shrink-0 text-muted"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            aria-hidden="true"
           >
-            <svg
-              className="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              aria-hidden="true"
+            <circle cx="10" cy="10" r="6.5" />
+            <path d="m15 15 5 5" />
+          </svg>
+          <input
+            ref={inputRef}
+            value={query}
+            // The API's limit: a longer search is refused, not truncated.
+            maxLength={CONVERSATION_SEARCH_MAX_CHARS}
+            aria-label={t('sidebar.search')}
+            placeholder={t('sidebar.searchPlaceholder')}
+            onChange={(event) => onQueryChange(event.target.value)}
+            onKeyDown={onInputKeyDown}
+            className="min-w-0 flex-1 bg-transparent px-1 py-2 text-[13px] text-foreground outline-none placeholder:text-muted"
+          />
+          <Tooltip content={`${t('sidebar.closeSearch')} (Esc)`}>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t('sidebar.closeSearch')}
+              className="ui-focus-ring flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
             >
-              <path d="m7 7 10 10M17 7 7 17" strokeLinecap="round" />
-            </svg>
-          </button>
-        </Tooltip>
+              <svg
+                className="h-3.5 w-3.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                aria-hidden="true"
+              >
+                <path d="m7 7 10 10M17 7 7 17" strokeLinecap="round" />
+              </svg>
+            </button>
+          </Tooltip>
+        </div>
+        {viewMenu}
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
         <button

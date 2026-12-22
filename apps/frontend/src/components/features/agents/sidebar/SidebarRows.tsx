@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { useEffect, useId, useState, type HTMLAttributes } from 'react';
 import { useT } from '@/components/providers';
 import { isActiveConversationState } from '../conversationJob';
+import { ArchiveIcon } from './ArchiveControls';
 import { projectLabel, projectTitle } from './conversations';
 import { ConversationStatusIcon, useRowStatus } from './ConversationStatusIcon';
 import { activityLabel } from './relativeTime';
@@ -10,7 +11,7 @@ import { useConversationList, type SidebarConversation } from './useConversation
 import { useSessionReview } from './useSessionReview';
 import { SessionReviewBadge } from './SessionReviewBadge';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
-import { TaskRowMenu } from './TaskRowMenu';
+import { PinIcon, TaskRowMenu } from './TaskRowMenu';
 import { useRowLongPress } from './useRowLongPress';
 import { useRowOpening } from './useRowOpening';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -46,26 +47,42 @@ function DropIndicator({ position }: { position?: 'before' | 'after' }) {
   ) : null;
 }
 /**
- * A row's one action button is More, whose menu holds Pin (or Unpin), Archive
- * and permanent deletion. With a mouse it shows on hover or focus, over the
- * row's time, and never narrows the title: the time and the unread dot keep
- * their places, hidden (`GIVES_WAY_TO_MORE`), and the end of the row fades
- * out under More (`FADE_UNDER_MORE`). In the narrow drawer and on a touch
- * screen More always shows, touch-sized, beside the title, and a long press
- * on the row opens its menu. A disabled More is dimmed only where it shows: a
- * bare `disabled:opacity-60` outranks `opacity-0`, and drew a hidden button
- * over the row's title and time.
+ * A row's actions are Pin (or Unpin), Archive and More, whose menu holds the
+ * same two and permanent deletion. With a mouse the three show on hover or
+ * focus, over the row's time, and never narrow the title: the time, the state
+ * mark and the unread dot keep their places, hidden (`GIVES_WAY_TO_ACTIONS`),
+ * and the end of the row fades out under them (`FADE_UNDER_ACTIONS`). Pin and
+ * Archive are for the pointer only: the keyboard reaches both through More,
+ * so a row stays two tab stops. In the narrow drawer and on a touch screen
+ * there is room for one button: More always shows, touch-sized, beside the
+ * title, and a long press on the row opens its menu. A disabled button is
+ * dimmed only where it shows: a bare `disabled:opacity-60` outranks
+ * `opacity-0`, and drew a hidden button over the row's title and time.
  */
-const ROW_MORE = `${SIDEBAR_ICON_BUTTON} absolute right-0 top-1/2 -translate-y-1/2 opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60 max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60`;
+const SHOWN_ON_HOVER =
+  'opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60';
 /**
- * Where More shows only on hover or focus, the row's content fades to nothing
- * under it: clear for the 24 px More covers past the row's padding, then
- * solid 16 px further in.
+ * Each is the sidebar's one icon button: 32 px to hit, 28 px painted. Pin and
+ * Archive give up the 4 px of unpainted edge they share with the next button,
+ * so the three painted squares touch.
  */
-const GIVES_WAY_TO_MORE =
+const ROW_QUICK_ACTION = `${SIDEBAR_ICON_BUTTON} ${SHOWN_ON_HOVER} -mr-1 max-md:hidden [@media(pointer:coarse)]:hidden`;
+const ROW_MORE = `${SIDEBAR_ICON_BUTTON} ${SHOWN_ON_HOVER} max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60`;
+/**
+ * The buttons' place at the end of the row. It is not moved with a transform:
+ * More's menu is drawn inside it at a fixed position, which a transformed
+ * ancestor would re-anchor.
+ */
+const ROW_ACTIONS = 'absolute inset-y-0 right-0 flex items-center';
+/**
+ * Where the actions show only on hover or focus, the row's content fades to
+ * nothing under them: clear for the 80 px the three buttons cover past the
+ * row's padding, then solid 16 px further in.
+ */
+const GIVES_WAY_TO_ACTIONS =
   'md:[@media(pointer:fine)]:group-hover:invisible md:[@media(pointer:fine)]:group-focus-within:invisible';
-const FADE_UNDER_MORE =
-  'md:[@media(pointer:fine)]:group-hover:[mask-image:linear-gradient(to_left,transparent_1.5rem,#000_2.5rem)] md:[@media(pointer:fine)]:group-focus-within:[mask-image:linear-gradient(to_left,transparent_1.5rem,#000_2.5rem)]';
+const FADE_UNDER_ACTIONS =
+  'md:[@media(pointer:fine)]:group-hover:[mask-image:linear-gradient(to_left,transparent_5rem,#000_6rem)] md:[@media(pointer:fine)]:group-focus-within:[mask-image:linear-gradient(to_left,transparent_5rem,#000_6rem)]';
 
 /**
  * Whether a copied conversation's title still says it is a copy. A source
@@ -129,6 +146,52 @@ function rowTone(isActive: boolean, stopped: boolean): string {
   return `${stopped ? 'text-muted' : 'text-foreground'} hover:bg-surface-hover`;
 }
 
+/** Pin (or Unpin) and Archive as buttons of the row, for a mouse. */
+function RowQuickActions({
+  pinned,
+  pinDisabled,
+  onPin,
+  archiveDisabled,
+  onArchive,
+}: {
+  pinned: boolean;
+  pinDisabled: boolean;
+  onPin: () => void;
+  archiveDisabled: boolean;
+  onArchive: () => void;
+}) {
+  const t = useT();
+  const pinLabel = t(pinned ? 'sidebar.unpinTask' : 'sidebar.pinTask');
+  return (
+    <>
+      <button
+        type="button"
+        tabIndex={-1}
+        data-row-action
+        aria-label={pinLabel}
+        title={pinLabel}
+        disabled={pinDisabled}
+        onClick={onPin}
+        className={ROW_QUICK_ACTION}
+      >
+        <PinIcon filled={pinned} />
+      </button>
+      <button
+        type="button"
+        tabIndex={-1}
+        data-row-action
+        aria-label={t('sidebar.archiveTask')}
+        title={t('sidebar.archiveTask')}
+        disabled={archiveDisabled}
+        onClick={onArchive}
+        className={ROW_QUICK_ACTION}
+      >
+        <ArchiveIcon name="archive" />
+      </button>
+    </>
+  );
+}
+
 export interface RowActions {
   activeKey: string | null;
   isUnread: (row: SidebarConversation) => boolean;
@@ -189,7 +252,7 @@ export function TaskRow({
   const archive = () => onArchive(key, job.id, jobIds);
   return (
     // While its Pin or Archive is in flight the row is busy, and its content
-    // pulses as the old Pin button did; More is disabled meanwhile.
+    // pulses; its buttons are disabled meanwhile.
     <div className="group relative" aria-busy={menuDisabled} {...reorderProps}>
       <DropIndicator position={reorderProps?.['data-drop-position']} />
       <Link
@@ -218,7 +281,7 @@ export function TaskRow({
         className={`ui-focus-ring flex min-h-[34px] w-full items-center rounded-md py-1 pr-2 text-left text-[13.5px] leading-5 transition-colors max-md:min-h-12 max-md:pr-12 [@media(pointer:coarse)]:min-h-12 [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:pr-12 [@media(pointer:coarse)]:[-webkit-touch-callout:none] ${ROW_INDENT[flat ? 'flat' : 'project']} ${rowTone(isActive, status === 'stopped')}`}
       >
         <span
-          className={`flex min-w-0 flex-1 items-center gap-2 group-aria-busy:ui-pulse ${FADE_UNDER_MORE}`}
+          className={`flex min-w-0 flex-1 items-center gap-2 group-aria-busy:ui-pulse ${FADE_UNDER_ACTIONS}`}
         >
           <ForkMark forked={row.forked} title={job.title} />
           <span className="min-w-0 flex-1 truncate">
@@ -247,7 +310,7 @@ export function TaskRow({
             <span
               aria-label={t('sidebar.unread')}
               title={t('sidebar.unread')}
-              className={`h-1.5 w-1.5 shrink-0 rounded-full bg-accent ${GIVES_WAY_TO_MORE}`}
+              className={`h-1.5 w-1.5 shrink-0 rounded-full bg-accent ${GIVES_WAY_TO_ACTIONS}`}
             />
           ) : null}
           {activity && (
@@ -255,28 +318,37 @@ export function TaskRow({
               aria-hidden="true"
               // One column for every row's time, so the times line up; a date
               // or a longer word widens its own row only.
-              className={`min-w-7 shrink-0 whitespace-nowrap text-right text-[12px] font-normal tabular-nums text-muted ${GIVES_WAY_TO_MORE} max-md:hidden [@media(pointer:coarse)]:hidden`}
+              className={`min-w-7 shrink-0 whitespace-nowrap text-right text-[12px] font-normal tabular-nums text-muted ${GIVES_WAY_TO_ACTIONS} max-md:hidden [@media(pointer:coarse)]:hidden`}
             >
               {activity}
             </span>
           )}
         </span>
       </Link>
-      <TaskRowMenu
-        title={job.title}
-        // Not held while its confirmation is open: that is modal, and focus
-        // goes back here when it closes, which a disabled button cannot take.
-        disabled={menuDisabled}
-        open={menuOpen}
-        onOpenChange={setMenuOpen}
-        pinned={Boolean(job.pinnedAt)}
-        pinDisabled={pinDisabled}
-        onPin={pin}
-        archiveDisabled={archiveDisabled}
-        onArchive={archive}
-        onDelete={() => onDelete(row)}
-        className={ROW_MORE}
-      />
+      <div className={ROW_ACTIONS}>
+        <RowQuickActions
+          pinned={Boolean(job.pinnedAt)}
+          pinDisabled={pinDisabled}
+          onPin={pin}
+          archiveDisabled={archiveDisabled}
+          onArchive={archive}
+        />
+        <TaskRowMenu
+          title={job.title}
+          // Not held while its confirmation is open: that is modal, and focus
+          // goes back here when it closes, which a disabled button cannot take.
+          disabled={menuDisabled}
+          open={menuOpen}
+          onOpenChange={setMenuOpen}
+          pinned={Boolean(job.pinnedAt)}
+          pinDisabled={pinDisabled}
+          onPin={pin}
+          archiveDisabled={archiveDisabled}
+          onArchive={archive}
+          onDelete={() => onDelete(row)}
+          className={ROW_MORE}
+        />
+      </div>
     </div>
   );
 }

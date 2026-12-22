@@ -21,8 +21,7 @@ test('the sidebar’s icon buttons are one size, and Search shows its shortcut i
   const sidebar = page.locator('#agents-sidebar');
   const buttons = [
     sidebar.getByRole('button', { name: 'Collapse task list', exact: true }),
-    sidebar.getByRole('button', { name: 'Search tasks', exact: true }),
-    sidebar.getByRole('button', { name: 'View options', exact: true }),
+    sidebar.getByRole('button', { name: 'Search and filter tasks', exact: true }),
     sidebar.getByRole('button', { name: 'New project', exact: true }),
     sidebar.getByRole('link', { name: /^New task in / }).first(),
   ];
@@ -38,11 +37,23 @@ test('the sidebar’s icon buttons are one size, and Search shows its shortcut i
 
   const search = buttons[1];
   await search.hover();
-  const tip = page.locator('[role="tooltip"]').filter({ hasText: 'Search tasks' });
+  const tip = page.locator('[role="tooltip"]').filter({ hasText: 'Search and filter tasks' });
   await expect(tip).toBeVisible();
   await expect(tip.locator('kbd')).toHaveText('Ctrl+K');
-  await expect(tip).toHaveText('Search tasks Ctrl+K');
+  await expect(tip).toHaveText('Search and filter tasks Ctrl+K');
   // The name is read once; the keys come from aria-keyshortcuts.
   await expect(search).toHaveAccessibleDescription('');
   await expect(search).toHaveAttribute('aria-keyshortcuts', 'Control+K');
+
+  // View options is beside the search field the button opens, at the same size.
+  await expect(sidebar.getByRole('button', { name: 'View options', exact: true })).toHaveCount(0);
+  await search.click();
+  const view = sidebar.getByRole('button', { name: 'View options', exact: true });
+  const viewBox = (await view.boundingBox())!;
+  expect([viewBox.width, viewBox.height]).toEqual([32, 32]);
+  const field = (await sidebar.getByRole('textbox', { name: 'Search tasks' }).boundingBox())!;
+  expect(viewBox.x).toBeGreaterThanOrEqual(field.x + field.width);
+  expect(
+    Math.abs(viewBox.y + viewBox.height / 2 - (field.y + field.height / 2)),
+  ).toBeLessThanOrEqual(1);
 });

@@ -24,6 +24,7 @@ export const sidebarEn = {
   'sidebar.searchAllProjects': 'Search all projects',
   'sidebar.searchCurrentProject': 'Search only {repo}',
   'sidebar.search': 'Search tasks',
+  'sidebar.searchAndFilter': 'Search and filter tasks',
   'sidebar.searchPlaceholder': 'Search titles or repositories…',
   'sidebar.allProjects': 'All projects',
   'sidebar.currentProject': 'Current project',

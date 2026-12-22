@@ -19,7 +19,7 @@ import type { AgentConversationApi, AgentJobApi, AgentSessionListOptions } from 
 import type { AgentProjectApi } from '@/lib/api/agents/threads';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { jobRow } from '@/test/agentJobs';
-import { chooseRowAction } from '@/test/sidebarRows';
+import { chooseRowAction, openViewOptions } from '@/test/sidebarRows';
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   projects: vi.fn(),
@@ -132,7 +132,7 @@ it('uses the customized search shortcut and retains click access when disabled',
       search: { key: 'g', shift: true },
     }),
   );
-  const search = screen.getByRole('button', { name: 'Search tasks' });
+  const search = screen.getByRole('button', { name: 'Search and filter tasks' });
   expect(search).toHaveAttribute('aria-keyshortcuts', 'Control+Shift+G');
   fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
   expect(screen.queryByRole('textbox', { name: 'Search tasks' })).not.toBeInTheDocument();
@@ -607,7 +607,7 @@ describe('sidebar navigation interactions', () => {
   it('reorders open search results once per window while only activity moves', async () => {
     render(<AgentsSidebar />);
     await screen.findByText('Task a');
-    fireEvent.click(screen.getByRole('button', { name: 'Search tasks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Search and filter tasks' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), {
       target: { value: 'Task' },
     });
@@ -685,7 +685,7 @@ describe('sidebar navigation interactions', () => {
     }));
     const view = render(<AgentsSidebar />);
     await screen.findByRole('link', { name: 'Task a · owner/repo' });
-    fireEvent.click(screen.getByRole('button', { name: 'Search tasks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Search and filter tasks' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), {
       target: { value: 'anything' },
     });
@@ -761,8 +761,7 @@ describe('sidebar navigation interactions', () => {
   it('has exactly four menu options, applies immediately, and returns keyboard focus', async () => {
     render(<AgentsSidebar />);
     await screen.findByText('Task a');
-    const trigger = screen.getByRole('button', { name: 'View options' });
-    fireEvent.click(trigger);
+    const trigger = openViewOptions();
     const menu = screen.getByRole('menu');
     expect(within(menu).getAllByRole('menuitemradio')).toHaveLength(4);
     expect(
@@ -912,7 +911,7 @@ describe('sidebar navigation interactions', () => {
 
       expect(input).toHaveFocus();
       expect(screen.queryByRole('textbox', { name: 'Search tasks' })).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Search tasks' })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: 'Search and filter tasks' })).toHaveAttribute(
         'aria-expanded',
         'false',
       );
@@ -973,7 +972,7 @@ describe('sidebar navigation interactions', () => {
     });
     expect(composer).toHaveFocus();
     expect(screen.queryByRole('textbox', { name: 'Search tasks' })).not.toBeInTheDocument();
-    const search = screen.getByRole('button', { name: 'Search tasks' });
+    const search = screen.getByRole('button', { name: 'Search and filter tasks' });
     expect(search).toHaveAttribute('aria-keyshortcuts', 'Meta+K');
     expect(search).toHaveAccessibleDescription('');
 
@@ -1036,7 +1035,7 @@ describe('sidebar navigation interactions', () => {
       screen
         .getAllByRole('link', { name: /^Task / })
         .map((link) => link.getAttribute('aria-label'));
-    fireEvent.click(screen.getByRole('button', { name: 'View options' }));
+    openViewOptions();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Manual' }));
     const row = screen.getByRole('link', { name: 'Task b' });
     row.focus();
@@ -1044,9 +1043,9 @@ describe('sidebar navigation interactions', () => {
     expect(taskOrder()).toEqual(['Task b', 'Task a']);
     const saved = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);
     expect(saved.tasks['repo:owner/repo']).toEqual(['thread-b', 'thread-a']);
-    fireEvent.click(screen.getByRole('button', { name: 'View options' }));
+    openViewOptions();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Last updated' }));
-    fireEvent.click(screen.getByRole('button', { name: 'View options' }));
+    openViewOptions();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Manual' }));
     expect(taskOrder()).toEqual(['Task b', 'Task a']);
     await act(async () => {});
@@ -1063,7 +1062,7 @@ describe('sidebar navigation interactions', () => {
     }));
     render(<AgentsSidebar />);
     await screen.findByText('Task a');
-    fireEvent.click(screen.getByRole('button', { name: 'View options' }));
+    openViewOptions();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Manual' }));
     const transfer = { effectAllowed: '', setData: vi.fn() };
     const a = screen.getByRole('link', { name: 'Task a' }).parentElement!;
@@ -1099,7 +1098,7 @@ describe('sidebar navigation interactions', () => {
     await screen.findByText('Task a');
     chooseRowAction('Task a', 'Archive task');
     await waitFor(() => expect(screen.queryByText('Task a')).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Search tasks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Search and filter tasks' }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Task a' } });
     fireEvent.click(screen.getByRole('button', { name: 'Include archived' }));
     expect(
@@ -1123,13 +1122,13 @@ describe('sidebar navigation interactions', () => {
       expect.any(AbortSignal),
     );
     expect(localStorage.getItem(sidebarPreferencesKey('alice'))).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'View options' }));
+    openViewOptions();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'In one list' }));
     await screen.findByRole('link', { name: 'Task a · owner/repo' });
     const saved = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);
     expect(saved.tasks).toBeUndefined();
     expect(saved.projects).toBeUndefined();
-    fireEvent.click(screen.getByRole('button', { name: 'View options' }));
+    openViewOptions();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Manual' }));
     const manual = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);
     expect(manual.tasks.flat).toEqual(['thread-a', 'thread-b']);
@@ -1201,7 +1200,7 @@ describe('sidebar navigation interactions', () => {
       </>,
     );
     await screen.findByRole('button', { name: 'Unarchive Task old' });
-    fireEvent.click(screen.getByRole('button', { name: 'Search tasks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Search and filter tasks' }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Task old' } });
     await screen.findByText('No matching tasks. Try another title or repository.');
     const queriesBeforeRestore = api.projects.mock.calls.length;

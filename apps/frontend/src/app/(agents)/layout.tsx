@@ -25,6 +25,7 @@ import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { AboutProvider } from '@/components/AboutDialog';
 import { BrandMark } from '@/components/BrandMark';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
+import { NewTaskIcon } from '@/components/features/agents/sidebar/SidebarBrand';
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
 import {
   useApplePlatform,
@@ -42,7 +43,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 
 import { AdminSessionOutage } from './admin/AdminSessionOutage';
 import { usePageEntrance } from './pageEntrance';
-import { useHeaderMotion, useSidebarMotion } from './sidebarMotion';
+import { useSidebarMotion, type Direction } from './sidebarMotion';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
 
 // The signed-out home page, loaded only for a visitor who will see it. It is
@@ -84,85 +85,63 @@ function areaOf(pathname: string): Area {
   return 'tasks';
 }
 
-/**
- * Where the slim header is in the task list's motion: `entering` while the
- * list closes and the header takes its height, `leaving` while the list opens
- * and the header gives it back, `steady` otherwise.
- */
-type HeaderPhase = 'steady' | 'entering' | 'leaving';
-
-/** Which of the header and the list's top row show, and how. */
+/** Which of the header, the rail and the list's top row show. */
 interface ShellChrome {
   /** The account has a task list at all. */
   hasList: boolean;
-  /** The list is closed, or drawn only until it has finished opening. */
+  /** The list is closed, as the reader now sees it. */
   listClosed: boolean;
   /** The slim header is drawn. */
   header: boolean;
-  headerPhase: HeaderPhase;
   /** The header holds the account menu: no list row holds it. */
   headerAccount: boolean;
+  /** The list is beside the page, so a closed one leaves the rail there. */
+  rail: boolean;
   /** The list has its own top row, with the app's name and the toggle. */
   listTopRow: boolean;
 }
 
 /**
- * Beside an open list there is no header: the list's top row holds the name
- * and the toggle. As the list closes the header takes its height in step, and
- * as the list opens it gives the height back, so the page under it glides
- * instead of jumping by a row; the list keeps its top row until it is gone.
- * A phone's list is a drawer under the header, which is always there.
+ * At a laptop's width there is no header: the open list's top row holds the
+ * name and the toggle, and a closed list leaves a narrow rail beside the page
+ * with the toggle, New task and the account menu. The list keeps its top row
+ * until it has finished closing. A phone's list is a drawer under the header,
+ * which is always there, and an account with no list has the header alone.
  */
 function shellChrome({
   mobile,
   collapsed,
   hasList,
   closing,
-  moving,
 }: {
   mobile: boolean;
   collapsed: boolean;
   hasList: boolean;
   /** The list is closed but still shrinking. */
   closing: boolean;
-  /** The list is opening or closing. */
-  moving: boolean;
 }): ShellChrome {
-  const opening = moving && !collapsed;
-  const listClosed = collapsed || opening;
   return {
     hasList,
-    listClosed,
-    header: mobile || listClosed || !hasList,
-    headerPhase: closing ? 'entering' : opening ? 'leaving' : 'steady',
-    headerAccount: !hasList || listClosed,
+    listClosed: collapsed,
+    header: mobile || !hasList,
+    headerAccount: !hasList || collapsed,
+    rail: !mobile && hasList,
     listTopRow: !mobile && (!collapsed || closing),
   };
 }
 
 /**
  * The slim header: the list's toggle, the app's name and the account menu. It
- * shows only where the task list cannot hold them: while the list is closed,
- * at a phone's width (the list is a drawer there, under this header), and for
- * an account that has no list. While the list is open beside the page its own
- * top row holds the name and the toggle, and its last row the account, so the
- * page keeps the window's full height.
+ * shows only where neither the task list nor its rail can hold them: at a
+ * phone's width (the list is a drawer there, under this header), and for an
+ * account that has no list.
  */
 function AgentsHeader({ chrome, toggle }: { chrome: ShellChrome; toggle: ToggleProps }) {
   const { branding } = useSiteConfig();
-  const ref = useHeaderMotion(chrome.headerPhase);
-  // A leaving header is a picture of the one that was there: the open list
-  // already holds the live toggle and account row. `useHeaderMotion` makes it
-  // inert as well.
-  const leaving = chrome.headerPhase === 'leaving';
   return (
-    <header
-      ref={ref}
-      aria-hidden={leaving ? 'true' : undefined}
-      className="flex h-[52px] shrink-0 items-center gap-1 bg-surface pl-2 pr-4"
-    >
+    <header className="flex h-[52px] shrink-0 items-center gap-1 bg-surface pl-2 pr-4">
       {chrome.hasList ? (
-        <SidebarToggleButton {...toggle} sidebarCollapsed={chrome.listClosed} ghost={leaving} />
+        <SidebarToggleButton {...toggle} sidebarCollapsed={chrome.listClosed} />
       ) : null}
       <Link
         href="/"
@@ -173,13 +152,71 @@ function AgentsHeader({ chrome, toggle }: { chrome: ShellChrome; toggle: ToggleP
         <span className="truncate">{branding.appName}</span>
       </Link>
       {/* Signing out, the theme and the language stay within reach when the
-          task list is hidden: the sidebar's account row goes with it. */}
+          drawer is closed: its account row goes with it. */}
       {chrome.headerAccount ? (
         <span className="ml-auto flex shrink-0 items-center pl-2">
           <AccountMenu variant="header" />
         </span>
       ) : null}
     </header>
+  );
+}
+
+/**
+ * The place of the rail, which shows only while the task list is closed: its
+ * width while it shows, none otherwise. While the list opens or closes, the
+ * place grows or shrinks with it, at its pace, so the page beside it glides
+ * with the list rather than jumps.
+ */
+function railSlot(shown: boolean, moving: Direction | null): string {
+  const width = shown ? 'w-12' : 'w-0';
+  const pace = moving === 'open' ? 'duration-enter' : 'duration-exit';
+  const motion = moving ? `overflow-hidden transition-[width] ${pace}` : '';
+  return `flex min-h-0 shrink-0 ${width} ${motion}`;
+}
+
+/**
+ * What a closed task list leaves beside the page at a laptop's width: its
+ * toggle, New task and the account menu, in a narrow rail, so the page keeps
+ * the window's full height. Signing out, the theme, the language, Admin and
+ * My settings stay within reach through the account menu.
+ */
+function CollapsedRail({
+  shown,
+  moving,
+  toggle,
+}: {
+  shown: boolean;
+  moving: Direction | null;
+  toggle: ToggleProps;
+}) {
+  const t = useT();
+  const pathname = usePathname();
+  return (
+    <div className={railSlot(shown, moving)}>
+      {shown ? (
+        <div
+          id="agents-rail"
+          className="flex w-12 shrink-0 flex-col items-center border-r border-border bg-surface-muted pb-2.5"
+        >
+          <div className="flex h-[52px] shrink-0 items-center">
+            <SidebarToggleButton {...toggle} sidebarCollapsed />
+          </div>
+          <Tooltip content={t('sidebar.newTask')}>
+            <Link
+              href="/"
+              aria-label={t('sidebar.newTask')}
+              aria-current={pathname === '/' ? 'page' : undefined}
+              className={SIDEBAR_ICON_BUTTON}
+            >
+              <NewTaskIcon />
+            </Link>
+          </Tooltip>
+          <span className="flex-1" />
+          <AccountMenu variant="header" />
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -267,6 +304,7 @@ function AgentsShell({
   sidebarFrame,
   sidebarToggle,
   header,
+  rail,
   mobileSidebarOpen,
   onSidebarNavigate,
   settingsNavigation,
@@ -276,11 +314,10 @@ function AgentsShell({
   /** The frame whose width moves as the list opens and closes. */
   sidebarFrame: React.RefObject<HTMLDivElement>;
   sidebarToggle?: React.ReactNode;
-  /**
-   * The slim header, where it belongs over the page only: beside the list, so
-   * a list that is closing or opening is not pushed down by it.
-   */
+  /** The slim header of an account that has no task list. */
   header?: React.ReactNode;
+  /** What a closed list leaves beside the page. */
+  rail?: React.ReactNode;
   mobileSidebarOpen: boolean;
   onSidebarNavigate: () => void;
   settingsNavigation?: { backHref: string };
@@ -324,8 +361,8 @@ function AgentsShell({
               settingsNavigation={settingsNavigation}
             />
           </div>
+          {rail}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {header}
             <main
               ref={workspace}
               id="agents-workspace"
@@ -388,7 +425,6 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
     collapsed,
     hasList: hasAgentPermission(state.user?.agent_access, 'agent.use'),
     closing: motion.closing,
-    moving: motion.moving,
   });
 
   // With the owner's setting on, a run's sandbox starting folds the task list
@@ -432,7 +468,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
       setMobileSidebarOpen((current) => !current);
       return;
     }
-    // The toggle is drawn anew where it goes, in the list or in the header.
+    // The toggle is drawn anew where it goes, in the list or in the rail.
     // A reader who pressed it from the keyboard stays on it.
     if (document.activeElement?.id === 'agents-sidebar-toggle') {
       window.requestAnimationFrame(() => document.getElementById('agents-sidebar-toggle')?.focus());
@@ -543,8 +579,8 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
             >
               {t('nav.skipToWorkspace')}
             </a>
-            {/* A phone's header spans the window, over the drawer. Elsewhere
-                the header is the page's own, beside the list (`AgentsShell`). */}
+            {/* A phone's header spans the window, over the drawer. An account
+                with no list gets the header over its page (`AgentsShell`). */}
             {mobile ? header : null}
             <ReconnectingNotice />
             <NewVersionNotice />
@@ -557,6 +593,11 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
               sidebarCollapsed={collapsed && !motion.closing}
               sidebarFrame={motion.frameRef}
               header={mobile ? undefined : header}
+              rail={
+                chrome.rail ? (
+                  <CollapsedRail shown={collapsed} moving={motion.direction} toggle={toggle} />
+                ) : undefined
+              }
               sidebarToggle={
                 // Passed only where the list has a top row of its own, which a
                 // closing list keeps until it is gone.

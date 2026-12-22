@@ -479,22 +479,124 @@ describe('row actions at rest', () => {
     onSetPinned: vi.fn(),
     onDelete: vi.fn(),
   };
+  const pinned = { ...row, job: { ...JOB, pinnedAt: '2026-12-01T00:00:00Z' } };
   const more = () => screen.getByRole('button', { name: `More actions for ${JOB.title}` });
-  // A desktop row's More shows on hover or focus. Tailwind's `disabled:`
-  // outranks `opacity-0`, so a bare `disabled:opacity-*` showed a disabled
+  const quick = (name: 'Pin task' | 'Unpin task' | 'Archive task') =>
+    screen.getByRole('button', { name });
+  // A desktop row's buttons show on hover or focus. Tailwind's `disabled:`
+  // outranks `opacity-0`, so a bare `disabled:opacity-*` would show a disabled
   // button at rest, drawn over the row's title and time.
   function shownAtRestWhenDisabled(button: HTMLElement): string[] {
     return [...button.classList].filter((name) => name.startsWith('disabled:opacity-'));
   }
 
-  it('has More as its one button, hidden at rest, pinned or not', () => {
-    const pinned = { ...row, job: { ...JOB, pinnedAt: '2026-12-01T00:00:00Z' } };
+  it('has Pin, Archive and More as its buttons, hidden at rest, pinned or not', () => {
     const { rerender } = render(<TaskRow row={row} {...actions} />);
-    expect(screen.getAllByRole('button')).toEqual([more()]);
-    expect(more()).toHaveClass('opacity-0', 'group-hover:opacity-100', 'focus:opacity-100');
+    expect(screen.getAllByRole('button')).toEqual([
+      quick('Pin task'),
+      quick('Archive task'),
+      more(),
+    ]);
+    for (const button of screen.getAllByRole('button'))
+      expect(button).toHaveClass(
+        'opacity-0',
+        'group-hover:opacity-100',
+        'group-focus-within:opacity-100',
+        'focus:opacity-100',
+      );
     rerender(<TaskRow row={pinned} {...actions} />);
-    expect(screen.getAllByRole('button')).toEqual([more()]);
-    expect(more()).toHaveClass('opacity-0');
+    expect(screen.getAllByRole('button')).toEqual([
+      quick('Unpin task'),
+      quick('Archive task'),
+      more(),
+    ]);
+    for (const button of screen.getAllByRole('button')) expect(button).toHaveClass('opacity-0');
+  });
+
+  it('keeps Pin and Archive for the pointer: More is the row’s one tab stop after its link', () => {
+    render(<TaskRow row={row} {...actions} />);
+    for (const button of [quick('Pin task'), quick('Archive task')]) {
+      expect(button).toHaveAttribute('tabindex', '-1');
+      // A press on either does not start a drag of the row.
+      expect(button).toHaveAttribute('data-row-action');
+      expect(button).toHaveAttribute('title', button.getAttribute('aria-label'));
+      // Neither shows in the narrow drawer or on a touch screen.
+      expect(button).toHaveClass('max-md:hidden', '[@media(pointer:coarse)]:hidden');
+    }
+    expect(more()).not.toHaveAttribute('tabindex');
+    expect(more().className).not.toMatch(/hidden/);
+    // The three sit together at the end of the row, outside its link.
+    const box = more().parentElement!;
+    expect(box).toHaveClass('absolute', 'inset-y-0', 'right-0');
+    expect(box).toContainElement(quick('Pin task'));
+    expect(box).toContainElement(quick('Archive task'));
+    expect(screen.getByRole('link', { name: JOB.title })).not.toContainElement(box);
+  });
+
+  it('pins, unpins and archives from the row’s buttons as More’s menu does', () => {
+    const onSetPinned = vi.fn();
+    const onArchive = vi.fn();
+    const onDelete = vi.fn();
+    const handlers = { ...actions, onSetPinned, onArchive, onDelete };
+    const { rerender } = render(<TaskRow row={row} {...handlers} />);
+    fireEvent.click(quick('Pin task'));
+    fireEvent.click(more());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Pin task' }));
+    expect(onSetPinned.mock.calls).toEqual([
+      [row.key, JOB.id, JOB.repo, true],
+      [row.key, JOB.id, JOB.repo, true],
+    ]);
+
+    fireEvent.click(quick('Archive task'));
+    fireEvent.click(more());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive task' }));
+    expect(onArchive.mock.calls).toEqual([
+      [row.key, JOB.id, row.jobIds],
+      [row.key, JOB.id, row.jobIds],
+    ]);
+
+    onSetPinned.mockClear();
+    rerender(<TaskRow row={pinned} {...handlers} />);
+    fireEvent.click(quick('Unpin task'));
+    fireEvent.click(more());
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Unpin task' }));
+    expect(onSetPinned.mock.calls).toEqual([
+      [row.key, JOB.id, JOB.repo, false],
+      [row.key, JOB.id, JOB.repo, false],
+    ]);
+    // A click on a row button opens no menu and deletes nothing.
+    fireEvent.click(quick('Unpin task'));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['its pin is in flight', { pinning: row.key }],
+    ['its archive is in flight', { archiving: row.key }],
+    ['its delete is being confirmed', { deleting: row.key }],
+  ])('disables Pin and Archive, hidden at rest, while %s', (_when, busy) => {
+    const onSetPinned = vi.fn();
+    const onArchive = vi.fn();
+    render(<TaskRow row={row} {...actions} {...busy} {...{ onSetPinned, onArchive }} />);
+    for (const button of [quick('Pin task'), quick('Archive task')]) {
+      expect(button).toBeDisabled();
+      expect(button).toHaveClass('opacity-0', 'group-hover:disabled:opacity-60');
+      expect(shownAtRestWhenDisabled(button)).toEqual([]);
+      fireEvent.click(button);
+    }
+    expect(onSetPinned).not.toHaveBeenCalled();
+    expect(onArchive).not.toHaveBeenCalled();
+  });
+
+  it('leaves Pin and Archive enabled while another row is busy, and disables an archived row’s Archive', () => {
+    const { rerender } = render(
+      <TaskRow row={row} {...actions} pinning="another-row" archiving="another-row" />,
+    );
+    expect(quick('Pin task')).toBeEnabled();
+    expect(quick('Archive task')).toBeEnabled();
+    rerender(<TaskRow row={{ ...row, archived: true }} {...actions} />);
+    expect(quick('Pin task')).toBeEnabled();
+    expect(quick('Archive task')).toBeDisabled();
   });
 
   it('keeps More enabled and hidden at rest while the row’s delete is being confirmed', () => {
@@ -516,7 +618,7 @@ describe('row actions at rest', () => {
   });
 });
 
-describe('a row’s title and time under More', () => {
+describe('a row’s title and time under its buttons', () => {
   const NOW = Date.parse('2026-12-20T12:00:00Z');
   const row = {
     key: 'conversation-1',
@@ -545,7 +647,7 @@ describe('a row’s title and time under More', () => {
   it.each([
     ['an unpinned row', null],
     ['a pinned row', '2026-12-01T00:00:00Z'],
-  ])('keeps %s’s width for the title on hover: More covers the time', (_kind, pinnedAt) => {
+  ])('keeps %s’s width for the title on hover: the buttons cover the time', (_kind, pinnedAt) => {
     render(<TaskRow row={{ ...row, job: { ...JOB, pinnedAt } }} {...actions} />);
     const link = screen.getByRole('link', { name: JOB.title });
     // The row reserves no room that hover or focus would take from the title.
@@ -559,11 +661,15 @@ describe('a row’s title and time under More', () => {
       expect(meta.className).toMatch(/group-focus-within:invisible/);
       expect(meta.className).not.toMatch(/group-(hover|focus-within):hidden/);
     }
-    // What runs under More fades out rather than ending at its edge.
+    // What runs under the three buttons fades out rather than ending at their
+    // edge: clear for the 80 px they cover, solid 16 px further in.
     const content = time.parentElement!;
     expect(link).toContainElement(content);
-    expect(content.className).toMatch(/group-hover:\[mask-image:linear-gradient\(to_left,/);
-    expect(content.className).toMatch(/group-focus-within:\[mask-image:/);
+    const fade = '[mask-image:linear-gradient(to_left,transparent_5rem,#000_6rem)]';
+    expect(content).toHaveClass(
+      `md:[@media(pointer:fine)]:group-hover:${fade}`,
+      `md:[@media(pointer:fine)]:group-focus-within:${fade}`,
+    );
   });
 });
 
@@ -593,7 +699,7 @@ describe('permanent deletion from a row', () => {
     render(<TaskRow row={row} {...actions} onDelete={onDelete} />);
     expect(
       screen.getAllByRole('button').map((button) => button.getAttribute('aria-label')),
-    ).toEqual([`More actions for ${JOB.title}`]);
+    ).toEqual(['Pin task', 'Archive task', `More actions for ${JOB.title}`]);
     expect(more()).toHaveAttribute('aria-haspopup', 'menu');
     expect(more()).toHaveAttribute('aria-expanded', 'false');
 

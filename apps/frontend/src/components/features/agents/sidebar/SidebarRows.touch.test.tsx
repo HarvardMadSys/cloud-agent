@@ -90,7 +90,17 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
 
   it('show More alone on the row, always and touch-sized, with the title clear of it', () => {
     render(<TaskRow row={ROW} {...actions()} />);
-    expect(screen.getAllByRole('button')).toEqual([more()]);
+    // jsdom applies no media query, so the row's Pin and Archive are still in
+    // the tree: their classes take them out of the drawer and off a touch screen.
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Pin task',
+      'Archive task',
+      `More actions for ${JOB.title}`,
+    ]);
+    for (const button of buttons.slice(0, 2))
+      expect(button).toHaveClass('max-md:hidden', '[@media(pointer:coarse)]:hidden');
+    expect(more().className).not.toMatch(/hidden/);
     expect(more()).toHaveClass('max-md:opacity-100', '[@media(pointer:coarse)]:opacity-100');
     expect(more()).toHaveClass('max-md:h-11', '[@media(pointer:coarse)]:h-11');
     // The title runs up to More's 44 px target.

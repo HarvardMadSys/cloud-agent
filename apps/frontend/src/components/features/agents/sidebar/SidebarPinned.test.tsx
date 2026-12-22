@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi, AgentJobApi } from '@/lib/api/agents';
 import { jobRow } from '@/test/agentJobs';
-import { chooseRowAction } from '@/test/sidebarRows';
+import { chooseRowAction, openViewOptions } from '@/test/sidebarRows';
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -123,7 +123,7 @@ describe('standalone pinned section', () => {
     rows.push(conversation('Another pin', 'owner/recent', true));
     render(<AgentsSidebar />);
     await screen.findByRole('link', { name: /Another pin/ });
-    fireEvent.click(screen.getByRole('button', { name: 'View options' }));
+    openViewOptions();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Manual' }));
     const order = () =>
       within(screen.getByRole('region', { name: 'Pinned' }))
@@ -138,10 +138,10 @@ describe('standalone pinned section', () => {
     expect(
       JSON.parse(localStorage.getItem(sidebarPreferencesKey('pins-user'))!).tasks.pinned,
     ).toEqual(['Another pin', 'Pinned quiet task']);
-    fireEvent.click(screen.getByRole('button', { name: 'View options' }));
+    openViewOptions();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'In one list' }));
     expect(order()).toEqual(['/Another pin', '/Pinned quiet task']);
-    fireEvent.click(screen.getByRole('button', { name: 'View options' }));
+    openViewOptions();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Project' }));
     expect(order()).toEqual(['/Another pin', '/Pinned quiet task']);
   });
@@ -258,7 +258,7 @@ describe('standalone pinned section', () => {
     await screen.findByText('Pinned', { exact: true });
     await screen.findByRole('link', { name: /Regular task/ });
     expect(screen.getAllByRole('link', { name: /Pinned quiet task/ })).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Search tasks' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Search and filter tasks' }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Pinned quiet' } });
     await waitFor(() =>
       expect(api.list).toHaveBeenCalledWith(
