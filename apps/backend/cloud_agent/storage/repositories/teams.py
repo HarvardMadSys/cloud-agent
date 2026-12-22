@@ -16,7 +16,7 @@ moment earlier cannot authorize anything.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
 
@@ -38,6 +38,7 @@ from cloud_agent.domain.teams import (
     TeamNotFound,
     TeamRecord,
 )
+from cloud_agent.ports.teams import TeamRepository
 from cloud_agent.storage._sql.teams import (
     APPLICANT_VIEW,
     TEAM_NOT_FOUND,
@@ -125,7 +126,7 @@ def _revision_conflict() -> TeamConflict:
     return TeamConflict("This team changed. Reload it and try again.", code="revision_conflict")
 
 
-class PostgresTeamRepository:
+class PostgresTeamRepository(TeamRepository):
     """Teams and the invitation flow over the assembled pool."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
@@ -237,8 +238,8 @@ class PostgresTeamRepository:
 
     # ── Teams ─────────────────────────────────────────────────────────
 
+    @override
     async def create_team(self, actor: str, *, name: str, request_key: str) -> TeamRecord:
-        """Create the team and its owner's membership in one transaction."""
         async with self._pool.acquire() as conn, conn.transaction():
             # Serializes one account's creates, so the owned-team limit holds
             # under concurrency and a replayed key finds the first create.
@@ -279,20 +280,20 @@ class PostgresTeamRepository:
             await self._audit(conn, team_id, actor, "team_created")
             return await self._team_view(conn, actor, team_id)
 
+    @override
     async def list_teams(self, actor: str) -> list[TeamRecord]:
-        """List by name, then id, so equal names keep a stable order."""
         rows = await self._pool.fetch(_TEAM_VIEW + " ORDER BY t.name, t.id", actor)
         return [_team(row, actor) for row in rows]
 
+    @override
     async def get_team(self, actor: str, team_id: str) -> TeamRecord:
-        """Read one team the actor belongs to."""
         async with self._pool.acquire() as conn:
             return await self._team_view(conn, actor, team_id)
 
+    @override
     async def rename_team(
         self, actor: str, team_id: str, *, name: str, expected_revision: int
     ) -> TeamRecord:
-        """Rename as an owner or admin; the same name changes nothing."""
         async with self._pool.acquire() as conn, conn.transaction():
             team = await self._lock_team(conn, actor, team_id, manager=True)
             if team["revision"] != expected_revision:
@@ -307,8 +308,8 @@ class PostgresTeamRepository:
                 await self._audit(conn, team_id, actor, "team_renamed", details={"name": name})
             return await self._team_view(conn, actor, team_id)
 
+    @override
     async def delete_team(self, actor: str, team_id: str, *, expected_revision: int) -> None:
-        """Mark the team deleted; nobody can read it or claim its links afterwards."""
         async with self._pool.acquire() as conn, conn.transaction():
             team = await self._lock_team(conn, actor, team_id, owner=True)
             if team["revision"] != expected_revision:
@@ -323,8 +324,8 @@ class PostgresTeamRepository:
 
     # ── Members ───────────────────────────────────────────────────────
 
+    @override
     async def list_members(self, actor: str, team_id: str) -> list[MemberRecord]:
-        """Read the roster in the same transaction that confirms the actor is on it."""
         async with self._pool.acquire() as conn, conn.transaction(isolation="repeatable_read"):
             team = await self._team_view(conn, actor, team_id)
             rows = await conn.fetch(
@@ -363,8 +364,8 @@ class PostgresTeamRepository:
         )
         return bool(ended)
 
+    @override
     async def leave_team(self, actor: str, team_id: str) -> None:
-        """Leave as a member; the owner keeps the team until it has another owner."""
         async with self._pool.acquire() as conn, conn.transaction():
             team = await self._lock_team(conn, actor, team_id)
             if team["owner_user_id"] == actor:
@@ -376,8 +377,8 @@ class PostgresTeamRepository:
             await self._close_pending(conn, team_id, actor, inviter=actor)
             await self._audit(conn, team_id, actor, "member_left", target_user_id=actor)
 
+    @override
     async def remove_member(self, actor: str, team_id: str, user_id: str) -> None:
-        """Remove a non-owner; an admin may only remove ordinary members."""
         async with self._pool.acquire() as conn, conn.transaction():
             team = await self._lock_team(conn, actor, team_id, manager=True)
             if user_id == team["owner_user_id"]:
@@ -402,10 +403,10 @@ class PostgresTeamRepository:
             await self._close_pending(conn, team_id, actor, inviter=user_id)
             await self._audit(conn, team_id, actor, "member_removed", target_user_id=user_id)
 
+    @override
     async def set_member_role(
         self, actor: str, team_id: str, user_id: str, *, role: MemberRole, expected_revision: int
     ) -> TeamRecord:
-        """Grant or revoke admin, checking owner and target under the team lock."""
         async with self._pool.acquire() as conn, conn.transaction():
             team = await self._lock_team(conn, actor, team_id, owner=True)
             if team["revision"] != expected_revision:
@@ -446,10 +447,10 @@ class PostgresTeamRepository:
                 )
             return await self._team_view(conn, actor, team_id)
 
+    @override
     async def transfer_ownership(
         self, actor: str, team_id: str, *, user_id: str, expected_revision: int
     ) -> TeamRecord:
-        """Hand the team to an active member; the old owner stays as a member."""
         async with self._pool.acquire() as conn, conn.transaction():
             team = await self._lock_team(conn, actor, team_id, owner=True)
             if team["revision"] != expected_revision:
@@ -485,6 +486,7 @@ class PostgresTeamRepository:
 
     # ── Invitations ───────────────────────────────────────────────────
 
+    @override
     async def create_invitation(
         self,
         actor: str,
@@ -494,7 +496,6 @@ class PostgresTeamRepository:
         token_hash: bytes,
         ttl: timedelta,
     ) -> tuple[InvitationRecord, bool]:
-        """Store an invitation's hash, or return the one this request key made."""
         async with self._pool.acquire() as conn, conn.transaction():
             await self._lock_team(conn, actor, team_id, manager=True)
             existing = await conn.fetchrow(
@@ -533,8 +534,8 @@ class PostgresTeamRepository:
             row = await conn.fetchrow(_INVITATION_VIEW + " WHERE i.id = $1", invitation_id)
             return _invitation(row), True
 
+    @override
     async def list_invitations(self, actor: str, team_id: str) -> list[InvitationRecord]:
-        """Keep every actionable link visible alongside bounded recent history."""
         async with self._pool.acquire() as conn, conn.transaction():
             await self._lock_team(conn, actor, team_id, manager=True, lock=False)
             rows = await conn.fetch(
@@ -550,8 +551,8 @@ class PostgresTeamRepository:
             )
         return [_invitation(row) for row in rows]
 
+    @override
     async def revoke_invitation(self, actor: str, team_id: str, invitation_id: str) -> None:
-        """Revoke; a pending request made with the link is cancelled with it."""
         async with self._pool.acquire() as conn, conn.transaction():
             await self._lock_team(conn, actor, team_id, manager=True)
             state = await conn.fetchval(
@@ -584,8 +585,8 @@ class PostgresTeamRepository:
             )
             await self._audit(conn, team_id, actor, "invitation_revoked", target_id=invitation_id)
 
+    @override
     async def claim_invitation(self, actor: str, *, token_hash: bytes) -> OwnJoinRequestRecord:
-        """Create the claimant's join request; a link becomes the claimant's alone."""
         async with self._pool.acquire() as conn, conn.transaction():
             team_id = await conn.fetchval(
                 "SELECT team_id FROM agent_team_invitations WHERE token_hash = $1", token_hash
@@ -669,8 +670,8 @@ class PostgresTeamRepository:
 
     # ── Join requests ─────────────────────────────────────────────────
 
+    @override
     async def list_own_join_requests(self, actor: str) -> list[OwnJoinRequestRecord]:
-        """The applicant's last 30 days of requests, newest first."""
         rows = await self._pool.fetch(
             _OWN_REQUEST_VIEW
             + " WHERE r.user_id = $1 AND r.created_at > NOW() - INTERVAL '30 days'"
@@ -680,8 +681,8 @@ class PostgresTeamRepository:
         )
         return [_own_request(row) for row in rows]
 
+    @override
     async def list_join_requests(self, actor: str, team_id: str) -> list[ApplicantRecord]:
-        """Requests still waiting for an owner or admin, oldest first."""
         async with self._pool.acquire() as conn, conn.transaction():
             await self._lock_team(conn, actor, team_id, manager=True, lock=False)
             rows = await conn.fetch(
@@ -693,16 +694,16 @@ class PostgresTeamRepository:
             )
         return [applicant_from_row(row) for row in rows]
 
+    @override
     async def get_join_request(self, actor: str, team_id: str, request_id: str) -> ApplicantRecord:
-        """Read one request as an owner or admin."""
         async with self._pool.acquire() as conn, conn.transaction():
             await self._lock_team(conn, actor, team_id, manager=True, lock=False)
             return await self._applicant_view(conn, team_id, request_id)
 
+    @override
     async def decide_join_request(
         self, actor: str, team_id: str, request_id: str, *, approve: bool
     ) -> ApplicantRecord:
-        """Approve into membership or decline, within the link's lifetime."""
         async with self._pool.acquire() as conn, conn.transaction():
             await self._lock_team(conn, actor, team_id, manager=True)
             request = await conn.fetchrow(
@@ -770,10 +771,10 @@ class PostgresTeamRepository:
 
     # ── Audit ─────────────────────────────────────────────────────────
 
+    @override
     async def list_audit_events(
         self, actor: str, team_id: str, *, before: int | None, limit: int
     ) -> list[AuditRecord]:
-        """Page backwards from ``before`` (exclusive)."""
         async with self._pool.acquire() as conn, conn.transaction():
             await self._lock_team(conn, actor, team_id, owner=True, lock=False)
             rows = await conn.fetch(
