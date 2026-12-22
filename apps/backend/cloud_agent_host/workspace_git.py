@@ -179,7 +179,9 @@ def _state_commands(target: str) -> str:
     """Read the status and the base-relative changes, and fingerprint them.
 
     The fingerprint covers HEAD, the committed changes' object ids, and the filesystem metadata of
-    every path that differs from HEAD, so it follows content without a patch.
+    every file that the target, HEAD or the status names, so it follows content without reading any.
+    It names HEAD's and the target's files itself: the status trusts the workspace's index, where
+    the agent can mark a file it edited as unchanged.
     """
     return (
         "git --no-pager status --porcelain=v1 --branch -z --untracked-files=all "
@@ -188,8 +190,11 @@ def _state_commands(target: str) -> str:
         "git --no-pager diff --raw -z --no-ext-diff --no-textconv --ignore-submodules=dirty "
         f'--submodule=short {target} HEAD > "$views/raw" || overall_status=$?; '
         f'{_STATUS_PATHS} "$views/status" > "$views/paths"; '
+        f'{{ cat "$views/paths"; for tree in HEAD {target}; do '
+        'git ls-tree -r -z --name-only "$tree" || echo failed > "$views/failed"; done; } | '
+        "LC_ALL=C sort -z -u | "
         "xargs -0 -r stat --printf='%n\\0%s\\0%y\\0%z\\0%i\\0%f\\0' -- "
-        '< "$views/paths" > "$views/files" 2>/dev/null; '
+        '> "$views/files" 2>/dev/null; [ ! -e "$views/failed" ] || overall_status=1; '
         'revision=$( (cd "$views" && sha256sum status head raw files) | sha256sum); '
     )
 
@@ -212,17 +217,12 @@ def _summary_commands(separator: str, changes_limit: int | None, max_output_byte
 def _patch_commands(target: str, separator: str) -> str:
     """Write the status, the base-relative patch, and the recent commits.
 
-    The scratch index gets the target's entries and keeps what the workspace's index records of
-    the files' metadata, so Git reads only the files that changed. ``cp -p`` keeps the index's own
-    time, by which Git tells that a file may have changed since.
+    The patch comes from an index of its own, so Git reads every tracked file. The workspace's index
+    would spare it that, but the agent can write there that a file it edited is unchanged.
     """
     return (
         f'cat "$views/status"; {separator}'
-        "workspace_index=$(git rev-parse --git-path index); "
-        'export GIT_INDEX_FILE="$views/index"; '
-        'cp -p -- "$workspace_index" "$GIT_INDEX_FILE" 2>/dev/null; '
-        f"{{ git read-tree --reset {target} 2>/dev/null || "
-        f'{{ rm -f "$GIT_INDEX_FILE"; git read-tree {target}; }}; }} && '
+        f'export GIT_INDEX_FILE="$views/index"; git read-tree {target} && '
         "{ printf '.\\0'; git ls-files -z --stage | "
         "sed -z -n 's/^160000 [0-9a-f]* [0-3]\\t/:(exclude,literal)/p'; } | "
         "git add -A -N --pathspec-from-file=- --pathspec-file-nul >/dev/null 2>&1 && "

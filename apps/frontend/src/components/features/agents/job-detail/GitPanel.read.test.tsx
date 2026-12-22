@@ -15,7 +15,10 @@ import { GitPanel } from './GitPanel';
 
 // "No changes yet." is said only once a read of the workspace found none.
 
-vi.mock('../workspace/workspaceGitCache', () => ({ loadWorkspaceGit: vi.fn() }));
+vi.mock('../workspace/workspaceGitCache', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../workspace/workspaceGitCache')>()),
+  loadWorkspaceGit: vi.fn(),
+}));
 
 /** The host's answer when the workspace's Git output passes its bound. */
 const TOO_LARGE = new APIError(

@@ -18,6 +18,8 @@ type Reads<T> = Map<string, Promise<T>>;
 const fullViews: Reads<AgentGitWorkspaceApi> = new Map();
 /** The lists of changed files that a status read left out. */
 const changeLists: Reads<AgentGitWorkspaceMetadataApi> = new Map();
+/** The revisions of status reads that a refresh has answered for since. */
+const refreshedSince = new Set<string>();
 
 function workspaceScope(job: GitTarget): string {
   return job.sandboxId ?? job.threadId;
@@ -93,9 +95,20 @@ export async function loadWorkspaceGit(
   job: GitTarget,
   { refresh = false }: { refresh?: boolean } = {},
 ): Promise<AgentGitWorkspaceApi> {
-  const refreshed = refresh ? await targetForRefresh(job) : { target: job };
-  if (refreshed.unavailable) return refreshed.unavailable;
-  return readOnce(fullViews, refreshed.target, getAgentJobGit, { fresh: refresh });
+  if (!refresh) return readOnce(fullViews, job, getAgentJobGit);
+  const refreshed = await targetForRefresh(job);
+  const view =
+    refreshed.unavailable ??
+    (await readOnce(fullViews, refreshed.target, getAgentJobGit, { fresh: true }));
+  const key = cacheKey(job);
+  if (key) refreshedSince.add(key);
+  return view;
+}
+
+/** Whether a full read is known to end in a 413, by a status read that no refresh has overtaken. */
+export function knownTooLarge(job: GitTarget & Pick<AgentJob, 'workspaceGitTooLarge'>): boolean {
+  const key = cacheKey(job);
+  return Boolean(job.workspaceGitTooLarge) && !(key && refreshedSince.has(key));
 }
 
 /** Load every changed file, for a job whose status read left them out. */
@@ -115,4 +128,5 @@ export async function loadWorkspaceChanges(
 export function clearWorkspaceGitCache(): void {
   fullViews.clear();
   changeLists.clear();
+  refreshedSince.clear();
 }

@@ -5,7 +5,6 @@ import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { ownerFailureMessage } from '../adapt/jobState';
 import { isTooLarge } from '../readFailures';
-import type { AgentJob } from '../types';
 import { ErrorText } from '@/components/ui/ErrorText';
 
 /** `'too-large'`: the read was larger than the host returns. */
@@ -19,11 +18,6 @@ interface GitRead {
 
 export function gitReadFailure(cause: unknown): GitReadFailure {
   return isTooLarge(cause) ? 'too-large' : failure(cause, 'gitPanel.loadFailed');
-}
-
-/** The failure that the status read says a full read would end in, without making one. */
-export function knownFailure(job: Pick<AgentJob, 'workspaceGitTooLarge'>): GitReadFailure | null {
-  return job.workspaceGitTooLarge ? 'too-large' : null;
 }
 
 function chipKey({ live, loading, failure }: GitRead): TranslationKey | null {

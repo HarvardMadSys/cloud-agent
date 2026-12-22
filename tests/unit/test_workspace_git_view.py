@@ -281,24 +281,46 @@ def test_a_short_summary_says_when_the_full_view_cannot_fit(backend, tmp_path, c
         assert refused.value.status_code == 413
 
 
-def test_the_patch_reads_only_the_files_that_changed(backend, tmp_path):
-    repo = _repo(tmp_path / "ws")
-    (repo / "same.txt").write_text("same\n")
-    _git("add", ".", cwd=repo)
-    _git("commit", "-q", "-m", "second", cwd=repo)
-    # Older than the index, so Git can trust what the index records of it. The mode changes only
-    # the inode's own time.
-    os.utime(repo / "same.txt", (1_700_000_000, 1_700_000_000))
-    _git("update-index", "-q", "--refresh", cwd=repo)
+def _assume_unchanged(repo: Path) -> None:
+    _git("update-index", "--assume-unchanged", "a.txt", cwd=repo)
+
+
+def _skip_worktree(repo: Path) -> None:
+    _git("update-index", "--skip-worktree", "a.txt", cwd=repo)
+
+
+def _recorded_as_it_will_be(repo: Path) -> None:
+    """Git trusts what the index records of the file, and the edit below leaves that alone."""
     _git("config", "core.trustctime", "false", cwd=repo)
-    (repo / "same.txt").chmod(0o000)
+    _git("config", "core.checkStat", "minimal", cwd=repo)
+
+
+@pytest.mark.parametrize("hide", [_assume_unchanged, _skip_worktree, _recorded_as_it_will_be])
+@pytest.mark.parametrize("since_the_base", [False, True])
+def test_the_workspace_s_index_hides_no_edit(backend, tmp_path, hide, since_the_base):
+    repo = _repo(tmp_path / "ws")
+    base = _git("rev-parse", "HEAD", cwd=repo).strip()
+    if since_the_base:
+        # The base has no a.txt, so only HEAD's own tree names it.
+        _git("rm", "-q", "--cached", "a.txt", cwd=repo)
+        _git("commit", "-q", "--amend", "--allow-empty", "-m", "empty", cwd=repo)
+        base = _git("rev-parse", "HEAD", cwd=repo).strip()
+        _git("add", "a.txt", cwd=repo)
+        _git("commit", "-q", "-m", "second", cwd=repo)
+    long_ago = (1_700_000_000, 1_700_000_000)
+    os.utime(repo / "a.txt", long_ago)
+    _git("update-index", "-q", "--refresh", cwd=repo)
+    hide(repo)
+    before = run_git_metadata(backend, repo, base)["revision"]
+
     (repo / "a.txt").write_text("two\n")
+    os.utime(repo / "a.txt", long_ago)
+    assert _git("status", "--porcelain", cwd=repo) == ""
 
-    # Reading same.txt would fail the view.
-    view = run_git(backend, repo)
-
-    assert view["patch"].count("diff --git") == 1
-    assert "-one\n+two\n" in view["patch"]
+    view = run_git(backend, repo, base)
+    assert "+two\n" in view["patch"]
+    assert view["revision"] != before
+    assert run_git_metadata(backend, repo, base)["revision"] == view["revision"]
 
 
 def test_git_view_never_lazily_fetches_through_a_planted_promisor(backend, tmp_path):
