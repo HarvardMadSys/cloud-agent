@@ -154,6 +154,16 @@ describe('a disclosure the reader toggles', () => {
     expect(screen.getByTestId('new')).toHaveTextContent('false');
   });
 
+  it('is not carried off by what it opened being added to the page', async () => {
+    const { region, toggle } = renderTranscript();
+    await settle();
+    fireEvent.click(toggle);
+    // The commit that adds it, before the browser has laid it out.
+    layout.content += 500;
+    await act(async () => void screen.getByTestId('calls').append('npm test'));
+    expect(region.scrollTop).toBe(1400);
+  });
+
   it('stays where it was above the reading line while holding a reading position', async () => {
     // The row after the toggle is under the reading line, so it is what a
     // reflow would otherwise keep in place.

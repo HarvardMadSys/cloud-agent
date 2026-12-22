@@ -23,7 +23,12 @@ export interface MarkdownBlock {
   key: number;
   /** The block's text, up to the next block's first line. */
   source: string;
-  /** The parsed block. Without it react-markdown parses `source`. */
+  /** Where the parsed text starts in the whole text: what the tree's positions count from. */
+  origin?: number;
+  /**
+   * The parsed block. Without it react-markdown parses `source`, and no part of the block can be
+   * drawn (`markdownReveal.ts`).
+   */
   tree?: MarkdownTree;
 }
 
@@ -76,6 +81,13 @@ function settledLine(text: string, node: MarkdownNode): number | null {
   return LINE_END.test(text.slice(start)) ? line : null;
 }
 
+/** What a character reference such as `&amp;` writes, which for a few names is two characters. */
+export function referenceText(reference: string): string {
+  const [paragraph] = parser.parse(reference).children;
+  const text = paragraph?.type === 'paragraph' ? paragraph.children[0] : undefined;
+  return text?.type === 'text' ? text.value : reference;
+}
+
 function definesReferences(tree: MarkdownTree): boolean {
   const pending: { type: string; children?: unknown[] }[] = [...tree.children];
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
@@ -91,9 +103,12 @@ function wholeText(text: string, whole: boolean): MarkdownOutline {
   return { text, blocks: [{ key: 0, source: text }], settledBlocks: 0, settledLength: 0, whole };
 }
 
-/** A settled block keeps its text, not its tree. */
-function settled(block: MarkdownBlock): MarkdownBlock {
-  return block.tree === undefined ? block : { key: block.key, source: block.source };
+/** A settled block keeps its text, and its tree only until all of it is within the `shown` text. */
+function settled(block: MarkdownBlock, shown: number): MarkdownBlock {
+  const { key, source, origin, tree } = block;
+  if (tree === undefined || origin === undefined) return block;
+  const end = tree.children.at(-1)?.position?.end.offset ?? 0;
+  return origin + end > shown ? block : { key, source };
 }
 
 /** The first node that may still change and where its line starts; 0 and 0 when all may. */
@@ -121,6 +136,7 @@ function tailBlocks(
     // The text's first block keeps the key the whole text rendered under.
     key: offset === 0 && from === 0 ? 0 : offset + starts[from],
     source: tail.slice(lines[from], lines[to] ?? tail.length),
+    origin: offset,
     tree: { type: 'root', children: nodes.slice(from, to) },
   });
   const blocks = grouped > 0 ? [block(0, grouped)] : [];
@@ -130,9 +146,13 @@ function tailBlocks(
 
 /**
  * Split `text` into blocks, keeping what `previous` settled when `text` only extends it. A text
- * seen for the first time, or replaced, is one block.
+ * seen for the first time, or replaced, is one block. `shown` is how much of it is drawn.
  */
-export function outlineMarkdown(previous: MarkdownOutline | null, text: string): MarkdownOutline {
+export function outlineMarkdown(
+  previous: MarkdownOutline | null,
+  text: string,
+  shown = text.length,
+): MarkdownOutline {
   if (previous?.text === text) return previous;
   const grew = previous !== null && text.startsWith(previous.text);
   if (!grew || previous.whole) return wholeText(text, grew);
@@ -150,7 +170,7 @@ export function outlineMarkdown(previous: MarkdownOutline | null, text: string):
   return {
     text,
     blocks: [
-      ...previous.blocks.slice(0, previous.settledBlocks).map(settled),
+      ...previous.blocks.slice(0, previous.settledBlocks).map((block) => settled(block, shown)),
       ...tailBlocks(tail, offset, tree.children, starts as number[], grouped),
     ],
     settledBlocks: previous.settledBlocks + (grouped > 0 ? 1 : cut),

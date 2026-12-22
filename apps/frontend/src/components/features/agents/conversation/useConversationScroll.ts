@@ -40,6 +40,7 @@ import {
   glideDisclosure,
   heldScrollTop,
   holdDisclosure,
+  holdsDisclosure,
   type HeldDisclosure,
 } from './heldDisclosure';
 
@@ -126,8 +127,8 @@ export function useConversationScroll({
   const generationRef = useRef(0);
   const frameRef = useRef<number | null>(null);
   const lastGestureAtRef = useRef(Number.NEGATIVE_INFINITY);
-  /** Set by every write this hook makes, consumed by the scroll event it causes. */
-  const wroteScrollRef = useRef(false);
+  /** The offset this hook wrote last, until the scroll event the write causes consumes it. */
+  const wroteScrollRef = useRef<number | null>(null);
   /** Set when a clamp this hook already answered still has its scroll event to come. */
   const clampEventRef = useRef(false);
   /** The offset when this hook last looked or wrote. */
@@ -209,10 +210,10 @@ export function useConversationScroll({
     // A write that moves nothing produces no scroll event to consume the flag, and the reader's
     // next scroll would then be mistaken for this hook's.
     if (Math.abs(target.scrollTop - top) < 1) return;
-    wroteScrollRef.current = true;
     // Never animated: a smooth scroll would race the reader's scrolling and output that moves the
     // destination.
     target.scrollTop = top;
+    wroteScrollRef.current = target.scrollTop;
     lastScrollTopRef.current = target.scrollTop;
   }, []);
 
@@ -334,6 +335,27 @@ export function useConversationScroll({
       lastScrollTopRef.current = target.scrollTop;
     },
     [enterMode, readGeometry, restoreReadingPosition, writeScrollTop],
+  );
+
+  /**
+   * Keep the end in view in the task that adds output below it. The ResizeObserver would do so
+   * before the paint too, but only after the frame's callbacks had read the page at the old offset,
+   * and the browser counts each such correction as a layout shift. The rest of the bookkeeping, and
+   * every other kind of change, stays with the observer.
+   */
+  const pinGrowth = useCallback(
+    (target: HTMLElement) => {
+      if (!activeRef.current || modeRef.current !== 'following') return;
+      if (lastContentHeightRef.current === 0 || landAtEndRef.current) return;
+      if (holdsDisclosure(heldRef.current, generationRef.current)) return;
+      const { scrollHeight, clientHeight, scrollTop } = target;
+      if (scrollHeight <= lastContentHeightRef.current) return;
+      const previousEnd = maxScrollTop(lastContentHeightRef.current, lastClientHeightRef.current);
+      // Past that end where this hook has pinned growth the observer has yet to see.
+      if (scrollTop < Math.max(previousEnd, lastScrollTopRef.current) - BOTTOM_EPSILON_PX) return;
+      writeScrollTop(target, maxScrollTop(scrollHeight, clientHeight));
+    },
+    [writeScrollTop],
   );
 
   const absorbUnseenLayout = useCallback(
@@ -575,8 +597,13 @@ export function useConversationScroll({
     observer.observe(container);
     if (content !== null) observer.observe(content);
     if (composer !== null) observer.observe(composer);
-    return () => observer.disconnect();
-  }, [absorbLayout, active, composer, container, scheduleSync]);
+    const output = new MutationObserver(() => pinGrowth(container));
+    output.observe(container, { childList: true, characterData: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      output.disconnect();
+    };
+  }, [absorbLayout, active, composer, container, pinGrowth, scheduleSync]);
 
   useEffect(() => {
     if (container === null || !active) return undefined;
@@ -584,7 +611,7 @@ export function useConversationScroll({
       lastGestureAtRef.current = performance.now();
       // What follows a gesture is the reader's own scroll, so a flag left by an earlier write or
       // clamp is stale.
-      wroteScrollRef.current = false;
+      wroteScrollRef.current = null;
       clampEventRef.current = false;
       // The reader's hand outranks a queued jump: cancel it now, not after the delayed scroll
       // sample.
@@ -599,16 +626,19 @@ export function useConversationScroll({
       if (!activeRef.current) return;
       const target = containerElement.current;
       if (!target) return;
-      const ours = wroteScrollRef.current;
-      const expected = ours || clampEventRef.current;
-      wroteScrollRef.current = false;
+      const wrote = wroteScrollRef.current;
+      const expected = wrote !== null || clampEventRef.current;
+      wroteScrollRef.current = null;
       clampEventRef.current = false;
-      const gesture = !ours && performance.now() - lastGestureAtRef.current < GESTURE_WINDOW_MS;
+      const gesture = performance.now() - lastGestureAtRef.current < GESTURE_WINDOW_MS;
       const maxScroll = maxScrollTop(target.scrollHeight, target.clientHeight);
       const atEnd = target.scrollTop >= maxScroll - BOTTOM_EPSILON_PX;
       if (gesture) {
-        if (atEnd && modeRef.current === 'reading') enterMode('following');
-        else if (!atEnd && modeRef.current !== 'reading') enterMode('reading');
+        // Output can be followed between a wheel and the scroll it causes. One event then reports
+        // both, above the offset this hook wrote.
+        const left = !atEnd && (wrote === null || target.scrollTop <= wrote - 1);
+        if (atEnd && wrote === null && modeRef.current === 'reading') enterMode('following');
+        else if (left && modeRef.current !== 'reading') enterMode('reading');
       }
       if (atEnd) setHasNewContent(false);
       // Capture the new anchor now: a ResizeObserver before the next frame would restore the

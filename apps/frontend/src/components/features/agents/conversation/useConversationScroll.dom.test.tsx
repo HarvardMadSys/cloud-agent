@@ -394,6 +394,62 @@ describe('following the live end', () => {
   });
 });
 
+describe('output that joins the end', () => {
+  /** Adds output as a commit does. No frame has run by then, and no ResizeObserver. */
+  async function output(height: number): Promise<void> {
+    layout = { ...layout, contentHeight: layout.contentHeight + height };
+    await act(async () => void screen.getByTestId('turn-t3').append('more'));
+  }
+
+  it('is followed in the task that adds it, before a frame can read the page', async () => {
+    const region = renderConversation();
+    await settle();
+    expect(region.scrollTop).toBe(1400);
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    await output(100);
+    expect(region.scrollTop).toBe(1500);
+    await output(50);
+    expect(region.scrollTop).toBe(1550);
+    vi.unstubAllGlobals();
+
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+    expect(region.scrollTop).toBe(1550);
+    expect(screen.getByTestId('mode')).toHaveTextContent('following');
+    expect(screen.getByTestId('away')).toHaveTextContent('false');
+  });
+
+  it('does not move a reader who has scrolled up, or a page something else scrolled', async () => {
+    const region = renderConversation();
+    await settle();
+    // Focus or find in page: no gesture, and its scroll event is still to come.
+    region.scrollTop = 1300;
+    await output(100);
+    expect(region.scrollTop).toBe(1300);
+
+    fireEvent.wheel(region);
+    fireEvent.scroll(region);
+    await settle();
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+    await output(100);
+    expect(region.scrollTop).toBe(1300);
+  });
+
+  it('lets go of a reader whose wheel it follows with output before the wheel has scrolled', async () => {
+    const region = renderConversation();
+    await settle();
+    fireEvent.wheel(region, { deltaY: -200 });
+    await output(300);
+    // The browser takes the wheel off the offset it finds, and sends one event for both.
+    region.scrollTop -= 200;
+    fireEvent.scroll(region);
+    expect(screen.getByTestId('mode')).toHaveTextContent('reading');
+    FakeResizeObserver.instances.forEach((observer) => observer.trigger());
+    await settle();
+    expect(region.scrollTop).toBe(1500);
+  });
+});
+
 describe('stored turns the browser has not laid out', () => {
   it('keeps a jump on its turn while the turns around it take their real size', async () => {
     // A link to turn 2, whose box and turn 1's still hold a guess. Turn 2's
