@@ -8,18 +8,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, require_store
-from cloud_agent.api.errors import error_detail, typed_error
+from cloud_agent.api.errors import typed_error
 from cloud_agent.api.model_connections import (
     _VERIFY_RESPONSES,
     ModelConnectionView,
-    ModelStatusView,
     _ConnectionRoute,
     _view,
+    verification_failed,
 )
 from cloud_agent.application.model_connection_save import (
     CheckLimitReached,
@@ -118,15 +118,11 @@ async def finish_model_sign_in(
             "saved here; the key can be deleted at the provider.",
         ) from None
     except VerificationRefused as refused:
-        raise HTTPException(
-            422,
-            error_detail(
-                "model_connection_verification_failed",
-                f"{_provider_name()} issued a key, but no model could be verified "
-                "for any agent with it. Nothing was saved here; the key can be deleted at "
-                "the provider.",
-                models=[ModelStatusView(**status).model_dump() for status in refused.statuses],
-            ),
+        raise verification_failed(
+            f"{_provider_name()} issued a key, but no model could be verified "
+            "for any agent with it. Nothing was saved here; the key can be deleted at "
+            "the provider.",
+            refused,
         ) from None
     return ModelSignInSaved(connection=_view(saved.row), skipped_models=saved.skipped)
 
@@ -160,12 +156,8 @@ async def create_model_account(
             "Verifying your models took too long, so nothing was saved. Try again later.",
         ) from None
     except VerificationRefused as refused:
-        raise HTTPException(
-            422,
-            error_detail(
-                "model_connection_verification_failed",
-                "No model could be verified for any agent, so nothing was saved. Try again later.",
-                models=[ModelStatusView(**status).model_dump() for status in refused.statuses],
-            ),
+        raise verification_failed(
+            "No model could be verified for any agent, so nothing was saved. Try again later.",
+            refused,
         ) from None
     return ModelSignInSaved(connection=_view(saved.row), skipped_models=saved.skipped)

@@ -29,6 +29,7 @@ from cloud_agent.api.model_connections import (
     ModelStatusView,
     _ConnectionRoute,
     _Fields,
+    verification_failed,
 )
 from cloud_agent.application.model_connection_check import (
     CHECK_MESSAGES,
@@ -275,13 +276,9 @@ async def _verified(*, base_url: str, api_key: str, models: list[str]) -> dict[s
             "Verification took too long. Nothing was saved; check the Base URL and try again.",
         ) from None
     except VerificationRefused as refused:
-        raise HTTPException(
-            422,
-            error_detail(
-                "model_connection_verification_failed",
-                "No model this key lists could be verified for any agent. Nothing was saved.",
-                models=[ModelStatusView(**status).model_dump() for status in refused.statuses],
-            ),
+        raise verification_failed(
+            "No model this key lists could be verified for any agent. Nothing was saved.",
+            refused,
         ) from None
 
 
