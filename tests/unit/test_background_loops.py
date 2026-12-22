@@ -170,7 +170,8 @@ async def _answers() -> None:
 
 
 async def _ready(bench: _Bench) -> bool:
-    return not await Readiness(_answers, bench.loops).failed_checks()
+    # These tests are about the loops; a configured deployment is the setup.
+    return not await Readiness(_answers, bench.loops, unconfigured=list).failed_checks()
 
 
 async def _start_essential(bench: _Bench) -> _Work:
