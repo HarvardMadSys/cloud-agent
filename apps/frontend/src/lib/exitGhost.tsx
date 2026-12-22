@@ -83,9 +83,17 @@ export function leaveGhost(element: HTMLElement, options: GhostOptions = {}): vo
   const copies = [...ghost.querySelectorAll('*')];
   copies.forEach(strip);
   ghost.setAttribute('aria-hidden', 'true');
-  // The copy plays no entrance of its own and takes no press.
+  // The copy plays no entrance of its own, nor does anything in it: a scrim
+  // or a panel inside would otherwise fade in again as the copy fades out.
   ghost.style.animation = 'none';
+  for (const copy of ghost.querySelectorAll<HTMLElement>('[class*="ui-"]')) {
+    copy.style.animation = 'none';
+  }
   ghost.style.pointerEvents = 'none';
+  // A dialog's root covers the window, and its scrim with it. Shrinking that
+  // would draw the scrim's edges inside the window's, so the root only fades
+  // and the panel in it is what gives way.
+  const panel = ghost.querySelector<HTMLElement>('.ui-dialog-panel');
   const when = options.when ?? (() => !element.isConnected);
 
   queueMicrotask(() => {
@@ -98,10 +106,17 @@ export function leaveGhost(element: HTMLElement, options: GhostOptions = {}): vo
     }
     const remove = () => ghost.remove();
     try {
-      const animation = ghost.animate(
-        [from, { opacity: 0, transform: `${from.transform} scale(0.98)` }],
-        { duration: UI_DURATION_EXIT_MS, easing: UI_EASE, fill: 'forwards' },
-      );
+      const leaving = panel ? from.transform : `${from.transform} scale(0.98)`;
+      const animation = ghost.animate([from, { opacity: 0, transform: leaving }], {
+        duration: UI_DURATION_EXIT_MS,
+        easing: UI_EASE,
+        fill: 'forwards',
+      });
+      panel?.animate([{ transform: 'scale(1)' }, { transform: 'scale(0.98)' }], {
+        duration: UI_DURATION_EXIT_MS,
+        easing: UI_EASE,
+        fill: 'forwards',
+      });
       animation.finished.then(remove, remove);
     } catch {
       remove();
