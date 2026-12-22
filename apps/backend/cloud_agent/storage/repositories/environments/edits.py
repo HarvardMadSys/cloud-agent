@@ -123,7 +123,159 @@ class EditsMixin(EnvironmentRepositoryBase):
                 candidate,
             )
 
-    async def save_environment(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
+    @staticmethod
+    def _save_input(
+        repo: str | None,
+        name: str,
+        document: dict[str, Any],
+        edits: builtins.list[dict[str, Any]],
+    ) -> tuple[dict[str, Any], str, builtins.list[VariableEdit]]:
+        """The scripts, name and variable edits of a save, checked on their own."""
+        scripts = EnvironmentScripts.model_validate(document).model_dump(mode="json")
+        name = name.strip()
+        if not 1 <= len(name) <= 80:
+            raise EnvironmentInputError("Environment name must have 1-80 characters")
+        if repo is None and any(scripts.values()):
+            raise EnvironmentInputError("Global scope accepts only variables")
+        parsed = [VariableEdit.model_validate(e) for e in edits]
+        if len(parsed) != len({e.name for e in parsed}):
+            raise EnvironmentInputError("Duplicate variable edit")
+        return scripts, name, parsed
+
+    @staticmethod
+    async def _check_global_revision(conn: Any, user_id: str, expected: int) -> None:
+        """Refuse an import previewed against other global variables than the current ones."""
+        actual_global = (
+            await conn.fetchval(
+                "SELECT revision FROM agent_environments WHERE user_id=$1 AND repo IS NULL",
+                user_id,
+            )
+            or 0
+        )
+        if expected != actual_global:
+            raise EnvironmentConflict(
+                "Global variables changed; preview the import again",
+                current_revision=actual_global,
+            )
+
+    async def _create_environment_row(
+        self, conn: Any, user_id: str, *, repo: str | None, name: str, team_id: str | None
+    ) -> dict[str, Any]:
+        """Insert an environment at revision 0, for the account or a team it may add to."""
+        team: dict[str, Any] = {"team_role": None, "team_access_generation": None}
+        if team_id is not None:
+            if repo is None:
+                raise EnvironmentInputError("A team environment belongs to one repository")
+            access = await self._team_access(conn, user_id, team_id)
+            if access is None:
+                raise EnvironmentNotFound("Team not found")
+            if access[0] not in _TEAM_EDITORS:
+                raise EnvironmentForbidden(
+                    "Only the team's owner and admins can add its environments"
+                )
+            team = {
+                "team_role": access[0],
+                "team_access_generation": access[1],
+                "team_name": await conn.fetchval(
+                    "SELECT name FROM agent_teams WHERE id=$1", team_id
+                ),
+            }
+        return {
+            **dict(
+                await conn.fetchrow(
+                    "INSERT INTO agent_environments"
+                    "(id,user_id,repo,name,normalized_name,team_id) "
+                    "VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
+                    _id(),
+                    user_id,
+                    repo,
+                    name,
+                    name.casefold(),
+                    team_id,
+                )
+            ),
+            **team,
+        }
+
+    async def _row_to_save(
+        self,
+        conn: Any,
+        user_id: str,
+        *,
+        repo: str | None,
+        name: str,
+        environment_id: str | None,
+        revision: int,
+        team_id: str | None,
+    ) -> tuple[dict[str, Any], bool]:
+        """The environment a save changes, at ``revision``, and whether the save created it.
+
+        Without an id, a save of the global scope changes the account's one
+        global environment if it exists.
+        """
+        if environment_id is None and repo is None:
+            existing = await conn.fetchrow(
+                "SELECT * FROM agent_environments WHERE user_id=$1 AND repo IS NULL",
+                user_id,
+            )
+            environment_id = existing["id"] if existing else None
+        created = not environment_id
+        if environment_id:
+            row = await self._environment_row(conn, user_id, environment_id, edit=True)
+            if row["repo"] != repo:
+                raise EnvironmentInputError("Environment repository cannot be changed")
+        else:
+            if revision != 0:
+                raise EnvironmentConflict("Environment changed", current_revision=0)
+            row = await self._create_environment_row(
+                conn, user_id, repo=repo, name=name, team_id=team_id
+            )
+        if row["revision"] != revision:
+            raise EnvironmentConflict(
+                "Environment changed; refresh before saving",
+                current_revision=row["revision"],
+            )
+        return row, created
+
+    def _apply_variable_edits(
+        self, stored: builtins.list[dict[str, Any]], edits: builtins.list[VariableEdit]
+    ) -> tuple[builtins.list[dict[str, Any]], builtins.list[dict[str, Any]]]:
+        """The edited variables, still encrypted, and the changes to record, without values."""
+        values = {v["name"]: v for v in stored}
+        changes: builtins.list[dict[str, Any]] = []
+        for edit in edits:
+            prior = values.get(edit.name)
+            if edit.operation == "remove":
+                values.pop(edit.name, None)
+            elif edit.operation == "keep":
+                if prior is None or (prior["secret"] and not edit.secret):
+                    raise EnvironmentInputError(
+                        "Secret values must be replaced when changing to ordinary variables"
+                    )
+                values[edit.name] = {**prior, "secret": edit.secret, "phase": edit.phase}
+            else:
+                assert edit.value is not None
+                values[edit.name] = self._environment_encode(
+                    [
+                        EnvironmentVariable(
+                            name=edit.name,
+                            value=edit.value,
+                            secret=edit.secret,
+                            phase=edit.phase,
+                        )
+                    ]
+                )[0]
+            changes.append(
+                {
+                    "name": edit.name,
+                    "operation": edit.operation,
+                    "secret": edit.secret,
+                    "phase": edit.phase,
+                }
+            )
+        return list(values.values()), changes
+
+    async def save_environment(
         self,
         user_id: str,
         *,
@@ -143,128 +295,32 @@ class EditsMixin(EnvironmentRepositoryBase):
         whose owner never changes. A team's environment is edited by its owner
         and admins, and each change is recorded in the team's audit log.
         """
-        scripts = EnvironmentScripts.model_validate(document).model_dump(mode="json")
-        name = name.strip()
-        if not 1 <= len(name) <= 80:
-            raise EnvironmentInputError("Environment name must have 1-80 characters")
-        if repo is None and any(scripts.values()):
-            raise EnvironmentInputError("Global scope accepts only variables")
-        parsed = [VariableEdit.model_validate(e) for e in edits]
-        if len(parsed) != len({e.name for e in parsed}):
-            raise EnvironmentInputError("Duplicate variable edit")
+        scripts, name, parsed = self._save_input(repo, name, document, edits)
         try:
             async with self._pool.acquire() as conn, conn.transaction():
                 await self._environment_lock(conn, user_id)
                 if expected_global_revision is not None:
-                    actual_global = (
-                        await conn.fetchval(
-                            "SELECT revision FROM agent_environments WHERE user_id=$1 AND repo IS NULL",
-                            user_id,
-                        )
-                        or 0
-                    )
-                    if expected_global_revision != actual_global:
-                        raise EnvironmentConflict(
-                            "Global variables changed; preview the import again",
-                            current_revision=actual_global,
-                        )
-                if environment_id is None and repo is None:
-                    existing = await conn.fetchrow(
-                        "SELECT * FROM agent_environments WHERE user_id=$1 AND repo IS NULL",
-                        user_id,
-                    )
-                    environment_id = existing["id"] if existing else None
-                created = not environment_id
-                if environment_id:
-                    row = await self._environment_row(conn, user_id, environment_id, edit=True)
-                    if row["repo"] != repo:
-                        raise EnvironmentInputError("Environment repository cannot be changed")
-                else:
-                    if revision != 0:
-                        raise EnvironmentConflict("Environment changed", current_revision=0)
-                    team: dict[str, Any] = {"team_role": None, "team_access_generation": None}
-                    if team_id is not None:
-                        if repo is None:
-                            raise EnvironmentInputError(
-                                "A team environment belongs to one repository"
-                            )
-                        access = await self._team_access(conn, user_id, team_id)
-                        if access is None:
-                            raise EnvironmentNotFound("Team not found")
-                        if access[0] not in _TEAM_EDITORS:
-                            raise EnvironmentForbidden(
-                                "Only the team's owner and admins can add its environments"
-                            )
-                        team = {
-                            "team_role": access[0],
-                            "team_access_generation": access[1],
-                            "team_name": await conn.fetchval(
-                                "SELECT name FROM agent_teams WHERE id=$1", team_id
-                            ),
-                        }
-                    row = {
-                        **dict(
-                            await conn.fetchrow(
-                                "INSERT INTO agent_environments"
-                                "(id,user_id,repo,name,normalized_name,team_id) "
-                                "VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
-                                _id(),
-                                user_id,
-                                repo,
-                                name,
-                                name.casefold(),
-                                team_id,
-                            )
-                        ),
-                        **team,
-                    }
-                if row["revision"] != revision:
-                    raise EnvironmentConflict(
-                        "Environment changed; refresh before saving",
-                        current_revision=row["revision"],
-                    )
+                    await self._check_global_revision(conn, user_id, expected_global_revision)
+                row, created = await self._row_to_save(
+                    conn,
+                    user_id,
+                    repo=repo,
+                    name=name,
+                    environment_id=environment_id,
+                    revision=revision,
+                    team_id=team_id,
+                )
                 version = await self._environment_version(conn, row["id"], revision)
                 old = await self._environment_stored_variables(
                     conn, version["id"] if version else None
                 )
-                values = {v["name"]: v for v in old}
-                changes: builtins.list[dict[str, Any]] = []
-                for edit in parsed:
-                    prior = values.get(edit.name)
-                    if edit.operation == "remove":
-                        values.pop(edit.name, None)
-                    elif edit.operation == "keep":
-                        if prior is None or (prior["secret"] and not edit.secret):
-                            raise EnvironmentInputError(
-                                "Secret values must be replaced when changing to ordinary variables"
-                            )
-                        values[edit.name] = {**prior, "secret": edit.secret, "phase": edit.phase}
-                    else:
-                        assert edit.value is not None
-                        values[edit.name] = self._environment_encode(
-                            [
-                                EnvironmentVariable(
-                                    name=edit.name,
-                                    value=edit.value,
-                                    secret=edit.secret,
-                                    phase=edit.phase,
-                                )
-                            ]
-                        )[0]
-                    changes.append(
-                        {
-                            "name": edit.name,
-                            "operation": edit.operation,
-                            "secret": edit.secret,
-                            "phase": edit.phase,
-                        }
-                    )
+                values, changes = self._apply_variable_edits(old, parsed)
                 await self._environment_check_merged(
                     conn,
                     user_id,
                     repo,
                     row["id"],
-                    self._environment_decode(list(values.values())),
+                    self._environment_decode(values),
                     team=row["team_id"] is not None,
                 )
                 await conn.execute(
@@ -286,7 +342,7 @@ class EditsMixin(EnvironmentRepositoryBase):
                 if repo is not None and row["team_id"] is None:
                     await self._default_first_save(conn, user_id, repo, row["id"], created=created)
                 return await self._environment_publish(
-                    conn, {**row, "name": name}, scripts, list(values.values()), changes
+                    conn, {**row, "name": name}, scripts, values, changes
                 )
         except asyncpg.UniqueViolationError:
             raise EnvironmentConflict("An environment already uses this name") from None
