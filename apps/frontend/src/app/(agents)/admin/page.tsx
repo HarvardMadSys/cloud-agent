@@ -1,6 +1,6 @@
 'use client';
 
-// Admin → Overview, what `/admin` and the header's Admin link open: what may
+// Admin → Overview, what `/admin` and the account menu's Admin item open: what may
 // need an administrator now, each card linking to the page where they act.
 //
 // Each card reads on its own, so one that fails says so and offers Retry

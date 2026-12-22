@@ -176,7 +176,13 @@ test.describe('in a 1084px window', () => {
     await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0);
     // The sidebar's list has not read the end yet; the open conversation's row
     // follows the page.
-    await expect(sidebarIcon(page)).toHaveAccessibleName(/^Done/);
+    // A finished row carries no mark; its state is read with the row.
+    await expect(sidebarIcon(page)).toHaveCount(0);
+    await expect(
+      page
+        .locator('#agents-sidebar')
+        .getByRole('link', { name: 'Source conversation', exact: true }),
+    ).toHaveAccessibleDescription(/^Done/);
   });
 });
 

@@ -96,10 +96,14 @@ async function slowMotion(page: Page) {
   await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
 }
 
-const settingsLink = (page: Page) =>
-  page
-    .getByRole('navigation', { name: 'Product navigation' })
-    .getByRole('link', { name: 'My settings', exact: true });
+/** Follow the account menu's link to My settings, the way out of a task's page. */
+async function openSettings(page: Page) {
+  await page.getByRole('button', { name: /^Account menu/ }).click();
+  await page
+    .getByRole('menu', { name: 'Account menu' })
+    .getByRole('menuitem', { name: 'My settings', exact: true })
+    .click();
+}
 
 async function state(request: APIRequestContext) {
   return (await request.get('/__fixture/state')).json();
@@ -133,7 +137,7 @@ test('a page reached by a link fades in, readable from its first frame', async (
   // The page the app opened on does not fade.
   expect(await entrances(page)).toEqual([]);
 
-  await settingsLink(page).click();
+  await openSettings(page);
   await page.waitForURL('**/settings/my-settings');
 
   await expect.poll(async () => (await entrances(page)).length).toBeGreaterThan(0);
@@ -285,7 +289,7 @@ test('a dialog that opens as the page fades in ends the entrance at once', async
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
 
-  await settingsLink(page).click();
+  await openSettings(page);
   await page.waitForURL('**/settings/my-settings');
   await expect.poll(() => page.evaluate(() => window.dialogReads.length)).toBe(2);
   const [opening, drawn] = await page.evaluate(() => window.dialogReads);
@@ -315,7 +319,7 @@ test('with reduced motion, a page changes at once', async ({ page }) => {
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
 
-  await settingsLink(page).click();
+  await openSettings(page);
   await page.waitForURL('**/settings/my-settings');
   await expect(page.locator('#agents-workspace > *').first()).toBeVisible();
   expect(await entrances(page)).toEqual([]);

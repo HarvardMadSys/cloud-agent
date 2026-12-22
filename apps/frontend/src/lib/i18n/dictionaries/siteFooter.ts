@@ -13,6 +13,7 @@ export const siteFooterEn = {
   'about.menuItem': 'About',
   'about.title': 'About {app_name}',
   'about.close': 'Close',
+  'about.operatedBy': 'Operated by',
   'team.title': 'Team',
   'team.eyebrow': 'Our team',
   'team.intro': 'Building better ways to work with coding agents.',

@@ -13,8 +13,15 @@ import {
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
-import type { SidebarPreferences } from './sidebarPreferences';
+import { DEFAULT_PREFERENCES, type SidebarPreferences } from './sidebarPreferences';
 
+/**
+ * The list's grouping and order. Most readers set them once, so the button
+ * stays out of sight until the pointer or the keyboard is on the section's
+ * header (`group/head`). It always shows where there is no hover (a touch
+ * screen), while its menu is open, and while the view is not the default one,
+ * so a choice in effect is never hidden.
+ */
 export function SidebarViewMenu({
   value,
   onChange,
@@ -27,6 +34,8 @@ export function SidebarViewMenu({
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const changed =
+    value.group !== DEFAULT_PREFERENCES.group || value.order !== DEFAULT_PREFERENCES.order;
   const popup = usePopupMenu({
     open,
     onOpenChange: setOpen,
@@ -45,17 +54,21 @@ export function SidebarViewMenu({
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
-          className={SIDEBAR_ICON_BUTTON}
+          className={`${SIDEBAR_ICON_BUTTON} transition-[color,background-color,opacity] ${
+            changed
+              ? 'text-foreground'
+              : 'opacity-0 focus-visible:opacity-100 group-focus-within/head:opacity-100 group-hover/head:opacity-100 aria-expanded:opacity-100 [@media(pointer:coarse)]:opacity-100'
+          }`}
           onClick={() => setOpen((current) => !current)}
           onKeyDown={popup.triggerKeyDown}
         >
           <svg
-            width="16"
-            height="16"
+            width="15"
+            height="15"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.8"
+            strokeWidth="2.1"
             aria-hidden="true"
           >
             <path d="M3 6h7m4 0h7M3 12h12m4 0h2M3 18h3m4 0h11" />

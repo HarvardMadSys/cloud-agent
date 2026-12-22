@@ -30,11 +30,7 @@ import {
   useApplePlatform,
   useKeyboardShortcuts,
 } from '@/components/features/settings/keyboardShortcutPreferences';
-import {
-  isChatPath,
-  isSettingsPath,
-  SETTINGS_PATHS,
-} from '@/components/features/settings/navigation';
+import { isChatPath, isSettingsPath } from '@/components/features/settings/navigation';
 import {
   matchesShortcut,
   shortcutAriaLabel,
@@ -46,7 +42,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 
 import { AdminSessionOutage } from './admin/AdminSessionOutage';
 import { usePageEntrance } from './pageEntrance';
-import { useSidebarMotion, type Direction } from './sidebarMotion';
+import { useHeaderMotion, useSidebarMotion } from './sidebarMotion';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
 
 // The signed-out home page, loaded only for a visitor who will see it. It is
@@ -62,12 +58,6 @@ const LandingPage = dynamic(() =>
   import('@/components/features/landing/LandingPage').then((module) => module.LandingPage),
 );
 
-// The sections sit in one segmented track; the current one is the raised tab.
-const NAV_ITEM =
-  'ui-focus-ring inline-flex min-h-7 shrink-0 items-center rounded-md px-2 py-1 text-muted transition-colors hover:bg-surface-hover/70 hover:text-foreground sm:px-2.5 [@media(pointer:coarse)]:min-h-11';
-const NAV_ITEM_CURRENT =
-  'ui-focus-ring inline-flex min-h-7 shrink-0 items-center rounded-md bg-surface-raised px-2 py-1 text-foreground shadow-xs ring-1 ring-border/80 transition-colors sm:px-2.5 [@media(pointer:coarse)]:min-h-11';
-
 /**
  * What a visitor without a session sees instead of being sent to sign in: the
  * home page at the root, and "page not found" at an address no task can have,
@@ -79,26 +69,14 @@ function signedOutView(pathname: string): ReactNode {
   return isUnknownTaskAddress(pathname) ? <NotFound /> : undefined;
 }
 
-/**
- * The place of a header control that shows only while the task list is
- * closed: the control's width while it shows, none otherwise. While the list
- * opens or closes, the place grows or shrinks with it, at its pace, so the
- * name and the navigation beside it glide with the list rather than jump.
- */
-function headerSlot(shown: boolean, moving: Direction | null, hiddenMargin = ''): string {
-  const width = shown ? 'w-8 [@media(pointer:coarse)]:w-11' : `w-0 ${hiddenMargin}`;
-  const pace = moving === 'open' ? 'duration-enter' : 'duration-exit';
-  const motion = moving ? `overflow-hidden transition-[width,margin] ${pace}` : '';
-  return `flex shrink-0 items-center ${width} ${motion}`;
-}
-
-/** The parts of the app the header's switch moves between. */
+/** The parts of the app a signed-in reader moves between. */
 type Area = 'tasks' | 'admin' | 'settings';
 
 /**
- * The area a route is in. Every route is in exactly one, so the switch always
- * lights one item: a job page is in Tasks, every `/admin` page in Admin, and
- * My settings, which the account menu opens, is an area of its own.
+ * The area a route is in. Every route is in exactly one: a job page is in
+ * Tasks, every `/admin` page in Admin, and My settings is an area of its own.
+ * The account menu lists Admin and My settings and marks the current one; the
+ * app's name and "New task" lead back to Tasks.
  */
 function areaOf(pathname: string): Area {
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return 'admin';
@@ -107,154 +85,128 @@ function areaOf(pathname: string): Area {
 }
 
 /**
- * One item of the switch. `aria-current` is `page` on the page the item links
- * to and `true` elsewhere in its area: the reader is in that area, but the
- * link leads to another page of it.
+ * Where the slim header is in the task list's motion: `entering` while the
+ * list closes and the header takes its height, `leaving` while the list opens
+ * and the header gives it back, `steady` otherwise.
  */
-function AreaLink({
-  href,
-  current,
-  pathname,
-  children,
-}: {
-  href: string;
-  current: boolean;
-  pathname: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <Link
-      href={href}
-      className={current ? NAV_ITEM_CURRENT : NAV_ITEM}
-      aria-current={current ? (pathname === href ? 'page' : 'true') : undefined}
-    >
-      {children}
-    </Link>
-  );
+type HeaderPhase = 'steady' | 'entering' | 'leaving';
+
+/** Which of the header and the list's top row show, and how. */
+interface ShellChrome {
+  /** The account has a task list at all. */
+  hasList: boolean;
+  /** The list is closed, or drawn only until it has finished opening. */
+  listClosed: boolean;
+  /** The slim header is drawn. */
+  header: boolean;
+  headerPhase: HeaderPhase;
+  /** The header holds the account menu: no list row holds it. */
+  headerAccount: boolean;
+  /** The list has its own top row, with the app's name and the toggle. */
+  listTopRow: boolean;
 }
 
-// App-mode shell (same fixed-overlay pattern as the playground): slim header +
-// repo/task sidebar + main pane. Deep links keep working — /agents/* are real
-// routes; only the marketing chrome is replaced.
-function AgentsHeader({
-  sidebarToggle,
-  accountMenu,
+/**
+ * Beside an open list there is no header: the list's top row holds the name
+ * and the toggle. As the list closes the header takes its height in step, and
+ * as the list opens it gives the height back, so the page under it glides
+ * instead of jumping by a row; the list keeps its top row until it is gone.
+ * A phone's list is a drawer under the header, which is always there.
+ */
+function shellChrome({
+  mobile,
+  collapsed,
+  hasList,
+  closing,
   moving,
 }: {
-  sidebarToggle?: React.ReactNode;
-  /** The account menu, while the sidebar that normally holds it is hidden. */
-  accountMenu: boolean;
-  /** Which way the task list is moving, while it opens or closes. */
-  moving: Direction | null;
-}) {
-  const pathname = usePathname() ?? '/';
-  const { state } = useAuth();
+  mobile: boolean;
+  collapsed: boolean;
+  hasList: boolean;
+  /** The list is closed but still shrinking. */
+  closing: boolean;
+  /** The list is opening or closing. */
+  moving: boolean;
+}): ShellChrome {
+  const opening = moving && !collapsed;
+  const listClosed = collapsed || opening;
+  return {
+    hasList,
+    listClosed,
+    header: mobile || listClosed || !hasList,
+    headerPhase: closing ? 'entering' : opening ? 'leaving' : 'steady',
+    headerAccount: !hasList || listClosed,
+    listTopRow: !mobile && (!collapsed || closing),
+  };
+}
+
+/**
+ * The slim header: the list's toggle, the app's name and the account menu. It
+ * shows only where the task list cannot hold them: while the list is closed,
+ * at a phone's width (the list is a drawer there, under this header), and for
+ * an account that has no list. While the list is open beside the page its own
+ * top row holds the name and the toggle, and its last row the account, so the
+ * page keeps the window's full height.
+ */
+function AgentsHeader({ chrome, toggle }: { chrome: ShellChrome; toggle: ToggleProps }) {
   const { branding } = useSiteConfig();
-  const t = useT();
-
-  // Which nav item is lit follows the route's area, not its exact path: a job
-  // page is still Tasks. Settings has an item of its own, always shown, so the
-  // switch says where the reader is there too, and its items stay in place
-  // from one area to the next.
-  const area = areaOf(pathname);
-
-  // When the switch scrolls (a phone, an administrator), the current item may
-  // sit out of view. Bring it in by moving the switch only, never the page.
-  const navRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const nav = navRef.current;
-    const current = nav?.querySelector<HTMLElement>('[aria-current]');
-    if (!nav || !current) return;
-    const box = nav.getBoundingClientRect();
-    const item = current.getBoundingClientRect();
-    if (item.right > box.right) nav.scrollLeft += item.right - box.right;
-    else if (item.left < box.left) nav.scrollLeft -= box.left - item.left;
-  }, [area, pathname]);
-
-  // One row at every width: on a phone a second row for the nav cost the
-  // conversation a touch target's height. Below `md` the nav is sized first and
-  // the app name truncates into what is left, down to the toggle and the mark;
-  // from `md` the name is sized first and the nav scrolls instead.
+  const ref = useHeaderMotion(chrome.headerPhase);
+  // A leaving header is a picture of the one that was there: the open list
+  // already holds the live toggle and account row. `useHeaderMotion` makes it
+  // inert as well.
+  const leaving = chrome.headerPhase === 'leaving';
   return (
-    <header className="grid shrink-0 grid-cols-[minmax(4.75rem,1fr)_minmax(0,auto)_auto] items-center gap-x-2 border-b border-border bg-surface px-3 py-1.5 sm:px-4 md:grid-cols-[minmax(0,auto)_minmax(0,1fr)_auto]">
-      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-        {/* An empty place takes back the gap after it, so the name sits where
-            it always did while the list is open. */}
-        <span className={headerSlot(Boolean(sidebarToggle), moving, '-mr-1.5 sm:-mr-2')}>
-          {sidebarToggle}
-        </span>
-        <Link
-          href="/"
-          className="ui-focus-ring group flex min-w-0 items-center gap-2 rounded-md text-sm font-semibold tracking-tight text-foreground"
-        >
-          <BrandMark className="h-6 w-6 transition-transform group-hover:-rotate-6" />
-          <span className="truncate">{branding.appName}</span>
-        </Link>
-        {branding.orgName && (
-          <a
-            href={branding.orgUrl}
-            className="hidden border-l border-border pl-2.5 text-xs text-muted transition-colors hover:text-accent lg:inline"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {branding.orgName}
-          </a>
-        )}
-      </div>
+    <header
+      ref={ref}
+      aria-hidden={leaving ? 'true' : undefined}
+      className="flex h-[52px] shrink-0 items-center gap-1 bg-surface pl-2 pr-4"
+    >
+      {chrome.hasList ? (
+        <SidebarToggleButton {...toggle} sidebarCollapsed={chrome.listClosed} ghost={leaving} />
+      ) : null}
+      <Link
+        href="/"
+        // The mark sits 8px after the toggle, or on the 16px edge without one.
+        className={`ui-focus-ring group flex min-w-0 items-center gap-[9px] rounded-md text-sm font-semibold tracking-[-0.01em] text-foreground ${chrome.hasList ? 'ml-1' : 'ml-2'}`}
+      >
+        <BrandMark className="h-[22px] w-[22px] transition-transform group-hover:-rotate-6" />
+        <span className="truncate">{branding.appName}</span>
+      </Link>
       {/* Signing out, the theme and the language stay within reach when the
           task list is hidden: the sidebar's account row goes with it. */}
-      <div className={`col-start-3 row-start-1 min-h-8 ${headerSlot(accountMenu, moving)}`}>
-        {accountMenu ? <AccountMenu variant="header" /> : null}
-      </div>
-      <nav
-        ref={navRef}
-        aria-label={t('nav.aria')}
-        className="col-start-2 row-start-1 flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto justify-self-end rounded-lg bg-surface-muted p-0.5 text-xs font-medium ring-1 ring-inset ring-border/70"
-      >
-        {/* Guarded like every other external link here, and for a sharper
-            reason than tidiness: an anchor with an empty `href` resolves to the
-            current document, so with `target="_blank"` an unconfigured status
-            URL opened a second tab showing the page you were already on. A
-            deployment with no status page should have no Status link. */}
-        {branding.statusUrl && (
-          <a
-            href={branding.statusUrl}
-            className={NAV_ITEM}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {t('nav.status')}
-          </a>
-        )}
-        <AreaLink href="/" current={area === 'tasks'} pathname={pathname}>
-          {t('nav.agents')}
-        </AreaLink>
-        {/* Admin-only, matching the endpoints it
-            calls — the guard on the page is the one that counts; hiding the
-            link only keeps it out of the way of everyone else. */}
-        {hasAgentPermission(state.user?.agent_access, 'agent.admin') && (
-          <AreaLink href="/admin" current={area === 'admin'} pathname={pathname}>
-            {t('nav.admin')}
-          </AreaLink>
-        )}
-        <AreaLink href={SETTINGS_PATHS.profile} current={area === 'settings'} pathname={pathname}>
-          {t('settings.title')}
-        </AreaLink>
-      </nav>
+      {chrome.headerAccount ? (
+        <span className="ml-auto flex shrink-0 items-center pl-2">
+          <AccountMenu variant="header" />
+        </span>
+      ) : null}
     </header>
   );
 }
+
+/** What every drawing of the list's toggle shares. */
+type ToggleProps = {
+  shortcut: ShortcutBinding | null;
+  settings: boolean;
+  onToggleSidebar: () => void;
+};
 
 function SidebarToggleButton({
   sidebarCollapsed,
   onToggleSidebar,
   shortcut,
   settings = false,
+  ghost = false,
 }: {
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
   shortcut: ShortcutBinding | null;
   settings?: boolean;
+  /**
+   * The toggle of a list or header that is on its way out. It is drawn so that
+   * nothing jumps, and is neither named nor reachable: the live toggle is
+   * already in the other place.
+   */
+  ghost?: boolean;
 }) {
   const t = useT();
   const apple = useApplePlatform();
@@ -265,6 +217,26 @@ function SidebarToggleButton({
     : sidebarCollapsed
       ? t('nav.expandTaskList')
       : t('nav.collapseTaskList');
+  const icon = (
+    <svg
+      aria-hidden="true"
+      className="h-4 w-4"
+      fill="none"
+      viewBox="0 0 16 16"
+      stroke="currentColor"
+      strokeWidth={1.3}
+    >
+      <rect x="2" y="3" width="12" height="10" rx="2.5" />
+      <path d="M6 3v10" />
+    </svg>
+  );
+  if (ghost) {
+    return (
+      <span aria-hidden="true" className={SIDEBAR_ICON_BUTTON}>
+        {icon}
+      </span>
+    );
+  }
   return (
     <Tooltip content={label} shortcut={shortcut ? shortcutKeys(shortcut, apple) : undefined}>
       <button
@@ -277,17 +249,7 @@ function SidebarToggleButton({
         aria-keyshortcuts={shortcutAriaLabel(shortcut, apple)}
         className={SIDEBAR_ICON_BUTTON}
       >
-        <svg
-          aria-hidden="true"
-          className="h-4 w-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={1.8}
-        >
-          <rect x="3.5" y="4" width="17" height="16" rx="2" />
-          <path d="M9.5 4v16" />
-        </svg>
+        {icon}
       </button>
     </Tooltip>
   );
@@ -304,6 +266,7 @@ function AgentsShell({
   sidebarCollapsed,
   sidebarFrame,
   sidebarToggle,
+  header,
   mobileSidebarOpen,
   onSidebarNavigate,
   settingsNavigation,
@@ -313,6 +276,11 @@ function AgentsShell({
   /** The frame whose width moves as the list opens and closes. */
   sidebarFrame: React.RefObject<HTMLDivElement>;
   sidebarToggle?: React.ReactNode;
+  /**
+   * The slim header, where it belongs over the page only: beside the list, so
+   * a list that is closing or opening is not pushed down by it.
+   */
+  header?: React.ReactNode;
   mobileSidebarOpen: boolean;
   onSidebarNavigate: () => void;
   settingsNavigation?: { backHref: string };
@@ -322,7 +290,12 @@ function AgentsShell({
 
   // Current admission decides access; without it the account applies or waits.
   if (!hasAgentPermission(state.user?.agent_access, 'agent.use') && state.user) {
-    return <WaitlistPanel key={state.user.id} />;
+    return (
+      <>
+        {header}
+        <WaitlistPanel key={state.user.id} />
+      </>
+    );
   }
 
   // One first-run answer for the sidebar and every page, asked for here once
@@ -351,15 +324,18 @@ function AgentsShell({
               settingsNavigation={settingsNavigation}
             />
           </div>
-          <main
-            ref={workspace}
-            id="agents-workspace"
-            hidden={mobileSidebarOpen}
-            tabIndex={-1}
-            className="min-w-0 flex-1 overflow-y-auto bg-surface outline-none"
-          >
-            {children}
-          </main>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {header}
+            <main
+              ref={workspace}
+              id="agents-workspace"
+              hidden={mobileSidebarOpen}
+              tabIndex={-1}
+              className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-surface outline-none"
+            >
+              {children}
+            </main>
+          </div>
         </div>
       </AgentReadProvider>
     </FirstRunProvider>
@@ -407,6 +383,13 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   const collapsed = mobile ? !mobileSidebarOpen : sidebarCollapsed;
   const motion = useSidebarMotion(collapsed, !mobile);
   const startMotion = motion.start;
+  const chrome = shellChrome({
+    mobile,
+    collapsed,
+    hasList: hasAgentPermission(state.user?.agent_access, 'agent.use'),
+    closing: motion.closing,
+    moving: motion.moving,
+  });
 
   // With the owner's setting on, a run's sandbox starting folds the task list
   // away, once for each start, so the run has the page's width. Off, the list
@@ -448,6 +431,11 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
       }
       setMobileSidebarOpen((current) => !current);
       return;
+    }
+    // The toggle is drawn anew where it goes, in the list or in the header.
+    // A reader who pressed it from the keyboard stays on it.
+    if (document.activeElement?.id === 'agents-sidebar-toggle') {
+      window.requestAnimationFrame(() => document.getElementById('agents-sidebar-toggle')?.focus());
     }
     startMotion(collapsed ? 'open' : 'close');
     setSidebarCollapsed((current) => {
@@ -526,6 +514,13 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [toggleSidebar, shortcuts.sidebar]);
 
+  const toggle = {
+    shortcut: shortcuts.sidebar,
+    settings: onSettings,
+    onToggleSidebar: toggleSidebar,
+  };
+  const header = chrome.header ? <AgentsHeader chrome={chrome} toggle={toggle} /> : null;
+
   return (
     <SessionSwitchWatcher>
       {/* An admin page that cannot read the session keeps the admin sections
@@ -548,20 +543,9 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
             >
               {t('nav.skipToWorkspace')}
             </a>
-            <AgentsHeader
-              moving={motion.direction}
-              accountMenu={!hasAgentPermission(state.user?.agent_access, 'agent.use') || collapsed}
-              sidebarToggle={
-                mobile || collapsed ? (
-                  <SidebarToggleButton
-                    shortcut={shortcuts.sidebar}
-                    settings={onSettings}
-                    sidebarCollapsed={collapsed}
-                    onToggleSidebar={toggleSidebar}
-                  />
-                ) : undefined
-              }
-            />
+            {/* A phone's header spans the window, over the drawer. Elsewhere
+                the header is the page's own, beside the list (`AgentsShell`). */}
+            {mobile ? header : null}
             <ReconnectingNotice />
             <NewVersionNotice />
             <AgentsShell
@@ -572,14 +556,12 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
               }
               sidebarCollapsed={collapsed && !motion.closing}
               sidebarFrame={motion.frameRef}
+              header={mobile ? undefined : header}
               sidebarToggle={
-                !mobile && !collapsed ? (
-                  <SidebarToggleButton
-                    shortcut={shortcuts.sidebar}
-                    settings={onSettings}
-                    sidebarCollapsed={false}
-                    onToggleSidebar={toggleSidebar}
-                  />
+                // Passed only where the list has a top row of its own, which a
+                // closing list keeps until it is gone.
+                chrome.listTopRow ? (
+                  <SidebarToggleButton {...toggle} sidebarCollapsed={false} ghost={collapsed} />
                 ) : undefined
               }
               mobileSidebarOpen={mobileSidebarOpen}

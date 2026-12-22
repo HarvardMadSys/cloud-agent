@@ -88,10 +88,12 @@ for (const size of [LAPTOP, PHONE, { width: 1084, height: 520 }]) {
     // It opens over the page: the composer stays where it was.
     expect(await box(composer)).toEqual(before);
 
-    // On a laptop screen every row shows at once, above the button.
+    // On a laptop screen every row shows at once, clear of the button. Which
+    // side that is follows the composer's height in the window, which has no
+    // top bar over it while the task list is open.
     if (size === LAPTOP) {
       expect(await menu.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
-      expect(placed.y + placed.height).toBeLessThanOrEqual((await box(plus)).y);
+      expect(overlaps(placed, await box(plus))).toBe(false);
     }
 
     // The last row, whether the menu shows it whole or scrolls to it.

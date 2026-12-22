@@ -11,6 +11,7 @@ export const siteFooterZhCN: Record<keyof typeof siteFooterEn, string> = {
   'about.menuItem': '关于',
   'about.title': '关于 {app_name}',
   'about.close': '关闭',
+  'about.operatedBy': '运营方',
   'team.title': '团队',
   'team.eyebrow': '我们的团队',
   'team.intro': '让编程智能体更好地融入每个人的工作。',

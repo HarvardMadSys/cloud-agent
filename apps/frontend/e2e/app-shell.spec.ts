@@ -2,12 +2,15 @@ import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 
 // Tasks, Admin and My settings share one shell. Only a browser lays it out, so
-// the places of the task list's toggle, the account menu and the area switch
-// are measured here in each area, at a laptop's width and at a phone's.
+// the places of the app's name, the task list's toggle and the account menu
+// are measured here in each area, at a laptop's width and at a phone's. Beside
+// an open list there is no header: the list's top row holds the name and the
+// toggle, and its last row the account. A slim header holds them while the
+// list is folded and at a phone's width.
 
 const AREAS = [
   ['Tasks', '/'],
-  ['Admin', '/admin/users'],
+  ['Admin', '/admin'],
   ['My settings', '/settings/keyboard-shortcuts'],
 ] as const;
 
@@ -16,6 +19,10 @@ async function state(page: Page) {
 }
 
 async function asAdministrator(page: Page) {
+  // Admin opens on its Overview, whose cards read nothing this spec checks.
+  await page.route('**/api/admin/**', (route) =>
+    route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
+  );
   await page.route('**/api/v1/session/me', (route) =>
     route.fulfill({
       json: {
@@ -40,37 +47,57 @@ async function asAdministrator(page: Page) {
   );
 }
 
-/** Where the shell's controls are, and what the switch says. */
-async function shell(page: Page, area: string) {
-  const current = page
-    .getByRole('navigation', { name: 'Product navigation' })
-    .getByRole('link', { name: area, exact: true });
-  await expect(current).toHaveAttribute('aria-current', /^(page|true)$/);
-  await expect(page.locator('#agents-sidebar-toggle')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Account menu/ })).toBeVisible();
+const account = (page: Page) => page.getByRole('button', { name: /^Account menu/ });
+const toggle = (page: Page) => page.locator('#agents-sidebar-toggle');
+/** Where the page starts, from the window's top. */
+const pageTop = (page: Page) =>
+  page
+    .locator('#agents-workspace')
+    .evaluate((main) => Math.round(main.getBoundingClientRect().top));
+
+/** Where the shell's controls are, and which of the list and the header holds them. */
+async function shell(page: Page) {
+  await expect(toggle(page)).toBeVisible();
+  await expect(account(page)).toBeVisible();
   return page.evaluate(() => {
     const place = (element: Element) => {
       const box = element.getBoundingClientRect();
       return { x: Math.round(box.x), y: Math.round(box.y) };
     };
-    const header = document
-      .querySelector('nav[aria-label="Product navigation"]')!
-      .closest('header')!;
+    // The shell's header, not a page's own inside the workspace.
+    const header = [...document.querySelectorAll('header')].find(
+      (candidate) => !candidate.closest('main'),
+    );
+    const list = document.getElementById('agents-sidebar');
+    const shown = (element: Element) => element.getClientRects().length > 0;
     const toggle = document.getElementById('agents-sidebar-toggle')!;
     const account = [...document.querySelectorAll('button[aria-haspopup="menu"]')].find((button) =>
       button.getAttribute('aria-label')?.startsWith('Account menu'),
     )!;
-    const list = document.getElementById('agents-sidebar');
+    // The app's name: the first link to the tasks' home that is on screen.
+    const brand = [...document.querySelectorAll('a[href="/"]')].filter(shown)[0];
+    const holder = (element: Element) =>
+      list?.contains(element) ? 'list' : header?.contains(element) ? 'header' : 'page';
     return {
-      toggle: { ...place(toggle), inList: Boolean(list?.contains(toggle)) },
-      account: { ...place(account), inHeader: header.contains(account) },
-      areas: [...header.querySelectorAll('nav a')].map((link) => ({
-        name: link.textContent,
-        x: Math.round(link.getBoundingClientRect().x),
-        current: link.getAttribute('aria-current'),
-      })),
+      header: header ? Math.round(header.getBoundingClientRect().height) : 0,
+      brand: { ...place(brand), in: holder(brand), name: brand.textContent },
+      toggle: { ...place(toggle), in: holder(toggle) },
+      account: { ...place(account), in: holder(account) },
     };
   });
+}
+
+/** What the account menu marks as the current area. */
+async function markedArea(page: Page) {
+  await account(page).click();
+  const menu = page.getByRole('menu', { name: 'Account menu' });
+  await expect(menu).toBeVisible();
+  const marked = await menu
+    .locator('[role="menuitem"][aria-current]')
+    .evaluateAll((items) => items.map((item) => item.textContent));
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  return marked;
 }
 
 test.beforeEach(async ({ request }) => {
@@ -83,80 +110,165 @@ test.afterEach(async ({ page }) => {
 test.describe('at a laptop width', () => {
   test.use({ viewport: { width: 884, height: 685 } });
 
-  test('Admin and Settings keep the toggle and the account menu where Tasks has them', async ({
+  test('Admin and Settings keep the name, the toggle and the account menu where Tasks has them, with no header', async ({
     page,
   }) => {
     await asAdministrator(page);
     const seen = [];
-    for (const [area, route] of AREAS) {
+    const marked = [];
+    for (const [, route] of AREAS) {
       await page.goto(route);
-      seen.push(await shell(page, area));
+      seen.push(await shell(page));
+      marked.push(await markedArea(page));
     }
     const [tasks, admin, settings] = seen;
-    // The open list holds both controls on Tasks, and on Admin in the same places.
-    expect(tasks.toggle.inList).toBe(true);
-    expect(tasks.account.inHeader).toBe(false);
-    expect(admin.toggle).toEqual(tasks.toggle);
-    expect(admin.account).toEqual(tasks.account);
-    // Settings' navigation takes the list's place and holds them there too.
-    expect(settings.toggle).toEqual(tasks.toggle);
-    expect(settings.account).toEqual(tasks.account);
-    // The switch keeps its items in place and lights the area each page is in.
-    for (const [index, [area]] of AREAS.entries()) {
-      const { areas } = seen[index];
-      expect(areas.map(({ name, x }) => ({ name, x }))).toEqual(
-        tasks.areas.map(({ name, x }) => ({ name, x })),
-      );
-      expect(areas.filter(({ current }) => current).map(({ name }) => name)).toEqual([area]);
+    // The open list holds all three on Tasks, and the page starts at the window's top.
+    expect(tasks.header).toBe(0);
+    expect(tasks.brand.in).toBe('list');
+    expect(tasks.toggle.in).toBe('list');
+    expect(tasks.account.in).toBe('list');
+    expect(await pageTop(page)).toBe(0);
+    // On Admin the list is the same list, in the same places. Settings'
+    // navigation takes the list's place and holds them there too.
+    expect(admin).toEqual(tasks);
+    expect(settings).toEqual(tasks);
+    // The account menu says which area this is; on the tasks it marks none.
+    expect(marked).toEqual([[], ['Admin'], ['My settings']]);
+  });
+
+  test('the folded list leaves a slim header with the toggle, the name and the account menu', async ({
+    page,
+  }) => {
+    await asAdministrator(page);
+    await page.goto('/');
+    const open = await shell(page);
+
+    await toggle(page).click();
+    await expect(page.locator('#agents-sidebar')).toHaveCount(0);
+    const folded = await shell(page);
+    expect(folded.header).toBe(52);
+    expect(folded.toggle.in).toBe('header');
+    expect(folded.brand.in).toBe('header');
+    expect(folded.account.in).toBe('header');
+    // The name stays on the row it was on, and reads the same.
+    expect(folded.brand.name).toBe(open.brand.name);
+    expect(Math.abs(folded.brand.y - open.brand.y)).toBeLessThanOrEqual(1);
+    // Nothing else is in the header: the areas and Status are in the account menu.
+    const header = page.getByRole('banner');
+    await expect(header.getByRole('link')).toHaveCount(1);
+    await expect(header.getByRole('button')).toHaveCount(2);
+    await expect(header.getByRole('navigation')).toHaveCount(0);
+    // The header is the page's own row: the page starts right under it.
+    await expect.poll(() => pageTop(page)).toBe(52);
+
+    // Folded, every area has the same header.
+    for (const [, route] of AREAS.slice(1)) {
+      await page.goto(route);
+      expect(await shell(page)).toEqual(folded);
     }
+
+    await toggle(page).click();
+    await expect(page.locator('#agents-sidebar')).toBeVisible();
+    // The header gives its height back as the list opens.
+    await expect(page.getByRole('banner')).toHaveCount(0);
+    await expect.poll(() => pageTop(page)).toBe(0);
+  });
+
+  test('an administrator moves between Tasks, Admin and My settings in two clicks', async ({
+    page,
+  }) => {
+    await asAdministrator(page);
+    await page.goto('/');
+    const menu = page.getByRole('menu', { name: 'Account menu' });
+
+    await account(page).click();
+    await menu.getByRole('menuitem', { name: 'Admin', exact: true }).click();
+    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page.getByRole('navigation', { name: 'Admin sections' })).toBeVisible();
+
+    await account(page).click();
+    await menu.getByRole('menuitem', { name: 'My settings', exact: true }).click();
+    await expect(page).toHaveURL(/\/settings\/my-settings$/);
+
+    await account(page).click();
+    await menu.getByRole('menuitem', { name: 'Admin', exact: true }).click();
+    await expect(page).toHaveURL(/\/admin$/);
+
+    // One click back to the tasks: the app's name, or New task under it.
+    const list = page.locator('#agents-sidebar');
+    await expect(list.getByRole('link', { name: 'New task', exact: true })).toHaveAttribute(
+      'href',
+      '/',
+    );
+    await list.locator('a[href="/"]').first().click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('navigation', { name: 'Admin sections' })).toHaveCount(0);
+  });
+
+  test('an account that is not an administrator is offered no Admin', async ({ page }) => {
+    await page.goto('/');
+    await account(page).click();
+    const menu = page.getByRole('menu', { name: 'Account menu' });
+    await expect(menu.getByRole('menuitem', { name: 'My settings', exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Admin', exact: true })).toHaveCount(0);
   });
 });
 
 test.describe('at a phone width', () => {
   test.use({ viewport: { width: 404, height: 685 } });
 
-  test('every area keeps the toggle, the account menu and the switch in one header row', async ({
+  test('every area keeps the toggle, the name and the account menu in one header row', async ({
     page,
   }) => {
     await asAdministrator(page);
     const seen = [];
-    for (const [area, route] of AREAS) {
+    const marked = [];
+    for (const [, route] of AREAS) {
       await page.goto(route);
-      seen.push(await shell(page, area));
-      // The switch shares the brand's row rather than taking one of its own.
-      const brand = await page.locator('header a[href="/"]').first().boundingBox();
-      const nav = await page.getByRole('navigation', { name: 'Product navigation' }).boundingBox();
-      expect(Math.abs(brand!.y + brand!.height / 2 - (nav!.y + nav!.height / 2))).toBeLessThan(2);
+      seen.push(await shell(page));
+      marked.push(await markedArea(page));
     }
     const [tasks] = seen;
-    expect(tasks.toggle.inList).toBe(false);
-    expect(tasks.account.inHeader).toBe(true);
-    for (const area of seen) {
-      expect(area.toggle).toEqual(tasks.toggle);
-      expect(area.account).toEqual(tasks.account);
-      expect(area.areas.map(({ x }) => x)).toEqual(tasks.areas.map(({ x }) => x));
-    }
+    expect(tasks.header).toBe(52);
+    expect(tasks.toggle.in).toBe('header');
+    expect(tasks.brand.in).toBe('header');
+    expect(tasks.account.in).toBe('header');
+    for (const area of seen) expect(area).toEqual(tasks);
+    expect(marked).toEqual([[], ['Admin'], ['My settings']]);
+
+    // The open drawer is under the header, which keeps the name and the
+    // toggle; the drawer has no second name, and holds the account row.
+    await page.goto('/');
+    await toggle(page).click();
+    const drawer = page.locator('#agents-sidebar');
+    await expect(drawer).toBeVisible();
+    const open = await shell(page);
+    expect(open.toggle).toEqual(tasks.toggle);
+    expect(open.brand).toEqual(tasks.brand);
+    expect(open.account.in).toBe('list');
+    expect((await drawer.boundingBox())!.y).toBe(52);
+    await expect(drawer.getByRole('link').first()).toHaveAccessibleName('New task');
   });
 });
 
 test.describe('at the narrowest width', () => {
   test.use({ viewport: { width: 320, height: 685 } });
 
-  test('the switch shows the current area in My settings for an administrator', async ({
+  test('the header fits the toggle, the name and the account menu without scrolling', async ({
     page,
   }) => {
     await asAdministrator(page);
     await page.goto('/settings/keyboard-shortcuts');
-    const nav = page.getByRole('navigation', { name: 'Product navigation' });
-    const current = nav.getByRole('link', { name: 'My settings', exact: true });
-    await expect(current).toHaveAttribute('aria-current', /^(page|true)$/);
-    await expect
-      .poll(async () => {
-        const box = await nav.boundingBox();
-        const item = await current.boundingBox();
-        return item!.x >= box!.x - 0.5 && item!.x + item!.width <= box!.x + box!.width + 0.5;
-      })
-      .toBe(true);
+    const header = (await page.getByRole('banner').boundingBox())!;
+    expect(header.width).toBe(320);
+    for (const control of [toggle(page), account(page), page.locator('header a[href="/"]')]) {
+      const box = (await control.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(320);
+      expect(box.y).toBeGreaterThanOrEqual(header.y);
+      expect(box.y + box.height).toBeLessThanOrEqual(header.y + header.height);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
 });

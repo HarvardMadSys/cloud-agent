@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UI_DURATION_ENTER_MS, UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion';
-import { useSidebarMotion } from './sidebarMotion';
+import { useHeaderMotion, useSidebarMotion } from './sidebarMotion';
 
 /**
  * jsdom lays nothing out and runs no Web Animations. These tests stand in for
@@ -207,11 +207,120 @@ describe('useSidebarMotion', () => {
     expect(animations).toHaveLength(0);
   });
 
+  it('lands a closing list at once when the window becomes a phone’s mid-motion', () => {
+    const { rerender } = render(<Shell />);
+    fireEvent.click(toggle());
+    expect(screen.getByTestId('moving')).toHaveTextContent('true');
+
+    rerender(<Shell enabled={false} />);
+
+    expect(list()).not.toBeInTheDocument();
+    expect(animations[0].cancelled).toBe(true);
+    expect(frame()).not.toHaveAttribute('inert');
+    expect(screen.getByTestId('moving')).toHaveTextContent('false');
+  });
+
   it('starts nothing for a change that is not made', () => {
     render(<Shell />);
     fireEvent.click(screen.getByRole('button', { name: 'Ask for no change' }));
     expect(animations).toHaveLength(0);
     expect(screen.getByTestId('moving')).toHaveTextContent('false');
     expect(list()).toBeInTheDocument();
+  });
+});
+
+describe('the slim header beside a moving task list', () => {
+  const HEIGHT = 52;
+  type Phase = 'steady' | 'entering' | 'leaving';
+  let moves: FakeAnimation[] = [];
+  /** Where a running motion has drawn the header; null when nothing holds it. */
+  let drawnHeight: number | null = null;
+
+  beforeEach(() => {
+    moves = [];
+    drawnHeight = null;
+    Object.defineProperty(HTMLElement.prototype, 'animate', {
+      configurable: true,
+      value(keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+        const animation: FakeAnimation = {
+          keyframes,
+          options,
+          cancelled: false,
+          onfinish: null,
+          cancel: () => {
+            animation.cancelled = true;
+            drawnHeight = null;
+          },
+        };
+        moves.push(animation);
+        return animation as unknown as Animation;
+      },
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () => ({ height: drawnHeight ?? HEIGHT }) as DOMRect,
+    );
+  });
+  afterEach(() => {
+    cleanup();
+    delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate;
+    vi.restoreAllMocks();
+  });
+
+  function Header({ phase }: { phase: Phase }) {
+    return <header ref={useHeaderMotion(phase)} />;
+  }
+  const header = () => document.querySelector('header')!;
+
+  it("grows from nothing as the list closes, over the list's time, and lets go when it has", () => {
+    const view = render(<Header phase="entering" />);
+    expect(moves).toHaveLength(1);
+    expect(moves[0].keyframes).toEqual([
+      { height: '0px', opacity: 0 },
+      { height: `${HEIGHT}px`, opacity: 1 },
+    ]);
+    // The list leaves at the exit's pace, and the header arrives with it.
+    expect(moves[0].options).toMatchObject({
+      duration: UI_DURATION_EXIT_MS,
+      easing: UI_EASE,
+      fill: 'forwards',
+    });
+    expect(header().style.overflow).toBe('hidden');
+    expect(header()).not.toHaveAttribute('inert');
+
+    view.rerender(<Header phase="steady" />);
+    expect(moves[0].cancelled).toBe(true);
+    expect(header().style.overflow).toBe('');
+  });
+
+  it('shrinks to nothing, out of reach, as the list opens', () => {
+    const view = render(<Header phase="steady" />);
+    expect(moves).toHaveLength(0);
+
+    view.rerender(<Header phase="leaving" />);
+    expect(moves[0].keyframes).toEqual([
+      { height: `${HEIGHT}px`, opacity: 1 },
+      { height: '0px', opacity: 0 },
+    ]);
+    // The list arrives at the entrance's pace, and the header leaves with it.
+    expect(moves[0].options).toMatchObject({ duration: UI_DURATION_ENTER_MS, easing: UI_EASE });
+    expect(header()).toHaveAttribute('inert');
+  });
+
+  it('turns back from where it was cut short', () => {
+    const view = render(<Header phase="entering" />);
+    drawnHeight = 13;
+    view.rerender(<Header phase="leaving" />);
+    expect(moves[1].keyframes).toEqual([
+      { height: '13px', opacity: 0.25 },
+      { height: '0px', opacity: 0 },
+    ]);
+  });
+
+  it('stays as it is where the browser has no Web Animations', () => {
+    delete (HTMLElement.prototype as unknown as { animate?: unknown }).animate;
+    render(<Header phase="leaving" />);
+    expect(moves).toHaveLength(0);
+    expect(header()).not.toHaveAttribute('inert');
+    expect(header().style.overflow).toBe('');
   });
 });

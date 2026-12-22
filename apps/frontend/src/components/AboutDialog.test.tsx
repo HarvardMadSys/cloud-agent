@@ -88,6 +88,26 @@ it("names the app and shows the release, the deployment date and the deployment'
   expect(source).toHaveAttribute('rel', 'noopener noreferrer');
 });
 
+// The shell's header once named the organization; About is where it is now.
+it('names who operates the deployment, linked when it has a site, and says nothing without a name', () => {
+  const branding = { ...DECLARED.branding, orgName: 'Acme Lab', orgUrl: 'https://lab.example/' };
+  const linked = openAbout({ ...DECLARED, branding });
+  expect(within(linked).getByText('Operated by')).toBeInTheDocument();
+  const link = within(linked).getByRole('link', { name: 'Acme Lab' });
+  expect(link).toHaveAttribute('href', 'https://lab.example/');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  cleanup();
+
+  const plain = openAbout({ ...DECLARED, branding: { ...branding, orgUrl: '' } });
+  expect(within(plain).getByText('Acme Lab')).toBeInTheDocument();
+  expect(within(plain).queryByRole('link', { name: 'Acme Lab' })).toBeNull();
+  expect(plain.querySelector('a[href=""]')).toBeNull();
+  cleanup();
+
+  expect(within(openAbout(DECLARED)).queryByText('Operated by')).toBeNull();
+});
+
 it('credits where Cloud Agent is built, each link in a new tab', () => {
   const dialog = openAbout();
   for (const href of [SEAS_URL, MADSYS_URL]) {

@@ -44,10 +44,11 @@ test.describe('on a phone', () => {
     const follow = page.getByLabel('Add a follow-up', { exact: true });
     await expect(follow).toBeVisible();
 
-    // The nav shares the brand's row rather than taking one of its own.
-    const brand = await box(page, 'header a[href="/"]');
-    const nav = await box(page, 'header nav');
-    expect(Math.abs(brand.y + brand.height / 2 - (nav.y + nav.height / 2))).toBeLessThan(2);
+    // The shell's header is one slim row: the areas are in the account menu,
+    // not in a row of their own.
+    const shell = await box(page, 'header:not(.agent-conversation-header)');
+    expect(shell.height).toBe(52);
+    await expect(page.locator('header:not(.agent-conversation-header) nav')).toHaveCount(0);
     // No credits and build line under the page: About in the account menu has them.
     await expect(page.locator('footer')).toHaveCount(0);
     // The run controls fit one row: the view tabs sit beside the workspace toggle.

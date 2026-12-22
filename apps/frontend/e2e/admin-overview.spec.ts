@@ -282,11 +282,12 @@ test.afterEach(async ({ request }) => {
 test.describe('beside the task list at 1,100px', () => {
   test.use({ viewport: { width: 1100, height: 760 } });
 
-  test("the header's Admin link opens the Overview", async ({ page }) => {
+  test("the account menu's Admin item opens the Overview", async ({ page }) => {
     await page.goto('/admin/usage');
+    await page.getByRole('button', { name: /^Account menu/ }).click();
     await page
-      .getByRole('navigation', { name: 'Product navigation' })
-      .getByRole('link', { name: 'Admin', exact: true })
+      .getByRole('menu', { name: 'Account menu' })
+      .getByRole('menuitem', { name: 'Admin', exact: true })
       .click();
     await expect(page).toHaveURL(/\/admin$/);
     await expect(page).toHaveTitle(/^Overview · Admin/);

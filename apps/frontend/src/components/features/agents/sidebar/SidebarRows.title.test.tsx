@@ -102,10 +102,14 @@ it('marks a copied conversation before its title, where the row cannot cut the m
 
   const original = screen.getByRole('link', { name: TITLE });
   const copy = screen.getByRole('link', { name: `${TITLE} (fork)` });
-  expect(original).not.toHaveTextContent(/^Fork/);
+  expect(original.querySelector('svg[aria-label="Fork"]')).toBeNull();
+  // A glyph of its own before the title's box, which is what truncates. The
+  // title already says "(fork)", so a screen reader is not told twice.
   const box = within(copy).getByText(`${TITLE} (fork)`, { exact: false }).closest('.truncate');
-  expect(box?.firstElementChild).toHaveTextContent('Fork');
-  expect(box?.firstElementChild).toHaveAttribute('aria-hidden', 'true');
+  const mark = copy.querySelector('svg[aria-label="Fork"]');
+  expect(mark).toHaveClass('shrink-0');
+  expect(box?.previousElementSibling).toBe(mark);
+  expect(mark).toHaveAttribute('aria-hidden', 'true');
 });
 
 it('takes the mark from a conversation whose title a Fork copied, and only from one', () => {
@@ -141,5 +145,5 @@ it('lets a screen reader hear the mark when the copied title lost its "(fork)"',
   );
 
   const copy = screen.getByRole('link', { name: `${long} (Fork)` });
-  expect(within(copy).getByText('Fork')).not.toHaveAttribute('aria-hidden');
+  expect(within(copy).getByRole('img', { name: 'Fork' })).not.toHaveAttribute('aria-hidden');
 });
