@@ -53,4 +53,12 @@ describe('roomOver', () => {
   it('keeps at least 32px under the column in a short pane', () => {
     expect(roomOver(200, 100, 24)).toBe(22);
   });
+
+  it('keeps the heading where it was as the task box grows with its text', () => {
+    // 72px of text grow downward, into the room under the column.
+    expect(roomOver(855, 419 + 72, 48, 72)).toBe(134);
+    // Once that is used, the column moves up rather than off the pane.
+    expect(roomOver(855, 419 + 200, 48, 200)).toBe(68);
+    expect(roomOver(855, 419 + 300, 48, 300)).toBe(0);
+  });
 });
