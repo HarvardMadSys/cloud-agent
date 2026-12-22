@@ -7,10 +7,11 @@ check reads; see :mod:`cloud_agent.accounts.directory`.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Coroutine
+    from collections.abc import Callable, Coroutine
 
     import asyncpg
     from fastapi import FastAPI
@@ -83,8 +84,10 @@ def attach_owner_directory(app: FastAPI, storage: Storage) -> None:
 
 def account_tasks(
     storage: Storage, *, mailer: Any = None
-) -> list[tuple[str, Coroutine[Any, Any, None]]]:
+) -> list[tuple[str, Callable[[], Coroutine[Any, Any, None]]]]:
     """The account system's background loops: keeping ended access ended, and account mail.
+
+    Each is the function that makes the loop, since one that crashes is started again.
 
     Administrator mail goes through ``mailer``, the application's account
     mailer (``app.state.account_mailer``) when one is installed, so it leaves
@@ -96,8 +99,11 @@ def account_tasks(
     from cloud_agent.workers.account_broadcasts import run_account_broadcasts
 
     return [
-        ("account_access_task", run_account_access_enforcement(storage)),
-        ("account_broadcast_task", run_account_broadcasts(storage, mailer or DeliveryMailer())),
+        ("account_access_task", partial(run_account_access_enforcement, storage)),
+        (
+            "account_broadcast_task",
+            partial(run_account_broadcasts, storage, mailer or DeliveryMailer()),
+        ),
     ]
 
 

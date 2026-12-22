@@ -197,6 +197,7 @@ MACHINE_GATES = (verify_claiming_host, authenticate_host)
 #: a prefix, and each one says why it needs none.
 PUBLIC_ROUTES = {
     ("GET", "/healthz"): "liveness only; it reads nothing about anyone",
+    ("GET", "/readyz"): "says whether the service is ready, naming a check and nothing else",
     ("GET", "/v1/agent/site-config"): "the deployment's public appearance, read before sign-in",
     ("POST", "/v1/session/logout"): "only ends the session it was sent with",
     ("GET", "/v1/session/me"): "asks the directory for a fresh decision in its handler",
