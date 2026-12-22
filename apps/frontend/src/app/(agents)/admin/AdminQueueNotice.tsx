@@ -1,11 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
 
-import { getAdminQueueStatus, type AdminQueueStatus } from '@/lib/api/queueStatus';
+import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 
-export const ADMIN_QUEUE_POLL_MS = 60_000;
+import { useAdminQueueStatus } from './adminReads';
 
 function environmentHasOne(variable: string): string {
   return ` The control plane’s environment has a value for ${variable}: save that one.`;
@@ -64,25 +63,7 @@ export function queueNoticeText(
  * have set.
  */
 export function AdminQueueNotice() {
-  const [status, setStatus] = useState<AdminQueueStatus | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const read = () => {
-      getAdminQueueStatus(controller.signal)
-        .then((next) => {
-          if (!controller.signal.aborted) setStatus(next);
-        })
-        .catch(() => undefined);
-    };
-    read();
-    const timer = setInterval(read, ADMIN_QUEUE_POLL_MS);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, []);
-
+  const status = useAdminQueueStatus();
   const notice = status ? queueNoticeText(status) : null;
   if (!notice) return null;
   return (

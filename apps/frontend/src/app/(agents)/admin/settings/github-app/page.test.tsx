@@ -9,6 +9,8 @@ import {
   postManifestToGitHub,
   startGitHubAppManifest,
 } from '@/lib/api/adminGitHubApp';
+import { appQueryClient } from '@/lib/query/appQueryClient';
+import { adminSettingsQuery } from '../../adminReads';
 import GitHubAppSetupPage from './page';
 
 const search = vi.hoisted(() => ({ value: '' }));
@@ -166,6 +168,18 @@ describe('coming back from GitHub', () => {
       'https://github.com/apps/example-agents/installations/new',
     );
     expect(getAgentAdminSettings).not.toHaveBeenCalled();
+  });
+
+  it('has the settings that other admin pages show read again', async () => {
+    search.value = 'code=c1&state=s2';
+    const { queryKey } = adminSettingsQuery(undefined);
+    appQueryClient.setQueryData(queryKey, snapshot({ github_app_id: '' }));
+    vi.mocked(finishGitHubAppManifest).mockRejectedValue(new Error('No answer'));
+    render(<GitHubAppSetupPage />);
+
+    // The server may have saved the App even so.
+    expect(await screen.findByRole('alert')).toHaveTextContent('No answer');
+    expect(appQueryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
   });
 
   it('says why nothing was saved', async () => {

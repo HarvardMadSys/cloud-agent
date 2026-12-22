@@ -309,10 +309,9 @@ describe('application settings', () => {
     read.mockResolvedValue(
       snapshot({ revision: 2, values: { ...snapshot().values, title: 'Another admin' } }),
     );
-    // The page keeps reading every 30 seconds while the review is open.
-    await act(async () => {
-      vi.advanceTimersByTime(30_000);
-    });
+    // The page keeps reading every 30 seconds while the review is open, and shows an answer one
+    // timer later.
+    await act(() => vi.advanceTimersByTimeAsync(30_001));
     expect(read).toHaveBeenCalledTimes(2);
     expect(within(dialog).getByRole('alert')).toHaveTextContent(
       'Settings changed after this review.',

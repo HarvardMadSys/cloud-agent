@@ -21,6 +21,7 @@ const router = vi.hoisted(() => ({ push: vi.fn() }));
 const address = vi.hoisted(() => ({ query: '' }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => auth,
+  useSignedInAccount: () => auth.state.user.id,
 }));
 vi.mock('@/lib/api/accounts', () => ({ updateAccount: vi.fn() }));
 vi.mock('@/lib/api/accountAdmin', () => ({

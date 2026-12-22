@@ -16,6 +16,7 @@ const auth = vi.hoisted(() => ({
 }));
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => auth,
+  useSignedInAccount: () => auth.state.user.id,
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({ setup: { required: false, groups: [] } }),

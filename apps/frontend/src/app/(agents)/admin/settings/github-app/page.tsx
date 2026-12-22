@@ -6,17 +6,18 @@ import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useAuth } from '@/components/providers';
-import { hasAgentPermission } from '@/components/providers/AuthProvider';
+import { hasAgentPermission, useSignedInAccount } from '@/components/providers/AuthProvider';
 import { callbackAlreadyUsed, markCallbackUsed } from '@/components/features/agents/githubReturn';
-import { getAgentAdminSettings } from '@/lib/api/adminSettings';
 import {
   finishGitHubAppManifest,
   postManifestToGitHub,
   startGitHubAppManifest,
   type GitHubAppCreated,
 } from '@/lib/api/adminGitHubApp';
+import { appQueryClient } from '@/lib/query/appQueryClient';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { adminSettingsQuery, settingsChanged } from '../../adminReads';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
 import { DETAIL_COLUMN, PAGE_STACK, Section } from '../../console';
 import { BUTTON } from '../../shared';
@@ -51,6 +52,7 @@ function defaultAppName(siteName: string): string {
 
 /** The administrator's choices, posted to GitHub as this deployment's manifest. */
 function CreateForm() {
+  const account = useSignedInAccount();
   const [current, setCurrent] = useState<Current | null>(null);
   const [name, setName] = useState('');
   const [ownerKind, setOwnerKind] = useState<'account' | 'organization'>('organization');
@@ -61,8 +63,10 @@ function CreateForm() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
-    getAgentAdminSettings(controller.signal)
+    let left = false;
+    // Read again, not taken as another page read them: they say whether an App is replaced.
+    appQueryClient
+      .query({ ...adminSettingsQuery(account), staleTime: 0 })
       .then((snapshot) => {
         const text = (key: string) => String(snapshot.values[key] ?? '').trim();
         const next = {
@@ -74,10 +78,12 @@ function CreateForm() {
         setName((value) => value || next.defaultName);
       })
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setError(getErrorMessage(cause));
+        if (!left) setError(getErrorMessage(cause));
       });
-    return () => controller.abort();
-  }, []);
+    return () => {
+      left = true;
+    };
+  }, [account]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -237,6 +243,7 @@ function CreateForm() {
 
 /** Where GitHub sends the administrator back: its one-time code beside this service's state. */
 function Finish({ code, state }: { code: string; state: string }) {
+  const account = useSignedInAccount();
   const started = useRef(false);
   const [created, setCreated] = useState<GitHubAppCreated | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -254,8 +261,9 @@ function Finish({ code, state }: { code: string; state: string }) {
         markCallbackUsed(state);
         setCreated(result);
       })
-      .catch((cause: unknown) => setError(getErrorMessage(cause)));
-  }, [code, state]);
+      .catch((cause: unknown) => setError(getErrorMessage(cause)))
+      .finally(() => settingsChanged(account));
+  }, [code, state, account]);
 
   if (error) {
     return (

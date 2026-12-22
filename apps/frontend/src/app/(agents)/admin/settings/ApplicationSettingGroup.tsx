@@ -129,7 +129,8 @@ function ReviewChanges({
     <ReviewChangesDialog
       rows={reviewRows(review, unlinked ? <IssuerChangeImpact {...links} /> : null)}
       busy={settings.busy}
-      held={links.counting}
+      // The first read tells whether the values reviewed, which another page read, still stand.
+      held={links.counting || settings.loading}
       onClose={onClose}
       onConfirm={onConfirm}
       returnFocus={returnFocus}

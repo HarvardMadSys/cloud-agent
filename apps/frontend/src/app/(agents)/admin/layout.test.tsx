@@ -9,6 +9,7 @@ import { getSessionUser, type AgentAccessApi } from '@/lib/api/session';
 import AdminLayout from './layout';
 
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
+vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
 
 const readAdminData = vi.fn();
 const adminAccess: AgentAccessApi = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
