@@ -41,7 +41,7 @@ function ProcessDisclosure({
           className="ui-focus-ring my-1 inline-flex min-h-7 items-center gap-1.5 rounded-md text-[13px] text-muted transition-colors hover:text-foreground [@media(pointer:coarse)]:min-h-11"
         >
           <Chevron
-            className={`transition-transform duration-200 motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`}
+            className={`transition-transform motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`}
           />
           {t(expanded ? 'transcript.hideProcess' : 'transcript.showProcess', { count })}
         </button>
