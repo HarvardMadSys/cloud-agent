@@ -37,8 +37,8 @@ import { dateTime, Time } from '../shared';
 import type { Density } from './density';
 import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
-import { SideScroll } from './SideScroll';
 import { AccountName, ListedAccountName } from '../accountNames';
+import { SideScroll } from '../SideScroll';
 
 /**
  * The columns after the user's. One whose value needs explaining says what it
