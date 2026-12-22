@@ -67,6 +67,7 @@ def test_list_hides_bodies_and_read_write_routes_scope_by_owner(api):
     client, repository, _ = api
     response = client.get("/v1/agent/skills")
     assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
     assert "instructions" not in response.json()["skills"][0]
     assert "user_id" not in response.json()["skills"][0]
     assert client.get("/v1/agent/skills/1").json()["instructions"] == "Read the diff."

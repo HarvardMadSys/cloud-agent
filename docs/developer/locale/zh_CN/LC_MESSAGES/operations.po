@@ -834,6 +834,17 @@ msgstr ""
 " edge 的代理也必须这样处理这些路径。每个事件流还会发送 `X-Accel-Buffering: no`，nginx 在任何路径上都会遵守。"
 
 #: ../developer/operations.md:281
+msgid ""
+"A page of a task's events carries a weak `ETag`. A browser that opens the"
+" task again asks with `If-None-Match`, and an unchanged page is answered "
+"with an empty `304`. nginx passes both headers on, and leaves a weak tag "
+"as it is when it compresses. A proxy that takes the edge's place should "
+"do the same; if it drops either header, only this saving is lost."
+msgstr ""
+"任务的每页事件都带有一个弱 `ETag`。浏览器再次打开该任务时会用 `If-None-Match` 询问，若该页没有变化，响应就是空的 "
+"`304`。nginx 会转发这两个头，压缩响应时也会保留弱标签。替代 edge 的代理也应如此；如果它丢掉其中任何一个头，失去的只是这部分节省。"
+
+#: ../developer/operations.md:281
 msgid "There are two request logs:"
 msgstr "请求日志有两份："
 
