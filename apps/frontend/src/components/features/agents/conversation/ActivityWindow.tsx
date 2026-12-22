@@ -98,7 +98,7 @@ function TodoDetail({ id, task }: { id: string; task: ActivityTask }) {
           ).map(([label, value]) =>
             value ? (
               <div key={label} className="flex min-w-0 flex-wrap gap-x-2">
-                <dt>{t(label)}</dt>
+                <dt className="text-muted">{t(label)}</dt>
                 <dd className="min-w-0 break-words text-foreground">{value}</dd>
               </div>
             ) : null,

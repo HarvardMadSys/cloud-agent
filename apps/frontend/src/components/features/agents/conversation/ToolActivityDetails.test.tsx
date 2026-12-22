@@ -94,6 +94,8 @@ describe('ToolActivityDetails', () => {
     );
     expect(screen.getByText('Task #4')).toBeInTheDocument();
     expect(screen.getByText('reviewer')).toBeInTheDocument();
+    // A detail's label stays quieter than its value.
+    expect(screen.getByText('reviewer').previousElementSibling).toHaveClass('text-muted');
     expect(screen.getByText('#1, #2')).toBeInTheDocument();
     expect(screen.getByText('#5')).toBeInTheDocument();
     expect(screen.queryByText('Status not recorded')).not.toBeInTheDocument();
