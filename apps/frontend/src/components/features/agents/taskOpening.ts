@@ -62,6 +62,21 @@ export function openCreatedTask(
   });
 }
 
+/** The number of the newest opening, for `leavingFor`. */
+export function taskOpeningSeq(): number {
+  return seq;
+}
+
+/**
+ * Whether the page showing `jobId` is being left: an opening that began after
+ * `since` (`taskOpeningSeq` when the page's read started) names another task.
+ * `useShownTaskOpening` says the same to what the page draws; this is for code
+ * outside rendering that should not start work for a page nobody will see.
+ */
+export function leavingFor(jobId: string, since: number): boolean {
+  return current !== null && current.seq > since && current.jobId !== jobId;
+}
+
 /** Forget the opening numbered `which`, once its page has read the task. */
 export function settleTaskOpening(which: number): void {
   if (current?.seq === which) publish(null);
