@@ -108,10 +108,14 @@ describe("an account's own page", () => {
       'href',
       '/admin/users',
     );
-    // The row's columns, and what Last active counts in words under them.
+    // The row's columns: its two states under its name, each with what it is
+    // the state of, then its teams and days, and what Last active counts in
+    // words under them.
+    const states = within(screen.getByRole('banner')).getByText('Access').closest('dl')!;
+    expect(within(states).getByText('Access withdrawn')).toBeInTheDocument();
+    expect(within(states).getByText('Active')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Former Member' })).toBeInTheDocument();
     const summary = screen.getByText('Last active').closest('dl')!;
-    expect(within(summary).getByText('Access withdrawn')).toBeInTheDocument();
-    expect(within(summary).getByText('Active')).toBeInTheDocument();
     expect(within(summary).getByRole('link', { name: 'Lab' })).toHaveAttribute(
       'href',
       '/admin/users/teams/team-lab',

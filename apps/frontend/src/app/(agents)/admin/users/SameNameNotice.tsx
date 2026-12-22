@@ -6,6 +6,7 @@
 import Link from 'next/link';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
+import { NAME_MARK } from './detail';
 import { accountPage } from './UserTable';
 import { accountName } from './naming';
 
@@ -15,8 +16,9 @@ export function SameNameNotice({ account }: { account: AccountEntry }) {
   const name = accountName(account);
   if (!same || same.total === 0 || !name) return null;
   return (
-    <div className="space-y-1.5 rounded-lg border border-status-warning/25 bg-status-warning/5 p-3 text-[13px]">
-      <p className="font-medium text-foreground">
+    // A warning said as text in the warning ink, with no box around it.
+    <div className="space-y-1.5 text-sm leading-5">
+      <p className="font-semibold text-status-warning">
         {t(same.total === 1 ? 'adminAccounts.sameNameOne' : 'adminAccounts.sameName', {
           count: same.total,
           name,
@@ -31,11 +33,7 @@ export function SameNameNotice({ account }: { account: AccountEntry }) {
             >
               {other.label}
             </Link>
-            {other.is_admin && (
-              <span className="shrink-0 rounded bg-foreground px-1.5 py-px text-[12px] font-semibold uppercase tracking-wide text-surface">
-                {t('adminAccounts.adminBadge')}
-              </span>
-            )}
+            {other.is_admin && <span className={NAME_MARK}>{t('adminAccounts.adminBadge')}</span>}
           </li>
         ))}
       </ul>

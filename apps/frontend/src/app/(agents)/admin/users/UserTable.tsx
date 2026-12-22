@@ -21,6 +21,10 @@ import {
   DATA_TABLE,
   DATA_TD,
   DATA_TH,
+  EMPTY_VALUE,
+  Fact,
+  Facts,
+  FINE_PRINT,
   NUMERIC,
   Status,
   TABLE_SCROLL,
@@ -28,6 +32,7 @@ import {
 } from '../console';
 import { dateTime, Time } from '../shared';
 import type { Density } from './density';
+import { HEAD_STATE, HEAD_STATES } from './detail';
 import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
 import { SideScroll } from './SideScroll';
@@ -485,71 +490,85 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
     ] as [TranslationKey, string][]
   ).filter(([, value]) => value);
   return (
-    <dl className="grid gap-x-6 gap-y-3 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
+    <Facts>
       {facts.map(([label, value]) => (
-        <div key={label} className="min-w-0">
-          <dt className="text-[12px] font-medium uppercase tracking-wide text-secondary">
-            {t(label)}
-          </dt>
-          <dd className="mt-0.5 break-words text-foreground">{value}</dd>
-        </div>
+        <Fact key={label} label={t(label)}>
+          {value}
+        </Fact>
       ))}
       {notes.map(([label, value]) => (
-        <div key={label} className="min-w-0 sm:col-span-2 lg:col-span-3">
-          <dt className="text-[12px] font-medium uppercase tracking-wide text-secondary">
-            {t(label)}
-          </dt>
-          <dd className="mt-0.5 whitespace-pre-wrap break-words text-foreground">{value}</dd>
-        </div>
+        <Fact key={label} label={t(label)}>
+          <span className="whitespace-pre-wrap">{value}</span>
+        </Fact>
       ))}
+    </Facts>
+  );
+}
+
+/**
+ * An account's access and its own state, for the head of its page, each with
+ * the name of the column that holds it in People.
+ */
+export function AccountStates({ account }: { account: AccountEntry }) {
+  const t = useT();
+  return (
+    <dl className={HEAD_STATES}>
+      <div className={HEAD_STATE}>
+        <dt className="text-secondary">{t('adminAccounts.column.access')}</dt>
+        <dd className="inline-flex items-center gap-2">
+          <AccessState account={account} />
+        </dd>
+      </div>
+      <div className={HEAD_STATE}>
+        <dt className="text-secondary">{t('adminAccounts.column.account')}</dt>
+        <dd>
+          <State tone={STATE_TONES[account.status]} label={stateLabel(STATES, account.status, t)} />
+        </dd>
+      </div>
     </dl>
   );
 }
 
-const SUMMARY_LABEL = 'text-[12px] font-medium uppercase tracking-wide text-secondary';
-
-/** What an account's row says, for its own page: its access, its state, its teams and its days. */
-export function AccountSummary({ account }: { account: AccountEntry }) {
+/** A day, or "Never" set quietly when there is none. */
+function Day({ value, never }: { value: string | null | undefined; never: TranslationKey }) {
   const { locale, t } = useLocale();
-  const items: { label: TranslationKey; value: ReactNode }[] = [
-    {
-      label: 'adminAccounts.column.access',
-      value: (
-        <span className="inline-flex items-center gap-1.5">
-          <AccessState account={account} />
-        </span>
-      ),
-    },
-    {
-      label: 'adminAccounts.column.account',
-      value: (
-        <State tone={STATE_TONES[account.status]} label={stateLabel(STATES, account.status, t)} />
-      ),
-    },
-    {
-      label: 'adminAccounts.column.teams',
-      value: <TeamsCell teams={account.teams ?? []} shown={account.teams?.length ?? 0} wrap />,
-    },
-    { label: 'adminAccounts.column.lastSignIn', value: date(account.last_login_at, t, locale) },
-    { label: 'adminAccounts.column.lastActive', value: lastActive(account, t, locale) },
-    { label: 'adminAccounts.column.joined', value: date(account.created_at, t, locale) },
-  ];
-  // What Last active counts is said in words here, where there is room, so
-  // touch and keyboard reach it as well as the pointer.
+  if (!value) return <span className={EMPTY_VALUE}>{t(never)}</span>;
+  return <Time value={value} locale={locale} form="day" />;
+}
+
+/**
+ * What an account's row says beside its states, for its own page: its teams
+ * and its days. What Last active counts is said in words under them, where
+ * there is room, so touch and keyboard reach it as well as the pointer.
+ */
+export function AccountSummary({ account }: { account: AccountEntry }) {
+  const t = useT();
   return (
-    <>
-      <dl className="flex flex-wrap gap-x-8 gap-y-3 text-[13px]">
-        {items.map(({ label, value }) => (
-          <div key={label} className="min-w-0">
-            <dt className={SUMMARY_LABEL}>{t(label)}</dt>
-            <dd className="mt-1 tabular-nums text-foreground">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="mt-3 text-[12px] text-secondary">
+    <div>
+      <Facts columns>
+        <Fact label={t('adminAccounts.column.teams')}>
+          <TeamsCell teams={account.teams ?? []} shown={account.teams?.length ?? 0} wrap />
+        </Fact>
+        <Fact label={t('adminAccounts.column.lastSignIn')}>
+          <span className="tabular-nums">
+            <Day value={account.last_login_at} never="adminAccounts.never" />
+          </span>
+        </Fact>
+        <Fact label={t('adminAccounts.column.lastActive')}>
+          <span className="tabular-nums">
+            <Day value={account.last_active_at} never="adminAccounts.neverActive" />
+          </span>
+        </Fact>
+        <Fact label={t('adminAccounts.column.joined')}>
+          <span className="tabular-nums">
+            <Day value={account.created_at} never="adminAccounts.never" />
+          </span>
+        </Fact>
+      </Facts>
+      <p className={`mt-2 ${FINE_PRINT}`}>
         {t('adminAccounts.lastActiveNote', { hint: t('adminAccounts.lastActiveHint') })}
       </p>
-    </>
+    </div>
   );
 }
 

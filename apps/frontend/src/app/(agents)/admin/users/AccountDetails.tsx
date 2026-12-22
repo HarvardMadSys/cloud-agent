@@ -4,8 +4,7 @@
 // sign-in attempts (which can be purged, once typed confirmation is given), as
 // HybridInference's user detail.
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
-import { AccountNotice } from '@/components/features/auth/AccountFrame';
+import { useId, useState, type ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import {
@@ -17,8 +16,10 @@ import {
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { Section } from '../console';
 import { dateTime, timeTitle } from '../shared';
 import { TypedConfirmation } from '../TypedConfirmation';
+import { FLAT_CONFIRMATION, FORM_ACTIONS, FORM_STACK, STACK_LABEL, Notice } from './detail';
 import { accountLabel, signInLabel } from './naming';
 
 // What the control plane records of a sign-in attempt, as codes.
@@ -89,8 +90,8 @@ export function ConfirmBar({
 }) {
   const t = useT();
   return (
-    <div className="space-y-2" role="alertdialog">
-      <p className="text-sm">{children}</p>
+    <div className="space-y-3" role="alertdialog">
+      <p className="text-sm text-foreground">{children}</p>
       {details}
       <div className="flex flex-wrap items-center gap-2">
         <button className="ui-button ui-button-danger" disabled={disabled} onClick={onConfirm}>
@@ -110,6 +111,7 @@ export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSa
   const [message, setMessage] = useState(account.suspension_message ?? '');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const id = useId();
   async function save() {
     setBusy(true);
     setError(null);
@@ -123,34 +125,44 @@ export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSa
     }
   }
   return (
-    <div className="space-y-2">
-      <label className="block text-sm" htmlFor="admin-note">
-        {t('adminAccounts.notes.note')}
-      </label>
-      <textarea
-        id="admin-note"
-        className="ui-input w-full"
-        rows={2}
-        maxLength={2000}
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-      />
-      <label className="block text-sm" htmlFor="suspension-message">
-        {t('adminAccounts.notes.message')}
-      </label>
-      <textarea
-        id="suspension-message"
-        className="ui-input w-full"
-        rows={2}
-        maxLength={2000}
-        value={message}
-        onChange={(e) => setMessage(e.target.value)}
-      />
-      {error && <AccountNotice error>{error}</AccountNotice>}
-      <button className="ui-button ui-button-secondary" disabled={busy} onClick={() => void save()}>
-        {t('adminAccounts.notes.save')}
-      </button>
-    </div>
+    <Section id={`${id}-notes`} title={t('adminAccounts.heading.notes')}>
+      <div className={FORM_STACK}>
+        <label className={STACK_LABEL} htmlFor="admin-note">
+          {t('adminAccounts.notes.note')}
+        </label>
+        <textarea
+          id="admin-note"
+          className="ui-input w-full"
+          rows={2}
+          maxLength={2000}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </div>
+      <div className={FORM_STACK}>
+        <label className={STACK_LABEL} htmlFor="suspension-message">
+          {t('adminAccounts.notes.message')}
+        </label>
+        <textarea
+          id="suspension-message"
+          className="ui-input w-full"
+          rows={2}
+          maxLength={2000}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+        />
+      </div>
+      {error && <Notice error>{error}</Notice>}
+      <div className={FORM_ACTIONS}>
+        <button
+          className="ui-button ui-button-secondary"
+          disabled={busy}
+          onClick={() => void save()}
+        >
+          {t('adminAccounts.notes.save')}
+        </button>
+      </div>
+    </Section>
   );
 }
 
@@ -160,6 +172,7 @@ export function SignInHistory({ account }: { account: AccountEntry }) {
   const [events, setEvents] = useState<LoginEvent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const id = useId();
   async function load() {
     setError(null);
     try {
@@ -179,52 +192,60 @@ export function SignInHistory({ account }: { account: AccountEntry }) {
     }
   }
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
-        <button className="ui-button ui-button-secondary" onClick={() => void load()}>
-          {t('adminAccounts.history.show')}
-        </button>
-        <Link
-          href={`/admin/audit?${new URLSearchParams({ user: accountId }).toString()}`}
-          className="ui-button ui-button-secondary"
-        >
-          {t('adminAccounts.history.audit')}
-        </Link>
-        {events && events.length > 0 && !confirming && (
-          <button className="ui-button ui-button-ghost" onClick={() => setConfirming(true)}>
-            {t('adminAccounts.history.purge')}
+    <Section id={`${id}-history`} title={t('adminAccounts.heading.history')}>
+      <div className="space-y-3">
+        <div className="flex flex-wrap gap-2">
+          <button className="ui-button ui-button-secondary" onClick={() => void load()}>
+            {t('adminAccounts.history.show')}
           </button>
+          <Link
+            href={`/admin/audit?${new URLSearchParams({ user: accountId }).toString()}`}
+            className="ui-button ui-button-secondary"
+          >
+            {t('adminAccounts.history.audit')}
+          </Link>
+          {events && events.length > 0 && !confirming && (
+            <button className="ui-button ui-button-ghost" onClick={() => setConfirming(true)}>
+              {t('adminAccounts.history.purge')}
+            </button>
+          )}
+        </div>
+        {confirming && (
+          // Deleted records are gone for good: how the account signs in, typed
+          // out, enables the red button.
+          <div className={FLAT_CONFIRMATION}>
+            <TypedConfirmation
+              label={t('adminAccounts.history.purge')}
+              consequence={t('adminAccounts.history.confirm')}
+              warning={t('adminAccounts.history.unrecoverable')}
+              prompt={t('adminAccounts.typed.prompt')}
+              phrase={signInLabel(account)}
+              confirm={t('adminAccounts.history.deleteOf', { label: accountLabel(account, t) })}
+              cancel={t('adminAccounts.confirm.keep')}
+              autoFocus
+              onConfirm={() => void purge()}
+              onCancel={() => setConfirming(false)}
+            />
+          </div>
+        )}
+        {error && <Notice error>{error}</Notice>}
+        {events && (
+          <ul className="text-xs leading-5">
+            {events.length === 0 && (
+              <li className="text-secondary">{t('adminAccounts.history.none')}</li>
+            )}
+            {events.map((event, index) => (
+              <li
+                key={index}
+                className="break-all border-b border-border/60 py-1.5 tabular-nums last:border-b-0"
+                title={timeTitle(event.created_at, locale)}
+              >
+                {attemptLine(t, locale, event)}
+              </li>
+            ))}
+          </ul>
         )}
       </div>
-      {confirming && (
-        // Deleted records are gone for good: how the account signs in, typed
-        // out, enables the red button.
-        <TypedConfirmation
-          label={t('adminAccounts.history.purge')}
-          consequence={t('adminAccounts.history.confirm')}
-          warning={t('adminAccounts.history.unrecoverable')}
-          prompt={t('adminAccounts.typed.prompt')}
-          phrase={signInLabel(account)}
-          confirm={t('adminAccounts.history.deleteOf', { label: accountLabel(account, t) })}
-          cancel={t('adminAccounts.confirm.keep')}
-          autoFocus
-          onConfirm={() => void purge()}
-          onCancel={() => setConfirming(false)}
-        />
-      )}
-      {error && <AccountNotice error>{error}</AccountNotice>}
-      {events && (
-        <ul className="space-y-1 text-xs">
-          {events.length === 0 && (
-            <li className="text-secondary">{t('adminAccounts.history.none')}</li>
-          )}
-          {events.map((event, index) => (
-            <li key={index} className="break-all" title={timeTitle(event.created_at, locale)}>
-              {attemptLine(t, locale, event)}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    </Section>
   );
 }

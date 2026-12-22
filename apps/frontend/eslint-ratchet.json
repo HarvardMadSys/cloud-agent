@@ -37,7 +37,8 @@
         "src/components/features/agents/sidebar/ArchiveProjectSection.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
         "src/components/features/agents/trajectory/trajectory.ts",
-        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx"
+        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
+        "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx"
       ],
       "rules": {
         "complexity": ["error", 16]
@@ -121,10 +122,7 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
-        "src/app/(agents)/admin/settings/AgentVersions.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/settings/AgentVersions.tsx"],
       "rules": {
         "complexity": ["error", 24]
       }

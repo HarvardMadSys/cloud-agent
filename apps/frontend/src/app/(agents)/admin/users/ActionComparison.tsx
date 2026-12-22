@@ -55,7 +55,8 @@ const ROWS: [TranslationKey, (TranslationKey | [TranslationKey, number])[]][] = 
   ],
 ];
 
-const CELL = 'border-t border-border px-1.5 py-1.5 align-top';
+const HEAD = 'border-b border-border px-1.5 py-1.5 font-medium first:pl-0';
+const CELL = 'border-b border-border/60 px-1.5 py-1.5 align-top first:pl-0';
 
 /** A disclosure under the action menu that opens the comparison. */
 export function ActionComparison() {
@@ -65,16 +66,16 @@ export function ActionComparison() {
       <summary className="ui-focus-ring cursor-pointer rounded text-xs font-medium text-secondary hover:text-foreground">
         {t('adminAccounts.compare.show')}
       </summary>
-      <div className="mt-2 overflow-x-auto rounded-lg border border-border">
-        <table className="w-full text-left text-xs">
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full border-separate border-spacing-0 text-left text-xs leading-5">
           <caption className="sr-only">{t('adminAccounts.compare.caption')}</caption>
-          <thead className="bg-surface-muted text-secondary">
+          <thead className="text-secondary">
             <tr>
-              <th scope="col" className="px-1.5 py-1.5 font-medium">
+              <th scope="col" className={HEAD}>
                 {t('adminAccounts.compare.row')}
               </th>
               {COLUMNS.map((column) => (
-                <th key={column} scope="col" className="px-1.5 py-1.5 font-medium">
+                <th key={column} scope="col" className={HEAD}>
                   {t(column)}
                 </th>
               ))}
@@ -82,7 +83,7 @@ export function ActionComparison() {
           </thead>
           <tbody>
             {ROWS.map(([label, cells]) => (
-              <tr key={label}>
+              <tr key={label} className="[&:last-child>*]:border-b-0">
                 <th scope="row" className={`${CELL} font-medium text-secondary`}>
                   {t(label)}
                 </th>

@@ -7,6 +7,8 @@ import Link from 'next/link';
 
 import type { AccountStanding, AdminTeamDetail, AdminTeamSummary } from '@/lib/api/adminTeams';
 
+import { Status } from '../../console';
+
 type Unusable = Exclude<AccountStanding, 'active'>;
 
 /** What each standing but active is called. */
@@ -34,7 +36,7 @@ export function cannotAct(standing: AccountStanding | null | undefined): standin
   return standing != null && standing !== 'active';
 }
 
-/** The account's standing as a warning pill, or nothing while it may use Agent. */
+/** The account's standing in words with a warning dot, or nothing while it may use Agent. */
 export function StandingPill({
   standing,
   title,
@@ -44,11 +46,8 @@ export function StandingPill({
 }) {
   if (!cannotAct(standing)) return null;
   return (
-    <span
-      title={title}
-      className="inline-flex shrink-0 items-center rounded-full bg-status-warning/10 px-2 py-0.5 text-xs font-medium text-status-warning ring-1 ring-inset ring-status-warning/25"
-    >
-      {STANDING_LABELS[standing]}
+    <span title={title} className="inline-flex shrink-0 text-foreground">
+      <Status tone="warning">{STANDING_LABELS[standing]}</Status>
     </span>
   );
 }
@@ -76,10 +75,11 @@ export function OwnerNotice({ detail }: { detail: AdminTeamDetail | null }) {
     (member) => member.state === 'active' && member.role === 'admin' && !cannotAct(member.standing),
   );
   return (
-    <div className="mt-6 space-y-1 rounded-xl border border-status-warning/20 bg-status-warning/5 px-4 py-3 text-sm text-foreground">
+    // A warning said as text, its first sentence in the warning ink, with no box.
+    <div className="space-y-1 text-sm leading-6 text-foreground">
       <p>
-        <span className="font-medium">{OWNER_SENTENCES[standing]}</span> Only the owner can appoint
-        or remove admins, transfer ownership or delete the team.
+        <span className="font-semibold text-status-warning">{OWNER_SENTENCES[standing]}</span> Only
+        the owner can appoint or remove admins, transfer ownership or delete the team.
       </p>
       {!adminMayAct && (
         <p>
