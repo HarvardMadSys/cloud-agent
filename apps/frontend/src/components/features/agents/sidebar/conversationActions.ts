@@ -123,9 +123,13 @@ export function conversationActions(
   async function setConversationPinned(key: string, jobId: string, _repo: string, pinned: boolean) {
     setPinning(key);
     setActionError(null);
+    // Read before the request: its answer is announced to the sidebar, which
+    // forgets the row it knew until the lists are read again. Without the row
+    // each list would move it when its own read came back, the project first
+    // and the pinned rows later, in place of both at once.
+    const previous = knownRows.get(key) ?? search.rows.find((row) => row.key === key) ?? current;
     try {
       const result = await (pinned ? pinAgentJob(jobId) : unpinAgentJob(jobId));
-      const previous = knownRows.get(key) ?? search.rows.find((row) => row.key === key) ?? current;
       if (previous?.key === key) {
         const row = {
           ...previous,
