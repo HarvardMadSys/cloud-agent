@@ -1,9 +1,10 @@
-"""Opaque account credentials: session cookies, emailed tokens and codes, and account ids.
+"""Opaque account credentials: session cookies, emailed tokens and codes, admin tokens, account ids.
 
 A session is a random value the database knows only by its keyed hash. It is
 not a JWT and carries no claims, so it cannot be mistaken for a worker token
 (``ajt.``), and nothing in it is an authorization cache: every request reads
-the account afresh.
+the account afresh. A named admin token (``caat1.``) is the same: random, kept
+only by its keyed hash, and read afresh on every request.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import hmac
 import re
 import secrets
 import time
+from typing import TypeGuard
 
 from cloud_agent.accounts.config import derived_key
 
@@ -25,6 +27,11 @@ _SESSION_SHAPE = re.compile(r"cals1\.[A-Za-z0-9_-]{43}")
 #: attributes and its value's form. Each account's own session value is never
 #: handed out; it is kept only by its hash, under a different key.
 BROWSER_PREFIX = SESSION_PREFIX
+
+#: A named admin token: a prefix of its own, so a scanner finds a leaked one
+#: (``tests/unit/test_no_committed_credentials.py``), and 256 random bits.
+ADMIN_TOKEN_PREFIX = "caat1."
+_ADMIN_TOKEN_SHAPE = re.compile(r"caat1\.[A-Za-z0-9_-]{43}")
 
 #: An emailed token: 256 random bits, URL-safe, no prefix.
 _EMAIL_TOKEN_SHAPE = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -57,6 +64,46 @@ def looks_like_browser_token(value: str | None) -> bool:
 def browser_hash(token: str) -> bytes:
     """Hash a browser cookie value for lookup."""
     return keyed_hash("browser", token)
+
+
+def new_admin_token() -> str:
+    """Return a fresh named admin token. It is shown once and kept only by its hash."""
+    return ADMIN_TOKEN_PREFIX + secrets.token_urlsafe(32)
+
+
+def looks_like_admin_token(value: str | None) -> TypeGuard[str]:
+    """Whether a presented value carries the named admin token's prefix.
+
+    Structural only: it decides that the credential is resolved as an admin
+    token, so a malformed one is refused as one rather than tried as a session.
+    """
+    return value is not None and value.startswith(ADMIN_TOKEN_PREFIX)
+
+
+def admin_token_hash(token: str) -> bytes | None:
+    """The keyed hash a named admin token is stored by; ``None`` for a malformed one."""
+    if _ADMIN_TOKEN_SHAPE.fullmatch(token) is None:
+        return None
+    return keyed_hash("admin-token", token)
+
+
+#: What the admin-token key's fingerprint is an HMAC of. It cannot be a
+#: token, so no stored hash shares its value.
+_ADMIN_TOKEN_KEY_LABEL = b"cloud-agent/admin-token/key-fingerprint/v1"
+#: Bytes of the fingerprint kept: enough to tell one key from the next.
+ADMIN_TOKEN_KEY_FINGERPRINT_BYTES = 8
+
+
+def admin_token_key_fingerprint() -> bytes:
+    """A short fingerprint of the key :func:`admin_token_hash` uses now.
+
+    An HMAC of a fixed label under that key, cut to 8 bytes: a token stored
+    with another fingerprint was hashed before ``AGENT_LOCAL_SESSION_SECRET``
+    was rotated, and no request can present it any more. It reveals nothing
+    of the key.
+    """
+    digest = hmac.new(derived_key("admin-token"), _ADMIN_TOKEN_KEY_LABEL, hashlib.sha256).digest()
+    return digest[:ADMIN_TOKEN_KEY_FINGERPRINT_BYTES]
 
 
 def phone_hash(phone: str) -> bytes:
@@ -140,17 +187,23 @@ def new_session_id() -> str:
 
 
 __all__ = [
+    "ADMIN_TOKEN_KEY_FINGERPRINT_BYTES",
+    "ADMIN_TOKEN_PREFIX",
     "BROWSER_PREFIX",
     "SESSION_PREFIX",
+    "admin_token_hash",
+    "admin_token_key_fingerprint",
     "browser_hash",
     "email_code_hash",
     "email_token_hash",
     "keyed_hash",
+    "looks_like_admin_token",
     "looks_like_browser_token",
     "looks_like_email_code",
     "looks_like_email_token",
     "looks_like_session_token",
     "new_account_id",
+    "new_admin_token",
     "new_browser_token",
     "new_email_code",
     "new_email_token",

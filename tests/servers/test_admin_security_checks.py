@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from starlette.requests import Request
 from tests.support.owners import FakeOwners, SessionAccounts, use_session_secret
 
 from cloud_agent import settings
@@ -411,7 +412,20 @@ async def test_without_a_database_the_route_says_so(checks_api) -> None:
 async def test_the_counted_actor_is_the_one_the_shared_token_acts_as(monkeypatch) -> None:
     """The store counts the actor id the admin gate gives the shared token."""
     monkeypatch.setenv("ADMIN_TOKEN", TOKEN)
+    # A request the gate can read: it notes each use of the shared token, by
+    # address and route, before it answers.
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/admin/agent/overview/security-checks",
+            "query_string": b"",
+            "headers": [],
+            "client": ("203.0.113.9", 4000),
+            "app": FastAPI(),
+        }
+    )
     actor = await verify_admin_access(
-        SimpleNamespace(), authorization=f"Bearer {TOKEN}", owners=None, storage=None
+        request, authorization=f"Bearer {TOKEN}", owners=None, storage=None
     )
     assert actor == SHARED_TOKEN_ACTOR

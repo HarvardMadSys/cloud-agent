@@ -161,6 +161,13 @@ from cloud_agent.schemas.admin_security_checks import (
     SignupSecurityCheck,
     WeakCredentialsSecurityCheck,
 )
+from cloud_agent.schemas.admin_tokens import (
+    AdminTokenCreateRequest,
+    AdminTokenEntry,
+    AdminTokenListResponse,
+    AdminTokenOwner,
+    CreatedAdminTokenResponse,
+)
 from cloud_agent.schemas.archive_requests import (
     AbortArchiveMultipartUpload,
     ArchiveObjectMetadata,
@@ -183,6 +190,7 @@ from cloud_agent.schemas.archive_settings import (
 from cloud_agent.schemas.audit import (
     AdminAuditLogEntry,
     AdminAuditLogResponse,
+    AuditActorToken,
     AuditWriteFailures,
 )
 from cloud_agent.schemas.capacity_protocol import (
@@ -546,6 +554,10 @@ __all__ = [
     "AdminTeamListResponse",
     "AdminTeamMember",
     "AdminTeamSummary",
+    "AdminTokenCreateRequest",
+    "AdminTokenEntry",
+    "AdminTokenListResponse",
+    "AdminTokenOwner",
     "AdminTokenSecurityCheck",
     "AgentAttemptSummary",
     "AgentAttemptTelemetry",
@@ -628,6 +640,7 @@ __all__ = [
     "ArchiveRequestsRequest",
     "ArchiveRequestsResponse",
     "AttemptResources",
+    "AuditActorToken",
     "AuditWriteFailures",
     "AuthConfigResponse",
     "AuthOptionsResponse",
@@ -664,6 +677,7 @@ __all__ = [
     "CreateGitHubRepositoryResponse",
     "CreateInvitationRequest",
     "CreateTeamRequest",
+    "CreatedAdminTokenResponse",
     "DatabaseColumn",
     "DatabaseFilter",
     "DatabaseQuery",

@@ -548,15 +548,32 @@ export type AdminAuditCategory =
   | 'sandboxes'
   | 'measurements'
   | 'sensitive_access'
-  | 'access_control';
+  | 'access_control'
+  | 'admin_access';
 
 /**
- * Who acted: an administrator's session, access that belongs to no account
- * (`ADMIN_TOKEN`, first-run setup, the bootstrap command), a named automation,
- * the control plane's own policy, an account changing itself, or nobody
- * signed in.
+ * Who acted: an administrator's session, a named admin token (which an
+ * administrator owns), access that belongs to no account (`ADMIN_TOKEN`,
+ * first-run setup, the bootstrap command), a named automation, the control
+ * plane's own policy, an account changing itself, or nobody signed in.
  */
-type AdminAuditActorType = 'admin' | 'break_glass' | 'service' | 'system' | 'user' | 'anonymous';
+type AdminAuditActorType =
+  | 'admin'
+  | 'named_token'
+  | 'break_glass'
+  | 'service'
+  | 'system'
+  | 'user'
+  | 'anonymous';
+
+/** The named admin token behind a `named_token` actor. */
+interface AdminAuditActorToken {
+  id: string;
+  /** Null if the token cannot be found. */
+  name: string | null;
+  /** The administrator who owns it; null if the token cannot be found. */
+  owner_account_id: string | null;
+}
 
 /** What a request did; `requested` runs later and reports a `result`. */
 type AdminAuditOutcome = 'applied' | 'requested' | 'refused' | 'failed' | 'replayed';
@@ -569,17 +586,22 @@ export interface AdminAuditLogEntry {
   /** The filter this action falls under, or null for an action this release does not know. */
   category: AdminAuditCategory | null;
   kind: 'change' | 'access' | 'self_service' | null;
-  /** Who acted, as recorded: `admin:<account id>`, `admin-token`, a worker's name. */
+  /**
+   * Who acted, as recorded: `admin:<account id>`, `token:<token id>`,
+   * `admin-token`, a worker's name.
+   */
   actor_id: string | null;
   actor_type: AdminAuditActorType;
   /** The acting account, for `admin` and `user` actors. */
   actor_account_id: string | null;
-  /** The acting account's name when the row was written. */
+  /** The acting account's name when the row was written; a named token's owner's. */
   actor_label: string | null;
-  /** The acting account was closed since; true for an erased one too. */
+  /** The acting account, or a named token's owner, was closed since; true for an erased one too. */
   actor_deleted: boolean;
-  /** The acting account was erased since. */
+  /** The acting account, or a named token's owner, was erased since. */
   actor_erased: boolean;
+  /** The named admin token that acted, for `named_token` actors. */
+  actor_token?: AdminAuditActorToken | null;
   admin_ip: string;
   /** The user affected: the account acted on, or the owner of what was. */
   target_user_id: string | null;
@@ -609,7 +631,13 @@ export interface AdminAuditLogEntry {
 /** Who acted, as an audit row records it: what the Audit log names the actor by. */
 export type AdminAuditActor = Pick<
   AdminAuditLogEntry,
-  'actor_id' | 'actor_type' | 'actor_account_id' | 'actor_label' | 'actor_deleted' | 'actor_erased'
+  | 'actor_id'
+  | 'actor_type'
+  | 'actor_account_id'
+  | 'actor_label'
+  | 'actor_deleted'
+  | 'actor_erased'
+  | 'actor_token'
 >;
 
 export interface AdminAuditLogResponse {

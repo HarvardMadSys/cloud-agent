@@ -5,8 +5,8 @@ Every writer — the admin routes through
 the account, sandbox and team repositories inside their own transactions —
 calls :func:`insert_audit_row`. It fills what a writer does not know from the
 action's declaration (:mod:`cloud_agent.domain.audit`): the target, the
-correlation and the outcome, and the names of the actor and the affected user
-as they are now.
+correlation and the outcome, and the names of the actor (a named admin
+token's owner, for a token) and the affected user as they are now.
 
 **Recording an action never makes the action fail.** The row is written in a
 savepoint of the caller's transaction: the change and its record commit
@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.domain.audit import actor_account_id, attribute, audit_action
+from cloud_agent.domain.audit import actor_account_id, actor_token_id, attribute, audit_action
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
@@ -76,6 +76,19 @@ FROM unnest($1::text[]) AS ids(id)
 """
 
 
+#: The administrator who owns a named admin token: the account a ``token:``
+#: actor's row names, as the token acted on their behalf.
+_TOKEN_OWNER_SQL = "SELECT owner_account_id FROM agent_admin_tokens WHERE id = $1"
+
+
+async def _acting_account(conn: Any, actor_id: str) -> str | None:
+    """The account an actor names: its own, or the owner of a named admin token."""
+    token = actor_token_id(actor_id)
+    if token is None:
+        return actor_account_id(actor_id)
+    return await conn.fetchval(_TOKEN_OWNER_SQL, token)
+
+
 async def _names(conn: Any, *account_ids: str | None) -> dict[str, str]:
     wanted = sorted({account_id for account_id in account_ids if account_id})
     if not wanted:
@@ -103,7 +116,7 @@ async def _insert(
     attribution = attribute(
         action, details=details, subject_user_id=target_user_id, success=success
     )
-    actor_account = actor_account_id(actor_id)
+    actor_account = await _acting_account(conn, actor_id)
     names = await _names(conn, actor_account, target_user_id)
     subject_label = names.get(target_user_id) if target_user_id else None
     target_label = (
