@@ -8,6 +8,13 @@
 // says so.
 
 export const conversationActivityEn = {
+  'threadStats.region': 'Task totals',
+  // The whole task's time in the status line on top of the composer, before
+  // its tool calls: "Elapsed 1m 0s · 4 tool calls".
+  'threadStats.elapsed': 'Elapsed {duration}',
+  'threadStats.title':
+    'Every run of this task: time from each run’s start to its end, summed, and the tool calls the Trajectory lists. Context has the tokens, cache hits and where the time went.',
+
   'turnFooter.peakMemory': 'peak memory',
   'turnFooter.network': 'network',
   'turnFooter.notAvailable': 'Not available',
@@ -42,8 +49,7 @@ export const conversationActivityEn = {
   'turnFooter.partialDetail':
     'Usage is available for {percent}% of this run. Actual usage may be higher.',
   'turnFooter.hide': 'Hide',
-  // Before the shown run's own figures, such as "This run 33s · 1 tool call".
-  'turnFooter.thisRun': 'This run',
+  // The task's tool calls on the composer's status line, after its time.
   'turnFooter.toolCalls.one': '{count} tool call',
   'turnFooter.toolCalls.other': '{count} tool calls',
   'turnFooter.processDetails': 'Process details',
@@ -52,10 +58,6 @@ export const conversationActivityEn = {
   'turnFooter.attemptUnavailable': 'Could not load this run’s details.',
 
   'activityWindow.title': 'To-dos & subagents',
-  'activityWindow.maximize': 'Maximize to-dos and subagents',
-  'activityWindow.restore': 'Restore to-dos and subagents',
-  'activityWindow.maximizeTitle': 'Maximize',
-  'activityWindow.restoreTitle': 'Restore · Esc',
   'activityWindow.close': 'Close to-dos and subagents',
   'activityWindow.details': 'To-dos and subagents details',
   'activityWindow.tasksOverview': 'To-dos overview',
@@ -67,19 +69,7 @@ export const conversationActivityEn = {
   'activityWindow.switch': 'Switch to subagent: {title}',
   'activityWindow.switchTitle': 'Switch to this subagent',
   'activityWindow.stateNotRecorded': 'Agent state not recorded',
-  'activityWindow.move': 'Move to-dos and subagents',
-  'activityWindow.moveTitle': 'Drag to move · Arrow keys to move · Double-click to reset',
-  'activityWindow.restoreHint': 'Double-click to restore',
-  'activityWindow.resize': 'Resize to-dos and subagents from {edge}',
-  'activityWindow.resizeTitle': 'Drag to resize · Arrow keys to resize',
-  'activityWindow.edge.top': 'top',
-  'activityWindow.edge.right': 'right',
-  'activityWindow.edge.bottom': 'bottom',
-  'activityWindow.edge.left': 'left',
-  'activityWindow.edge.topRight': 'top right',
-  'activityWindow.edge.bottomRight': 'bottom right',
-  'activityWindow.edge.bottomLeft': 'bottom left',
-  'activityWindow.edge.topLeft': 'top left',
+  'activityWindow.resize': 'Resize to-dos and subagents',
 
   'liveStatus.region': 'Agent status',
   'liveStatus.elapsed': 'Elapsed activity time',
@@ -186,6 +176,7 @@ export const conversationActivityEn = {
   'toolActivity.prompt': 'Prompt',
   'toolActivity.message': 'Message',
   'toolActivity.tasksDone': '{completed} of {total} marked completed',
+  'toolActivity.tasksProgress': '{completed} of {total}',
   'toolActivity.description': 'Description',
   'toolActivity.owner': 'Owner',
   'toolActivity.blockedBy': 'Blocked by',

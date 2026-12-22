@@ -17,6 +17,8 @@ vi.mock('@/lib/api/adminSettings', () => ({
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { AccountEntry } from '@/lib/api/accounts';
+import { lookupAccounts } from '@/lib/api/accountLookup';
 import { listAdminTeams, type AdminTeamSummary } from '@/lib/api/adminTeams';
 import { APIError } from '@/lib/utils/errors';
 
@@ -48,8 +50,27 @@ function team(overrides: Partial<AdminTeamSummary> = {}): AdminTeamSummary {
   };
 }
 
+/** The account behind an owner, as the account lookup returns it. */
+function account(id: string, name: string | null, email: string | null): AccountEntry {
+  return {
+    id,
+    email,
+    status: 'active',
+    identity: { email, login_name: null, phone: null, user_name: name, label: email ?? id },
+  } as AccountEntry;
+}
+
+const CAROL = '01M8KVSB4Q2N7X1C9D3F5G8W9Y';
+
 beforeEach(() => {
   vi.mocked(listAdminTeams).mockReset();
+  vi.mocked(lookupAccounts).mockResolvedValue({
+    accounts: [
+      account('alice', 'Alice Liddell', 'alice@example.com'),
+      account('bob', null, 'bob@example.com'),
+      account(CAROL, null, null),
+    ],
+  });
   window.history.replaceState(null, '', '/admin/users/teams');
 });
 
@@ -70,8 +91,10 @@ describe('Admin → Teams', () => {
     );
     expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
     const row = link.closest('tr')!;
-    expect(within(row).getByText('Alice Liddell')).toBeInTheDocument();
-    expect(within(row).getByText('alice@example.com')).toBeInTheDocument();
+    // The owner is named as every admin page names an account, linking to its page.
+    expect(
+      await within(row).findByRole('link', { name: 'Alice Liddell alice@example.com' }),
+    ).toHaveAttribute('href', '/admin/users/alice');
     expect(
       within(row)
         .getAllByRole('cell')
@@ -84,16 +107,23 @@ describe('Admin → Teams', () => {
     expect(screen.getByRole('link', { name: 'Teams' })).toHaveAttribute('aria-current', 'page');
   });
 
-  it('calls an owner with no profile name Unnamed user, over the email or else the id', async () => {
+  it('names an owner without a profile name by the email, else as Unnamed user and the end of the id', async () => {
     const owner = team().owner;
     vi.mocked(listAdminTeams).mockResolvedValue({
       teams: [
         // As the server sends it: the email stands in for the missing name.
-        team({ owner: { ...owner, display_name: 'bob@example.com', email: 'bob@example.com' } }),
+        team({
+          owner: {
+            ...owner,
+            user_id: 'bob',
+            display_name: 'bob@example.com',
+            email: 'bob@example.com',
+          },
+        }),
         team({
           id: 'ateam_2',
           name: 'Data',
-          owner: { ...owner, user_id: '01CAROL', display_name: '', email: null },
+          owner: { ...owner, user_id: CAROL, display_name: '', email: null },
         }),
       ],
       next_before: null,
@@ -101,10 +131,20 @@ describe('Admin → Teams', () => {
     render(<AdminTeamsPage />);
     const ownerCell = async (name: string) =>
       within((await screen.findByRole('link', { name })).closest('tr')!).getAllByRole('cell')[1];
-    expect(await ownerCell('Platform')).toHaveTextContent(/^Unnamed userbob@example\.com$/);
-    const carol = await ownerCell('Data');
-    expect(carol).toHaveTextContent(/^Unnamed user01CAROL$/);
-    expect(within(carol).getByText('01CAROL')).toHaveClass('font-mono');
+    expect(
+      await within(await ownerCell('Platform')).findByRole('link', { name: 'bob@example.com' }),
+    ).toHaveAttribute('href', '/admin/users/bob');
+    expect(
+      await within(await ownerCell('Data')).findByRole('link', { name: 'Unnamed user …5G8W9Y' }),
+    ).toHaveAttribute('href', `/admin/users/${CAROL}`);
+  });
+
+  it('shows the name the team list has until the owner’s account is read', async () => {
+    vi.mocked(lookupAccounts).mockReturnValue(new Promise(() => {}));
+    vi.mocked(listAdminTeams).mockResolvedValue({ teams: [team()], next_before: null });
+    render(<AdminTeamsPage />);
+    const row = (await screen.findByRole('link', { name: 'Platform' })).closest('tr')!;
+    expect(within(row).getAllByRole('cell')[1]).toHaveTextContent(/^Alice Liddell alice$/);
   });
 
   it('says beside the owner of an active team when the owner cannot use Agent', async () => {
@@ -133,9 +173,14 @@ describe('Admin → Teams', () => {
       'title',
       'The owner cannot use Agent. Only the owner can appoint or remove admins, transfer ownership or delete the team.',
     );
-    expect(await ownerCell('Data')).toHaveTextContent(/^Alice LiddellAccess withdrawnalice@/);
-    expect(await ownerCell('Ops')).toHaveTextContent(/^Alice Liddellalice@example\.com$/);
-    expect(await ownerCell('Old')).toHaveTextContent(/^Alice Liddellalice@example\.com$/);
+    await within(await ownerCell('Data')).findByRole('link', {
+      name: 'Alice Liddell alice@example.com',
+    });
+    expect(await ownerCell('Data')).toHaveTextContent(
+      /^Alice Liddell alice@example\.comAccess withdrawn$/,
+    );
+    expect(await ownerCell('Ops')).toHaveTextContent(/^Alice Liddell alice@example\.com$/);
+    expect(await ownerCell('Old')).toHaveTextContent(/^Alice Liddell alice@example\.com$/);
   });
 
   it('names the member count of a team of one in the singular', async () => {

@@ -2,8 +2,9 @@
 import '@testing-library/jest-dom/vitest';
 
 // People, for an application waiting for review: how long it has waited, and
-// the other accounts that already have the name it gave. Both follow the
-// administrator's language.
+// the other accounts that already have the name it gave; for any account, a
+// mark when another listed account has its name, and who reviewed it. All
+// follow the administrator's language.
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as api from '@/lib/api/accounts';
 import type { AccountEntry } from '@/lib/api/accounts';
+import { lookupAccounts } from '@/lib/api/accountLookup';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
 
@@ -212,5 +214,90 @@ describe('an application with a name another account has', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Review grace@example.test' }));
     expect(screen.getByText('Research project')).toBeInTheDocument();
     expect(screen.queryByText(/already ha(s|ve) the name/)).toBeNull();
+  });
+});
+
+/** An account People lists, with the name it chose. */
+function named(id: string, name: string, overrides: Partial<AccountEntry> = {}): AccountEntry {
+  const email = `${id}@example.test`;
+  return applicant(id, '2026-12-14T12:00:00Z', {
+    waitlist: {
+      status: 'approved',
+      purpose: 'Research project',
+      review_reason: null,
+      version: 2,
+      submitted_at: '2026-12-10T12:00:00Z',
+      reviewed_at: '2026-12-11T12:00:00Z',
+    },
+    identity: {
+      locale: null,
+      email,
+      email_verified: true,
+      login_name: null,
+      phone: null,
+      has_password: true,
+      identity_verified: true,
+      user_name: name,
+      label: email,
+    },
+    ...overrides,
+  });
+}
+
+describe('accounts with one name, and who reviewed them', () => {
+  it('marks two listed accounts that share a name as every admin page does, and names the other in the card', async () => {
+    vi.mocked(api.listAccounts).mockResolvedValue({
+      accounts: [named('ada', 'Ada Example'), named('ada2', ' ada  example'), named('bo', 'Bo')],
+      total: 3,
+    });
+    render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <AccountsPage />
+      </LocaleProvider>,
+    );
+    const details = await screen.findByRole('button', { name: 'Details for ada@example.test' });
+    expect(screen.getAllByRole('img', { name: 'Same name as another account' })).toHaveLength(2);
+
+    // The row's name opens the card every admin page shows, with the full ID to copy.
+    fireEvent.focus(screen.getByRole('link', { name: 'Ada Example' }));
+    const card = screen.getByRole('group', { name: 'About Ada Example' });
+    expect(within(card).getByRole('link', { name: 'ada2@example.test' })).toHaveAttribute(
+      'href',
+      '/admin/users/ada2',
+    );
+    expect(within(card).getByRole('button', { name: 'Copy the account ID' })).toBeInTheDocument();
+    // A click in the card is the card's, not the row's.
+    fireEvent.click(card);
+    expect(details).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    expect(await screen.findAllByRole('img', { name: '与另一个账号同名' })).toHaveLength(2);
+  });
+
+  it('names the administrator who reviewed an account, in the administrator’s language', async () => {
+    vi.mocked(lookupAccounts).mockResolvedValue({ accounts: [named('01ADMIN', 'Ada Admin')] });
+    vi.mocked(api.listAccounts).mockResolvedValue({
+      accounts: [named('bo', 'Bo', { reviewed_by: 'admin:01ADMIN' })],
+      total: 1,
+    });
+    render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <AccountsPage />
+      </LocaleProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Details for bo@example.test' }));
+
+    // Not `admin:<id>`: the administrator's name and email, linking to its page.
+    const reviewer = await screen.findByRole('link', { name: 'Ada Admin 01ADMIN@example.test' });
+    expect(reviewer).toHaveAttribute('href', '/admin/users/01ADMIN');
+    expect(screen.queryByText(/admin:01ADMIN/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    fireEvent.focus(await screen.findByRole('link', { name: 'Ada Admin 01ADMIN@example.test' }));
+    const card = screen.getByRole('group', { name: 'Ada Admin 的账号信息' });
+    expect(card.closest('[lang]')).toHaveAttribute('lang', 'zh-Hans');
+    expect(within(card).getByRole('button', { name: '复制账号 ID' })).toBeInTheDocument();
   });
 });

@@ -1724,7 +1724,7 @@ describe('JobDetail', () => {
     expect(screen.queryByRole('textbox', { name: 'Add a follow-up' })).toBeNull();
   });
 
-  it('shows live agent activity while reading either chat or trajectory', () => {
+  it('shows live agent activity while reading either chat or trajectory', async () => {
     const job = makeJob({ liveNote: 'Running tool call' });
     const { rerender } = render(<JobDetail job={job} />);
 
@@ -1732,7 +1732,7 @@ describe('JobDetail', () => {
       'Running tool call',
     );
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
-    expect(screen.getByRole('status', { name: 'Agent status' })).toBeVisible();
+    expect(await screen.findByRole('status', { name: 'Agent status' })).toBeVisible();
 
     rerender(<JobDetail job={{ ...job, liveNote: 'Waiting for LLM response' }} />);
     expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent('Thinking…');
@@ -2588,12 +2588,9 @@ describe('JobDetail', () => {
     });
   });
 
-  describe('the floating to-dos and subagents window', () => {
+  describe('the to-dos and subagents pane', () => {
     const WINDOW = { name: 'To-dos and subagents' };
-    /** The window opens only when the reader asks, from the header's toggle. */
-    function openActivity() {
-      fireEvent.click(screen.getByRole('button', { name: 'Show to-dos and subagents' }));
-    }
+    const open = () => fireEvent.click(screen.getByRole('button', { name: /^Show to-dos/ }));
     function activityEvents(
       subject = 'Implement the activity window',
       attemptNo = 1,
@@ -2636,15 +2633,16 @@ describe('JobDetail', () => {
       ];
     }
 
-    it('floats over the transcript and renders only populated sections', () => {
+    it('opens beside the transcript when asked and renders only populated sections', () => {
       const view = render(<JobDetail job={makeJob({ events: activityEvents() })} />);
-      openActivity();
 
+      // Closed when the task loads, so nothing covers the conversation.
+      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
+      open();
       let activity = screen.getByRole('region', WINDOW);
       expect(activity).toHaveAttribute('id', 'job-activity-window');
-      expect(activity.parentElement).toHaveClass('absolute', 'pointer-events-none');
-      expect(activity).toHaveClass('pointer-events-auto', 'absolute', 'shadow-xl');
-      expect(activity.style.width).toBe('384px');
+      expect(activity).not.toHaveClass('absolute');
+      expect(activity.style.getPropertyValue('--job-activity-width')).toBe('360px');
       expect(screen.getByRole('region', { name: 'Task progress' })).toBeVisible();
       expect(within(activity).getByRole('region', { name: 'To-dos overview' })).toBeVisible();
       expect(within(activity).getByRole('region', { name: 'Subagents overview' })).toBeVisible();
@@ -2700,29 +2698,29 @@ describe('JobDetail', () => {
 
       expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       expect(
-        screen.queryByRole('button', { name: /tasks and subagents/i }),
+        screen.queryByRole('button', { name: /to-dos and subagents/i }),
       ).not.toBeInTheDocument();
 
       view.rerender(<JobDetail job={{ ...job, events: activityEvents() }} />);
-      // Activity that arrives does not open the window over the transcript.
+      // Activity that arrives does not open the pane over the transcript.
       expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
-      openActivity();
+      open();
       expect(screen.getByRole('region', WINDOW)).toBeVisible();
 
       view.rerender(<JobDetail job={job} />);
       expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       expect(
-        screen.queryByRole('button', { name: /tasks and subagents/i }),
+        screen.queryByRole('button', { name: /to-dos and subagents/i }),
       ).not.toBeInTheDocument();
     });
 
     it('closes, reopens, and returns focus without stopping the task', () => {
       render(<JobDetail job={makeJob({ events: activityEvents() })} />);
-      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
-      openActivity();
 
-      const toggle = screen.getByRole('button', { name: 'Hide to-dos and subagents' });
+      const toggle = screen.getByRole('button', { name: 'Show to-dos and subagents' });
       expect(toggle).toHaveAttribute('aria-controls', 'job-activity-window');
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(toggle);
       expect(toggle).toHaveAttribute('aria-expanded', 'true');
       const close = within(screen.getByRole('region', WINDOW)).getByRole('button', {
         name: 'Close to-dos and subagents',
@@ -2760,8 +2758,8 @@ describe('JobDetail', () => {
           })}
         />,
       );
-      openActivity();
 
+      open();
       let activity = screen.getByRole('region', WINDOW);
       expect(within(activity).getByText('Current implementation plan')).toBeVisible();
       expect(
@@ -2804,8 +2802,8 @@ describe('JobDetail', () => {
           }
         />,
       );
-      openActivity();
 
+      open();
       const panel = screen.getByRole('region', WINDOW);
       const card = within(panel)
         .getByRole('region', { name: 'Subagents overview' })

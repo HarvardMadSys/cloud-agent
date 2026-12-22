@@ -981,7 +981,7 @@
                 "type": "null"
               }
             ],
-            "description": "Who acted, as recorded: ``admin:<account id>``, ``admin-token`` ...",
+            "description": "Who acted, as recorded: ``admin:<account id>``, ``token:<token id>``, ``admin-token`` ...",
             "title": "Actor Id"
           },
           "actor_label": {
@@ -996,10 +996,22 @@
             "description": "The acting account's name when the row was written.",
             "title": "Actor Label"
           },
+          "actor_token": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditActorToken"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The named admin token that acted, for ``named_token`` actors."
+          },
           "actor_type": {
-            "description": "``admin`` (an administrator's session), ``break_glass`` (access belonging to no account: ADMIN_TOKEN, first-run setup, the bootstrap command), ``service``, ``system``, ``user`` (an account acting on itself) or ``anonymous``.",
+            "description": "``admin`` (an administrator's session), ``named_token`` (a named admin token, which an administrator owns), ``break_glass`` (access belonging to no account: the shared ADMIN_TOKEN, first-run setup, the bootstrap command), ``service``, ``system``, ``user`` (an account acting on itself) or ``anonymous``.",
             "enum": [
               "admin",
+              "named_token",
               "break_glass",
               "service",
               "system",
@@ -1024,7 +1036,8 @@
                   "sandboxes",
                   "measurements",
                   "sensitive_access",
-                  "access_control"
+                  "access_control",
+                  "admin_access"
                 ],
                 "type": "string"
               },
@@ -3405,6 +3418,56 @@
         "title": "AdminSandboxTrajectoryPage",
         "type": "object"
       },
+      "AdminSecurityChecks": {
+        "description": "The checklist, in the order the Overview lists it.",
+        "properties": {
+          "checks": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "admin_token_use": "#/components/schemas/AdminTokenSecurityCheck",
+                  "alert_webhook": "#/components/schemas/SettingSecurityCheck",
+                  "captcha": "#/components/schemas/CaptchaSecurityCheck",
+                  "signup": "#/components/schemas/SignupSecurityCheck",
+                  "status_page": "#/components/schemas/SettingSecurityCheck",
+                  "weak_credentials": "#/components/schemas/WeakCredentialsSecurityCheck"
+                },
+                "propertyName": "id"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SignupSecurityCheck"
+                },
+                {
+                  "$ref": "#/components/schemas/CaptchaSecurityCheck"
+                },
+                {
+                  "$ref": "#/components/schemas/SettingSecurityCheck"
+                },
+                {
+                  "$ref": "#/components/schemas/AdminTokenSecurityCheck"
+                },
+                {
+                  "$ref": "#/components/schemas/WeakCredentialsSecurityCheck"
+                }
+              ]
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "generated_at",
+          "checks"
+        ],
+        "title": "AdminSecurityChecks",
+        "type": "object"
+      },
       "AdminTeamAuditEvent": {
         "description": "One audit event with the people it names.",
         "properties": {
@@ -3783,6 +3846,300 @@
           "deleted_at"
         ],
         "title": "AdminTeamSummary",
+        "type": "object"
+      },
+      "AdminTokenCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new named admin token.",
+        "properties": {
+          "expires_in_days": {
+            "default": 90,
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Expires In Days",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_account_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only with the deployment's recovery token, which belongs to no account: the administrator who will own the token. An administrator's own tokens are theirs.",
+            "title": "Owner Account Id"
+          },
+          "purpose": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Purpose",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "read",
+              "deploy",
+              "servers"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "purpose",
+          "scope"
+        ],
+        "title": "AdminTokenCreateRequest",
+        "type": "object"
+      },
+      "AdminTokenEntry": {
+        "description": "One named admin token. Never its secret, which is shown only when it is created.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "description": "Who created it, as the audit trail names actors.",
+            "title": "Created By",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "last_used_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where it was last used from, best effort.",
+            "title": "Last Used Ip"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/AdminTokenOwner"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "revoked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked By"
+          },
+          "scope": {
+            "description": "``read`` reads the admin API except accounts, account mail, admin tokens, pgAdmin, conversations and sandbox trajectories; ``deploy`` also pauses and resumes new work on a server; ``servers`` also manages servers.",
+            "enum": [
+              "read",
+              "deploy",
+              "servers"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "active",
+                  "expired",
+                  "revoked",
+                  "key_rotated",
+                  "owner_not_admin"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "``active`` works; ``expired`` and ``revoked`` are refused; ``key_rotated`` is refused because it was made before ``AGENT_LOCAL_SESSION_SECRET`` was rotated; ``owner_not_admin`` is refused while its owner holds no administrator access. Null when the owner's access could not be read.",
+            "title": "State"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "purpose",
+          "scope",
+          "owner",
+          "created_at",
+          "created_by",
+          "expires_at",
+          "state"
+        ],
+        "title": "AdminTokenEntry",
+        "type": "object"
+      },
+      "AdminTokenListResponse": {
+        "description": "Every named admin token, newest first, revoked and expired ones included.",
+        "properties": {
+          "default_expiry_days": {
+            "default": 90,
+            "title": "Default Expiry Days",
+            "type": "integer"
+          },
+          "max_expiry_days": {
+            "default": 365,
+            "title": "Max Expiry Days",
+            "type": "integer"
+          },
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/AdminTokenEntry"
+            },
+            "title": "Tokens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tokens"
+        ],
+        "title": "AdminTokenListResponse",
+        "type": "object"
+      },
+      "AdminTokenOwner": {
+        "description": "The administrator a token belongs to.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "deleted": {
+            "default": false,
+            "description": "The owner's account has been closed (or erased since).",
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The owner's name, as the Audit log gives it.",
+            "title": "Label"
+          }
+        },
+        "required": [
+          "account_id"
+        ],
+        "title": "AdminTokenOwner",
+        "type": "object"
+      },
+      "AdminTokenSecurityCheck": {
+        "description": "Actions recorded with the shared ``ADMIN_TOKEN``, which name no person.",
+        "properties": {
+          "actions": {
+            "description": "Audit log entries written with it since ``since``.",
+            "title": "Actions",
+            "type": "integer"
+          },
+          "id": {
+            "const": "admin_token_use",
+            "title": "Id",
+            "type": "string"
+          },
+          "latest_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the newest of them was recorded.",
+            "title": "Latest At"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "warning",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "token_set": {
+            "description": "The deployment's environment sets ``ADMIN_TOKEN``.",
+            "title": "Token Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "token_set",
+          "actions",
+          "since"
+        ],
+        "title": "AdminTokenSecurityCheck",
         "type": "object"
       },
       "AdminUsageAccount": {
@@ -9975,6 +10332,44 @@
         "title": "AttemptResources",
         "type": "object"
       },
+      "AuditActorToken": {
+        "description": "The named admin token behind a ``named_token`` actor.\n\nFor such a row ``actor_label`` is the token owner's name when the row was\nwritten, and ``actor_deleted`` says whether the owner has since been deleted.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The token's name; null if it cannot be found.",
+            "title": "Name"
+          },
+          "owner_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The administrator who owns it; null if it cannot be found.",
+            "title": "Owner Account Id"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "AuditActorToken",
+        "type": "object"
+      },
       "AuditWriteFailures": {
         "description": "Audit writes that failed recently. Recording never fails the action itself.",
         "properties": {
@@ -10906,6 +11301,48 @@
           "max_accounts"
         ],
         "title": "BrowserAccountsResponse",
+        "type": "object"
+      },
+      "CaptchaSecurityCheck": {
+        "description": "Whether sign-up forms are checked by a captcha while sign-up is open.",
+        "properties": {
+          "configured": {
+            "description": "A Turnstile secret key is saved, so sign-up and phone codes check a captcha.",
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "id": {
+            "const": "captcha",
+            "title": "Id",
+            "type": "string"
+          },
+          "signup_open": {
+            "title": "Signup Open",
+            "type": "boolean"
+          },
+          "site_key_set": {
+            "description": "A Turnstile site key is saved, so the forms can show the captcha. Together with ``configured`` it says which of the two keys is missing.",
+            "title": "Site Key Set",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "warning",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "signup_open",
+          "configured",
+          "site_key_set"
+        ],
+        "title": "CaptchaSecurityCheck",
         "type": "object"
       },
       "ChameleonDefaults": {
@@ -14218,6 +14655,25 @@
           "content_base64"
         ],
         "title": "CreateUpload",
+        "type": "object"
+      },
+      "CreatedAdminTokenResponse": {
+        "description": "A new token and its secret. No other answer carries the secret.",
+        "properties": {
+          "secret": {
+            "description": "The token itself. Store it now: it is not shown again.",
+            "title": "Secret",
+            "type": "string"
+          },
+          "token": {
+            "$ref": "#/components/schemas/AdminTokenEntry"
+          }
+        },
+        "required": [
+          "token",
+          "secret"
+        ],
+        "title": "CreatedAdminTokenResponse",
         "type": "object"
       },
       "DatabaseBackupStatus": {
@@ -24906,6 +25362,45 @@
         "title": "SetTeamMemberRoleRequest",
         "type": "object"
       },
+      "SettingSecurityCheck": {
+        "description": "Whether a setting the deployment should have is set.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "id": {
+            "enum": [
+              "alert_webhook",
+              "status_page"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "setting": {
+            "description": "The setting's key in Admin → Settings.",
+            "title": "Setting",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "warning",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "setting",
+          "configured"
+        ],
+        "title": "SettingSecurityCheck",
+        "type": "object"
+      },
       "SetupAdminRequest": {
         "additionalProperties": false,
         "description": "First-run setup: the code from the startup log and the administrator to create.",
@@ -25186,6 +25681,59 @@
           }
         },
         "title": "SignupResponse",
+        "type": "object"
+      },
+      "SignupSecurityCheck": {
+        "description": "Whether anyone may create an account, and who still waits for an administrator.",
+        "properties": {
+          "approval": {
+            "description": "``accounts.approval_policy``: who is approved without an administrator.",
+            "enum": [
+              "manual",
+              "domains"
+            ],
+            "title": "Approval",
+            "type": "string"
+          },
+          "id": {
+            "const": "signup",
+            "title": "Id",
+            "type": "string"
+          },
+          "provider_approves": {
+            "description": "The sign-in provider is offered and approves the accounts it creates at once (``sign_in_provider.approve_new_accounts``).",
+            "title": "Provider Approves",
+            "type": "boolean"
+          },
+          "signup_domains": {
+            "description": "How many domains the signup domain list holds. Under ``domains`` an empty list approves every verified account.",
+            "title": "Signup Domains",
+            "type": "integer"
+          },
+          "signup_open": {
+            "description": "Public sign-up (``accounts.signup_enabled``) is on.",
+            "title": "Signup Open",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "warning",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "signup_open",
+          "approval",
+          "signup_domains",
+          "provider_approves"
+        ],
+        "title": "SignupSecurityCheck",
         "type": "object"
       },
       "SkillImportPreview": {
@@ -28443,6 +28991,45 @@
         "title": "WaitlistSubmitRequest",
         "type": "object"
       },
+      "WeakCredentialsSecurityCheck": {
+        "description": "Credentials the control plane reports as shorter than the minimum length.",
+        "properties": {
+          "credentials": {
+            "description": "The environment variable names of the short ones, such as ``ADMIN_TOKEN``.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Credentials",
+            "type": "array"
+          },
+          "id": {
+            "const": "weak_credentials",
+            "title": "Id",
+            "type": "string"
+          },
+          "minimum_bytes": {
+            "title": "Minimum Bytes",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "warning",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "credentials",
+          "minimum_bytes"
+        ],
+        "title": "WeakCredentialsSecurityCheck",
+        "type": "object"
+      },
       "WorkInsights": {
         "description": "What the owner's recent requests show, for the home page and avatar.",
         "properties": {
@@ -30844,6 +31431,174 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/admin/agent/admin-tokens": {
+      "get": {
+        "description": "Every named admin token, newest first, with whether each works now.",
+        "operationId": "list_admin_tokens_admin_agent_admin_tokens_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTokenListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Admin Tokens",
+        "tags": [
+          "admin-tokens"
+        ]
+      },
+      "post": {
+        "description": "Create a named admin token. Its secret is in this answer and no other.",
+        "operationId": "create_admin_token_admin_agent_admin_tokens_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminTokenCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedAdminTokenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Admin Token",
+        "tags": [
+          "admin-tokens"
+        ]
+      }
+    },
+    "/admin/agent/admin-tokens/{token_id}/revoke": {
+      "post": {
+        "description": "Revoke a token: its next request is refused. Revoking it again changes nothing.",
+        "operationId": "revoke_admin_token_admin_agent_admin_tokens__token_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "title": "Token Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTokenEntry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Admin Token",
+        "tags": [
+          "admin-tokens"
+        ]
+      }
+    },
     "/admin/agent/audit-log": {
       "get": {
         "description": "Return recorded actions, newest first, a page at a time.",
@@ -30863,7 +31618,8 @@
                     "sandboxes",
                     "measurements",
                     "sensitive_access",
-                    "access_control"
+                    "access_control",
+                    "admin_access"
                   ],
                   "type": "string"
                 },
@@ -30875,13 +31631,13 @@
             }
           },
           {
-            "description": "``people``: administrators' sessions and break-glass access. ``all`` adds services, the control plane's own policy and accounts changing themselves.",
+            "description": "``people``: administrators' sessions, their named admin tokens and break-glass access. ``all`` adds services, the control plane's own policy and accounts changing themselves.",
             "in": "query",
             "name": "actors",
             "required": false,
             "schema": {
               "default": "people",
-              "description": "``people``: administrators' sessions and break-glass access. ``all`` adds services, the control plane's own policy and accounts changing themselves.",
+              "description": "``people``: administrators' sessions, their named admin tokens and break-glass access. ``all`` adds services, the control plane's own policy and accounts changing themselves.",
               "enum": [
                 "people",
                 "all"
@@ -34714,6 +35470,53 @@
           }
         },
         "summary": "Get Admin Overview"
+      }
+    },
+    "/admin/agent/overview/security-checks": {
+      "get": {
+        "description": "Each check's status, and the facts the Overview words it with.",
+        "operationId": "get_security_checks_admin_agent_overview_security_checks_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSecurityChecks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Security Checks"
       }
     },
     "/admin/agent/overview/top-users": {

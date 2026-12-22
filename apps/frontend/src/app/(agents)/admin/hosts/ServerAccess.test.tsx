@@ -186,7 +186,7 @@ describe("a server's SSH key", () => {
 
     const access = screen.getByRole('region', { name: 'Server access' });
     expect(access).toHaveTextContent(
-      'SSH keyagent26SHA256:nodeKeyPublicHalfAdded 3d ago by ada (01KQ7ADA…)',
+      'SSH keyagent26SHA256:nodeKeyPublicHalfAdded 3d ago by ada …00000A',
     );
     expect(within(access).getByText('3d ago')).toHaveAttribute('dateTime', added);
     // The account keeps its name alone: it has no fingerprint.

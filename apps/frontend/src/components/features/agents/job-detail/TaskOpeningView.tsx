@@ -87,14 +87,14 @@ export function TaskOpeningView({ opening }: { opening: TaskOpening | null }) {
               takes text: what is typed before the task has loaded would go
               to a conversation the page has not read yet. */}
           <div className="sticky bottom-0 z-10 -mx-1 mt-3 bg-surface px-1 pb-2 pt-2">
+            {/* The status line on the composer keeps its height before its first figure. */}
+            <div aria-hidden="true" className="h-7 max-sm:hidden" />
             <div aria-hidden="true" className="ui-composer cursor-default rounded-2xl opacity-60">
               <p className="h-16 truncate px-4 pt-3 text-sm leading-6 text-muted">
                 {t('composer.followUpPlaceholder')}
               </p>
               <div className="h-11" />
             </div>
-            {/* The line of the conversation's figures under the composer. */}
-            <div aria-hidden="true" className="mt-1.5 h-[18px]" />
           </div>
         </div>
       </div>

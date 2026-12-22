@@ -139,7 +139,7 @@ describe('the execution overview strip', () => {
     expect(tip).toBe(
       'Elapsed: 1m 46s\nUsing tools 16s · Other work 1m 30s\n' +
         'From each run’s start to its end, summed over the runs. ' +
-        'The Trajectory, Context and the line under the composer all show this number.',
+        'The Trajectory, Context and the status line on the composer all show this number.',
     );
   });
 
@@ -225,13 +225,13 @@ describe('the lane names of the open overview', () => {
     fireEvent.click(lane('Tools'));
     expect(chip('tools')).toHaveAttribute('aria-pressed', 'true');
     expect(lane('Tools')).toHaveAttribute('aria-pressed', 'true');
-    expect(document.querySelectorAll('[data-step-key]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-step-key]:not([data-context-row])')).toHaveLength(1);
 
     // Folded, the chip and the filtered list stay as they were.
     fireEvent.click(screen.getByRole('button', { name: 'Execution overview' }));
     expect(strip()).toBeInTheDocument();
     expect(chip('tools')).toHaveAttribute('aria-pressed', 'true');
-    expect(document.querySelectorAll('[data-step-key]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-step-key]:not([data-context-row])')).toHaveLength(1);
 
     // Open again, the lane says its chip is on, and the other lane switches it.
     fireEvent.click(screen.getByRole('button', { name: 'Execution overview' }));

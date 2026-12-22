@@ -14,7 +14,6 @@ function inputs(
   return {
     tab: 'chat',
     showingSubagent: false,
-    activityVisible: false,
     navigationEntries: TWO_TURNS,
     scroll: { viewport: { width: 720, readingHeight: 200, finePointer: true, ...viewport } },
     ...overrides,
@@ -27,11 +26,10 @@ describe('showsTurnRail', () => {
     expect(showsTurnRail(inputs({}, { width: 1200, readingHeight: 640 }))).toBe(true);
   });
 
-  it('hides it outside the transcript or under the Tasks and subagents window', () => {
+  it('hides it outside the transcript', () => {
     expect(showsTurnRail(inputs({ tab: 'trajectory' }))).toBe(false);
     expect(showsTurnRail(inputs({ tab: 'context' }))).toBe(false);
     expect(showsTurnRail(inputs({ showingSubagent: true }))).toBe(false);
-    expect(showsTurnRail(inputs({ activityVisible: true }))).toBe(false);
   });
 
   it('hides it with fewer than two turns to mark', () => {

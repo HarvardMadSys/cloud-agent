@@ -21,7 +21,9 @@
        is blue, and an error is a vermilion with a mark of its own, so neither
        reads as the brand or as the other. */
     --ui-focus: 37 99 235;
-    --ui-status-success: 4 120 87;
+    /* Emerald-800. Success text is often drawn on its own 10-15% tint, where
+       emerald-700 fell to 3.9:1 over a hovered row; this reads at AA there. */
+    --ui-status-success: 6 95 70;
     --ui-status-error: 184 36 0;
     --ui-status-warning: 146 64 14;
     --ui-status-info: 29 78 216;
@@ -737,6 +739,17 @@
 }
 @container overview-strip (width < 22rem) {
   .trajectory-strip-title {
+    @apply sr-only;
+  }
+}
+
+/* The row over the Trajectory's steps stays one line beside the sidebar: its
+   download button keeps its icon, and its words are left for screen readers. */
+.trajectory-toolbar {
+  container: trajectory-toolbar / inline-size;
+}
+@container trajectory-toolbar (width < 54rem) {
+  .trajectory-toolbar-word {
     @apply sr-only;
   }
 }

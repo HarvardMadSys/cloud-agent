@@ -127,18 +127,23 @@ test.describe('at 1880 px', () => {
     await expectSharedEdges(parts, TEXT);
 
     // With one turn there is no rail: Back to bottom sits on the composer's
-    // top edge at its right end, as it does on a narrower screen.
+    // top edge at its right end, as it does on a narrower screen. That edge is
+    // the status line's 28px on the box, kept while it has nothing to say.
     await region.evaluate((element) => element.scrollTo({ top: 0 }));
     const back = page.getByRole('button', { name: 'Back to bottom' });
     await expect(back).toBeVisible();
     const button = await box(back);
-    const composer = await box(page.locator('.ui-composer'));
+    const field = page.locator('.ui-composer');
+    const composer = await box(field);
+    const line = await box(field.locator('xpath=preceding-sibling::*[1]'));
+    expect(line.height).toBeCloseTo(28, 0);
+    expect(line.y + line.height).toBeCloseTo(composer.y, 0);
     // The composer has the column's text edges, so the button ends on them too.
     expect(composer.x).toBeCloseTo(drawn.x + 16, 0);
     expect(composer.width).toBe(TEXT);
     expect(button.x + button.width).toBeCloseTo(composer.x + composer.width, 0);
-    expect(button.y + button.height).toBeLessThanOrEqual(composer.y);
-    expect(composer.y - (button.y + button.height)).toBeLessThan(16);
+    expect(button.y + button.height).toBeLessThanOrEqual(line.y);
+    expect(line.y - (button.y + button.height)).toBeLessThan(16);
   });
 
   test('prose, code and tables end on the same right edge', async ({ page }) => {

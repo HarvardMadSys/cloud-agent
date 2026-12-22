@@ -5,6 +5,7 @@
 // page; this is the line that has to make sense without them.
 
 import type { AdminAuditActor, AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
+import { shortId } from '@/lib/shortId';
 
 import { countOf } from '../hosts/format';
 import { formatSettingValue } from '../hosts/settings';
@@ -222,14 +223,14 @@ export function since(deleted = false, erased = false): Since {
 }
 
 /**
- * An account as the page names it: its name when the row was written, with
- * a short id, because an erased account's name can belong to a new account.
- * One with no name recorded is Unnamed user, never its bare id.
+ * An account as a sentence names it: its name when the row was written, with
+ * the end of its id, because an erased account's name can belong to a new
+ * account, and accounts made together share the start of theirs. One with no
+ * name recorded is Unnamed user, never its bare id.
  */
 export function accountName(id: string | null, label: string | null, gone: Since = null): string {
   if (id === null) return label ?? 'an account';
-  const short = id.length > 10 ? `${id.slice(0, 8)}…` : id;
-  const name = `${label || 'Unnamed user'} (${short})`;
+  const name = `${label || 'Unnamed user'} (${shortId(id)})`;
   return gone ? `${name}, since ${gone}` : name;
 }
 
@@ -339,10 +340,41 @@ const PROVIDED_SENTENCES: Record<string, Sentence> = {
   'agent.operator_model_connection.delete': (details) => `Deleted ${providedConnection(details)}`,
 };
 
+/** "deploy-bot", or the token's id when its name was not recorded. */
+function tokenName(details: Details, entry: AdminAuditLogEntry): string {
+  return text(details.name) ?? text(details.token_id) ?? entry.target_id;
+}
+
+/** How long one shared-token entry stands for: "hour", or "30 min". */
+function windowLength(details: Details): string {
+  const seconds = count(details.window_s) ?? 3_600;
+  return seconds === 3_600 ? 'hour' : `${Math.round(seconds / 60)} min`;
+}
+
+/** Named admin tokens, and the record of the shared recovery token's uses. */
+const TOKEN_SENTENCES: Record<string, Sentence> = {
+  'agent.admin_token.create': (details, _host, _definitions, entry) => {
+    const scope = text(details.scope);
+    const what = scope ? ` with the ${scope} scope` : '';
+    return `Created admin token ${tokenName(details, entry)}${what}, owned by ${subject(entry)}`;
+  },
+  'agent.admin_token.revoke': (details, _host, _definitions, entry) =>
+    `Revoked admin token ${tokenName(details, entry)}, owned by ${subject(entry)}`,
+  'agent.admin_token.shared_use': (details) => {
+    const call = [text(details.method), text(details.route)].filter(Boolean).join(' ');
+    const first = call ? ` for ${call}` : '';
+    // Behind a proxy or a tunnel, one address is many clients': the row then
+    // stands for one User-Agent there.
+    const client = text(details.user_agent_hash) ? 'address and User-Agent' : 'address';
+    return `Used the shared recovery token${first}. Further uses from the same ${client} in the next ${windowLength(details)} are not listed`;
+  },
+};
+
 /** The actions whose sentence depends on what was recorded with them. */
 const SENTENCES: Record<string, Sentence> = {
   ...ACCOUNT_SENTENCES,
   ...PROVIDED_SENTENCES,
+  ...TOKEN_SENTENCES,
   'agent.local_login_events.purge': (details, _host, _definitions, entry) => {
     const days = count(details.older_than_days);
     const age = days === null ? '' : ` older than ${countOf(days, 'day', 'days')}`;
@@ -445,9 +477,12 @@ export function describeAuditEntry(
   return FIXED[entry.action] ?? actionWords(entry.action);
 }
 
+/** The deployment's shared ``ADMIN_TOKEN``: recovery access no person is attached to. */
+const SHARED_TOKEN = 'admin-token';
+
 /** Access that belongs to no account, by what it was. */
 const BREAK_GLASS: Record<string, string> = {
-  'admin-token': 'Admin token',
+  [SHARED_TOKEN]: 'Shared recovery token',
   'deployment-bootstrap': 'Bootstrap command',
   'first-run-setup': 'First-run setup',
 };
@@ -462,16 +497,66 @@ const SYSTEM: Record<string, string> = {
   'sign-in-provider': 'Sign-in provider',
 };
 
-interface AuditActor {
+export interface AuditActor {
   label: string;
+  /** A named admin token's name, which the row shows on a line of its own. */
+  token?: string;
+  /** A last line: whose named admin token acted. */
+  note?: string;
+  /** A visible warning beside the label: no person is attached to the shared token. */
+  warning?: string;
   title?: string;
   /** ``alert``: access that belongs to no account; ``quiet``: automation. */
   tone?: 'alert' | 'quiet';
+  /** A named admin token's owner, as the page names accounts, and their id for a link. */
+  owner?: { name: string; id: string | null };
+}
+
+/** "Admin token · deploy-bot", owned by "you" or the owner as the page names accounts. */
+function namedToken(entry: AdminAuditActor, currentUserId: string | null | undefined): AuditActor {
+  const raw = entry.actor_id ?? '';
+  const token = entry.actor_token;
+  const name = token?.name ?? token?.id ?? raw.replace(/^token:/, '');
+  const ownerId = token?.owner_account_id ?? null;
+  const owner =
+    ownerId !== null && ownerId === currentUserId
+      ? 'you'
+      : accountName(ownerId, entry.actor_label, since(entry.actor_deleted, entry.actor_erased));
+  return {
+    label: `Admin token · ${name}`,
+    token: name,
+    note: `owned by ${owner}`,
+    title: raw,
+    owner: { name: owner, id: ownerId },
+  };
 }
 
 /**
- * Who acted: "You", an administrator's name, access that belongs to no
- * account (always marked), an automation, or the account itself.
+ * Access that belongs to no account. The shared recovery token also warns that
+ * no person is attached.
+ */
+function noAccount(raw: string): AuditActor {
+  if (raw === SHARED_TOKEN) {
+    return {
+      label: BREAK_GLASS[raw],
+      warning: 'No person attached',
+      title: "The deployment's ADMIN_TOKEN, which belongs to no person",
+      tone: 'alert',
+    };
+  }
+  const operator = raw.startsWith('operator:') ? `Operator ${raw.slice(9)}` : raw;
+  return {
+    label: BREAK_GLASS[raw] ?? operator,
+    title: 'Access that belongs to no account',
+    tone: 'alert',
+  };
+}
+
+/**
+ * Who acted: "You", an administrator's name, a named admin token and its
+ * owner, access that belongs to no account (always marked, and the shared
+ * recovery token with a warning that no person is attached), an automation,
+ * or the account itself.
  */
 export function describeActor(
   entry: AdminAuditActor,
@@ -485,14 +570,8 @@ export function describeActor(
     const gone = since(entry.actor_deleted, entry.actor_erased);
     return { label: accountName(id, entry.actor_label, gone), title: id ?? raw };
   }
-  if (type === 'break_glass') {
-    const operator = raw.startsWith('operator:') ? `Operator ${raw.slice(9)}` : raw;
-    return {
-      label: BREAK_GLASS[raw] ?? operator,
-      title: 'Access that belongs to no account',
-      tone: 'alert',
-    };
-  }
+  if (type === 'named_token') return namedToken(entry, currentUserId);
+  if (type === 'break_glass') return noAccount(raw);
   if (type === 'service') {
     return { label: raw.replace(/^(service|admin):/, ''), title: raw, tone: 'quiet' };
   }

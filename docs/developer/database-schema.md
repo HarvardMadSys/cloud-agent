@@ -485,9 +485,10 @@ transaction that changed it.
 | Table | What a row is | Created in |
 |---|---|---|
 | `agent_settings` | The single row of Admin settings: every value in one JSON document, and the `revision` a save compares and every listener polls. Secret settings are encrypted under the settings root key. | `baseline/hosts.py` |
-| `agent_admin_audit_log` | One administrative or account action: who did it, to what, with what outcome and reason, naming everything as it was at the time. Append-only. | `baseline/operations.py` |
+| `agent_admin_audit_log` | One administrative or account action: who did it, to what, with what outcome and reason, naming everything as it was at the time. Append-only. The kind of actor is derived from who did it; a named admin token's is `named_token`, since `0163_admin_tokens.py`. | `baseline/operations.py` |
 | `agent_admin_audit_outcomes` | The final result of a `requested` action, reported later by the work it started. | `baseline/operations.py` |
 | `agent_admin_audit_write_failures` | One audit write that failed, counted for the Audit log's warning. The change it was recording still committed. | `baseline/operations.py` |
+| `agent_admin_tokens` | One named admin token for automation that calls the admin API: its name, purpose, owner, scope and expiry, who created and revoked it, and when and from where it was last used. Only the keyed hash of its secret is kept, with an 8-byte fingerprint of the key that hash was made with, so a token made before `AGENT_LOCAL_SESSION_SECRET` was rotated is listed as ended. Revoked and expired tokens stay. | `0163_admin_tokens.py` |
 | `agent_admin_sandbox_inventory_snapshots` | One captured inventory: its filter, its total and the PostgreSQL snapshot that its change pages continue from. It expires after 5 minutes. | `baseline/operations.py` |
 | `agent_admin_sandbox_inventory_pages` | One page of a captured inventory. | `baseline/operations.py` |
 | `agent_admin_sandbox_changes` | A marker that a sandbox group or host changed, stamped with the id of the last transaction that changed it. Markers older than 24 hours are pruned. | `baseline/operations.py` |

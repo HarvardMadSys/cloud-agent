@@ -1,5 +1,5 @@
 // How the conversation's numbers are written, wherever they appear: Chat (the
-// totals under the composer, a turn's footer and usage line), Trajectory and
+// status line on the composer, a turn's footer and usage line), Trajectory and
 // Context. One formatter per kind of number, so one value never reads "523.3k"
 // in one place, "523k" in another and "523.3K" in a third.
 //

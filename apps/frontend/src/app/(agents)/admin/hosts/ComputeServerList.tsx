@@ -24,7 +24,7 @@ export function State({ label }: { label: string }) {
   const inactive = ['Disconnected', 'Not created', 'Released', 'disabled'].includes(label);
   return (
     <span
-      className={`inline-flex items-center gap-2 text-sm ${ready ? 'text-emerald-700 dark:text-emerald-400' : inactive ? 'text-gray-500 dark:text-gray-400' : 'text-amber-700 dark:text-amber-300'}`}
+      className={`inline-flex items-center gap-2 text-sm ${ready ? 'text-status-success' : inactive ? 'text-gray-500 dark:text-gray-400' : 'text-amber-700 dark:text-amber-300'}`}
     >
       <span
         aria-hidden="true"

@@ -45,6 +45,21 @@ test.describe('beside the task list at 1,100px', () => {
   test.use({ viewport: { width: 1100, height: 760 } });
 
   test('marks a suspended and a withdrawn account, with the cost of each', async ({ page }) => {
+    await page.route('**/api/v1/admin/accounts/lookup?*', (route) =>
+      route.fulfill({
+        json: {
+          accounts: USAGE_USERS.map((id, index) => ({
+            id,
+            email: `person${index}@example.test`,
+            status: 'active',
+            identity: {
+              email: `person${index}@example.test`,
+              label: `person${index}@example.test`,
+            },
+          })),
+        },
+      }),
+    );
     await page.goto('/admin/usage');
     const rows = users(page).getByRole('listitem');
     await expect(rows.nth(1).getByText('Suspended', { exact: true })).toBeVisible();
@@ -55,12 +70,12 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(rows.nth(3)).toContainText('Other · 21 users');
     await expectNoSpill(page);
 
+    // The name links to the account; the row has no second link to it.
+    await expect(
+      rows.nth(1).getByRole('link', { name: 'person1@example.test', exact: true }),
+    ).toHaveAttribute('href', `/admin/users/${USAGE_USERS[1]}`);
     await rows.nth(1).hover();
-    const account = rows
-      .nth(1)
-      .getByRole('link', { name: `Open the account of ${USAGE_USERS[1]}` });
-    await expect(account).toBeVisible();
-    await expect(account).toHaveAttribute('href', `/admin/users?q=${USAGE_USERS[1]}`);
+    await expect(rows.nth(1).getByRole('link', { name: /^Open the account of/ })).toHaveCount(0);
   });
 
   test('reads a change from a near-zero week as the week before', async ({ page }) => {
@@ -116,7 +131,8 @@ test.describe('at 1,440px', () => {
     const above = (await users(page).boundingBox())!;
     const below = (await page.getByRole('region', { name: 'Models' }).boundingBox())!;
     expect(below.y).toBeGreaterThan(above.y + above.height);
-    const name = users(page).getByRole('button', { name: `Show only ${USAGE_USERS[0]}` });
+    // The user, named as every admin page names an account: the end of an ID no name stands for.
+    const name = users(page).getByRole('button', { name: `…${USAGE_USERS[0].slice(-6)}` });
     expect((await name.boundingBox())!.height).toBeLessThan(24);
     await expectNoSpill(page);
   });

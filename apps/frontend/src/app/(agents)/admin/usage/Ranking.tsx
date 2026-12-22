@@ -16,9 +16,8 @@ import type {
 import { formatUsd, formatUsdCost } from '@/lib/money';
 import { saveFile } from '@/lib/saveFile';
 
-import { useAccountNames } from '../accountNames';
+import { AccountName, useAccountNames } from '../accountNames';
 import { number } from '../shared';
-import { adminUserHref } from '../userHref';
 import { compactCount, reportedTokens, share } from './dashboard';
 import { MAX_FILTER_LENGTH, runsHref } from './present';
 import {
@@ -42,8 +41,8 @@ const PILLS: Record<StatusTone, string> = {
   neutral: 'bg-surface-muted text-muted ring-border',
 };
 
-// Room for two links in both rankings, so their columns line up when stacked.
-const LINKS = 'w-11';
+// Room for the row's link in both rankings, so their columns line up when stacked.
+const LINKS = 'w-5';
 
 interface RankingProps {
   title: string;
@@ -172,6 +171,7 @@ function RankRow({
     >
       <RowName
         name={name}
+        account={ranking.dimension === 'user_id' && !row.rest ? row.key : null}
         muted={row.rest}
         identity={narrowed ? null : identity}
         status={status}
@@ -197,24 +197,26 @@ function RankRow({
           {cost === undefined ? '—' : formatUsdCost(cost)}
         </span>
       )}
-      <RowLinks
-        name={name}
-        account={account && row.key !== null ? adminUserHref(row.key) : null}
-        activity={href}
-      />
+      <RowLinks name={name} activity={href} />
     </li>
   );
 }
 
-/** The row's name: a button that narrows the page to it, and the account's status after it. */
+/**
+ * The row's name: a button that narrows the page to it, and the account's
+ * status after it. A user is named as every admin page names an account, and
+ * the rest of the row is the button.
+ */
 function RowName({
   name,
+  account,
   muted,
   identity,
   status,
   onNarrow,
 }: {
   name: string;
+  account: string | null;
   muted: boolean;
   identity: string | null;
   status: { label: string; tone: StatusTone } | null;
@@ -224,19 +226,23 @@ function RowName({
   const text = `min-w-0 text-left text-[13px] [overflow-wrap:anywhere] ${
     muted ? 'text-gray-500 dark:text-gray-400' : 'font-mono text-gray-900 dark:text-gray-100'
   }`;
+  const narrow = account === null ? text : 'absolute inset-0 rounded-md';
   return (
     <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+      {account !== null && (
+        <AccountName id={account} withState={false} className="relative z-10 text-[13px]" />
+      )}
       {identity !== null ? (
         <button
           type="button"
           onClick={() => onNarrow(identity)}
-          className={`${text} after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-crimson`}
+          className={`${narrow} after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-crimson`}
           aria-label={`Show only ${name}`}
         >
-          {name}
+          {account === null && name}
         </button>
       ) : (
-        <span className={text}>{name}</span>
+        account === null && <span className={text}>{name}</span>
       )}
       {status && (
         <span
@@ -252,29 +258,13 @@ function RowName({
 const ROW_LINK =
   'relative z-10 rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-gray-900 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson group-hover:opacity-100 dark:hover:text-gray-100';
 
-/** The row's links, shown on hover and focus: its account, then its turns in Activity. */
-function RowLinks({
-  name,
-  account,
-  activity,
-}: {
-  name: string;
-  account: string | null;
-  activity: string | null;
-}) {
+/**
+ * The row's link, shown on hover and focus: its turns in Activity. A user's
+ * name links to the account.
+ */
+function RowLinks({ name, activity }: { name: string; activity: string | null }) {
   return (
     <span className={`flex ${LINKS} shrink-0 justify-end gap-1`}>
-      {account && (
-        <Link
-          href={account}
-          prefetch={false}
-          aria-label={`Open the account of ${name}`}
-          title="Open account"
-          className={ROW_LINK}
-        >
-          <PersonIcon />
-        </Link>
-      )}
       {activity && (
         <Link
           href={activity}
@@ -337,19 +327,6 @@ export function ArrowIcon() {
         strokeLinecap="round"
         strokeLinejoin="round"
         d="M3 8h9.5M8.5 4l4 4-4 4"
-      />
-    </svg>
-  );
-}
-
-function PersonIcon() {
-  return (
-    <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" className="h-3.5 w-3.5">
-      <circle cx="8" cy="5.5" r="2.5" strokeWidth={1.5} />
-      <path
-        strokeWidth={1.5}
-        strokeLinecap="round"
-        d="M3 13.5c.8-2.3 2.7-3.5 5-3.5s4.2 1.2 5 3.5"
       />
     </svg>
   );

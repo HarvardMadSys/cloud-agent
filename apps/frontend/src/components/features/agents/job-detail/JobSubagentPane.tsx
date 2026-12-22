@@ -1,9 +1,10 @@
 'use client';
 
 // Whether the subagent pane shows, what it shows, and what the rest of the
-// page leaves to it while it does: the Tasks and subagents window its
-// subagents, and the transcript the calls they made. A subagent's work is read
-// in one place at a time.
+// page leaves to it while it does: the transcript leaves it the calls the
+// subagents made. A subagent's work is read in one place at a time. It gives
+// the right-hand region to the To-dos and subagents pane while that is open,
+// which lists the same subagents.
 
 import { useCallback, useMemo } from 'react';
 
@@ -22,6 +23,7 @@ export function useSubagentPane({
   threadJobs,
   jobId,
   holdReading,
+  activityVisible,
 }: {
   panels: JobDetailPanels;
   /** The shown turn's tasks and subagents. */
@@ -32,15 +34,19 @@ export function useSubagentPane({
   jobId: string;
   /** Keeps the reader where they are while rows leave the transcript or come back. */
   holdReading: () => void;
+  /** Whether the To-dos and subagents pane has the right-hand region. */
+  activityVisible: boolean;
 }) {
   const { tab, wideLayout, workspaceOpen, inspector, subagentsOpen } = panels;
-  const { setSubagentsOpen, setWorkspaceOpen, setInspector } = panels;
+  const { setSubagentsOpen, setWorkspaceOpen, setInspector, setActivityOpen } = panels;
   const { subagents } = overview;
   // It sits beside Chat, so it needs the width for both; on a narrower screen
-  // the Tasks and subagents window lists them. The workspace and the inspector
-  // share the right-hand region with it, and take it while they are open.
+  // the To-dos and subagents pane lists them. The workspace, the inspector and
+  // that pane share the right-hand region with it, and take it while they are
+  // open.
   const available = wideLayout && tab === 'chat' && subagents.length > 0;
-  const visible = available && subagentsOpen && !workspaceOpen && inspector === null;
+  const visible =
+    available && subagentsOpen && !workspaceOpen && inspector === null && !activityVisible;
   const records = useSubagentTranscripts({
     enabled: visible,
     events,
@@ -48,10 +54,6 @@ export function useSubagentPane({
     subagents,
     threadJobs,
   });
-  const windowOverview = useMemo(
-    () => (visible ? { ...overview, subagents: [] } : overview),
-    [overview, visible],
-  );
   // A subagent's calls name the call that started it, or, for Codex, its thread.
   const owners = useMemo(
     () =>
@@ -84,8 +86,9 @@ export function useSubagentPane({
     }
     setInspector(null);
     setWorkspaceOpen(false);
+    setActivityOpen(false);
     setSubagentsOpen(true);
-  }, [holdReading, setInspector, setSubagentsOpen, setWorkspaceOpen, visible]);
+  }, [holdReading, setActivityOpen, setInspector, setSubagentsOpen, setWorkspaceOpen, visible]);
   return {
     /** How many boxes the pane shows, or would; 0 where it cannot show. */
     count: available ? subagents.length : 0,
@@ -95,8 +98,6 @@ export function useSubagentPane({
     records,
     /** Whether the stored records are here for a row's details to be read from. */
     inspectable: events.length > 0,
-    /** The Tasks and subagents window's share: the turn's tasks alone while the pane shows. */
-    windowOverview,
     /** Whether a row of the shown turn is the pane's to show rather than the transcript's. */
     inPane: visible ? inPane : undefined,
     toggle,

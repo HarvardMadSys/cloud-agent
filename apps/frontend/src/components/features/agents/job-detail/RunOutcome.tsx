@@ -230,7 +230,7 @@ function FirstRunOutcome() {
     <div className="mt-6 flex gap-3 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3.5">
       <span
         aria-hidden="true"
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/25"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-status-success ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:ring-emerald-500/25"
       >
         <svg
           className="h-3.5 w-3.5"

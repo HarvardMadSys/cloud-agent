@@ -114,6 +114,16 @@ const COMPUTE_FIELDS: StaticSearchField[] = [
   },
 ];
 
+/** The Admin tokens tab, found by what an administrator would call a token. */
+const ADMIN_TOKEN_FIELDS: StaticSearchField[] = [
+  {
+    key: 'list',
+    label: 'Admin tokens',
+    description: 'Create and revoke the named tokens automation calls the admin API with.',
+    keywords: ['admin token', 'API token', 'automation', 'ADMIN_TOKEN', 'recovery', 'revoke'],
+  },
+];
+
 const CLOUDLAB_FIELDS: StaticSearchField[] = [
   {
     key: 'project',
@@ -291,6 +301,7 @@ export function buildSettingsSearchItems({
       : []),
     ...staticItems(COMPUTE_FIELDS, 'compute', 'Compute', 'compute'),
     ...staticItems(CLOUDLAB_FIELDS, 'cloudlab', 'Compute', 'compute'),
+    ...staticItems(ADMIN_TOKEN_FIELDS, 'admin-tokens', 'Admin tokens', 'admin-tokens'),
   ];
 }
 

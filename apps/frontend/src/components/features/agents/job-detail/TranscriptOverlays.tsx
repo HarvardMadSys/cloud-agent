@@ -63,20 +63,18 @@ export function chatColumnPadding(showRail: boolean, chatWidth: number): string 
 export const CHAT_PROSE_MEASURE = '[--prose-measure:46rem]';
 
 /**
- * Whether the turn rail shows: in Chat's own transcript, with no Tasks and
- * subagents window over it, more than one turn to mark, and room and a fine
- * pointer for its marks.
+ * Whether the turn rail shows: in Chat's own transcript, with more than one
+ * turn to mark, and room and a fine pointer for its marks. The panes beside
+ * the transcript narrow it and leave the rail its own edge.
  */
 export function showsTurnRail({
   tab,
   showingSubagent,
-  activityVisible,
   navigationEntries,
   scroll,
 }: {
   tab: JobDetailPanels['tab'];
   showingSubagent: boolean;
-  activityVisible: boolean;
   navigationEntries: readonly ConversationTurnNavigationEntry[];
   scroll: {
     viewport: Pick<ConversationScroll['viewport'], 'width' | 'readingHeight' | 'finePointer'>;
@@ -85,7 +83,6 @@ export function showsTurnRail({
   return (
     tab === 'chat' &&
     !showingSubagent &&
-    !activityVisible &&
     navigationEntries.length > 1 &&
     scroll.viewport.width >= RAIL_MIN_COLUMN_WIDTH &&
     scroll.viewport.readingHeight >= RAIL_MIN_READING_HEIGHT &&

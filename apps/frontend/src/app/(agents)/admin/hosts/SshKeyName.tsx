@@ -1,6 +1,6 @@
 import type { ComputeConnection } from '@/lib/api/compute';
 
-import { describeActor } from '../audit/describe';
+import { AuditActor } from '../audit/AuditActor';
 import { ago, Time } from '../shared';
 
 const muted = 'text-gray-500 dark:text-gray-400';
@@ -8,7 +8,7 @@ const muted = 'text-gray-500 dark:text-gray-400';
 /** When the key was saved and who saved it, as far as the control plane recorded either. */
 function Added({ sshKey }: { sshKey: ComputeConnection }) {
   const when = sshKey.created_at;
-  const who = sshKey.added_by ? describeActor(sshKey.added_by, null) : null;
+  const who = sshKey.added_by;
   if (!when && !who) return null;
   return (
     <p className={`text-xs ${muted}`}>
@@ -22,7 +22,7 @@ function Added({ sshKey }: { sshKey: ComputeConnection }) {
       {who && (
         <>
           {' '}
-          by <span title={who.title}>{who.label}</span>
+          by <AuditActor actor={who} currentUserId={null} />
         </>
       )}
     </p>

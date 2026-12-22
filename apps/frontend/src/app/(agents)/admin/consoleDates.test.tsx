@@ -187,26 +187,20 @@ describe("a page in the administrator's language", () => {
         <AccountFacts account={account} />
       </LocaleProvider>,
     );
+    // Joined, last sign-in, and the review's day on its own line under the reviewer.
     const days = screen.getAllByText(ENGLISH_DAY);
-    expect(days).toHaveLength(2);
+    expect(days).toHaveLength(3);
     for (const day of days) {
       expect(day).toHaveAttribute('title', expect.stringMatching(ENGLISH_HOVER));
     }
-    expect(screen.getByText(`admin@example.test, ${ENGLISH_DAY}`)).toHaveAttribute(
-      'title',
-      expect.stringMatching(ENGLISH_HOVER),
-    );
+    expect(screen.getByText('admin@example.test')).toBeInTheDocument();
 
     chooseChinese();
     const chineseDays = screen.getAllByText(CHINESE_DAY);
-    expect(chineseDays).toHaveLength(2);
+    expect(chineseDays).toHaveLength(3);
     for (const day of chineseDays) {
       expect(day).toHaveAttribute('title', expect.stringMatching(CHINESE_HOVER));
     }
-    expect(screen.getByText(`admin@example.test，${CHINESE_DAY}`)).toHaveAttribute(
-      'title',
-      expect.stringMatching(CHINESE_HOVER),
-    );
   });
 
   it("says since when a provided key is refused in the administrator's language", () => {

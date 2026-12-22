@@ -102,29 +102,6 @@ export function toolTimings(events: AgentEvent[], attemptNo?: number): ToolTimin
 }
 
 /**
- * How many tool calls one attempt made, as the line says it. The rows above
- * keep every record, but the Trajectory merges a call id recorded twice in one
- * attempt into one step, and the Trajectory's counts are of those steps, so a
- * repeated id is one call here too. A call with no id stays a call of its own.
- */
-export function toolCallCount(events: AgentEvent[], attemptNo?: number): number {
-  const seen = new Set<string>();
-  let count = 0;
-  for (const event of events) {
-    if (event.kind !== 'tool_use') continue;
-    if (attemptNo !== undefined && event.attemptNo !== undefined && event.attemptNo !== attemptNo)
-      continue;
-    if (event.id) {
-      const identity = `${event.attemptNo ?? ''}:${event.id}`;
-      if (seen.has(identity)) continue;
-      seen.add(identity);
-    }
-    count += 1;
-  }
-  return count;
-}
-
-/**
  * A translated sentence with nodes in its placeholders, so each number keeps
  * its own element, and its style, wherever the language puts it.
  */
@@ -557,16 +534,14 @@ function partialCoverage(resources: TurnResources | undefined, statCount: number
 }
 
 /**
- * The attempt's own figures, after the words that say they are this run's.
- * Run details shows the line (`RunDetails`), beside the whole task's figures
- * in the Trajectory, so it says which it counts.
+ * The attempt's own figures. The task's time and tool calls are the status
+ * line's on top of the composer (`ComposerStatusLine`), so a turn's line
+ * keeps what was measured of its own run, and its details give its time.
  */
 function RunFigures({ figures }: { figures: ReactElement[] }) {
-  const t = useT();
   if (figures.length === 0) return null;
   return (
     <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
-      <span className="text-gray-500 dark:text-gray-400">{t('turnFooter.thisRun')}</span>
       {figures.map((figure, index) => (
         // Each figure's own key, so a control keeps its element (and focus)
         // when a figure before it appears.
@@ -579,25 +554,14 @@ function RunFigures({ figures }: { figures: ReactElement[] }) {
   );
 }
 
-/** The run's measured figures: how long it took, and the resources a sampler measured. */
-function measuredFigures(
-  duration: string | null,
-  stats: { label: string; value: string }[],
-): ReactElement[] {
-  const figures = stats.map((stat) => (
+/** The resources a sampler measured of the run. */
+function measuredFigures(stats: { label: string; value: string }[]): ReactElement[] {
+  return stats.map((stat) => (
     <span key={stat.label} className="tabular-nums">
       <span className="text-gray-500 dark:text-gray-400">{stat.label} </span>
       {stat.value}
     </span>
   ));
-  if (duration) {
-    figures.unshift(
-      <span key="duration" className="tabular-nums">
-        {duration}
-      </span>,
-    );
-  }
-  return figures;
 }
 
 const BOX =
@@ -651,7 +615,6 @@ export function TurnFooter({
   // switches with the attempt picker, and a footer that did not would label
   // one attempt's transcript with another's numbers.
   const timings = useMemo(() => toolTimings(job.events, attemptNo), [job.events, attemptNo]);
-  const duration = formatDuration(selectedTelemetry?.durationMs);
   const resources = selectedTelemetry?.resources;
   const stats = resources ? resourceStats(resources, t) : [];
   const processes = resources?.processes ?? [];
@@ -663,13 +626,9 @@ export function TurnFooter({
   const partial = partialCoverage(resources, stats.length);
   const controls = useFooterControls(disclosure, hasDetails, partial);
   const { details: open, partial: showPartialDetails } = controls.opened;
-  if (!duration && stats.length === 0 && !hasDetails) return null;
-  const callCount = toolCallCount(job.events, attemptNo);
-  const calls = t(callCount === 1 ? 'turnFooter.toolCalls.one' : 'turnFooter.toolCalls.other', {
-    count: callCount,
-  });
+  if (stats.length === 0 && !hasDetails) return null;
 
-  const figures = measuredFigures(duration, stats);
+  const figures = measuredFigures(stats);
   if (partial) {
     figures.push(
       <button
@@ -694,7 +653,9 @@ export function TurnFooter({
         aria-expanded={open}
         className="text-gray-500 dark:text-gray-400 underline-offset-2 hover:text-gray-800 dark:hover:text-gray-200 hover:underline"
       >
-        {open ? t('turnFooter.hide') : timings.length > 0 ? calls : t('turnFooter.processDetails')}
+        {open
+          ? t('turnFooter.hide')
+          : t(timings.length > 0 ? 'turnFooter.measurements' : 'turnFooter.processDetails')}
       </button>,
     );
   }

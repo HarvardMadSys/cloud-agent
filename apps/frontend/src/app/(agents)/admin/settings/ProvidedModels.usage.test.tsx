@@ -4,6 +4,8 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { AccountEntry } from '@/lib/api/accounts';
+import { lookupAccounts } from '@/lib/api/accountLookup';
 import * as api from '@/lib/api/adminOperatorModels';
 
 import ProvidedModelsSettings from './ProvidedModels';
@@ -75,8 +77,32 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+/** An account as the admin lookup returns it, with an email or none. */
+function account(id: string, email: string | null): AccountEntry {
+  return {
+    id,
+    email,
+    email_verified: true,
+    status: 'active',
+    is_admin: false,
+    waitlist: {
+      status: 'approved',
+      purpose: '',
+      review_reason: null,
+      version: 1,
+      submitted_at: null,
+      reviewed_at: null,
+    },
+    created_at: '2026-11-01T00:00:00Z',
+  };
+}
+
 describe('what was used of a connection', () => {
   it('reads a date range and lists requests, tokens and cost per day, account and model', async () => {
+    // Each account is named as every admin page names one.
+    vi.mocked(lookupAccounts).mockResolvedValue({
+      accounts: [account('acct_ada', 'ada@example.com'), account('acct_bob', null)],
+    });
     vi.mocked(api.getOperatorModelUsage).mockResolvedValue({
       rows: [
         used(),
@@ -125,6 +151,10 @@ describe('what was used of a connection', () => {
       'Output tokens',
       'Cost',
     ]);
+    expect(await within(table).findByRole('link', { name: 'ada@example.com' })).toHaveAttribute(
+      'href',
+      '/admin/users/acct_ada',
+    );
     expect(rowTexts(table)).toEqual([
       // Cost to its last decimal: a fraction of a cent is still what was recorded.
       [
@@ -137,7 +167,7 @@ describe('what was used of a connection', () => {
         '9,000',
         '$1.2500',
       ],
-      ['2026-11-11', 'acct_bob', 'house-deep', '3', '1,500', '0', '20', '$0.0042'],
+      ['2026-11-11', 'Unnamed user acct_bob', 'house-deep', '3', '1,500', '0', '20', '$0.0042'],
     ]);
     expect(within(usage).queryByText(/More rows matched/)).not.toBeInTheDocument();
     // Nothing was recorded by estimate, so nothing is said about estimates.

@@ -15,8 +15,25 @@ AuditCategoryName = Literal[
     "measurements",
     "sensitive_access",
     "access_control",
+    "admin_access",
 ]
-AuditActorType = Literal["admin", "break_glass", "service", "system", "user", "anonymous"]
+AuditActorType = Literal[
+    "admin", "named_token", "break_glass", "service", "system", "user", "anonymous"
+]
+
+
+class AuditActorToken(BaseModel):
+    """The named admin token behind a ``named_token`` actor.
+
+    For such a row ``actor_label`` is the token owner's name when the row was
+    written, and ``actor_deleted`` says whether the owner has since been deleted.
+    """
+
+    id: str
+    name: str | None = Field(None, description="The token's name; null if it cannot be found.")
+    owner_account_id: str | None = Field(
+        None, description="The administrator who owns it; null if it cannot be found."
+    )
 
 
 class AdminAuditLogEntry(BaseModel):
@@ -36,12 +53,17 @@ class AdminAuditLogEntry(BaseModel):
         ),
     )
     actor_id: str | None = Field(
-        None, description="Who acted, as recorded: ``admin:<account id>``, ``admin-token`` ..."
+        None,
+        description=(
+            "Who acted, as recorded: ``admin:<account id>``, ``token:<token id>``, "
+            "``admin-token`` ..."
+        ),
     )
     actor_type: AuditActorType = Field(
         description=(
-            "``admin`` (an administrator's session), ``break_glass`` (access belonging to no "
-            "account: ADMIN_TOKEN, first-run setup, the bootstrap command), ``service``, "
+            "``admin`` (an administrator's session), ``named_token`` (a named admin token, "
+            "which an administrator owns), ``break_glass`` (access belonging to no account: "
+            "the shared ADMIN_TOKEN, first-run setup, the bootstrap command), ``service``, "
             "``system``, ``user`` (an account acting on itself) or ``anonymous``."
         )
     )
@@ -55,6 +77,9 @@ class AdminAuditLogEntry(BaseModel):
     actor_erased: bool = Field(
         False,
         description="The acting account has since been erased; ``actor_deleted`` is then true too.",
+    )
+    actor_token: AuditActorToken | None = Field(
+        None, description="The named admin token that acted, for ``named_token`` actors."
     )
     admin_ip: str = Field(description="The caller's address, best effort.")
     target_user_id: str | None = Field(

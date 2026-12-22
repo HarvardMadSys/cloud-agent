@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useT } from '@/components/providers';
+import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import type {
   EnvironmentConfig,
@@ -177,8 +178,10 @@ export function EnvironmentSteps({ steps }: { steps: EnvironmentStep[] }) {
     <ol className="divide-y divide-border overflow-hidden rounded-lg border border-border">
       {steps.map((step, index) => (
         <li key={`${step.phase}-${index}`} className="bg-surface">
-          <details open={step.state === 'failed'} className="group">
-            <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm hover:bg-surface-hover">
+          <details open={step.state === 'failed'}>
+            <summary
+              className={`${DISCLOSURE_SUMMARY} gap-2 px-3 py-2 text-sm hover:bg-surface-hover`}
+            >
               <span className="font-medium text-foreground">{phase(step.phase)}</span>
               {satisfiedLabel(step) ? (
                 <Badge tone="success">{t(satisfiedLabel(step)!)}</Badge>
@@ -192,16 +195,7 @@ export function EnvironmentSteps({ steps }: { steps: EnvironmentStep[] }) {
                 {step.duration_seconds !== undefined ? (
                   <span>{formatDuration(step.duration_seconds)}</span>
                 ) : null}
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 20 20"
-                  className="h-3.5 w-3.5 transition-transform group-open:rotate-90"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1.6}
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="m8 6 4 4-4 4" />
-                </svg>
+                <DisclosureChevron />
               </span>
             </summary>
             <div className="space-y-2 border-t border-border px-3 py-2">

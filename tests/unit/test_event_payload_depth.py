@@ -31,7 +31,6 @@ from cloud_agent_shared.event_payloads import (
     encode_event_payload,
     flattened_event_payload,
 )
-from cloud_agent_shared.secret_redaction import SecretRedactor
 from cloud_agent_shared.storable_text import storable_json
 
 #: Far past the 1,000 frames Python allows, and well within what ``json`` reads.
@@ -167,8 +166,7 @@ def test_a_secret_nested_past_the_depth_is_masked_before_its_preview_is_made(fie
     assert _depth(payload) == MAX_EVENT_PAYLOAD_DEPTH + 2
     plane = _Plane()
     control = _control(plane)
-    control._secret_values = {"TOKEN": _SECRET}
-    control._redactor = SecretRedactor(control._secret_values)
+    control.add_secrets({"TOKEN": _SECRET})
     try:
         control.append_event(NormalizedEvent("tool_use", payload))
         control.flush()

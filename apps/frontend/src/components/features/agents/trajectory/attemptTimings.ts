@@ -3,7 +3,7 @@
 // inside it.
 //
 // The conversation's elapsed time is these durations summed. Chat's totals
-// under the composer and the trajectory's time breakdown both write it with
+// on the composer and the trajectory's time breakdown both write it with
 // `attemptTotal` from one read (see `conversationMetrics`), so the two never
 // disagree; a turn's footer shows its own attempt's part of it. Context's
 // Timing Stats shows the same sum in the centre of its ring, and divides each

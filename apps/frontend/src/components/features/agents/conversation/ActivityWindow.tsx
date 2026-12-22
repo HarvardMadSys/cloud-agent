@@ -1,9 +1,8 @@
 'use client';
 
-import type { HTMLAttributes, MouseEvent } from 'react';
+import type { MouseEvent } from 'react';
 import { useT } from '@/components/providers';
 import { hasActivityOverview, type ActivityOverview } from './activityOverview';
-import type { MaximizeControl } from './FloatingActivityWindow';
 import { DelegationReplyDetails, ToolActivityDetails, activityTitle } from './ToolActivityDetails';
 
 export function ActivityIcon() {
@@ -39,7 +38,11 @@ function ownClick(event: MouseEvent<HTMLElement>): boolean {
   );
 }
 
-/** A floating overview of the selected turn's recorded tasks and delegated agents. */
+/**
+ * The selected turn's recorded to-dos and delegated agents, in the pane beside
+ * the conversation (`JobActivityPane`). The to-do list's own heading, which
+ * names the call that recorded it, is the section's one heading.
+ */
 export function ActivityWindow({
   overview,
   turnNo,
@@ -47,8 +50,6 @@ export function ActivityWindow({
   onClose,
   openSubagentKey,
   onOpenSubagent,
-  moveHandleProps,
-  maximize,
 }: {
   overview: ActivityOverview;
   turnNo: number;
@@ -57,8 +58,6 @@ export function ActivityWindow({
   /** The subagent whose conversation the page is showing, if any. */
   openSubagentKey?: string | null;
   onOpenSubagent: (key: string) => void;
-  moveHandleProps?: HTMLAttributes<HTMLDivElement>;
-  maximize?: MaximizeControl;
 }) {
   const t = useT();
   if (!hasActivityOverview(overview)) return null;
@@ -67,8 +66,8 @@ export function ActivityWindow({
 
   return (
     <>
-      <header className="flex shrink-0 items-start gap-3 rounded-t-xl border-b border-gray-200 px-4 py-3 dark:border-white/10">
-        <div className="min-w-0 flex-1" {...moveHandleProps}>
+      <header className="flex shrink-0 items-start gap-3 border-b border-border px-4 py-3">
+        <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
             {t('activityWindow.title')}
           </h2>
@@ -78,38 +77,6 @@ export function ActivityWindow({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {maximize ? (
-            <button
-              type="button"
-              onClick={maximize.toggle}
-              aria-label={t(
-                maximize.maximized ? 'activityWindow.restore' : 'activityWindow.maximize',
-              )}
-              title={t(
-                maximize.maximized ? 'activityWindow.restoreTitle' : 'activityWindow.maximizeTitle',
-              )}
-              className="rounded-md p-1 text-muted transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-focus dark:hover:bg-white/5 dark:hover:text-gray-200"
-            >
-              <svg
-                aria-hidden="true"
-                className="h-4 w-4"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={1.8}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d={
-                    maximize.maximized
-                      ? 'M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5'
-                      : 'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5'
-                  }
-                />
-              </svg>
-            </button>
-          ) : null}
           <button
             type="button"
             onClick={onClose}
@@ -133,13 +100,10 @@ export function ActivityWindow({
         role="region"
         aria-label={t('activityWindow.details')}
         tabIndex={0}
-        className="min-h-0 flex-1 space-y-6 overflow-x-hidden overflow-y-auto rounded-b-xl p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+        className="min-h-0 flex-1 space-y-6 overflow-x-hidden overflow-y-auto p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
       >
         {taskActivity ? (
-          <section aria-label={t('activityWindow.tasksOverview')} className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-              {t('activityWindow.tasks')}
-            </h3>
+          <section aria-label={t('activityWindow.tasksOverview')}>
             <ToolActivityDetails activity={taskActivity} />
           </section>
         ) : null}

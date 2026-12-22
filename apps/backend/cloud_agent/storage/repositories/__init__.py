@@ -9,6 +9,7 @@ transaction ownership it has here.
 from __future__ import annotations
 
 from cloud_agent.storage.repositories.accounts import PostgresLocalAccountRepository
+from cloud_agent.storage.repositories.admin_tokens import PostgresAdminTokenRepository
 from cloud_agent.storage.repositories.agent_memory import PostgresAgentMemoryRepository
 from cloud_agent.storage.repositories.attachments import PostgresAttachmentRepository
 from cloud_agent.storage.repositories.attempt_commands import PostgresAttemptCommands
@@ -73,6 +74,7 @@ from cloud_agent.storage.repositories.web_search import PostgresWebSearchReposit
 from cloud_agent.storage.repositories.work_insights import PostgresWorkInsightsRepository
 
 __all__ = [
+    "PostgresAdminTokenRepository",
     "PostgresAgentMemoryRepository",
     "PostgresAttachmentRepository",
     "PostgresAttemptCommands",

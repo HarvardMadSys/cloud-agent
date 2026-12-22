@@ -167,7 +167,7 @@ describe('TrajectoryTimeBreakdown', () => {
     render(<TrajectoryTimeBreakdown jobs={[job()]} />);
     const tip = (label: string) => term(label).parentElement!.getAttribute('title');
     expect(tip('Elapsed')).toMatch(/^From each run’s start to its end/);
-    expect(tip('Elapsed')).toMatch(/The Trajectory, Context and the line under the composer/);
+    expect(tip('Elapsed')).toMatch(/The Trajectory, Context and the status line on the composer/);
     expect(tip('Using tools')).toMatch(/Context’s Tool runs times the same calls/);
     expect(tip('Other work')).toMatch(/^Elapsed minus the time using tools/);
     // No paragraph under the numbers explains them.

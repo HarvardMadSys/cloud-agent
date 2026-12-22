@@ -1,5 +1,6 @@
 // What opens under an Audit log row: the record itself. The dotted action, who
-// acted and from where, what was acted on with links to their whole history,
+// acted (an account by its name, with its full id in its card) and from where,
+// what was acted on with links to their whole history,
 // and the details: a change as its fields before and after, with the raw JSON
 // one click away, or the JSON itself when the row recorded no change.
 
@@ -7,8 +8,11 @@ import Link from 'next/link';
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
 
+import { AccountName } from '../accountNames';
 import { TimeWithUtc } from '../shared';
+import { AuditActor, TokenOwner } from './AuditActor';
 import { auditChanges, changeField, changeValue, type AuditChange } from './changes';
+import { describeActor } from './describe';
 import { actorHistory, NO_FILTERS, queryFromAuditFilters, type AuditFilters } from './filters';
 
 const VALUE = 'text-gray-700 dark:text-gray-300';
@@ -17,10 +21,53 @@ const PRE =
   'overflow-x-auto rounded-md bg-gray-50 px-3 py-2 font-mono text-[12px] text-gray-700 dark:bg-white/5 dark:text-gray-300';
 
 /** Actors the list shows without Include automation. */
-const PEOPLE = new Set(['admin', 'break_glass']);
+const PEOPLE = new Set(['admin', 'named_token', 'break_glass']);
+/** Actors that are an account, named as every admin page names one. */
+const ACCOUNTS = new Set(['admin', 'user']);
 
 function historyOf(filters: Partial<AuditFilters>): string {
   return `/admin/audit?${queryFromAuditFilters({ ...NO_FILTERS, ...filters })}`;
+}
+
+/**
+ * The "By" line: the account, or the raw actor; a named admin token's name and
+ * its owner, named as every admin page names an account; and a warning that no
+ * person is attached to the shared recovery token.
+ */
+function ActorDetail({ entry }: { entry: AdminAuditLogEntry }) {
+  const actor = describeActor(entry, null);
+  return (
+    <dd className={VALUE}>
+      {ACCOUNTS.has(entry.actor_type) && entry.actor_account_id ? (
+        <AuditActor actor={entry} currentUserId={null} />
+      ) : (
+        <span className="font-mono">{entry.actor_id}</span>
+      )}
+      {actor.owner && (
+        <>
+          {' · '}
+          {actor.label} · owned by <TokenOwner actor={entry} currentUserId={null} />
+        </>
+      )}
+      {entry.actor_id && (
+        <>
+          {' · '}
+          <Link
+            href={actorHistory(entry.actor_id, PEOPLE.has(entry.actor_type))}
+            className="underline"
+          >
+            Show only this actor
+          </Link>
+        </>
+      )}
+      {actor.warning && (
+        <span className="mt-1 block font-medium text-red-700 dark:text-red-300">
+          {actor.label}. No person is attached to this action: anyone holding the deployment&apos;s
+          ADMIN_TOKEN could have made it.
+        </span>
+      )}
+    </dd>
+  );
 }
 
 export function AuditRowDetails({
@@ -41,28 +88,19 @@ export function AuditRowDetails({
         <TimeWithUtc value={entry.created_at} />
       </dd>
       <dt>By</dt>
-      <dd className={VALUE}>
-        <span className="font-mono">{entry.actor_id}</span>
-        {entry.actor_id && (
-          <>
-            {' · '}
-            <Link
-              href={actorHistory(entry.actor_id, PEOPLE.has(entry.actor_type))}
-              className="underline"
-            >
-              Show only this actor
-            </Link>
-          </>
-        )}
-      </dd>
+      <ActorDetail entry={entry} />
       <dt>From</dt>
       <dd className={CODE}>{entry.admin_ip}</dd>
       {subject && (
         <>
           <dt>User</dt>
           <dd className={VALUE}>
-            <span className="font-mono">{subject}</span>
-            {entry.subject_label && ` · ${entry.subject_label}`}
+            <AccountName
+              id={subject}
+              recorded={entry.subject_label}
+              deleted={entry.subject_deleted}
+              erased={entry.subject_erased}
+            />
             {' · '}
             <Link href={historyOf({ user: subject })} className="underline">
               Show only this account

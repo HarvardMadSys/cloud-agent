@@ -626,10 +626,10 @@ describe('admin run observation', () => {
     // The host ID is what the name stands for; it stays on hover.
     expect(server).toHaveAttribute('title', 'rack-b-01 · host ID runner-host-b');
     expect(screen.queryByText('runner-host-b')).not.toBeInTheDocument();
-    // The user is named as People names them and opens People at their account.
+    // The user is named as People names them and opens their account page.
     expect(await screen.findByRole('link', { name: 'other@example.edu' })).toHaveAttribute(
       'href',
-      '/admin/users?q=other-user',
+      '/admin/users/other-user',
     );
     expect(screen.getByRole('link', { name: 'sandbox-1' })).toHaveAttribute(
       'href',

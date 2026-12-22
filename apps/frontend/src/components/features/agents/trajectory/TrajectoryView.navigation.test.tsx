@@ -91,6 +91,11 @@ const list = () => screen.getByRole('region', { name: 'Trajectory' });
 /** The rows the list shows, by what each says. */
 const rows = () =>
   [...list().querySelectorAll<HTMLElement>('[data-step-key]')].map((row) => row.textContent);
+/** The rows a search or a chip keeps, without the rows shown as their context. */
+const matches = () =>
+  [...list().querySelectorAll<HTMLElement>('[data-step-key]:not([data-context-row])')].map(
+    (row) => row.textContent,
+  );
 const selected = () => screen.getByTestId('selected').textContent;
 const chips = () => within(screen.getByRole('group', { name: 'Show only' }));
 /** An overview lane's name, which is also its chip's name. */
@@ -130,8 +135,16 @@ describe('the step list’s filters', () => {
       'aria-pressed',
       'true',
     );
-    expect(rows()).toEqual([
+    expect(matches()).toEqual([
       expect.stringContaining('make'),
+      expect.stringContaining('pip install'),
+    ]);
+    // Each with the step before and after it, faded and named as context.
+    expect(rows()).toEqual([
+      expect.stringMatching(/^Context, not a match: .*Building it\./),
+      expect.stringContaining('make'),
+      expect.stringMatching(/^Context, not a match: .*Use the release profile\./),
+      expect.stringMatching(/^Context, not a match: .*Cargo\.toml/),
       expect.stringContaining('pip install'),
     ]);
     expect(screen.getByText('2 of 8')).toBeInTheDocument();
@@ -145,7 +158,7 @@ describe('the step list’s filters', () => {
     render(<Harness />);
 
     fireEvent.click(chips().getByRole('button', { name: 'User 3' }));
-    expect(rows()).toEqual([
+    expect(matches()).toEqual([
       expect.stringContaining('Build the project'),
       expect.stringContaining('Use the release profile.'),
       expect.stringContaining('Now add the dependency'),
@@ -171,7 +184,7 @@ describe('the step list’s filters', () => {
     expect(lane).toHaveAttribute('aria-pressed', 'false');
 
     fireEvent.click(lane);
-    expect(rows()).toEqual([
+    expect(matches()).toEqual([
       expect.stringContaining('make'),
       expect.stringContaining('Cargo.toml'),
       expect.stringContaining('pip install'),

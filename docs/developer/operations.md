@@ -61,6 +61,9 @@ card links to the page where an administrator acts on it:
   last 7 days, with the Usage page's "Not final" note while counts can still
   change, linked to Usage for the same week. Each account is named as Users
   names it and opens Users at that account.
+- **Security checklist**: the checks below, each **Passed**, **Warning** or
+  **Failed**, with a line saying what it found and a link to the place that
+  fixes it. Passed checks stay listed.
 - **Sensitive actions**: the six latest taken by an administrator or with
   break-glass access, each linked to the Audit log filtered to its account or
   target. The actions are listed once, as `SENSITIVE_ACTIONS` in
@@ -78,6 +81,26 @@ owner's own usage is summed, so a week with more turns than one Usage read
 takes is counted rather than refused. Each card loads on its own, so a card
 whose read fails shows the error and **Retry** while the others still show
 their numbers.
+
+### The security checklist
+
+`GET /admin/agent/overview/security-checks` returns each check's id, status and
+the facts it is worded from. The checks and when each fails are listed once, in
+`cloud_agent/api/admin_security_checks.py`:
+
+| Check | Fails or warns when | Link |
+|---|---|---|
+| **Public sign-up** | Failed while sign-up is on and new accounts can use agents without an administrator: the `domains` approval policy with an empty domain list, or a sign-in provider set to approve the accounts it creates. A warning while sign-up is on and new accounts wait, or only listed domains are approved. | The sign-up, approval or provider setting; both of the last two when both apply |
+| **Captcha** | Failed while sign-up is on and no Turnstile secret key is saved. | The Turnstile secret key, or the site key when only that is empty |
+| **Alert webhook** | A warning while no alert webhook is set: queue and server alerts reach only the logs. | **Settings → Operations → Alerts** |
+| **Status page** | A warning while no status page URL is set. | **Settings → General → Navigation links** |
+| **Shared admin token** | A warning when `ADMIN_TOKEN` wrote an audit entry in the last 7 days. Those entries name no person. | The Audit log filtered to `admin-token` |
+| **Credential length** | Failed when the control plane reports a credential shorter than 32 bytes at startup (`agent_weak_credential`); today that is `ADMIN_TOKEN` only. | The environment's [own secrets](../../ENVIRONMENT.md#own-secrets) |
+
+The response never holds a secret. For a secret setting it says only whether
+it is set; for a short credential, only its name. Required setup that is
+missing, such as the sandbox manager credential, is not repeated here: the
+setup notice above every admin page names it.
 
 ## Admin Settings
 
@@ -219,6 +242,15 @@ encryption keys and sandbox manager credential, and logs a one-time setup code
 `/setup` is the recovery door for when no administrator can sign in. It works
 only when the deployment sets `ADMIN_TOKEN`, goes through the ordinary
 administrator API and audit trail, and keeps the token only in page memory.
+
+`ADMIN_TOKEN` belongs to no person, so the Audit log can only say that the
+shared recovery token acted. Give automation a named admin token instead
+(**Admin → Settings → Admin tokens**), which has an owner, a scope and an
+expiry ([Admin tokens](local-accounts.md#admin-tokens)). Every use of
+`ADMIN_TOKEN` is recorded, once per client per hour, and sent to the
+alert webhook when one is set. A client is its address, and behind a proxy or
+a tunnel its address and `User-Agent`
+([The shared recovery token](local-accounts.md#the-shared-recovery-token)).
 
 `AGENT_SETTINGS_ENCRYPTION_KEY` is the settings root key on both listeners; back
 it up apart from the database. Changing the root key needs the stored settings
@@ -842,8 +874,10 @@ shows:
 
 - **Account status.** A ranked user whose account can no longer run agents
   carries the status People shows for it: Suspended, Closed, Access withdrawn,
-  Waiting for review or Declined (the response's `accounts`). The person icon on
-  the row opens the account in People.
+  Waiting for review or Declined (the response's `accounts`). A user is named
+  as every admin page names an account ([Local accounts](local-accounts.md)).
+  The name opens the account's page, and the rest of the row narrows the page
+  to that user.
 - **Estimated cost.** What the model relay recorded for provided models: each
   request's tokens at the model's listed prices then, added up over the whole
   UTC days the window touches and narrowed by the user and model filters (the
@@ -915,17 +949,27 @@ build an audited route.
 did what, to whom, with what result, newest first, paged by `before` (the oldest
 `id` of the previous page). Each action is declared once in
 `cloud_agent/domain/audit.py`, with a `category` (`accounts`, `settings`,
-`servers`, `sandboxes`, `measurements`, `sensitive_access`, `access_control`),
+`servers`, `sandboxes`, `measurements`, `sensitive_access`, `access_control`,
+`admin_access`),
 its target (`target_type`, `target_id`) and the user it affected
 (`target_user_id`).
 
-- **Who acted** (`actor_type`, derived from `actor_id`): `admin`, `break_glass`
+- **Who acted** (`actor_type`, derived from `actor_id`): `admin`,
+  `named_token` (a [named admin token](local-accounts.md#admin-tokens),
+  `token:<token id>`, shown with its name and owner), `break_glass`
   (`ADMIN_TOKEN`, first-run setup, the bootstrap command), `service`, `system`,
-  `user` or `anonymous`. The page shows `admin` and `break_glass` unless asked
-  for everything (`actors=all`), one account's history included; break-glass
-  access is always shown, in red.
-- **Names** are kept as they were when the row was written, with a short id
-  beside them. Erasing an account deletes no audit row.
+  `user` or `anonymous`. The page shows `admin`, `named_token` and
+  `break_glass` unless asked for everything (`actors=all`), one account's
+  history included; break-glass access is always shown, in red, and the shared
+  `ADMIN_TOKEN` with the warning that no person is attached. Its uses are
+  recorded as `agent.admin_token.shared_use`, at most once per client per
+  hour ([The shared recovery token](local-accounts.md#the-shared-recovery-token)).
+- **Names** are kept as they were when the row was written. The page names
+  the acting and the affected account as every admin page names an account
+  ([Local accounts](local-accounts.md)), from the account as it is now; one
+  that no longer exists keeps its recorded name and the end of its id. A
+  sentence keeps the recorded name with the end of the id. Erasing an account
+  deletes no audit row.
 - **Outcome** is `applied`, `refused`, `failed`, `replayed`, or `requested` for
   work that runs later. A requested sandbox deletion or compute operation
   carries its final result; the worker's steps are in the sandbox's trajectory.
@@ -936,7 +980,8 @@ its target (`target_type`, `target_id`) and the user it affected
 - **Filters.** `user=<account id>` shows everything about an account, and
   `target_type=` with `target_id=` everything about one host, sandbox or server
   operation. `action=` keeps one exact action; `actor=` matches text in the
-  actor's id or recorded name, `target=` in the target's type, id or name or
+  actor's id or recorded name or a named admin token's name, `target=` in the
+  target's type, id or name or
   the affected account's id or name, and `q=` in any of them, the action, the
   caller's address, the reason or the details; each case-insensitively, with
   `%` and `_` taken literally. `since=` and `until=` bound `created_at` (from,

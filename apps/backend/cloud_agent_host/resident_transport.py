@@ -912,7 +912,7 @@ class ResidentTransportFactory:
             secrets=launch_secrets(launch),
         )
 
-    def fork_native(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
+    def fork_native(
         self,
         spec: ChatSandboxSpec,
         source: ResidentTransport[DialectRuntime],
@@ -921,6 +921,67 @@ class ResidentTransportFactory:
         source_native_turn_no: int,
     ) -> str:
         """Materialize or recover one prompt-free, journaled native fork."""
+        source_id = self._check_fork_request(
+            source, operation_id, target_launch, source_native_turn_no
+        )
+        expected = {
+            "operation_id": operation_id,
+            "sandbox_id": spec.sandbox_id,
+            "sandbox_generation": spec.generation,
+            "runtime_id": source.launch.runtime_id,
+            "runtime_version": source.launch.runtime_version,
+            "source_session_id": source_id,
+            "source_native_turn_no": source_native_turn_no,
+            "target_thread_id": target_launch.thread_id,
+            "target_slot_id": target_launch.slot_id,
+        }
+        runtime_id = source.launch.runtime_id
+        existing = self._read_fork_journal(spec, operation_id)
+        codex_baseline: set[str] | None
+        if existing is not None:
+            self._validate_journal(existing, expected)
+            if existing.get("state") == "ready":
+                child_id = str(existing.get("target_session_id") or "")
+                if not child_id or child_id == source_id:
+                    raise DriverError("native fork journal has an invalid child id")
+                return child_id
+            codex_baseline, child_id = self._recover_preparing_fork(
+                spec, source, existing, source_id
+            )
+        else:
+            codex_baseline = self._begin_fork_journal(
+                spec, source, operation_id, expected, source_id
+            )
+            child_id = ""
+
+        if not child_id:
+            child_id = self._make_fork_child(
+                spec, source, operation_id, source_id, source_native_turn_no, codex_baseline
+            )
+        if not child_id or child_id == source_id:
+            raise DriverError(f"runtime {runtime_id!r} returned an invalid fork child id")
+        if codex_baseline is not None and child_id in codex_baseline:
+            raise DriverError("Codex native fork reused a pre-existing child session")
+
+        self._settle_forked_state(spec, source, target_launch)
+        self._write_fork_journal(
+            spec,
+            operation_id,
+            {**expected, "state": "ready", "target_session_id": child_id},
+        )
+        return child_id
+
+    @staticmethod
+    def _check_fork_request(
+        source: ResidentTransport[DialectRuntime],
+        operation_id: str,
+        target_launch: ResidentLaunch,
+        source_native_turn_no: int,
+    ) -> str:
+        """Refuse a fork that cannot be made, before anything is journaled.
+
+        Returns the source's settled session id.
+        """
         if not runtime_forks(source.launch.runtime_id):
             # Refused before anything is journaled: there is nothing to recover.
             raise DriverError(f"runtime {source.launch.runtime_id!r} has no native fork")
@@ -939,60 +1000,70 @@ class ResidentTransportFactory:
             raise DriverError("native fork cannot change plugins")
         if not target_launch.credential:
             raise DriverError("native fork target needs a residency credential")
+        return source_id
 
-        expected = {
-            "operation_id": operation_id,
-            "sandbox_id": spec.sandbox_id,
-            "sandbox_generation": spec.generation,
-            "runtime_id": source.launch.runtime_id,
-            "runtime_version": source.launch.runtime_version,
-            "source_session_id": source_id,
-            "source_native_turn_no": source_native_turn_no,
-            "target_thread_id": target_launch.thread_id,
-            "target_slot_id": target_launch.slot_id,
-        }
-        runtime_id = source.launch.runtime_id
-        existing = self._read_fork_journal(spec, operation_id)
+    def _recover_preparing_fork(
+        self,
+        spec: ChatSandboxSpec,
+        source: ResidentTransport[DialectRuntime],
+        existing: dict[str, object],
+        source_id: str,
+    ) -> tuple[set[str], str]:
+        """Pick up a fork a crash left preparing: its Codex baseline and any child found."""
+        if source.launch.runtime_id != "codex":
+            # The process may have persisted a child immediately before a
+            # crash. Retrying that ambiguous mutation would manufacture a
+            # second hidden child, so fail closed for the saga reconciler.
+            raise DriverError("native fork has an ambiguous preparing journal")
+        codex_baseline = codex_member.journal_baseline(existing)
+        child_id = codex_member.recover_fork(
+            self._manager,
+            spec,
+            source.launch,
+            source_id=source_id,
+            baseline=codex_baseline,
+        )
+        return codex_baseline, child_id
+
+    def _begin_fork_journal(
+        self,
+        spec: ChatSandboxSpec,
+        source: ResidentTransport[DialectRuntime],
+        operation_id: str,
+        expected: dict[str, object],
+        source_id: str,
+    ) -> set[str] | None:
+        """Journal a new fork as preparing, with Codex's children before it."""
+        preparing = {**expected, "state": "preparing"}
         codex_baseline: set[str] | None = None
-        if existing is not None:
-            self._validate_journal(existing, expected)
-            if existing.get("state") == "ready":
-                child_id = str(existing.get("target_session_id") or "")
-                if not child_id or child_id == source_id:
-                    raise DriverError("native fork journal has an invalid child id")
-                return child_id
-            if runtime_id != "codex":
-                # The process may have persisted a child immediately before a
-                # crash. Retrying that ambiguous mutation would manufacture a
-                # second hidden child, so fail closed for the saga reconciler.
-                raise DriverError("native fork has an ambiguous preparing journal")
-            codex_baseline = codex_member.journal_baseline(existing)
-            child_id = codex_member.recover_fork(
+        if source.launch.runtime_id == "codex":
+            codex_baseline = codex_member.fork_children(
                 self._manager,
                 spec,
                 source.launch,
                 source_id=source_id,
-                baseline=codex_baseline,
             )
-        else:
-            preparing = {**expected, "state": "preparing"}
-            if runtime_id == "codex":
-                codex_baseline = codex_member.fork_children(
-                    self._manager,
-                    spec,
-                    source.launch,
-                    source_id=source_id,
-                )
-                preparing["source_child_session_ids"] = sorted(codex_baseline)
-            self._write_fork_journal(spec, operation_id, preparing)
-            child_id = ""
+            preparing["source_child_session_ids"] = sorted(codex_baseline)
+        self._write_fork_journal(spec, operation_id, preparing)
+        return codex_baseline
 
-        if not child_id and runtime_id in {"codex", "pi", "opencode", "kilo"}:
+    def _make_fork_child(
+        self,
+        spec: ChatSandboxSpec,
+        source: ResidentTransport[DialectRuntime],
+        operation_id: str,
+        source_id: str,
+        source_native_turn_no: int,
+        codex_baseline: set[str] | None,
+    ) -> str:
+        """Ask the runtime for the fork's child session and return its id."""
+        runtime_id = source.launch.runtime_id
+        if runtime_id in {"codex", "pi", "opencode", "kilo"}:
             fork = getattr(source.session, "fork_native", None)
             if fork is None:
                 raise DriverError(f"runtime {runtime_id!r} has no live native fork")
             try:
-                child_id = str(
+                return str(
                     fork(
                         source_session_id=source_id,
                         operation_id=operation_id,
@@ -1017,27 +1088,30 @@ class ResidentTransportFactory:
                 )
                 if len(recovered) != 1:
                     raise
-                child_id = next(iter(recovered))
-        elif not child_id and runtime_id == "claude-code":
+                return next(iter(recovered))
+        if runtime_id == "claude-code":
             # Claude's result can precede the asynchronous transcript write.
             # EOF and reap the settled source before the helper reads its
             # historical boundary. The supervisor resumes this exact source
             # after the fork, under the source member's existing turn lock.
             source.close()
-            child_id = claude_member.fork_session(
+            return claude_member.fork_session(
                 self._manager,
                 spec,
                 source_id,
                 source.launch,
                 source_native_turn_no,
             )
-        elif not child_id:
-            raise DriverError(f"runtime {runtime_id!r} has no native fork path")
-        if not child_id or child_id == source_id:
-            raise DriverError(f"runtime {runtime_id!r} returned an invalid fork child id")
-        if codex_baseline is not None and child_id in codex_baseline:
-            raise DriverError("Codex native fork reused a pre-existing child session")
+        raise DriverError(f"runtime {runtime_id!r} has no native fork path")
 
+    def _settle_forked_state(
+        self,
+        spec: ChatSandboxSpec,
+        source: ResidentTransport[DialectRuntime],
+        target_launch: ResidentLaunch,
+    ) -> None:
+        """Flush, copy and share the files the fork wrote, before the target resumes."""
+        runtime_id = source.launch.runtime_id
         if runtime_id in PRIVATE_MEMBER_STATE_ROOTS:
             # These providers use owner-only files, SQLite, or project locks.
             # Stop the quiescent source so its state is flushed, publish its
@@ -1078,12 +1152,6 @@ class ResidentTransportFactory:
             user_uid=MEMBER_UID_BASE + normalization_slot,
             user_gid=self._manager.backend.gid,
         )
-        self._write_fork_journal(
-            spec,
-            operation_id,
-            {**expected, "state": "ready", "target_session_id": child_id},
-        )
-        return child_id
 
     @staticmethod
     def _journal_key(operation_id: str) -> str:

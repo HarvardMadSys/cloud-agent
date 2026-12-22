@@ -28,7 +28,7 @@ const MAX_DIFF_LINES = 4000;
 const DIFF_LINE_CLASS = {
   hunk: 'bg-gray-50 dark:bg-gray-950 py-1 text-muted',
   ctx: 'text-gray-600 dark:text-gray-400',
-  add: 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  add: `bg-emerald-50 dark:bg-emerald-500/10 ${CHANGE_INK.added}`,
   del: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400',
 } as const;
 

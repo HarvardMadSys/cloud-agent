@@ -2,6 +2,7 @@
 
 import { useId, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
+import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Markdown } from '@/components/ui/Markdown';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import {
@@ -70,7 +71,7 @@ export function Status({ value }: { value?: string }) {
   const t = useT();
   const tone =
     value === 'completed'
-      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400'
+      ? 'bg-emerald-50 text-status-success dark:bg-emerald-500/10'
       : value === 'failed' || value === 'errored'
         ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400'
         : value === 'in_progress' || value === 'running'
@@ -85,6 +86,37 @@ export function Status({ value }: { value?: string }) {
         : t('runDetails.notRecorded')}
     </span>
   );
+}
+
+/**
+ * A to-do's state: a check once done, a dot while in progress, an empty ring
+ * while pending. Those three are said by the mark alone, in words only to a
+ * screen reader; any other recorded state keeps its chip, and a to-do with no
+ * recorded state shows none.
+ */
+const MARKED = new Set(['completed', 'in_progress', 'pending']);
+
+function TaskMark({ status }: { status?: string }) {
+  const done = status === 'completed';
+  return (
+    <span
+      aria-hidden="true"
+      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] ${
+        done
+          ? 'border-emerald-300 text-status-success dark:border-emerald-500/40'
+          : 'border-gray-300 text-muted dark:border-gray-600'
+      }`}
+    >
+      {done ? '✓' : status === 'in_progress' ? '•' : ''}
+    </span>
+  );
+}
+
+function TaskState({ status }: { status?: string }) {
+  const t = useT();
+  if (!status) return null;
+  if (!MARKED.has(status)) return <Status value={status} />;
+  return <span className="sr-only">{t(STATUS_LABELS[status])}</span>;
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -117,8 +149,14 @@ export function ToolActivityDetails({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs font-medium text-gray-700 dark:text-gray-200">{title}</h3>
           {tasks.length ? (
+            // "6 of 6" where it is seen; the whole sentence where it is heard.
             <span className="text-[12px] tabular-nums text-muted">
-              {t('toolActivity.tasksDone', { completed, total: tasks.length })}
+              <span aria-hidden="true">
+                {t('toolActivity.tasksProgress', { completed, total: tasks.length })}
+              </span>
+              <span className="sr-only">
+                {t('toolActivity.tasksDone', { completed, total: tasks.length })}
+              </span>
             </span>
           ) : null}
         </div>
@@ -131,16 +169,7 @@ export function ToolActivityDetails({
           <ul className="space-y-2">
             {tasks.map((task, index) => (
               <li key={`${task.id ?? index}:${index}`} className="flex items-start gap-2">
-                <span
-                  aria-hidden="true"
-                  className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] ${
-                    task.status === 'completed'
-                      ? 'border-emerald-300 text-emerald-600 dark:border-emerald-500/40 dark:text-emerald-400'
-                      : 'border-gray-300 text-muted dark:border-gray-600'
-                  }`}
-                >
-                  {task.status === 'completed' ? '✓' : task.status === 'in_progress' ? '•' : ''}
-                </span>
+                <TaskMark status={task.status} />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                     {task.id ? (
@@ -151,12 +180,14 @@ export function ToolActivityDetails({
                     <span className="min-w-0 break-words text-xs text-gray-700 dark:text-gray-200">
                       {task.subject}
                     </span>
-                    {/* A task without a recorded status shows no chip saying so. */}
-                    {task.status ? <Status value={task.status} /> : null}
+                    <TaskState status={task.status} />
                   </div>
                   {task.description ? (
                     <details className="text-xs text-gray-500 dark:text-gray-400">
-                      <summary className="cursor-pointer">{t('toolActivity.description')}</summary>
+                      <summary className={`${DISCLOSURE_SUMMARY} w-fit`}>
+                        <DisclosureChevron />
+                        {t('toolActivity.description')}
+                      </summary>
                       <p className="mt-1 whitespace-pre-wrap break-words">{task.description}</p>
                     </details>
                   ) : null}
@@ -228,7 +259,8 @@ export function ToolActivityDetails({
       ) : null}
       {activity.prompt ? (
         <details className="w-fit max-w-full rounded-md border border-gray-100 text-xs dark:border-white/5">
-          <summary className="cursor-pointer px-2 py-1 text-gray-500 dark:text-gray-400">
+          <summary className={`${DISCLOSURE_SUMMARY} px-2 py-1 text-gray-500 dark:text-gray-400`}>
+            <DisclosureChevron />
             {t(PROMPT_LABELS[activity.promptLabel])}
           </summary>
           <p className="max-h-60 overflow-auto whitespace-pre-wrap border-t border-gray-100 px-2 py-2 text-gray-600 [overflow-wrap:anywhere] dark:border-white/5 dark:text-gray-300">

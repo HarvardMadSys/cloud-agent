@@ -46,9 +46,11 @@ test('a sandbox stopped for inactivity keeps the box and says the next message w
 
   const box = page.getByRole('textbox', { name: 'Add a follow-up' });
   await expect(box).toBeEnabled();
-  const note = page.getByText(
-    'Sandbox stopped after inactivity. Your next message restarts it with its files and conversation.',
-  );
+  // Until the reader writes, the note only describes the box and takes no room.
+  const note = page.getByText(/Sandbox stopped after inactivity/);
+  await expect(box).toHaveAccessibleDescription(/Sandbox stopped after inactivity/);
+  expect((await note.boundingBox())!.height).toBeLessThanOrEqual(1);
+  await box.fill('Carry on');
   await expect(note).toBeInViewport({ ratio: 1 });
   // Above the box it describes, not under the transcript.
   expect((await note.boundingBox())!.y).toBeLessThan((await box.boundingBox())!.y);

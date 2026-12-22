@@ -28,7 +28,6 @@ import { TabPanel } from './StepDetailParts';
 import type { AgentJob } from '../types';
 import { isOlderUsage, onAgentRecordsChanged } from '../agentPush';
 import { runFacts } from './runFacts';
-import { AttemptTurnFooter } from '../conversation/AttemptTurnFooter';
 import { RunOverviewTab } from './RunOverviewTab';
 import { RunRawTab } from './RunRawTab';
 import { RunUsageTab } from './RunUsageTab';
@@ -268,13 +267,6 @@ export function RunDetails({
         onRestart={restartInNewSession}
         onOpenGitDiff={onOpenGitDiff}
       />
-      {/* The run's measurements: its time, tool calls, memory and processes,
-          with the tables they open. Chat no longer draws them under the
-          reply, so this is where they are read. Only the turn the page has
-          loaded carries them. */}
-      {loadedTurn ? (
-        <AttemptTurnFooter job={loadedTurn} attemptNo={loadedTurn.attempts.at(-1)?.no ?? 0} />
-      ) : null}
     </TabPanel>
   );
 }

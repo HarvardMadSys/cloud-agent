@@ -1,5 +1,5 @@
 // A conversation's composer: its send, queue and steer actions, the options
-// that hold its secondary prompt controls, and the To-dos strip above it; and
+// that hold its secondary prompt controls, and the status line on top of it; and
 // the task page's frame around it: the view switcher, run controls, workspace
 // toggle and tabs, the line a queued turn shows before it starts, and what the
 // page says while a task loads or when it cannot.
@@ -26,10 +26,9 @@ export const composerEn = {
   'composer.runtimeRestores': 'Restores any saved changes · {runtime}',
   'composer.runtimeInherits': 'Continues with {runtime}',
   'composer.todos': 'To-dos',
-  'composer.todosInProgress': '{count} in progress',
-  'composer.todosPending': '{count} pending',
-  'composer.todosCompleted': '{count} completed',
-  'composer.todosCount': '{count} total',
+  'composer.todosProgress': '{done} of {total}',
+  // The to-dos' accessible name: it starts with what is shown, "To-dos 6 of 6".
+  'composer.todosLabel': 'To-dos {done} of {total} done',
   // Improve prompt (`composer/PromptRewrite.tsx`), in both composers.
   'rewrite.button': 'Improve prompt',
   'rewrite.hint': 'Improves this draft with the selected model. Nothing is sent to the agent.',

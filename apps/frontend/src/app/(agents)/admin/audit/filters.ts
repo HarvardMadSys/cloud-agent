@@ -18,6 +18,7 @@ export const CATEGORY_FILTERS: { key: AdminAuditCategory | null; label: string }
   { key: 'measurements', label: 'Measurements' },
   { key: 'sensitive_access', label: 'Data access' },
   { key: 'access_control', label: 'Sign-up rules' },
+  { key: 'admin_access', label: 'Admin access' },
 ];
 
 export interface AuditFilters {

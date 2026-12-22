@@ -153,6 +153,21 @@ from cloud_agent.schemas.admin_sandboxes import (
     SandboxCursor,
     SandboxTrajectoryCursor,
 )
+from cloud_agent.schemas.admin_security_checks import (
+    AdminSecurityChecks,
+    AdminTokenSecurityCheck,
+    CaptchaSecurityCheck,
+    SettingSecurityCheck,
+    SignupSecurityCheck,
+    WeakCredentialsSecurityCheck,
+)
+from cloud_agent.schemas.admin_tokens import (
+    AdminTokenCreateRequest,
+    AdminTokenEntry,
+    AdminTokenListResponse,
+    AdminTokenOwner,
+    CreatedAdminTokenResponse,
+)
 from cloud_agent.schemas.archive_requests import (
     AbortArchiveMultipartUpload,
     ArchiveObjectMetadata,
@@ -175,6 +190,7 @@ from cloud_agent.schemas.archive_settings import (
 from cloud_agent.schemas.audit import (
     AdminAuditLogEntry,
     AdminAuditLogResponse,
+    AuditActorToken,
     AuditWriteFailures,
 )
 from cloud_agent.schemas.capacity_protocol import (
@@ -530,6 +546,7 @@ __all__ = [
     "AdminSandboxStopRequest",
     "AdminSandboxTrajectoryEvent",
     "AdminSandboxTrajectoryPage",
+    "AdminSecurityChecks",
     "AdminTeamAuditEvent",
     "AdminTeamAuditListResponse",
     "AdminTeamDetailResponse",
@@ -537,6 +554,11 @@ __all__ = [
     "AdminTeamListResponse",
     "AdminTeamMember",
     "AdminTeamSummary",
+    "AdminTokenCreateRequest",
+    "AdminTokenEntry",
+    "AdminTokenListResponse",
+    "AdminTokenOwner",
+    "AdminTokenSecurityCheck",
     "AgentAttemptSummary",
     "AgentAttemptTelemetry",
     "AgentConfigResponse",
@@ -618,6 +640,7 @@ __all__ = [
     "ArchiveRequestsRequest",
     "ArchiveRequestsResponse",
     "AttemptResources",
+    "AuditActorToken",
     "AuditWriteFailures",
     "AuthConfigResponse",
     "AuthOptionsResponse",
@@ -633,6 +656,7 @@ __all__ = [
     "BroadcastsResponse",
     "BrowserAccountEntry",
     "BrowserAccountsResponse",
+    "CaptchaSecurityCheck",
     "ChameleonDefaults",
     "ChangePasswordRequest",
     "CheckServerRequest",
@@ -653,6 +677,7 @@ __all__ = [
     "CreateGitHubRepositoryResponse",
     "CreateInvitationRequest",
     "CreateTeamRequest",
+    "CreatedAdminTokenResponse",
     "DatabaseColumn",
     "DatabaseFilter",
     "DatabaseQuery",
@@ -793,6 +818,7 @@ __all__ = [
     "SetRuntimeVersionRequest",
     "SetSandboxArchiveSettingsRequest",
     "SetTeamMemberRoleRequest",
+    "SettingSecurityCheck",
     "SetupAdminRequest",
     "SetupMachine",
     "SignInKey",
@@ -802,6 +828,7 @@ __all__ = [
     "SignupDomainsResponse",
     "SignupRequest",
     "SignupResponse",
+    "SignupSecurityCheck",
     "SourceControlAccount",
     "SourceControlIntegrationsResponse",
     "SourceControlProviderResponse",
@@ -833,6 +860,7 @@ __all__ = [
     "UploadArchivePart",
     "WaitlistEntry",
     "WaitlistSubmitRequest",
+    "WeakCredentialsSecurityCheck",
     "WorkerAckResponse",
     "WorkerAttachmentContentResponse",
     "WorkerAttachmentListResponse",

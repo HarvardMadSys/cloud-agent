@@ -150,8 +150,9 @@ async function expectInGutter(page: Page, transcript: Locator) {
 /**
  * Without the rail, Back to bottom is at the right end of the composer's top
  * edge, in a band of the page's surface as wide as the composer's own, so the
- * text scrolls under the band and is never under the button. The column keeps
- * its usual 1rem on each side.
+ * text scrolls under the band and is never under the button. The composer's
+ * top edge is its status line, 28px on the box, where the line shows. The
+ * column keeps its usual 1rem on each side.
  */
 async function expectOnComposer(page: Page, transcript: Locator) {
   const found = await back(page).evaluate((button) => {
@@ -159,7 +160,10 @@ async function expectOnComposer(page: Page, transcript: Locator) {
     const composer = band.parentElement!;
     const rect = (element: Element) => element.getBoundingClientRect();
     const [mine, strip, sticky] = [rect(button), rect(band), rect(composer)];
-    const box = rect(composer.querySelector('.ui-composer')!);
+    const field = composer.querySelector('.ui-composer')!;
+    const box = rect(field);
+    // On a phone, a task without to-dos has no status line.
+    const line = rect(field.previousElementSibling!);
     // What the reader sees in the band beside the button, and on the button.
     const beside = document.elementFromPoint(strip.left + 24, mine.top + mine.height / 2);
     const on = document.elementFromPoint(mine.left + mine.width / 2, mine.top + mine.height / 2);
@@ -167,7 +171,8 @@ async function expectOnComposer(page: Page, transcript: Locator) {
       button: { top: mine.top, bottom: mine.bottom, right: mine.right },
       band: { top: strip.top, bottom: strip.bottom, left: strip.left, right: strip.right },
       sticky: { top: sticky.top, left: sticky.left, right: sticky.right },
-      composer: { top: box.top, right: box.right },
+      composer: { top: line.height > 0 ? line.top : box.top, right: box.right },
+      line: { height: line.height, bottom: line.bottom, box: box.top },
       paint: [getComputedStyle(band).backgroundColor, getComputedStyle(composer).backgroundColor],
       beside: beside === band,
       on: on !== null && button.contains(on),
@@ -182,6 +187,10 @@ async function expectOnComposer(page: Page, transcript: Locator) {
   expect(found.button.bottom).toBeLessThanOrEqual(found.band.bottom + 0.5);
   expect(found.button.right).toBeCloseTo(found.composer.right, 0);
   expect(found.composer.top - found.button.bottom).toBeLessThanOrEqual(16);
+  if (found.line.height > 0) {
+    expect(found.line.height).toBeCloseTo(28, 0);
+    expect(found.line.bottom).toBeCloseTo(found.line.box, 0);
+  }
   expect(found.beside).toBe(true);
   expect(found.on).toBe(true);
   await expectSolid(page);

@@ -97,6 +97,7 @@ describe('settings tab keys', () => {
       Compute: 'compute',
       Sandbox: 'sandbox',
       'Agent versions': 'versions',
+      'Admin tokens': 'admin-tokens',
       'Future / category ✓': 'future-category',
     });
     // Compute and Models read more from the server when they open, so they are left out.

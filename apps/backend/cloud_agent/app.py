@@ -247,8 +247,10 @@ def create_app() -> FastAPI:
         admin_runs,
         admin_runtime_upgrades,
         admin_sandboxes,
+        admin_security_checks,
         admin_settings,
         admin_teams,
+        admin_tokens,
         admin_usage,
         agent_memory,
         auth,
@@ -368,9 +370,17 @@ def create_app() -> FastAPI:
     app.include_router(admin_profiling_control.router)
     # Read-only, each in its own module: the audit trail, written by every admin
     # handler and read by this one page; the Overview's counts, top token users
-    # and latest sensitive actions; and the teams across every owner.
-    for read_only_router in (admin_audit.router, admin_overview.router, admin_teams.router):
-        app.include_router(read_only_router)
+    # and latest sensitive actions; the Overview's security checklist; and the
+    # teams across every owner. Then the named admin tokens, which only a person
+    # or the recovery token manages.
+    for admin_router in (
+        admin_audit.router,
+        admin_overview.router,
+        admin_security_checks.router,
+        admin_teams.router,
+        admin_tokens.router,
+    ):
+        app.include_router(admin_router)
     install_admin_no_store(
         app,
         prefixes=(

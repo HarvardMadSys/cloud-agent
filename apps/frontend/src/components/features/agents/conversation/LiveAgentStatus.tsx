@@ -61,7 +61,7 @@ export function latestOutputLines(output: string, count = OUTPUT_LINES): string[
   return lines.slice(-count);
 }
 
-function ActivityTimer({ startedAt }: { startedAt?: string }) {
+export function ActivityTimer({ startedAt }: { startedAt?: string }) {
   const t = useT();
   const [observedAt] = useState(() => Date.now());
   const now = useNow(true);
@@ -101,7 +101,7 @@ function runningCall(tool: LiveTool): { command?: string; summary: string } | un
  * The status's words: the call that runs, the note, or the run's state. One
  * polite live region.
  */
-function StatusWords({
+export function StatusWords({
   said,
   agent,
   tool,
@@ -144,7 +144,7 @@ function StatusWords({
  * whatever they hold, so new output never moves what is below it. Not a live
  * region: it changes too often to be announced.
  */
-function LatestOutput({ output }: { output: string }) {
+export function LatestOutput({ output }: { output: string }) {
   const t = useT();
   const lines = useMemo(() => latestOutputLines(output), [output]);
   if (lines.length === 0) return null;
@@ -163,24 +163,33 @@ function LatestOutput({ output }: { output: string }) {
   );
 }
 
-/** What the line says, and from when its timer counts; null when it says nothing. */
-function statusOf(
-  job: AgentJob,
-  run: RunState | undefined,
-): { said: TranslationKey; tool?: LiveTool; startedAt?: string; activity: unknown[] } | null {
+/** What the line says, and from when its timer counts. */
+export interface LiveStatus {
+  said: TranslationKey;
+  /** The agent's name, for words that name it. */
+  agent: string;
+  tool?: LiveTool;
+  startedAt?: string;
+  /** Identifies the activity: another one starts the timer again. */
+  activity: unknown[];
+}
+
+/** The live status of a running job, or null when it says nothing. */
+export function liveStatusOf(job: AgentJob, run: RunState | undefined): LiveStatus | null {
+  const agent = connectionAgentName(job.runtime);
   // The note names what the agent does while it works; the run's state names the rest.
   if (job.liveNote && (run === undefined || NOTED.has(run))) {
     const tool = job.liveNote === 'Running tool call' ? job.liveTool : undefined;
     // A call is timed from its own recorded start, the rest from their note's.
     const startedAt = tool?.call.at ?? job.liveNoteStartedAt;
     const activity = [job.liveNote, tool?.call.id, startedAt];
-    return { said: NOTES[job.liveNote], tool, startedAt, activity };
+    return { said: NOTES[job.liveNote], agent, tool, startedAt, activity };
   }
   const said = run === undefined ? undefined : STATE_WORDS[run];
   if (!said) return null;
   // Setup counts from the run's start; finishing and stopping from when the page saw them.
   const startedAt = run === 'settingUp' ? (job.startedAt ?? undefined) : undefined;
-  return { said, startedAt, activity: [run, startedAt] };
+  return { said, agent, startedAt, activity: [run, startedAt] };
 }
 
 /**
@@ -190,8 +199,8 @@ function statusOf(
  * runs has its latest lines shown below. Given the run's state (`run`), it
  * also says while the sandbox is set up, the agent is between notes, and the
  * run finishes or stops. Chat shows it at the end of the transcript, where the
- * agent's next output will appear (`inline`); the other views show it above
- * the composer.
+ * agent's next output will appear (`inline`), the Trajectory at the end of its
+ * step list (`TrajectoryLiveRow`), and Context above the composer.
  */
 export function LiveAgentStatus({
   job,
@@ -203,13 +212,13 @@ export function LiveAgentStatus({
   /** The run's state (`runState`). Without it, the line says only what the note names. */
   run?: RunState;
   inline?: boolean;
-  /** Said elsewhere: at the end of Chat's transcript, or by the row of a request being retried. */
+  /** Said elsewhere: at the end of the view above, or by the row of a request being retried. */
   hidden?: boolean;
 }) {
   if (hidden || job.state !== 'running') return null;
-  const status = statusOf(job, run);
+  const status = liveStatusOf(job, run);
   if (!status) return null;
-  const { said, tool, startedAt } = status;
+  const { said, agent, tool, startedAt } = status;
   const activity = [job.id, job.currentAttemptId, ...status.activity];
 
   return (
@@ -224,7 +233,7 @@ export function LiveAgentStatus({
           className="mt-1.5 h-2 w-2 shrink-0 animate-pulse rounded-full bg-blue-500 motion-reduce:animate-none"
         />
         <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-          <StatusWords said={said} agent={connectionAgentName(job.runtime)} tool={tool} />
+          <StatusWords said={said} agent={agent} tool={tool} />
           <span aria-hidden="true" className="shrink-0">
             ·
           </span>

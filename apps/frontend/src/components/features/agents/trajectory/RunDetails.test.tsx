@@ -8,7 +8,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
   createAgentJob,
-  getAgentAttemptTelemetry,
   getAgentJobUsage,
   type AgentJobApi,
   type AgentJobUsageApi,
@@ -32,15 +31,11 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api/agents', () => ({
   createAgentJob: vi.fn(),
-  getAgentAttemptTelemetry: vi.fn(),
   getAgentJobUsage: vi.fn(),
 }));
 
 beforeEach(() => {
   vi.mocked(getAgentJobUsage).mockReset();
-  vi.mocked(getAgentAttemptTelemetry)
-    .mockReset()
-    .mockReturnValue(new Promise(() => {}));
   vi.mocked(createAgentJob).mockReset();
   navigation.push.mockReset();
 });
@@ -188,97 +183,6 @@ describe('RunDetails', () => {
     expect(within(summary).getByRole('heading', { name: 'Completed' })).toBeInTheDocument();
     expect(within(summary).getByText('2m')).toBeInTheDocument();
     expect(screen.getByText('qwen-test')).toBeInTheDocument();
-  });
-
-  it('draws the loaded turn’s measurements under its overview, from its last attempt, and the table they open', async () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    vi.mocked(getAgentAttemptTelemetry).mockImplementation(async (_jobId, attemptId) => ({
-      attempt_id: attemptId,
-      attempt_no: 2,
-      continuity_mode: null,
-      context_status: null,
-      duration_ms: 30_000,
-      resources: null,
-    }));
-    const call = (id: string, attemptNo: number): AgentJob['events'][number] => ({
-      kind: 'tool_use',
-      tool: 'Bash',
-      detail: `npm test -- ${id}`,
-      id,
-      attemptNo,
-    });
-    const loaded: AgentJob = {
-      ...CURRENT_JOB,
-      attempts: [
-        { id: 10, no: 1, status: 'superseded' },
-        { id: 11, no: 2, status: 'finished' },
-      ],
-      events: [call('first', 1), call('second', 2), call('third', 2)],
-    };
-    const { rerender } = renderPanel(
-      <RunDetails
-        jobId="ajob_1"
-        turnNo={7}
-        tab="overview"
-        fallback={loaded}
-        events={[]}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
-
-    // The last attempt's own figures: its time, and its two calls of three.
-    const line = (await screen.findByText('This run')).parentElement!;
-    await waitFor(() => expect(line).toHaveTextContent('This run30s·2 tool calls'));
-    expect(getAgentAttemptTelemetry).toHaveBeenCalledWith('ajob_1', 11, expect.any(AbortSignal));
-    expect(getAgentAttemptTelemetry).toHaveBeenCalledTimes(1);
-    // After the summary the panel opens on, in the same tab.
-    const summary = screen.getByRole('region', { name: 'Run 7 summary' });
-    expect(summary.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole('tabpanel')).toContainElement(line);
-
-    const count = within(line).getByRole('button', { name: '2 tool calls' });
-    expect(count).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(count);
-    const table = screen.getByRole('region', { name: 'Tool call measurements' });
-    expect(within(table).getAllByRole('row')).toHaveLength(3);
-    expect(within(line).getByRole('button', { name: 'Hide' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-
-    // The other tabs do not repeat them.
-    rerender(
-      <AgentReadProvider>
-        <RunDetails
-          jobId="ajob_1"
-          turnNo={7}
-          tab="usage"
-          fallback={loaded}
-          events={[]}
-          onOpenGitDiff={vi.fn()}
-        />
-      </AgentReadProvider>,
-    );
-    expect(screen.queryByText('This run')).not.toBeInTheDocument();
-  });
-
-  it('draws no measurements for a turn the page has not loaded', () => {
-    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    renderPanel(
-      <RunDetails
-        jobId="ajob_0"
-        turnNo={2}
-        tab="overview"
-        job={HISTORY_JOB}
-        fallback={{ ...CURRENT_JOB, attempts: [{ id: 11, no: 1, status: 'finished' }] }}
-        events={[]}
-        onOpenGitDiff={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByRole('region', { name: 'Run 2 summary' })).toBeInTheDocument();
-    expect(screen.queryByText('This run')).not.toBeInTheDocument();
-    expect(getAgentAttemptTelemetry).not.toHaveBeenCalled();
   });
 
   it('never borrows status, failure, or metadata from another turn when a historical row is missing', () => {

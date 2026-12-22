@@ -4,6 +4,11 @@
 import type { conversationActivityEn } from './conversationActivity';
 
 export const conversationActivityZhCN: Record<keyof typeof conversationActivityEn, string> = {
+  'threadStats.region': '任务总计',
+  'threadStats.elapsed': '耗时 {duration}',
+  'threadStats.title':
+    '本任务的全部运行：各次运行从开始到结束的耗时之和，以及轨迹列出的工具调用数。token、缓存命中和耗时分布在“上下文”中。',
+
   'turnFooter.peakMemory': '峰值内存',
   'turnFooter.network': '网络',
   'turnFooter.notAvailable': '不可用',
@@ -36,7 +41,6 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'turnFooter.partial': '用量不完整',
   'turnFooter.partialDetail': '只有本次运行 {percent}% 的时间有用量数据，实际用量可能更高。',
   'turnFooter.hide': '收起',
-  'turnFooter.thisRun': '本次运行',
   'turnFooter.toolCalls.one': '{count} 次工具调用',
   'turnFooter.toolCalls.other': '{count} 次工具调用',
   'turnFooter.processDetails': '进程详情',
@@ -44,10 +48,6 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'turnFooter.attemptUnavailable': '无法加载本次运行的详情。',
 
   'activityWindow.title': '待办和子 Agent',
-  'activityWindow.maximize': '最大化待办和子 Agent',
-  'activityWindow.restore': '还原待办和子 Agent',
-  'activityWindow.maximizeTitle': '最大化',
-  'activityWindow.restoreTitle': '还原 · Esc',
   'activityWindow.close': '关闭待办和子 Agent',
   'activityWindow.details': '待办和子 Agent 详情',
   'activityWindow.tasksOverview': '待办概览',
@@ -58,19 +58,7 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'activityWindow.switch': '切换到子 Agent：{title}',
   'activityWindow.switchTitle': '切换到此子 Agent',
   'activityWindow.stateNotRecorded': '未记录 Agent 状态',
-  'activityWindow.move': '移动待办和子 Agent',
-  'activityWindow.moveTitle': '拖动或用方向键移动 · 双击复位',
-  'activityWindow.restoreHint': '双击还原',
-  'activityWindow.resize': '从{edge}调整待办和子 Agent 的大小',
-  'activityWindow.resizeTitle': '拖动或用方向键调整大小',
-  'activityWindow.edge.top': '顶部',
-  'activityWindow.edge.right': '右侧',
-  'activityWindow.edge.bottom': '底部',
-  'activityWindow.edge.left': '左侧',
-  'activityWindow.edge.topRight': '右上角',
-  'activityWindow.edge.bottomRight': '右下角',
-  'activityWindow.edge.bottomLeft': '左下角',
-  'activityWindow.edge.topLeft': '左上角',
+  'activityWindow.resize': '调整待办和子 Agent 宽度',
 
   'liveStatus.region': 'Agent 状态',
   'liveStatus.elapsed': '当前活动已用时间',
@@ -162,6 +150,7 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'toolActivity.prompt': '提示词',
   'toolActivity.message': '消息',
   'toolActivity.tasksDone': '已标记完成 {completed}/{total}',
+  'toolActivity.tasksProgress': '{completed}/{total}',
   'toolActivity.description': '描述',
   'toolActivity.owner': '负责人',
   'toolActivity.blockedBy': '受阻于',

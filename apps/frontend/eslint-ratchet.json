@@ -119,8 +119,7 @@
       "files": [
         "src/components/features/agents/composer/ComposerPlusMenu.tsx",
         "src/components/features/agents/composer/PendingMessageQueue.tsx",
-        "src/components/features/agents/conversation/ToolActivityDetails.tsx",
-        "src/components/features/agents/trajectory/TrajectoryView.tsx"
+        "src/components/features/agents/conversation/ToolActivityDetails.tsx"
       ],
       "rules": {
         "complexity": ["error", 23]
@@ -155,11 +154,18 @@
     {
       "files": [
         "src/components/features/agents/mcp/McpAddDialog.tsx",
-        "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
-        "src/components/features/agents/conversation/TurnFooter.tsx"
+        "src/components/features/agents/environment/WorkspaceEnvironment.tsx"
       ],
       "rules": {
         "complexity": ["error", 27]
+      }
+    },
+    {
+      "files": [
+        "src/components/features/agents/conversation/TurnFooter.tsx"
+      ],
+      "rules": {
+        "complexity": ["error", 25]
       }
     },
     {
@@ -240,7 +246,7 @@
     {
       "files": ["src/components/features/agents/job-detail/JobComposer.tsx"],
       "rules": {
-        "complexity": ["error", 35]
+        "complexity": ["error", 34]
       }
     },
     {

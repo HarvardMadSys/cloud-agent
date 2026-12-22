@@ -42,6 +42,25 @@ export function applyStepFilter(
   return filter === null ? steps : steps.filter((step) => matchesFilter(step, filter));
 }
 
+/**
+ * The rows the list draws for the `matches` among `steps`: each match with the
+ * step before and the step after it, once where two matches share one.
+ * `context` holds the keys of the steps that are there only for a match beside
+ * them. The counts and the keys that move the selection go by the matches.
+ */
+export function withContext(
+  steps: TrajectoryStep[],
+  matches: TrajectoryStep[],
+): { shown: TrajectoryStep[]; context: ReadonlySet<string> } {
+  if (matches.length === steps.length) return { shown: steps, context: new Set() };
+  const kept = new Set(matches.map((step) => step.key));
+  const isKept = (index: number) =>
+    index >= 0 && index < steps.length && kept.has(steps[index].key);
+  const shown = steps.filter((_, at) => isKept(at) || isKept(at - 1) || isKept(at + 1));
+  const context = new Set(shown.filter((step) => !kept.has(step.key)).map((step) => step.key));
+  return { shown, context };
+}
+
 export function filterCounts(steps: TrajectoryStep[]): Record<StepFilter, number> {
   const counts: Record<StepFilter, number> = { errors: 0, input: 0, model: 0, tools: 0, other: 0 };
   for (const step of steps) {

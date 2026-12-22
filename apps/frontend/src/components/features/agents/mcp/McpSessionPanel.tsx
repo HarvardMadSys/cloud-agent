@@ -653,7 +653,7 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
           asking, unless you deny a tool below.
         </p>
         {notice ? (
-          <p role="status" className="mt-3 text-sm text-emerald-700 dark:text-emerald-400">
+          <p role="status" className="mt-3 text-sm text-status-success">
             {notice}
           </p>
         ) : null}

@@ -179,7 +179,10 @@ beforeEach(() => {
   vi.stubGlobal(
     'matchMedia',
     vi.fn((query: string) => ({
-      matches: wide && query === '(min-width: 1024px)',
+      matches:
+        query === '(min-width: 1024px)'
+          ? wide
+          : query === 'not all and (min-width: 1024px)' && !wide,
       media: query,
       onchange: null,
       addListener: vi.fn(),
@@ -209,8 +212,7 @@ function renderPage() {
     transcript: () => screen.getByRole('region', { name: 'Task progress' }),
     pane: () => screen.queryByRole('region', { name: 'Subagents' }),
     activity: () => screen.queryByRole('region', { name: 'To-dos and subagents' }),
-    /** The window opens only when the reader asks, from the header's toggle. */
-    openActivity: () =>
+    showActivity: () =>
       fireEvent.click(screen.getByRole('button', { name: 'Show to-dos and subagents' })),
   };
 }
@@ -256,7 +258,7 @@ describe('the subagent pane', () => {
     expect(backend).toHaveTextContent('src/models.py');
   });
 
-  it('takes the subagents’ work from the transcript and the window while it shows', async () => {
+  it('takes the subagents’ work from the transcript while it shows', async () => {
     const page = renderPage();
 
     // The launches and the main agent's own work stay in Chat.
@@ -265,13 +267,8 @@ describe('the subagent pane', () => {
     expect(page.transcript()).toHaveTextContent('Both reviews are done.');
     expect(page.transcript()).not.toHaveTextContent('src/auth.py');
     expect(page.transcript()).not.toHaveTextContent('src/form.tsx');
-    // The window keeps the plan; the pane has the subagents.
-    page.openActivity();
-    const activity = page.activity()!;
-    expect(within(activity).getByRole('region', { name: 'To-dos overview' })).toBeVisible();
-    expect(
-      within(activity).queryByRole('region', { name: 'Subagents overview' }),
-    ).not.toBeInTheDocument();
+    // The To-dos and subagents pane waits to be asked for.
+    expect(page.activity()).not.toBeInTheDocument();
 
     fireEvent.click(within(page.pane()!).getByRole('button', { name: 'Close subagents' }));
     expect(page.pane()).not.toBeInTheDocument();
@@ -281,9 +278,6 @@ describe('the subagent pane', () => {
     // Closed, everything is where it was before the pane.
     expect(page.transcript()).toHaveTextContent('src/auth.py');
     expect(page.transcript()).toHaveTextContent('src/form.tsx');
-    expect(
-      within(page.activity()!).getByRole('region', { name: 'Subagents overview' }),
-    ).toBeVisible();
 
     fireEvent.click(toggle);
     expect(boxes(page.pane()!)).toHaveLength(2);
@@ -327,28 +321,80 @@ describe('the subagent pane', () => {
     expect(screen.getByRole('button', { name: 'Hide subagents (2)' })).toBeInTheDocument();
   });
 
-  it('leaves the subagents to the window where the page is too narrow for it', () => {
+  it('leaves the subagents to the to-dos sheet where the page is too narrow for it', () => {
     wide = false;
     const page = renderPage();
 
     expect(page.pane()).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /subagents \(\d+\)$/ })).not.toBeInTheDocument();
-    page.openActivity();
-    expect(
-      within(page.activity()!).getByRole('region', { name: 'Subagents overview' }),
-    ).toBeVisible();
     expect(page.transcript()).toHaveTextContent('src/auth.py');
+    page.showActivity();
+    const sheet = screen.getByRole('dialog', { name: 'To-dos and subagents' });
+    expect(within(sheet).getByRole('region', { name: 'Subagents overview' })).toBeVisible();
   });
 });
 
-describe('the to-dos and subagents window', () => {
-  const WINDOW = { name: 'To-dos and subagents' };
+/** What this browser has stored, key by key. */
+function saved(): Record<string, string | null> {
+  const entries: Record<string, string | null> = {};
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index)!;
+    entries[key] = localStorage.getItem(key);
+  }
+  return entries;
+}
 
-  it('stays closed until asked, and closes when the reader switches views', () => {
+describe('the to-dos and subagents pane', () => {
+  it('takes the right-hand region from the subagent pane and gives it back', () => {
     const page = renderPage();
-    // Recorded to-dos never open the window over the agent's output.
+    expect(page.pane()).toBeInTheDocument();
+
+    page.showActivity();
+    expect(page.pane()).not.toBeInTheDocument();
+    const activity = page.activity()!;
+    expect(within(activity).getByRole('region', { name: 'To-dos overview' })).toBeVisible();
+    expect(within(activity).getByRole('region', { name: 'Subagents overview' })).toBeVisible();
+    // Its subagents' calls are back in the transcript while their pane is away.
+    expect(page.transcript()).toHaveTextContent('src/auth.py');
+    expect(screen.getByRole('button', { name: 'Show subagents (2)' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+
+    // Taking the region back closes this pane and stores nothing.
+    const before = saved();
+    fireEvent.click(screen.getByRole('button', { name: 'Show subagents (2)' }));
     expect(page.activity()).not.toBeInTheDocument();
-    page.openActivity();
+    expect(boxes(page.pane()!)).toHaveLength(2);
+    expect(page.transcript()).not.toHaveTextContent('src/auth.py');
+    expect(saved()).toEqual(before);
+  });
+
+  it('starts closed on every task, and closing it hands focus to its toggle', async () => {
+    let page = renderPage();
+    expect(page.activity()).not.toBeInTheDocument();
+
+    page.showActivity();
+    expect(page.activity()).toBeVisible();
+    cleanup();
+    // The next task opens without it, whatever the reader did on this one.
+    page = renderPage();
+    expect(page.activity()).not.toBeInTheDocument();
+
+    page.showActivity();
+    fireEvent.click(
+      within(page.activity()!).getByRole('button', { name: 'Close to-dos and subagents' }),
+    );
+    expect(page.activity()).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Show to-dos and subagents' })).toHaveFocus(),
+    );
+    expect(saved()).not.toHaveProperty('agents.activity.open');
+  });
+
+  it('closes when the reader leaves Chat', () => {
+    const page = renderPage();
+    page.showActivity();
     expect(page.activity()).toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
@@ -358,26 +404,57 @@ describe('the to-dos and subagents window', () => {
 
     // Opened over the Trajectory, it stays open when it switches to Chat itself.
     fireEvent.click(screen.getByRole('button', { name: 'trajectory' }));
-    page.openActivity();
+    page.showActivity();
     expect(page.activity()).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'chat' }));
     expect(page.activity()).toBeVisible();
   });
 
-  it('restores a maximized window on Escape before closing it', () => {
-    const page = renderPage();
-    page.openActivity();
+  it('resizes from its seam between 300 and 640px, and keeps the width', () => {
+    // Wide enough that the pane's own maximum is the bound, not half the window.
+    vi.stubGlobal('innerWidth', 1600);
+    let page = renderPage();
+    page.showActivity();
+    const pane = () => page.activity()!.style.getPropertyValue('--job-activity-width');
+    const seam = () => screen.getByRole('separator', { name: 'Resize to-dos and subagents' });
+    expect(seam()).toHaveAttribute('aria-valuenow', '360');
+    expect(seam()).toHaveAttribute('aria-valuemin', '300');
+    expect(seam()).toHaveAttribute('aria-valuemax', '640');
 
-    const panel = screen.getByRole('region', WINDOW);
-    fireEvent.click(within(panel).getByRole('button', { name: 'Maximize to-dos and subagents' }));
-    const restore = within(panel).getByRole('button', { name: 'Restore to-dos and subagents' });
-    restore.focus();
-    fireEvent.keyDown(restore, { key: 'Escape' });
-    expect(panel).toBeInTheDocument();
-    expect(panel).not.toHaveAttribute('data-maximized');
+    // The pane is on the right, so ArrowLeft widens it.
+    fireEvent.keyDown(seam(), { key: 'ArrowLeft' });
+    expect(seam()).toHaveAttribute('aria-valuenow', '376');
+    expect(pane()).toBe('376px');
+    fireEvent.keyDown(seam(), { key: 'ArrowRight', shiftKey: true });
+    expect(seam()).toHaveAttribute('aria-valuenow', '312');
+    fireEvent.keyDown(seam(), { key: 'ArrowRight' });
+    fireEvent.keyDown(seam(), { key: 'ArrowRight' });
+    expect(seam()).toHaveAttribute('aria-valuenow', '300');
+    fireEvent.keyDown(seam(), { key: 'Home' });
+    fireEvent.keyDown(seam(), { key: 'ArrowLeft' });
+    expect(seam()).toHaveAttribute('aria-valuenow', '640');
+    fireEvent.keyDown(seam(), { key: 'ArrowRight', shiftKey: true });
+    expect(localStorage.getItem('agents.activity.width')).toBe('576');
 
-    const maximize = within(panel).getByRole('button', { name: 'Maximize to-dos and subagents' });
-    fireEvent.keyDown(maximize, { key: 'Escape' });
+    // The width is the reader's for the next task; the pane still starts closed.
+    cleanup();
+    page = renderPage();
     expect(page.activity()).not.toBeInTheDocument();
+    page.showActivity();
+    expect(pane()).toBe('576px');
+    expect(seam()).toHaveAttribute('aria-valuenow', '576');
+  });
+
+  it('opens as a sheet on a narrow page', async () => {
+    wide = false;
+    const page = renderPage();
+    expect(screen.queryByRole('dialog', { name: 'To-dos and subagents' })).not.toBeInTheDocument();
+
+    page.showActivity();
+    const sheet = screen.getByRole('dialog', { name: 'To-dos and subagents' });
+    expect(sheet).toHaveAttribute('aria-modal', 'true');
+    await waitFor(() => expect(sheet).toHaveFocus());
+    fireEvent.keyDown(sheet, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'To-dos and subagents' })).not.toBeInTheDocument();
   });
 });

@@ -279,14 +279,14 @@ describe('describeActor', () => {
       actor_label: 'juncheng',
     });
     expect(describeActor(other, '01KQHVXBB167G0EJ')).toEqual({
-      label: 'juncheng (01KQGM0E…)',
+      label: 'juncheng (…EG598F)',
       title: '01KQGM0E6VEG598F',
     });
     const gone = { ...other, actor_label: null, actor_deleted: true };
-    expect(describeActor(gone, null).label).toBe('Unnamed user (01KQGM0E…), since closed');
+    expect(describeActor(gone, null).label).toBe('Unnamed user (…EG598F), since closed');
     // An erased account keeps the closed state; the second flag names it erased.
     expect(describeActor({ ...gone, actor_erased: true }, null).label).toBe(
-      'Unnamed user (01KQGM0E…), since erased',
+      'Unnamed user (…EG598F), since erased',
     );
   });
 
@@ -296,10 +296,19 @@ describe('describeActor', () => {
       actor_type: 'break_glass',
       actor_account_id: null,
     });
-    expect(describeActor(token, 'u-1')).toMatchObject({ label: 'Admin token', tone: 'alert' });
+    expect(describeActor(token, 'u-1')).toMatchObject({
+      label: 'Shared recovery token',
+      warning: 'No person attached',
+      tone: 'alert',
+    });
     expect(describeActor({ ...token, actor_id: 'operator:realtmxi' }, 'u-1').label).toBe(
       'Operator realtmxi',
     );
+    expect(describeActor({ ...token, actor_id: 'first-run-setup' }, 'u-1')).toEqual({
+      label: 'First-run setup',
+      title: 'Access that belongs to no account',
+      tone: 'alert',
+    });
     expect(
       describeActor(
         { ...token, actor_id: 'service:deploy-pipeline', actor_type: 'service' },
@@ -318,6 +327,80 @@ describe('describeActor', () => {
   });
 });
 
+describe('named admin tokens', () => {
+  const viewer = '01KQHVXBB167G0EJ';
+  const owner = '01KQGM0E6VEG598F';
+  const byToken = entry('agent.runner_host.drain', null, {
+    actor_id: 'token:atk_01KQ',
+    actor_type: 'named_token',
+    actor_account_id: null,
+    actor_label: 'ada',
+    actor_token: { id: 'atk_01KQ', name: 'deploy-bot', owner_account_id: '01KQGM0E6VEG598F' },
+  });
+
+  it('names the token and the administrator who owns it', () => {
+    expect(describeActor(byToken, viewer)).toEqual({
+      label: 'Admin token · deploy-bot',
+      token: 'deploy-bot',
+      note: 'owned by ada (…EG598F)',
+      title: 'token:atk_01KQ',
+      owner: { name: 'ada (…EG598F)', id: '01KQGM0E6VEG598F' },
+    });
+    expect(describeActor(byToken, owner).note).toBe('owned by you');
+    expect(describeActor({ ...byToken, actor_deleted: true }, null).note).toBe(
+      'owned by ada (…EG598F), since closed',
+    );
+    expect(describeActor({ ...byToken, actor_deleted: true, actor_erased: true }, null).note).toBe(
+      'owned by ada (…EG598F), since erased',
+    );
+  });
+
+  it('falls back to the id when the token cannot be found', () => {
+    const lost = { ...byToken, actor_label: null, actor_token: null };
+    expect(describeActor(lost, null)).toMatchObject({
+      label: 'Admin token · atk_01KQ',
+      note: 'owned by an account',
+      owner: { id: null },
+    });
+  });
+
+  it('says what was done with the tokens', () => {
+    const owner = { target_user_id: '01KQGM0E6VEG598F', subject_label: 'ada' };
+    expect(
+      describeAuditEntry(
+        entry('agent.admin_token.create', { name: 'deploy-bot', scope: 'deploy' }, owner),
+      ),
+    ).toBe('Created admin token deploy-bot with the deploy scope, owned by ada (…EG598F)');
+    expect(
+      describeAuditEntry(entry('agent.admin_token.revoke', { name: 'deploy-bot' }, owner)),
+    ).toBe('Revoked admin token deploy-bot, owned by ada (…EG598F)');
+    expect(
+      describeAuditEntry(
+        entry('agent.admin_token.shared_use', {
+          method: 'GET',
+          route: '/admin/agent/runner-hosts',
+          window_s: 3600,
+        }),
+      ),
+    ).toBe(
+      'Used the shared recovery token for GET /admin/agent/runner-hosts. Further uses from the same address in the next hour are not listed',
+    );
+    // Behind a proxy or a tunnel the row stands for one User-Agent at the address.
+    expect(
+      describeAuditEntry(
+        entry('agent.admin_token.shared_use', {
+          method: 'GET',
+          route: '/admin/agent/runner-hosts',
+          window_s: 3600,
+          user_agent_hash: '3f1c0a5e9b2d4c71',
+        }),
+      ),
+    ).toBe(
+      'Used the shared recovery token for GET /admin/agent/runner-hosts. Further uses from the same address and User-Agent in the next hour are not listed',
+    );
+  });
+});
+
 describe('accounts', () => {
   const about = {
     target_type: 'account',
@@ -329,10 +412,10 @@ describe('accounts', () => {
 
   it('says which account an administrator decided about', () => {
     expect(describeAuditEntry(entry('agent.local_account.approve', {}, about))).toBe(
-      'Approved alice@example.com (01M6DMPE…)',
+      'Approved alice@example.com (…045CW6)',
     );
     expect(describeAuditEntry(entry('agent.local_account.grant_admin', {}, about))).toBe(
-      'Made alice@example.com (01M6DMPE…) an administrator',
+      'Made alice@example.com (…045CW6) an administrator',
     );
     expect(
       describeAuditEntry(
@@ -342,79 +425,79 @@ describe('accounts', () => {
           { ...about, subject_deleted: true, subject_erased: true },
         ),
       ),
-    ).toBe('Erased alice@example.com (01M6DMPE…) and all of its data');
+    ).toBe('Erased alice@example.com (…045CW6) and all of its data');
     expect(describeAuditEntry(entry('agent.local_account.signup', {}, about))).toBe(
-      'alice@example.com (01M6DMPE…) signed up',
+      'alice@example.com (…045CW6) signed up',
     );
   });
 
   it('words the stored delete and resume as Close and Reopen, old rows included', () => {
     // The action keys stay as stored; only the sentence names them as the console does.
     expect(describeAuditEntry(entry('agent.local_account.delete', {}, about))).toBe(
-      'Closed account alice@example.com (01M6DMPE…)',
+      'Closed account alice@example.com (…045CW6)',
     );
     expect(
       describeAuditEntry(
         entry('agent.local_account.delete', {}, { ...about, subject_deleted: true }),
       ),
-    ).toBe('Closed account alice@example.com (01M6DMPE…)');
+    ).toBe('Closed account alice@example.com (…045CW6)');
     expect(describeAuditEntry(entry('agent.local_account.resume', {}, about))).toBe(
-      'Reopened account alice@example.com (01M6DMPE…)',
+      'Reopened account alice@example.com (…045CW6)',
     );
     expect(describeAuditEntry(entry('agent.local_account.self_delete', {}, about))).toBe(
-      'alice@example.com (01M6DMPE…) closed its own account',
+      'alice@example.com (…045CW6) closed its own account',
     );
     // Any other row about an account closed since says so.
     expect(
       describeAuditEntry(
         entry('agent.local_account.approve', {}, { ...about, subject_deleted: true }),
       ),
-    ).toBe('Approved alice@example.com (01M6DMPE…), since closed');
+    ).toBe('Approved alice@example.com (…045CW6), since closed');
   });
 
   it('says erased, not closed, for an account erased since', () => {
     // Erasure keeps the stored `deleted` state, so `subject_erased` tells the two apart.
     const erased = { ...about, subject_deleted: true, subject_erased: true };
     expect(describeAuditEntry(entry('agent.local_account.suspend', {}, erased))).toBe(
-      'Suspended alice@example.com (01M6DMPE…), since erased',
+      'Suspended alice@example.com (…045CW6), since erased',
     );
     // Closing does not say the account was erased later; this adds it.
     expect(describeAuditEntry(entry('agent.local_account.delete', {}, erased))).toBe(
-      'Closed account alice@example.com (01M6DMPE…), since erased',
+      'Closed account alice@example.com (…045CW6), since erased',
     );
     expect(
       describeAuditEntry(entry('agent.sandbox.delete.requested', { sandbox_id: 'asbx_1' }, erased)),
-    ).toContain('alice@example.com (01M6DMPE…), since erased');
+    ).toContain('alice@example.com (…045CW6), since erased');
     expect(accountName('01M6DMPERW045CW6', 'alice', since(true, true))).toBe(
-      'alice (01M6DMPE…), since erased',
+      'alice (…045CW6), since erased',
     );
     expect(accountName('01M6DMPERW045CW6', 'alice', since(true, false))).toBe(
-      'alice (01M6DMPE…), since closed',
+      'alice (…045CW6), since closed',
     );
-    expect(accountName('01M6DMPERW045CW6', 'alice', since())).toBe('alice (01M6DMPE…)');
+    expect(accountName('01M6DMPERW045CW6', 'alice', since())).toBe('alice (…045CW6)');
   });
 
   it('calls an account with no recorded name Unnamed user, keeping its short id', () => {
-    expect(accountName('01M6DMPERW045CW6', null)).toBe('Unnamed user (01M6DMPE…)');
-    expect(accountName('01M6DMPERW045CW6', '')).toBe('Unnamed user (01M6DMPE…)');
+    expect(accountName('01M6DMPERW045CW6', null)).toBe('Unnamed user (…045CW6)');
+    expect(accountName('01M6DMPERW045CW6', '')).toBe('Unnamed user (…045CW6)');
     expect(describeAuditEntry(entry('agent.local_account.suspend', {}, nameless))).toBe(
-      'Suspended Unnamed user (01M6DMPE…)',
+      'Suspended Unnamed user (…045CW6)',
     );
     expect(accountName(null, null)).toBe('an account');
   });
 
   it('says an account removed its phone number', () => {
     expect(describeAuditEntry(entry('agent.local_account.remove_phone', {}, about))).toBe(
-      'alice@example.com (01M6DMPE…) removed its phone number',
+      'alice@example.com (…045CW6) removed its phone number',
     );
   });
 
   it('says an account linked or unlinked a sign-in provider', () => {
     expect(describeAuditEntry(entry('agent.local_account.link_provider', {}, about))).toBe(
-      'alice@example.com (01M6DMPE…) linked a sign-in provider',
+      'alice@example.com (…045CW6) linked a sign-in provider',
     );
     expect(describeAuditEntry(entry('agent.local_account.unlink_provider', {}, about))).toBe(
-      'alice@example.com (01M6DMPE…) unlinked a sign-in provider',
+      'alice@example.com (…045CW6) unlinked a sign-in provider',
     );
   });
 

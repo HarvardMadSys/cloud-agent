@@ -150,6 +150,16 @@ describe('a task whose sandbox stopped for inactivity', () => {
     expect(note).toHaveTextContent(/Your next message restarts it with its files and conversation/);
     expect(messageBox()).toBeEnabled();
     expect(messageBox()).toHaveAccessibleDescription(expect.stringContaining(note.textContent!));
+    // Shown once the reader starts writing; until then it only describes the box.
+    expect(note).toHaveClass('sr-only');
+    // Spaces are not writing.
+    fireEvent.change(messageBox()!, { target: { value: '  ' } });
+    expect(screen.getByText(ASLEEP)).toHaveClass('sr-only');
+    fireEvent.change(messageBox()!, { target: { value: 'Carry on' } });
+    expect(screen.getByText(ASLEEP)).not.toHaveClass('sr-only');
+    // Once shown it stays, so clearing the draft does not move the transcript.
+    fireEvent.change(messageBox()!, { target: { value: '' } });
+    expect(screen.getByText(ASLEEP)).not.toHaveClass('sr-only');
     expect(screen.queryByText('Run stopped')).toBeNull();
     expect(continueLink()).toBeNull();
   });

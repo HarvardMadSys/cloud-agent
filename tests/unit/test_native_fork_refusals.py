@@ -1,0 +1,174 @@
+"""A native fork refuses what it cannot make, and trusts only a finished journal.
+
+These pin the paths the fork's own tests do not reach: a request refused before
+anything is journaled, a journal that is already ready, a journal a crash left
+preparing for a runtime that cannot be recovered, and a runtime that answers
+with the source's own session.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from tests.support.owners import launch_connection
+from tests.support.supervisor_stand_ins import StandInManager
+
+from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
+from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+
+_OPERATION = "fork-operation"
+
+
+def _spec() -> ChatSandboxSpec:
+    return ChatSandboxSpec(
+        thread_id="athr_source",
+        sandbox_id="asbx_shared",
+        generation=1,
+        runtime_id="claude-code",
+        runtime_version="2.1.220",
+        sandbox_image_digest="sha256:image",
+        resident_slot_capacity=4,
+    )
+
+
+def _launch(thread_id: str, *, native_session_id: str | None, slot: int) -> ResidentLaunch:
+    return ResidentLaunch(
+        thread_id=thread_id,
+        runtime_id="claude-code",
+        runtime_version="2.1.220",
+        native_session_id=native_session_id,
+        model="glm-5.1",
+        reasoning_effort=None,
+        credential="provider-key",
+        slot_id=slot,
+        residency_generation=slot + 1,
+        **launch_connection("claude-code"),
+    )
+
+
+def _source(launch: ResidentLaunch, fork: Any = None) -> Any:
+    return SimpleNamespace(
+        native_session_id="native-source",
+        launch=launch,
+        session=SimpleNamespace(fork_native=fork),
+        close=lambda: None,
+    )
+
+
+def _journal(state: str, **extra: object) -> dict[str, object]:
+    return {
+        "operation_id": _OPERATION,
+        "sandbox_id": "asbx_shared",
+        "sandbox_generation": 1,
+        "runtime_id": "claude-code",
+        "runtime_version": "2.1.220",
+        "source_session_id": "native-source",
+        "source_native_turn_no": 1,
+        "target_thread_id": "athr_child",
+        "target_slot_id": 2,
+        "state": state,
+        **extra,
+    }
+
+
+@pytest.fixture
+def factory(monkeypatch: pytest.MonkeyPatch) -> tuple[ResidentTransportFactory, list[Any]]:
+    """A factory whose journal is in memory: reads are queued, writes are kept."""
+    factory = ResidentTransportFactory(StandInManager())  # type: ignore[arg-type]
+    writes: list[Any] = []
+    monkeypatch.setattr(factory, "_read_fork_journal", lambda *_args: None)
+    monkeypatch.setattr(
+        factory, "_write_fork_journal", lambda _spec, _operation, value: writes.append(value)
+    )
+    return factory, writes
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"runtime_version": "2.1.221"}, "cannot change runtime version"),
+        ({"credential": None}, "needs a residency credential"),
+    ],
+)
+def test_a_fork_that_cannot_be_made_is_refused_before_it_is_journaled(
+    factory: tuple[ResidentTransportFactory, list[Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    change: dict[str, object],
+    reason: str,
+) -> None:
+    transport, writes = factory
+    read: list[str] = []
+    monkeypatch.setattr(transport, "_read_fork_journal", lambda *_args: read.append("read"))
+    source = _source(_launch("athr_source", native_session_id="native-source", slot=0))
+    target = replace(_launch("athr_child", native_session_id=None, slot=2), **change)
+
+    with pytest.raises(DriverError, match=reason):
+        transport.fork_native(_spec(), source, _OPERATION, target, 1)
+
+    assert read == []
+    assert writes == []
+
+
+def test_a_ready_journal_returns_its_child_without_forking_again(
+    factory: tuple[ResidentTransportFactory, list[Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transport, writes = factory
+    monkeypatch.setattr(
+        transport,
+        "_read_fork_journal",
+        lambda *_args: _journal("ready", target_session_id="native-child"),
+    )
+    source = _source(_launch("athr_source", native_session_id="native-source", slot=0))
+    target = _launch("athr_child", native_session_id=None, slot=2)
+
+    assert transport.fork_native(_spec(), source, _OPERATION, target, 1) == "native-child"
+    assert writes == []
+
+
+def test_a_preparing_journal_is_refused_for_a_runtime_that_cannot_recover_it(
+    factory: tuple[ResidentTransportFactory, list[Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transport, writes = factory
+    monkeypatch.setattr(transport, "_read_fork_journal", lambda *_args: _journal("preparing"))
+    source = _source(_launch("athr_source", native_session_id="native-source", slot=0))
+    target = _launch("athr_child", native_session_id=None, slot=2)
+
+    with pytest.raises(DriverError, match="ambiguous preparing journal"):
+        transport.fork_native(_spec(), source, _OPERATION, target, 1)
+
+    assert writes == []
+
+
+def test_a_fork_that_answers_with_its_own_source_is_never_marked_ready(
+    factory: tuple[ResidentTransportFactory, list[Any]],
+) -> None:
+    transport, writes = factory
+    source = _source(
+        replace(_launch("athr_source", native_session_id="native-source", slot=0), runtime_id="pi"),
+        fork=lambda **_kwargs: "native-source",
+    )
+    target = replace(_launch("athr_child", native_session_id=None, slot=2), runtime_id="pi")
+
+    with pytest.raises(DriverError, match="invalid fork child id"):
+        transport.fork_native(_spec(), source, _OPERATION, target, 1)
+
+    assert [write["state"] for write in writes] == ["preparing"]
+
+
+def test_a_live_runtime_without_a_fork_call_is_refused_after_journaling(
+    factory: tuple[ResidentTransportFactory, list[Any]],
+) -> None:
+    transport, writes = factory
+    source = _source(
+        replace(_launch("athr_source", native_session_id="native-source", slot=0), runtime_id="pi")
+    )
+    target = replace(_launch("athr_child", native_session_id=None, slot=2), runtime_id="pi")
+
+    with pytest.raises(DriverError, match="has no live native fork"):
+        transport.fork_native(_spec(), source, _OPERATION, target, 1)
+
+    assert [write["state"] for write in writes] == ["preparing"]
