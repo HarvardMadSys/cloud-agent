@@ -31,11 +31,11 @@ class TeamRepository(Protocol):
     """Team membership and the invitation flow, fenced per acting account."""
 
     async def create_team(self, actor: str, *, name: str, request_key: str) -> TeamRecord:
-        """Create a team owned by ``actor``; a repeated key returns the same team."""
+        """Create a team owned by ``actor``, with its owner's membership, in one transaction; a repeated key returns the same team."""
         ...
 
     async def list_teams(self, actor: str) -> list[TeamRecord]:
-        """Return the active teams ``actor`` is an active member of."""
+        """Return the active teams ``actor`` is an active member of, by name, then id, so equal names keep a stable order."""
         ...
 
     async def get_team(self, actor: str, team_id: str) -> TeamRecord:
@@ -45,15 +45,18 @@ class TeamRepository(Protocol):
     async def rename_team(
         self, actor: str, team_id: str, *, name: str, expected_revision: int
     ) -> TeamRecord:
-        """Rename at the revision the owner or admin read."""
+        """Rename at the revision the owner or admin read; the same name changes nothing."""
         ...
 
     async def delete_team(self, actor: str, team_id: str, *, expected_revision: int) -> None:
-        """Delete a team at the revision the owner read, closing its invitations."""
+        """Delete a team at the revision the owner read, closing its invitations.
+
+        Nobody can read it or claim its links afterwards.
+        """
         ...
 
     async def list_members(self, actor: str, team_id: str) -> list[MemberRecord]:
-        """Return the team's active members, owner first."""
+        """Return the team's active members, owner first, read in the transaction that confirms ``actor`` is on it."""
         ...
 
     async def leave_team(self, actor: str, team_id: str) -> None:
@@ -67,13 +70,13 @@ class TeamRepository(Protocol):
     async def set_member_role(
         self, actor: str, team_id: str, user_id: str, *, role: MemberRole, expected_revision: int
     ) -> TeamRecord:
-        """Grant or revoke admin as the owner; ownership uses its own transfer flow."""
+        """Grant or revoke admin as the owner, checked under the team lock; ownership uses its own transfer flow."""
         ...
 
     async def transfer_ownership(
         self, actor: str, team_id: str, *, user_id: str, expected_revision: int
     ) -> TeamRecord:
-        """Make an active member the owner and close pending invitations."""
+        """Make an active member the owner and close pending invitations; the old owner stays as a member."""
         ...
 
     async def create_invitation(
@@ -93,7 +96,7 @@ class TeamRepository(Protocol):
         ...
 
     async def list_invitations(self, actor: str, team_id: str) -> list[InvitationRecord]:
-        """Return all actionable invitations and recent history; owner or admin."""
+        """Return all actionable invitations and bounded recent history; owner or admin."""
         ...
 
     async def revoke_invitation(self, actor: str, team_id: str, invitation_id: str) -> None:
@@ -101,15 +104,18 @@ class TeamRepository(Protocol):
         ...
 
     async def claim_invitation(self, actor: str, *, token_hash: bytes) -> OwnJoinRequestRecord:
-        """Turn a valid link into ``actor``'s join request; repeating returns it."""
+        """Turn a valid link into ``actor``'s join request; repeating returns it.
+
+        A claimed link becomes the claimant's alone.
+        """
         ...
 
     async def list_own_join_requests(self, actor: str) -> list[OwnJoinRequestRecord]:
-        """Return ``actor``'s recent join requests across teams."""
+        """Return ``actor``'s join requests of the last 30 days across teams, newest first."""
         ...
 
     async def list_join_requests(self, actor: str, team_id: str) -> list[ApplicantRecord]:
-        """Return the team's pending, unexpired requests; owner or admin."""
+        """Return the team's pending, unexpired requests, oldest first; owner or admin."""
         ...
 
     async def get_join_request(self, actor: str, team_id: str, request_id: str) -> ApplicantRecord:
@@ -119,11 +125,11 @@ class TeamRepository(Protocol):
     async def decide_join_request(
         self, actor: str, team_id: str, request_id: str, *, approve: bool
     ) -> ApplicantRecord:
-        """Approve or decline a pending request; repeating the decision returns it."""
+        """Approve or decline a pending request within the link's lifetime; repeating the decision returns it."""
         ...
 
     async def list_audit_events(
         self, actor: str, team_id: str, *, before: int | None, limit: int
     ) -> list[AuditRecord]:
-        """Return administrative history newest first; owner only."""
+        """Return administrative history newest first, paging backwards from ``before`` (exclusive); owner only."""
         ...
