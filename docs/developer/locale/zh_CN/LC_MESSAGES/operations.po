@@ -4291,15 +4291,14 @@ msgstr ""
 msgid "Faster VM boot settings (opt-in)"
 msgstr "加快虚拟机启动的设置（需显式开启）"
 
-#: ../developer/operations.md:1820
+#: ../developer/operations.md:1827
 msgid ""
-"Two installer settings may shorten the VM boot that every new or resumed "
-"group waits for. Both stay off until they are qualified "
+"Two installer settings change the VM that every new or resumed group "
+"waits for. Both stay off until they are qualified on a bare-metal host "
 "([#1054](https://github.com/HarvardMadSys/cloud-agent/issues/1054)). To "
 "try them on one host:"
 msgstr ""
-"两项安装设置可能缩短每个新建或恢复的组都要等待的虚拟机启动时间。在通过验证之前两者都保持关闭（[#1054](https://github.com/HarvardMadSys"
-"/cloud-agent/issues/1054)）。要在一台主机上试用："
+"两项安装设置会改变每个新建或恢复的组都要等待启动的虚拟机。在裸金属主机上通过验证之前，两者都保持关闭（[#1054](https://github.com/HarvardMadSys/cloud-agent/issues/1054)）。要在一台主机上试用："
 
 #: ../developer/operations.md:1830
 msgid ""
@@ -4343,6 +4342,63 @@ msgstr ""
 "会回读它，并拒绝该目录中的其他文件以及对这个文件的任何改动。不带这些设置的安装会删除该 drop-"
 "in。控制平面对受管主机的自动部署默认会安装前置组件，所以除非再次传入，否则会还原这些设置。虚拟机模板保持关闭，因为它会在租户之间共享内核内存和 "
 "RNG/KASLR 状态；未压缩的调试内核也不提供，因为它会让每个客户机的内核都加载在相同的地址上。"
+
+#: ../developer/operations.md:1857
+msgid ""
+"Measured on a Kata host with nested KVM, with Kata 3.32.0 as this "
+"installer sets it up and a sandbox with 4 GiB and 2 CPUs. Nesting "
+"inflates absolute times, so only the differences between settings carry "
+"over:"
+msgstr ""
+"以下数据测自一台使用嵌套 KVM 的 Kata 主机：Kata 3.32.0 按本安装脚本的方式配置，沙箱为 4 GiB 内存、2 个 "
+"CPU。嵌套虚拟化会拉高绝对耗时，所以只有不同设置之间的差异有参考价值："
+
+#: ../developer/operations.md:1861
+msgid ""
+"A smaller `default_memory` boots faster: 512 MiB instead of 2048 MiB "
+"saved about 0.35 s on a container's whole life (`docker run --rm`) and "
+"0.15–0.4 s on `docker start`. It is the candidate for a new default."
+msgstr ""
+"`default_memory` 越小，启动越快：从 2048 MiB 降到 512 MiB 后，容器的完整生命周期（`docker run "
+"--rm`）快了约 0.35 s，`docker start` 快了 0.15–0.4 s。它是新默认值的候选。"
+
+#: ../developer/operations.md:1864
+msgid ""
+"Static sizing made `docker start` slower: by 0.4–0.65 s at 4 GiB, and "
+"at 12 GiB it took 6.15 s against 3.79 s under hot-plug, because the "
+"guest initializes all of its memory while it boots. Under hot-plug the "
+"container's first process sees only part of its memory, and the rest "
+"comes online 0.7 s (4 GiB) to 2 s (12 GiB) after `docker start` "
+"returns, so the time to full memory is about the same either way. "
+"Static sizing buys memory a process can count on from its start, not a "
+"faster boot."
+msgstr ""
+"静态分配让 `docker start` 变慢：4 GiB 时慢 0.4–0.65 s；12 GiB 时耗时 6.15 s，热插拔只要 "
+"3.79 s。原因是客户机在启动过程中就要初始化全部内存。热插拔时，容器的第一个进程只能看到部分内存，其余内存在 `docker start` "
+"返回后 0.7 s（4 GiB）到 2 s（12 "
+"GiB）内上线，所以两种方式拿到全部内存的时间大致相同。静态分配换来的是进程从一开始就能依赖的内存，而不是更快的启动。"
+
+#: ../developer/operations.md:1871
+msgid ""
+"At 4 GiB of **Container memory**, 256 MiB worked with and without "
+"static sizing. At 12 GiB, 512 MiB with hot-plug and 256 MiB with static "
+"sizing worked, but 256 MiB with hot-plug lost the guest's agent "
+"connection about 50 s after start. Give it about 64 MiB more for every "
+"further 4 GiB."
+msgstr ""
+"**Container memory** 为 4 GiB 时，无论是否静态分配，256 MiB 都能工作。12 GiB 时，热插拔配 512 "
+"MiB、静态分配配 256 MiB 都能工作，但热插拔配 256 MiB 时，客户机的 agent 连接在启动约 50 s "
+"后断开。Container memory 每多 4 GiB，就再多给约 64 MiB。"
+
+#: ../developer/operations.md:1875
+msgid "The guest observer's preflight probe passed under every combination."
+msgstr "客户机观测器的预检探针在所有组合下都通过了。"
+
+#: ../developer/operations.md:1877
+msgid ""
+"A full turn and a bare-metal host were not measured. The defaults "
+"change only after both."
+msgstr "完整的一轮和裸金属主机都还没有测过。两者都通过后才会更改默认值。"
 
 #: ../developer/operations.md:1850
 msgid "Guest networking"

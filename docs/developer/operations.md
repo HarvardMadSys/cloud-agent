@@ -1826,13 +1826,13 @@ start, and marks ambiguous calls partial.
 
 #### Faster VM boot settings (opt-in)
 
-Two installer settings may shorten the VM boot that every new or resumed group
-waits for. Both stay off until they are qualified
+Two installer settings change the VM that every new or resumed group waits for.
+Both stay off until they are qualified on a bare-metal host
 ([#1054](https://github.com/HarvardMadSys/cloud-agent/issues/1054)). To try them
 on one host:
 
 ```bash
-sudo KATA_STATIC_SANDBOX_RESOURCES=true KATA_DEFAULT_MEMORY_MIB=1024 \
+sudo KATA_STATIC_SANDBOX_RESOURCES=true KATA_DEFAULT_MEMORY_MIB=512 \
   deploy/host/setup_kata_runtime.sh
 ```
 
@@ -1855,6 +1855,29 @@ deploy of a managed host installs prerequisites by default, so it reverts the
 settings unless they are passed again. VM templating stays off, because it shares
 kernel memory and RNG/KASLR state across tenants, and so does the uncompressed
 debug kernel, which would boot every guest at the same kernel addresses.
+
+Measured on a Kata host with nested KVM, with Kata 3.32.0 as this installer
+sets it up and a sandbox with 4 GiB and 2 CPUs. Nesting inflates absolute
+times, so only the differences between settings carry over:
+
+- A smaller `default_memory` boots faster: 512 MiB instead of 2048 MiB saved
+  about 0.35 s on a container's whole life (`docker run --rm`) and 0.15–0.4 s
+  on `docker start`. It is the candidate for a new default.
+- Static sizing made `docker start` slower: by 0.4–0.65 s at 4 GiB, and at
+  12 GiB it took 6.15 s against 3.79 s under hot-plug, because the guest
+  initializes all of its memory while it boots. Under hot-plug the container's first process sees only part
+  of its memory, and the rest comes online 0.7 s (4 GiB) to 2 s (12 GiB) after
+  `docker start` returns, so the time to full memory is about the same either
+  way. Static sizing buys memory a process can count on from its start, not a
+  faster boot.
+- At 4 GiB of **Container memory**, 256 MiB worked with and without static
+  sizing. At 12 GiB, 512 MiB with hot-plug and 256 MiB with static sizing
+  worked, but 256 MiB with hot-plug lost the guest's agent connection about
+  50 s after start. Give it about 64 MiB more for every further 4 GiB.
+- The guest observer's preflight probe passed under every combination.
+
+A full turn and a bare-metal host were not measured. The defaults change only
+after both.
 
 #### Guest networking
 
