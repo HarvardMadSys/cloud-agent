@@ -262,6 +262,7 @@ describe('task and delegation activity in the conversation', () => {
     function renderCards(events: AgentThreadEventApi[]) {
       render(
         <ActivityWindow
+          kind="subagents"
           overview={buildActivityOverview(toDisplayJob(job, { events }).events)}
           turnNo={1}
           attemptNo={1}
@@ -269,7 +270,7 @@ describe('task and delegation activity in the conversation', () => {
           onOpenSubagent={() => {}}
         />,
       );
-      return screen.getByRole('region', { name: 'Subagents overview' });
+      return screen.getByRole('region', { name: 'Subagents details' });
     }
 
     it('shows the answer the Agent call returned to the main agent', () => {
@@ -357,6 +358,7 @@ describe('task and delegation activity in the conversation', () => {
     function renderCards(events: AgentThreadEventApi[]) {
       render(
         <ActivityWindow
+          kind="subagents"
           overview={buildActivityOverview(toDisplayJob(job, { events }).events)}
           turnNo={1}
           attemptNo={1}
@@ -364,7 +366,7 @@ describe('task and delegation activity in the conversation', () => {
           onOpenSubagent={() => {}}
         />,
       );
-      return screen.getByRole('region', { name: 'Subagents overview' });
+      return screen.getByRole('region', { name: 'Subagents details' });
     }
 
     function task(content: string) {

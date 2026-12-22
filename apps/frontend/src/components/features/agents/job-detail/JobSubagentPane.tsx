@@ -41,7 +41,7 @@ export function useSubagentPane({
   const { setSubagentsOpen, setWorkspaceOpen, setInspector, setActivityOpen } = panels;
   const { subagents } = overview;
   // It sits beside Chat, so it needs the width for both; on a narrower screen
-  // the To-dos and subagents pane lists them. The workspace, the inspector and
+  // the to-dos and subagents pane lists them. The workspace, the inspector and
   // that pane share the right-hand region with it, and take it while they are
   // open.
   const available = wideLayout && tab === 'chat' && subagents.length > 0;
