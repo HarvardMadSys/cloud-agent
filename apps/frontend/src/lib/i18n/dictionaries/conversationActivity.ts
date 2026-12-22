@@ -158,10 +158,10 @@ export const conversationActivityEn = {
   'toolActivity.foreground': 'Foreground requested',
   'toolActivity.target': 'Agent: {targets}',
   'toolActivity.targets': 'Agents: {targets}',
-  'toolActivity.replyWaiting': "Waiting for the agent's reply…",
-  'toolActivity.replyNotRecorded': "The agent's reply was not recorded.",
+  'toolActivity.replyWaiting': 'Waiting for the agent’s reply…',
+  'toolActivity.replyNotRecorded': 'The agent’s reply was not recorded.',
   'toolActivity.replyBackground':
-    "Started in the background. This call returned only a launch notice, not the agent's reply.",
+    'Started in the background. This call returned only a launch notice, not the agent’s reply.',
   'toolActivity.delegationFailed': 'The delegation call failed.',
   'toolActivity.delegationInterrupted': 'The delegation call was interrupted.',
   'toolActivity.reply': 'Subagent reply',

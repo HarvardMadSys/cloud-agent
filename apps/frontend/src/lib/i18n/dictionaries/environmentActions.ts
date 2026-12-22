@@ -1,6 +1,6 @@
 export const environmentActionsEn = {
   'environment.actionsHelp':
-    "Saved commands you can run with one click from a task's Environment panel, such as running tests or a dev server.",
+    'Saved commands you can run with one click from a task’s Environment panel, such as running tests or a dev server.',
   'environment.noActions': 'No actions yet.',
   'environment.actionName': 'Action name',
   'environment.command': 'Command',

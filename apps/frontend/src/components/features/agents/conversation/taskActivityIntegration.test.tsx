@@ -310,7 +310,7 @@ describe('task and delegation activity in the conversation', () => {
       );
       expect(
         within(cards).getByText(
-          "Started in the background. This call returned only a launch notice, not the agent's reply.",
+          'Started in the background. This call returned only a launch notice, not the agent’s reply.',
         ),
       ).toBeInTheDocument();
       expect(cards).not.toHaveTextContent('Async agent launched successfully');

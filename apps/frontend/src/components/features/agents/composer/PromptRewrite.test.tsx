@@ -543,7 +543,7 @@ it('says an answer with nothing to apply was incomplete', async () => {
   render(<PromptRewrite {...initial} onApply={onApply} />);
   await act(async () => start());
   expect(screen.getByRole('alert')).toHaveTextContent(
-    "The model's answer was incomplete. Please try again.",
+    'The model’s answer was incomplete. Please try again.',
   );
   expect(preview()).not.toBeInTheDocument();
   expect(onApply).not.toHaveBeenCalled();

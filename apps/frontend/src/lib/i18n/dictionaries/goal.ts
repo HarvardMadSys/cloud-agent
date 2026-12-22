@@ -37,7 +37,7 @@ export const goalEn = {
   'goal.pauseExecutionFailed': 'a round failed',
   'goal.pauseCancelled': 'a round was cancelled',
   'goal.pauseReportInvalid': 'the completion report could not be read',
-  'goal.pauseReportUnavailable': "the agent's final message could not be read",
+  'goal.pauseReportUnavailable': 'the agent’s final message could not be read',
   'goal.pauseRuntimeUnsupported': 'this task’s agent cannot report goal progress',
   'goal.pauseContextLost': 'the sandbox context was lost',
   'goal.pauseAccessDenied': 'the repository is no longer accessible',

@@ -2,7 +2,7 @@ import type { integrationsEn } from './integrations';
 
 export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
   'integrations.sourceControl': '代码托管',
-  'integrations.githubDescription': '连接 GitHub，用于在你的仓库上运行任务并增强代码库上下文',
+  'integrations.githubDescription': '连接 GitHub，用于在你的仓库上运行任务并增强代码库上下文。',
   'integrations.gitlabDescription': '暂不支持在 GitLab 上运行任务和合并请求。',
   'integrations.loadingStatus': '正在加载连接状态…',
   'integrations.statusUnavailable': '无法获取连接状态',

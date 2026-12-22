@@ -19,7 +19,7 @@ const AUTHORIZATION_ERRORS = new Map<string, string>([
   ['invalid_scope', 'the requested permissions were refused'],
   ['server_error', 'the server hit an error while authorizing'],
   ['temporarily_unavailable', 'the server is temporarily unavailable'],
-  ['redirect_uri_mismatch', "the app's registered callback address does not match this site"],
+  ['redirect_uri_mismatch', 'the app’s registered callback address does not match this site'],
   ['application_suspended', 'the app has been suspended'],
 ]);
 

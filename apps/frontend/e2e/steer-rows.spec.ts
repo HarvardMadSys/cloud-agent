@@ -66,7 +66,7 @@ test('on a 320px screen the mark gives way to the message on its trajectory row'
   await expect(badge).toHaveText(MARK);
   await expect(badge).toHaveAttribute(
     'title',
-    "Sent while the turn ran. It arrived during step 12 of the turn's trajectory.",
+    'Sent while the turn ran. It arrived during step 12 of the turn’s trajectory.',
   );
   const message = row.getByText(LONG);
   const [rowBox, badgeBox, messageBox] = await Promise.all(

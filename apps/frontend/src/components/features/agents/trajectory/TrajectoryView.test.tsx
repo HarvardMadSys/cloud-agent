@@ -125,7 +125,7 @@ describe('TrajectoryView', () => {
     expect(within(row).getByText('user')).toBeInTheDocument();
     expect(within(row).getByText('Steer · during step 2')).toHaveAttribute(
       'title',
-      "Sent while the turn ran. It arrived during step 2 of the turn's trajectory.",
+      'Sent while the turn ran. It arrived during step 2 of the turn’s trajectory.',
     );
     expect(screen.queryByText('runtime')).not.toBeInTheDocument();
     expect(screen.queryByText('user_message')).not.toBeInTheDocument();

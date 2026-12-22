@@ -31,13 +31,13 @@ export const environmentEn = {
   'environment.teamReadOnly':
     'Shared by the team {team}. Only its owner and admins can change it; you can use it, test it, or copy it to make your own.',
   'environment.teamShared':
-    "Shared with everyone in {team}. Changes apply to the members' new tasks.",
+    'Shared with everyone in {team}. Changes apply to the members’ new tasks.',
   'environment.teamNew':
     'Everyone in {team} can choose it for their tasks. Only the owner and admins can change it.',
   'environment.teamSecrets':
-    "Everyone in {team} can use this environment's Secrets in their tasks, and the agent and commands in those tasks can read their values.",
+    'Everyone in {team} can use this environment’s Secrets in their tasks, and the agent and commands in those tasks can read their values.',
   'environment.teamGlobals':
-    "Each member's personal global variables apply only while their task runs, not during install; this environment's own values win.",
+    'Each member’s personal global variables apply only while their task runs, not during install; this environment’s own values win.',
   'environment.copy': 'Copy',
   'environment.copyName': '{name} copy',
   'environment.copySecrets':
@@ -99,7 +99,7 @@ export const environmentEn = {
   'environment.reservedKeys':
     'CLAUDE_*, CODEX_*, PATH, HOME and other platform names are reserved. Use a different name for your application.',
   'environment.inferenceKeys':
-    "OPENAI_API_KEY, OPENAI_BASE_URL, ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL reach your code and the commands the agent runs; the agent's own model calls still use the platform. Setting one of a provider's names replaces all of them, so add its base URL too if you use one.",
+    'OPENAI_API_KEY, OPENAI_BASE_URL, ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL reach your code and the commands the agent runs; the agent’s own model calls still use the platform. Setting one of a provider’s names replaces all of them, so add its base URL too if you use one.',
   'environment.shortSecret':
     'Secrets must contain at least 8 characters. Mark non-sensitive flags such as DEBUG=1 as Plain.',
   'environment.importEnv': 'Import .env',

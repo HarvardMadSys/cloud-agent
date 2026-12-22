@@ -43,7 +43,7 @@ describe('a refused rewrite', () => {
     [
       429,
       'rewrite_rate_limited',
-      "The model's quota or request limit was reached. Please try again later.",
+      'The model’s quota or request limit was reached. Please try again later.',
       '模型的额度或请求次数已达上限，请稍后再试。',
     ],
     [

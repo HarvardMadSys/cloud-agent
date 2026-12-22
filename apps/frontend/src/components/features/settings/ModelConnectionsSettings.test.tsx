@@ -856,7 +856,7 @@ describe('reasoning levels', () => {
     renderSettings();
     await refresh();
     const status = await statusSaying(
-      "One of the provider's model lists could not be read; what was last read from it was kept.",
+      'One of the provider’s model lists could not be read; what was last read from it was kept.',
     );
     expect(status).not.toHaveTextContent('reasoning levels');
     expect(
@@ -885,7 +885,7 @@ describe('reasoning levels', () => {
     renderSettings();
     await refresh();
     expect(await within(region()).findByRole('alert')).toHaveTextContent(
-      "Could not read the provider's model list. Nothing was changed; try again later.",
+      'Could not read the provider’s model list. Nothing was changed; try again later.',
     );
     expect(within(region()).queryByRole('status')).not.toBeInTheDocument();
     expect(within(region()).getByText('Reasoning levels: Auto, High, Max')).toBeVisible();
@@ -903,7 +903,7 @@ describe('reasoning levels', () => {
     await refresh();
     const alert = await within(region()).findByRole('alert');
     expect(alert).toHaveTextContent(
-      "The provider refused this connection's key. Nothing was changed; update the key to read the reasoning levels again.",
+      'The provider refused this connection’s key. Nothing was changed; update the key to read the reasoning levels again.',
     );
     expect(alert).not.toHaveTextContent('try again later');
   });
@@ -914,7 +914,7 @@ describe('reasoning levels', () => {
     await refresh();
     const alert = await within(region()).findByRole('alert');
     expect(alert).toHaveTextContent(
-      "The provider's model list cannot be read at this Base URL. Nothing was changed; trying again will not help.",
+      'The provider’s model list cannot be read at this Base URL. Nothing was changed; trying again will not help.',
     );
     expect(alert).not.toHaveTextContent('try again later');
   });
