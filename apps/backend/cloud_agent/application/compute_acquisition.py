@@ -42,6 +42,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_
 if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
     from cloud_agent.ports.external.compute_provider import ComputeProvider
+    from cloud_agent.ports.external.host_bootstrap import BootstrapIntent
 
 # A node registers at first boot; provisioning plus boot fit well inside this.
 _REGISTRATION_TTL_SECONDS = 2 * 3600
@@ -138,6 +139,24 @@ def unplaced_types(operation: dict[str, Any], now: datetime) -> list[dict[str, s
     return recent
 
 
+def _observation_diagnostics(
+    allocation: dict[str, Any], observation: ResourceObservation, reason_code: str
+) -> dict[str, str | int | bool]:
+    """What CloudLab's observation adds to a refusal; other providers add nothing."""
+    if allocation.get("provider_id") != "cloudlab":
+        return {}
+    return cloudlab_observation_diagnostics(observation, reason_code=reason_code)
+
+
+def _require_one_node(allocation: dict[str, Any], observation: ResourceObservation) -> None:
+    if len(observation.nodes) != 1:
+        raise ProviderError(
+            "unsupported_node_count",
+            "This deployment profile supports one node; the full allocation remains visible for review",
+            diagnostics=_observation_diagnostics(allocation, observation, "unsupported_node_count"),
+        )
+
+
 class ComputeAcquisition:
     """The acquire and import workflows, executed by the compute reconciler."""
 
@@ -148,204 +167,30 @@ class ComputeAcquisition:
         self.host_pool = reconciler.host_pool
         self.bootstrap = reconciler.bootstrap
 
-    async def acquire(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
+    async def acquire(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Acquire or import the resource, then deploy and verify its Host."""
         provider = self.commands.registry.get(allocation["provider_id"]).provider
-        observation: ResourceObservation | None
-        if allocation.get("external_id"):
-            observation = await provider.inspect(self.reconciler._ref(allocation))
-        elif operation.get("result", {}).get("resource_ref"):
-            ref = ResourceRef.model_validate(operation["result"]["resource_ref"])
-            if operation.get("step") == "releasing_unplaced":
-                await self.release_unplaced(operation, allocation, ref)
-                return
-            try:
-                observation = await provider.inspect(ref)
-            except ProviderError as exc:
-                # The server has not taken this experiment, so it was never
-                # seen with a node. CloudLab removes one it failed on its own:
-                # gone before its failure was seen, it gives way to the next
-                # type, or nothing could ever confirm it and the server waits.
-                if exc.code != "resource_visibility_unknown" or not picks_node_type(allocation):
-                    raise
-                await self.release_unplaced(operation, allocation, ref)
-                return
-        elif operation.get("step") != "pending":
-            resolution = await provider.recover_acquire(
-                self.reconciler._intent(operation, allocation)
-            )
-            if resolution.outcome == "not_created":
-                await self._submitting(operation)
-                receipt = await self._answered(
-                    operation, provider, await self.submit_acquisition(operation, allocation)
-                )
-            elif resolution.receipt is not None:
-                receipt = resolution.receipt
-            elif provider.capabilities().recovers_unanswered_create:
-                raise _create_unconfirmed()
-            else:
-                raise ProviderError(
-                    "result_unknown", "The provider cannot identify the previous acquisition"
-                )
-            observation = await self.receipt_observation(operation, allocation, receipt)
-        else:
-            await self._submitting(operation)
-            receipt = await self._answered(
-                operation, provider, await self.submit_acquisition(operation, allocation)
-            )
-            observation = await self.receipt_observation(operation, allocation, receipt)
+        observation = await self._current_observation(operation, allocation, provider)
         if observation is None:
-            raise ProviderError(
-                "result_unknown", "The provider did not return an identifiable resource"
-            )
+            return
         if (
             not allocation.get("external_id")
             and picks_node_type(allocation)
             and await self.await_placement(operation, allocation, observation)
         ):
             return
-        await self.reconciler._save_observation(operation, allocation, observation)
-        if observation.state == "terminated":
-            raise ProviderError("resource_terminated", "The allocated resource has terminated")
-        if observation.state == "failed":
-            await self.release_failed_acquisition(operation, allocation)
-            diagnostics = (
-                cloudlab_observation_diagnostics(
-                    observation, reason_code="experiment_failed_no_provider_reason"
-                )
-                if allocation.get("provider_id") == "cloudlab"
-                else {}
-            )
-            raise ProviderError(
-                "resource_failed",
-                "The provider could not set up this resource; it was released",
-                diagnostics=diagnostics,
-            )
-        if observation.state != "ready":
-            await self.advance(operation, allocation, observation)
-            await self.reconciler._finish(
-                operation,
-                "waiting",
-                "waiting_for_resource",
-                booting_message(allocation.get("provider_id")),
-                result={"external_pending": True},
-                retry=30,
-            )
+        if not await self._resource_ready(operation, allocation, observation):
             return
-        if operation["kind"] == "import":
-            await self.reconciler._checkpoint(
-                operation, "resource_ready", {"external_pending": False}
-            )
-            await self.reconciler._finish(
-                operation,
-                "succeeded",
-                "observed",
-                "Resource imported for observation; no Host was deployed.",
-            )
+        confirmed = await self._confirmed_resource(operation, allocation, provider)
+        if confirmed is None:
             return
-        if not observation.scope_complete:
-            diagnostics = (
-                cloudlab_observation_diagnostics(
-                    observation, reason_code="incomplete_resource_scope"
-                )
-                if allocation.get("provider_id") == "cloudlab"
-                else {}
-            )
-            raise ProviderError(
-                "resource_scope_incomplete",
-                "The provider has not reported the complete resource inventory.",
-                diagnostics=diagnostics,
-            )
-        await self.reconciler._checkpoint(operation, "resource_ready", {"external_pending": False})
-        if len(observation.nodes) != 1:
-            diagnostics = (
-                cloudlab_observation_diagnostics(observation, reason_code="unsupported_node_count")
-                if allocation.get("provider_id") == "cloudlab"
-                else {}
-            )
-            raise ProviderError(
-                "unsupported_node_count",
-                "This deployment profile supports one node; the full allocation remains visible for review",
-                diagnostics=diagnostics,
-            )
-        allocation = await self.reconciler._allocation(allocation["id"])
-        # The original ready observation only admitted node registration. Read
-        # CloudLab again immediately before creating the Host binding, then
-        # persist that full snapshot so the repository can guard the commit
-        # against current allocation state under its compute-entry lock.
-        latest = await provider.inspect(self.reconciler._ref(allocation))
-        if not _provider_observation_is_fresh(latest):
-            await self.reconciler._finish(
-                operation,
-                "waiting",
-                "waiting_for_resource",
-                "Waiting for a fresh provider observation before bootstrapping the host.",
-                result={"external_pending": True},
-                retry=30,
-            )
-            return
-        await self.reconciler._save_observation(operation, allocation, latest)
-        if latest.state == "terminated":
-            raise ProviderError("resource_terminated", "The allocated resource has terminated")
-        if latest.state == "failed":
-            await self.release_failed_acquisition(operation, allocation)
-            diagnostics = (
-                cloudlab_observation_diagnostics(
-                    latest, reason_code="experiment_failed_no_provider_reason"
-                )
-                if allocation.get("provider_id") == "cloudlab"
-                else {}
-            )
-            raise ProviderError(
-                "resource_failed",
-                "The provider could not set up this resource; it was released",
-                diagnostics=diagnostics,
-            )
-        if latest.state != "ready" or not latest.scope_complete:
-            await self.reconciler._finish(
-                operation,
-                "waiting",
-                "waiting_for_resource",
-                "Waiting for the provider to report one complete ready node before bootstrapping.",
-                result={"external_pending": True},
-                retry=30,
-            )
-            return
-        if len(latest.nodes) != 1:
-            diagnostics = (
-                cloudlab_observation_diagnostics(latest, reason_code="unsupported_node_count")
-                if allocation.get("provider_id") == "cloudlab"
-                else {}
-            )
-            raise ProviderError(
-                "unsupported_node_count",
-                "This deployment profile supports one node; the full allocation remains visible for review",
-                diagnostics=diagnostics,
-            )
-        allocation = await self.reconciler._allocation(allocation["id"])
-        if (
-            not allocation.get("scope_complete")
-            or allocation.get("observed_state") not in {"ready", "active", "running"}
-            or observation_error_blocks(allocation.get("observation_error"))
-            or len(allocation.get("nodes", [])) != 1
-            or allocation.get("observed_at") is None
-            or (_now() - allocation["observed_at"]).total_seconds() > OBSERVATION_FRESH_SECONDS
-        ):
-            await self.reconciler._finish(
-                operation,
-                "waiting",
-                "waiting_for_resource",
-                "Waiting for the current allocation snapshot to become complete and ready.",
-                result={"external_pending": True},
-                retry=30,
-            )
-            return
-        observation = latest
+        allocation, observation = confirmed
         node = allocation["nodes"][0]
-        registered = await self.registered_node(operation, allocation, node, latest.nodes[0])
-        if registered is None:
+        observed_node = await self.registered_node(
+            operation, allocation, node, observation.nodes[0]
+        )
+        if observed_node is None:
             return
-        observed_node = registered
         profile = DeploymentProfile.model_validate(allocation["deployment_profile"])
         intent = self.reconciler._bootstrap_intent(operation, allocation, node)
         if operation.get("parameters", {}).get("rotation_operation_id"):
@@ -357,36 +202,235 @@ class ComputeAcquisition:
         await self.repository.prepare_bootstrap_binding(
             node_id=node["id"], host=intent.host, **self.reconciler._fence(operation)
         )
-        host = await self.host_pool.get_host(host=intent.host)
-        if not operation.get("result", {}).get("deployed"):
-            await self.reconciler._checkpoint(operation, "deploying")
-            enrollment: SecretStr | None = None
-            if host is None or not host.get("enrolled"):
-                token, _ = await HostCommands(self.host_pool).enroll_token(
-                    host=intent.host,
-                    ttl_seconds=max(900, profile.timeout_seconds + 300),
-                    actor=operation.get("requested_by"),
-                )
-                enrollment = SecretStr(token)
-            deployed = await self.bootstrap.deploy(observed_node, profile, intent, enrollment)
-            if not deployed.ready:
-                await self.reconciler._bootstrap_blocked(
-                    operation,
-                    deployed.blocked_reasons,
-                    observation=observation,
-                    provider_id=allocation.get("provider_id"),
-                )
-                return
-            await self.reconciler._checkpoint(operation, "verifying_host", {"deployed": True})
-        readiness = await self.bootstrap.readiness(observed_node, profile, intent)
-        if not readiness.ready:
+        blocked_reasons = await self._deploy_host(operation, observed_node, profile, intent)
+        if blocked_reasons is None:
+            readiness = await self.bootstrap.readiness(observed_node, profile, intent)
+            blocked_reasons = None if readiness.ready else readiness.blocked_reasons
+        if blocked_reasons is not None:
             await self.reconciler._bootstrap_blocked(
                 operation,
-                readiness.blocked_reasons,
+                blocked_reasons,
                 observation=observation,
                 provider_id=allocation.get("provider_id"),
             )
             return
+        if not await self._host_answers(operation, intent):
+            return
+        if not await self.repository.clear_bootstrap_hold(
+            node_id=node["id"], host=intent.host, **self.reconciler._fence(operation)
+        ):
+            raise ValueError("bootstrap_binding_changed")
+        await self.reconciler._finish(
+            operation,
+            "succeeded",
+            "ready",
+            "Server is ready. It can now be selected as the global sandbox location.",
+            result={"nodes_ready": 1, "external_pending": False, "blocked_reasons": []},
+        )
+
+    async def _current_observation(
+        self, operation: dict[str, Any], allocation: dict[str, Any], provider: ComputeProvider
+    ) -> ResourceObservation | None:
+        """Read the resource, creating it first only when no create can be in flight.
+
+        None when this run is over: the experiment was not placed and gave way
+        to the next node type.
+        """
+        observation: ResourceObservation | None
+        if allocation.get("external_id"):
+            observation = await provider.inspect(self.reconciler._ref(allocation))
+        elif operation.get("result", {}).get("resource_ref"):
+            ref = ResourceRef.model_validate(operation["result"]["resource_ref"])
+            if operation.get("step") == "releasing_unplaced":
+                await self.release_unplaced(operation, allocation, ref)
+                return None
+            try:
+                observation = await provider.inspect(ref)
+            except ProviderError as exc:
+                # The server has not taken this experiment, so it was never
+                # seen with a node. CloudLab removes one it failed on its own:
+                # gone before its failure was seen, it gives way to the next
+                # type, or nothing could ever confirm it and the server waits.
+                if exc.code != "resource_visibility_unknown" or not picks_node_type(allocation):
+                    raise
+                await self.release_unplaced(operation, allocation, ref)
+                return None
+        else:
+            if operation.get("step") != "pending":
+                receipt = await self._recovered_receipt(operation, allocation, provider)
+            else:
+                receipt = await self._create(operation, allocation, provider)
+            observation = await self.receipt_observation(operation, allocation, receipt)
+        if observation is None:
+            raise ProviderError(
+                "result_unknown", "The provider did not return an identifiable resource"
+            )
+        return observation
+
+    async def _create(
+        self, operation: dict[str, Any], allocation: dict[str, Any], provider: ComputeProvider
+    ) -> ProviderReceipt:
+        """Record that a create is being sent, send it once, and return its receipt."""
+        await self._submitting(operation)
+        return await self._answered(
+            operation, provider, await self.submit_acquisition(operation, allocation)
+        )
+
+    async def _recovered_receipt(
+        self, operation: dict[str, Any], allocation: dict[str, Any], provider: ComputeProvider
+    ) -> ProviderReceipt:
+        """Find an earlier run's create; send it again only if it is known never to have happened."""
+        resolution = await provider.recover_acquire(self.reconciler._intent(operation, allocation))
+        if resolution.outcome == "not_created":
+            return await self._create(operation, allocation, provider)
+        if resolution.receipt is not None:
+            return resolution.receipt
+        if provider.capabilities().recovers_unanswered_create:
+            raise _create_unconfirmed()
+        raise ProviderError(
+            "result_unknown", "The provider cannot identify the previous acquisition"
+        )
+
+    async def _resource_ready(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        observation: ResourceObservation,
+    ) -> bool:
+        """Save the observation; whether it shows one complete ready node to deploy to.
+
+        False when this run is over: the resource is still being set up, or it
+        was imported for observation only.
+        """
+        await self._save_live_observation(operation, allocation, observation)
+        if observation.state != "ready":
+            await self.advance(operation, allocation, observation)
+            await self._wait_for_resource(operation, booting_message(allocation.get("provider_id")))
+            return False
+        if operation["kind"] == "import":
+            await self.reconciler._checkpoint(
+                operation, "resource_ready", {"external_pending": False}
+            )
+            await self.reconciler._finish(
+                operation,
+                "succeeded",
+                "observed",
+                "Resource imported for observation; no Host was deployed.",
+            )
+            return False
+        if not observation.scope_complete:
+            raise ProviderError(
+                "resource_scope_incomplete",
+                "The provider has not reported the complete resource inventory.",
+                diagnostics=_observation_diagnostics(
+                    allocation, observation, "incomplete_resource_scope"
+                ),
+            )
+        await self.reconciler._checkpoint(operation, "resource_ready", {"external_pending": False})
+        _require_one_node(allocation, observation)
+        return True
+
+    async def _confirmed_resource(
+        self, operation: dict[str, Any], allocation: dict[str, Any], provider: ComputeProvider
+    ) -> tuple[dict[str, Any], ResourceObservation] | None:
+        """Read the ready resource again; return its stored allocation and this observation.
+
+        None when either is not fresh, complete and ready, and the operation waits.
+        """
+        allocation = await self.reconciler._allocation(allocation["id"])
+        # The original ready observation only admitted node registration. Read
+        # CloudLab again immediately before creating the Host binding, then
+        # persist that full snapshot so the repository can guard the commit
+        # against current allocation state under its compute-entry lock.
+        latest = await provider.inspect(self.reconciler._ref(allocation))
+        if not _provider_observation_is_fresh(latest):
+            await self._wait_for_resource(
+                operation, "Waiting for a fresh provider observation before bootstrapping the host."
+            )
+            return None
+        await self._save_live_observation(operation, allocation, latest)
+        if latest.state != "ready" or not latest.scope_complete:
+            await self._wait_for_resource(
+                operation,
+                "Waiting for the provider to report one complete ready node before bootstrapping.",
+            )
+            return None
+        _require_one_node(allocation, latest)
+        allocation = await self.reconciler._allocation(allocation["id"])
+        if (
+            not allocation.get("scope_complete")
+            or allocation.get("observed_state") not in {"ready", "active", "running"}
+            or observation_error_blocks(allocation.get("observation_error"))
+            or len(allocation.get("nodes", [])) != 1
+            or allocation.get("observed_at") is None
+            or (_now() - allocation["observed_at"]).total_seconds() > OBSERVATION_FRESH_SECONDS
+        ):
+            await self._wait_for_resource(
+                operation,
+                "Waiting for the current allocation snapshot to become complete and ready.",
+            )
+            return None
+        return allocation, latest
+
+    async def _save_live_observation(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        observation: ResourceObservation,
+    ) -> None:
+        """Save an observation; refuse a resource that ended, or failed and is now released."""
+        await self.reconciler._save_observation(operation, allocation, observation)
+        if observation.state == "terminated":
+            raise ProviderError("resource_terminated", "The allocated resource has terminated")
+        if observation.state == "failed":
+            await self.release_failed_acquisition(operation, allocation)
+            raise ProviderError(
+                "resource_failed",
+                "The provider could not set up this resource; it was released",
+                diagnostics=_observation_diagnostics(
+                    allocation, observation, "experiment_failed_no_provider_reason"
+                ),
+            )
+
+    async def _wait_for_resource(self, operation: dict[str, Any], message: str) -> None:
+        """Read the provider again in 30 seconds."""
+        await self.reconciler._finish(
+            operation,
+            "waiting",
+            "waiting_for_resource",
+            message,
+            result={"external_pending": True},
+            retry=30,
+        )
+
+    async def _deploy_host(
+        self,
+        operation: dict[str, Any],
+        node: NodeObservation,
+        profile: DeploymentProfile,
+        intent: BootstrapIntent,
+    ) -> tuple[str, ...] | None:
+        """Deploy the Host unless an earlier run did; return what blocked it, or None."""
+        host = await self.host_pool.get_host(host=intent.host)
+        if operation.get("result", {}).get("deployed"):
+            return None
+        await self.reconciler._checkpoint(operation, "deploying")
+        enrollment: SecretStr | None = None
+        if host is None or not host.get("enrolled"):
+            token, _ = await HostCommands(self.host_pool).enroll_token(
+                host=intent.host,
+                ttl_seconds=max(900, profile.timeout_seconds + 300),
+                actor=operation.get("requested_by"),
+            )
+            enrollment = SecretStr(token)
+        deployed = await self.bootstrap.deploy(node, profile, intent, enrollment)
+        if not deployed.ready:
+            return deployed.blocked_reasons
+        await self.reconciler._checkpoint(operation, "verifying_host", {"deployed": True})
+        return None
+
+    async def _host_answers(self, operation: dict[str, Any], intent: BootstrapIntent) -> bool:
+        """Whether the Host is online and its sandbox manager answers; False while waiting for it."""
         host = await self.host_pool.get_host(host=intent.host)
         if host is None or host.get("status") != "online" or not host.get("enrolled"):
             await self.reconciler._finish(
@@ -396,7 +440,7 @@ class ComputeAcquisition:
                 "Waiting for the deployed Host to register and heartbeat.",
                 retry=15,
             )
-            return
+            return False
         last = _moment(host.get("last_heartbeat_at"))
         if last is None or _now() - last > timedelta(seconds=90):
             raise ProviderError("host_stale", "The Host heartbeat is stale", retryable=True)
@@ -415,17 +459,7 @@ class ComputeAcquisition:
                 "The control plane cannot reach the Host sandbox manager",
                 retryable=True,
             ) from None
-        if not await self.repository.clear_bootstrap_hold(
-            node_id=node["id"], host=intent.host, **self.reconciler._fence(operation)
-        ):
-            raise ValueError("bootstrap_binding_changed")
-        await self.reconciler._finish(
-            operation,
-            "succeeded",
-            "ready",
-            "Server is ready. It can now be selected as the global sandbox location.",
-            result={"nodes_ready": 1, "external_pending": False, "blocked_reasons": []},
-        )
+        return True
 
     async def advance(
         self,
