@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 05:24+0000\n"
+"POT-Creation-Date: 2026-12-21 22:21+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -311,6 +311,18 @@ msgid "A component must be constructed, started, or closed"
 msgstr "某个组件需要创建、启动或关闭"
 
 #: ../developer/code-structure.md
+msgid "`metrics/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "The private Prometheus listener and what it measures"
+msgstr "私有的 Prometheus 监听器，以及它测量的内容"
+
+#: ../developer/code-structure.md
+msgid "An operator needs another metric"
+msgstr "运维人员需要新的指标"
+
+#: ../developer/code-structure.md
 msgid "`mcp/`"
 msgstr ""
 
@@ -346,11 +358,11 @@ msgstr "外部服务商的具体实现"
 msgid "A provider's integration behavior changes"
 msgstr "某个服务商的对接方式要变"
 
-#: ../developer/code-structure.md:91
+#: ../developer/code-structure.md:92
 msgid "Storage and errors follow four rules:"
 msgstr "存储和错误遵循四条规则："
 
-#: ../developer/code-structure.md:93
+#: ../developer/code-structure.md:94
 msgid ""
 "Outside `storage/`, callers import only the storage assembly and type "
 "against the capabilities they use, such as `store.host_pool` or "
@@ -360,7 +372,7 @@ msgstr ""
 "在 `storage/` 之外，调用方只导入存储装配，并按自己用到的能力声明类型，例如 `store.host_pool` 或 "
 "`store.pending_messages`。它们从不导入 Postgres 仓储，也不会穿过装配去访问它的连接池。"
 
-#: ../developer/code-structure.md:97
+#: ../developer/code-structure.md:98
 msgid ""
 "A port imports only `domain/`, `schemas/`, `cloud_agent_shared`, other "
 "ports and libraries, because its caller and its implementation both "
@@ -370,7 +382,7 @@ msgstr ""
 "port 只导入 `domain/`、`schemas/`、`cloud_agent_shared`、其他 port "
 "和第三方库，因为它的调用方和实现都依赖它所引用的东西。新 port 需要的类型要先移到 `domain/` 或 `schemas/`。"
 
-#: ../developer/code-structure.md:100
+#: ../developer/code-structure.md:101
 msgid ""
 "Do not add a port that only repeats its repository's methods. Let the "
 "assembly name the repository class, and have each caller declare the "
@@ -379,7 +391,7 @@ msgstr ""
 "不要添加只是照搬仓储方法的 port。让装配直接引用仓储类，由每个调用方声明自己用到的窄 Protocol，`api/config.py` "
 "处理模型偏好时就是这样做的。"
 
-#: ../developer/code-structure.md:103
+#: ../developer/code-structure.md:104
 msgid ""
 "Application flows raise the domain errors `Refused` and `Unavailable` "
 "(`domain/errors.py`), never HTTP errors; `api/errors.py` maps them to a "
@@ -390,7 +402,7 @@ msgstr ""
 "错误；`api/errors.py` 把它们映射为状态码、响应头和响应体。有测试禁止 `application/` 和 `domain/` 导入 "
 "FastAPI 和 Starlette。"
 
-#: ../developer/code-structure.md:108
+#: ../developer/code-structure.md:109
 msgid ""
 "`mcp/runtime.py` owns MCP sessions: lazy host construction, fenced "
 "reaping, maintenance and closing. The relay's handlers and bootstrap both"
@@ -401,11 +413,11 @@ msgstr ""
 "`mcp/runtime.py` 负责 MCP 会话：延迟构建宿主、带栅栏的回收、维护和关闭。中继的处理函数和 bootstrap "
 "都直接调用它。`application/send_now.py` 负责立即发送的交接任务；崩溃恢复仍由持久的投递记录及其恢复 worker 负责。"
 
-#: ../developer/code-structure.md:113
+#: ../developer/code-structure.md:114
 msgid "API schemas are organized by domain"
 msgstr "API schema 按领域划分"
 
-#: ../developer/code-structure.md:115
+#: ../developer/code-structure.md:116
 msgid ""
 "Import public models from `cloud_agent.schemas`, whose `__init__.py` "
 "exports them explicitly. Modules inside the package import each other "
@@ -490,7 +502,7 @@ msgid ""
 "rule, and `UtcDatetime`, the type for a time in a request body"
 msgstr "私有辅助模块：主机和 worker 上报内容的上下限、提示词文本规则，以及请求体中时间字段使用的类型 `UtcDatetime`"
 
-#: ../developer/code-structure.md:130
+#: ../developer/code-structure.md:131
 msgid ""
 "Keep model names and serialized behavior stable in a structural refactor,"
 " and make cross-domain annotations resolve right after import. An "
@@ -500,11 +512,11 @@ msgstr ""
 "做结构重构时，保持模型名称和序列化行为不变，并让跨领域的类型注解在导入后立即可解析。有意的线上格式改动需要[更新契约](development.md"
 "#changing-an-api)。"
 
-#: ../developer/code-structure.md:134
+#: ../developer/code-structure.md:135
 msgid "Follow a host execution"
 msgstr "跟着一次主机执行走"
 
-#: ../developer/code-structure.md:136
+#: ../developer/code-structure.md:137
 msgid ""
 "The host package groups its modules by concern. Paths below are relative "
 "to `cloud_agent_host/`."
@@ -604,7 +616,7 @@ msgid ""
 "layer"
 msgstr "启动 facet、Agent CLI 适配器，以及 Sandbox Manager 的 HTTP 层"
 
-#: ../developer/code-structure.md:151
+#: ../developer/code-structure.md:152
 msgid ""
 "The top level keeps the process entry points (`runner.py`, "
 "`sandbox_manager.py`, `archive_relay.py`, `candidate_check.py`, and the "
@@ -618,7 +630,7 @@ msgstr ""
 "`claimed_job.py`、`control_plane_client.py`、`drivers.py`、`resident_transport.py`"
 " 和 `session_lifecycle.py`。"
 
-#: ../developer/code-structure.md:158
+#: ../developer/code-structure.md:159
 msgid ""
 "`runner.py` is the command line. The host service "
 "(`service/host_service.py`) enrolls the host, heartbeats, claims turns up"
@@ -632,25 +644,25 @@ msgstr ""
 "时排空；`service/host_capabilities.py` 记录主机对外声明的能力以及每次认领携带的证明。每个认领到的轮次都在子进程 "
 "`turn/turn_child.py` 中运行，受 `service/attempt_lease.py` 续期的租约约束："
 
-#: ../developer/code-structure.md:164
+#: ../developer/code-structure.md:165
 msgid "`turn/group_reservation.py` checks and reserves the turn's sandbox group;"
 msgstr "`turn/group_reservation.py` 检查并预留该轮次的沙箱组；"
 
-#: ../developer/code-structure.md:165
+#: ../developer/code-structure.md:166
 msgid "`turn/shared_live_attempt.py` runs the attempt as a sequence of stages;"
 msgstr "`turn/shared_live_attempt.py` 把 attempt 作为一系列阶段来运行；"
 
-#: ../developer/code-structure.md:166
+#: ../developer/code-structure.md:167
 msgid "`turn/turn_stream.py` relays the admitted turn;"
 msgstr "`turn/turn_stream.py` 中继已准入的轮次；"
 
-#: ../developer/code-structure.md:167
+#: ../developer/code-structure.md:168
 msgid ""
 "`turn/source_preparation.py` does the trusted Git work on the chat's "
 "source, outside the sandbox."
 msgstr "`turn/source_preparation.py` 在沙箱之外，对对话的源代码做可信的 Git 操作。"
 
-#: ../developer/code-structure.md:170
+#: ../developer/code-structure.md:171
 msgid ""
 "`claimed_job.py` defines claim payloads and lease errors. "
 "`control_plane_client.py` owns attempt-scoped worker HTTP calls, "
@@ -660,17 +672,17 @@ msgstr ""
 "`claimed_job.py` 定义认领载荷和租约错误。`control_plane_client.py` 负责 attempt 范围的 "
 "worker HTTP 调用、超时和事件重放；它把一轮的事件放进 `event_sender.py` 中的有序发送器，由后者分批上传。"
 
-#: ../developer/code-structure.md:175
+#: ../developer/code-structure.md:176
 msgid "Containers and the group lifecycle"
 msgstr "容器与沙箱组生命周期"
 
-#: ../developer/code-structure.md:177
+#: ../developer/code-structure.md:178
 msgid ""
 "`container/chat_sandbox_models.py` holds retained-container specs, "
 "inspection and status values, ownership labels and identity bounds."
 msgstr "`container/chat_sandbox_models.py` 存放保留容器的规格、检查和状态值、归属标签以及身份边界。"
 
-#: ../developer/code-structure.md:179
+#: ../developer/code-structure.md:180
 msgid ""
 "`container/chat_sandbox.py` manages retained groups and their members. "
 "Its `ChatSandboxManager` is assembled from one mixin per concern: "
@@ -689,7 +701,7 @@ msgstr ""
 "观察器（`chat_sandbox_observation.py`）以及归档标记（`chat_sandbox_markers.py`）。终端和保留后端在"
 " `chat_sandbox_terminal.py` 和 `retained_backend.py` 中。有测试固定了这个管理器的方法集合。"
 
-#: ../developer/code-structure.md:188
+#: ../developer/code-structure.md:189
 msgid ""
 "`network/chat_sandbox_network.py` owns group bridges, relay membership, "
 "Kata guest routes, and network proof and release, through a narrow "
@@ -701,7 +713,7 @@ msgstr ""
 "路由，以及网络证明和释放。精确的容器身份、有界的 exec 和失败即停的操作仍由管理器负责。guest 内的网络检查在 "
 "`network/guest_network_check.py`。"
 
-#: ../developer/code-structure.md:193
+#: ../developer/code-structure.md:194
 msgid ""
 "`container/sandbox.py` owns the container and process boundary. "
 "`observe/sandbox_inventory.py` is the retained-container inventory the "
@@ -710,7 +722,7 @@ msgstr ""
 "`container/sandbox.py` 负责容器与进程的边界。`observe/sandbox_inventory.py` "
 "是容量报告读取的保留容器清单。"
 
-#: ../developer/code-structure.md:197
+#: ../developer/code-structure.md:198
 msgid ""
 "Stop, orphan recovery and archive deletion reserve the group's lifecycle "
 "before any Docker or marker I/O, then check the group, member, container "
@@ -720,7 +732,7 @@ msgstr ""
 "停止、孤儿恢复和归档删除会在任何 Docker 或标记 I/O "
 "之前预留沙箱组的生命周期，然后在接受结果之前再次核对沙箱组、成员、容器和生命周期的身份。supervisor 的元数据锁只保护内存中的归属。"
 
-#: ../developer/code-structure.md:202
+#: ../developer/code-structure.md:203
 msgid ""
 "A group's lifecycle is one value, `GroupLifecycleState` "
 "(`supervisor/group_lifecycle_state.py`): which start, stop, exclusive "
@@ -734,11 +746,11 @@ msgstr ""
 "`GroupLifecycleState`（`supervisor/group_lifecycle_state.py`）：哪个启动、停止、独占工作区操作和生命周期检查持有它，还欠着哪些屏障（最终归档、孤儿收尾），以及本次运行的栅栏标签。只有这个模块的状态转换能修改它，有测试禁止任何其他赋值。`supervisor/group_lifecycle.py`"
 " 是准入表，决定当下什么可以运行。"
 
-#: ../developer/code-structure.md:210
+#: ../developer/code-structure.md:211
 msgid "Agent CLI adapters"
 msgstr "Agent CLI 适配器"
 
-#: ../developer/code-structure.md:212
+#: ../developer/code-structure.md:213
 msgid "The adapters live in `cloud_agent_host/runtimes/`, one package per CLI:"
 msgstr "适配器位于 `cloud_agent_host/runtimes/`，每个 CLI 一个包："
 
@@ -853,7 +865,7 @@ msgid ""
 "steps"
 msgstr "每种 CLI 的常驻会话类、打开它的驱动，以及它的启动步骤"
 
-#: ../developer/code-structure.md:227
+#: ../developer/code-structure.md:228
 msgid ""
 "`drivers.py` holds the generic Driver, Session and Turn contract and the "
 "base classes the sessions share. `resident_transport.py` opens member "
@@ -870,7 +882,7 @@ msgstr ""
 "的提交署名），由工厂调用。只有原生 Fork 仍按 CLI 分支。`member_setup/member_homes.py` 存放 "
 "Codex、OpenCode 和 Kilo 成员的私有服务商 home。"
 
-#: ../developer/code-structure.md:236
+#: ../developer/code-structure.md:237
 msgid ""
 "Callers import `cloud_agent_host.runtimes`, which exports the public "
 "dialect API; sessions, `live` and the `member` modules build on "
@@ -885,11 +897,11 @@ msgstr ""
 "`cloud_agent_shared/runtime_catalog.py`，控制平面无需加载主机适配器就能对外声明它们。版本固定值在 "
 "`cloud_agent_shared/shared_protocol.py` 和镜像文件中。"
 
-#: ../developer/code-structure.md:243
+#: ../developer/code-structure.md:244
 msgid "Shared operation profiling"
 msgstr "共用的操作性能剖析"
 
-#: ../developer/code-structure.md:245
+#: ../developer/code-structure.md:246
 msgid ""
 "Producers import `cloud_agent_shared.operation_profiling`, a facade over "
 "`cloud_agent_shared/profiling/` ([its "
@@ -903,11 +915,11 @@ msgstr ""
 "的门面（见[它的说明](../../apps/backend/cloud_agent_shared/profiling/README.md)）。新的分析逻辑放进对应的关注点模块，不要放进门面。时钟访问通过可替换的"
 " `time` 对象进行，这样测试保持确定性，默认关闭的路径也不受影响。"
 
-#: ../developer/code-structure.md:251
+#: ../developer/code-structure.md:252
 msgid "Follow a browser action"
 msgstr "跟着一次浏览器操作走"
 
-#: ../developer/code-structure.md:253
+#: ../developer/code-structure.md:254
 msgid ""
 "Next.js routes live under `apps/frontend/src/app/`. Shared feature UI is "
 "under `components/features/` (`agents` for tasks and conversations, "
@@ -922,7 +934,7 @@ msgstr ""
 "`components/` 下，浏览器工具和 API 客户端在 `lib/` "
 "下。仅服务端的集成放在现有的服务端模块里；浏览器组件不得把服务端凭据拉进自己的导入图。"
 
-#: ../developer/code-structure.md:260
+#: ../developer/code-structure.md:261
 msgid ""
 "`lib/api/agents.ts` is the public API facade over the modules in "
 "`lib/api/agents/`: jobs, threads, sessions, goals, configuration, "
@@ -933,7 +945,7 @@ msgstr ""
 "`lib/api/agents.ts` 是公开的 API 门面，背后是 `lib/api/agents/` "
 "中的模块：任务、对话线程、会话、目标、配置、集成、资源和用量读取、工作区文件、终端和事件流。端点路径、重试、凭据、游标和通知都跟着拥有它们的操作走。"
 
-#: ../developer/code-structure.md:266
+#: ../developer/code-structure.md:267
 msgid "Inside `components/features/agents/`, each concern has its own folder:"
 msgstr "在 `components/features/agents/` 下，每个关注点各有一个目录："
 
@@ -993,7 +1005,7 @@ msgstr ""
 msgid "Trajectory view, step inspector, and the protocol and step projections"
 msgstr "轨迹视图、步骤检查器，以及协议和步骤的投影"
 
-#: ../developer/code-structure.md:277
+#: ../developer/code-structure.md:278
 msgid ""
 "Feature areas such as `context/`, `environment/`, `fork/`, `goal/`, "
 "`mcp/` and `skills/` follow the same rule. The top level keeps what "
@@ -1005,7 +1017,7 @@ msgstr ""
 "这些功能区也照此组织。顶层只放几个目录共用的东西：`types.ts`、任务和对话记录、读取和推送 "
 "provider，以及任务页面。测试和被测模块放在一起。"
 
-#: ../developer/code-structure.md:282
+#: ../developer/code-structure.md:283
 msgid ""
 "`components/features/agents/JobDetail.tsx` composes the job page from the"
 " modules under `job-detail/`:"
@@ -1075,7 +1087,7 @@ msgstr ""
 msgid "Stop, Fork, and restore actions with request guards"
 msgstr "停止、Fork 和恢复操作，带防重复请求的保护"
 
-#: ../developer/code-structure.md:296
+#: ../developer/code-structure.md:297
 msgid ""
 "Keep state with the concern that owns it. Retained panels keep terminals,"
 " file previews and drafts while hidden, and a scope change must reset the"
@@ -1085,33 +1097,33 @@ msgstr ""
 "状态放在拥有它的关注点里。保留面板在隐藏时保留终端、文件预览和草稿，作用域变化时必须重置受影响的状态。保持 hook "
 "依赖显式，提取组件时保留延迟加载。"
 
-#: ../developer/code-structure.md:301
+#: ../developer/code-structure.md:302
 msgid "Add a feature without losing the structure"
 msgstr "加功能时别把结构弄乱"
 
-#: ../developer/code-structure.md:303
+#: ../developer/code-structure.md:304
 msgid "Find the service and concern that own the behavior in the maps above."
 msgstr "借助上面的各张图，找到负责这项行为的服务和关注点。"
 
-#: ../developer/code-structure.md:304
+#: ../developer/code-structure.md:305
 msgid ""
 "Add a domain rule, wire model or port only where the behavior needs one, "
 "and implement durable operations inside storage."
 msgstr "只在行为确实需要时才添加领域规则、线上模型或 port，持久化操作在存储层内实现。"
 
-#: ../developer/code-structure.md:306
+#: ../developer/code-structure.md:307
 msgid ""
 "Put orchestration in an application flow or owning service, call it from "
 "the HTTP adapter or worker, and wire new resources through bootstrap."
 msgstr "把编排放进应用流程或负责的服务，从 HTTP 适配器或 worker 调用它，并通过 bootstrap 接入新资源。"
 
-#: ../developer/code-structure.md:308
+#: ../developer/code-structure.md:309
 msgid ""
 "Export from a public facade on purpose; inside a package, import "
 "implementation modules directly."
 msgstr "从公开门面导出要有意为之；包内部直接导入实现模块。"
 
-#: ../developer/code-structure.md:310
+#: ../developer/code-structure.md:311
 msgid ""
 "Test the observable behavior and the boundaries it crosses, run the "
 "gates, and update the guide that owns any changed ownership, command or "

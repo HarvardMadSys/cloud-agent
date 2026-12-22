@@ -47,6 +47,7 @@ from cloud_agent.storage.repositories import (
     PostgresLocalAccountRepository,
     PostgresMcpCatalogRepository,
     PostgresMcpConnectionRepository,
+    PostgresMetricsQueries,
     PostgresModelConnectionRepository,
     PostgresModelPreferenceRepository,
     PostgresNotificationMaintenanceRepository,
@@ -150,6 +151,7 @@ if TYPE_CHECKING:
     from cloud_agent.ports.change_wakes import ChangeWakes
     from cloud_agent.ports.environment_snapshots import EnvironmentSnapshotRepository
     from cloud_agent.ports.environments import EnvironmentRepository
+    from cloud_agent.ports.metrics import MetricsQueries
     from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
 
 
@@ -240,7 +242,7 @@ class Storage:
         )
 
     def _admin_read_models(self, pool: asyncpg.Pool) -> None:
-        """The admin read models.
+        """The admin read models, and the read behind the private metrics endpoint.
 
         Bounded projections for one console, behind the ports in
         :mod:`cloud_agent.ports.admin_queries`. Named here so that the routes
@@ -256,3 +258,4 @@ class Storage:
         self.admin_runs: AdminRunQueries = PostgresAdminRunQueries(pool)
         self.admin_sandboxes: AdminSandboxQueries = PostgresAdminSandboxQueries(pool)
         self.admin_usage: AdminUsageQueries = PostgresAdminUsageQueries(pool)
+        self.metrics: MetricsQueries = PostgresMetricsQueries(pool)
