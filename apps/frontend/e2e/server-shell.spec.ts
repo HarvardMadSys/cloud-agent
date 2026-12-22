@@ -1,6 +1,8 @@
 // The app reads the session before it renders these pages (`e2e/controlPlane.mjs`), so a signed-in
 // reader's page has the frame of the app in its HTML. Its JavaScript is held back here, which is
 // what a slow connection does.
+import { createServer, request as httpRequest } from 'node:http';
+import { type AddressInfo } from 'node:net';
 import { type Page, type Request } from '@playwright/test';
 import { box } from './fixture';
 import { expect, test } from './network-change';
@@ -29,6 +31,47 @@ async function holdScripts(page: Page) {
     await route.continue();
   });
   return release;
+}
+
+/**
+ * The app behind a slow connection: a page's HTML stops before `cut` until `release`. Everything
+ * else passes straight through.
+ */
+async function slowHtml(app: string, cut: string) {
+  let release = () => {};
+  const rest = new Promise<void>((resolve) => (release = resolve));
+  const server = createServer((asked, answer) => {
+    // The body is cut as text, so it must not come compressed.
+    const headers = { ...asked.headers, 'accept-encoding': 'identity' };
+    const passed = httpRequest(new URL(asked.url!, app), { method: asked.method, headers });
+    passed.on('response', async (came) => {
+      answer.writeHead(came.statusCode!, came.headers);
+      if (!came.headers['content-type']?.startsWith('text/html')) {
+        came.pipe(answer);
+        return;
+      }
+      const parts: Buffer[] = [];
+      for await (const part of came) parts.push(part as Buffer);
+      const html = Buffer.concat(parts);
+      const at = html.indexOf(cut);
+      expect(at, `"${cut}" in the HTML`).toBeGreaterThan(0);
+      answer.write(html.subarray(0, at));
+      await rest;
+      answer.end(html.subarray(at));
+    });
+    passed.on('error', () => answer.destroy());
+    asked.pipe(passed);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    release,
+    close: () => {
+      release();
+      server.closeAllConnections();
+      server.close();
+    },
+  };
 }
 
 /** What the browser complained of, a hydration mismatch among it. */
@@ -101,6 +144,7 @@ test.describe('a signed-in reader', () => {
         const found = complaints(page);
         const release = await holdScripts(page);
         await page.goto('/', { waitUntil: 'commit' });
+        await expect(heading(page)).toBeVisible();
         await expect(heading(page)).toHaveText('What shall we build?');
         const before = await places(page);
         expect(Object.keys(before)).toHaveLength(parts);
@@ -118,6 +162,25 @@ test.describe('a signed-in reader', () => {
         expectSamePlaces(await places(page), before);
         expect(await shifted()).toBeLessThan(0.01);
         expect(found).toEqual([]);
+      });
+
+      test('shows the frame at once, however its HTML arrives', async ({ page, baseURL }) => {
+        // In the box of New task, whose heading and prompt have arrived by then.
+        const slow = await slowHtml(baseURL!, '<div class="p-2">');
+        try {
+          const shifted = await watchShifts(page);
+          await holdScripts(page);
+          await page.goto(slow.url, { waitUntil: 'commit' });
+          await expect(prompt(page)).toBeAttached();
+          await page.waitForFunction(() => performance.getEntriesByType('paint').length > 0);
+          await expect(heading(page)).toBeHidden();
+          slow.release();
+          await expect(heading(page)).toBeVisible();
+          expect(Object.keys(await places(page))).toHaveLength(parts);
+          expect(await shifted()).toBe(0);
+        } finally {
+          slow.close();
+        }
       });
     });
   }

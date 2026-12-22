@@ -249,7 +249,9 @@ test('Tab brings a step out from under the header, folded or open', async ({ pag
   const header = page.locator('[data-trajectory-header]');
   for (const open of [false, true]) {
     if (open) {
-      await overview(page, false).click();
+      // The movement starts a frame after the press.
+      await press(overview(page, false));
+      await moveOn(page, 'end');
       await expect(ghosts(page)).toHaveCount(0);
     }
     await row(page, 'c30').focus();
