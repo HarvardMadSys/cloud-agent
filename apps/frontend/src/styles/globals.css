@@ -956,6 +956,41 @@
   flex-shrink: 1000;
 }
 
+/* The repository, a fork's source and its badge are one line, beside the title or under it. The row
+   has the height of both lines from the start, so the view tabs are at one height in every task. */
+.agent-conversation-header[data-rows='two'] .agent-conversation-context {
+  min-height: 3rem;
+}
+
+.agent-conversation-details {
+  display: contents;
+}
+
+.agent-conversation-header[data-rows='two'] .agent-conversation-details {
+  display: flex;
+  align-items: baseline;
+  column-gap: 0.5rem;
+  max-width: 100%;
+}
+
+/* A phone's header has no width for all three, so the badge can take a third line there. */
+@container conversation-header (width < 26rem) {
+  .agent-conversation-header[data-rows='two'] .agent-conversation-details {
+    flex-wrap: wrap;
+  }
+
+  .agent-conversation-header[data-rows='two'] .agent-conversation-fork {
+    flex: 1 1 10rem;
+    max-width: max-content;
+  }
+}
+
+@container conversation-header (26rem <= width < 56rem) {
+  .agent-conversation-badge-label {
+    @apply sr-only;
+  }
+}
+
 .agent-conversation-header[data-rows='one'] .agent-conversation-badge-label {
   @apply sr-only;
 }
@@ -1035,7 +1070,7 @@
 
 /*
  * No room here for a control that is not shown or counts nothing yet (`HeaderControls.tsx`): below
- * 34rem Changes takes none before the turn has changed a file, and below 22.5rem neither do the
+ * 34rem Changes takes none before the turn has changed a file, and below 22rem neither do the
  * activity control nor Stop, and the context meter is left out.
  */
 @container conversation-header (width < 34rem) {
@@ -1044,7 +1079,7 @@
   }
 }
 
-@container conversation-header (width < 22.5rem) {
+@container conversation-header (width < 22rem) {
   .agent-conversation-meter,
   .agent-conversation-slot[data-shown='false'] {
     display: none;

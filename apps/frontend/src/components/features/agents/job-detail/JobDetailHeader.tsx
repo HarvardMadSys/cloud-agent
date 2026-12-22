@@ -103,7 +103,7 @@ export function JobDetailHeader({
     <header
       ref={headerRef}
       data-rows={oneRow ? 'one' : 'two'}
-      className="agent-conversation-header relative z-20 shrink-0 border-b border-border bg-surface px-3 sm:px-4"
+      className="agent-conversation-header relative z-20 shrink-0 border-b border-border bg-surface px-4"
     >
       {/* For `useHeaderRows` to observe. */}
       <span
@@ -130,16 +130,18 @@ export function JobDetailHeader({
             >
               {title}
             </h1>
-            {!isTemporaryWorkspace(job.repo) && (
-              <span
-                className="agent-conversation-repo min-w-0 truncate text-xs text-secondary"
-                title={job.repo}
-              >
-                {job.repo}
-              </span>
-            )}
-            <ForkedFrom source={job.forkedFrom} />
-            <SharedWorkspaceBadge shared={Boolean(job.workspaceShared)} />
+            <span className="agent-conversation-details">
+              {!isTemporaryWorkspace(job.repo) && (
+                <span
+                  className="agent-conversation-repo min-w-0 truncate text-xs text-secondary"
+                  title={job.repo}
+                >
+                  {job.repo}
+                </span>
+              )}
+              <ForkedFrom source={job.forkedFrom} />
+              <SharedWorkspaceBadge shared={Boolean(job.workspaceShared)} />
+            </span>
           </div>
           <ContextMeter onOpen={() => setTab('context')} />
           <RunStatusPill job={job} run={run} />

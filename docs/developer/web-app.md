@@ -388,8 +388,13 @@ for would cut the title short, so a title left less than 10rem in one row sends
 the header to two rows, and it takes one again only where the title has its
 10rem. The header judges its rows again when fonts finish loading or the root
 font size changes. The outline shown while a task loads has the rows its header
-will have. The view tabs are plain words; the current one is drawn in the
-foreground's ink with a rule under it. All three have one weight, so a tab
+will have. In two rows the title's row is two lines tall whether it needs the
+second one or not, so the view tabs are at one height in a fork and in any
+other task. The repository, a fork's source and its badge are one line, beside
+the title or under it, and the names are cut short where they do not fit; only
+in a header narrower than 26rem, a phone's, do they wrap onto more lines. The
+view tabs are plain words; the current one is drawn in the foreground's ink
+with a rule under it. All three have one weight, so a tab
 keeps its width when it becomes current. With forced colours (Windows High
 Contrast), which drop the rule's fill, the rule is drawn in the system's
 highlight colour.
@@ -418,7 +423,7 @@ is not shown. Below 42rem the to-dos and subagent toggles take no room before
 the turn has to-dos or subagents; they lead the row, so the controls after them
 stay put when they come. Below 34rem, as beside the open sidebar on a 768px
 screen, **Changes** takes no room before the turn has changed a file, and below
-22.5rem, as on a 320px phone, neither do the activity control on another tab
+22rem, as on a 320px phone, neither do the activity control on another tab
 nor **Stop** between runs. Where the controls that show do not fit, they wrap
 onto a second row.
 
@@ -463,7 +468,7 @@ Its name and tooltip say that it is the latest request and not what the window
 holds now, which no agent reports. The meter keeps one width, also while
 nothing is recorded. Below 42rem it shows the size and the share, with a
 triangle in place of **High** and a filled octagon in place of **Nearly
-full**, and the rest is in its name. Below 22.5rem, as on a 320px phone, the
+full**, and the rest is in its name. Below 22rem, as on a 320px phone, the
 header has no meter, so the title stays readable.
 
 Where the header is one row, the meter shows what fits in the room the controls
@@ -598,12 +603,13 @@ starts writing ([Idle sandboxes](#idle-sandboxes-and-tasks-that-cant-continue)).
 
 With the turn rail, **Back to bottom** sits under it, 16px above the
 composer, in the 2.5rem the column leaves the rail at its right. Without the
-rail it sits at the right end of the composer's top edge, above the status
-line, in a band of the page's surface that the composer extends upward while
-the end is out of view; the transcript scrolls under the band as it does under
-the composer, and the column keeps its full width (`TranscriptOverlays.tsx`).
-Either way it covers neither the text nor a row's **Show tool call** and
-**View execution** at the right edge. It is solid, with a shadow.
+rail it has the same place from 53rem of Chat (848px at the default root font
+size), where the column's own margin holds it (`backToBottomBeside` in
+`TranscriptOverlays.tsx`). In both it covers neither the text nor a row's **Show tool call** and **View execution**
+at the right edge. In a narrower Chat it sits over the transcript, at the right
+end of the composer's top edge, above the status line; the text beside it shows
+down to the composer and can be pressed, and the column keeps its full width.
+It is solid, with a shadow.
 
 The row that holds the chat column and its side panels is a grid of one row.
 The chat column is the first track, `minmax(0, 1fr)`, and each pane open
@@ -1112,8 +1118,8 @@ a task with no workspace offers neither on any message. For the turn on
 screen, the task menu's Fork says why.
 
 A fork's header has a **Shared workspace** badge, whose tooltip names the task
-it came from; in a header of one row the badge shows only its icon. A
-fork copies its source's turns but not their events, so its Trajectory reads
+it came from; in a header of one row, or one of 26rem to 56rem, the badge shows
+only its icon. A fork copies its source's turns but not their events, so its Trajectory reads
 them from the tasks that ran them:
 `GET /v1/agent/jobs/{job_id}/thread/events` for the turn it was forked from
 (`fork_anchor_job_id`), then up a chain of forks, at most
