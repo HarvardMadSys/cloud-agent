@@ -4,6 +4,7 @@
 import { createServer, request as proxyRequest } from 'node:http';
 import {
   buildStandalone,
+  productionBuildEnvironment,
   sanitizeRuntimeSiteEnvironment,
   startStandalone,
   verifyStandaloneVariant,
@@ -13,7 +14,6 @@ import { createE2EServerLifecycle, unexpectedExitCode } from '../scripts/e2e-ser
 import { parseBrowserTestPorts } from '../scripts/browser-test-ports.mjs';
 import { createFixture } from './service.mjs';
 
-const ports = parseBrowserTestPorts(process.env.CLOUD_AGENT_E2E_PORTS);
 const env = {
   ...sanitizeRuntimeSiteEnvironment(process.env),
   NEXT_TELEMETRY_DISABLED: '1',
@@ -22,10 +22,17 @@ const env = {
   AGENT_CONTROL_PLANE_URL: '',
 };
 const variant = { name: 'web-root', apiUrl: '/api' };
+// Built as the runtime site config check builds it, so the suite can test either's artifact. The
+// fixture's identity above is for the running server only.
 if (process.env.CLOUD_AGENT_E2E_SKIP_BUILD !== '1') {
-  buildStandalone(variant, { env });
+  buildStandalone(variant, { env: productionBuildEnvironment() });
 }
 verifyStandaloneVariant(variant);
+// `--build-only` stops here, with the app built: CI builds it while it
+// installs the browser, then runs the suite with CLOUD_AGENT_E2E_SKIP_BUILD=1.
+if (process.argv.includes('--build-only')) process.exit(0);
+// One port per Playwright worker, each with an API fixture of its own.
+const ports = parseBrowserTestPorts(process.env.CLOUD_AGENT_E2E_PORTS);
 const app = await startStandalone({ env });
 const lifecycle = createE2EServerLifecycle({
   app,

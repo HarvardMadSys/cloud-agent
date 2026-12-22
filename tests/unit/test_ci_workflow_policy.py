@@ -999,15 +999,17 @@ def test_no_self_hosted_step_can_call_sudo_or_use_a_fixed_name_in_the_shared_tmp
         assert guarded > 0
 
 
+@pytest.mark.parametrize("build", ["true", "false"])
 @pytest.mark.parametrize("environment", ["github-hosted", "self-hosted"])
 def test_only_a_hosted_runner_installs_the_browser_system_packages(
-    tmp_path: Path, environment: str
+    tmp_path: Path, environment: str, build: str
 ) -> None:
     """`playwright install --with-deps` apt-installs Chromium's libraries through sudo.
 
     A persistent runner has them provisioned and no sudo to install them with,
     so it downloads the browser alone. The step runs here with recorders in place
-    of npx, npm and sudo, as each kind of runner would run it.
+    of npx, npm, node and sudo, as each kind of runner would run it. They are
+    programs on PATH, since `timeout` and the build's own shell run them.
     """
     steps = {
         id(step): step
@@ -1020,13 +1022,25 @@ def test_only_a_hosted_runner_installs_the_browser_system_packages(
     script = re.sub(r"\$\{\{\s*runner\.environment\s*\}\}", environment, step["run"])
     assert "${{" not in script
     commands = tmp_path / "commands"
-    recorders = "\n".join(
-        f'{tool}() {{ printf "%s\\n" "{tool} $*" >> {shlex.quote(str(commands))}; }}'
-        for tool in ("npx", "npm", "sudo")
-    )
+    recorders = tmp_path / "bin"
+    recorders.mkdir()
+    for tool in ("npx", "npm", "node", "sudo"):
+        recorder = recorders / tool
+        recorder.write_text(
+            f'#!/bin/sh\nprintf "%s\\n" "{tool} $*" >> {shlex.quote(str(commands))}\n'
+        )
+        recorder.chmod(0o755)
     env = {key: value for key, value in os.environ.items() if key != "BASH_ENV"}
-    subprocess.run(["bash", "-c", f"{recorders}\n{script}"], cwd=tmp_path, env=env, check=True)
+    # The first shard builds the app while the browser downloads.
+    env |= {
+        "BUILD": build,
+        "RUNNER_TEMP": str(tmp_path),
+        "PATH": f"{recorders}{os.pathsep}{env['PATH']}",
+    }
+    subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, check=True)
     recorded = commands.read_text().splitlines()
+    builds = [line for line in recorded if line.startswith("node ")]
+    assert builds == (["node e2e/server.mjs --build-only"] if build == "true" else [])
     installs = [line for line in recorded if line.startswith("npx playwright install")]
     assert installs == [
         "npx playwright install --with-deps chromium"

@@ -11,6 +11,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import {
   buildStandalone,
+  productionBuildEnvironment,
   sanitizeRuntimeSiteEnvironment,
   STATIC_DIR,
   startStandalone,
@@ -492,13 +493,7 @@ async function assertSecurityHeaders() {
 }
 
 async function main() {
-  buildStandalone(
-    { name: WEB, apiUrl },
-    {
-      env: { ...sanitizeRuntimeSiteEnvironment(process.env), NODE_ENV: 'production' },
-      stdio: 'pipe',
-    },
-  );
+  buildStandalone({ name: WEB, apiUrl }, { env: productionBuildEnvironment(), stdio: 'pipe' });
 
   for (const target of DEPLOYMENTS) {
     assertRendered(target, await render(target.env));

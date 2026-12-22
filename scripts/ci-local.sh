@@ -172,6 +172,9 @@ if [[ "$CI_TIER" == all || "$CI_TIER" == frontend ]]; then
   run_check prettier npm run format:check
   run_check typescript npm run type-check
   run_check vitest npm run test
+  # The lint and type check above cover what `next build` would check again,
+  # as in CI (next.config.js).
+  export CLOUD_AGENT_BUILD_SKIP_CHECKS=1
   # Both guards write .next, so run them sequentially.
   run_check server-only node scripts/check-server-only-guard.mjs
   run_check runtime-config node scripts/check-runtime-site-config.mjs
@@ -179,6 +182,7 @@ if [[ "$CI_TIER" == all || "$CI_TIER" == frontend ]]; then
   # Download only the locked browser; never run a privileged system install.
   run_check browser-install npx playwright install chromium
   run_check browser env CLOUD_AGENT_E2E_SKIP_BUILD=1 npm run test:browser
+  unset CLOUD_AGENT_BUILD_SKIP_CHECKS
 fi
 
 printf '\n'

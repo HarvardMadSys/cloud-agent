@@ -177,6 +177,9 @@ npm run type-check
 npm run test
 ```
 
+`npm run type-check` first generates the route types that `next build` checks
+(`next typegen`), then runs `tsc`.
+
 CI also runs two build guards. Run the matching one when you change
 server-only imports or runtime site configuration:
 
@@ -184,6 +187,11 @@ server-only imports or runtime site configuration:
 node scripts/check-server-only-guard.mjs
 node scripts/check-runtime-site-config.mjs
 ```
+
+`next build` lints the app and checks its types before it compiles it. With
+`CLOUD_AGENT_BUILD_SKIP_CHECKS=1` it skips both. CI and `make ci-frontend` set
+it for the builds these checks make, since they lint and type-check
+separately; a release image and a plain `npm run build` keep both.
 
 Browser recovery tests run the production Next.js build in Chromium:
 
@@ -208,7 +216,11 @@ containers. Any other failure fails at once (`apps/frontend/e2e/network-change.t
 Failures keep screenshots and traces in `apps/frontend/test-results/` and an
 HTML report in `apps/frontend/playwright-report/`. After a successful build,
 `CLOUD_AGENT_E2E_SKIP_BUILD=1 npm run test:browser` reruns the specs without
-rebuilding; rebuild after app changes.
+rebuilding; rebuild after app changes. `node e2e/server.mjs --build-only`
+builds and verifies the root variant without starting it. It builds without a
+site identity, as `scripts/check-runtime-site-config.mjs` does, so the suite
+can also run in the root artifact that check leaves; the fixture's name and
+control-plane URL reach the app only when it starts.
 
 ### Run CI locally
 
@@ -267,10 +279,13 @@ hours. Later pushes need the same jobs, so nothing is released meanwhile
 either way, but a push that fixes CI itself waits too: cancel the waiting run
 with `gh run cancel <run-id>`, and the newest push's run starts.
 
-Every run splits the default tier, the PostgreSQL tier and the frontend unit
-tests over two hosted VMs each (`Tests (1/2)` and so on).
-`scripts/ci_shard.py` deals whole test files to the pytest shards; vitest uses
-`--shard`. To run one shard locally:
+Every run splits the default tier, the PostgreSQL tier, the frontend unit
+tests and `Web builds` over two runners each (`Tests (1/2)` and so on): hosted
+VMs for a pull request, and the general jobs' runners (see Runners and forks
+below) for a push or a manual dispatch. `scripts/ci_shard.py` deals whole test
+files to the pytest shards; Vitest and Playwright use `--shard`. Each
+`Web builds` shard runs one of the two build guards and half of the browser
+tests. To run one shard locally:
 
 ```bash
 uv run pytest -m "not external and not dbtest" \

@@ -21,6 +21,13 @@ const SECURITY_HEADERS = [
   { key: 'X-Frame-Options', value: 'DENY' },
 ];
 
+// `next build` lints the app and checks its types before it compiles it. CI
+// runs both as checks of their own: `npm run lint`, and `npm run type-check`,
+// which generates the route types the build would check (`next typegen`). So
+// the builds CI makes set CLOUD_AGENT_BUILD_SKIP_CHECKS=1 and skip them, and a
+// release image or a local `npm run build` keeps them.
+const skipBuildChecks = process.env.CLOUD_AGENT_BUILD_SKIP_CHECKS === '1';
+
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
@@ -33,6 +40,8 @@ const nextConfig = {
   // everything in the browser, from the control plane, as the signed-in account. The two routes
   // that read on the server answer for it themselves (`src/app/serverReads.test.ts` lists them).
   experimental: { staleTimes: { dynamic: 300 } },
+  eslint: { ignoreDuringBuilds: skipBuildChecks },
+  typescript: { ignoreBuildErrors: skipBuildChecks },
   async headers() {
     return [{ source: '/:path*', headers: SECURITY_HEADERS }];
   },

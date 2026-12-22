@@ -913,12 +913,28 @@ jobs:
   # A pull request skips these when its web changes are only unit tests,
   # Markdown, the ESLint ratchets or the OpenAPI snapshot (`changes`), which
   # neither the builds nor the browser tests read.
+  #
+  # Two VMs, each with half of the browser suite (Playwright's --shard) and one
+  # of the two build checks, because this job finished last in most web pull
+  # requests.
   web-build:
-    name: Web builds
+    name: Web builds (${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.web == 'true' && needs.changes.outputs.web_build != 'false'
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      SHARD: ${{ matrix.shard }}/2
+      # `next build` lints the app and checks its types before it compiles
+      # it. `check` runs both on every event, its type check over the route
+      # types the build would check as well (`npm run type-check`), so the
+      # builds here skip them (next.config.js). On four CPUs that took a
+      # build from 100s to 62s.
+      CLOUD_AGENT_BUILD_SKIP_CHECKS: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -957,6 +973,7 @@ jobs:
       # not.
       - name: Server-only guard
         id: server-only
+        if: matrix.shard == 1
         continue-on-error: true
         working-directory: ./apps/frontend
         run: node scripts/check-server-only-guard.mjs
@@ -965,9 +982,58 @@ jobs:
       # see configuration frozen into the bundle.
       - name: Runtime site config
         id: runtime-config
+        if: matrix.shard == 2
         continue-on-error: true
         working-directory: ./apps/frontend
         run: node scripts/check-runtime-site-config.mjs
+
+      # Shard 2 tests the root build the runtime check leaves. Shard 1 builds its
+      # own (BUILD), with the same environment, while the browser downloads.
+      - name: Install the browser
+        id: browser-install
+        continue-on-error: true
+        working-directory: ./apps/frontend
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
+          BUILD: ${{ matrix.shard == 1 }}
+        run: |
+          set -euo pipefail
+          build=""
+          download=""
+          # Whatever still runs when the step ends stops with it. The build has
+          # a session of its own so that `next build`, its child, stops too.
+          # Both run in the background, since bash acts on a signal only between
+          # commands.
+          # shellcheck disable=SC2329 # the EXIT trap runs it
+          stop() {
+            [ -z "${download}" ] || kill -TERM "${download}" 2>/dev/null || true
+            [ -z "${build}" ] || kill -TERM -- "-${build}" 2>/dev/null ||
+              kill -TERM "${build}" 2>/dev/null || true
+          }
+          trap stop EXIT
+          trap 'exit 143' TERM INT HUP
+          if [ "${BUILD}" = true ]; then
+            setsid bash -c 'set -o pipefail
+              node e2e/server.mjs --build-only 2>&1 | sed -u "s/^/[build] /"' &
+            build=$!
+          fi
+          # Only disposable runners may install OS packages; the shared ones
+          # come with Chromium's libraries.
+          if [ "${{ runner.environment }}" = github-hosted ]; then
+            timeout 5m npx playwright install --with-deps chromium &
+          else
+            timeout 5m npx playwright install chromium &
+          fi
+          download=$!
+          status=0
+          wait "${download}" || status=$?
+          download=""
+          # Without a browser the build is no use: the trap stops it.
+          if [ "${status}" -eq 0 ] && [ -n "${build}" ]; then
+            wait "${build}" || status=$?
+            build=""
+          fi
+          exit "${status}"
 
       # Three workers, each with an API fixture of its own
       # (apps/frontend/scripts/browser-test-ports.mjs).
@@ -977,43 +1043,45 @@ jobs:
         working-directory: ./apps/frontend
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
-          # The step above leaves a verified root build.
           CLOUD_AGENT_E2E_SKIP_BUILD: '1'
-        run: |
-          set -euo pipefail
-          # Only disposable runners may install OS packages; the shared ones
-          # come with Chromium's libraries.
-          if [ "${{ runner.environment }}" = github-hosted ]; then
-            npx playwright install --with-deps chromium
-          else
-            npx playwright install chromium
-          fi
-          npm run test:browser
+        run: npm run test:browser -- --shard="${SHARD}"
 
       - name: Browser failure evidence
         if: always() && steps.browser.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: browser-recovery-failure
+          name: browser-recovery-failure-${{ matrix.shard }}
           path: |
             apps/frontend/test-results/**
             apps/frontend/playwright-report/**
           retention-days: 7
 
+      # As in `check`: CHECK_SHARDS names the shard each build check runs in,
+      # the same shard as its step's `if`, and only another shard may skip it.
       - name: Every check passed
         env:
           RESULTS: >-
             server-only=${{ steps.server-only.outcome }}
             runtime-config=${{ steps.runtime-config.outcome }}
+            browser-install=${{ steps.browser-install.outcome }}
             browser=${{ steps.browser.outcome }}
+          CHECK_SHARDS: >-
+            server-only=1
+            runtime-config=2
         run: |
           set -euo pipefail
           failed=0
           for entry in ${RESULTS}; do
             name="${entry%%=*}"
             result="${entry#*=}"
+            owner=""
+            for check in ${CHECK_SHARDS}; do
+              [ "${check%%=*}" != "${name}" ] || owner="${check#*=}"
+            done
             case "${result}" in
               success) ;;
+              skipped) [ -n "${owner}" ] && [ "${SHARD}" != 1/1 ] && [ "${SHARD%%/*}" != "${owner}" ] \
+                || { echo "::error title=Web builds::${name} is skipped"; failed=1; } ;;
               *) echo "::error title=Web builds::${name} is ${result}"; failed=1 ;;
             esac
           done
