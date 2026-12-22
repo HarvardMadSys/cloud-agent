@@ -430,18 +430,18 @@ class WorkspaceFilesMixin(MemberExecMixin):
             except OSError as exc:
                 raise SandboxError(f"chat sandbox archive export failed: {exc}") from exc
             assert process.stdout is not None
-            selector = selectors.DefaultSelector()
-            selector.register(process.stdout, selectors.EVENT_READ)
             try:
-                total = chat_sandbox_export.pump_archive_export(
-                    process,
-                    process.stdout,
-                    selector,
-                    destination,
-                    export_deadline=export_deadline,
-                    max_bytes=max_bytes,
-                    path=path,
-                )
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ)
+                    total = chat_sandbox_export.pump_archive_export(
+                        process,
+                        process.stdout,
+                        selector,
+                        destination,
+                        export_deadline=export_deadline,
+                        max_bytes=max_bytes,
+                        path=path,
+                    )
                 remaining = export_deadline - time.monotonic()
                 if remaining <= 0:
                     raise SandboxError("chat sandbox archive export timed out")
@@ -455,7 +455,6 @@ class WorkspaceFilesMixin(MemberExecMixin):
                     process.wait(timeout=5)
                 raise
             finally:
-                selector.close()
                 process.stdout.close()
             if returncode != 0:
                 chat_sandbox_export.raise_archive_export_failure(

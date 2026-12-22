@@ -11,8 +11,11 @@ identical on a chart and mean opposite things.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
+import selectors
+import signal
 import subprocess
 import sys
 import threading
@@ -674,6 +677,52 @@ def test_a_pipe_that_cannot_be_read_counts_as_finished(
         max_lines=10,
     )
     assert result == CommandResult(status=CommandStatus.OK, stderr="kept")
+
+
+def _wait_until_exited(child: subprocess.Popen[bytes]) -> None:
+    """Wait for a child to exit and leave it unreaped."""
+    os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+
+
+@pytest.mark.parametrize("step", ["create", "register", "select"])
+@pytest.mark.parametrize(
+    "error", [OSError(errno.EMFILE, "Too many open files"), KeyboardInterrupt()], ids=repr
+)
+@pytest.mark.parametrize("exited", [False, True], ids=["running", "exited"])
+def test_an_unexpected_error_leaves_no_child_behind(
+    monkeypatch,
+    children: list[subprocess.Popen[bytes]],
+    step: str,
+    error: BaseException,
+    exited: bool,
+) -> None:
+    def fail(*_args: Any, **_kwargs: Any) -> Any:
+        if exited:
+            _wait_until_exited(children[0])
+        raise error
+
+    if step == "create":
+        monkeypatch.setattr(selectors, "DefaultSelector", fail)
+    else:
+        monkeypatch.setattr(selectors.DefaultSelector, step, fail)
+    started = time.monotonic()
+    try:
+        with pytest.raises(type(error)) as raised:
+            run_bounded_command(
+                _python("pass" if exited else "import time; time.sleep(60)"),
+                timeout_s=30.0,
+                max_stdout_bytes=1024,
+                max_stderr_bytes=1024,
+                max_lines=10,
+            )
+        assert raised.value is error
+        assert time.monotonic() - started < 25.0
+        _assert_killed_and_closed(children[0])
+        assert children[0].returncode == (0 if exited else -signal.SIGKILL)
+    finally:
+        for child in children:
+            child.kill()
+            child.wait()
 
 
 # ── The loop itself ───────────────────────────────────────────────────
