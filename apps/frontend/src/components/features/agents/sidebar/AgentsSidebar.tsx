@@ -23,7 +23,7 @@ import { changesSidebarRows, SIDEBAR_ACTIVITY_REFRESH_MS } from './sidebarRecord
 import { GettingStarted } from './GettingStarted';
 import { PaneResizer } from '../PaneResizer';
 import { SectionLink } from '../SectionLink';
-import { useSectionPath } from '../sectionOpening';
+import { returnToPage, useSectionPath } from '../sectionOpening';
 import { useStaleFade } from '../ReconnectingNotice';
 import { useAgentProjects } from '../useAgentProjects';
 import { useSidebarBackgroundRefresh } from './useSidebarBackgroundRefresh';
@@ -408,6 +408,7 @@ export function AgentsSidebar({
           <ActiveRowSlide on={activeKey} list={scrollRef} />
           <Link
             href="/"
+            onNavigate={() => returnToPage('/')}
             aria-current={sectionPath === '/' ? 'page' : undefined}
             className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md bg-surface-raised px-2 text-[13.5px] font-medium leading-5 text-foreground shadow-xs ring-1 ring-inset ring-border transition-[background-color,box-shadow] hover:ring-border-control active:bg-surface-hover [@media(pointer:coarse)]:min-h-11"
           >

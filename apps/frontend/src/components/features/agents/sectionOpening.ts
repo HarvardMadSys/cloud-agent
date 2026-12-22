@@ -13,14 +13,18 @@ interface SectionOpening {
   path: string | null;
   /** The newest task opening when the click came, so one after it is known to replace this. */
   since: number;
+  /** The task drawn in the section's place while the router has yet to settle, or null. */
+  task: string | null;
 }
 
-let current: SectionOpening = { path: null, since: 0 };
+const NONE: SectionOpening = { path: null, since: 0, task: null };
+let current = NONE;
 let open: ((href: string) => void) | null = null;
 const listeners = new Set<() => void>();
 
 function publish(next: SectionOpening): void {
-  if (current.path === next.path && current.since === next.since) return;
+  if (current.path === next.path && current.since === next.since && current.task === next.task)
+    return;
   current = next;
   for (const listener of listeners) listener();
 }
@@ -39,9 +43,17 @@ export function openSection(href: string): boolean {
     settleSectionOpening();
     return false;
   }
-  publish({ path: href, since: taskOpeningSeq() });
+  publish({ path: href, since: taskOpeningSeq(), task: null });
   open(href);
   return true;
+}
+
+/**
+ * Another link, to `href`, was clicked. One to the page still shown takes the reader back to it at
+ * once; from any other the router's answer is waited for, as without a section on its way.
+ */
+export function returnToPage(href: string): void {
+  if (href === window.location.pathname) settleSectionOpening();
 }
 
 /** The shell's own way to move to a section. Returns what takes it back. */
@@ -53,12 +65,13 @@ export function provideSectionNavigation(navigate: (href: string) => void): () =
   };
 }
 
-/** The router has settled, on the section or somewhere else. */
-export function settleSectionOpening(): void {
-  publish({ ...current, path: null });
+/**
+ * The section is no longer on its way: the router has settled, on it or somewhere else, or `task`
+ * is drawn in its place until it does.
+ */
+export function settleSectionOpening(task: string | null = null): void {
+  publish({ ...current, path: null, task });
 }
-
-const NONE: SectionOpening = { path: null, since: 0 };
 
 function useCurrent(): SectionOpening {
   return useSyncExternalStore(
@@ -71,6 +84,11 @@ function useCurrent(): SectionOpening {
 /** The address of the section being opened, or null. */
 export function useSectionOpening(): string | null {
   return useCurrent().path;
+}
+
+/** The task drawn in a section's place, or null. */
+export function useTaskInSection(): string | null {
+  return useCurrent().task;
 }
 
 /** The task opened since the last click on a section, or null. */

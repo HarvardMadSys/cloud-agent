@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useSelectedLayoutSegments } from 'next/navigation';
 import { AGENTS_GROUP_PAGES } from '@/components/features/agents/taskAddress';
-import { useSectionOpening } from '@/components/features/agents/sectionOpening';
+import { useSectionOpening, useTaskInSection } from '@/components/features/agents/sectionOpening';
 import { useTaskOpening } from '@/components/features/agents/taskOpening';
 import { motionAllowed, UI_DURATION_ENTER_MS, UI_EASE } from '@/lib/motion';
 
@@ -45,11 +45,13 @@ function sectionIdentity(segments: string[]): string | null {
 export function usePageIdentity(): string {
   const segments = useSelectedLayoutSegments();
   const opened = useSectionOpening();
+  const replacement = useTaskInSection();
   const opening = useTaskOpening();
   const route = segments.join('/');
   // The opening that was current when the route arrived: a later one is new.
   const [arrival, setArrival] = useState({ route, seq: opening?.seq ?? 0 });
   if (arrival.route !== route) setArrival({ route, seq: opening?.seq ?? 0 });
+  if (replacement !== null) return `task:${replacement}`;
   const section = sectionIdentity(opened ? opened.split('/').slice(1) : segments);
   if (section !== null) return section;
   const [task] = segments;

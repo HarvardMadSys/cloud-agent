@@ -19,7 +19,7 @@ import { NewVersionNotice } from '@/components/features/agents/NewVersionNotice'
 import { ReconnectingNotice } from '@/components/features/agents/ReconnectingNotice';
 import { FirstRunProvider } from '@/components/features/agents/firstRun';
 import { AgentReadProvider } from '@/components/features/agents/AgentReadProvider';
-import { useSectionPath } from '@/components/features/agents/sectionOpening';
+import { returnToPage, useSectionPath } from '@/components/features/agents/sectionOpening';
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
 import { useAuth, useT } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
@@ -156,7 +156,7 @@ function CollapsedRail({
   slotRef: RefObject<HTMLDivElement>;
 }) {
   const t = useT();
-  const pathname = usePathname();
+  const pathname = useSectionPath();
   return (
     <div ref={slotRef} className={railSlot(shown, moving)}>
       {shown ? (
@@ -170,6 +170,7 @@ function CollapsedRail({
           <Tooltip content={t('sidebar.newTask')}>
             <Link
               href="/"
+              onNavigate={() => returnToPage('/')}
               aria-label={t('sidebar.newTask')}
               aria-current={pathname === '/' ? 'page' : undefined}
               className={SIDEBAR_ICON_BUTTON}

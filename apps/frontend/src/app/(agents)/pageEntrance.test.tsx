@@ -179,6 +179,24 @@ describe('usePageIdentity', () => {
     act(stop);
   });
 
+  it('moves to a task drawn in a section’s place once, also from a page that is no task', () => {
+    const stop = provideSectionNavigation(() => undefined);
+    const view = render(<Identity />);
+    act(() => void openSection('/archived'));
+    expect(identity()).toBe('archived');
+
+    act(() => {
+      openTask({ jobId: 'ajob_2', title: 'Other' });
+      settleSectionOpening('ajob_2');
+    });
+    expect(identity()).toBe('task:ajob_2');
+    segments = ['ajob_2'];
+    view.rerender(<Identity />);
+    act(() => settleSectionOpening());
+    expect(identity()).toBe('task:ajob_2');
+    act(stop);
+  });
+
   it('leaves a page that draws no opening as it is until the route arrives', () => {
     const view = render(<Identity />);
 

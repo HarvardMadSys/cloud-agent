@@ -1,5 +1,6 @@
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
 import { useAgentReads } from '../AgentReadProvider';
+import { returnToPage } from '../sectionOpening';
 import { openTask } from '../taskOpening';
 import type { SidebarConversation } from './useConversationList';
 
@@ -40,7 +41,9 @@ export function useRowOpening(row: SidebarConversation, current: boolean) {
     /** For the row's click, once it is known to be a click rather than a long press. */
     open(event: MouseEvent<HTMLElement>) {
       window.clearTimeout(timer.current);
-      if (!opensHere(event) || window.location.pathname === `/${job.id}`) return;
+      if (!opensHere(event)) return;
+      returnToPage(`/${job.id}`);
+      if (window.location.pathname === `/${job.id}`) return;
       reads.prefetch(job.id, { opening: true });
       openTask({ jobId: job.id, title: job.title, repo: job.repo });
     },

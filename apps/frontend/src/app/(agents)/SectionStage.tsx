@@ -43,10 +43,11 @@ export function SectionStage({ children }: { children: ReactNode }) {
     () => provideSectionNavigation((href) => start(() => router.push(href))),
     [router],
   );
-  const over = !opening || task !== null;
+  const replacedBy = task?.jobId ?? null;
   useLayoutEffect(() => {
-    if (over) settleSectionOpening();
-  }, [over]);
+    if (!opening) settleSectionOpening();
+    else if (replacedBy !== null) settleSectionOpening(replacedBy);
+  }, [opening, replacedBy]);
   if (!opening) return children;
   if (task) return <TaskOutline key={task.seq} task={task} />;
   return path ? <SectionOutline key={path} path={path} /> : children;

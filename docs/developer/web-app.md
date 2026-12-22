@@ -90,13 +90,14 @@ Opening Archived, a page of **My settings** or a page of Admin is a navigation,
 and the page on screen would stay until the route's own request had answered.
 Instead, the click draws the new page's heading and tab title at once, where
 the page has them, over an outline, and the sidebar marks it. The outline stays
-until the route is here, or until Back or another click leads somewhere else
-(`sectionOpening.ts`, `SectionStage.tsx`). A link to one of these pages is a
-`SectionLink`. While it is in view it fetches the route's whole payload once, so
-a click usually sends the web server no request. The payload holds no account's
-data, as these pages read theirs from the API. A new settings page needs its
-heading and description in `SectionOutline.tsx`; the heading of an Admin page is
-its label in `adminSections.ts`.
+until the router has moved there or somewhere else; a click on the page still
+shown takes the reader back to it at once (`sectionOpening.ts`,
+`SectionStage.tsx`). The sidebar's and the account menu's links to these pages
+are `SectionLink`s. While one is in view it fetches the route's whole payload
+once, so a click usually sends the web server no request. The payload holds no
+account's data, as these pages read theirs from the API. A new settings page
+needs its heading and description in `SectionOutline.tsx`; the heading of an
+Admin page is its label in `adminSections.ts`.
 
 Tasks, Admin and **My settings** share this shell. Whether the sidebar is open
 is one remembered choice for all three, so its toggle and the account menu stay

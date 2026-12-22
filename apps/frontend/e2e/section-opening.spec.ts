@@ -91,6 +91,10 @@ async function head(page: Page) {
   };
 }
 
+/** The page a test's tab is loaded on is the one it cannot open as a page never visited. */
+const GENERAL = ['General', '/settings/my-settings'] as const;
+const OVERVIEW = ['Overview', '/admin'] as const;
+
 const SETTINGS = [
   ['Account', '/settings/account'],
   ['Models', '/settings/models'],
@@ -103,8 +107,6 @@ const SETTINGS = [
   ['Environments', '/settings/environments'],
   ['Teams', '/settings/teams'],
   ['Getting started', '/settings/getting-started'],
-  // The page the tab was opened on.
-  ['General', '/settings/my-settings'],
 ] as const;
 
 const ADMIN = [
@@ -117,7 +119,6 @@ const ADMIN = [
   ['Measurements', '/admin/measurements'],
   ['Database', '/admin/database'],
   ['Settings', '/admin/settings'],
-  ['Overview', '/admin'],
 ] as const;
 
 /** Some admin pages put the range they read in the query. */
@@ -193,13 +194,10 @@ test('each settings page shows its heading at the click', async ({ page }) => {
   const payloads = await holdPayloads(page);
   await page.goto('/settings/my-settings');
   await expect(heading(page)).toHaveText('General');
-  await opensEach(
-    page,
-    payloads,
-    sidebar(page),
-    SETTINGS,
-    (name) => `${name} · Browser Regression Fixture`,
-  );
+  const title = (name: string) => `${name} · Browser Regression Fixture`;
+  await opensEach(page, payloads, sidebar(page), SETTINGS, title);
+  await page.goto('/settings/account');
+  await opensEach(page, payloads, sidebar(page), [GENERAL], title);
 });
 
 test('each admin page shows its heading at the click', async ({ page }) => {
@@ -209,13 +207,10 @@ test('each admin page shows its heading at the click', async ({ page }) => {
   const payloads = await holdPayloads(page);
   await page.goto('/admin');
   await expect(heading(page)).toHaveText('Overview');
-  await opensEach(
-    page,
-    payloads,
-    adminLinks(page),
-    ADMIN,
-    (name) => `${name} · Admin · Browser Regression Fixture`,
-  );
+  const title = (name: string) => `${name} · Admin · Browser Regression Fixture`;
+  await opensEach(page, payloads, adminLinks(page), ADMIN, title);
+  await page.goto('/admin/users');
+  await opensEach(page, payloads, adminLinks(page), [OVERVIEW], title);
 });
 
 test('Archived shows its heading, filters and outline at the click, and goes on from them', async ({
@@ -301,7 +296,7 @@ test('a page whose payload was fetched ahead opens with no request to the web se
   const payloads = await holdPayloads(page, () => holding);
   await page.goto('/settings/my-settings');
   await expect(heading(page)).toHaveText('General');
-  const ahead = SETTINGS.map(([, path]) => path).filter((path) => path !== '/settings/my-settings');
+  const ahead = SETTINGS.map(([, path]) => path);
   await expect.poll(() => ahead.filter((path) => !payloads.over.includes(path))).toEqual([]);
   // One request for each link, and none for the pages behind them.
   expect([...payloads.asked].sort()).toEqual(['/', ...ahead].sort());
@@ -426,6 +421,29 @@ test('a task opened while a section is on its way takes its place', async ({ pag
   await expect(sidebar(page).locator('[aria-current="page"]')).toHaveCount(1);
   await expect(page.getByRole('heading', { name: 'Archived tasks' })).toHaveCount(0);
   await expect(workspace(page).getByRole('heading', { name: 'Other conversation' })).toBeVisible();
+});
+
+test('a click on the page still shown takes the reader back to it at once', async ({ page }) => {
+  await holdPayloads(page);
+  await page.goto('/source');
+  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+  const archived = sidebar(page).getByRole('link', { name: 'Archived', exact: true });
+  const back = async (name: string) => {
+    await archived.click();
+    await expect(heading(page)).toHaveText('Archived tasks');
+    const link = sidebar(page).getByRole('link', { name, exact: true });
+    await link.click();
+    await expect(link).toHaveAttribute('aria-current', 'page');
+    await expect(sidebar(page).locator('[aria-current="page"]')).toHaveCount(1);
+    await expect(page.getByRole('heading', { name: 'Archived tasks' })).toHaveCount(0);
+  };
+  await back('Source conversation');
+  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
+
+  await page.goto('/');
+  await expect(heading(page)).toHaveText('What shall we build?');
+  await back('New task');
+  await expect(heading(page)).toHaveText('What shall we build?');
 });
 
 test('a phone shows the section over the list it was chosen from', async ({ page }) => {

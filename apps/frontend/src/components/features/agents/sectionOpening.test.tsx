@@ -6,6 +6,7 @@ import { SectionLink } from './SectionLink';
 import {
   openSection,
   provideSectionNavigation,
+  returnToPage,
   settleSectionOpening,
   useSectionPath,
   useTaskSinceSection,
@@ -75,6 +76,15 @@ describe('opening a section', () => {
     // The link navigates by itself, which ends the move to the other page.
     expect(taken).toBe(false);
     expect(navigate).not.toHaveBeenCalled();
+    expect(path.result.current).toBe('/settings/usage');
+  });
+
+  it('takes the reader back when another link leads to the page still shown', () => {
+    const path = renderHook(() => useSectionPath());
+    act(() => void openSection('/settings/memory'));
+    act(() => returnToPage('/'));
+    expect(path.result.current).toBe('/settings/memory');
+    act(() => returnToPage('/settings/usage'));
     expect(path.result.current).toBe('/settings/usage');
   });
 
