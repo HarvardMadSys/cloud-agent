@@ -30,6 +30,15 @@ const RAIL_BAND_BOTTOM = BACK_TO_BOTTOM_INSET + BACK_TO_BOTTOM_SIZE;
  */
 export const CHAT_COLUMN_MAX_WIDTH = 'max-w-[48rem]';
 
+// From this width of Chat (the 48rem column and 2.5rem on each side) the column's own margin holds
+// Back to bottom, with 4px to spare on each side.
+const BACK_TO_BOTTOM_BESIDE_FROM = 53 * 16;
+
+/** Whether Back to bottom has a place beside the text: the rail's gutter or the column's margin. */
+export function backToBottomBeside(showRail: boolean, chatWidth: number): boolean {
+  return showRail || chatWidth >= BACK_TO_BOTTOM_BESIDE_FROM;
+}
+
 // From this width of Chat the column has at least 8rem free on its right, and the rail sits beside
 // it.
 const RAIL_BESIDE_COLUMN_FROM = 64 * 16;
@@ -101,8 +110,9 @@ export function TurnRailOverlay({
 }
 
 /**
- * Where the reader's last jump landed, centered above the composer, and, with the rail, Back to
- * bottom in the rail's gutter, where it covers no text and no row's controls.
+ * Where the reader's last jump landed, centered above the composer, and, where it has a place
+ * beside the text (`backToBottomBeside`), Back to bottom, which there covers no text and no row's
+ * controls.
  */
 export function BackToBottomOverlay({
   scroll,
@@ -144,7 +154,7 @@ export function BackToBottomOverlay({
           {navigationNotice}
         </p>
       </div>
-      {scroll.awayFromBottom && showRail ? (
+      {scroll.awayFromBottom && backToBottomBeside(showRail, scroll.viewport.width) ? (
         // Over the page and taking no room, so it can grow in and fade out.
         <div
           className="ui-pop absolute bottom-0 origin-bottom"
@@ -159,9 +169,9 @@ export function BackToBottomOverlay({
 }
 
 /**
- * Back to bottom without the rail: in a band of the page's surface on the composer's top edge, so
- * it covers no text. The band is part of the scroller and not measured as the composer, so the
- * reading position does not move when it comes and goes.
+ * Back to bottom in a Chat with no room beside the text: over the transcript, on the composer's top
+ * edge. Its row is transparent and takes no pointer, so only the button covers anything. The row is
+ * not measured as the composer, so the reading position does not move when it comes and goes.
  */
 export function ComposerBackToBottom({
   tab,
@@ -170,11 +180,16 @@ export function ComposerBackToBottom({
 }: {
   tab: JobDetailPanels['tab'];
   showRail: boolean;
-  scroll: Pick<ConversationScroll, 'awayFromBottom' | 'hasNewContent' | 'returnToBottom'>;
+  scroll: Pick<
+    ConversationScroll,
+    'viewport' | 'awayFromBottom' | 'hasNewContent' | 'returnToBottom'
+  >;
 }) {
-  if (tab !== 'chat' || showRail || !scroll.awayFromBottom) return null;
+  if (tab !== 'chat' || !scroll.awayFromBottom) return null;
+  // `BackToBottomOverlay` has it.
+  if (backToBottomBeside(showRail, scroll.viewport.width)) return null;
   return (
-    <div className="ui-enter absolute inset-x-0 bottom-full flex justify-end bg-surface px-1 pt-2">
+    <div className="ui-enter pointer-events-none absolute inset-x-0 bottom-full flex justify-end px-1">
       <BackToBottom hasNewContent={scroll.hasNewContent} onReturn={scroll.returnToBottom} />
       <ExitGhost />
     </div>
