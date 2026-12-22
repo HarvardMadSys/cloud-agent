@@ -50,6 +50,12 @@ class CaptchaSecurityCheck(BaseModel):
     configured: bool = Field(
         description="A Turnstile secret key is saved, so sign-up and phone codes check a captcha."
     )
+    site_key_set: bool = Field(
+        description=(
+            "A Turnstile site key is saved, so the forms can show the captcha. Together with "
+            "``configured`` it says which of the two keys is missing."
+        )
+    )
 
 
 class SettingSecurityCheck(BaseModel):

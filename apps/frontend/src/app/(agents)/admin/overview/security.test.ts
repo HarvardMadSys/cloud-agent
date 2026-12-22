@@ -31,7 +31,9 @@ describe('the security checklist rows', () => {
     it('says when it is off', () => {
       const off = row(signup({ status: 'passed', signup_open: false }));
       expect(off.line).toBe('Off. Nobody can create an account by signing up.');
-      expect(off.fix.href).toBe(settingHref('accounts.signup_enabled'));
+      expect(off.fixes).toEqual([
+        { href: settingHref('accounts.signup_enabled'), label: 'Sign-up settings' },
+      ]);
     });
 
     it('says new accounts still wait for an administrator', () => {
@@ -47,38 +49,86 @@ describe('the security checklist rows', () => {
     });
 
     it('says why anyone who signs up gets agent use, and opens what decides it', () => {
+      const approval = {
+        href: settingHref('accounts.approval_policy'),
+        label: 'Approval settings',
+      };
+      const provider = {
+        href: settingHref('sign_in_provider.approve_new_accounts'),
+        label: 'Provider approval setting',
+      };
+
       const everyone = row(signup({ status: 'failed', approval: 'domains' }));
       expect(everyone.line).toBe(
         "On, and new accounts can use agents without an administrator's approval: the domains approval policy has an empty domain list.",
       );
-      expect(everyone.fix).toEqual({
-        href: settingHref('accounts.approval_policy'),
-        label: 'Approval settings',
-      });
+      expect(everyone.fixes).toEqual([approval]);
 
-      const provider = row(signup({ status: 'failed', provider_approves: true }));
-      expect(provider.line).toMatch(/: the sign-in provider approves the accounts it creates\.$/);
-      expect(provider.fix.href).toBe(settingHref('sign_in_provider.approve_new_accounts'));
+      const byProvider = row(signup({ status: 'failed', provider_approves: true }));
+      expect(byProvider.line).toMatch(/: the sign-in provider approves the accounts it creates\.$/);
+      expect(byProvider.fixes).toEqual([provider]);
+    });
 
+    it('links to the fix of each reason when it fails for two', () => {
       const both = row(signup({ status: 'failed', approval: 'domains', provider_approves: true }));
       expect(both.line).toMatch(
         /: the domains approval policy has an empty domain list and the sign-in provider approves the accounts it creates\.$/,
       );
+      // In the order the line names them, so fixing one still leaves a link to the other.
+      expect(both.fixes).toEqual([
+        { href: settingHref('accounts.approval_policy'), label: 'Approval settings' },
+        {
+          href: settingHref('sign_in_provider.approve_new_accounts'),
+          label: 'Provider approval setting',
+        },
+      ]);
     });
   });
 
-  it('says a missing captcha matters only while sign-up is on', () => {
-    const missing = row({ id: 'captcha', status: 'failed', signup_open: true, configured: false });
-    expect(missing.line).toBe(
-      'Not set up while public sign-up is on. Sign-up forms check nothing but the rate limits.',
-    );
-    expect(missing.fix.href).toBe(settingHref('accounts.turnstile_site_key'));
-    expect(
-      row({ id: 'captcha', status: 'passed', signup_open: false, configured: false }).line,
-    ).toBe('Not set up. Not needed while public sign-up is off.');
-    expect(row({ id: 'captcha', status: 'passed', signup_open: true, configured: true }).line).toBe(
-      'Sign-up forms and phone codes check a Turnstile captcha.',
-    );
+  describe('captcha', () => {
+    const captcha = (over: Partial<Extract<SecurityCheck, { id: 'captcha' }>>): SecurityCheck => ({
+      id: 'captcha',
+      status: 'failed',
+      signup_open: true,
+      configured: false,
+      site_key_set: false,
+      ...over,
+    });
+    const secretKey = settingHref('accounts.turnstile_secret_key');
+    const siteKey = settingHref('accounts.turnstile_site_key');
+
+    it('says a missing captcha matters only while sign-up is on', () => {
+      expect(row(captcha({})).line).toBe(
+        'Not set up while public sign-up is on. Sign-up forms check nothing but the rate limits.',
+      );
+      expect(row(captcha({ status: 'passed', signup_open: false })).line).toBe(
+        'Not set up. Not needed while public sign-up is off.',
+      );
+      expect(row(captcha({ status: 'passed', configured: true, site_key_set: true })).line).toBe(
+        'Sign-up forms and phone codes check a Turnstile captcha.',
+      );
+    });
+
+    it('opens the secret key, which decides whether anything is checked, while it is empty', () => {
+      expect(row(captcha({})).fixes).toEqual([{ href: secretKey, label: 'Captcha settings' }]);
+      // The site key alone shows a captcha nobody checks.
+      const siteOnly = row(captcha({ site_key_set: true }));
+      expect(siteOnly.line).toBe(
+        'The secret key is empty while public sign-up is on. The forms show a captcha that nothing checks, so only the rate limits apply.',
+      );
+      expect(siteOnly.fixes.map((fix) => fix.href)).toEqual([secretKey]);
+    });
+
+    it('opens the site key when only that is empty', () => {
+      const secretOnly = row(captcha({ status: 'passed', configured: true }));
+      expect(secretOnly.line).toBe(
+        'The secret key is saved but the site key is empty, so the forms show no captcha and every sign-up and phone code is refused.',
+      );
+      expect(secretOnly.fixes).toEqual([{ href: siteKey, label: 'Captcha settings' }]);
+      expect(
+        row(captcha({ status: 'passed', configured: true, site_key_set: true })).fixes[0].href,
+      ).toBe(secretKey);
+    });
   });
 
   it('opens the alert webhook and status page settings by the key the server names', () => {
@@ -91,7 +141,7 @@ describe('the security checklist rows', () => {
     expect(webhook.line).toBe(
       "Not set. Queue and server alerts reach only the control plane's logs.",
     );
-    expect(webhook.fix.href).toBe(settingHref('alert_webhook_url'));
+    expect(webhook.fixes.map((fix) => fix.href)).toEqual([settingHref('alert_webhook_url')]);
     const status = row({
       id: 'status_page',
       status: 'passed',
@@ -99,7 +149,7 @@ describe('the security checklist rows', () => {
       configured: true,
     });
     expect(status.line).toBe('Set. The header links to it.');
-    expect(status.fix.href).toBe(settingHref('site.status_url'));
+    expect(status.fixes.map((fix) => fix.href)).toEqual([settingHref('site.status_url')]);
   });
 
   describe('the shared admin token', () => {
@@ -139,12 +189,13 @@ describe('the security checklist rows', () => {
     });
 
     it('opens the audit log narrowed to the token from the day the window starts', () => {
-      const link = new URL(row(token({})).fix.href, 'https://agent.example');
+      const [fix] = row(token({})).fixes;
+      const link = new URL(fix.href, 'https://agent.example');
       expect(link.pathname).toBe('/admin/audit');
       const since = new Date(WEEK_AGO);
       const day = `${since.getFullYear()}-${String(since.getMonth() + 1).padStart(2, '0')}-${String(since.getDate()).padStart(2, '0')}`;
       expect(Object.fromEntries(link.searchParams)).toEqual({ actor: 'admin-token', from: day });
-      expect(sharedTokenAuditHref(WEEK_AGO)).toBe(row(token({})).fix.href);
+      expect(sharedTokenAuditHref(WEEK_AGO)).toBe(fix.href);
     });
   });
 
@@ -158,11 +209,13 @@ describe('the security checklist rows', () => {
     expect(weak.line).toBe(
       "ADMIN_TOKEN is shorter than 32 bytes. Replace it with at least 32 bytes of random data in the deployment's environment and restart the control plane.",
     );
-    expect(weak.fix).toEqual({
-      href: 'https://doc.agent.hybridinference.org/configuration.html#own-secrets',
-      label: 'Read the guide',
-      external: true,
-    });
+    expect(weak.fixes).toEqual([
+      {
+        href: 'https://doc.agent.hybridinference.org/configuration.html#own-secrets',
+        label: 'Read the guide',
+        external: true,
+      },
+    ]);
     expect(
       row({ id: 'weak_credentials', status: 'passed', credentials: [], minimum_bytes: 32 }).line,
     ).toBe('ADMIN_TOKEN is at least 32 bytes, or not set.');

@@ -11,7 +11,8 @@ lists them, and when each fails:
   only the listed domains are approved.
 - ``captcha``: public sign-up is on and no Turnstile secret key is saved, so
   the sign-up forms check nothing beyond the rate limits. Failed. Passed while
-  sign-up is off.
+  sign-up is off. It also says whether the site key is saved, so the card can
+  link to whichever of the two keys is empty.
 - ``alert_webhook``: no alert webhook, so queue and server alerts reach only
   the logs. A warning.
 - ``status_page``: no status page link, so people have nowhere to look during
@@ -38,7 +39,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from fastapi import APIRouter, Depends, Response
 
-from cloud_agent.accounts.captcha import captcha_checked
+from cloud_agent.accounts.captcha import captcha_checked, site_key
 from cloud_agent.accounts.config import signup_flag_enabled
 from cloud_agent.accounts.policy import approval_policy
 from cloud_agent.api.deps import ENV_ADMIN_TOKEN, get_storage, require_store, verify_admin_access
@@ -121,6 +122,7 @@ def _captcha(signup_open: bool) -> CaptchaSecurityCheck:
         status="failed" if signup_open and not configured else "passed",
         signup_open=signup_open,
         configured=configured,
+        site_key_set=bool(site_key()),
     )
 
 

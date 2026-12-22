@@ -30,7 +30,13 @@ function atRisk(): AdminSecurityChecks {
         signup_domains: 0,
         provider_approves: false,
       },
-      { id: 'captcha', status: 'failed', signup_open: true, configured: false },
+      {
+        id: 'captcha',
+        status: 'failed',
+        signup_open: true,
+        configured: false,
+        site_key_set: false,
+      },
       { id: 'alert_webhook', status: 'warning', setting: 'alert_webhook_url', configured: false },
       { id: 'status_page', status: 'warning', setting: 'site.status_url', configured: false },
       {
@@ -58,7 +64,7 @@ function allPassed(): AdminSecurityChecks {
         signup_domains: 0,
         provider_approves: false,
       },
-      { id: 'captcha', status: 'passed', signup_open: false, configured: true },
+      { id: 'captcha', status: 'passed', signup_open: false, configured: true, site_key_set: true },
       { id: 'alert_webhook', status: 'passed', setting: 'alert_webhook_url', configured: true },
       { id: 'status_page', status: 'passed', setting: 'site.status_url', configured: true },
       {
@@ -123,9 +129,10 @@ describe('the security checklist card', () => {
       'href',
       '/admin/settings#application-setting-accounts.approval_policy',
     );
+    // No secret key saved: the field that decides whether anything is checked.
     expect(link('Captcha settings')).toHaveAttribute(
       'href',
-      '/admin/settings#application-setting-accounts.turnstile_site_key',
+      '/admin/settings#application-setting-accounts.turnstile_secret_key',
     );
     expect(link('Alert webhook setting')).toHaveAttribute(
       'href',
@@ -146,6 +153,50 @@ describe('the security checklist card', () => {
     );
     expect(guide).toHaveAttribute('target', '_blank');
     expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('links a sign-up row failing for two reasons to both fixes', () => {
+    const checks = atRisk();
+    checks.checks[0] = {
+      id: 'signup',
+      status: 'failed',
+      signup_open: true,
+      approval: 'domains',
+      signup_domains: 0,
+      provider_approves: true,
+    };
+    const card = show(checks);
+    const signup = within(card).getAllByRole('listitem')[0];
+    expect(
+      within(signup)
+        .getAllByRole('link')
+        .map((link) => [link.textContent, link.getAttribute('href')]),
+    ).toEqual([
+      ['Approval settings', '/admin/settings#application-setting-accounts.approval_policy'],
+      [
+        'Provider approval setting',
+        '/admin/settings#application-setting-sign_in_provider.approve_new_accounts',
+      ],
+    ]);
+  });
+
+  it('opens the captcha site key when only that is missing', () => {
+    const checks = allPassed();
+    checks.checks[1] = {
+      id: 'captcha',
+      status: 'passed',
+      signup_open: true,
+      configured: true,
+      site_key_set: false,
+    };
+    const card = show(checks);
+    expect(within(card).getByRole('link', { name: 'Captcha settings' })).toHaveAttribute(
+      'href',
+      '/admin/settings#application-setting-accounts.turnstile_site_key',
+    );
+    expect(card).toHaveTextContent(
+      'The secret key is saved but the site key is empty, so the forms show no captcha and every sign-up and phone code is refused.',
+    );
   });
 
   it('lists every check as passed when nothing needs a look', () => {

@@ -123,7 +123,13 @@ function securityChecks(): AdminSecurityChecks {
         signup_domains: 0,
         provider_approves: false,
       },
-      { id: 'captcha', status: 'failed', signup_open: true, configured: false },
+      {
+        id: 'captcha',
+        status: 'failed',
+        signup_open: true,
+        configured: false,
+        site_key_set: false,
+      },
       { id: 'alert_webhook', status: 'passed', setting: 'alert_webhook_url', configured: true },
       { id: 'status_page', status: 'passed', setting: 'site.status_url', configured: true },
       {

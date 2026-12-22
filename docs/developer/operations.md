@@ -90,8 +90,8 @@ the facts it is worded from. The checks and when each fails are listed once, in
 
 | Check | Fails or warns when | Link |
 |---|---|---|
-| **Public sign-up** | Failed while sign-up is on and new accounts can use agents without an administrator: the `domains` approval policy with an empty domain list, or a sign-in provider set to approve the accounts it creates. A warning while sign-up is on and new accounts wait, or only listed domains are approved. | The sign-up, approval or provider setting |
-| **Captcha** | Failed while sign-up is on and no Turnstile secret key is saved. | **Settings → Accounts → Captcha** |
+| **Public sign-up** | Failed while sign-up is on and new accounts can use agents without an administrator: the `domains` approval policy with an empty domain list, or a sign-in provider set to approve the accounts it creates. A warning while sign-up is on and new accounts wait, or only listed domains are approved. | The sign-up, approval or provider setting; both of the last two when both apply |
+| **Captcha** | Failed while sign-up is on and no Turnstile secret key is saved. | The Turnstile secret key, or the site key when only that is empty |
 | **Alert webhook** | A warning while no alert webhook is set: queue and server alerts reach only the logs. | **Settings → Operations → Alerts** |
 | **Status page** | A warning while no status page URL is set. | **Settings → General → Navigation links** |
 | **Shared admin token** | A warning when `ADMIN_TOKEN` wrote an audit entry in the last 7 days. Those entries name no person. | The Audit log filtered to `admin-token` |

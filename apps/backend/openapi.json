@@ -10914,6 +10914,11 @@
             "title": "Signup Open",
             "type": "boolean"
           },
+          "site_key_set": {
+            "description": "A Turnstile site key is saved, so the forms can show the captcha. Together with ``configured`` it says which of the two keys is missing.",
+            "title": "Site Key Set",
+            "type": "boolean"
+          },
           "status": {
             "enum": [
               "passed",
@@ -10928,7 +10933,8 @@
           "id",
           "status",
           "signup_open",
-          "configured"
+          "configured",
+          "site_key_set"
         ],
         "title": "CaptchaSecurityCheck",
         "type": "object"

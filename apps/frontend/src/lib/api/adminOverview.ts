@@ -58,7 +58,10 @@ export interface CaptchaSecurityCheck {
   id: 'captcha';
   status: SecurityCheckStatus;
   signup_open: boolean;
+  /** A Turnstile secret key is saved, so sign-up and phone codes check a captcha. */
   configured: boolean;
+  /** A Turnstile site key is saved, so the forms can show the captcha. */
+  site_key_set: boolean;
 }
 
 /** Whether a setting the deployment should have is set. */

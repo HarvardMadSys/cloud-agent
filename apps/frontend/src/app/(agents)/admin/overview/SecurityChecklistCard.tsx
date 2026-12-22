@@ -10,7 +10,7 @@ import type { AdminSecurityChecks, SecurityCheckStatus } from '@/lib/api/adminOv
 
 import { dateTime } from '../shared';
 import { OverviewCard, type CardRead } from './OverviewCard';
-import { checklistSummary, checkRow, type CheckRow } from './security';
+import { checklistSummary, checkRow, type CheckFix, type CheckRow } from './security';
 
 const STATUS: Record<SecurityCheckStatus, { label: string; text: string; dot: string }> = {
   failed: {
@@ -74,25 +74,24 @@ function Check({ row }: { row: CheckRow }) {
       <p className="col-span-2 text-muted sm:col-span-1 sm:col-start-3 sm:row-start-1">
         {row.line}
       </p>
-      {row.fix.external ? (
-        <a
-          href={row.fix.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          hrefLang="en"
-          className={`${FIX_LINK} col-span-2 sm:col-span-1 sm:col-start-4 sm:row-start-1`}
-        >
-          {row.fix.label}
-        </a>
-      ) : (
-        <Link
-          href={row.fix.href}
-          prefetch={false}
-          className={`${FIX_LINK} col-span-2 sm:col-span-1 sm:col-start-4 sm:row-start-1`}
-        >
-          {row.fix.label}
-        </Link>
-      )}
+      {/* One link per fix; a row failing for two reasons stacks both. */}
+      <div className="col-span-2 flex flex-wrap gap-x-3 gap-y-1 sm:col-span-1 sm:col-start-4 sm:row-start-1 sm:flex-col">
+        {row.fixes.map((fix) => (
+          <FixLink key={fix.href} fix={fix} />
+        ))}
+      </div>
     </li>
+  );
+}
+
+function FixLink({ fix }: { fix: CheckFix }) {
+  return fix.external ? (
+    <a href={fix.href} target="_blank" rel="noopener noreferrer" hrefLang="en" className={FIX_LINK}>
+      {fix.label}
+    </a>
+  ) : (
+    <Link href={fix.href} prefetch={false} className={FIX_LINK}>
+      {fix.label}
+    </Link>
   );
 }

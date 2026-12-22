@@ -13,7 +13,8 @@
 //
 // Each row links to the exact place that fixes it: a setting's field in
 // Admin → Settings, the audit log narrowed to the shared token, or the guide
-// for what is set in the deployment's environment.
+// for what is set in the deployment's environment. A row that fails for two
+// reasons links to the fix of each.
 
 import type { SecurityCheck, SecurityCheckStatus } from '@/lib/api/adminOverview';
 
@@ -38,7 +39,8 @@ export interface CheckRow {
   title: string;
   status: SecurityCheckStatus;
   line: string;
-  fix: CheckFix;
+  /** Where it is fixed: one place, or one for each reason the row names. */
+  fixes: CheckFix[];
 }
 
 /** A setting's field in Admin → Settings, opened on its tab and focused. */
@@ -81,48 +83,67 @@ const PROVIDER_FIX: CheckFix = {
 
 function signupRow(check: Extract<SecurityCheck, { id: 'signup' }>): CheckRow {
   const row = { id: check.id, title: 'Public sign-up', status: check.status };
-  const fix = { href: settingHref('accounts.signup_enabled'), label: 'Sign-up settings' };
+  const fixes = [{ href: settingHref('accounts.signup_enabled'), label: 'Sign-up settings' }];
   if (!check.signup_open) {
-    return { ...row, line: 'Off. Nobody can create an account by signing up.', fix };
+    return { ...row, line: 'Off. Nobody can create an account by signing up.', fixes };
   }
   const everyone = check.approval === 'domains' && check.signup_domains === 0;
   if (everyone || check.provider_approves) {
     const reasons: string[] = [];
-    if (everyone) reasons.push('the domains approval policy has an empty domain list');
-    if (check.provider_approves)
+    const reasonFixes: CheckFix[] = [];
+    if (everyone) {
+      reasons.push('the domains approval policy has an empty domain list');
+      reasonFixes.push(APPROVAL_FIX);
+    }
+    if (check.provider_approves) {
       reasons.push('the sign-in provider approves the accounts it creates');
+      reasonFixes.push(PROVIDER_FIX);
+    }
     return {
       ...row,
       line: `On, and new accounts can use agents without an administrator's approval: ${listed(reasons)}.`,
-      fix: everyone ? APPROVAL_FIX : PROVIDER_FIX,
+      fixes: reasonFixes,
     };
   }
   if (check.approval === 'domains') {
     return {
       ...row,
       line: `On. Accounts with a verified address at one of the ${plural(check.signup_domains, 'listed domain', 'listed domains')} are approved without review; the rest wait for an administrator.`,
-      fix,
+      fixes,
     };
   }
   return {
     ...row,
     line: "On. New accounts wait for an administrator's approval before they can use agents.",
-    fix,
+    fixes,
   };
 }
 
+function captchaLine(check: Extract<SecurityCheck, { id: 'captcha' }>): string {
+  if (check.configured) {
+    return check.site_key_set
+      ? 'Sign-up forms and phone codes check a Turnstile captcha.'
+      : 'The secret key is saved but the site key is empty, so the forms show no captcha and every sign-up and phone code is refused.';
+  }
+  if (!check.signup_open) return 'Not set up. Not needed while public sign-up is off.';
+  return check.site_key_set
+    ? 'The secret key is empty while public sign-up is on. The forms show a captcha that nothing checks, so only the rate limits apply.'
+    : 'Not set up while public sign-up is on. Sign-up forms check nothing but the rate limits.';
+}
+
 function captchaRow(check: Extract<SecurityCheck, { id: 'captcha' }>): CheckRow {
-  const line = check.configured
-    ? 'Sign-up forms and phone codes check a Turnstile captcha.'
-    : check.signup_open
-      ? 'Not set up while public sign-up is on. Sign-up forms check nothing but the rate limits.'
-      : 'Not set up. Not needed while public sign-up is off.';
+  // The secret key decides whether anything is checked, so it is the field to
+  // open unless it is saved and only the site key is missing.
+  const key =
+    check.configured && !check.site_key_set
+      ? 'accounts.turnstile_site_key'
+      : 'accounts.turnstile_secret_key';
   return {
     id: check.id,
     title: 'Captcha',
     status: check.status,
-    line,
-    fix: { href: settingHref('accounts.turnstile_site_key'), label: 'Captcha settings' },
+    line: captchaLine(check),
+    fixes: [{ href: settingHref(key), label: 'Captcha settings' }],
   };
 }
 
@@ -142,10 +163,12 @@ function settingRow(
     title: webhook ? 'Alert webhook' : 'Status page',
     status: check.status,
     line,
-    fix: {
-      href: settingHref(check.setting),
-      label: webhook ? 'Alert webhook setting' : 'Status page setting',
-    },
+    fixes: [
+      {
+        href: settingHref(check.setting),
+        label: webhook ? 'Alert webhook setting' : 'Status page setting',
+      },
+    ],
   };
 }
 
@@ -171,7 +194,7 @@ function adminTokenRow(
     title: 'Shared admin token',
     status: check.status,
     line,
-    fix: { href: sharedTokenAuditHref(check.since), label: 'Show in audit log' },
+    fixes: [{ href: sharedTokenAuditHref(check.since), label: 'Show in audit log' }],
   };
 }
 
@@ -187,11 +210,13 @@ function weakCredentialsRow(check: Extract<SecurityCheck, { id: 'weak_credential
     title: 'Credential length',
     status: check.status,
     line,
-    fix: {
-      href: guideUrl('configuration.md#own-secrets'),
-      label: 'Read the guide',
-      external: true,
-    },
+    fixes: [
+      {
+        href: guideUrl('configuration.md#own-secrets'),
+        label: 'Read the guide',
+        external: true,
+      },
+    ],
   };
 }
 

@@ -5,7 +5,7 @@ import { expect, test } from './network-change';
 // it, and its cards sit two to a row beside the task list on a screen about
 // 1,100px wide and one to a row on a phone, none spilling sideways. The
 // security checklist and the sensitive actions take the whole width, and a
-// check's link opens the setting that fixes it.
+// check's link opens the setting that fixes it, one link per reason.
 
 // A ULID-shaped account ID, kept out of a `key:` line so secret scanning does not
 // read it as an API key.
@@ -57,7 +57,10 @@ const overview = {
   ],
 };
 
-/** Sign-up open to everyone, no captcha, alerts or status page, the shared token in use. */
+/**
+ * Sign-up open to everyone through both the domains policy and the provider, no
+ * captcha, alerts or status page, the shared token in use.
+ */
 const securityChecks = {
   generated_at: iso(now),
   checks: [
@@ -67,9 +70,15 @@ const securityChecks = {
       signup_open: true,
       approval: 'domains',
       signup_domains: 0,
-      provider_approves: false,
+      provider_approves: true,
     },
-    { id: 'captcha', status: 'failed', signup_open: true, configured: false },
+    {
+      id: 'captcha',
+      status: 'failed',
+      signup_open: true,
+      configured: false,
+      site_key_set: false,
+    },
     { id: 'alert_webhook', status: 'warning', setting: 'alert_webhook_url', configured: false },
     { id: 'status_page', status: 'warning', setting: 'site.status_url', configured: false },
     {
@@ -319,55 +328,93 @@ test.describe('beside the task list at 1,100px', () => {
       expect(Math.abs(line - status)).toBeLessThan(6);
       expect(Math.abs(link - status)).toBeLessThan(6);
     }
+    // Sign-up fails for two reasons, and its row links to the fix of each, one
+    // under the other.
+    const [approval, provider] = await checks.first().getByRole('link').all();
+    await expect(approval).toHaveText('Approval settings');
+    await expect(provider).toHaveText('Provider approval setting');
+    const [first, second] = [(await approval.boundingBox())!, (await provider.boundingBox())!];
+    expect(second.x).toBe(first.x);
+    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
   });
 
-  test('a check opens the setting that fixes it, focused', async ({ page }) => {
-    await page.route('**/api/admin/agent/settings', (route) =>
-      route.fulfill({
-        json: {
-          revision: 1,
-          definitions: [
-            {
-              key: 'accounts.turnstile_site_key',
-              category: 'Accounts',
-              label: 'Turnstile site key',
-              kind: 'string',
-              default: '',
-              secret: false,
-              description: 'Public; shown to the sign-up and phone-code forms.',
-            },
-            {
-              key: 'accounts.turnstile_secret_key',
-              category: 'Accounts',
-              label: 'Turnstile secret key',
-              kind: 'string',
-              default: '',
-              secret: true,
-              description: 'When empty, captcha is not checked.',
-            },
-          ],
-          values: { 'accounts.turnstile_site_key': '', 'accounts.turnstile_secret_key': null },
-          secret_configured: { 'accounts.turnstile_secret_key': false },
-          setup: { required: false, groups: [], bootstrap_missing: [] },
-        },
-      }),
-    );
-    await page.route('**/api/admin/agent/sandbox-archive-settings', (route) =>
-      route.fulfill({ json: null }),
-    );
-    await page.goto('/admin');
-    await page
-      .getByRole('region', { name: 'Security checklist' })
-      .getByRole('link', { name: 'Captcha settings' })
-      .click();
-    await expect(page).toHaveURL(
-      /\/admin\/settings\?tab=accounts#application-setting-accounts\.turnstile_site_key$/,
-    );
-    await expect(
-      page.locator('[id="application-setting-accounts.turnstile_site_key"]'),
-    ).toBeFocused();
-  });
+  for (const { missing, field, captcha, secretSaved } of [
+    {
+      missing: 'the secret key',
+      field: 'accounts.turnstile_secret_key',
+      captcha: { status: 'failed', configured: false, site_key_set: false },
+      secretSaved: false,
+    },
+    {
+      missing: 'only the site key',
+      field: 'accounts.turnstile_site_key',
+      captcha: { status: 'passed', configured: true, site_key_set: false },
+      secretSaved: true,
+    },
+  ]) {
+    test(`with ${missing} empty, the captcha check opens that field, focused`, async ({ page }) => {
+      await captchaSettings(page, secretSaved);
+      await page.route('**/api/admin/agent/overview/security-checks', (route) =>
+        route.fulfill({
+          json: {
+            ...securityChecks,
+            checks: securityChecks.checks.map((check) =>
+              check.id === 'captcha' ? { ...check, ...captcha } : check,
+            ),
+          },
+        }),
+      );
+      await page.goto('/admin');
+      await page
+        .getByRole('region', { name: 'Security checklist' })
+        .getByRole('link', { name: 'Captcha settings' })
+        .click();
+      await expect(page).toHaveURL(
+        new RegExp(
+          `/admin/settings\\?tab=accounts#application-setting-${field.replaceAll('.', '\\.')}$`,
+        ),
+      );
+      await expect(page.locator(`[id="application-setting-${field}"]`)).toBeFocused();
+    });
+  }
 });
+
+/** Settings holding the two Turnstile keys: the site key empty, the secret saved or not. */
+async function captchaSettings(page: Page, secretSaved: boolean) {
+  await page.route('**/api/admin/agent/settings', (route) =>
+    route.fulfill({
+      json: {
+        revision: 1,
+        definitions: [
+          {
+            key: 'accounts.turnstile_site_key',
+            category: 'Accounts',
+            label: 'Turnstile site key',
+            kind: 'string',
+            default: '',
+            secret: false,
+            description: 'Public; shown to the sign-up and phone-code forms.',
+          },
+          {
+            key: 'accounts.turnstile_secret_key',
+            category: 'Accounts',
+            label: 'Turnstile secret key',
+            kind: 'string',
+            default: '',
+            secret: true,
+            description: 'When empty, captcha is not checked.',
+          },
+        ],
+        values: { 'accounts.turnstile_site_key': '', 'accounts.turnstile_secret_key': null },
+        secret_configured: { 'accounts.turnstile_secret_key': secretSaved },
+        setup: { required: false, groups: [], bootstrap_missing: [] },
+      },
+    }),
+  );
+  await page.route('**/api/admin/agent/sandbox-archive-settings', (route) =>
+    route.fulfill({ json: null }),
+  );
+}
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 404, height: 760 } });
