@@ -68,6 +68,7 @@ export function useJobConversation({
   const scroll = useConversationScroll({
     turnKeys,
     conversationKey: job.threadId,
+    live: job.state === 'running' || job.state === 'queued',
     active:
       tab === 'chat' && subagent === null && (wideLayout || !(workspaceOpen || inspector !== null)),
   });

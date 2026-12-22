@@ -35,7 +35,12 @@ import type {
   ConversationScrollOptions,
   ViewportMetrics,
 } from './conversationScrollTypes';
-import { heldScrollTop, holdDisclosure, type HeldDisclosure } from './heldDisclosure';
+import {
+  glideDisclosure,
+  heldScrollTop,
+  holdDisclosure,
+  type HeldDisclosure,
+} from './heldDisclosure';
 
 /** Slack for sub-pixel layout rounding when asking whether the end is reached. */
 const BOTTOM_EPSILON_PX = 2;
@@ -90,6 +95,7 @@ export function useConversationScroll({
   turnKeys,
   conversationKey,
   active = true,
+  live = true,
 }: ConversationScrollOptions): ConversationScroll {
   const containerElement = useRef<HTMLElement | null>(null);
   const [container, setContainer] = useState<HTMLElement | null>(null);
@@ -108,6 +114,7 @@ export function useConversationScroll({
   const conversationRef = useRef<string | null>(null);
   const turnKeysRef = useRef<readonly string[]>(turnKeys);
   const activeRef = useRef(active);
+  const liveRef = useRef(live);
   const geometryRef = useRef<Geometry | null>(null);
   /** Set when the rows may have moved since `geometryRef` measured them. */
   const geometryStaleRef = useRef(false);
@@ -137,7 +144,8 @@ export function useConversationScroll({
   }, [turnKeys]);
   useEffect(() => {
     activeRef.current = active;
-  }, [active]);
+    liveRef.current = live;
+  }, [active, live]);
 
   const containerRef = useCallback((element: HTMLElement | null) => {
     containerElement.current = element;
@@ -295,7 +303,7 @@ export function useConversationScroll({
       const held = heldScrollTop(heldRef.current, target, {
         generation: generationRef.current,
         maxScroll,
-        following: modeRef.current === 'following' && wasAtEnd,
+        following: modeRef.current === 'following' && wasAtEnd && liveRef.current,
       });
       if (held !== null) {
         // The disclosure the reader just toggled stays under their hand, and what it opened is not
@@ -610,6 +618,7 @@ export function useConversationScroll({
         modeRef.current === 'jumping'
           ? null
           : holdDisclosure(event.target, container, generationRef.current);
+      if (heldRef.current !== null) glideDisclosure(heldRef.current.element);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       // The composer's arrow keys, Home/End and input-method keys belong to the field.
