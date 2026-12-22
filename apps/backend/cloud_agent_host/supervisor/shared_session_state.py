@@ -224,6 +224,25 @@ class _LifecycleCheck:
     members: tuple[tuple[str, _Member], ...]
 
 
+@dataclass(frozen=True, eq=False)
+class Fence:
+    """A member, its group and what the lock showed of them when unlocked I/O began.
+
+    Take it under the lock before the I/O; under the lock again after it,
+    :meth:`SharedSessionState.fenced_locked` says whether the I/O's result still applies.
+    """
+
+    group: _Group
+    member: _Member
+    generation: int
+    inspection: ChatSandboxInspection
+
+    @classmethod
+    def of(cls, group: _Group, member: _Member) -> Fence:
+        """Fence ``member`` of ``group`` at the group's current lifecycle; the lock is held."""
+        return cls(group, member, group.life.generation, group.inspection)
+
+
 @dataclass(frozen=True)
 class _HeldInput:
     """A message for an owner's turn that has not started here yet."""
@@ -272,6 +291,33 @@ class SharedSessionState:
             self.members.get(member.thread_id) is group
             and group.members.get(member.thread_id) is member
         )
+
+    def fenced_locked(self, fence: Fence) -> bool:
+        """Whether ``fence``'s member is still its group's and no transition superseded it."""
+        return (
+            self.holds_locked(fence.group, fence.member)
+            and fence.group.life.generation == fence.generation
+        )
+
+    def accept_observation_locked(
+        self, fence: Fence, current: ChatSandboxInspection | None
+    ) -> None:
+        """Record ``current``, read without the lock, unless a lifecycle call superseded it.
+
+        The member must still be its thread's; a superseded observation is dropped, unless
+        the group was lost meanwhile.
+        """
+        group = fence.group
+        current_group, current_member = self.member(fence.member.thread_id)
+        if current_group is not group or current_member is not fence.member:
+            raise SessionLeaseLost("shared sandbox membership changed during observation")
+        if group.inspection == fence.inspection and group.life.generation == fence.generation:
+            if current is None:
+                self.mark_container_lost_locked(group)
+                raise RetainedChatLost("shared sandbox container is missing")
+            self.accept_inspection_locked(group, current)
+        elif group.life.container_lost:
+            raise RetainedChatLost("shared sandbox container identity was lost")
 
     @staticmethod
     def archive_members_locked(group: _Group) -> tuple[SharedMemberManifest, ...]:

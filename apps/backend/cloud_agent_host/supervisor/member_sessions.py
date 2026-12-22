@@ -43,6 +43,7 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.shared_session_state import (
+    Fence,
     SharedMemberManifest,
     SharedSessionDescriptor,
     SharedSessionLease,
@@ -398,7 +399,7 @@ class MemberSessions:
             if transport is None or not transport.alive:
                 member.resident_state = "restarting"
                 raise SandboxError("member resident transport is not live")
-            lifecycle_generation = group.life.generation
+            fence = Fence.of(group, member)
             group.idle_deadline = None
         if not member.turn_lock.acquire(blocking=False):
             raise SessionBusy(f"chat {thread_id!r} already has a running turn")
@@ -415,13 +416,7 @@ class MemberSessions:
             with self._state.lock:
                 self._state.wait_for_start_locked(group)
                 group.lifecycle.admit(Operation.MUTATION)
-                if (
-                    not self._state.holds_locked(group, member)
-                    or group.life.stop is not None
-                    or group.life.generation != lifecycle_generation
-                    or member.lease_token != token
-                    or member.transport is not transport
-                ):
+                if not self._turn_admissible_locked(fence, token, transport):
                     raise SessionLeaseLost("shared sandbox lifecycle changed before turn admission")
             turn = transport.start_turn(
                 prompt=prompt, model=model, reasoning_effort=reasoning_effort
@@ -433,13 +428,7 @@ class MemberSessions:
             raise
         held_inputs: list[PendingInput] = []
         with self._state.lock:
-            admitted = (
-                self._state.holds_locked(group, member)
-                and group.life.stop is None
-                and group.life.generation == lifecycle_generation
-                and member.lease_token == token
-                and member.transport is transport
-            )
+            admitted = self._turn_admissible_locked(fence, token, transport)
             if admitted:
                 member.current_turn = turn
                 held_inputs = self._take_held_inputs(thread_id, member.lease_owner)
@@ -455,6 +444,18 @@ class MemberSessions:
         for pending in held_inputs:
             turn.inject(pending.text, message_id=pending.message_id)
         return turn
+
+    def _turn_admissible_locked(
+        self, fence: Fence, token: str, transport: ResidentTransport[DialectRuntime]
+    ) -> bool:
+        """Whether a turn armed under ``fence`` may still start on the member's ``transport``."""
+        member = fence.member
+        return (
+            self._state.fenced_locked(fence)
+            and fence.group.life.stop is None
+            and member.lease_token == token
+            and member.transport is transport
+        )
 
     def _unwind_unadmitted_turn(
         self,
@@ -1156,7 +1157,7 @@ class MemberSessions:
                 ):
                     raise SandboxError("activation requested a different native session")
                 launch = replace(launch, native_session_id=member.native_session_id)
-            lifecycle_generation = group.life.generation
+            fence = Fence.of(group, member)
             current = member.transport
             same_residency = (
                 current is not None
@@ -1187,9 +1188,8 @@ class MemberSessions:
         self._refuse_unfenced_process(transport, launch)
         with self._state.lock:
             launch_invalid = (
-                not self._state.holds_locked(group, member)
+                not self._state.fenced_locked(fence)
                 or group.life.stop is not None
-                or group.life.generation != lifecycle_generation
                 or (lease_token is not None and member.lease_token != lease_token)
             )
             if not launch_invalid:

@@ -13,6 +13,7 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.shared_admission_proof import admit_running, backend_proved_at
+from cloud_agent_host.supervisor.shared_session_state import Fence
 
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
@@ -60,14 +61,11 @@ class WorkspaceReferences:
             if not self._state.holds_locked(group, member):
                 raise SessionLeaseLost(f"shared membership changed before {kind} admission")
             group.lifecycle.admit(Operation.MUTATION)
-            lifecycle_generation = group.life.generation
+            fence = Fence.of(group, member)
         admit_running(self._lifecycle, group, start_seq=start_seq, reuse=not terminal)
         with self._state.lock:
             self._state.wait_for_start_locked(group)
-            if (
-                not self._state.holds_locked(group, member)
-                or group.life.generation != lifecycle_generation
-            ):
+            if not self._state.fenced_locked(fence):
                 raise SessionLeaseLost(f"shared sandbox lifecycle changed during {kind} admission")
             group.lifecycle.admit(Operation.MUTATION)
             self._state.join_run_locked(group, start_seq)

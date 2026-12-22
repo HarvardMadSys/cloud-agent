@@ -8,6 +8,7 @@ from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.environment_preparation import prepared_in
 from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_host.supervisor.group_lifecycle import Operation
+from cloud_agent_host.supervisor.shared_session_state import Fence
 
 if TYPE_CHECKING:
     from cloud_agent_host.supervisor.shared_session_state import SharedSessionState, _Group
@@ -30,9 +31,8 @@ def ready_boot(
     without a new lifecycle generation, and its boot is then the one to prepare.
     """
     with state.lock:
-        group, member = state.member(thread_id)
-        observed = group.inspection
-        generation = group.life.generation
+        fence = Fence.of(*state.member(thread_id))
+        group, member, observed = fence.group, fence.member, fence.inspection
         if not observed.running or not _admitted(group):
             return None
     try:
@@ -49,9 +49,7 @@ def ready_boot(
             or current.container_id != observed.container_id
             or not prepared_in(receipt, current)
             or group.inspection != observed
-            or state.members.get(thread_id) is not group
-            or group.members.get(thread_id) is not member
-            or group.life.generation != generation
+            or not state.fenced_locked(fence)
             or (activation_owner is not None and member.lease_token != activation_owner)
             or not _admitted(group)
         ):

@@ -34,6 +34,7 @@ from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import StopHolder
 from cloud_agent_host.supervisor.shared_session_recovery import SharedSessionRecovery
 from cloud_agent_host.supervisor.shared_session_state import (
+    Fence,
     SharedMemberManifest,
     SharedSessionDescriptor,
     SharedSessionState,
@@ -568,23 +569,12 @@ class GroupReconciler:
         Docker is asked outside the metadata lock, which every terminal request needs.
         """
         with self._state.lock:
-            group, member = self._state.member(thread_id)
-            observed = group.inspection
-            lifecycle_generation = group.life.generation
-        current = self._manager.inspect(group.spec.container_name)
+            fence = Fence.of(*self._state.member(thread_id))
+        current = self._manager.inspect(fence.group.spec.container_name)
         with self._state.lock:
-            current_group, current_member = self._state.member(thread_id)
-            if current_group is not group or current_member is not member:
-                raise SessionLeaseLost("shared sandbox membership changed during observation")
-            if group.inspection == observed and group.life.generation == lifecycle_generation:
-                if current is None:
-                    self._state.mark_container_lost_locked(group)
-                    raise RetainedChatLost("shared sandbox container is missing")
-                self._state.accept_inspection_locked(group, current)
-            elif group.life.container_lost:
-                raise RetainedChatLost("shared sandbox container identity was lost")
-            stale_transport = self._detach_dead_transport(member)
-            descriptor = self._state.descriptor(group, member)
+            self._state.accept_observation_locked(fence, current)
+            stale_transport = self._detach_dead_transport(fence.member)
+            descriptor = self._state.descriptor(fence.group, fence.member)
         self._close(stale_transport)
         return descriptor
 
@@ -608,11 +598,9 @@ class GroupReconciler:
     def list_for_thread(self, thread_id: str) -> builtins.list[SharedSessionDescriptor]:
         """Observe one known group without running host-wide reconciliation."""
         with self._state.lock:
-            group, member = self._state.member(thread_id)
+            fence = Fence.of(*self._state.member(thread_id))
+            group = fence.group
             spec = group.spec
-            lifecycle_generation = group.life.generation
-            inspection = group.inspection
-            container_id = inspection.container_id
 
         current = self._manager.inspect(spec.container_name)
         with self._state.lock:
@@ -620,17 +608,15 @@ class GroupReconciler:
             # lifecycle generation. Never overwrite its accepted Docker state.
             if (
                 self._state.groups.get(spec.sandbox_id) is not group
-                or self._state.members.get(thread_id) is not group
-                or group.members.get(thread_id) is not member
+                or not self._state.fenced_locked(fence)
                 or group.spec != spec
-                or group.life.generation != lifecycle_generation
-                or group.inspection != inspection
+                or group.inspection != fence.inspection
             ):
                 raise SessionLeaseLost("shared sandbox lifecycle changed during observation")
             if current is None:
                 self._state.mark_container_lost_locked(group)
                 raise RetainedChatLost("shared sandbox container is missing")
-            if current.container_id != container_id:
+            if current.container_id != fence.inspection.container_id:
                 self._state.mark_container_lost_locked(group)
                 raise RetainedChatLost("shared sandbox container identity changed")
             if sandbox_spec_from_inspection(current) != spec:
