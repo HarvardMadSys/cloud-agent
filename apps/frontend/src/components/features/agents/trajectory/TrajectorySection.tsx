@@ -56,7 +56,7 @@ export function SectionHeader({
       aria-expanded={open}
       aria-controls={open ? sectionRowsId(section) : undefined}
       onClick={onToggle}
-      className={`ui-focus-ring flex w-full scroll-mb-52 scroll-mt-[calc(var(--trajectory-header)+0.5rem)] items-center gap-2 bg-gray-50/70 py-1.5 pl-2 pr-3 text-left text-[12px] transition-colors hover:bg-gray-100 dark:bg-white/[0.03] dark:hover:bg-white/10 ${
+      className={`ui-focus-ring flex w-full scroll-mb-52 scroll-mt-[calc(var(--trajectory-header)+0.5rem)] items-center gap-2 py-1.5 pl-2 pr-3 text-left text-[12px] transition-colors hover:bg-surface-hover ${
         failed > 0 ? 'shadow-[inset_3px_0_0_0_theme(colors.rose.500)]' : ''
       } ${range === 'outside' ? 'opacity-25' : tone}`}
     >
@@ -66,7 +66,7 @@ export function SectionHeader({
         fill="none"
         stroke="currentColor"
         strokeWidth={1.6}
-        className={`h-3.5 w-3.5 shrink-0 text-muted ${open ? 'rotate-90' : ''}`}
+        className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-90' : ''}`}
       >
         <path strokeLinecap="round" strokeLinejoin="round" d="m8 6 4 4-4 4" />
       </svg>

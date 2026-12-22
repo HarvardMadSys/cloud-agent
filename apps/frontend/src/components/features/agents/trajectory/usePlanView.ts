@@ -12,6 +12,8 @@ import type { TrajectoryLive } from './TrajectoryLiveRow';
 import { listItems, trajectoryRows, type ListItem } from './trajectoryRows';
 import type { StepFilter } from './trajectoryNavigation';
 import type { TrajectoryStep } from './trajectorySteps';
+import { callGroups } from './callGroups';
+import { useCallGroups, type CallGroupFolds } from './useCallGroups';
 import { useSectionFolds, type SectionFolds } from './useSectionFolds';
 import type { TrajectoryScroll } from './useTrajectoryScroll';
 
@@ -25,6 +27,8 @@ export interface PlanView {
   /** The section the live run is on. */
   liveKey: string | null;
   folds: SectionFolds;
+  /** The groups of repeated calls, and which are open. A search or filter has none. */
+  groups: CallGroupFolds;
   /** The row or section at the top of the view, which the list's scroll keeps. */
   topKey: MutableRefObject<string | null>;
 }
@@ -59,25 +63,46 @@ export function usePlanView({
   oneAgent: boolean;
 }): PlanView {
   const plan = useMemo(() => planOf(oneAgent ? [] : steps), [oneAgent, steps]);
-  const { items, dividerAfter } = useMemo(() => {
+  const { items, dividerAfter, groupOf } = useMemo(() => {
     const list = trajectoryRows(shown, inherited?.steps, context);
-    return { items: listItems(list.rows, plan.sectionOf), dividerAfter: list.dividerAfter };
-  }, [shown, context, inherited, plan]);
+    return {
+      items: listItems(list.rows, plan.sectionOf),
+      dividerAfter: list.dividerAfter,
+      groupOf: callGroups(narrowing === null ? list.rows : [], plan.sectionOf),
+    };
+  }, [shown, context, inherited, plan, narrowing]);
   const last = steps.at(-1);
   const isLive = live !== undefined && isLiveRunState(live.run) && last?.jobId === live.job.id;
   const liveKey = (isLive && last && plan.sectionOf.get(last.key)?.key) || null;
   const topKey = useRef<string | null>(null);
-  const folds = useSectionFolds({ plan, narrowing, liveKey, loading, selectedKey, topKey });
-  const { isOpen } = folds;
+  const sections = useSectionFolds({ plan, narrowing, liveKey, loading, selectedKey, topKey });
+  const groups = useCallGroups({
+    groupOf,
+    liveKey: isLive && last ? last.key : null,
+    loading,
+    selectedKey,
+  });
+  const { isOpen, reveal: revealSection } = sections;
+  const { isOpen: isGroupOpen, reveal: revealGroup } = groups;
   const drawn = useMemo(
     () =>
       shown.filter((step) => {
         const section = plan.sectionOf.get(step.key);
-        return section === undefined || isOpen(section);
+        const group = groupOf.get(step.key);
+        return (section === undefined || isOpen(section)) && (!group || isGroupOpen(group));
       }),
-    [shown, plan, isOpen],
+    [shown, plan, groupOf, isOpen, isGroupOpen],
   );
-  return { plan, items, dividerAfter, drawn, liveKey, folds, topKey };
+  // Reaching a step opens what folds it: its to-do's section and its group of calls.
+  const reveal = useCallback(
+    (stepKey: string) => {
+      revealSection(stepKey);
+      revealGroup(stepKey);
+    },
+    [revealSection, revealGroup],
+  );
+  const folds = useMemo(() => ({ ...sections, reveal }), [sections, reveal]);
+  return { plan, items, dividerAfter, drawn, liveKey, folds, groups, topKey };
 }
 
 /** The header of a section on screen. */

@@ -1,9 +1,10 @@
 'use client';
 
-// The execution overview folded to one line: its marks drawn small, Elapsed,
-// and the step count. Elapsed's tooltip names its parts, which the full card
-// draws. A click anywhere on the picture, or on the heading's button, opens the
-// full card.
+// The execution overview folded to one line, which is the run's summary:
+// Elapsed first and largest, the step count, its marks drawn small, and the
+// button that opens the full card. Elapsed's tooltip names its parts, which
+// the card draws. A click anywhere on the picture opens the card too. The line
+// has no frame: it is the page's heading for the list under it.
 
 import type { Ref } from 'react';
 
@@ -13,8 +14,13 @@ import type { TrajectoryLane } from './trajectory';
 import type { TimelineModel } from './trajectoryTimeline';
 import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
-/** The lane colours of the overview, for the strip's small marks. */
-const LANE_TONE: Record<TrajectoryLane, string> = {
+/**
+ * The lanes' tones, for the strip's small marks, the card's and the filter
+ * chips': blue for the user, violet for the assistant and amber for tools, the
+ * colours the list's rows name their steps in (`ACTOR_INK`). Red is left for a
+ * failed step alone.
+ */
+export const LANE_TONE: Record<TrajectoryLane, string> = {
   input: 'bg-sky-400',
   model: 'bg-violet-400',
   tools: 'bg-amber-400',
@@ -111,23 +117,9 @@ export function OverviewStrip({
   return (
     <div
       data-testid="trajectory-overview-strip"
-      className="trajectory-overview-strip flex h-8 items-center gap-3 rounded-xl border border-gray-200 bg-white pl-1.5 pr-3 shadow-[0_1px_2px_rgba(17,24,39,0.025)] dark:border-white/10 dark:bg-gray-900"
+      className="trajectory-overview-strip flex h-8 items-center gap-3 pl-3"
     >
-      <h2 className="shrink-0">
-        <button
-          ref={headingRef}
-          type="button"
-          aria-expanded={false}
-          onClick={onOpen}
-          title={t('trajectory.overviewOpen')}
-          className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-gray-700 transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-gray-200 dark:hover:bg-white/5 dark:hover:text-gray-100"
-        >
-          <OverviewChevron open={false} />
-          <span className="trajectory-strip-title">{t('trajectory.overview')}</span>
-        </button>
-      </h2>
-      <MiniTimeline model={model} onOpen={onOpen} />
-      <dl className="flex shrink-0 items-center text-[12px] tabular-nums text-gray-600 dark:text-gray-300">
+      <dl className="flex shrink-0 items-baseline text-[15px] font-semibold tabular-nums tracking-[-0.01em] text-foreground">
         <div
           title={[
             `${label}: ${execution}`,
@@ -146,11 +138,25 @@ export function OverviewStrip({
           </dd>
         </div>
       </dl>
-      <span className="shrink-0 whitespace-nowrap text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
+      <span className="shrink-0 whitespace-nowrap text-[12px] tabular-nums text-muted">
         {t(stepCount === 1 ? 'trajectory.steps.one' : 'trajectory.steps.other', {
           count: stepCount,
         })}
       </span>
+      <MiniTimeline model={model} onOpen={onOpen} />
+      <h2 className="shrink-0">
+        <button
+          ref={headingRef}
+          type="button"
+          aria-expanded={false}
+          onClick={onOpen}
+          title={t('trajectory.overviewOpen')}
+          className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+        >
+          <span className="trajectory-strip-title">{t('trajectory.overview')}</span>
+          <OverviewChevron open={false} />
+        </button>
+      </h2>
     </div>
   );
 }

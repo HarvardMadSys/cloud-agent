@@ -80,8 +80,8 @@ function ExpandedCard({
   const bodyId = useId();
   return (
     // At most 160px, so the step list below keeps its height: the body scrolls.
-    <div className="flex max-h-40 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-[0_1px_2px_rgba(17,24,39,0.025)] dark:border-white/10 dark:bg-gray-900">
-      <div className="flex items-center justify-between shrink-0 gap-3 border-b border-gray-100 pl-1.5 pr-3 dark:border-white/5">
+    <div className="flex max-h-40 flex-col overflow-hidden rounded-xl border border-border bg-surface">
+      <div className="flex shrink-0 items-center justify-between gap-3 pl-1.5 pr-3 pt-1">
         <h2>
           <button
             ref={headingRef}
@@ -90,13 +90,13 @@ function ExpandedCard({
             aria-controls={bodyId}
             onClick={onFold}
             title={t('trajectory.overviewFold')}
-            className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-gray-700 transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus dark:text-gray-200 dark:hover:bg-white/5 dark:hover:text-gray-100"
+            className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-foreground transition-colors hover:bg-surface-hover"
           >
             <OverviewChevron open />
             {t('trajectory.overview')}
           </button>
         </h2>
-        <span className="rounded-md bg-gray-50 px-2 py-0.5 text-[12px] tabular-nums text-gray-500 dark:bg-white/5 dark:text-gray-400">
+        <span className="text-[12px] tabular-nums text-muted">
           {t(stepCount === 1 ? 'trajectory.steps.one' : 'trajectory.steps.other', {
             count: stepCount,
           })}

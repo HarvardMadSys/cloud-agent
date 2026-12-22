@@ -2773,6 +2773,19 @@ msgstr ""
 "[`trajectory-plan.spec.ts`](../../apps/frontend/e2e/trajectory-"
 "plan.spec.ts) 在浏览器中检查列表是否保持位置不变。"
 
+#: ../developer/web-app.md
+msgid ""
+"Three or more calls of one tool in a row, made by one message, are a group "
+"(`callGroups.ts`): one line with the tool's name, how many calls, how many "
+"failed and how long they took. Its calls are rows under it once it is open. "
+"A group starts folded, unless one of its calls failed or has not ended, or a "
+"live run is on it. It opens the way a section does, when anything reaches a "
+"step in it (`useCallGroups.ts`). Calls of different to-dos, turns or "
+"messages are never one group, and a search or a filter lists its matches as "
+"rows. [`call-groups.spec.ts`](../../apps/frontend/e2e/call-groups.spec.ts) "
+"checks the group's line and its rows in a browser."
+msgstr "同一条消息连续发出的三次或更多次同一工具的调用合为一组（`callGroups.ts`）：一行显示工具名、调用次数、失败次数和所用时间。展开后，各次调用作为行列在它下面。组最初是折叠的，除非其中有调用失败或尚未结束，或者正在运行的任务正处在这一组上。与节一样，任何操作到达组内的步骤时，这一组就会展开（`useCallGroups.ts`）。不同待办、不同轮次或不同消息的调用不会合为一组；搜索或筛选时，匹配的步骤按行列出。[`call-groups.spec.ts`](../../apps/frontend/e2e/call-groups.spec.ts) 在浏览器中检查组的这一行和它下面的各行。"
+
 #: ../developer/web-app.md:1266
 msgid "Finding steps in the Trajectory"
 msgstr "在 Trajectory 中查找步骤"
@@ -2805,19 +2818,17 @@ msgid ""
 "selected, the row at the top."
 msgstr "使用筛选按钮或搜索时，列表还会显示每个匹配步骤的前一步和后一步，颜色变淡，屏幕阅读器会读出它们是上下文。相距很近的两个匹配步骤共用这些行。数量和下面的按键只看匹配的步骤。关闭筛选按钮或清除搜索后，所选步骤在屏幕上的位置不变；没有选中步骤时，保持不变的是最上面的一行。"
 
-#: ../developer/web-app.md:1284
+#: ../developer/web-app.md:1039
 msgid ""
-"The list's badges use the same names for the user's, the assistant's and "
-"the tools' steps; a step on **Other** keeps the badge of what recorded "
-"it, such as **runtime** or **workspace**. The lane chips count every step"
+"The list's role labels use the same names for the user's and the "
+"assistant's steps, and a tool's step is named by its tool; a step on "
+"**Other** keeps the label of what recorded it, such as **Runtime** or "
+"**Workspace**. The lane chips count every step"
 " once, so they add up to the step count. A failed step's row has a red "
 "left edge and a light red tint. When the step open in the inspector does "
 "not match the chip, the inspector says so and offers **Show all steps**, "
 "as it does for the search."
-msgstr ""
-"列表中的标记对用户、助手和工具的步骤使用同样的名称；**Other** 上的步骤保留记录它的一方的标记，例如 **runtime** 或 "
-"**workspace**。按行筛选的按钮把每个步骤只算一次，所以它们加起来等于步骤数。失败步骤所在的行左侧有红色边线，并带浅红色底色。如果检查器中打开的步骤不符合筛选按钮，检查器会说明这一点，并提供"
-" **Show all steps**，与搜索的处理方式相同。"
+msgstr "列表中的角色标签对用户和助手的步骤使用同样的名称，工具的步骤以工具名标出；**Other** 上的步骤保留记录它的一方的标签，例如 **Runtime** 或 **Workspace**。按行筛选的按钮把每个步骤只算一次，所以它们加起来等于步骤数。失败步骤所在的行左侧有红色边线，并带浅红色底色。如果检查器中打开的步骤不符合筛选按钮，检查器会说明这一点，并提供 **Show all steps**，与搜索的处理方式相同。"
 
 #: ../developer/web-app.md:1291
 msgid ""

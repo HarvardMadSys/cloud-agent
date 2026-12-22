@@ -249,7 +249,7 @@ describe('TrajectoryTimeBreakdown', () => {
     expect(value('Other work')).toBe('—');
   });
 
-  it('writes a lane colour as a swatch beside the label, never on the number', () => {
+  it('writes a lane tone as a swatch beside the label, never on the number', () => {
     const zero = job();
     zero.resources!.tool_time_ms = 0;
     render(<TrajectoryTimeBreakdown jobs={[zero, job({ id: 'missing', resources: null })]} />);

@@ -246,7 +246,7 @@ export function TrajectoryInspector({
       <div className="flex min-h-0 flex-1 flex-col">
         <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
           <div className="min-w-0 flex-1">
-            <p className="text-[12px] font-medium uppercase tracking-wide text-muted">
+            <p className="text-[12px] font-medium text-muted">
               {t('stepDetails.runTurn', { turn: turnNo })}
             </p>
             <h2 className="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-50">
@@ -308,7 +308,7 @@ export function TrajectoryInspector({
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
         <div className="min-w-0 flex-1">
-          <p className="text-[12px] font-medium uppercase tracking-wide text-muted">
+          <p className="text-[12px] font-medium text-muted">
             {t('stepDetails.heading', { kind: kindLabel, turn: step.turnNo, step: step.stepNo })}
           </p>
           <h2 className="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-50">

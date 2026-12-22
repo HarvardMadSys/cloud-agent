@@ -13,10 +13,12 @@ import type {
 } from '../conversation/recordedTurnOutputs';
 import type { TodoSection, TrajectoryPlan } from './planSections';
 import { PlanChecklist, RunOutcomeCard } from './RunPlan';
+import { CallGroupHeader } from './TrajectoryCallGroup';
 import { SectionHeader, sectionRowsId, todoName } from './TrajectorySection';
 import { TrajectoryStepRow, TurnHeader } from './TrajectoryStepRow';
 import type { ListItem, TrajectoryRow } from './trajectoryRows';
 import type { TrajectoryStep } from './trajectorySteps';
+import type { CallGroupFolds } from './useCallGroups';
 import { useT } from '@/components/providers';
 
 /** What the page knows of a run's end: its row, and the outputs it recorded. */
@@ -34,6 +36,8 @@ export interface TrajectoryListProps {
   results: RunResults;
   isOpen: (section: TodoSection) => boolean;
   onToggle: (section: TodoSection) => void;
+  /** The groups of repeated calls: a folded one is its line alone. */
+  groups: CallGroupFolds;
   /** The section a live run is on. */
   liveKey: string | null;
   /** A search or filter is on: the list is its matches, without the runs' plans. */
@@ -66,7 +70,7 @@ function SectionItem({
   const { focused, narrowed, liveKey, onToggle } = list;
   const inside = focused && section.steps.some((step) => focused.has(step.key));
   return (
-    <div data-section="" className="border-b border-gray-100 last:border-b-0 dark:border-white/5">
+    <div data-section="">
       <SectionHeader
         section={section}
         open={open}
@@ -81,7 +85,7 @@ function SectionItem({
           id={sectionRowsId(section)}
           role="group"
           aria-label={todoName(t, section)}
-          className="ml-3 border-l border-t border-gray-100 dark:border-white/5"
+          className="ml-[15px] border-l border-border"
         >
           {children}
         </div>
@@ -91,24 +95,49 @@ function SectionItem({
 }
 
 function Item({ item, list }: { item: ListItem; list: TrajectoryListProps }) {
-  const { plan, results, steps, narrowed, selectedKey, focused, running, onSelect } = list;
+  const { plan, results, steps, narrowed, selectedKey, focused, running, groups, onSelect } = list;
   const [first] = item.rows;
   const { jobId, kind } = first.step;
   const todos = narrowed ? undefined : plan.todos.get(jobId);
   // The prompt starts its turn; a message steered in later is a user step too.
   const prompt = todos !== undefined && kind === 'user' && first.startsTurn;
-  const rows = (item.section === null || list.isOpen(item.section) ? item.rows : []).map((row) => (
-    <TrajectoryStepRow
-      key={row.step.key}
-      row={row}
-      open={selectedKey === row.step.key}
-      inspectorOpen={selectedKey !== null}
-      range={focused === null ? undefined : focused.has(row.step.key) ? 'inside' : 'outside'}
-      running={running?.key === row.step.key ? running : undefined}
-      wrap={prompt}
-      onSelect={onSelect}
-    />
-  ));
+  const sectionOpen = item.section === null || list.isOpen(item.section);
+  const rows = (sectionOpen ? item.rows : []).flatMap((row) => {
+    const group = groups.groupOf.get(row.step.key);
+    const inRange = (key: string) => focused?.has(key) ?? false;
+    const header =
+      group && group.steps[0].key === row.step.key ? (
+        <CallGroupHeader
+          key={group.key}
+          group={group}
+          open={groups.isOpen(group)}
+          tone={row.tone}
+          range={
+            focused === null
+              ? undefined
+              : group.steps.some((step) => inRange(step.key))
+                ? 'inside'
+                : 'outside'
+          }
+          onToggle={() => groups.toggle(group)}
+        />
+      ) : null;
+    const step =
+      !group || groups.isOpen(group) ? (
+        <TrajectoryStepRow
+          key={row.step.key}
+          row={row}
+          open={selectedKey === row.step.key}
+          inspectorOpen={selectedKey !== null}
+          range={focused === null ? undefined : inRange(row.step.key) ? 'inside' : 'outside'}
+          running={running?.key === row.step.key ? running : undefined}
+          wrap={prompt}
+          grouped={group !== undefined}
+          onSelect={onSelect}
+        />
+      ) : null;
+    return [header, step].filter((node) => node !== null);
+  });
   const checklist =
     todos?.tasks.length && first.startsTurn ? (
       <PlanChecklist todos={todos} tone={first.tone} />
@@ -119,7 +148,7 @@ function Item({ item, list }: { item: ListItem; list: TrajectoryListProps }) {
       {first.startsTurn ? <TurnHeader row={first} onOpenRun={list.onOpenRun} /> : null}
       {prompt ? null : checklist}
       {item.section ? (
-        <SectionItem section={item.section} rows={item.rows} open={rows.length > 0} list={list}>
+        <SectionItem section={item.section} rows={item.rows} open={sectionOpen} list={list}>
           {rows}
         </SectionItem>
       ) : (

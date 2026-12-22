@@ -92,6 +92,7 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'trajectory.task.status.deleted': '已移除',
   'trajectory.section.unnamed': '待办 {id}',
   'trajectory.section.failed': '{count} 个失败',
+  'trajectory.group.calls': '{count} 次调用',
   'trajectory.section.matching': '{count}/{total} 步',
   'trajectory.plan.done': '已完成 {done}/{total}',
   'trajectory.outcomeCard.region': '运行结果',
