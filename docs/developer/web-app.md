@@ -1806,14 +1806,46 @@ the panel keeps listing them until the page is left. Once a model is added,
 the next **Add** takes focus, and once the last is added the list goes and
 focus returns to the models. The Models page opens the connections section for that address, and once the
 offers are read scrolls to the first card's offered models with a new one,
-unless the owner has scrolled, pressed a key or clicked since. The Models page
-asks `GET /v1/agent/model-connections/kept-models` only while one of the
-owner's enabled connections is `relayed`, which every answer about a
-connection carries, so a save that makes one eligible counts at once. The
-composer asks only while `/v1/agent/config` says `kept_models`, and not while
+unless the owner has scrolled, pressed a key or clicked since. The
+composer asks for the offers (`GET /v1/agent/model-connections/kept-models`)
+only while `/v1/agent/config` says `kept_models`, and not while
 the owner runs on their own subscription. **Add** sends `{model}` to
 `POST /v1/agent/model-connections/{id}/models`, which verifies that model with
 the saved key and adds it as an edit would.
+
+The Models page asks for `/v1/agent/config`, the owner's connections and the
+offers at the same time; none of the three waits for another. Once the
+connections are read, it asks for the offers again only while one of the
+enabled ones is `relayed`, which every answer about a connection carries, so a
+save that makes one eligible counts at once. The next visit shows the last
+connections and offers at once and reads them again behind. Both are kept for
+the signed-in account, in this tab's memory, until a connection changes in any
+tab ([`lastModelAnswers.ts`](../../apps/frontend/src/components/features/settings/lastModelAnswers.ts)).
+The sign-ins kept for the owner's tasks are drawn once the connections above
+them have their length, or after four seconds, so an answer does not push them
+down.
+
+Another device may have changed a connection since, and the server does not
+refuse an edit made to an old version, so a change pressed on the last
+connections waits until they are read again. It is sent only to the version it
+was pressed on. Where the connection has changed, its card or form shows the
+newer version and says that nothing was done; where it is gone, the page says so
+and gives focus to what is next. When the reader leaves the page first, the
+change is still sent, or a toast says why it was not. Only a press that would
+begin a sign-in trip is dropped then, without a word: it would take the reader
+from the page they went to. Once the session has ended or changed, nothing is
+sent or said. An open form follows a newer version in the fields its owner left
+alone, keeps models added or removed on either side, and closes when its
+connection is gone. A key typed for a Base URL that has changed since is
+cleared, and the form asks for it again. After a change whose end is not known,
+the connections are not kept for the next visit
+([`useConnectionList.ts`](../../apps/frontend/src/components/features/settings/useConnectionList.ts)).
+
+**Settings → Usage** draws each section once the lists above it are read, in the
+same way. A link to a section that is not drawn yet, such as the one `/context`
+gives to Context insights, reaches it when it is, unless the reader has scrolled
+or moved the focus since
+([`BelowRead.tsx`](../../apps/frontend/src/components/features/settings/BelowRead.tsx)).
 
 [`new-models.spec.ts`](../../apps/frontend/e2e/new-models.spec.ts) checks the
 chip's dot, the new models' layout and keyboard use in the panel at 884 x 685

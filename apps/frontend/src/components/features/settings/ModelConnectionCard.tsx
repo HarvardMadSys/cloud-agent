@@ -7,6 +7,7 @@ import { useT } from '@/components/providers';
 import { UrlText } from '@/components/ui/UrlText';
 import {
   addConnectionModel,
+  CONNECTION_CHANGED,
   deleteModelConnection,
   KEY_REFUSED,
   LISTING_UNAVAILABLE,
@@ -19,11 +20,12 @@ import {
   type RefreshedConnection,
 } from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
+import { useMountedRef } from '@/lib/useMountedRef';
 
 import { TrashIcon } from './icons';
 import { canRecheck, RecheckButton, recheckFailure, type RecheckError } from './ModelRecheck';
 import { ModelRows } from './ModelStatusList';
-import { nearby, OfferedModels } from './OfferedModels';
+import { nearby, OfferedModels, type AddFailure } from './OfferedModels';
 import type { Operate } from './connectionOps';
 import { StatusText } from './layout';
 
@@ -57,14 +59,21 @@ function sameEfforts(before: ModelConnection, after: ModelConnection): boolean {
 
 type CardError =
   | 'connections.error'
+  | 'connections.changedSince'
   | 'connections.refreshEffortsFailed'
   | 'connections.refreshEffortsUnreadable'
   | 'connections.refreshEffortsUnusable'
   | 'connections.refreshEffortsKeyRefused'
   | RecheckError;
 
+function actionFailure(cause: unknown): CardError {
+  const changed = cause instanceof APIError && cause.code === CONNECTION_CHANGED;
+  return changed ? 'connections.changedSince' : 'connections.error';
+}
+
 function refreshFailure(cause: unknown): CardError {
   if (!(cause instanceof APIError)) return 'connections.refreshEffortsFailed';
+  if (cause.code === CONNECTION_CHANGED) return 'connections.changedSince';
   if (cause.code === KEY_REFUSED) return 'connections.refreshEffortsKeyRefused';
   if (cause.code === LISTING_UNUSABLE) return 'connections.refreshEffortsUnusable';
   if (cause.code === LISTING_UNAVAILABLE) return 'connections.refreshEffortsUnreadable';
@@ -72,7 +81,7 @@ function refreshFailure(cause: unknown): CardError {
 }
 
 /** What a refresh found, and the connection version (`updated_at`) it describes. */
-export interface Refreshed {
+interface Refreshed {
   version: string;
   message:
     | 'connections.refreshEffortsChanged'
@@ -98,12 +107,14 @@ function CardOffer({
   offer,
   shown,
   add,
+  onFailure,
   disabled,
   isNew,
 }: {
   offer?: KeptModelOffer;
   shown: boolean;
   add: (model: string) => Promise<ModelConnection | undefined>;
+  onFailure: (failure: AddFailure, cause: unknown) => void;
   disabled: boolean;
   isNew?: (model: string) => boolean;
 }) {
@@ -112,11 +123,22 @@ function CardOffer({
     <OfferedModels
       offer={offer}
       add={add}
+      onFailure={onFailure}
       disabled={disabled}
       isNew={isNew}
       className="mt-5"
       focusName={(model) => focusName(offer.connection_id, addControl(model))}
     />
+  );
+}
+
+function AddError({ failure }: { failure: AddFailure | null }) {
+  const t = useT();
+  if (!failure) return null;
+  return (
+    <ErrorText role="alert" className="mt-3 text-[13px] leading-5">
+      {t(failure.key, failure.values)}
+    </ErrorText>
   );
 }
 
@@ -184,65 +206,70 @@ function CardSays({
 
 /**
  * One of the owner's connections: its name, Edit and the More menu, then its models as a group of
- * rows. The page redraws the card for each version of the connection, so anything that must
- * outlive a version is kept there.
+ * rows. The card follows each version of the connection. An action is made to the version it was
+ * pressed on: where a newer one came first, nothing is sent and the card says so.
  */
 export function ModelConnectionCard({
   connection,
   available,
   operate,
-  refreshed,
   offer,
   isNew,
-  opened,
-  onOpen,
   editRef,
   onEdit,
   onChange,
-  onRefreshed,
   onRefocus,
   onDelete,
+  onUnsaid,
 }: {
   connection: ModelConnection;
   available: boolean;
   operate: Operate;
-  refreshed?: Refreshed | null;
   /** Models the provider keeps for this service that this connection could add. */
   offer?: KeptModelOffer;
   isNew?: (model: string) => boolean;
-  /** The model rows the owner opened or closed. */
-  opened?: Record<string, boolean>;
-  onOpen: (model: string, open: boolean) => void;
   editRef?: Ref<HTMLButtonElement>;
   onEdit: () => void;
   onChange: (connection: ModelConnection) => void;
-  onRefreshed: (refreshed: Refreshed | null) => void;
-  /** Gives focus, once the card is redrawn, to the first of `controls` that can take it. */
+  /** Gives focus, once the change is drawn, to the first of `controls` that can take it. */
   onRefocus: (...controls: string[]) => void;
   onDelete: () => void;
+  /** An action failed after the card had gone. */
+  onUnsaid: (cause: unknown, message: string) => void;
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<CardError | ''>('');
+  const [addError, setAddError] = useState<AddFailure | null>(null);
   const [confirm, setConfirm] = useState<'delete' | 'disable' | null>(null);
-  // The answer is a new version of the connection, so its line outlives this card, and describes
-  // that version only.
+  // Disabled elsewhere, there is nothing left to confirm.
+  if (confirm === 'disable' && !connection.enabled) setConfirm(null);
   const [refreshing, setRefreshing] = useState(false);
   const [rechecking, setRechecking] = useState<string | null>(null);
+  /** The model rows the owner opened or closed. */
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
+  const [refreshed, setRefreshed] = useState<Refreshed | null>(null);
+  const mounted = useMountedRef();
   const said = refreshed?.version === connection.updated_at ? refreshed.message : null;
+
+  function clearErrors() {
+    setError('');
+    setAddError(null);
+  }
 
   async function run(
     action: () => Promise<void>,
-    failure: (cause: unknown) => CardError = () => 'connections.error',
+    failure: (cause: unknown) => CardError = actionFailure,
   ) {
     if (busy) return;
     setBusy(true);
-    setError('');
-    onRefreshed(null);
+    clearErrors();
+    setRefreshed(null);
     try {
       await action();
     } catch (cause) {
-      setError(failure(cause));
+      if (mounted.current) setError(failure(cause));
+      else onUnsaid(cause, t(failure(cause)));
     } finally {
       setBusy(false);
     }
@@ -251,12 +278,10 @@ export function ModelConnectionCard({
   async function refreshEfforts() {
     setRefreshing(true);
     try {
-      const answer = await operate(connection.id, () =>
-        refreshModelConnectionEfforts(connection.id),
-      );
+      const answer = await operate(connection, () => refreshModelConnectionEfforts(connection.id));
       if (!answer) return;
       onChange(answer);
-      onRefreshed({ version: answer.updated_at, message: refreshMessage(connection, answer) });
+      setRefreshed({ version: answer.updated_at, message: refreshMessage(connection, answer) });
       onRefocus('more');
     } finally {
       setRefreshing(false);
@@ -266,13 +291,11 @@ export function ModelConnectionCard({
   async function recheck(model: string) {
     setRechecking(model);
     try {
-      const answer = await operate(connection.id, () =>
-        recheckConnectionModel(connection.id, model),
-      );
+      const answer = await operate(connection, () => recheckConnectionModel(connection.id, model));
       if (!answer) return;
       onChange(answer);
       // Said even when nothing visible changed: a check may still not finish.
-      onRefreshed({ version: answer.updated_at, message: 'connections.recheckDone' });
+      setRefreshed({ version: answer.updated_at, message: 'connections.recheckDone' });
       // A successful re-check removes its button: focus goes to the model's row.
       onRefocus(recheckControl(model), rowControl(model));
     } finally {
@@ -295,25 +318,32 @@ export function ModelConnectionCard({
   }
 
   async function change(changes: { enabled: boolean }) {
-    const changed = await operate(connection.id, () =>
-      updateModelConnection(connection.id, changes),
-    );
+    const changed = await operate(connection, () => updateModelConnection(connection.id, changes));
     if (changed) onChange(changed);
   }
 
   async function addOffered(model: string) {
-    const changed = await operate(connection.id, () => addConnectionModel(connection.id, model));
+    setAddError(null);
+    const changed = await operate(connection, () => addConnectionModel(connection.id, model));
     if (changed) onChange(changed);
     // Its Add goes with it: focus the next model offered, else the one before.
     onRefocus(...nearby(offer?.models ?? [], model).map(addControl));
     return changed;
   }
 
+  /** Said by the card: the offer may have gone, as when the connection is disabled elsewhere. */
+  function notAdded(why: AddFailure, cause: unknown) {
+    if (mounted.current) setAddError(why);
+    else onUnsaid(cause, t(why.key, why.values));
+  }
+
   async function confirmAction() {
     if (confirm === 'delete') {
-      await operate(connection.id, () => deleteModelConnection(connection.id));
-      // Deleted is final whatever else was running: nothing can bring it back.
-      onDelete();
+      await operate(connection, async () => {
+        await deleteModelConnection(connection.id);
+        // Deleted is final whatever else was running: nothing can bring it back.
+        onDelete();
+      });
     } else {
       await change({ enabled: false });
     }
@@ -362,7 +392,11 @@ export function ModelConnectionCard({
   });
 
   return (
-    <article className="mt-9 min-w-0 first:mt-5" aria-label={connection.name}>
+    <article
+      className="mt-9 min-w-0 first:mt-5"
+      aria-label={connection.name}
+      data-connection={connection.id}
+    >
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className="min-w-0 flex-[1_1_14rem]">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
@@ -384,7 +418,9 @@ export function ModelConnectionCard({
             data-focus={focusName(connection.id, 'edit')}
             className={editClass}
             onClick={() => {
-              if (!busy) onEdit();
+              if (busy) return;
+              clearErrors();
+              onEdit();
             }}
             disabled={!available}
             aria-disabled={busy}
@@ -403,7 +439,7 @@ export function ModelConnectionCard({
       <ModelRows
         statuses={connection.model_status}
         opened={opened}
-        onOpen={onOpen}
+        onOpen={(model, open) => setOpened((current) => ({ ...current, [model]: open }))}
         action={available && connection.enabled ? recheckAction : undefined}
         focus={(model) => focusName(connection.id, rowControl(model))}
       />
@@ -411,9 +447,11 @@ export function ModelConnectionCard({
         offer={offer}
         shown={available && connection.enabled}
         add={addOffered}
+        onFailure={notAdded}
         disabled={busy}
         isNew={isNew}
       />
+      <AddError failure={addError} />
       {confirm ? (
         <Confirmation
           kind={confirm}

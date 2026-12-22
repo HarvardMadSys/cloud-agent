@@ -180,10 +180,9 @@ describe('Re-check', () => {
     const button = await screen.findByRole('button', { name: 'Re-check glm-5.4' });
     press(button);
 
-    await waitFor(() =>
-      expect(within(card()).getByRole('button', { name: 'Re-check glm-5.4' })).toHaveFocus(),
-    );
-    expect(within(card()).getByRole('button', { name: 'Re-check glm-5.4' })).not.toBe(button);
+    expect(await within(card()).findByRole('status')).toHaveTextContent('Checked again.');
+    expect(within(card()).getByRole('button', { name: 'Re-check glm-5.4' })).toBe(button);
+    expect(button).toHaveFocus();
   });
 
   it.each([

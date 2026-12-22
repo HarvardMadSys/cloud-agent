@@ -10,8 +10,13 @@ interface Snapshot<T> {
 
 const clearers = new Set<() => void>();
 
+let sessions = 0;
+/** Another value once the session has changed: work begun before that is no longer to be sent. */
+export const accountSession = () => sessions;
+
 /** Drop private account data and pending reads before a session changes. */
 export function clearAccountResources() {
+  sessions += 1;
   clearers.forEach((clear) => clear());
   appQueryClient.clear();
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { ErrorText } from '@/components/ui/ErrorText';
+import { ErrorIcon, ErrorText } from '@/components/ui/ErrorText';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
@@ -26,6 +26,7 @@ import {
   modelListSource,
   needsVerification,
   newConnection,
+  rebased,
   withModel,
   type ConnectionField,
   type ConnectionFields,
@@ -60,6 +61,11 @@ function failureMessage(cause: unknown, t: Translate): string {
   return t('connections.error');
 }
 
+/** The same once the form has gone, and with it the fields a message points at. */
+function failureElsewhere(cause: unknown, t: Translate): string {
+  return invalidFields(cause) ? t('connections.error') : failureMessage(cause, t);
+}
+
 /** The fields a refused request named, as the form's own field names. */
 function serverProblems(cause: unknown): Problems {
   const problems: Problems = {};
@@ -84,18 +90,22 @@ function actionLabel(busy: boolean, verify: boolean, t: Translate): string {
   return t(verify ? 'connections.verifySave' : 'connections.save');
 }
 
+function keyPlaceholder(needed: boolean, t: Translate): string {
+  return t(needed ? 'connections.keyForChangedUrl' : 'connections.keyKept');
+}
+
 /** An edit runs through `operate`: an answer another change overtook is `undefined`. */
 async function submit(
   connection: ModelConnection | undefined,
   fields: ConnectionFields,
   operate: Operate,
 ): Promise<ModelConnection | undefined> {
-  if (!connection) return operate('new', () => createModelConnection(newConnection(fields)));
+  if (!connection) return operate(null, () => createModelConnection(newConnection(fields)));
   const changes = connectionChanges(connection, fields);
   // Closing an unchanged editor must not replay its old snapshot over an update that completed
   // while it was open.
   if (!Object.keys(changes).length) return undefined;
-  return operate(connection.id, () => updateModelConnection(connection.id, changes));
+  return operate(connection, () => updateModelConnection(connection.id, changes));
 }
 
 /** A labelled input with its field-level problem, if any. */
@@ -128,10 +138,29 @@ function Field({
 }
 
 /**
+ * What the key is for, or that it has to be typed again. The two are of a length and take the same
+ * place, so the fields below stay where they are.
+ */
+function KeyHint({ id, retype }: { id: string; retype: boolean }) {
+  const t = useT();
+  return (
+    <p
+      id={id}
+      aria-live="polite"
+      className={`-mt-2.5 text-[13px] leading-5 ${retype ? 'text-status-error' : 'text-secondary'}`}
+    >
+      {retype ? <ErrorIcon className="mr-1 align-[-0.15em]" /> : null}
+      {t(retype ? 'connections.keyRetype' : 'connections.secretHint')}
+    </p>
+  );
+}
+
+/**
  * Add or edit a connection. **Verify and save** verifies before anything is stored; a refusal
  * keeps every input, with each model's result on its chip. A save in flight cannot be cancelled:
  * the server may still commit it. The saved key is never sent to another Base URL, so changing the
- * URL needs a key typed here.
+ * URL needs a key typed here. A newer `connection` changes the fields the owner left alone; where
+ * it takes a typed key, the form says so and is not saved until the key field is filled or edited.
  */
 export function ModelConnectionForm({
   connection,
@@ -139,6 +168,7 @@ export function ModelConnectionForm({
   operate,
   onSaved,
   onCancel,
+  onUnsaid,
 }: {
   connection?: ModelConnection;
   maxModels: number;
@@ -146,6 +176,8 @@ export function ModelConnectionForm({
   /** `null`: saved, but another change overtook its answer; the page re-reads. */
   onSaved: (connection: ModelConnection | null) => void;
   onCancel: () => void;
+  /** The save failed after the form had gone; `typed` is the name in it. */
+  onUnsaid: (typed: string, cause: unknown, message: string) => void;
 }) {
   const t = useT();
   const keyHint = useId();
@@ -159,6 +191,18 @@ export function ModelConnectionForm({
   const [problems, setProblems] = useState<Problems>({});
   const [results, setResults] = useState<Record<string, ModelStatus>>({});
   const mounted = useMountedRef();
+  const [base, setBase] = useState(connection);
+  // The Base URL changed elsewhere, and the key typed for the one before went with it.
+  const [retype, setRetype] = useState(false);
+  if (connection && base && connection.updated_at !== base.updated_at) {
+    const next = rebased({ name, base_url: url, models, key }, base, connection);
+    setBase(connection);
+    setName(next.name);
+    setUrl(next.base_url);
+    setModels(next.models);
+    setKey(next.key);
+    setRetype((before) => before || next.key !== key);
+  }
 
   const fields: ConnectionFields = {
     name: name.trim(),
@@ -167,7 +211,7 @@ export function ModelConnectionForm({
     key: key.trim(),
   };
   const verify = needsVerification(connection, fields);
-  const needsKey = keyRequired(connection, fields);
+  const needsKey = keyRequired(connection, fields, retype);
   const source = modelListSource(connection, fields);
   const { suggestions, load, stop } = useModelSuggestions(
     'request' in source ? source.request : null,
@@ -202,9 +246,13 @@ export function ModelConnectionForm({
       setKey('');
       onSaved(saved ?? null);
     } catch (cause) {
-      if (!mounted.current) return;
+      if (!mounted.current) {
+        onUnsaid(fields.name, cause, failureElsewhere(cause, t));
+        return;
+      }
       const refused = refusedModels(cause) ?? [];
-      setModels(fields.models);
+      // On the list as it is now: a newer version may have come meanwhile.
+      setModels((current) => withModel(current, draft));
       setDraft('');
       setResults(Object.fromEntries(refused.map((status) => [status.model, status])));
       setProblems(serverProblems(cause));
@@ -267,24 +315,21 @@ export function ModelConnectionForm({
                 className={inputClass}
                 toggleLabels={{ show: t('connections.showKey'), hide: t('connections.hideKey') }}
                 value={key}
-                onChange={(event) => edited(setKey)(event.target.value)}
+                onChange={(event) => {
+                  setRetype(false);
+                  edited(setKey)(event.target.value);
+                }}
                 maxLength={4096}
                 autoComplete="new-password"
                 spellCheck={false}
                 required={needsKey}
-                placeholder={
-                  connection
-                    ? t(needsKey ? 'connections.keyForChangedUrl' : 'connections.keyKept')
-                    : undefined
-                }
+                placeholder={connection && keyPlaceholder(needsKey, t)}
                 aria-invalid={describedBy ? true : undefined}
                 aria-describedby={describedBy ? `${describedBy} ${keyHint}` : keyHint}
               />
             )}
           </Field>
-          <p id={keyHint} className="-mt-2.5 text-[13px] leading-5 text-secondary">
-            {t('connections.secretHint')}
-          </p>
+          <KeyHint id={keyHint} retype={retype} />
           <ModelIdsField
             models={models}
             draft={draft}

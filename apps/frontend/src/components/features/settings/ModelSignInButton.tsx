@@ -3,18 +3,20 @@
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useState } from 'react';
 import { useT } from '@/components/providers';
-import { failure, say, type Message } from '@/lib/i18n/translate';
+import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import {
   createModelAccount,
   startModelSignIn,
   type ModelConnectionList,
   type ModelSignInOffer,
 } from '@/lib/api/modelConnections';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { departure } from '@/lib/utils/tripReturn';
 import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
 import { leaveFor } from '../agents/githubAccess';
 import { rememberReturn } from '../agents/githubReturn';
 import { SettingsGroup, SettingsRow } from './layout';
+import type { ConnectionList } from './useConnectionList';
 
 /**
  * Leaves for the deployment's model provider to sign in and approve a key; its callback page saves
@@ -23,20 +25,47 @@ import { SettingsGroup, SettingsRow } from './layout';
  */
 export function ModelSignInButton({
   offer,
+  page,
   onChanged,
   className = 'ui-button ui-button-primary min-h-11',
 }: {
   offer: ModelSignInOffer;
+  /** The page whose list the offer is from: a press acts on that list as it is now. */
+  page?: ConnectionList;
   onChanged?: () => void;
   className?: string;
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Message | null>(null);
+  const mounted = useMountedRef();
 
-  async function go() {
+  /** Acts on the offer if it still stands; where it does not, the page takes it away. */
+  async function press() {
     setBusy(true);
     setError(null);
+    if (!page) return offer.creates_account ? setUp() : go();
+    try {
+      await page.whenRead('sign-in', async (list) => {
+        if (list?.sign_in && offer.creates_account) await setUp();
+        // An owner who has gone to another page is not taken from it.
+        else if (list?.sign_in && mounted.current) await go();
+        else setBusy(false);
+      });
+    } catch (cause) {
+      setBusy(false);
+      fail(cause, offer.creates_account ? 'modelSignIn.setUpFailed' : 'modelSignIn.startFailed');
+    }
+    return undefined;
+  }
+
+  function fail(cause: unknown, fallback: TranslationKey) {
+    const message = failure(cause, fallback);
+    setError(message);
+    page?.tellElsewhere(say(t, message), cause);
+  }
+
+  async function go() {
     const returnTo = `${window.location.pathname}${window.location.search}`;
     try {
       const trip = departure(await startModelSignIn());
@@ -45,17 +74,15 @@ export function ModelSignInButton({
       leaveFor(trip.to);
     } catch (cause) {
       setBusy(false);
-      setError(failure(cause, 'modelSignIn.startFailed'));
+      fail(cause, 'modelSignIn.startFailed');
     }
   }
 
   async function setUp() {
-    setBusy(true);
-    setError(null);
     try {
       await createModelAccount();
     } catch (cause) {
-      setError(failure(cause, 'modelSignIn.setUpFailed'));
+      fail(cause, 'modelSignIn.setUpFailed');
     } finally {
       setBusy(false);
       // A failed answer may still have saved: read the models again either way.
@@ -77,7 +104,7 @@ export function ModelSignInButton({
         aria-disabled={busy}
         aria-busy={busy}
         onClick={() => {
-          if (!busy) void (offer.creates_account ? setUp() : go());
+          if (!busy) void press();
         }}
       >
         {label}
@@ -95,10 +122,12 @@ export function ModelSignInButton({
 export function ModelSignInCard({
   list,
   editing,
+  page,
   onChanged,
 }: {
   list: ModelConnectionList | null;
   editing: boolean;
+  page?: ConnectionList;
   onChanged?: () => void;
 }) {
   const t = useT();
@@ -115,6 +144,7 @@ export function ModelSignInCard({
       >
         <ModelSignInButton
           offer={offer}
+          page={page}
           onChanged={onChanged}
           className="ui-button ui-button-primary min-h-8 [@media(pointer:coarse)]:min-h-11"
         />

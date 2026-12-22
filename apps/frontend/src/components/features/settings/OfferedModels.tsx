@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useT } from '@/components/providers';
 import {
   CHECK_LIMIT,
+  CONNECTION_CHANGED,
   CONNECTION_FULL,
   takenModel,
   VERIFICATION_FAILED,
@@ -16,7 +17,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { SettingsGroup, SettingsRow } from './layout';
 
-interface AddFailure {
+export interface AddFailure {
   key: TranslationKey;
   values?: Record<string, string>;
 }
@@ -35,6 +36,7 @@ function addFailure(cause: unknown, model: string): AddFailure {
   if (code === CHECK_LIMIT) return { key: 'connections.kept.limited' };
   if (code === VERIFICATION_TIMEOUT) return { key: 'connections.timedOut' };
   if (code === CONNECTION_FULL) return { key: 'connections.kept.full' };
+  if (code === CONNECTION_CHANGED) return { key: 'connections.changedSince' };
   return { key: 'connections.kept.failed', values: { model } };
 }
 
@@ -104,6 +106,7 @@ export function OfferedModels({
   offer,
   add,
   onAdded,
+  onFailure,
   disabled = false,
   heading,
   isNew,
@@ -114,6 +117,8 @@ export function OfferedModels({
   offer: KeptModelOffer;
   add: (model: string) => Promise<ModelConnection | undefined>;
   onAdded?: (connection: ModelConnection | undefined, model: string) => void;
+  /** Says why a model was not added, in place of the line here: the offer may be gone by then. */
+  onFailure?: (failure: AddFailure, cause: unknown) => void;
   disabled?: boolean;
   /**
    * The group's title; left out, it says the models are also available on the connection. `null`
@@ -148,7 +153,9 @@ export function OfferedModels({
       setAdded((current) => [...current, model]);
       onAdded?.(connection, model);
     } catch (cause) {
-      setFailure(addFailure(cause, model));
+      const why = addFailure(cause, model);
+      if (onFailure) onFailure(why, cause);
+      else setFailure(why);
     } finally {
       setAdding(null);
     }

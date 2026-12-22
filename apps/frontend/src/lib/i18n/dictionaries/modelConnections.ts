@@ -24,6 +24,8 @@ export const modelConnectionsEn = english({
   'connections.keyForChangedUrl': 'Enter the API key for the changed Base URL',
   'connections.secretHint':
     'The agent and the code it runs can read this key inside your sandbox. Use a dedicated key with limits set at your provider.',
+  'connections.keyRetype':
+    'The Base URL of this connection has changed, so the key you typed was cleared. Type the key for this Base URL, or cancel.',
   'connections.models': 'Model IDs',
   'connections.modelsHint':
     'Exactly as your provider names them. Press Enter to add another, up to {max}.',
@@ -46,6 +48,8 @@ export const modelConnectionsEn = english({
   'connections.limited': 'Too many verifications in the last hour. Nothing was saved; try later.',
   'connections.changed':
     'The connection changed while this was being saved. Nothing was saved; try again.',
+  'connections.gone': '{name} has been deleted.',
+  'connections.unsaid': '{name}: {message}',
   'connections.nameTaken': 'You already have a connection with this name.',
   'connections.enabled': 'Enabled',
   'connections.disabled': 'Disabled',

@@ -166,45 +166,122 @@ const insights = {
   composition: composition(185_136),
 };
 
-/** Answers every read of the page's three sections. */
-export async function routeOwnerUsage(page: Page) {
-  const history = {
-    since: PERIOD.since,
-    until: NOW,
-    day_timezone: 'UTC',
-    generated_at: NOW,
-    period: PERIOD,
+/** A page of containers: two running, the rest stopped. */
+const CONTAINERS = Array.from({ length: 6 }, (_, index) => {
+  const running = index < 2;
+  return {
+    id: `asbx_${index}`,
+    state: running ? 'running' : 'stopped',
+    repo: 'example-org/research-notebooks',
+    chats: [{ job_id: `job-${index}`, title: `Fixture task ${index + 1}`, archived: false }],
+    chat_count: 1,
+    cpu_limit_cores: 2,
+    memory_limit_bytes: 4 * GIB,
+    reading: running ? { cpu_cores: 0.4, memory_bytes: GIB, stale: false } : null,
+    last_activity_at: '2026-12-16T12:00:00Z',
+    idle_deadline: running ? '2026-12-16T18:30:00Z' : null,
   };
-  const answers = {
-    containers: {
-      observed_at: NOW,
-      counts: {},
-      total_count: 0,
-      current: { cpu_cores: 0, memory_bytes: 0, measured: 0, unmeasured: 0 },
-      containers: [],
-      next_cursor: null,
+});
+
+export type UsageRead = 'containers' | 'tokens' | 'resources' | 'context';
+type UsageAnswers = Record<UsageRead, Record<string, unknown>>;
+
+const HISTORY = {
+  since: PERIOD.since,
+  until: NOW,
+  day_timezone: 'UTC',
+  generated_at: NOW,
+  period: PERIOD,
+};
+
+/** The week above, with no container left. */
+const USED: UsageAnswers = {
+  containers: {
+    observed_at: NOW,
+    counts: {},
+    total_count: 0,
+    current: { cpu_cores: 0, memory_bytes: 0, measured: 0, unmeasured: 0 },
+    containers: [],
+    next_cursor: null,
+  },
+  tokens: {
+    ...HISTORY,
+    time_basis: 'job_created_at',
+    summary: aggregate(28),
+    days: DAYS.map((day, index) => ({ ...span(day, index), usage: aggregate(index + 1) })),
+    by_model: {
+      group_count: 1,
+      groups: [{ key: 'claude-sonnet-4-5', usage: aggregate(28) }],
+      other: null,
     },
-    tokens: {
-      ...history,
-      time_basis: 'job_created_at',
-      summary: aggregate(28),
-      days: DAYS.map((day, index) => ({ ...span(day, index), usage: aggregate(index + 1) })),
-      by_model: {
-        group_count: 1,
-        groups: [{ key: 'claude-sonnet-4-5', usage: aggregate(28) }],
-        other: null,
-      },
-      batches: 1,
+    batches: 1,
+  },
+  resources: {
+    ...HISTORY,
+    totals: time(1),
+    days: DAYS.map((day, index) => ({ ...span(day, index), ...time((index + 1) / 28) })),
+  },
+  context: insights,
+};
+
+/** The same week, with six containers. */
+export const BUSY_ACCOUNT: UsageAnswers = {
+  ...USED,
+  containers: {
+    ...USED.containers,
+    counts: { running: 2, stopped: 4 },
+    total_count: CONTAINERS.length,
+    current: { cpu_cores: 0.8, memory_bytes: 2 * GIB, measured: 2, unmeasured: 0 },
+    containers: CONTAINERS,
+  },
+};
+
+const NO_USAGE = { ...aggregate(0), totals: { ...aggregate(0).totals, reasoning: null } };
+
+/** An account that has run nothing. The server still sends every day of the range. */
+export const NEW_ACCOUNT: UsageAnswers = {
+  containers: USED.containers,
+  tokens: {
+    ...USED.tokens,
+    summary: NO_USAGE,
+    days: DAYS.map((day, index) => ({ ...span(day, index), usage: NO_USAGE })),
+    by_model: { group_count: 0, groups: [], other: null },
+  },
+  resources: {
+    ...USED.resources,
+    totals: time(0),
+    days: DAYS.map((day, index) => ({ ...span(day, index), ...time(0) })),
+  },
+  context: {
+    ...insights,
+    summary: {
+      ...insights.summary,
+      conversations: 0,
+      conversations_observed: 0,
+      turns: 0,
+      main_requests: 0,
+      compactions: 0,
+      peak_prompt_tokens: null,
+      peak_thread_id: null,
     },
-    resources: {
-      ...history,
-      totals: time(1),
-      days: DAYS.map((day, index) => ({ ...span(day, index), ...time((index + 1) / 28) })),
-    },
-    context: insights,
-  };
+    conversations: [],
+    activity: [],
+    composition: composition(0),
+  },
+};
+
+/**
+ * Answers every read of the page's three sections, each once `ready` lets it, which is at once
+ * unless given.
+ */
+export async function routeOwnerUsage(
+  page: Page,
+  answers: UsageAnswers = USED,
+  ready: (read: UsageRead) => Promise<void> = async () => {},
+) {
   await page.route('**/v1/agent/usage/*', async (route) => {
-    const read = new URL(route.request().url()).pathname.split('/').pop() ?? '';
-    await route.fulfill({ json: answers[read as keyof typeof answers] });
+    const read = new URL(route.request().url()).pathname.split('/').pop() as UsageRead;
+    await ready(read);
+    await route.fulfill({ json: answers[read] });
   });
 }

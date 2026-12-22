@@ -22,6 +22,7 @@ import {
 } from '@/lib/api/ownerUsage';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { held } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 
 import { SEARCH_DEBOUNCE_MS } from './ContextInsightsFilters';
@@ -352,6 +353,52 @@ describe('UsageSettings', () => {
     vi.mocked(getOwnerTokens).mockResolvedValue(tokens());
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(async () => expect(await tile('Model cost')).toBe('Your provider'));
+  });
+
+  it('reads everything at once, and draws history under the containers once they have their length', async () => {
+    const containers = held<OwnerContainerList>();
+    vi.mocked(getOwnerContainers).mockReturnValue(containers.promise);
+    section();
+
+    expect(getOwnerTokens).toHaveBeenCalledTimes(1);
+    expect(getOwnerResources).toHaveBeenCalledTimes(1);
+    expect(getContextInsights).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading usage…');
+    expect(await tile('Tokens')).toBe('150K');
+    expect(screen.queryByRole('region', { name: 'History' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/no containers yet/)).not.toBeInTheDocument();
+
+    containers.resolve(list());
+    expect(await screen.findByRole('region', { name: 'History' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Context insights' })).toBeInTheDocument();
+    expect(screen.queryByText('Loading usage…')).not.toBeInTheDocument();
+  });
+
+  it('draws history when the containers cannot be read', async () => {
+    vi.mocked(getOwnerContainers).mockRejectedValue(new Error('offline'));
+    section();
+    expect(await screen.findByRole('region', { name: 'History' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Containers' })).toHaveTextContent(
+      'Could not load usage.',
+    );
+  });
+
+  it('keeps the chart’s place until both halves of the history are read', async () => {
+    const resourcesRead = held<OwnerResourceHistory>();
+    vi.mocked(getOwnerResources).mockReturnValue(resourcesRead.promise);
+    section();
+    await waitFor(async () => expect(await tile('Tokens')).toBe('150K'));
+    const chart = await screen.findByRole('region', { name: 'Tokens by day' });
+    expect(chart).toHaveAttribute('aria-busy', 'true');
+    // Not read yet, so not said to be missing.
+    expect(chart).not.toHaveTextContent('not recorded');
+    fireEvent.click(within(chart).getByRole('button', { name: 'Running hours' }));
+
+    resourcesRead.resolve(resources());
+    await waitFor(() => expect(chart).toHaveAttribute('aria-busy', 'false'));
+    // The measure chosen meanwhile is the one drawn.
+    expect(chart).toHaveAccessibleName('Running hours by day');
+    expect(chart).toHaveTextContent('(today so far) · 10');
   });
 
   it('answers in Chinese', async () => {
