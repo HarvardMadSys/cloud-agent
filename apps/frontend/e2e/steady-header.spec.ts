@@ -18,6 +18,7 @@ import {
   pill,
   taskHeader,
 } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 const TODOS = [
@@ -233,6 +234,7 @@ test.describe('in a 1084x685 window', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/source');
     await expect(activity(page)).toBeVisible();
+    await settled(page.locator('main'));
     const slot = await activity(page).evaluate(
       (control) =>
         getComputedStyle(control.closest('.agent-conversation-slot')!.lastElementChild!)
