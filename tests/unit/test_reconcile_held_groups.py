@@ -2,7 +2,9 @@
 
 These cover the decisions for a held group that the other reconciliation
 tests do not reach: an orphan whose marker could not be read before, an
-orphan finalization still owed, and a stopped group that kept its bridge.
+orphan finalization still owed, and a stopped group that kept its bridge; and
+that a reconciliation's stop hold is released however its block marker write
+ends.
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+import pytest
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.group_lifecycle import set_flags
 from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
@@ -96,12 +99,24 @@ def test_an_orphan_marker_that_stays_unreadable_keeps_the_fence_and_the_bridge()
     assert group.life.orphan_marker_unreadable is True
 
 
-def test_a_running_orphan_without_a_marker_is_blocked_not_archived() -> None:
+def test_a_running_orphan_without_a_marker_is_blocked_not_archived(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     supervisor, group, manager, archived = _held(None, running=True)
     set_flags(group, orphan_finalization_pending=True, orphan_marker_unreadable=True)
+    archive = type(supervisor.state.archive)
+    invalidate = archive.invalidate_final
+    invalidated: list[bool] = []
+
+    def recorded(self: Any, spec: ChatSandboxSpec, inspection: Any) -> bool:
+        invalidated.append(inspection.running)
+        return invalidate(self, spec, inspection)
+
+    monkeypatch.setattr(archive, "invalidate_final", recorded)
 
     supervisor.reconcile()
 
+    assert invalidated[:1] == [True], "the running orphan's unknown history is blocked first"
     assert archived == []
     assert group.life.final_archive_blocked is True
     assert group.life.orphan is None
@@ -142,3 +157,25 @@ def test_a_stopped_group_keeping_its_bridge_with_an_unreadable_marker_is_fenced(
     assert archived == []
     assert manager.stops == []
     assert group.life.orphan_marker_unreadable is True
+
+
+class _Interrupted(BaseException):
+    """An error no ``except Exception`` catches, as an interrupt would be."""
+
+
+def test_the_stop_hold_is_released_however_the_block_marker_write_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    supervisor, group, manager, _archived = _held(None, running=True)
+    set_flags(group, orphan_finalization_pending=True, orphan_marker_unreadable=True)
+
+    def interrupted(_self: Any, _spec: ChatSandboxSpec, _inspection: Any) -> bool:
+        raise _Interrupted
+
+    monkeypatch.setattr(type(supervisor.state.archive), "invalidate_final", interrupted)
+
+    with pytest.raises(_Interrupted):
+        supervisor.reconcile()
+
+    assert group.life.stop is None, "the reconciliation's stop hold was released"
+    assert manager.stops == [], "nothing is stopped past an interrupted block marker"
