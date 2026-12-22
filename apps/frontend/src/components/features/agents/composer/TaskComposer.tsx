@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { createAgentJob } from '@/lib/api/agents';
 import type {
   AgentConfigApi,
@@ -56,7 +56,7 @@ import { useBranchChoice, useBranchList } from './useBranchChoice';
 import { useRepositoryRequest } from './useRepositoryRequest';
 import { FirstVisitSteps } from './FirstVisitSteps';
 import { NewTaskDialogs } from './NewTaskDialogs';
-import { NewTaskHeading, NewTaskSkeleton } from './NewTaskHeading';
+import { NewTaskFrame, NewTaskHeading, NewTaskSkeleton } from './NewTaskHeading';
 import { NewTaskNotices } from './NewTaskNotices';
 import { SourceControlNotice } from './SourceControlNotice';
 import { canRunInRepository, selectableRepos } from './repositoryChoice';
@@ -69,7 +69,6 @@ import { EnvironmentPicker, type EnvironmentSelection } from '../environment/Env
 import { UserHomeInsights } from './UserHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
 import { AUTO_GROW_CLASS, useAutoGrow } from './useAutoGrow';
-import { useKeysHint } from './keysHint';
 import { useStarterInsert } from './suggestionStarter';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { useMountedRef } from '@/lib/useMountedRef';
@@ -137,10 +136,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [readingDrops, setReadingDrops] = useState(0);
   const taskBox = useRef<HTMLTextAreaElement>(null);
   const composerFrame = useRef<HTMLDivElement>(null);
-  // Four lines high at rest, as the page's subject; it grows from there.
-  useAutoGrow(taskBox, task, 4);
+  // Three lines high at rest, as the page's subject; it grows from there.
+  useAutoGrow(taskBox, task, 3);
   const insertSuggestion = useStarterInsert(taskBox, setTask);
-  const keysHint = useKeysHint(userId);
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
   // Empty until the owner picks one. A task changes a real repository, so
   // where it runs is never a default — see RepositoryPicker. The one exception
@@ -440,7 +438,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       createAgentJob(requestBody(objective, { objective }), { account: userId }),
     );
     draftStore.acknowledge(snapshot);
-    keysHint.counted();
     openCreated(job, objective);
   }
 
@@ -475,7 +472,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         createAgentJob(requestBody(task.trim()), { account: userId }),
       );
       draftStore.acknowledge(snapshot);
-      keysHint.counted();
       openCreated(job, task.trim(), true);
     } catch (cause: unknown) {
       setError(say(t, failure(cause, 'composer.startFailed')));
@@ -483,14 +479,19 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     }
   }
 
-  if (loading) return <NewTaskSkeleton />;
+  // Someone who has run tasks has suggestions coming; their room is kept
+  // from the first paint, so the centred column does not move under them.
+  const reserveSuggestions = !firstVisit;
+  if (loading) return <NewTaskSkeleton suggestions={reserveSuggestions} />;
 
   return (
-    // The task box is the page: it starts in the first third of a laptop's
-    // screen with its controls and Run above the fold, and on a phone's first
-    // screen. So the avatar sits beside the heading, and only what must come
-    // first (a model to set up, GitHub to wait for) is drawn above the box.
-    <section className="ui-enter mx-auto w-full max-w-3xl px-4 pb-8 pt-4 sm:px-6 md:pt-8">
+    // The task box is the page: under the avatar and the heading it starts in
+    // the top two fifths of a laptop's screen with its controls and Run above
+    // the fold, and on a phone's first screen. Only what must come first (a
+    // model to set up, GitHub to wait for) is drawn between the heading and
+    // the box. The heading, the box and the suggestions come in one after
+    // another; the box fades in where it stands.
+    <NewTaskFrame>
       <NewTaskHeading view={userProfile.view} temporary={temporary} firstVisit={firstVisit} />
 
       <ComposerModeNotices config={config} modes={modes} />
@@ -529,7 +530,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             .catch(() => setError(t('attach.dropFailed')))
             .finally(() => setReadingDrops((count) => count - 1));
         }}
-        className={`ui-composer ui-composer-hero ${dropping ? 'ui-composer-dropping' : ''} ${locked || noRepositories ? 'mt-3' : 'mt-5'} ${locked ? 'bg-surface-muted' : ''}`}
+        style={{ '--ui-welcome-order': 1 } as CSSProperties}
+        className={`ui-composer ui-composer-hero ui-welcome-enter-box ${dropping ? 'ui-composer-dropping' : ''} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
       >
         <ComposerCommandMenu
           id={goalCommand.menuId}
@@ -546,7 +548,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
         <textarea
           ref={taskBox}
-          rows={4}
+          rows={3}
           value={task}
           onPaste={(event) => {
             if (locked || busy) return;
@@ -580,7 +582,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           aria-label={t('composer.heading')}
           placeholder={t('composer.placeholder')}
           aria-describedby={modes.describedBy(keyboardHintId)}
-          className={`block min-h-[88px] w-full rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed sm:min-h-[104px] ${AUTO_GROW_CLASS}`}
+          className={`block min-h-24 w-full rounded-t-[15px] border-0 bg-transparent px-5 pb-1.5 pt-[18px] text-base leading-6 tracking-[-0.006em] text-foreground placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed ${AUTO_GROW_CLASS}`}
         />
 
         <EnvironmentPicker
@@ -593,12 +595,48 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           onStatusChange={setEnvironmentStatus}
           onSummaryChange={setEnvironmentSummary}
         />
-        {/* Two rows: where the task runs, then how. Each row wraps by the
-            composer's own width, so nothing scrolls sideways or hides behind
-            Run. The rows stay unpositioned so the repository menu anchors to
-            the composer itself. */}
-        <div className="space-y-1 rounded-b-xl border-t border-border/70 bg-surface-muted/60 p-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-1">
+        {/* One row under the text, in the same surface: what the task
+            carries and how its prompt is worded, where it runs, how, and Run.
+            It wraps by the composer's own width, so nothing scrolls sideways
+            or hides behind Run; in a narrow box the run settings chip takes
+            the second row with Run. It stays unpositioned so the repository
+            menu anchors to the composer itself. */}
+        <div className="p-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-0.5">
+            {/* Their tooltips go below, clear of the text. */}
+            <ComposerPlusMenu
+              toolbar
+              tooltipSide="below"
+              disabled={busy}
+              onOpen={goalCommand.dismiss}
+              onFiles={attachments.add}
+              onOpenSkills={() => setSkillsOpen(true)}
+              skillSummary={
+                pendingSkillDefaults ? t('attach.skillsDefaults') : String(selectedSkills.length)
+              }
+              goalSummary={t('commands.goalHint')}
+              onOpenGoal={insertGoalCommand}
+              mcp={mcp}
+              mcpBlockedReason={runtime ? mcpBlockedReason(config, runtime, t) : undefined}
+              ssh={ssh}
+              onOpenPlugins={
+                pluginsSupported || plugins.length ? () => setPluginsOpen(true) : undefined
+              }
+              pluginSummary={String(plugins.length)}
+              onOpenEnvironment={repo ? () => setEnvironmentOpen(true) : undefined}
+              environmentSummary={environmentSummary}
+            />
+            <ComposerOptionsButton toolbar options={options} tooltipSide="below" />
+            <ComposerOptionsPanel options={options} keepClear={composerFrame}>
+              <PromptRewrite
+                {...composerModel.rewrite}
+                value={task}
+                disabled={locked || submitting}
+                onApply={setTask}
+                onActiveChange={setRewriting}
+                focusDraft={() => taskBox.current?.focus()}
+              />
+            </ComposerOptionsPanel>
             <RepositoryPicker
               repos={selectableRepos(config)}
               value={repo}
@@ -623,48 +661,13 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             />
             {temporary ? null : (
               <Picker
+                toolbar
                 label={t('composer.branch')}
                 value={branch}
                 options={branches}
                 onChange={setBranch}
               />
             )}
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-1">
-            {/* Their tooltips go below: above is the row with the project. */}
-            <ComposerPlusMenu
-              tooltipSide="below"
-              disabled={busy}
-              onOpen={goalCommand.dismiss}
-              onFiles={attachments.add}
-              onOpenSkills={() => setSkillsOpen(true)}
-              skillSummary={
-                pendingSkillDefaults ? t('attach.skillsDefaults') : String(selectedSkills.length)
-              }
-              goalSummary={t('commands.goalHint')}
-              onOpenGoal={insertGoalCommand}
-              mcp={mcp}
-              mcpBlockedReason={runtime ? mcpBlockedReason(config, runtime, t) : undefined}
-              ssh={ssh}
-              onOpenPlugins={
-                pluginsSupported || plugins.length ? () => setPluginsOpen(true) : undefined
-              }
-              pluginSummary={String(plugins.length)}
-              onOpenEnvironment={repo ? () => setEnvironmentOpen(true) : undefined}
-              environmentSummary={environmentSummary}
-            />
-            <ComposerOptionsButton options={options} tooltipSide="below" />
-            <ComposerOptionsPanel options={options} keepClear={composerFrame}>
-              <PromptRewrite
-                {...composerModel.rewrite}
-                value={task}
-                disabled={locked || submitting}
-                onApply={setTask}
-                onActiveChange={setRewriting}
-                focusDraft={() => taskBox.current?.focus()}
-              />
-            </ComposerOptionsPanel>
-            <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border" />
             <TaskRunSettings
               open={settingsOpen}
               onOpenChange={setSettingsOpen}
@@ -701,17 +704,11 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </p>
       ) : null}
 
-      {/* Hidden on a touch screen, which has no Enter key, and once the keys are
-          learned (keysHint.ts); it still describes the box. */}
-      <p
-        id={keyboardHintId}
-        hidden={!keysHint.shown}
-        className="mt-3 text-center text-xs leading-5 text-muted [@media(pointer:coarse)]:hidden"
-      >
+      {/* Not drawn: Run's mark and title say the key. It still describes the box. */}
+      <p id={keyboardHintId} hidden>
         {t('composer.keyboardHint')}
       </p>
 
-      <GettingStartedChecklist />
       {userId ? (
         <UserHomeInsights
           view={userProfile.view}
@@ -720,8 +717,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           onRetry={userProfile.retry}
           onUse={insertSuggestion}
           disabled={locked}
+          reserve={reserveSuggestions}
         />
       ) : null}
+      <GettingStartedChecklist />
       {contextCommand.dialog}
       <NewTaskDialogs
         pluginsOpen={pluginsOpen}
@@ -758,6 +757,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         refreshRepositories={refreshRepositories}
       />
       {firstVisit && <FirstVisitSteps />}
-    </section>
+    </NewTaskFrame>
   );
 }

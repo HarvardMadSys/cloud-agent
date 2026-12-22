@@ -102,7 +102,7 @@ const CHIP = 'Agent, model and reasoning';
 async function arrive(page: Page) {
   await page.goto('/');
   const chip = page.getByRole('button', { name: CHIP });
-  await expect(chip).toHaveAccessibleDescription(/ New models available$/);
+  await expect(chip).toHaveAccessibleDescription(/ \d new models available$/);
   await expect(chip.locator('[data-new-models]')).toBeVisible();
   return chip;
 }

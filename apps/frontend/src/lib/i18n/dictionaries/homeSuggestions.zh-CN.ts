@@ -4,12 +4,10 @@
 import type { homeSuggestionsEn } from './homeSuggestions';
 
 export const homeSuggestionsZhCN: Record<keyof typeof homeSuggestionsEn, string> = {
+  'home.suggestions.source': '根据你最近的请求给出的建议',
   'home.suggestions.title': '下一次请求的改进建议',
-  'home.suggestions.description':
-    '根据你近期在各项目中的活动，提供让请求更清晰、更有效的实用建议。',
   'home.suggestions.loading': '正在加载建议…',
   'home.suggestions.error': '无法加载建议，你仍然可以开始任务。',
-  'home.suggestions.empty': '当任务活动提供足够背景时，系统会生成建议。',
   'home.suggestions.retry': '重试建议',
   'home.suggestion.tip': '{reason}{action}',
   'home.suggestion.starter': '{title}：',

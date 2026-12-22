@@ -7,6 +7,8 @@ import { MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
+import { TOOLBAR_CONTROL } from './composerMenuStyles';
+import { ToolbarChevron } from './ToolbarChevron';
 import { AUTO_EFFORT, effortLabel, type useOfferedEffort } from './effort';
 import { ModelChoices, ReasoningChoice } from './RunSettingsChoices';
 import { SegmentedChoice } from './SegmentedChoice';
@@ -56,9 +58,11 @@ function initialFocus(panel: HTMLElement | null): HTMLElement | null | undefined
  * The new task's agent, model and reasoning level behind one chip that reads
  * like a sentence ("Claude Code · glm-5.4 · Auto"). The defaults run a task
  * as they are, so the first screen shows what they are without asking for
- * three decisions. While new models are on offer and unseen, a dot on the
- * chip says so (`useNewModels`), and so do the chip's and the panel's
- * descriptions, for a screen reader.
+ * three decisions. On screen the agent leads and the model follows it,
+ * quieter; the level shows once it is the owner's choice, and Auto stays in
+ * the description and the title. While new models are on offer and unseen, a
+ * dot on the chip says so (`useNewModels`), and the chip's and the panel's
+ * descriptions say how many, for a screen reader.
  *
  * The chip opens one panel, a non-modal dialog drawn only while open: the
  * agent as segments at the top, any new models on offer, the models as a
@@ -73,15 +77,18 @@ export function RunSettings({
   open,
   onOpenChange,
   summary,
-  unseen = false,
+  unseen = 0,
+  quiet = false,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** What the chip says: the agent, the model (or what to do about it), the level. */
   summary: string[];
-  /** Whether new models are on offer that the owner has not seen. */
-  unseen?: boolean;
+  /** How many new models are on offer that the owner has not seen. */
+  unseen?: number;
+  /** The level is the default, Auto: said, but not shown on the chip. */
+  quiet?: boolean;
   /** One `RunSetting` per control. */
   children: ReactNode;
 }) {
@@ -90,6 +97,7 @@ export function RunSettings({
   const chip = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const label = t('composer.runSettings');
+  const [agent, model, level] = summary;
   const shown = summary.filter(Boolean).join(' · ');
   const style = useAnchoredPopover(open, chip, panel, {
     gap: 6,
@@ -123,7 +131,9 @@ export function RunSettings({
     };
   }, [open, onOpenChange]);
 
-  const fresh = unseen ? t('composer.newModels') : '';
+  const fresh = unseen
+    ? t(`composer.newModels.${unseen === 1 ? 'one' : 'other'}`, { count: unseen })
+    : '';
   return (
     <>
       <button
@@ -141,12 +151,20 @@ export function RunSettings({
           event.preventDefault();
           onOpenChange(true);
         }}
-        className={`ui-focus-ring inline-flex min-h-8 min-w-0 max-w-max grow basis-16 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs text-foreground transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${
-          open ? 'border-border bg-surface-hover' : 'border-transparent'
+        // Wide enough at rest to read: in a narrow box it takes the next row
+        // with Run before it is cut down to a few letters.
+        className={`ui-focus-ring inline-flex min-w-0 max-w-max grow basis-48 items-center text-foreground transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11 ${TOOLBAR_CONTROL} ${
+          open ? 'bg-surface-hover' : ''
         }`}
       >
-        <span id={`${id}-value`} className="min-w-0 truncate font-medium">
+        {/* The whole sentence describes the chip; what is drawn leaves Auto out. */}
+        <span id={`${id}-value`} className="sr-only">
           {shown}
+        </span>
+        <span aria-hidden className="min-w-0 truncate font-medium">
+          {agent}
+          {model ? <span className="ml-[7px] font-normal text-muted">{model}</span> : null}
+          {level && !quiet ? <span className="font-normal text-muted"> · {level}</span> : null}
         </span>
         {unseen ? (
           <>
@@ -160,16 +178,7 @@ export function RunSettings({
             </span>
           </>
         ) : null}
-        <svg
-          aria-hidden
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.6}
-          className={`h-3 w-3 shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`}
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="m6 8 4 4 4-4" />
-        </svg>
+        <ToolbarChevron open={open} />
       </button>
       {open ? (
         <div
@@ -269,6 +278,7 @@ export function TaskRunSettings({
         open={open}
         onOpenChange={onOpenChange}
         unseen={newModels.unseen}
+        quiet={!effort.value || effort.value === AUTO_EFFORT}
         summary={runSettingsSummary(
           t,
           { value: modes.runtime, labels: modes.agentLabels },

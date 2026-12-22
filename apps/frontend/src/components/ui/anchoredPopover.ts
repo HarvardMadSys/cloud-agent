@@ -155,7 +155,9 @@ export function useAnchoredPopover(
       const below = Math.max(0, top0 + viewportHeight - clear.bottom - gap - margin);
       const above = Math.max(0, clear.top - top0 - gap - margin);
       const placeBelow = below >= preferredHeight || below >= above;
-      const height = Math.min(maxHeight, placeBelow ? below : above);
+      // Whole pixels: a trigger can sit on a fraction of one, and a panel that
+      // tall leaves the end of its scrolling list a fraction out of view.
+      const height = Math.floor(Math.min(maxHeight, placeBelow ? below : above));
       // Measure the natural height against the available one. Always position
       // by `top`: one coordinate makes the containing-block origin exact,
       // where a `bottom` would mix in a stale height.

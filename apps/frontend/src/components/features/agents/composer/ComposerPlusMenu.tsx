@@ -16,6 +16,8 @@ import {
   COMPOSER_MENU_HEADING,
   COMPOSER_MENU_ROW,
   COMPOSER_MENU_DETAIL,
+  iconButtonSize,
+  iconButtonTone,
 } from './composerMenuStyles';
 import { useSubmenuFocus } from './useSubmenuFocus';
 
@@ -64,7 +66,22 @@ const MENU_PLACEMENT = {
  */
 const GROUP_HEADING = `${COMPOSER_MENU_HEADING} !pb-0.5 !pt-1`;
 
-function PlusIcon() {
+/** In the new task's toolbar the plus is 16px, drawn on its own grid. */
+function PlusIcon({ toolbar }: { toolbar?: boolean }) {
+  if (toolbar) {
+    return (
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.4}
+        aria-hidden="true"
+        className="h-4 w-4"
+      >
+        <path strokeLinecap="round" d="M8 3v10M3 8h10" />
+      </svg>
+    );
+  }
   return (
     <svg
       viewBox="0 0 24 24"
@@ -224,6 +241,7 @@ export function ComposerPlusMenu({
   onOpen,
   disabled = false,
   tooltipSide,
+  toolbar,
 }: {
   onFiles?: (files: File[]) => void;
   onOpenSkills: () => void;
@@ -253,6 +271,8 @@ export function ComposerPlusMenu({
   disabled?: boolean;
   /** Where the button's tooltip goes when it fits: away from the controls beside it. */
   tooltipSide?: TooltipSide;
+  /** In the new task's toolbar, at its controls' height. */
+  toolbar?: boolean;
 }) {
   const t = useT();
   const id = useId();
@@ -347,13 +367,9 @@ export function ComposerPlusMenu({
             if (!open) onOpen?.();
             setOpen(true);
           }}
-          className={`ui-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ${
-            open
-              ? 'bg-surface-hover text-foreground'
-              : 'text-muted hover:bg-surface-hover hover:text-foreground'
-          }`}
+          className={`ui-focus-ring inline-flex shrink-0 items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${iconButtonSize(toolbar)} ${iconButtonTone(open, toolbar)}`}
         >
-          <PlusIcon />
+          <PlusIcon toolbar={toolbar} />
         </button>
       </Tooltip>
       {onFiles ? (

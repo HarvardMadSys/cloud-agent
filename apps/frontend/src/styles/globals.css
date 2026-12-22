@@ -62,6 +62,10 @@
     --ui-shadow-card:
       0 12px 32px -10px rgb(24 24 27 / 0.18), 0 3px 8px -3px rgb(24 24 27 / 0.07),
       0 0 0 1px rgb(24 24 27 / 0.02);
+    /* The new-task box: a contact line and a wide, soft drop, deeper in focus. */
+    --ui-shadow-composer: 0 1px 2px rgb(24 24 27 / 0.04), 0 8px 24px -12px rgb(24 24 27 / 0.1);
+    --ui-shadow-composer-focus:
+      0 1px 2px rgb(24 24 27 / 0.05), 0 12px 32px -12px rgb(24 24 27 / 0.16);
     /* The top light on a filled button. */
     --ui-highlight: inset 0 1px 0 rgb(255 255 255 / 0.16);
   }
@@ -93,6 +97,8 @@
     --ui-shadow-card:
       0 18px 44px -12px rgb(0 0 0 / 0.7), 0 4px 12px -4px rgb(0 0 0 / 0.45),
       inset 0 1px 0 rgb(255 255 255 / 0.04);
+    --ui-shadow-composer: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px -12px rgb(0 0 0 / 0.5);
+    --ui-shadow-composer-focus: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -12px rgb(0 0 0 / 0.65);
     --ui-highlight: inset 0 1px 0 rgb(255 255 255 / 0.22);
   }
 
@@ -443,15 +449,24 @@
     }
   }
 
-  /* The new-task page's prompt box is the page's subject: it sits higher. */
+  /* The new-task page's prompt box is the page's subject: one surface, whose
+     16px corners are concentric with the 8px controls 8px inside them. The
+     caret starts in it, so its look in focus is the one a reader sees: the
+     border stays a hairline and the deeper shadow says where the caret is,
+     where the other prompt boxes draw the focus colour's ring. The accent
+     stays on Run. */
   .ui-composer-hero {
-    box-shadow: var(--ui-shadow-md);
+    border-radius: 1rem;
+    box-shadow: var(--ui-shadow-composer);
+    transition:
+      border-color var(--ui-duration-fast) var(--ui-ease),
+      box-shadow var(--ui-duration-enter) var(--ui-ease),
+      background-color var(--ui-duration-fast) var(--ui-ease);
   }
 
   .ui-composer-hero:focus-within {
-    box-shadow:
-      0 0 0 1px rgb(var(--ui-focus)),
-      var(--ui-shadow-lg);
+    border-color: rgb(var(--ui-border-control));
+    box-shadow: var(--ui-shadow-composer-focus);
   }
 
   /* Files held over the prompt box: a dashed outline beside its frame. It
@@ -462,24 +477,45 @@
     outline-offset: 3px;
   }
 
-  /* A soft accent light behind the home page's avatar. */
-  .ui-avatar-glow::before {
-    content: '';
-    position: absolute;
-    inset: -20px;
-    z-index: -1;
-    border-radius: 9999px;
-    background: radial-gradient(closest-side, rgb(var(--ui-accent) / 0.13), transparent);
-    pointer-events: none;
-  }
-
   /* Opacity-only entrances keep measured menus and resizable panes stable. */
   .ui-enter {
     animation: ui-fade-in var(--ui-duration-enter) var(--ui-ease);
   }
 
-  .ui-welcome-enter {
-    animation: ui-welcome-in var(--ui-duration-enter) var(--ui-ease);
+  /* The new-task page's column: 45rem at most, in the middle of its pane. Its
+     left edge is rounded down to a whole pixel, where the browser supports
+     it: in a pane an odd number of pixels wider, `auto` margins put every
+     hairline in the column half a pixel off the screen's grid. */
+  .ui-new-task-column {
+    width: min(100%, 45rem);
+    margin-inline: auto;
+  }
+
+  @supports (margin-left: round(down, 1px, 1px)) {
+    .ui-new-task-column {
+      margin-inline: 0;
+      margin-left: round(down, calc((100% - min(100%, 45rem)) / 2), 1px);
+    }
+  }
+
+  /* The new-task page's parts arrive one after another, each at the pace of
+     an entrance and a quarter of one after the part before it; each names
+     its place in the order. Filled backwards only, so nothing is left on
+     them at rest. Moving here from another page, the workspace's own
+     entrance (pageEntrance.ts) runs over the same time on the same curve,
+     from half opacity: the two multiply into one fade, not two in a row. */
+  .ui-welcome-enter,
+  .ui-welcome-enter-box {
+    animation: ui-welcome-in var(--ui-duration-enter) var(--ui-ease) backwards;
+    animation-delay: calc(var(--ui-duration-enter) / 4 * var(--ui-welcome-order, 0));
+  }
+
+  /* The task box only fades in. Menus opened inside it are placed by
+     measuring it: a transform made it what they were placed against, and one
+     opened while it rose was left off the screen; an offset moved Run under a
+     pointer already on its way. */
+  .ui-welcome-enter-box {
+    animation-name: ui-fade-in;
   }
 
   @keyframes ui-fade-in {
