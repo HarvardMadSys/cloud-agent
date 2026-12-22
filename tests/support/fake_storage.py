@@ -432,12 +432,16 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         row = await self.get_mcp_connection(connection_id=connection_id, user_id=user_id)
         if row is None or row["deleted_at"] is not None:
             return False
+        launch = row["launch_spec"]
         row.update(
             deleted_at=datetime.now(UTC),
             status="disabled",
             access_token_ciphertext=None,
             refresh_token_ciphertext=None,
             client_secret_ciphertext=None,
+            launch_spec=launch
+            and {key: value for key, value in launch.items() if key != "env_secrets"},
+            auth_config={k: v for k, v in (row["auth_config"] or {}).items() if k != "hint"},
             expires_at=None,
             authorization_epoch=row["authorization_epoch"] + 1,
             credential_version=row["credential_version"] + 1,

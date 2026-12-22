@@ -334,6 +334,48 @@ the server. It then stops at the scan of the server's node with
 Delete the experiment in the CloudLab portal, or let it expire, and retry the
 release: it finds the experiment gone and completes.
 
+### Secrets of disconnected MCP servers are deleted
+
+Disconnecting an MCP server left parts of its secrets in the database:
+
+- the keys of a server that runs a program, which are the secret environment
+  values saved with it, encrypted;
+- the first two and last two characters of a static key, in plain text;
+- its finished OAuth sign-ins, which hold an encrypted copy of the client
+  secret.
+
+Disconnecting now deletes all three, and `0166_disconnected_mcp_secrets`
+deletes the ones left by earlier disconnects, with any unfinished sign-in. This
+is permanent: the downgrade changes nothing and cannot bring them back.
+Connections that were not disconnected, paused and failing ones included, keep
+everything.
+
+The revision reads `agent_mcp_connections` and `agent_mcp_oauth_flows` and
+locks only the rows it changes, which no request needs. It waits at most five
+seconds for each lock and fails without a change when it cannot get one; apply
+it again. The control plane being replaced serves on it until its replacement
+does, but still leaves the same things behind for a server disconnected in that
+time. Once it is stopped, run the revision's statements again to delete those
+too; they can be run any number of times:
+
+```sql
+UPDATE agent_mcp_connections SET launch_spec = launch_spec - 'env_secrets'
+ WHERE deleted_at IS NOT NULL AND launch_spec -> 'env_secrets' <> '{}'::jsonb;
+UPDATE agent_mcp_connections SET auth_config = auth_config - 'hint'
+ WHERE deleted_at IS NOT NULL
+   AND jsonb_typeof(auth_config) = 'object' AND auth_config ? 'hint';
+DELETE FROM agent_mcp_oauth_flows f USING agent_mcp_connections c
+ WHERE c.id = f.connection_id AND c.deleted_at IS NOT NULL;
+```
+
+Database backups made before the upgrade still hold copies of all of these. An
+owner who wants to be sure that a key of a disconnected server can no longer be
+used can revoke or rotate it at the provider that issued it.
+
+A program already running in a sandbox keeps the key it was started with, also
+after its server is disconnected. Rotating the key at its provider is the only
+way to revoke it at once.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

@@ -274,8 +274,8 @@ class ConnectionsMixin(McpRepositoryBase):
         renaming a connection is not a reason to make every session re-approve
         the tools it already has.
 
-        Target changes reset diagnosis and remove the old discovery and pending
-        OAuth flows in the same transaction as the edit. A change of address,
+        Target changes reset diagnosis and remove the old discovery and OAuth
+        flows, finished ones included, in the same transaction as the edit. A change of address,
         transport, location or authentication kind also clears the stored
         credential and the OAuth state behind it, so the next request cannot
         carry a token or secret to a target it was not issued for.
@@ -369,7 +369,7 @@ class ConnectionsMixin(McpRepositoryBase):
                     connection_id,
                 )
                 await conn.execute(
-                    "DELETE FROM agent_mcp_oauth_flows WHERE connection_id = $1 AND consumed_at IS NULL",
+                    "DELETE FROM agent_mcp_oauth_flows WHERE connection_id = $1",
                     connection_id,
                 )
         return self._mcp_connection(row) if row is not None else None
@@ -380,9 +380,14 @@ class ConnectionsMixin(McpRepositoryBase):
         The row is kept so that the bindings pointing at it can say *this was
         disconnected* rather than *this never existed*, and so a session that
         was authorized against it fails the epoch check instead of quietly
-        resolving to nothing. The stored secret is cleared in the same
-        statement, because a tombstone that still holds a token is not a
-        disconnect.
+        resolving to nothing. Every stored secret is cleared in the same
+        statement, because a tombstone that still holds one is not a
+        disconnect: the tokens, the OAuth client secret, a program's sealed
+        keys (``env_secrets`` in ``launch_spec``), and the four characters of
+        a static key kept as its ``hint`` in ``auth_config``. The rest of the
+        launch is kept, as the address of a remote connection is: it names
+        what was connected. The connection's OAuth flows hold the client
+        secret too, the finished ones included, so all of them are deleted.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
@@ -393,6 +398,8 @@ class ConnectionsMixin(McpRepositoryBase):
                     access_token_ciphertext = NULL,
                     refresh_token_ciphertext = NULL,
                     client_secret_ciphertext = NULL,
+                    launch_spec = launch_spec - 'env_secrets',
+                    auth_config = auth_config - 'hint',
                     expires_at = NULL,
                     authorization_epoch = authorization_epoch + 1,
                     credential_version = credential_version + 1,
@@ -406,7 +413,7 @@ class ConnectionsMixin(McpRepositoryBase):
             )
             if row is not None:
                 await conn.execute(
-                    "DELETE FROM agent_mcp_oauth_flows WHERE connection_id = $1 AND consumed_at IS NULL",
+                    "DELETE FROM agent_mcp_oauth_flows WHERE connection_id = $1",
                     connection_id,
                 )
         return row is not None
