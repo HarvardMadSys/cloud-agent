@@ -238,25 +238,27 @@ export function AddWorkspace({
               )}
             </div>
             {config && (
-              <Link
-                href="/settings/integrations"
-                onClick={close}
-                className={`${MENU_FOOTER_ACTION_ACCENT} border-t border-border`}
-              >
-                {t('sidebar.manageRepositories')}
-              </Link>
-            )}
-            {config?.github_connected && (
-              <button
-                type="button"
-                onClick={() => {
-                  close();
-                  setCreatingFor(userId!);
-                }}
-                className={`${menuRowClass({ accent: true })} font-medium`}
-              >
-                {t('repositoryCreate.title')}
-              </button>
+              <div className="shrink-0 border-t border-border p-1.5">
+                <Link
+                  href="/settings/integrations"
+                  onClick={close}
+                  className={MENU_FOOTER_ACTION_ACCENT}
+                >
+                  {t('sidebar.manageRepositories')}
+                </Link>
+                {config.github_connected && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      setCreatingFor(userId!);
+                    }}
+                    className={`${menuRowClass({ accent: true })} font-medium`}
+                  >
+                    {t('repositoryCreate.title')}
+                  </button>
+                )}
+              </div>
             )}
           </div>,
           container ?? document.body,

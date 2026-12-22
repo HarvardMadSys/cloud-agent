@@ -88,15 +88,15 @@ function RewriteControls({ rewrite, disabled }: { rewrite: Rewrite; disabled: bo
         />
       </button>
       {/* Tied to its label by id too, so every reader names it by its words rather than by its
-          value. */}
-      <span className="flex min-h-7 items-center gap-2 text-xs text-secondary max-[480px]:order-last max-[480px]:basis-full [@media(pointer:coarse)]:min-h-11">
+          value. The box is drawn at the icon's size and place in the button. */}
+      <span className="flex min-h-7 items-center gap-1.5 px-2 text-xs text-secondary max-[480px]:order-last max-[480px]:basis-full [@media(pointer:coarse)]:min-h-11">
         <input
           id={clarifyId}
           type="checkbox"
           checked={rewrite.clarify}
           disabled={disabled || rewrite.active}
           onChange={(event) => rewrite.setClarify(event.target.checked)}
-          className="cursor-pointer accent-accent disabled:cursor-not-allowed"
+          className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-accent disabled:cursor-not-allowed"
         />
         <label htmlFor={clarifyId} className="cursor-pointer">
           {t('rewrite.clarify')}

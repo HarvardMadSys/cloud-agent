@@ -295,7 +295,7 @@ export function TranscriptPresentationControl({
                   </span>
                   <span
                     id={`${id}-${mode}-description`}
-                    className="mt-0.5 block text-xs text-secondary"
+                    className="mt-0.5 block text-xs font-normal text-secondary"
                   >
                     {t(`transcript.${mode}Description`)}
                   </span>

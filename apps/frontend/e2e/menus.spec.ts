@@ -607,6 +607,56 @@ test('action rows keep a common inset and open from trigger arrows', async ({ pa
   await expect(actions).toBeFocused();
 });
 
+/** Where each row's words start: the end of its 16px icon slot and the gap. */
+async function labelEdges(rows: import('@playwright/test').Locator) {
+  return rows.evaluateAll((elements) =>
+    elements.map((element) => {
+      const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, (node) =>
+        /\w/.test(node.textContent ?? '') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+      );
+      const range = document.createRange();
+      range.selectNodeContents(words.nextNode()!);
+      return Math.round(range.getBoundingClientRect().left);
+    }),
+  );
+}
+
+test('the rows of one menu start their words at one edge', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await settled(page);
+
+  await page.getByRole('button', { name: /^Project:/ }).click();
+  const project = page.getByRole('dialog', { name: 'Project', exact: true });
+  await expect(project).toBeVisible();
+  const edges = [
+    ...(await labelEdges(project.locator('[data-repository-option]'))),
+    ...(await labelEdges(project.getByRole('button', { name: 'Create repository' }))),
+    ...(await labelEdges(project.getByRole('link', { name: /^Create on GitHub/ }))),
+  ];
+  expect(edges.length).toBeGreaterThan(3);
+  expect(new Set(edges).size).toBe(1);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Prompt options' }).click();
+  const options = page.getByRole('dialog', { name: 'Prompt options' });
+  const controls = [
+    ...(await labelEdges(options.getByRole('button', { name: 'Improve prompt' }))),
+    ...(await labelEdges(options.locator('label'))),
+  ];
+  expect(new Set(controls).size).toBe(1);
+  await page.keyboard.press('Escape');
+
+  await page
+    .getByRole('button', { name: /^More actions/ })
+    .first()
+    .click();
+  const actions = page.getByRole('menu', { name: /^More actions/ }).getByRole('menuitem');
+  await expect(actions).toHaveCount(3);
+  expect(new Set(await labelEdges(actions)).size).toBe(1);
+});
+
 test('the embedded SSH list draws one card, unlike the outer add menu', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
