@@ -2,9 +2,9 @@
 export function KeyCaps({ keys }: { keys: string }) {
   return (
     <span className="flex shrink-0 gap-1">
-      {keys.split(' ').map((key) => (
+      {keys.split(' ').map((key, index) => (
         <kbd
-          key={key}
+          key={`${key}-${index}`}
           className="rounded border border-border bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-foreground"
         >
           {key}

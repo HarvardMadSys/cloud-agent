@@ -105,6 +105,16 @@ async function wheel(page: Page, by: number) {
   await page.mouse.wheel(0, by);
 }
 
+/** Scroll a row or header to the top of the list, right below its sticky header. */
+async function scrollToTop(page: Page, target: Locator) {
+  await target.evaluate((node) => node.scrollIntoView({ block: 'start' }));
+  const edge = await page
+    .locator('[data-trajectory-header]')
+    .evaluate((node) => node.getBoundingClientRect().bottom);
+  await wheel(page, Math.round((await top(target)) - edge));
+  await expect.poll(async () => Math.abs((await top(target)) - edge)).toBeLessThanOrEqual(2);
+}
+
 async function openTrajectory(page: Page) {
   await page.goto('/source');
   await page
@@ -234,6 +244,19 @@ test.describe('a finished run', () => {
     await expect(row(page, 1, 3)).toBeAttached();
   });
 
+  test('with a filter on, o acts on the section whose header is at the top', async ({ page }) => {
+    await page.setViewportSize({ width: 1084, height: 480 });
+    await openTrajectory(page);
+    await page.keyboard.press('f');
+    await page.keyboard.press('e');
+    // The call that starts each to-do is no error, so the filter leaves it out.
+    await expect(row(page, 2, 5)).toBeAttached();
+    await scrollToTop(page, header(page, 2));
+    await page.keyboard.press('o');
+    await expect(row(page, 2, 5)).toHaveCount(0);
+    await expect(row(page, 1, 5)).toBeAttached();
+  });
+
   test('O keeps focus in the list, on the header of the row it folds', async ({ page }) => {
     await openTrajectory(page);
     await page.keyboard.press('Shift+O');
@@ -266,6 +289,24 @@ test.describe('a finished run', () => {
     await page.keyboard.type('1');
     await expect(current).toHaveText(/trajectory/i);
   });
+});
+
+test('o leaves a section alone once the view is past it', async ({ page, request }) => {
+  const plan = history(4, false);
+  const after = Array.from({ length: 40 }, (_, index) =>
+    call(`after-${index}`, 'Bash', { command: `after ${index}` }),
+  ).flat();
+  await configure(request, finished, [...plan, ...after]);
+  await openTrajectory(page);
+  await scrollToTop(page, page.locator('[data-step-key="tool:source:1:after-15"]'));
+  await expect(header(page, 4)).not.toBeInViewport();
+  const before = await fromEnd(page);
+  await page.keyboard.press('o');
+  // The list of keys opens after `o` was handled.
+  await page.keyboard.press('?');
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
+  await expect(header(page, 4)).toHaveAttribute('aria-expanded', 'false');
+  expect(await fromEnd(page)).toBe(before);
 });
 
 test('a long last message is cut with a cue, and Tab skips the links below the cut', async ({

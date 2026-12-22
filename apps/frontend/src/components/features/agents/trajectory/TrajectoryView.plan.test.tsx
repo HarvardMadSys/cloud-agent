@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
 import type { AgentJob } from '../types';
 import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
+import type { InheritedSteps } from '../fork/forkLineage';
 import { turnContextFromJobs } from './conversationSteps';
 import { TrajectoryView } from './TrajectoryView';
 import type { StepFilter } from './trajectoryNavigation';
@@ -88,6 +89,7 @@ interface Props {
   initial?: string;
   subagentFilter?: string;
   singleKeys?: boolean;
+  inherited?: InheritedSteps;
 }
 
 function Harness({ events = [...PLAN, ...END], state = 'succeeded', initial, ...more }: Props) {
@@ -217,6 +219,20 @@ describe('a finished run with to-dos', () => {
     expect(row('gen')).not.toBeNull();
     expect(document.querySelector('[data-section-key]')).toBeNull();
     expect(document.querySelector('[data-run-checklist]')).toBeNull();
+  });
+});
+
+describe('a run a fork inherited', () => {
+  it('is faded whole, its outcome with its checklist', () => {
+    const events = [...PLAN, ...END];
+    const inherited = {
+      status: 'ready' as const,
+      steps: buildTrajectorySteps(events, turnContextFromJobs([jobRow('succeeded')])),
+    };
+    render(<Harness events={events} inherited={inherited} />);
+    for (const part of ['[data-run-checklist]', '[data-run-outcome]']) {
+      expect(document.querySelector(part)).toHaveClass('opacity-60');
+    }
   });
 });
 

@@ -7,7 +7,7 @@ import { useCallback, useMemo, useRef, type MutableRefObject } from 'react';
 
 import type { InheritedSteps } from '../fork/forkLineage';
 import { isLiveRunState } from '../runState';
-import { planOf, stepKeyOf, type TodoSection, type TrajectoryPlan } from './planSections';
+import { planOf, type TodoSection, type TrajectoryPlan } from './planSections';
 import type { TrajectoryLive } from './TrajectoryLiveRow';
 import { listItems, trajectoryRows, type ListItem } from './trajectoryRows';
 import type { StepFilter } from './trajectoryNavigation';
@@ -114,23 +114,28 @@ export function useSectionToggles(
 
   /**
    * The section of the focused row or header; of the selected step while its
-   * row or its header is in view; or else the first from the top of the view.
+   * row or its header is in view; or else the one at the top of the view, or
+   * the first below it with its header in view. None once the view is past them.
    */
   const current = (focus: Element | null): TodoSection | undefined => {
     const focused = focus
       ?.closest('[data-section]')
       ?.querySelector<HTMLElement>('[data-section-key]')?.dataset.sectionKey;
     const selected = selectedKey === null ? undefined : plan.sectionOf.get(selectedKey);
-    const top = topKey.current === null ? null : stepKeyOf(topKey.current);
-    const from = items.findIndex(({ rows }) => rows.some((row) => row.step.key === top));
+    const top = topKey.current;
+    // A filter can leave out the first step, which a header's key names: match the header itself.
+    const atTop = items.find(
+      ({ section, rows }) =>
+        section !== null && (section.key === top || rows.some((row) => row.step.key === top)),
+    );
     return (
       sections.find((section) => section.key === focused) ??
       sections.find(
         ({ key }) =>
           key === selected?.key && (isInView(key) || (selectedKey && isInView(selectedKey))),
       ) ??
-      items.slice(Math.max(0, from)).find(({ section }) => section)?.section ??
-      sections.at(-1)
+      atTop?.section ??
+      sections.find(({ key }) => isInView(key))
     );
   };
 

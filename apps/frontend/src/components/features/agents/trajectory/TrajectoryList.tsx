@@ -129,6 +129,7 @@ function Item({ item, list }: { item: ListItem; list: TrajectoryListProps }) {
       {todos && item.endsTurn ? (
         <RunOutcomeCard
           job={results.jobs.find((job) => job.id === jobId)}
+          tone={first.tone}
           steps={steps}
           outputs={results.outputs?.get(jobId)}
           onSelectStep={onSelect}

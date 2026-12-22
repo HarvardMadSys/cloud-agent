@@ -96,12 +96,15 @@ const OUTCOME_TONE: Record<RunOutcome, string> = {
 /** How a run ended, below its last step. Nothing while it goes on, or when no row says. */
 export function RunOutcomeCard({
   job,
+  tone,
   steps,
   outputs,
   onSelectStep,
   onOpenFile,
 }: {
   job: AgentJobApi | undefined;
+  /** Classes that fade a run another task ran; else empty. */
+  tone: string;
   steps: readonly TrajectoryStep[];
   outputs?: RecordedTurnOutputs | null;
   onSelectStep: (key: string) => void;
@@ -118,7 +121,7 @@ export function RunOutcomeCard({
     <section
       aria-label={t('trajectory.outcomeCard.region')}
       data-run-outcome={job.id}
-      className="border-b border-gray-100 px-3 py-2.5 text-[12px] last:border-b-0 dark:border-white/5"
+      className={`border-b border-gray-100 px-3 py-2.5 text-[12px] last:border-b-0 dark:border-white/5 ${tone}`}
     >
       <p className={`font-medium ${OUTCOME_TONE[outcome]}`}>
         {t(`trajectory.label.${OUTCOME_LABEL[outcome]}`)}

@@ -1269,7 +1269,8 @@ step, `c` copies the selected step's stored records, and `?` lists the keys.
 `/` focuses the step search. `f` and then, within a second and a half, `e`,
 `t` or `m` turns the **Errors**, **Tools** or **Assistant** chip on, or off
 again. `o` opens or folds one to-do's section: the one with focus, else the
-selected step's while it is in view, else the first from the top of the view. `O` opens every
+selected step's while it is in view, else the one at the top of the view or
+the first below it with its header in view. `O` opens every
 section, or folds them all when all are open. `1`, `2` and `3` show Chat,
 Trajectory and Context, from any of the three (`singleKeys.ts`).
 None of them takes a modifier, so the Ctrl and Command chords keep working,
