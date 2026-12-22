@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.schemas.capacity_protocol import CAPACITY_HISTORY_RETENTION_S, history_window
+from cloud_agent.schemas.capacity_protocol import history_window
 
 if TYPE_CHECKING:
     from typing import Any
@@ -89,9 +89,7 @@ class PostgresHostCapacityRepository:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
-    async def prune_capacity_history(
-        self, *, older_than_seconds: float = CAPACITY_HISTORY_RETENTION_S, limit: int = 2000
-    ) -> int:
+    async def prune_capacity_history(self, *, older_than_seconds: float, limit: int = 2000) -> int:
         """Delete one bounded batch of history older than the retention window.
 
         Bounded because this runs beside the reaper and the maintenance loops on the

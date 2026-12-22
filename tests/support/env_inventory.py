@@ -844,10 +844,6 @@ HOST_BOOTSTRAP_READS: dict[tuple[str, str], str] = {
 REGISTRY_READS: dict[tuple[str, str], Literal["HOST_SETTINGS"]] = {
     (
         "apps/backend/cloud_agent_host/service/local_settings.py",
-        "_new_sandbox_storage_error",
-    ): "HOST_SETTINGS",
-    (
-        "apps/backend/cloud_agent_host/service/local_settings.py",
         "sandbox_resource_setting",
     ): "HOST_SETTINGS",
     ("apps/backend/cloud_agent_host/sandbox_manager.py", "create_app"): "HOST_SETTINGS",
