@@ -1,7 +1,8 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import { SectionLink } from '@/components/features/agents/SectionLink';
+import { ActiveRowBar, ActiveRowSlide } from '@/components/features/agents/sidebar/ActiveRowBar';
 import { sidebarNavItem } from '@/components/features/agents/sidebar/sidebarNavItem';
 import { ADMIN_SECTION_GROUPS, type AdminSectionKey } from './adminSections';
 
@@ -19,13 +20,16 @@ export function AdminSectionLinks({
   className?: string;
 }) {
   const groupId = useId();
+  const list = useRef<HTMLElement>(null);
   const row = layout === 'row';
   return (
     <nav
+      ref={list}
       lang="en"
       aria-label="Admin sections"
       className={`${row ? 'flex flex-wrap items-end gap-x-4 gap-y-2' : 'space-y-3'} ${className}`}
     >
+      {row ? null : <ActiveRowSlide on={current} list={list} />}
       {ADMIN_SECTION_GROUPS.map((group, index) => {
         const nameId = `${groupId}-${index}`;
         return (
@@ -49,6 +53,7 @@ export function AdminSectionLinks({
                     aria-current={active ? 'page' : undefined}
                     className={sidebarNavItem(active)}
                   >
+                    {active ? <ActiveRowBar /> : null}
                     {item.label}
                   </SectionLink>
                 );

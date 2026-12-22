@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { chatOnly, connectionList, connectionView, messagesOnly } from './modelConnectionFixtures';
-import { settled } from './motion';
+import { barSlide, settled } from './motion';
 import { expect, test } from './network-change';
 
 // Where the settings pages put things, which only a laid-out page can show:
@@ -68,6 +68,28 @@ test('a short window brings the current page’s row into view and fades the end
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(fades).toHaveCount(0);
+});
+
+test('the bar of the current page slides to the one clicked, to the foot and back', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/settings/my-settings');
+  const sidebar = page.locator('#agents-sidebar');
+  const link = (name: string) => sidebar.getByRole('link', { name, exact: true });
+  await expect(link('General')).toHaveAttribute('aria-current', 'page');
+  await settled(sidebar);
+  for (const name of ['Keyboard shortcuts', 'Getting started']) {
+    const { pressedAt, startsAt, endsAt } = await barSlide(link(name));
+    expect(Math.abs(startsAt - pressedAt)).toBeLessThan(1);
+    expect(endsAt - startsAt).toBeGreaterThan(20);
+  }
+  // Back from the foot, which is outside the menu that scrolls: it starts at that menu's edge,
+  // so rows that fit get nothing to scroll.
+  const { startsAt, endsAt, scrolls } = await barSlide(link('General'));
+  expect(startsAt - endsAt).toBeGreaterThan(20);
+  expect(scrolls).toBe(0);
+  await expect(sidebar.locator('[data-active-row-bar]')).toHaveCount(1);
 });
 
 test('a ghost button’s label ends where its column does', async ({ page }) => {

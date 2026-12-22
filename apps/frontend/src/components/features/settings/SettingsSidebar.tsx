@@ -11,6 +11,7 @@ import {
   SidebarBrand,
   SIDEBAR_SECTION_LABEL,
 } from '@/components/features/agents/sidebar/SidebarBrand';
+import { ActiveRowBar, ActiveRowSlide } from '@/components/features/agents/sidebar/ActiveRowBar';
 import { sidebarNavItem } from '@/components/features/agents/sidebar/sidebarNavItem';
 import type { ResizablePane } from '@/components/features/agents/useResizablePane';
 import { SETTINGS_PATHS } from './navigation';
@@ -118,15 +119,18 @@ export function SettingsSidebar({
 }) {
   const t = useT();
   const pathname = useSectionPath();
+  const sidebar = useRef<HTMLElement>(null);
   if (collapsed) return null;
   return (
     <>
       <aside
+        ref={sidebar}
         id="agents-sidebar"
         aria-label={t('settings.navigation')}
         style={{ width: pane.width }}
         className="flex min-h-0 shrink-0 flex-col bg-surface-muted"
       >
+        <ActiveRowSlide on={pathname} list={sidebar} />
         <SidebarBrand action={headerAction} />
         <div className={`px-2 pb-px ${headerAction ? '' : 'pt-2'}`}>
           <Link
@@ -160,6 +164,7 @@ export function SettingsSidebar({
                     aria-current={pathname === href ? 'page' : undefined}
                     className={sidebarNavItem(pathname === href)}
                   >
+                    {pathname === href ? <ActiveRowBar /> : null}
                     {t(label)}
                   </SectionLink>
                 ))}
@@ -173,6 +178,7 @@ export function SettingsSidebar({
             aria-current={pathname === SETTINGS_PATHS.help ? 'page' : undefined}
             className={sidebarNavItem(pathname === SETTINGS_PATHS.help)}
           >
+            {pathname === SETTINGS_PATHS.help ? <ActiveRowBar /> : null}
             {t('gettingStarted.title')}
           </SectionLink>
         </div>

@@ -11,10 +11,11 @@ import {
 const BAR = 'data-active-row-bar';
 
 /**
- * The short crimson bar at the leading edge of the open task's row. It is part
- * of that row, so it goes wherever the row goes: pinned, moved up by an
- * archive, faded with its project, scrolled. `ActiveRowSlide` draws it coming
- * from the row that was open before.
+ * The short crimson bar at the leading edge of the open task's row, or of the
+ * current page's in the settings and admin menus. It is part of that row, so it
+ * goes wherever the row goes: pinned, moved up by an archive, faded with its
+ * project, scrolled. `ActiveRowSlide` draws it coming from the row that was
+ * open before.
  */
 export function ActiveRowBar() {
   return (
@@ -46,9 +47,11 @@ function slideFrom(list: HTMLElement, from: DOMRect) {
   }
   const to = bar.getBoundingClientRect();
   if (!from.height || !to.height) return;
-  // From a row that is out of view it comes in from the list's edge.
-  const view = list.getBoundingClientRect();
-  const top = Math.max(view.top - from.height, Math.min(from.top, view.bottom));
+  // From a row that is out of view it comes in from the edge of what its row scrolls in: the
+  // `nav`, which in the settings menu is only part of the list. Starting below that edge would
+  // give rows that fit something to scroll.
+  const view = (bar.closest('nav') ?? list).getBoundingClientRect();
+  const top = Math.max(view.top - from.height, Math.min(from.top, view.bottom - from.height));
   bar.animate(
     [
       { transform: `translateY(${top - to.top}px) scaleY(${from.height / to.height})` },
@@ -59,7 +62,7 @@ function slideFrom(list: HTMLElement, from: DOMRect) {
 }
 
 interface ActiveRowSlideProps {
-  /** The key of the open task's row. */
+  /** The key of the open task's row, or of the current page's. */
   on: string | null;
   list: RefObject<HTMLElement | null>;
 }

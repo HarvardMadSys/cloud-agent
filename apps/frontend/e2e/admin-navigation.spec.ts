@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test';
 import { host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
 import { noUnknownCalls } from './fixture';
+import { barSlide, settled } from './motion';
 import { expect, test } from './network-change';
 
 const now = Date.UTC(2026, 11, 20, 12);
@@ -168,6 +169,19 @@ test('an admin address that matches no page says so and keeps the sections', asy
     'aria-current',
     'page',
   );
+});
+
+test('the bar of the current section slides to the one clicked', async ({ page }) => {
+  await page.goto('/admin/usage');
+  const settingsLink = sections(page).getByRole('link', { name: 'Settings' });
+  await expect(sections(page).locator('[data-active-row-bar]')).toHaveCount(1);
+  await settled(page.locator('#agents-sidebar'));
+  const { pressedAt, startsAt, endsAt } = await barSlide(settingsLink);
+  expect(Math.abs(startsAt - pressedAt)).toBeLessThan(1);
+  expect(Math.abs(endsAt - startsAt)).toBeGreaterThan(20);
+  // The bar is in its row, and only there.
+  await expect(settingsLink.locator('[data-active-row-bar]')).toHaveCount(1);
+  await expect(sections(page).locator('[data-active-row-bar]')).toHaveCount(1);
 });
 
 test.describe('beside the task list at 1,100px', () => {
