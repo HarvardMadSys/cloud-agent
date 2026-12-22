@@ -55,12 +55,6 @@ async function configure(request: APIRequestContext, config: Record<string, unkn
   expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
 }
 
-async function emit(request: APIRequestContext, data: Record<string, unknown>) {
-  const response = await request.post('/__fixture/emit', { data });
-  expect(response.ok()).toBe(true);
-  return response.json();
-}
-
 async function box(locator: Locator) {
   const found = await locator.boundingBox();
   if (!found) throw new Error(`Not laid out: ${locator}`);
@@ -171,63 +165,52 @@ test.afterEach(async ({ request }) => {
 test.describe('in a 1046x685 window', () => {
   test.use({ viewport: { width: 1046, height: 685 } });
 
-  test('the composer keeps its place when the task line under it fills', async ({
+  test('a run’s measurements are read in Run details, with their table, and not in Chat', async ({
     page,
     request,
   }) => {
-    // Running, with no start on its row and no tool call yet: nothing to say.
+    const measured = {
+      attempt_id: 1,
+      attempt_no: 1,
+      continuity_mode: null,
+      context_status: null,
+      duration_ms: 30_000,
+    };
     await configure(request, {
-      jobs: { source: RUNNING },
-      threadEvents: { source: [event(1, 'message', { text: 'Looking around.' }, 1)] },
-    });
-    await page.clock.install({ time: T0 + 60_000 });
-    await open(page);
-    const totals = page.getByLabel('Task totals', { exact: true });
-    await expect(totals).toHaveCount(0);
-    const before = await box(composer(page));
-
-    await expect
-      .poll(async () => (await emit(request, { job: 'source' })).streams)
-      .toBeGreaterThan(0);
-    await emit(request, {
-      job: 'source',
-      events: [event(2, 'tool_use', { id: 'call-1', name: 'commandExecution', input: 'ls' }, 50)],
-    });
-    // A running turn's tool calls are counted once a window.
-    await page.clock.runFor(16_000);
-    await expect(totals).toHaveText('Task 1 tool call');
-    const after = await box(composer(page));
-    expect(after.y).toBeCloseTo(before.y, 0);
-    expect(after.height).toBeCloseTo(before.height, 0);
-  });
-
-  test('the task line counts a running turn up each second, with the same value as Elapsed', async ({
-    page,
-    request,
-  }) => {
-    await configure(request, {
-      jobs: { source: { ...RUNNING, started_at: new Date(T0).toISOString() } },
+      jobs: { source: { attempt_telemetry: [measured] } },
       threadEvents: { source: steps(2) },
     });
-    await page.clock.install({ time: T0 + 100_000 });
+    await page.route('**/attempts/1/telemetry', (route) =>
+      route.fulfill({ json: { ...measured, resources: null } }),
+    );
     await open(page);
-    // The Trajectory loads its steps before the clock stops.
-    await openTrajectory(page);
-    await page.clock.pauseAt(T0 + 200_000);
-    const totals = page.getByLabel('Task totals', { exact: true });
-    const recorded = page.getByTestId('trajectory-overview-strip').getByRole('definition').first();
-    for (const seconds of [1, 2]) {
-      await page.clock.runFor(1000);
-      await expect(recorded).toHaveText(`3m 2${seconds}s`);
-      await expect(totals).toHaveText(`Task 3m 2${seconds}s · 2 tool calls`);
-    }
+    const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
+    await expect(transcript.getByText('I will look at part 2.')).toBeVisible();
+    // Chat draws neither the run's line under its reply nor the task's totals
+    // under the composer.
+    await expect(page.getByText('This run', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '2 tool calls', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Task totals', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(/^Task .*tool calls?$/)).toHaveCount(0);
 
-    await page
-      .getByRole('navigation', { name: 'Run views' })
-      .getByRole('button', { name: 'chat' })
-      .click();
-    await page.clock.runFor(2000);
-    await expect(totals).toHaveText('Task 3m 24s · 2 tool calls');
+    await transcript.getByRole('button', { name: 'View execution', exact: true }).click();
+    const details = page.getByRole('region', { name: 'Run details', exact: true });
+    const line = details.getByText('This run', { exact: true }).locator('..');
+    await expect(line).toHaveText('This run30s·2 tool calls');
+    const count = line.getByRole('button', { name: '2 tool calls', exact: true });
+    await expect(count).toHaveAttribute('aria-expanded', 'false');
+    await count.click();
+    const table = details.getByRole('region', { name: 'Tool call measurements', exact: true });
+    await expect(table).toBeVisible();
+    await expect(table.getByRole('row')).toHaveCount(3);
+    // The opened table stays inside the panel, which scrolls to it.
+    const [panel, opened] = [await box(details), await box(table)];
+    expect(opened.x).toBeGreaterThanOrEqual(panel.x - 1);
+    expect(opened.x + opened.width).toBeLessThanOrEqual(panel.x + panel.width + 1);
+    await line.getByRole('button', { name: 'Hide', exact: true }).click();
+    await expect(table).toHaveCount(0);
+    // Still none of it in the transcript.
+    await expect(transcript.getByText('This run', { exact: true })).toHaveCount(0);
   });
 
   test('Back to bottom covers no row’s Show tool call or View execution', async ({

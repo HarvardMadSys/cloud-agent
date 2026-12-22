@@ -25,7 +25,6 @@ import type { RunState } from '../runState';
 import { NativeQuestionPrompt } from '../conversation/NativeQuestionPrompt';
 import { PendingMessageQueue } from '../composer/PendingMessageQueue';
 import { Picker } from '../composer/Picker';
-import { ThreadStatsBar } from '../conversation/ThreadStatsBar';
 import { ownerFailureMessage } from '../adapt/jobState';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { droppedFiles } from '../attachments/droppedFiles';
@@ -582,7 +581,6 @@ export function JobComposer({
             />
           </Suspense>
         ) : null}
-        <ThreadStatsBar />
         {/* A goal write's refusal is drawn inside the editor that made
                     it, beside the words it refused; this line is the composer's
                     own failures, including a command's. */}

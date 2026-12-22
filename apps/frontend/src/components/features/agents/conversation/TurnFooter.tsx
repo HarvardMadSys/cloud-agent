@@ -104,8 +104,8 @@ export function toolTimings(events: AgentEvent[], attemptNo?: number): ToolTimin
 /**
  * How many tool calls one attempt made, as the line says it. The rows above
  * keep every record, but the Trajectory merges a call id recorded twice in one
- * attempt into one step, and the task line counts those steps, so a repeated
- * id is one call here too. A call with no id stays a call of its own.
+ * attempt into one step, and the Trajectory's counts are of those steps, so a
+ * repeated id is one call here too. A call with no id stays a call of its own.
  */
 export function toolCallCount(events: AgentEvent[], attemptNo?: number): number {
   const seen = new Set<string>();
@@ -564,8 +564,8 @@ function partialCoverage(resources: TurnResources | undefined, statCount: number
 
 /**
  * The attempt's own figures, after the words that say they are this run's.
- * The line under the composer gives the whole task's time and tool calls, and
- * both lines are on screen at a turn's end, so each says which it counts.
+ * Run details shows the line (`RunDetails`), beside the whole task's figures
+ * in the Trajectory, so it says which it counts.
  */
 function RunFigures({ figures }: { figures: ReactElement[] }) {
   const t = useT();

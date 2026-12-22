@@ -8,16 +8,6 @@ import { expect, test } from './network-change';
 async function state(request: APIRequestContext) {
   return (await request.get('/__fixture/state')).json();
 }
-/**
- * The fixture's conversation ran for 12 seconds, so the line under the
- * composer has the task's time to show. It names no tool call, and a count of
- * none is left out.
- */
-async function measured(request: APIRequestContext) {
-  const timing = { attempt_id: 1, attempt_no: 1, continuity_mode: null, context_status: null };
-  const config = { jobs: { source: { attempt_telemetry: [{ ...timing, duration_ms: 12_000 }] } } };
-  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
-}
 async function box(page: Page, selector: string) {
   const found = await page.locator(selector).first().boundingBox();
   if (!found) throw new Error(`Not laid out: ${selector}`);
@@ -38,8 +28,7 @@ test.describe('on a phone', () => {
     hasTouch: true,
   });
 
-  test('the conversation keeps a usable share of the screen', async ({ page, request }) => {
-    await measured(request);
+  test('the conversation keeps a usable share of the screen', async ({ page }) => {
     await page.goto('/source');
     const follow = page.getByLabel('Add a follow-up', { exact: true });
     await expect(follow).toBeVisible();
@@ -56,13 +45,6 @@ test.describe('on a phone', () => {
     expect(Math.abs(tabs.y + tabs.height / 2 - (workspace.y + workspace.height / 2))).toBeLessThan(
       2,
     );
-
-    // The conversation totals line under the composer is not drawn on a phone,
-    // where it would add a line to the sticky block. It is rendered before the
-    // height below is read, so the reading would include it if it were drawn.
-    const totals = page.getByLabel('Task totals', { exact: true });
-    await expect(totals).toBeAttached();
-    await expect(totals).toBeHidden();
 
     const reading = await page.evaluate(() => {
       const region = document.querySelector('[role="region"][aria-label="Task progress"]');
@@ -253,16 +235,6 @@ test('a desktop window names the activity control and shows the build under Abou
   await page.keyboard.press('Escape');
   await expect(about).toHaveCount(0);
   await expect(account).toBeFocused();
-});
-
-test('a desktop window keeps the conversation totals under the composer', async ({
-  page,
-  request,
-}) => {
-  await measured(request);
-  await page.goto('/source');
-  await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Task totals', { exact: true })).toHaveText('Task 12s');
 });
 
 test('a desktop row keeps its title’s width on hover and focus, with More over the time', async ({

@@ -27,7 +27,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentJobUsage: vi.fn().mockResolvedValue(null),
   refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  // The totals under the composer read each turn's elapsed time; none is recorded here.
+  // No turn's elapsed time is recorded here.
   getAgentTrajectoryTimings: vi.fn().mockResolvedValue({ jobs: [] }),
   getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
 }));

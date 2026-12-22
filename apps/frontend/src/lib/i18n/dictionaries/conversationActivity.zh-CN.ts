@@ -4,11 +4,6 @@
 import type { conversationActivityEn } from './conversationActivity';
 
 export const conversationActivityZhCN: Record<keyof typeof conversationActivityEn, string> = {
-  'threadStats.region': '任务总计',
-  'threadStats.line': '任务 {figures}',
-  'threadStats.title':
-    '本任务的全部运行：各次运行从开始到结束的耗时之和，以及轨迹列出的工具调用数。token、缓存命中和耗时分布在“上下文”中。',
-
   'turnFooter.peakMemory': '峰值内存',
   'turnFooter.network': '网络',
   'turnFooter.notAvailable': '不可用',

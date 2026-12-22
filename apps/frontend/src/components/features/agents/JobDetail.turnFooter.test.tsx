@@ -20,8 +20,9 @@ import { JobDetail } from './JobDetail';
 // stored or the newest: what it is doing while it runs, then its actions in
 // one order, and View execution at the right. An earlier turn keeps its
 // workspace actions once a newer turn starts, and says they read the
-// workspace as it is now. `conversation/TurnFooter.test.tsx` covers the
-// measurements themselves.
+// workspace as it is now. The run's measurements are not drawn in Chat: View
+// execution opens them in Run details. `conversation/TurnFooter.test.tsx`
+// covers the measurements themselves.
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -187,6 +188,14 @@ function footerOf(jobId: string): HTMLElement {
   return footer;
 }
 
+/** Run details, as a turn's View execution opens it. */
+async function openRunDetails(jobId: string): Promise<HTMLElement> {
+  fireEvent.click(within(footerOf(jobId)).getByRole('button', { name: 'View execution' }));
+  const panel = screen.getByRole('region', { name: 'Run details' });
+  await within(panel).findByRole('button', { name: 'Close details' });
+  return panel;
+}
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -274,29 +283,31 @@ describe('the footer every turn ends with', () => {
     ).toBeInTheDocument();
   });
 
-  it('leaves saying a running turn is in progress to the transcript’s status line, above its call count', async () => {
+  it('leaves a running turn’s state to the transcript’s status line, and its call count to Run details', async () => {
     render(
       <JobDetail
         {...conversation({ state: 'running', conversation_state: 'running' }, { calls: 3 })}
       />,
     );
     const footer = footerOf('newest-turn');
-    await waitFor(() =>
-      expect(within(footer).getByRole('button', { name: '3 tool calls' })).toBeInTheDocument(),
-    );
     // One line says what the agent is doing: the transcript's, which names the
     // newest call still running. The footer does not say it a second time.
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
+    expect(await screen.findByRole('status', { name: 'Agent status' })).toHaveTextContent(
       'Running npm test -- 3',
     );
     expect(within(footer).queryByText('In progress')).not.toBeInTheDocument();
+    // Chat draws no measurements for the run, in the footer or anywhere else.
     expect(within(footer).getAllByRole('button').at(-1)).toHaveAccessibleName('View execution');
-    // Not a box around the count alone: the count is a line of the footer.
-    const count = within(footer).getByRole('button', { name: '3 tool calls' });
-    expect(count.closest('section')).not.toHaveClass('border');
+    expect(screen.queryByRole('button', { name: '3 tool calls' })).not.toBeInTheDocument();
+    expect(screen.queryByText('This run')).not.toBeInTheDocument();
+
+    // View execution opens them in Run details, with the table they open.
+    const panel = await openRunDetails('newest-turn');
+    const count = await within(panel).findByRole('button', { name: '3 tool calls' });
+    expect(within(panel).getByText('This run')).toBeInTheDocument();
     expect(count).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(count);
-    expect(within(footer).getByRole('region', { name: 'Tool call measurements' })).toBeVisible();
+    expect(within(panel).getByRole('region', { name: 'Tool call measurements' })).toBeVisible();
   });
 
   it('leaves a running turn’s state before its first output to the status line and the pill, and a queued one’s too', async () => {
@@ -327,24 +338,28 @@ describe('the footer every turn ends with', () => {
     expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
   });
 
-  it('keeps the opened measurements open, and the focus on Hide, when the turn settles', async () => {
-    const { rerender } = render(
-      <JobDetail
-        {...conversation({ state: 'running', conversation_state: 'running' }, { calls: 3 })}
-      />,
-    );
-    const count = await within(footerOf('newest-turn')).findByRole('button', {
-      name: '3 tool calls',
-    });
+  it('draws a settled turn’s measurements in Run details, not under its reply', async () => {
+    render(<JobDetail {...conversation({}, { calls: 3 })} />);
+    const turn = screen.getByRole('region', { name: 'Run 2' });
+    expect(within(turn).getByText('Answer for newest-turn')).toBeInTheDocument();
+    expect(screen.queryByText('This run')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '3 tool calls' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Tool call measurements' })).toBeNull();
+
+    const panel = await openRunDetails('newest-turn');
+    expect(await within(panel).findByText('This run')).toBeInTheDocument();
+    // Still absent from the transcript once the panel has them.
+    expect(within(turn).queryByText('This run')).not.toBeInTheDocument();
+    const count = within(panel).getByRole('button', { name: '3 tool calls' });
     count.focus();
     fireEvent.click(count);
-    expect(screen.getByRole('button', { name: 'Hide' })).toHaveFocus();
-
-    rerender(<JobDetail {...conversation({}, { calls: 3 })} />);
-    // Settled, the measurements have their own box above the turn's results.
-    expect(footerOf('newest-turn')).not.toHaveTextContent('In progress');
-    expect(screen.getByRole('region', { name: 'Tool call measurements' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Hide' })).toHaveFocus();
+    const table = within(panel).getByRole('region', { name: 'Tool call measurements' });
+    expect(within(table).getAllByRole('row')).toHaveLength(4);
+    const hide = within(panel).getByRole('button', { name: 'Hide' });
+    expect(hide).toHaveFocus();
+    fireEvent.click(hide);
+    expect(within(panel).queryByRole('region', { name: 'Tool call measurements' })).toBeNull();
+    expect(within(panel).getByRole('button', { name: '3 tool calls' })).toBeInTheDocument();
   });
 
   it('says an earlier turn opened at its own URL shows the workspace as it is now', () => {

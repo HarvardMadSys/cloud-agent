@@ -8,13 +8,6 @@
 // says so.
 
 export const conversationActivityEn = {
-  'threadStats.region': 'Task totals',
-  // The whole task's figures, such as "Task 1m 0s · 4 tool calls"; each run's
-  // own line starts with `turnFooter.thisRun`.
-  'threadStats.line': 'Task {figures}',
-  'threadStats.title':
-    'Every run of this task: time from each run’s start to its end, summed, and the tool calls the Trajectory lists. Context has the tokens, cache hits and where the time went.',
-
   'turnFooter.peakMemory': 'peak memory',
   'turnFooter.network': 'network',
   'turnFooter.notAvailable': 'Not available',

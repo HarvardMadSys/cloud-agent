@@ -2,7 +2,6 @@
 
 import { useT } from '@/components/providers';
 import { memo, useCallback, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
-import { AttemptTurnFooter } from '../conversation/AttemptTurnFooter';
 import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
 import { useUsageNote } from '../conversation/LedgerUsage';
 import { EventList, EventRow, HistoryTurn } from '../conversation/ChatMessages';
@@ -26,7 +25,6 @@ import { TurnBackgroundCommands } from '../conversation/TurnBackgroundCommands';
 import { filesSentWith } from '../conversation/SentAttachments';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
-import { useFooterDisclosure } from '../conversation/useFooterDisclosure';
 import { isLiveTranscript, showsLiveStatus } from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
@@ -132,16 +130,14 @@ function StoredTurnView({
 const StoredTurn = memo(StoredTurnView);
 
 /**
- * How the newest turn ends: its measurements, the results it recorded, its
- * card and the footer every turn has. While the shown attempt runs, its
- * measurements are a line of the footer, where its actions will be; once it
- * settles they sit above its results. The header's status pill and the
- * transcript's status line say what state the run is in. What the reader
- * opened in the measurements is kept here, so it stays open when they move.
+ * How the newest turn ends: the results it recorded, its card and the footer
+ * every turn has. The run's measurements (its time, tool calls, memory and
+ * processes) are not drawn in Chat: View execution opens them in Run details
+ * (`RunDetails`). The header's status pill and the transcript's status line
+ * say what state the run is in.
  */
 function CurrentTurnEnd({
   job,
-  attemptNo,
   selectedAttemptIsCurrent,
   outputs,
   onOpenFile,
@@ -149,7 +145,6 @@ function CurrentTurnEnd({
   onOpenTerminal,
   ...outcome
 }: Omit<ComponentProps<typeof OutcomeCard>, 'status'> & {
-  attemptNo: number;
   selectedAttemptIsCurrent: boolean;
   outputs?: RecordedTurnOutputs | null;
   onOpenFile: (selection: RecordedFileSelection) => void;
@@ -157,19 +152,8 @@ function CurrentTurnEnd({
   events: AgentEvent[];
   onOpenTerminal: () => void;
 }) {
-  const inProgress = selectedAttemptIsCurrent && job.state === 'running';
-  const disclosure = useFooterDisclosure(`${job.id}:${attemptNo}`);
-  const measurements = (
-    <AttemptTurnFooter
-      job={job}
-      attemptNo={attemptNo}
-      variant={inProgress ? 'live' : 'settled'}
-      disclosure={disclosure}
-    />
-  );
   return (
     <>
-      {inProgress ? null : measurements}
       {selectedAttemptIsCurrent ? (
         <>
           <TurnDeliverables job={job} outputs={outputs} onOpenFile={onOpenFile} />
@@ -181,7 +165,7 @@ function CurrentTurnEnd({
           />
         </>
       ) : null}
-      <OutcomeCard job={job} {...outcome} status={inProgress ? measurements : undefined} />
+      <OutcomeCard job={job} {...outcome} />
     </>
   );
 }
@@ -526,7 +510,6 @@ export function JobTranscript({
 
         <CurrentTurnEnd
           job={job}
-          attemptNo={attemptNo}
           selectedAttemptIsCurrent={selectedAttemptIsCurrent}
           outputs={recordedOutputs.get(job.id)}
           onOpenFile={openRecordedFile}
