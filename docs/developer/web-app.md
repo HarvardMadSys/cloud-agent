@@ -1671,7 +1671,7 @@ Chromium.
 Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/settings/ModelsSettingsView.tsx),
 [`ProvidedModelsCard.tsx`](../../apps/frontend/src/components/features/settings/ProvidedModelsCard.tsx),
 [`ModelConnectionCard.tsx`](../../apps/frontend/src/components/features/settings/ModelConnectionCard.tsx),
-[`ConnectionMoreMenu.tsx`](../../apps/frontend/src/components/features/settings/ConnectionMoreMenu.tsx),
+[`RowMenu.tsx`](../../apps/frontend/src/components/ui/RowMenu.tsx),
 [`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts),
 [`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts),
 [`modelMenu.ts`](../../apps/frontend/src/components/features/agents/composer/modelMenu.ts),

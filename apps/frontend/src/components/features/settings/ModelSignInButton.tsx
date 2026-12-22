@@ -17,15 +17,9 @@ import { rememberReturn } from '../agents/githubReturn';
 import { SettingsGroup, SettingsRow } from './layout';
 
 /**
- * Off to the deployment's model provider to sign up or sign in there and
- * approve a key; the provider sends the owner back to the callback page, which
- * saves the connection and returns here. Where the trip started is noted
- * first, so it ends where it began: the composer keeps its own draft.
- *
- * Where the provider makes the owner's account itself (`creates_account`)
- * there is no trip: one click sets the owner up and saves the verified
- * connection here, and the models are read again, by every list that listens
- * for a change and by `onChanged`.
+ * Leaves for the deployment's model provider to sign in and approve a key; its callback page saves
+ * the connection and returns here. Where the provider makes the account itself
+ * (`creates_account`), one click saves the verified connection with no trip.
  */
 export function ModelSignInButton({
   offer,
@@ -64,7 +58,7 @@ export function ModelSignInButton({
       setError(failure(cause, 'modelSignIn.setUpFailed'));
     } finally {
       setBusy(false);
-      // A failed answer may still have saved: the models are read again either way.
+      // A failed answer may still have saved: read the models again either way.
       announceModelConnectionsChanged();
       onChanged?.();
     }
@@ -76,8 +70,7 @@ export function ModelSignInButton({
 
   return (
     <div className="min-w-0 space-y-2">
-      {/* Marked aria-disabled while it works, not disabled: a browser takes
-          focus from a disabled control, and this is the one just pressed. */}
+      {/* aria-disabled, not disabled, so the button just pressed keeps focus. */}
       <button
         type="button"
         className={`${className} inline-flex max-w-full items-center whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
@@ -98,11 +91,7 @@ export function ModelSignInButton({
   );
 }
 
-/**
- * The Models page's offer, as one row: what signing in does, and the button. Shown while
- * the owner can add connections, is not in the middle of editing one, and the
- * server offers a provider (it stops once a connection uses that provider).
- */
+/** The Models page's offer, while connections can be added and none is being edited. */
 export function ModelSignInCard({
   list,
   editing,

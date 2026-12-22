@@ -14,7 +14,6 @@ import { isAccessDenied, providedFailure } from './providedModelsForm';
 
 type Notes = Record<string, ProvidedModelNoteApi>;
 
-/** Each listed model's note as the form holds it: every model has a row. */
 function formNotes(connection: OperatorModelConnection): Notes {
   return Object.fromEntries(
     connection.models.map((model) => [
@@ -24,7 +23,7 @@ function formNotes(connection: OperatorModelConnection): Notes {
   );
 }
 
-/** What is sent: a row that says nothing is left out, and so has no note. */
+/** A row that says nothing is left out, and so has no note. */
 function sentNotes(notes: Notes): Notes {
   return Object.fromEntries(
     Object.entries(notes)
@@ -37,10 +36,8 @@ function sentNotes(notes: Notes): Notes {
 }
 
 /**
- * What owners read about each model of a provided connection in the
- * composer's Model menu: a few words under it, and a Recommended tag. The
- * administrator writes all of it; a model without a note is shown by its id
- * alone. Saving replaces every note at once and calls no provider.
+ * What owners read about each model in the composer's Model menu. Saving replaces every note at
+ * once and calls no provider.
  */
 export function ProvidedModelNotes({
   connection,

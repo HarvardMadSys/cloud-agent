@@ -1,17 +1,5 @@
 'use client';
-// The pieces every row of the Account page is built from: a row whose action
-// opens its form in place, the form's buttons and request, and the owner's
-// proof each change of how the account signs in asks for again (its password,
-// or a code sent to its verified phone when it has none, or for an account
-// that signs in only with the provider a recent sign-in with it).
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountIdentity, AuthOptions, SignInProvider } from '@/lib/api/accounts';
 import type { OwnerProof } from '@/lib/api/accountSelf';
@@ -38,15 +26,13 @@ export interface FormProps {
   onCancel: () => void;
 }
 
-/** What a row of the sign-in details is given. */
 export interface RowProps {
   account: AccountIdentity;
   options: AuthOptions | null;
   onChanged: () => void;
 }
 
-/** What a row or its form has to say, as plain words under it. */
-export function RowNotice({ error, children }: { error?: boolean; children: ReactNode }) {
+function RowNotice({ error, children }: { error?: boolean; children: ReactNode }) {
   return (
     <p
       role={error ? 'alert' : 'status'}
@@ -58,9 +44,8 @@ export function RowNotice({ error, children }: { error?: boolean; children: Reac
 }
 
 /**
- * One labelled row. With `form`, its action (short visible text, a full
- * accessible name) opens that form under the row; the form's Cancel or Esc
- * closes it, and focus returns to the action.
+ * One labelled row. With `form`, its action opens that form under the row; the form's Cancel or
+ * Esc closes it, and focus returns to the action.
  */
 export function AccountRow({
   label,
@@ -73,9 +58,7 @@ export function AccountRow({
   form,
 }: {
   label: string;
-  /** What the account has, beside the action. */
   value?: ReactNode;
-  /** A sentence under the label. */
   description?: ReactNode;
   action?: string;
   actionName?: string;
@@ -140,12 +123,9 @@ export function AccountRow({
 }
 
 /**
- * Submit and Cancel. While a request is out both wait, as does Esc: they are
- * marked aria-disabled, not disabled, and a press does nothing. A browser takes
- * focus from a disabled button, so the owner would lose their place in the form
- * the request leaves open when it fails.
+ * While a request is out both buttons are aria-disabled, not disabled, so focus stays in the form.
  */
-export function FormActions({
+function FormActions({
   submit,
   busy,
   disabled = false,
@@ -187,16 +167,8 @@ export function FormActions({
   );
 }
 
-export function escapeCancels(busy: boolean, onCancel: () => void) {
-  return (event: KeyboardEvent<HTMLFormElement>) => {
-    if (event.key !== 'Escape' || busy) return;
-    event.stopPropagation();
-    onCancel();
-  };
-}
-
 /** The current password, or a code sent to the account's own verified phone. */
-export function OwnerProofFields({
+function OwnerProofFields({
   account,
   purpose,
   proof,
@@ -244,11 +216,8 @@ export function OwnerProofFields({
   return <p className="text-sm text-secondary">{t('security.noProof')}</p>;
 }
 
-/**
- * A form's request: busy while out, and its failure described by `describe`.
- * One at a time: a second submit while one is out sends nothing.
- */
-export function useAction(describe: (cause: unknown) => string = getErrorMessage) {
+/** One request at a time: a second submit while one is out sends nothing. */
+function useAction(describe: (cause: unknown) => string) {
   const [failed, setFailed] = useState<{ error: string | null; code: string | null }>({
     error: null,
     code: null,
@@ -256,7 +225,6 @@ export function useAction(describe: (cause: unknown) => string = getErrorMessage
   const [busy, setBusy] = useState(false);
   // Set at once, where `busy` waits for the next render: two quick submits see it.
   const out = useRef(false);
-  // An error the form finds itself has no refusal type.
   const setError = (error: string | null) => setFailed({ error, code: null });
   async function run(action: () => Promise<void>) {
     if (out.current) return;
@@ -266,7 +234,6 @@ export function useAction(describe: (cause: unknown) => string = getErrorMessage
     try {
       await action();
     } catch (cause) {
-      // The refusal's type, for a form that offers a way past it.
       setFailed({ error: describe(cause), code: cause instanceof APIError ? cause.code : null });
     } finally {
       out.current = false;
@@ -276,11 +243,8 @@ export function useAction(describe: (cause: unknown) => string = getErrorMessage
   return { error: failed.error, code: failed.code, setError, busy, run };
 }
 
-/**
- * A form's error. When the server wants a recent sign-in as the proof (an
- * account that signs in only with its provider), the way to sign in again.
- */
-export function ActionError({
+/** A form's error, with the way to sign in again when the server wants that as the proof. */
+function ActionError({
   error,
   code,
   provider,
@@ -295,5 +259,78 @@ export function ActionError({
       <RowNotice error>{error}</RowNotice>
       {code === 'proof_required' && provider && <ProviderSignInAgain name={provider.name} />}
     </>
+  );
+}
+
+/** A form that changes how the account signs in, with the owner's proof the server asks for. */
+export function OwnerForm({
+  account,
+  options,
+  purpose,
+  submit,
+  disabled,
+  danger,
+  proofFirst = false,
+  check,
+  describe = getErrorMessage,
+  send,
+  onCancel,
+  children,
+}: {
+  account: AccountIdentity;
+  options: AuthOptions | null;
+  purpose: ProofPurpose;
+  submit: string;
+  disabled?: boolean;
+  danger?: boolean;
+  proofFirst?: boolean;
+  /** Why the form cannot be sent, asked before `send`. */
+  check?: () => string | null;
+  describe?: (cause: unknown) => string;
+  send: (proof: OwnerProof) => Promise<void>;
+  onCancel: () => void;
+  children: (setError: (error: string | null) => void) => ReactNode;
+}) {
+  const { error, code, setError, busy, run } = useAction(describe);
+  const [proof, setProof] = useState<OwnerProof>({});
+  const fields = children(setError);
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const problem = check?.();
+        if (problem) setError(problem);
+        else void run(() => send(proof));
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || busy) return;
+        event.stopPropagation();
+        onCancel();
+      }}
+    >
+      <ActionError
+        error={error}
+        code={code}
+        provider={account.provider_linked ? options?.sign_in_provider : null}
+      />
+      {proofFirst ? null : fields}
+      <OwnerProofFields
+        account={account}
+        purpose={purpose}
+        proof={proof}
+        onProof={setProof}
+        onError={setError}
+        siteKey={options?.turnstile_site_key}
+      />
+      {proofFirst ? fields : null}
+      <FormActions
+        submit={submit}
+        busy={busy}
+        disabled={disabled}
+        danger={danger}
+        onCancel={onCancel}
+      />
+    </form>
   );
 }

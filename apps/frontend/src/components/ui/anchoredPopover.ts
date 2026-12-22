@@ -13,29 +13,25 @@ function sameStyle(a: CSSProperties, b: CSSProperties): boolean {
 /** Before it is measured the popup is fixed, out of flow, and invisible. */
 const UNPLACED: CSSProperties = { position: 'fixed', top: 0, left: 0, visibility: 'hidden' };
 
+/** Distance kept from the viewport edges. */
+const MARGIN = 8;
+
 export interface AnchoredPopoverOptions {
   /** Space between the trigger and the popup. */
   gap?: number;
-  /** Distance kept from the viewport edges. */
-  margin?: number;
   /** Tallest the popup may be; it scrolls inside beyond this. */
   maxHeight?: number;
   /**
-   * The room the popup asks for underneath: with that much, or with all of a
-   * shorter popup's own height, it opens below. With less it opens above if
-   * there is more room there.
+   * With this much room, or a shorter popup's own height, it opens below; with less, on the side
+   * with more room.
    */
   preferredHeight?: number;
   /** Fixed popup width; by default at least the trigger's, up to `maxWidth`. */
   width?: number;
   maxWidth?: number;
   /**
-   * A box around the trigger that the popup opens above or below, not over,
-   * such as the composer a control sits in. The popup still lines up with the
-   * trigger's left edge, moved left where it would pass the box's right edge,
-   * and follows the box as it grows. In a window too
-   * short for the popup on either side of the box, it opens against the
-   * trigger and covers part of the box instead.
+   * A box around the trigger that the popup opens above or below, not over. With too little room
+   * on both its sides, the popup opens against the trigger instead.
    */
   keepClear?: RefObject<HTMLElement | null>;
 }
@@ -52,8 +48,7 @@ function visibleArea() {
 }
 
 /**
- * What the popup opens above or below: `keep` while the room on one of its
- * sides, between `edges`, holds `needed`, and otherwise the trigger.
+ * What the popup opens beside: `keep` while the room on one side holds `needed`, else the trigger.
  */
 function besideBox(
   trigger: DOMRect,
@@ -67,11 +62,8 @@ function besideBox(
 }
 
 /**
- * Whether the popup opens below. Below is where a popup is looked for, so it
- * goes there whenever `needed` fits, and otherwise on the side with more
- * room. An open popup stays on its side (`side`) while that still holds: its
- * content changing height, as a search narrows a list, must not move it
- * across its trigger.
+ * Below whenever `needed` fits, else the side with more room. An open popup keeps its `side` while
+ * that still holds, so a list narrowed by search does not jump.
  */
 export function opensBelow(
   room: { below: number; above: number },
@@ -85,9 +77,8 @@ export function opensBelow(
 }
 
 /**
- * The popup's left edge: its trigger's, moved left where a popup `width` wide
- * would pass the right edge of the visible area (`edges`), or of the box it
- * is beside (`clear`) when that box is wide enough to hold it.
+ * The trigger's left edge, moved left where the popup would pass the right edge of the visible
+ * area or of the box it is beside.
  */
 function leftEdge(
   trigger: DOMRect,
@@ -149,14 +140,9 @@ function paint(
 }
 
 /**
- * Places a `position: fixed` popup against its trigger: below it when it
- * fits there (`preferredHeight`), else on the side with more room, never
- * wider or taller than the viewport, and
- * moved back inside it when the trigger is near an edge. Follows the trigger
- * on scroll (of any ancestor) and resize while `open`.
- *
- * Fixed positioning lets the popup escape a table's overflow or a dialog's
- * clipping without a global z-index scheme or a scroll lock.
+ * Places a `position: fixed` popup against its trigger, inside the viewport, and follows it on
+ * scroll and resize while `open`. Fixed positioning escapes overflow and dialog clipping without
+ * z-index schemes or a scroll lock.
  */
 export function useAnchoredPopover(
   open: boolean,
@@ -164,7 +150,6 @@ export function useAnchoredPopover(
   popoverRef: RefObject<HTMLElement | null>,
   {
     gap = 4,
-    margin = 8,
     maxHeight = 320,
     preferredHeight = 240,
     width,
@@ -173,9 +158,8 @@ export function useAnchoredPopover(
   }: AnchoredPopoverOptions = {},
 ): CSSProperties {
   const [style, setStyle] = useState<CSSProperties>(UNPLACED);
-  /** The side an open popup is on, which it keeps while it can. */
   const side = useRef<'below' | 'above' | null>(null);
-  /** An open popup that left `keepClear` for its trigger stays on its trigger. */
+  /** A popup that left `keepClear` for its trigger stays on its trigger. */
   const onTrigger = useRef(false);
 
   /** Whether the popup is open as far as the last effect knows. */
@@ -190,12 +174,9 @@ export function useAnchoredPopover(
     }
 
     /**
-     * Find the popup's containing-block origin from what is actually in the
-     * DOM, never from a position a React update has not committed yet:
-     * `rect = origin + style coordinate` for a fixed box, so subtracting its
-     * current `left`/`top` gives the origin exactly. A scroll event can then
-     * re-place without mistaking its own uncommitted delta for an ancestor
-     * transform (which caused a full-delta overshoot on every wheel step).
+     * The popup's containing-block origin, from its landed rect minus its live `left`/`top`.
+     * Reading the DOM rather than uncommitted React state keeps a scroll from overshooting by its
+     * own delta.
      */
     const origin = () => {
       const element = popoverRef.current;
@@ -213,43 +194,36 @@ export function useAnchoredPopover(
       if (!trigger || !element) return;
       const rect = trigger.getBoundingClientRect();
       const { left0, top0, viewportWidth, viewportHeight } = visibleArea();
-      // A popup shorter than `preferredHeight` needs only its own height.
       const needed = Math.min(element.scrollHeight || preferredHeight, preferredHeight);
       const clear = besideBox(rect, onTrigger.current ? null : keepClear?.current, needed, {
-        top: top0 + gap + margin,
-        bottom: top0 + viewportHeight - gap - margin,
+        top: top0 + gap + MARGIN,
+        bottom: top0 + viewportHeight - gap - MARGIN,
       });
       onTrigger.current = Boolean(keepClear?.current) && clear === rect;
       const base = origin();
 
-      const widest = Math.max(0, viewportWidth - margin * 2);
+      const widest = Math.max(0, viewportWidth - MARGIN * 2);
       const minWidth = Math.min(width ?? Math.max(rect.width, 176), widest);
       const maxW = Math.min(width ?? Math.max(maxWidth, minWidth), widest);
-      // The popup's own width once its content is laid out, to keep it on
-      // screen; before the first layout, assume the widest it may be.
+      // Before the first layout, assume the widest it may be.
       const measuredLength = element.offsetWidth || maxW;
       const actual = Math.min(Math.max(measuredLength, minWidth), maxW);
       const intendedLeft = leftEdge(rect, clear, actual, {
-        left: left0 + margin,
-        right: left0 + viewportWidth - margin,
+        left: left0 + MARGIN,
+        right: left0 + viewportWidth - MARGIN,
       });
 
-      const below = Math.max(0, top0 + viewportHeight - clear.bottom - gap - margin);
-      const above = Math.max(0, clear.top - top0 - gap - margin);
+      const below = Math.max(0, top0 + viewportHeight - clear.bottom - gap - MARGIN);
+      const above = Math.max(0, clear.top - top0 - gap - MARGIN);
       const placeBelow = opensBelow({ below, above }, needed, side.current);
       side.current = placeBelow ? 'below' : 'above';
-      // Whole pixels: a trigger can sit on a fraction of one, and a panel that
-      // tall leaves the end of its scrolling list a fraction out of view.
+      // Whole pixels: a fraction leaves the end of a scrolling list out of view.
       const height = Math.floor(Math.min(maxHeight, placeBelow ? below : above));
-      // Measure the natural height against the available one. Always position
-      // by `top`: one coordinate makes the containing-block origin exact,
-      // where a `bottom` would mix in a stale height.
+      // Always position by `top`: a `bottom` would mix in a stale height.
       const natural = element.offsetHeight || height;
       const intendedTop = placeBelow
         ? clear.bottom + gap
         : clear.top - gap - Math.min(natural, height);
-      // The first placement is made while the panel is still hidden, so the
-      // corrected position and visibility commit together before any paint.
       const next: CSSProperties = {
         position: 'fixed',
         left: intendedLeft - base.x,
@@ -260,19 +234,16 @@ export function useAnchoredPopover(
         maxHeight: height,
         visibility: 'visible',
       };
-      // Paint this frame. A scroll event fires before the frame's paint, but a
-      // React state update commits in a later task; writing the same values to
-      // the live element closes that one-frame follow lag without a loop. The
-      // state below keeps React's model identical, so later renders are no-ops.
       const growsFrom = {
         x: Math.max(0, Math.min(actual, rect.left + rect.width / 2 - intendedLeft)),
         below: placeBelow,
       };
+      // A React update commits after this frame's paint, so write the same values to the live
+      // element to avoid lagging a frame behind the scroll.
       paint(element, next, { minWidth, maxW, height, width, growsFrom });
       setStyle((current) => (sameStyle(current, next) ? current : next));
     };
-    // The page or a container scrolling moves the trigger; the popup's own
-    // list scrolling does not, and re-placing then would only churn.
+    // The popup's own list scrolling does not move the trigger.
     const scrolled = new Map<Element, [number, number]>();
     const onScroll = (event: Event) => {
       if (event.target instanceof Element && popoverRef.current?.contains(event.target)) {
@@ -282,15 +253,13 @@ export function useAnchoredPopover(
       place();
     };
     place();
-    // What the popup's exit needs, kept while it is open: by the time this
-    // effect is cleaned up React may already have taken the popup out of the
-    // page (`leaveGhost`).
+    // For the popup's exit: by the time this effect is cleaned up React may have taken the popup
+    // out of the page (`leaveGhost`).
     const popup = popoverRef.current;
     const parent = popup?.parentNode ?? null;
-    const openedAt = typeof performance === 'undefined' ? 0 : performance.now();
+    const openedAt = performance.now();
     shown.current = true;
-    // Async options, a late search field or a wrapping label change the
-    // popup's size after it opens; follow it so the height stays bounded.
+    // Content that changes after opening must keep the height bounded.
     const observer =
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => place());
     if (popoverRef.current) observer?.observe(popoverRef.current);
@@ -326,33 +295,15 @@ export function useAnchoredPopover(
       window.visualViewport?.removeEventListener('resize', place);
       window.visualViewport?.removeEventListener('scroll', place);
     };
-  }, [
-    open,
-    triggerRef,
-    popoverRef,
-    gap,
-    margin,
-    maxHeight,
-    preferredHeight,
-    width,
-    maxWidth,
-    keepClear,
-  ]);
+  }, [open, triggerRef, popoverRef, gap, maxHeight, preferredHeight, width, maxWidth, keepClear]);
 
   return style;
 }
 
 /**
- * Where a popup opened from `trigger` should be rendered: inside the nearest
- * modal dialog (so the dialog's focus and click handling still contain it),
- * else the body. A native `<dialog>` opened with `showModal()` is modal
- * without an `aria-modal` attribute, and it sits in the top layer with the
- * rest of the page inert, so a popup portalled to the body would open hidden
- * behind it and could not be clicked. A non-modal popover that holds pickers
- * of its own marks itself `data-popover-host`, so their menus open inside it
- * and a press in one is not a press outside it. Cloud Agent themes through
- * the `.dark` class, so a portalled menu keeps the page's tokens without a
- * separate wrapper.
+ * Where a popup opened from `trigger` is rendered: inside the nearest modal dialog or
+ * `data-popover-host`, whose focus and click handling then contain it (outside an open `<dialog>`
+ * it would be inert), else the body.
  */
 export function popoverContainer(trigger: HTMLElement | null): HTMLElement | null {
   if (typeof document === 'undefined') return null;
@@ -362,10 +313,7 @@ export function popoverContainer(trigger: HTMLElement | null): HTMLElement | nul
   );
 }
 
-/**
- * The language the page marks around a trigger. Its menu is portalled out of
- * the page, and so out of that `lang`: the menu's list says it itself.
- */
+/** The language the page marks around a trigger; a portalled menu leaves that `lang`. */
 export function pageLanguage(trigger: HTMLElement | null): string | undefined {
   return trigger?.closest('[lang]')?.getAttribute('lang') ?? undefined;
 }

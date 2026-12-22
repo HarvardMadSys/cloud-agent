@@ -58,8 +58,8 @@ describe('orderSettingsTabs', () => {
   });
 
   it('does not match a fixed tab by a category that shares its label', () => {
-    // A registry category named "Sandbox" is hosted on the Sandbox tab, never a
-    // tab of its own; one called "sandbox" is an unknown category, listed last.
+    // A registry category named "Sandbox" is hosted on the Sandbox tab; one called "sandbox" is an
+    // unknown category.
     expect(labels([tab('sandbox'), tab('Sandbox', 'sandbox')])).toEqual(['Sandbox', 'sandbox']);
   });
 });

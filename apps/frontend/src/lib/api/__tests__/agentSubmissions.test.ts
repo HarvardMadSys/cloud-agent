@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CreateAgentJobRequest } from '../agents';
+import { jsonResponse } from '../responseTestSupport';
 
 const transport = vi.hoisted(() => ({
   fetchWithAuth: vi.fn<(typeof import('../client'))['fetchWithAuth']>(),
@@ -18,15 +19,8 @@ const request: CreateAgentJobRequest = {
   model: 'glm-5.1',
 };
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
 function requestId(index: number): string {
-  const id = new Headers(transport.fetchWithAuth.mock.calls[index][2]?.headers).get(
+  const id = new Headers(transport.fetchWithAuth.mock.calls[index][1]?.headers).get(
     'Idempotency-Key',
   );
   expect(id).toEqual(expect.any(String));
@@ -53,7 +47,7 @@ describe('job submission recovery', () => {
       let finishFirst!: () => void;
       let loseSecondResponse = true;
       let secondId: string | undefined;
-      transport.fetchWithAuth.mockImplementation(async (_base, _path, init) => {
+      transport.fetchWithAuth.mockImplementation(async (_path, init) => {
         const key = new Headers(init?.headers).get('Idempotency-Key')!;
         const body = String(init?.body);
         const prior = committed.get(key);
@@ -79,7 +73,6 @@ describe('job submission recovery', () => {
       });
 
       const first = createAgentJob(request);
-      // Leave the first composer and start another task while its response is slow.
       const second = { ...request, task_prompt: 'A different task' };
       await expect(createAgentJob(second)).rejects.toThrow('Second response lost');
       expect(committed.size).toBe(2);
@@ -100,7 +93,7 @@ describe('job submission recovery', () => {
     const committed = new Map<string, { body: string; id: string }>();
     let account = 'alice';
     let loseNext = true;
-    transport.fetchWithAuth.mockImplementation(async (_base, _path, init) => {
+    transport.fetchWithAuth.mockImplementation(async (_path, init) => {
       const key = `${account}:${new Headers(init?.headers).get('Idempotency-Key')}`;
       const body = String(init?.body);
       const saved = committed.get(key) ?? { body, id: `job-${committed.size + 1}` };
@@ -113,7 +106,6 @@ describe('job submission recovery', () => {
     });
 
     await expect(createAgentJob(request, { account: 'alice' })).rejects.toThrow('Response lost');
-    // Another account signs in to this tab and starts its own task.
     account = 'bob';
     await createAgentJob({ ...request, task_prompt: 'Bob task' }, { account: 'bob' });
     account = 'alice';
@@ -144,8 +136,8 @@ describe('job submission recovery', () => {
 
       expect(transport.fetchWithAuth).toHaveBeenCalledTimes(2);
       expect(requestId(1)).toBe(requestId(0));
-      expect(transport.fetchWithAuth.mock.calls[1][2]?.body).toBe(
-        transport.fetchWithAuth.mock.calls[0][2]?.body,
+      expect(transport.fetchWithAuth.mock.calls[1][1]?.body).toBe(
+        transport.fetchWithAuth.mock.calls[0][1]?.body,
       );
     },
   );
@@ -169,7 +161,7 @@ describe('job submission recovery', () => {
       expect(requestId(1)).toBe(requestId(0));
       expect(requestId(2)).not.toBe(requestId(1));
       expect(
-        transport.fetchWithAuth.mock.calls.map(([, , init]) => JSON.parse(init!.body as string)),
+        transport.fetchWithAuth.mock.calls.map(([, init]) => JSON.parse(init!.body as string)),
       ).toEqual([request, edited, edited]);
     },
   );
@@ -203,7 +195,6 @@ describe('job submission recovery', () => {
     await expect(beforeReload.createAgentJob(request)).rejects.toThrow('Response lost');
     const pendingId = requestId(0);
 
-    // A page reload discards module memory while retaining this tab's storage.
     vi.resetModules();
     const afterReload = await import('../agents');
     expect(afterReload.createAgentJob).not.toBe(beforeReload.createAgentJob);

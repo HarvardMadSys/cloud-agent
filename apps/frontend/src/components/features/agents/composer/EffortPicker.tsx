@@ -19,20 +19,9 @@ export function autoOnlyNote(
 }
 
 /**
- * The reasoning control: Auto, then the levels the model's provider declares
- * for this agent, each named in sentence case ("High", "Extra high"). Compact,
- * it reads "Reasoning: Auto", since a bare level does not say what it is.
- * Auto is the provider's default and is always there. When the
- * provider declares nothing, or nothing this agent can send, Auto is all that
- * is offered and a short note says which. Levels the provider has yet to declare
- * are read again in Settings for the owner's own connection, and by the
- * administrator for a model the deployment provides, so the note names whichever
- * `connectionId` is. On the owner's own plan, a model whose vendor documents no
- * level runs at Auto alone, the agent choosing its level, and the note says
- * that. A level the owner had picked that the newly chosen model does not
- * offer is named once (`dropped`). Nothing renders while there is no runnable
- * model to ask about. The new task's run settings panel shows the same
- * choice as segments (`RunSettings`).
+ * The reasoning control: Auto, then the levels the model's provider declares for this agent, with a
+ * note where only Auto is offered. `dropped` names a picked level the newly chosen model does not
+ * offer. Nothing renders without a runnable model to ask about.
  */
 export function EffortPicker({
   label,
@@ -47,7 +36,6 @@ export function EffortPicker({
   /** `''` is Auto. */
   value: string;
   offer: ModelEffortOfferApi | null;
-  /** The source the model runs on: the owner's own connection, or a provided one. */
   connectionId: string | null;
   onChange: (next: string) => void;
   dropped?: string;

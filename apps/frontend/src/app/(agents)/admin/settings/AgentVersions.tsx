@@ -28,14 +28,11 @@ export function agentName(runtime: string): string {
   return AGENT_NAMES[runtime] ?? runtime;
 }
 
-/** Name up to two servers, or count more, so a warning stays one line each. */
 const NAMED_SERVERS = 2;
 
 /**
- * "Server default", with the version it stands for.
- *
- * Each server runs its own image's default, so the label shows it when every
- * server agrees and says so when they do not.
+ * Each server runs its own image's default, so the label names a version only when every server
+ * agrees.
  */
 function defaultLabel(servers: NamedHost[], runtime: string, release: boolean): string {
   // No image carries a vendor's release: without a version it does not run.
@@ -55,7 +52,6 @@ function versionOptions(versions: string[]) {
   return versions.map((version) => ({ value: version, label: version }));
 }
 
-/** Versions on servers, grouped apart from releases when there are any to download. */
 function versionChoices(versions: string[], toDownload: string[], from: string): SelectItem[] {
   if (toDownload.length === 0) return versionOptions(versions);
   const download = { label: `Download from ${from}`, options: versionOptions(toDownload) };
@@ -65,11 +61,8 @@ function versionChoices(versions: string[], toDownload: string[], from: string):
 }
 
 /**
- * Servers whose image lacks a version, with what their new sandboxes run instead.
- *
- * A selection a server cannot serve is not an error at claim time: that server
- * falls back to its own default (`resolve_runtime_version`). The page names
- * those servers so the fallback is not a surprise.
+ * Servers whose image lacks a version, with what their new sandboxes run instead: a server that
+ * cannot serve the selection falls back to its own default (`resolve_runtime_version`).
  */
 function lacking(servers: NamedHost[], runtime: string, version: string) {
   return servers.flatMap(({ name, host }) =>
@@ -81,7 +74,7 @@ function lacking(servers: NamedHost[], runtime: string, version: string) {
 
 type Missing = { name: string; fallback: string | null }[];
 
-/** What servers lacking a version do instead, one line each, or one line for many. */
+/** `release`: a vendor's release, which a server without it cannot run at all. */
 function lackingLines(missing: Missing, pending: boolean, release: boolean): string[] {
   const verb = pending ? 'would use' : 'use';
   if (missing.length === 0) return [];
@@ -101,33 +94,9 @@ function lackingLines(missing: Missing, pending: boolean, release: boolean): str
   );
 }
 
-function LackingNote({
-  missing,
-  pending,
-  release = false,
-}: {
-  missing: Missing;
-  pending: boolean;
-  /** A vendor's release, which a server without it cannot run at all. */
-  release?: boolean;
-}) {
-  return (
-    <>
-      {lackingLines(missing, pending, release).map((line) => (
-        <p key={line} className="mt-2 break-words text-xs leading-5 text-status-warning">
-          {line}
-        </p>
-      ))}
-    </>
-  );
-}
-
 /**
- * Servers an update waits for, named before anyone presses Update.
- *
- * A version listed from the saved registry might not download from another,
- * so the server refuses an update until every online server reports the one
- * saved under "Where agent versions come from".
+ * The server refuses an update until every online server reports the saved package registry: a
+ * version listed from one registry might not download from another.
  */
 function RegistryWaitingNote({
   waitingOn,
@@ -150,19 +119,7 @@ function RegistryWaitingNote({
   );
 }
 
-/** What a rollback returns to, in words. */
-function previousLabel(previous: string | null): string {
-  return previous ?? 'the server default';
-}
-
-/**
- * Update one agent to its latest release (npm's, or the newest vendor release
- * pinned here), and follow the update through.
- *
- * Two states an admin waits on — downloading, then updated — and failed when
- * a server could not download or check the version, in which case new chats
- * keep the version they had.
- */
+/** When an update fails, new chats keep the version they had. */
 export function UpdateControls({
   item,
   busy,
@@ -186,7 +143,7 @@ export function UpdateControls({
       onClick={() => onRollback(item.runtime, upgrade.previous_version)}
       className="ui-button ui-button-secondary min-h-11"
     >
-      Roll back to {previousLabel(upgrade.previous_version)}
+      Roll back to {upgrade.previous_version ?? 'the server default'}
     </button>
   ) : null;
 
@@ -198,35 +155,19 @@ export function UpdateControls({
       />
     );
   }
-  if (upgrade?.state === 'failed' && upgrade.kind === 'selection') {
-    return (
-      <div className="mt-3 space-y-2">
-        <p role="alert" className="break-words text-xs leading-5 text-status-error">
-          Some servers could not download {upgrade.version}; they start new chats on their own
-          default.{upgrade.error ? ` ${upgrade.error}` : ''}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={busy || waiting}
-            onClick={() => onUpdate(item.runtime, upgrade.version)}
-            className="ui-button ui-button-primary min-h-11"
-          >
-            Try again
-          </button>
-        </div>
-      </div>
-    );
-  }
   if (upgrade?.state === 'failed') {
+    const kept = upgrade.activated_at
+      ? ''
+      : `; new chats still use ${item.current_version ?? 'their version'}`;
+    const failure =
+      upgrade.kind === 'selection'
+        ? `Some servers could not download ${upgrade.version}; they start new chats on their own default.`
+        : `Updating to ${upgrade.version} failed${kept}.`;
     return (
       <div className="mt-3 space-y-2">
         <p role="alert" className="break-words text-xs leading-5 text-status-error">
-          Updating to {upgrade.version} failed
-          {upgrade.activated_at
-            ? ''
-            : `; new chats still use ${item.current_version ?? 'their version'}`}
-          .{upgrade.error ? ` ${upgrade.error}` : ''}
+          {failure}
+          {upgrade.error ? ` ${upgrade.error}` : ''}
         </p>
         <div className="flex flex-wrap gap-2">
           <button
@@ -237,7 +178,7 @@ export function UpdateControls({
           >
             Try again
           </button>
-          {rollback}
+          {upgrade.kind !== 'selection' && rollback}
         </div>
       </div>
     );
@@ -284,10 +225,8 @@ export function UpdateControls({
 }
 
 /**
- * What the admin is told before choosing a release some server lacks.
- *
- * It is not saved as is: every server downloads and checks it first, and new
- * sandboxes switch once all of them have it, as with Update.
+ * Every server downloads and checks the release first, and new sandboxes switch once all of them
+ * have it.
  */
 function downloadText(version: string, missing: number): string {
   const where =
@@ -295,11 +234,6 @@ function downloadText(version: string, missing: number): string {
   return `${where} ${version} first; new sandboxes switch once every server has it.`;
 }
 
-function DownloadNote({ version, missing }: { version: string; missing: number }) {
-  return <p className="mt-2 text-xs leading-5 text-secondary">{downloadText(version, missing)}</p>;
-}
-
-/** A version as the menu names it: the server default stands for the version each server has. */
 function versionLabel(
   version: string,
   servers: NamedHost[],
@@ -309,13 +243,11 @@ function versionLabel(
   return version || defaultLabel(servers, runtime, release);
 }
 
-/** One version change, for the review before it is saved. */
 interface VersionChange {
   runtime: string;
   from: string;
   to: string;
   note: string | null;
-  /** Saves it, once the review is applied. */
   run: () => Promise<ReviewOutcome>;
 }
 
@@ -323,52 +255,16 @@ type SaveVersion = (runtime: string, version: string) => Promise<ReviewOutcome>;
 
 const NOT_SAVED = async (): Promise<ReviewOutcome> => ({ saved: false });
 
-/** A version chosen in an agent's menu, with what servers that lack it do. */
-function menuChange({
-  runtime,
-  saved,
-  draft,
-  servers,
-  release,
-  missing,
-  downloads,
-  run,
-}: {
-  runtime: string;
-  saved: string;
-  draft: string;
-  servers: NamedHost[];
-  release: boolean;
-  missing: Missing;
-  downloads: boolean;
-  run: () => Promise<ReviewOutcome>;
-}): VersionChange {
-  return {
-    runtime,
-    from: versionLabel(saved, servers, runtime, release),
-    to: versionLabel(draft, servers, runtime, release),
-    note: downloads
-      ? downloadText(draft, missing.length)
-      : lackingLines(missing, true, release).join(' ') || null,
-    run,
-  };
-}
-
-/** Where a version the servers lack downloads from: npm, or the agent's own vendor. */
+/** npm, or the agent's own vendor. */
 function downloadSource(update: RuntimeUpgradeItem | undefined): string {
   if (update?.source !== 'release') return 'npm';
   return update.publisher ?? 'its publisher';
 }
 
-/** The saved version is on no server; a vendor's release has no image default to fall back on. */
-function UnavailableNote({ release }: { release: boolean }) {
-  return (
-    <p className="mt-2 text-xs leading-5 text-status-warning">
-      {release
-        ? 'No server holds the saved version. New chats cannot run it until it downloads again.'
-        : 'The saved version is no longer available. Servers use their installed default.'}
-    </p>
-  );
+function unavailableText(release: boolean): string {
+  return release
+    ? 'No server holds the saved version. New chats cannot run it until it downloads again.'
+    : 'The saved version is no longer available. Servers use their installed default.';
 }
 
 function VersionRow({
@@ -401,7 +297,6 @@ function VersionRow({
   /** Asks to review an update or a rollback offered under the menu. */
   onRequestUpdate: (runtime: string, version: string) => void;
   onRequestRollback: (runtime: string, version: string | null) => void;
-  /** Its releases (npm's, or its vendor's pinned here), for an agent the page can update. */
   releases?: RuntimeVersions;
   waiting: boolean;
 }) {
@@ -417,8 +312,7 @@ function VersionRow({
   const toDownload = (releases?.versions ?? []).filter(
     (version) => !versions.includes(version) && version !== saved,
   );
-  // An agent the page can update downloads a release first wherever it is
-  // missing; any other agent can only pick what its servers already have.
+  // Any other agent can only pick what its servers already have.
   const downloads = update !== undefined && pending && draft !== '' && missing.length > 0;
   return (
     <form
@@ -428,24 +322,39 @@ function VersionRow({
         if (draft === saved) return;
         const download = async () => {
           const outcome = await onUpdate(runtime, draft);
-          // The update below follows it from here; the menu shows what new
-          // sandboxes use until it switches them.
+          // The menu shows what new sandboxes use until the update switches them.
           if (outcome.saved) setDraft(saved);
           return outcome;
         };
         const run = downloads ? download : () => onChange(runtime, draft);
-        onReview(menuChange({ runtime, saved, draft, servers, release, missing, downloads, run }));
+        onReview({
+          runtime,
+          from: versionLabel(saved, servers, runtime, release),
+          to: versionLabel(draft, servers, runtime, release),
+          note: downloads
+            ? downloadText(draft, missing.length)
+            : lackingLines(missing, true, release).join(' ') || null,
+          run,
+        });
       }}
     >
       <div className="min-w-0">
         <label htmlFor={`agent-version-${runtime}`} className="text-sm font-medium text-foreground">
           {agentName(runtime)}
         </label>
-        {unavailable && !pending && <UnavailableNote release={release} />}
+        {unavailable && !pending && (
+          <p className="mt-2 text-xs leading-5 text-status-warning">{unavailableText(release)}</p>
+        )}
         {downloads ? (
-          <DownloadNote version={draft} missing={missing.length} />
+          <p className="mt-2 text-xs leading-5 text-secondary">
+            {downloadText(draft, missing.length)}
+          </p>
         ) : (
-          <LackingNote missing={missing} pending={pending} release={release} />
+          lackingLines(missing, pending, release).map((line) => (
+            <p key={line} className="mt-2 break-words text-xs leading-5 text-status-warning">
+              {line}
+            </p>
+          ))
         )}
         {releases?.deprecated && (
           <p className="mt-2 break-words text-xs leading-5 text-secondary">
@@ -499,11 +408,7 @@ function VersionRow({
   );
 }
 
-/**
- * The review every version change goes through, with the version new
- * sandboxes use now and the one they would use. Focus goes back to the
- * agent's menu, which a saved change draws anew.
- */
+/** Focus goes back to the agent's menu, which a saved change draws anew. */
 function useVersionReview() {
   const review = useReview<() => Promise<ReviewOutcome>>();
   const focusId = useRef('');
@@ -560,18 +465,13 @@ export default function AgentVersions({
   updateError?: string | null;
   onUpdate?: SaveVersion;
   onRollback?: (runtime: string, version: string | null) => Promise<ReviewOutcome>;
-  /** Releases per agent the page can update, as they arrive. */
   releases?: Record<string, RuntimeVersions>;
 }) {
   const updateFor = new Map((updates ?? []).map((item) => [item.runtime, item]));
+  const isRelease = (runtime: string) => updateFor.get(runtime)?.source === 'release';
   const review = useVersionReview();
   const current = (runtime: string) =>
-    versionLabel(
-      selected[runtime] ?? '',
-      servers,
-      runtime,
-      updateFor.get(runtime)?.source === 'release',
-    );
+    versionLabel(selected[runtime] ?? '', servers, runtime, isRelease(runtime));
   const requestUpdate = (runtime: string, version: string) =>
     review.ask({
       runtime,
@@ -584,12 +484,7 @@ export default function AgentVersions({
     review.ask({
       runtime,
       from: current(runtime),
-      to: versionLabel(
-        version ?? '',
-        servers,
-        runtime,
-        updateFor.get(runtime)?.source === 'release',
-      ),
+      to: versionLabel(version ?? '', servers, runtime, isRelease(runtime)),
       note: null,
       run: () => onRollback(runtime, version),
     });
@@ -609,7 +504,6 @@ export default function AgentVersions({
     }
   }
   return (
-    // The tab's own heading names it and says what it sets.
     <section aria-label="Agent versions">
       <SettingsSection
         title="Default versions"
@@ -647,9 +541,7 @@ export default function AgentVersions({
                   onRequestRollback={requestRollback}
                   releases={releases[runtime]}
                   // A vendor's release does not come from the package registry.
-                  waiting={
-                    updateFor.get(runtime)?.source !== 'release' && registryWaitingOn.length > 0
-                  }
+                  waiting={!isRelease(runtime) && registryWaitingOn.length > 0}
                 />
               ))}
           </div>
@@ -694,7 +586,7 @@ export default function AgentVersions({
                       <td className={DATA_TD}>{agentName(runtime)}</td>
                       <td className={DATA_TD}>
                         {host.runtime_versions?.[runtime] ??
-                          (updateFor.get(runtime)?.source === 'release' ? 'None' : 'Not reported')}
+                          (isRelease(runtime) ? 'None' : 'Not reported')}
                       </td>
                       <td className={DATA_TD}>
                         {host.runtime_versions_available?.[runtime]?.join(', ') || 'Not reported'}

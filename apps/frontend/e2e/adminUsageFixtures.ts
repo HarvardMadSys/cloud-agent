@@ -1,8 +1,3 @@
-// What the control plane answers for the admin Usage page, for browser
-// fixtures: a week whose comparison week had almost no turns, three ranked
-// users of whom one is suspended and one has had access withdrawn, the rest
-// added up as Other, and the provided models' recorded cost.
-
 import { type Page } from '@playwright/test';
 
 const DAY_MS = 86_400_000;
@@ -104,7 +99,6 @@ function usage(since: string, until: string, previous: boolean) {
   };
 }
 
-/** As many UTC days as the window touches, ending the day before it starts. */
 function daysBefore(since: string, until: string) {
   const first = Date.parse(since.slice(0, 10));
   const count = (Date.parse(until.slice(0, 10)) - first) / DAY_MS + 1;
@@ -114,13 +108,9 @@ function daysBefore(since: string, until: string) {
   };
 }
 
-/** The Usage page's answer for one window. */
 export type UsageAnswer = ReturnType<typeof usage>;
 
-/**
- * Answer the Usage page's reads: the window asked for, and the one before it.
- * `edit` changes an answer before it is sent; routed again, it takes over.
- */
+/** `edit` changes an answer before it is sent; routed again, it takes over. */
 export async function routeAdminUsage(
   page: Page,
   edit?: (answer: UsageAnswer, previous: boolean) => void,
@@ -129,7 +119,6 @@ export async function routeAdminUsage(
     const params = new URL(route.request().url()).searchParams;
     const since = params.get('since') ?? iso(Date.now() - 7 * DAY_MS);
     const until = params.get('until') ?? iso(Date.now());
-    // The comparison window ends where the one on screen starts.
     const previous = Date.parse(until) < Date.now() - DAY_MS;
     const answer = usage(since, until, previous);
     edit?.(answer, previous);
@@ -137,7 +126,6 @@ export async function routeAdminUsage(
   });
 }
 
-/** The session and settings an administrator's pages read first. */
 export async function asUsageAdministrator(page: Page) {
   await page.route('**/api/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),

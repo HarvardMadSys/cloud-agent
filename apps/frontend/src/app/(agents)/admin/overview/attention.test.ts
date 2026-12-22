@@ -11,7 +11,6 @@ const DAY = 86_400_000;
 
 function overview(pending: number, failed: number): AdminOverview {
   return {
-    generated_at: iso(NOW),
     pending_applications: {
       count: pending,
       oldest_submitted_at: pending > 0 ? iso(NOW - 10 * DAY) : null,

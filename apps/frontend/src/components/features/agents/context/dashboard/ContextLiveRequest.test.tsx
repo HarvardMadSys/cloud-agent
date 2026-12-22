@@ -19,6 +19,8 @@ import type { AgentJob } from '../../types';
 import { useJobRunActions } from '../../job-detail/useJobRunActions';
 import { ContextDashboard } from './ContextDashboard';
 
+const TREND_REF = { current: null };
+
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('../../mcp/McpSessionPanel', () => ({ McpSessionPanel: () => <p>Tools</p> }));
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
@@ -51,7 +53,6 @@ function point(index: number, overrides: Partial<ContextPointApi> = {}): Context
     after_compaction: false,
     categories: [100 * (index + 1)],
     step_ms: 1000,
-    usage_id: `r${index}`,
     ...overrides,
   };
 }
@@ -131,6 +132,10 @@ function LivePage({ data, job }: { data: ThreadContextApi; job: AgentJob }) {
       onSelect={vi.fn()}
       onOpenPoint={vi.fn()}
       onOpenTurn={vi.fn()}
+      stats={null}
+      statsStatus="ready"
+      runUsage={null}
+      trendRef={TREND_REF}
     />
   );
 }
@@ -147,7 +152,6 @@ function card(title: string): HTMLElement {
   return screen.getByRole('heading', { name: title }).closest('section')!;
 }
 
-/** Presses Escape where the focus is, as a keyboard does. */
 function escape() {
   fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 }
@@ -248,7 +252,6 @@ describe('the Context dashboard when a new request arrives', () => {
     expect(cancelAgentJob).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(button).toHaveFocus();
-    // With nothing open, the page's Escape does stop the run.
     escape();
     expect(cancelAgentJob).toHaveBeenCalledTimes(1);
   });

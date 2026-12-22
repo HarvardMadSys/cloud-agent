@@ -7,6 +7,7 @@ import { getInsights, type WorkInsights } from '@/lib/api/insights';
 import { getUserProfile, type UserProfile } from '@/lib/api/userProfile';
 import { announceProfileSaved } from '@/lib/api/profileEvents';
 import { UserAvatar } from './UserAvatar';
+import { useUserHomeProfile } from './useUserHomeProfile';
 
 const auth = vi.hoisted(() => ({ userId: 'alice' as string | undefined }));
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -26,15 +27,19 @@ const profile: UserProfile = {
 const photo = 'data:image/png;base64,cGhvdG8=';
 
 const view: WorkInsights = {
-  avatar: { data_url: 'data:image/svg+xml,<svg></svg>', style: 'illustrated' },
-  focus_areas: [],
+  avatar: { data_url: 'data:image/svg+xml,<svg></svg>' },
   suggestions: [],
 };
+
+/** The avatar with the work profile New task reads for it, remounted for each account. */
+function HomeAvatar({ userId }: { userId?: string }) {
+  return <UserAvatar view={useUserHomeProfile(userId).view} />;
+}
 
 function avatar() {
   return (
     <LocaleProvider>
-      <UserAvatar />
+      <HomeAvatar key={auth.userId} userId={auth.userId} />
     </LocaleProvider>
   );
 }

@@ -1,22 +1,16 @@
 /**
- * Which answers about one connection the page may apply as they arrive.
- *
- * An edit, a disable and a delete can run on the same connection at once, and
- * their answers can come back in any order: an edit committed first but
- * answered last would put the card back to its state before the disable. So
- * an answer is applied only when no other operation on that connection
- * started or was still running while it ran. Otherwise nothing is applied,
- * and once the last of them settles the page re-reads what the server holds.
+ * Decides which answers about one connection the page may apply. Overlapping operations can answer
+ * out of order, so an answer is applied only when nothing else on that connection ran meanwhile;
+ * otherwise the page re-reads the server once the last one settles.
  */
 interface OperationTicket {
   id: string;
   epoch: number;
 }
 
-/** Runs one operation on a connection; its answer, or `undefined` when another overlapped. */
+/** Runs one operation on a connection; `undefined` when another overlapped. */
 export type Operate = <T>(id: string, action: () => Promise<T>) => Promise<T | undefined>;
 
-/** What to do with one settled operation's answer. */
 export type Settlement =
   /** Nothing else touched the connection meanwhile: apply the answer. */
   | 'apply'

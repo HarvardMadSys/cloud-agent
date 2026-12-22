@@ -1,6 +1,3 @@
-// The rail of runs beside a task's transcript
-// (`conversation/TurnNavigator.tsx`).
-
 export const turnNavigationEn = {
   'turnNavigation.rail': 'Runs in this task',
   'turnNavigation.emptyPreview': 'No message text',

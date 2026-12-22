@@ -45,16 +45,12 @@ describe('admin sandbox archive settings client', () => {
 
     await updateSandboxArchiveSettings(update);
 
-    expect(fetch).toHaveBeenCalledWith(
-      expect.any(String),
-      '/admin/agent/sandbox-archive-settings',
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(update),
-      },
-    );
-    expect(JSON.parse(fetch.mock.calls[0][2]?.body as string)).not.toHaveProperty('s3_uri');
+    expect(fetch).toHaveBeenCalledWith('/admin/agent/sandbox-archive-settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(update),
+    });
+    expect(JSON.parse(fetch.mock.calls[0][1]?.body as string)).not.toHaveProperty('s3_uri');
   });
 });
 
@@ -85,7 +81,6 @@ describe('a refused bucket change', () => {
       message: 'The archive bucket cannot be changed.',
       revision: 3,
     });
-    // The bucket, however the rest of the destination is spelled.
     expect(
       archiveBucketRefusal(locked, {
         ...update,

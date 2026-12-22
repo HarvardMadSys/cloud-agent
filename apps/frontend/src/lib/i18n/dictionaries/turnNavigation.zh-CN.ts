@@ -1,6 +1,3 @@
-// The Chinese for `./turnNavigation.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { turnNavigationEn } from './turnNavigation';
 
 export const turnNavigationZhCN: Record<keyof typeof turnNavigationEn, string> = {

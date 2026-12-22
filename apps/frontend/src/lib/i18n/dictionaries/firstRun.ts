@@ -1,8 +1,3 @@
-// What the first turn of the owner's first conversation says, and never says
-// again: what the run's milestones mean (`conversation/StatusRows.tsx`), and
-// that the first pull request is ready (`job-detail/RunOutcome.tsx`). The
-// Getting started checklist is in `./gettingStarted.ts`.
-
 export const firstRunEn = {
   'firstRun.started':
     'The agent runs in the cloud and keeps going if you close this page. A blue dot appears next to the task when it finishes.',

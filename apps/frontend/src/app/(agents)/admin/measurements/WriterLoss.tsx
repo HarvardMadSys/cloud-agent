@@ -1,27 +1,13 @@
 'use client';
 
-import { useCallback } from 'react';
-
-import {
-  getMeasurementWriterStatus,
-  type MeasurementWriterStatus,
-} from '@/lib/api/adminMeasurements';
+import { getMeasurementWriterStatus } from '@/lib/api/adminMeasurements';
 
 import { number } from '../shared';
 import { useAdminRead } from './useAdminRead';
 
-/**
- * Samples this server process lost before storing them, when it lost any.
- *
- * Nothing is shown otherwise: a healthy writer is not something the reader
- * needs to read about. The counters are this replica's, not the fleet's.
- */
+/** Nothing is shown for a healthy writer. The counters are this replica's, not the fleet's. */
 export function WriterLoss({ onDenied, refreshKey }: { onDenied: () => void; refreshKey: number }) {
-  const read = useCallback(
-    (signal: AbortSignal, _nonce: number) => getMeasurementWriterStatus(signal),
-    [],
-  );
-  const { data } = useAdminRead<MeasurementWriterStatus>(read, refreshKey, onDenied);
+  const { data } = useAdminRead(getMeasurementWriterStatus, refreshKey, onDenied);
   if (!data) return null;
   const counts = data.counts;
   const parts: [string, number][] = [

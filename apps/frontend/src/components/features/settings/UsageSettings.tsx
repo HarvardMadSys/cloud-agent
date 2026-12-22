@@ -69,11 +69,7 @@ const STATE_COUNT: Record<ContainerState, TranslationKey> = {
   unavailable: 'settings.usage.stateCount.unavailable',
 };
 
-/**
- * Your containers now, what your work used over a range, and how large each
- * conversation's context got over the same range. The range is chosen once,
- * beside the History label, which says that the insights read it too.
- */
+/** Your containers now, then history and context insights over one shared range. */
 export function UsageSettings() {
   const { t } = useLocale();
   const [range, setRange] = useState<UsageRangePreset>('7d');
@@ -106,54 +102,48 @@ function Containers() {
   const [error, setError] = useState<TranslationKey | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  // Only the most recently sent read may land: a refresh sent before "Show
-  // more" must not replace the longer list that followed it.
+  // Only the latest read may land: a refresh sent before "Show more" must not replace the longer
+  // list that followed it.
   const latest = useRef(0);
   const shown = useRef(PAGE);
   const rowList = useRef<HTMLUListElement>(null);
   const focusAdded = useFocusAdded(rowList);
 
-  const refresh = useCallback(
-    async ({ quiet = false }: { quiet?: boolean } = {}) => {
-      const request = ++latest.current;
-      try {
-        const page = await getOwnerContainers({
-          limit: Math.min(MAX_PAGE, Math.max(PAGE, shown.current)),
+  const refresh = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
+    const request = ++latest.current;
+    try {
+      const page = await getOwnerContainers({
+        limit: Math.min(MAX_PAGE, Math.max(PAGE, shown.current)),
+      });
+      // Past MAX_PAGE rows, read on until every row "Show more" added is read again, or the
+      // refresh shortens the list.
+      let rows = page.containers;
+      let next = page.next_cursor;
+      while (
+        next &&
+        shown.current > MAX_PAGE &&
+        rows.length < shown.current &&
+        request === latest.current
+      ) {
+        const more = await getOwnerContainers({
+          cursor: next,
+          limit: Math.min(MAX_PAGE, shown.current - rows.length),
         });
-        // One read returns at most MAX_PAGE rows. Past that, read on until
-        // every row "Show more" added is read again, or the refresh shortens
-        // the list.
-        let rows = page.containers;
-        let next = page.next_cursor;
-        while (
-          next &&
-          shown.current > MAX_PAGE &&
-          rows.length < shown.current &&
-          request === latest.current
-        ) {
-          const more = await getOwnerContainers({
-            cursor: next,
-            limit: Math.min(MAX_PAGE, shown.current - rows.length),
-          });
-          rows = [...rows, ...more.containers];
-          next = more.next_cursor;
-        }
-        if (request !== latest.current) return;
-        setList(page);
-        setContainers(rows);
-        setCursor(next);
-        setNowMs(Date.now());
-        setError(null);
-      } catch (cause) {
-        if (request === latest.current && !quiet) {
-          setError(errorKey(cause));
-        }
+        rows = [...rows, ...more.containers];
+        next = more.next_cursor;
       }
-    },
-    // Not `t`: a change of language re-renders the list from what it holds.
-    // Reading it again sent a second request and restarted the refresh.
-    [],
-  );
+      if (request !== latest.current) return;
+      setList(page);
+      setContainers(rows);
+      setCursor(next);
+      setNowMs(Date.now());
+      setError(null);
+    } catch (cause) {
+      if (request === latest.current && !quiet) {
+        setError(errorKey(cause));
+      }
+    }
+  }, []);
 
   useEffect(() => {
     void refresh();

@@ -1,11 +1,9 @@
 'use client';
 
-// One command execution: its status, command text, timing, turn/step and
-// background mark, and — when expanded — the recorded cwd, exit code, output
-// and the navigation back to the step or turn it came from. Long text stays
-// in a <pre> of React text nodes; nothing is ever set as HTML.
+// One command execution, expandable to its recorded cwd, exit code and output. Recorded text is
+// only ever a React text node, never set as HTML.
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { getEventContent, type CommandExecutionApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
@@ -37,10 +35,11 @@ export function CommandRow({
   const duration = durationLabel(execution.duration_ms);
   const durationTip =
     execution.duration_basis === 'events' ? t('executions.duration.eventsTip') : undefined;
+  // What the dense row cannot show inline.
+  const tooltip = [t(STATUS_LABEL[execution.status]), ...rowFacts(execution, t)];
+  if (execution.exit_code == null) tooltip.push(t('executions.noExit'));
   return (
     <li className="min-w-0">
-      {/* One dense line per execution: status, command, inline timing, program.
-          The secondary facts sit in a tooltip so a row stays one line tall. */}
       <button
         type="button"
         aria-expanded={open}
@@ -61,7 +60,7 @@ export function CommandRow({
             {t('executions.background')}
           </span>
         ) : null}
-        <span className="shrink-0 text-[12px] text-secondary" title={rowFacts(execution, t)}>
+        <span className="shrink-0 text-[12px] text-secondary" title={tooltip.join(' · ')}>
           {t(STATUS_LABEL[execution.status])}
           {execution.exit_code != null ? ` ${execution.exit_code}` : ''}
           {execution.tool_error ? ' !' : ''}
@@ -110,7 +109,7 @@ export function CommandRow({
       </button>
       {open ? (
         <CommandDetails
-          key={`${jobId}:${execution.id}:${execution.result_event_id ?? 'none'}`}
+          key={`${jobId}:${execution.id}:${execution.result_event_id}`}
           execution={execution}
           jobId={jobId}
           onOpenPoint={onOpenPoint}
@@ -133,49 +132,30 @@ function CommandDetails({
   onOpenTurn: OpenTurn;
 }) {
   const { t, locale } = useLocale();
-  // Detail state belongs to one result event. When a refresh gives this same
-  // execution a new result, the old text and offset are dropped rather than
-  // shown against the new outcome or sent as its continuation.
-  const resultKey = `${jobId}:${execution.id}:${execution.result_event_id ?? 'none'}`;
   const [full, setFull] = useState<string | null>(null);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-  const fetchTicket = useRef(0);
-  const command = execution.command;
+  const facts = rowFacts(execution, t);
   const output = full ?? clip(execution.output_preview, OUTPUT_CLIP);
-  // Whether more of the stored result exists beyond what is shown, by the
-  // event's own total when a page has been read, or the preview flag before.
+  // More of the stored result exists: as the last page read says, or the preview flag before one.
   const canLoad =
     execution.result_event_id != null &&
     (nextOffset !== null || (full === null && execution.output_truncated));
 
-  const load = (offset: number) => {
+  const load = async (offset: number) => {
     if (execution.result_event_id == null) return;
-    const ticket = ++fetchTicket.current;
-    const key = resultKey;
     setLoading(true);
     setFailed(false);
-    getEventContent(jobId, execution.result_event_id, offset)
-      .then((content) => applyPage(content))
-      .catch(() => {
-        if (ticket === fetchTicket.current && key === resultKey) setFailed(true);
-      })
-      .finally(() => {
-        if (ticket === fetchTicket.current && key === resultKey) setLoading(false);
-      });
-
-    function applyPage(content: Awaited<ReturnType<typeof getEventContent>>) {
-      // A different result, or a newer fetch, owns the panel now.
-      if (ticket !== fetchTicket.current || key !== resultKey) return;
-      if (!content) {
-        setFailed(true);
-        return;
-      }
-      setFull((previous) =>
-        offset === 0 || previous === null ? content.text : previous + content.text,
-      );
+    try {
+      const content = await getEventContent(jobId, execution.result_event_id, offset);
+      if (!content) return setFailed(true);
+      setFull((previous) => (offset === 0 ? content.text : (previous ?? '') + content.text));
       setNextOffset(content.next_offset);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -186,12 +166,18 @@ function CommandDetails({
       className="mb-1 mr-1 ml-4 rounded-md border border-border bg-surface-muted/60 p-1.5 text-[12px]"
     >
       <dl className="grid gap-1">
-        <DetailFacts execution={execution} />
+        {facts.length > 0 ? (
+          <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[12px] text-secondary">
+            {facts.map((fact) => (
+              <span key={fact}>{fact}</span>
+            ))}
+          </div>
+        ) : null}
         <div className="min-w-0">
           <dt className="text-[12px] text-secondary">{t('executions.details.command')}</dt>
           <dd className="mt-0.5">
             <pre className="mt-0.5 max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-snug text-foreground">
-              {command}
+              {execution.command}
             </pre>
           </dd>
         </div>
@@ -228,7 +214,7 @@ function CommandDetails({
             {canLoad ? (
               <button
                 type="button"
-                onClick={() => load(nextOffset ?? 0)}
+                onClick={() => void load(nextOffset ?? 0)}
                 disabled={loading}
                 className="ui-button ui-button-ghost mt-1 min-h-8 px-2 text-[12px]"
               >
@@ -273,29 +259,10 @@ function CommandDetails({
   );
 }
 
-/** The facts a dense row cannot show inline, kept visible once expanded. */
-function DetailFacts({ execution }: { execution: CommandExecutionApi }) {
-  const { t } = useLocale();
+function rowFacts(execution: CommandExecutionApi, t: Translator): string[] {
   const facts: string[] = [];
   if (execution.tool_error) facts.push(t('executions.toolError'));
   if (execution.superseded) facts.push(t('executions.superseded'));
   if (execution.command_truncated) facts.push(t('executions.details.commandTruncated'));
-  if (facts.length === 0) return null;
-  return (
-    <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[12px] text-secondary">
-      {facts.map((fact) => (
-        <span key={fact}>{fact}</span>
-      ))}
-    </div>
-  );
-}
-
-/** The secondary facts a dense row hides, named in one tooltip. */
-function rowFacts(execution: CommandExecutionApi, t: Translator): string {
-  const facts: string[] = [t(STATUS_LABEL[execution.status])];
-  if (execution.tool_error) facts.push(t('executions.toolError'));
-  if (execution.superseded) facts.push(t('executions.superseded'));
-  if (execution.command_truncated) facts.push(t('executions.details.commandTruncated'));
-  if (execution.exit_code == null) facts.push(t('executions.noExit'));
-  return facts.join(' · ');
+  return facts;
 }

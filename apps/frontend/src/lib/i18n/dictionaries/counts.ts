@@ -1,8 +1,5 @@
-// Counts that read differently for one: "1 variable", "3 variables", and the
-// sentences around them ("this session", "these sessions"). The translator has
-// no plural rules, so each count has a string for one beside the string for any
-// other number, and the caller picks by the count. Each pair is kept together
-// here, so a new count gets its singular too.
+// The translator has no plural rules, so a count that reads differently for one has a string for
+// one, and the caller picks. The plurals of some are in the files of their area.
 
 export const countsEn = {
   'environment.variableCountOne': '1 variable',
@@ -34,7 +31,6 @@ export const countsEn = {
   'adminAccounts.erase.rows': 'Erased {count} rows of Agent data.',
   'adminAccounts.policy.purgedOne': 'Deleted 1 sign-in record.',
   'adminAccounts.policy.purged': 'Deleted {count} sign-in records.',
-  // The plural, `adminAccounts.policy.purgeConfirm`, stays in accountAdmin.ts.
   'adminAccounts.policy.purgeConfirmOne':
     'Delete every account’s sign-in records older than 1 day? This cannot be undone.',
   'adminAccounts.policy.deleteOlderOne': 'Delete the records older than 1 day',
@@ -55,16 +51,13 @@ export const countsEn = {
   'dashboard.timing.executions': '{count} executions',
   'dashboard.timing.toolCallsOne': '1 tool call',
   'dashboard.timing.toolCalls': '{count} tool calls',
-  // The plural, `dashboard.timing.unpaired`, stays in contextDashboard.ts.
   'dashboard.timing.unpairedOne': '1 call had no result and no time.',
-  // The plurals of these stay in accountAdmin.ts.
   'adminAccounts.waitedOne': '1 day',
   'adminAccounts.sameNameOne': 'Another account already has the name “{name}”:',
   'adminAccounts.erase.archivesOne':
     '1 sandbox archive remains in object storage under its retention policy.',
   'adminAccounts.erase.teamsOne': '1 team it owned alone was deleted.',
   'adminAccounts.erase.environmentsOne': '1 team environment it made stays with its team.',
-  // The plurals of these stay in their own dictionaries.
   'goal.roundsRunOne': '1 round run',
   'files.filesCountOne': '1 file',
   'attach.mcpToolsOne': '1 tool',

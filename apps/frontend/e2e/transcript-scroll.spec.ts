@@ -1,13 +1,6 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { STANDARD_ACTIVITY, box, configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
-
-// Where Chat's transcript puts the reader, and what floats over it, as a
-// browser lays it out. A run's list of calls, opened at the end of a conversation,
-// grew the page upward and carried itself out of view, so the click seemed to
-// do nothing. Back to bottom sat over the transcript's text. The turn rail's
-// marks were faint on hover, and a mark's preview stayed after the pointer left.
-// Gray in the app is zinc: zinc-300 is rgb(212, 212, 216), zinc-500
-// rgb(113, 113, 122), zinc-600 rgb(82, 82, 91) and zinc-900 rgb(24, 24, 27).
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
 const PARAGRAPH =
@@ -32,7 +25,6 @@ function event(
   };
 }
 
-/** A turn that ran `count` commands with twelve lines of output each, then answered. */
 function turn(job: string, turnNo: number, count: number, from: number) {
   const events = [];
   let id = from;
@@ -57,17 +49,11 @@ function turn(job: string, turnNo: number, count: number, from: number) {
   return events;
 }
 
-async function configure(request: APIRequestContext, config: Record<string, unknown>) {
-  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
-}
-
-/** One turn of six commands, opened at `/source`. */
 async function oneTurn(page: Page, request: APIRequestContext) {
   await configure(request, { threadEvents: { source: turn('source', 1, 6, 1) } });
   return open(page, '/source');
 }
 
-/** Two turns, so the rail shows, opened at the second. */
 async function twoTurns(page: Page, request: APIRequestContext) {
   const sent = await request.post('/api/v1/agent/threads/thread-source/messages', {
     data: { prompt: 'Now accept quoted numbers too.' },
@@ -93,7 +79,6 @@ async function detailed(page: Page) {
 const rail = (page: Page) => page.getByRole('navigation', { name: 'Runs in this task' });
 const back = (page: Page) => page.getByRole('button', { name: /^Back to bottom/ });
 
-/** The transcript, once it has opened at its end. */
 async function open(page: Page, path: string) {
   await page.goto(path);
   const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
@@ -103,20 +88,13 @@ async function open(page: Page, path: string) {
   return transcript;
 }
 
-async function box(locator: Locator) {
-  const found = await locator.boundingBox();
-  if (!found) throw new Error(`Not laid out: ${locator}`);
-  return found;
-}
-
-/** Two frames, so the layout a click caused and the scroll hook's answer to it are done. */
+/** The layout a click caused, and the scroll hook's answer to it. */
 async function frames(page: Page) {
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
 }
 
-/** The right edges of the column, its text and Chat, and the top of the sticky composer. */
 async function columnEdges(transcript: Locator) {
   return transcript.evaluate((region) => {
     const column = region.firstElementChild as HTMLElement;
@@ -133,7 +111,6 @@ async function columnEdges(transcript: Locator) {
   });
 }
 
-/** Back to bottom is solid, with a shadow. */
 async function expectSolid(page: Page) {
   const paint = await back(page).evaluate((element) => {
     const style = getComputedStyle(element);
@@ -143,7 +120,6 @@ async function expectSolid(page: Page) {
   expect(paint.shadow).not.toBe('none');
 }
 
-/** With the rail, Back to bottom is in its gutter beside the text, 16px above the composer. */
 async function expectInGutter(page: Page, transcript: Locator) {
   const button = await box(back(page));
   const edges = await columnEdges(transcript);
@@ -155,11 +131,9 @@ async function expectInGutter(page: Page, transcript: Locator) {
 }
 
 /**
- * Without the rail, Back to bottom is at the right end of the composer's top
- * edge, in a band of the page's surface as wide as the composer's own, so the
- * text scrolls under the band and is never under the button. The composer's
- * top edge is its status line, 28px on the box, where the line shows. The
- * column keeps its usual 1rem on each side.
+ * Without the rail it sits at the right end of the composer's top edge, in a band of the page's
+ * surface, so the text scrolls under the band and never under the button. The composer's top edge
+ * is its status line, 28px on the box.
  */
 async function expectOnComposer(page: Page, transcript: Locator) {
   const found = await back(page).evaluate((button) => {
@@ -169,9 +143,7 @@ async function expectOnComposer(page: Page, transcript: Locator) {
     const [mine, strip, sticky] = [rect(button), rect(band), rect(composer)];
     const field = composer.querySelector('.ui-composer')!;
     const box = rect(field);
-    // On a phone, a task without to-dos has no status line.
     const line = rect(field.previousElementSibling!);
-    // What the reader sees in the band beside the button, and on the button.
     const beside = document.elementFromPoint(strip.left + 24, mine.top + mine.height / 2);
     const on = document.elementFromPoint(mine.left + mine.width / 2, mine.top + mine.height / 2);
     return {
@@ -201,24 +173,14 @@ async function expectOnComposer(page: Page, transcript: Locator) {
   expect(found.beside).toBe(true);
   expect(found.on).toBe(true);
   await expectSolid(page);
-  // No gutter: the text runs to 1rem from the column's right edge.
   const edges = await columnEdges(transcript);
   expect(edges.column - edges.text).toBeCloseTo(16, 0);
 }
 
-// These rows are Standard's: Compact, the level of an account that has chosen
-// none, folds a finished run's process rows. The browser holds Standard as the
-// account's choice, under the key of `transcriptPresentationDefaultKey` for the
-// fixture's user (`/v1/session/me` in service.mjs).
-const STANDARD_ACTIVITY = ['agents.transcript.presentation.default:browser-owner', 'standard'];
-
-test.beforeEach(async ({ request, page }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.addInitScript(([key, level]) => localStorage.setItem(key, level), STANDARD_ACTIVITY);
 });
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test.describe('at 1084x685', () => {
   test.use({ viewport: { width: 1084, height: 685 } });
@@ -242,7 +204,6 @@ test.describe('at 1084x685', () => {
     await frames(page);
     expect((await box(toggle)).y).toBeCloseTo(before.y, 0);
 
-    // Opened again, what it lists is below it, and it has not moved.
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await frames(page);
@@ -257,9 +218,8 @@ test.describe('at 1084x685', () => {
     const transcript = await oneTurn(page, request);
     await detailed(page);
     const toggle = transcript.getByRole('button', { name: /^(Show|Hide) tool call$/ }).nth(2);
-    // Wheel until the toggle is just inside the view's top. The reading line
-    // is 80px further down, and the row there, below the toggle, is what a
-    // reflow keeps in place.
+    // The reading line is 80px below the view's top, and the row there is what a reflow keeps in
+    // place.
     const top = (await box(transcript)).y;
     await toggle.scrollIntoViewIfNeeded();
     await page.mouse.move(600, 300);
@@ -293,7 +253,6 @@ test.describe('at 1084x685', () => {
     await page.mouse.wheel(0, -200);
     await expect(back(page)).toBeVisible();
     await expectOnComposer(page, transcript);
-    // Back at the end, the band goes with the button.
     await back(page).click();
     await expect(back(page)).toBeHidden();
     await expect(transcript.getByText(`Answer 2: ${PARAGRAPH}`).last()).toBeVisible();
@@ -325,12 +284,11 @@ test.describe('at 1084x685', () => {
     await expect(resting).toHaveCSS('background-color', 'rgb(113, 113, 122)');
     const preview = page.getByRole('tooltip');
     await expect(preview).toBeVisible();
-    // A previewed mark is zinc-600, three steps from the current mark's zinc-900.
+    // A previewed mark is zinc-600; the current mark is zinc-900.
     await page.getByRole('button', { name: 'Go to run 1' }).hover();
     await expect(resting).toHaveCSS('background-color', 'rgb(82, 82, 91)');
     await expect(current.locator('span')).toHaveCSS('background-color', 'rgb(24, 24, 27)');
 
-    // Time stands still but for the 100ms the test lets pass.
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     await page.mouse.move(400, 300);
     await page.clock.runFor(100);
@@ -338,7 +296,6 @@ test.describe('at 1084x685', () => {
     await page.clock.resume();
     await expect(resting).toHaveCSS('background-color', 'rgb(212, 212, 216)');
 
-    // Focus on the rail raises the marks as the pointer does.
     await current.focus();
     await expect(resting).toHaveCSS('background-color', 'rgb(113, 113, 122)');
   });

@@ -3,15 +3,10 @@
 import { useId } from 'react';
 
 /**
- * The parts every settings page is laid out with.
- *
- * A page is a stack of sections. A section is a small label, an optional line
- * of help and one group. A group is the only bordered surface: a list of rows
- * divided by hairlines. Nothing bordered goes inside a group; what a row has
- * more to say opens under it, in `details`.
+ * The parts every settings page is laid out with: sections of a label and one group of rows. The
+ * group is the only bordered surface; nothing bordered goes inside it.
  */
 
-/** A labelled part of a settings page. Its children are usually one `SettingsGroup`. */
 export function SettingsSection({
   id,
   title,
@@ -24,7 +19,7 @@ export function SettingsSection({
   id?: string;
   title?: React.ReactNode;
   description?: React.ReactNode;
-  /** One quiet control beside the label: an Add button, a range select. */
+  /** One quiet control beside the label. */
   action?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
@@ -55,31 +50,25 @@ export function SettingsSection({
   );
 }
 
-/** The one bordered surface of a section: rows divided by hairlines. */
 export function SettingsGroup({
   as: Tag = 'div',
   children,
-  className = '',
   ...rest
 }: {
   as?: 'div' | 'ul' | 'ol' | 'dl';
   children: React.ReactNode;
-  className?: string;
 } & Omit<React.HTMLAttributes<HTMLElement>, 'className' | 'children'>) {
   return (
     <Tag
       {...rest}
-      className={`mt-3 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface ${className}`}
+      className="mt-3 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface"
     >
       {children}
     </Tag>
   );
 }
 
-/**
- * One row of a group: what it is on the left, its state and controls on the
- * right. `details` is drawn under the row, inside it, for what opens in place.
- */
+/** One row of a group. `details` is drawn under the row, inside it, for what opens in place. */
 export function SettingsRow({
   as: Tag = 'div',
   title,
@@ -88,10 +77,10 @@ export function SettingsRow({
   descriptionId,
   mono = false,
   plain = false,
+  className = '',
   badge,
   children,
   details,
-  className = '',
 }: {
   as?: 'div' | 'li';
   title?: React.ReactNode;
@@ -100,14 +89,12 @@ export function SettingsRow({
   descriptionId?: string;
   /** The title is an identifier: a model ID, a host name. */
   mono?: boolean;
-  /** The title is content, such as a saved memory, and not a setting's name. */
+  /** The title is content, such as a saved memory, not a setting's name. */
   plain?: boolean;
-  /** A small neutral tag after the title: "Default", "You". */
+  className?: string;
   badge?: React.ReactNode;
-  /** State and controls, laid out on the right. */
   children?: React.ReactNode;
   details?: React.ReactNode;
-  className?: string;
 }) {
   const titleClass = mono
     ? 'font-mono text-[13px] leading-5'
@@ -142,7 +129,6 @@ export function SettingsRow({
   );
 }
 
-/** A small neutral tag: a role, "Default", "New". */
 export function SettingsBadge({ children }: { children: React.ReactNode }) {
   return (
     <span className="inline-flex h-[1.125rem] items-center rounded-[5px] bg-surface-hover px-1.5 text-xs font-medium text-foreground/80">
@@ -192,15 +178,8 @@ export function StatusText({
 }
 
 /**
- * The on/off control of every settings page.
- *
- * A button with `role="switch"`: name it with `aria-label` or
- * `aria-labelledby` (a row's `titleId`). `busy` keeps it focusable while a
- * change is being saved, and ignores presses until then.
- *
- * The thumb gives a little under a press and slides across on the snappy
- * spring, which a second press turns round from where the thumb is. The
- * press is a scale of the thumb alone, so nothing around the switch moves.
+ * The on/off control of every settings page. `busy` keeps it focusable while a change is saved,
+ * and ignores presses until then. A press scales the thumb alone, so nothing around it moves.
  */
 export function Switch({
   checked,
@@ -242,7 +221,6 @@ export function Switch({
   );
 }
 
-/** The chevron of a row whose details open under it. */
 export function DisclosureChevron({ open }: { open: boolean }) {
   return (
     <svg

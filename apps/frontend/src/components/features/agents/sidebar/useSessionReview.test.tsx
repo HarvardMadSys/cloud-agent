@@ -36,7 +36,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 function App({ currentJob = job }: { currentJob?: ReviewJob }) {
-  return <span data-testid="review">{useSessionReview(currentJob) ?? 'none'}</span>;
+  return <span data-testid="review">{useSessionReview(currentJob) ? 'question' : 'none'}</span>;
 }
 function expectReview(expected: 'question' | 'none') {
   expect(screen.getByTestId('review').textContent).toBe(expected);
@@ -60,7 +60,6 @@ describe('session human review markers', () => {
       .mockResolvedValue(questionSnapshot({ questions: [] }));
     await act(async () => render(<App />));
     expectReview('question');
-    // A row is not the conversation on screen, so it does not read at that pace.
     await act(async () => vi.advanceTimersByTimeAsync(QUESTION_POLL_MS));
     expect(questions).toHaveBeenCalledOnce();
     expectReview('question');
@@ -98,26 +97,23 @@ describe('session human review markers', () => {
     expectReview('none');
   });
 
-  it.each([
-    // Any state but running stops input (a finished one and one not yet
-    // started), as does a cancel request.
-    { state: 'done' as const },
-    { state: 'queued' as const },
-    { cancelRequested: true },
-  ])('clears review when the live attempt stops accepting input: %j', async (transition) => {
-    questions.mockResolvedValue(questionSnapshot());
-    let view!: ReturnType<typeof render>;
-    await act(async () => {
-      view = render(<App />);
-    });
-    expectReview('question');
-    view.rerender(<App currentJob={{ ...job, ...transition }} />);
-    expectReview('none');
-    questions.mockClear();
-    await act(async () => vi.advanceTimersByTimeAsync(QUESTION_BACKGROUND_POLL_MS * 2));
-    expect(questions).not.toHaveBeenCalled();
-    expectReview('none');
-  });
+  it.each([{ state: 'done' as const }, { state: 'queued' as const }, { cancelRequested: true }])(
+    'clears review when the live attempt stops accepting input: %j',
+    async (transition) => {
+      questions.mockResolvedValue(questionSnapshot());
+      let view!: ReturnType<typeof render>;
+      await act(async () => {
+        view = render(<App />);
+      });
+      expectReview('question');
+      view.rerender(<App currentJob={{ ...job, ...transition }} />);
+      expectReview('none');
+      questions.mockClear();
+      await act(async () => vi.advanceTimersByTimeAsync(QUESTION_BACKGROUND_POLL_MS * 2));
+      expect(questions).not.toHaveBeenCalled();
+      expectReview('none');
+    },
+  );
 
   it.each([null, undefined])(
     'does not mark review without a current attempt: %s',

@@ -9,25 +9,20 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { accessDenied } from '../shared';
 
 /**
- * Every npm release of each agent the page can update, read once per visit.
- *
- * Not polled: npm adds a release a day at most, and the control plane caches
- * each list for an hour. A failed read is kept as that agent's error, so the
- * menu still offers what the servers already have, and is asked again the
- * next time the tab opens. A different saved package registry reads every
- * list again: the releases it offers are not the last one's.
+ * Every npm release of each agent the page can update. Not polled: npm adds a release a day at
+ * most, and the control plane caches each list for an hour. A failed read is kept as that agent's
+ * error and asked again the next time the tab opens; another registry reads every list again.
  */
 export function useRuntimeVersions({
   runtimes,
   enabled,
   onAccessDenied,
-  registry = '',
+  registry,
 }: {
   runtimes: string[];
   enabled: boolean;
   onAccessDenied: (cause: unknown) => void;
-  /** The saved agent package registry the lists come from. */
-  registry?: string;
+  registry: string;
 }): Record<string, RuntimeVersions> {
   const [lists, setLists] = useState<Record<string, RuntimeVersions>>({});
   const read = useRef<Record<string, RuntimeVersions>>({});
@@ -45,8 +40,8 @@ export function useRuntimeVersions({
       setLists({});
     }
     if (!enabled || !wanted) return undefined;
-    // Each run asks for whatever it does not have yet, and a run replaced
-    // before its answers arrive gives way to the next, which asks again.
+    // Each run asks for what it does not have yet, so a run replaced before its answers arrive
+    // loses nothing.
     const controller = new AbortController();
     const keep = (runtime: string, list: RuntimeVersions) => {
       read.current = { ...read.current, [runtime]: list };

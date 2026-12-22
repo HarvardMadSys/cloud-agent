@@ -7,16 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
 import { Providers } from '@/components/providers';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
-import { getAuthOptions, type AuthOptions } from '@/lib/api/accounts';
+import { getAuthOptions } from '@/lib/api/accounts';
 import { getSessionUser } from '@/lib/api/session';
 import type { Locale } from '@/lib/i18n/locales';
 import { signedOutStrings } from '@/lib/i18n/signedOutStrings.server';
 import { LandingPage } from './LandingPage';
+import { authOptions } from '@/test/accounts';
 
-// The home page as the server renders it for the first request of a visitor
-// (#1678), and as the browser then hydrates it. `app/layout.tsx` gives the
-// providers what it read from the request; `app/(agents)/layout.tsx` puts the
-// page behind `ProtectedRoute` as its signed-out view. This is that tree.
+// The home page as the server renders it for a visitor's first request, and as the browser then
+// hydrates it, under the providers the app's layouts give it.
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/api/accounts', async (original) => ({
@@ -25,20 +24,8 @@ vi.mock('@/lib/api/accounts', async (original) => ({
 }));
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
 
-const OPTIONS: AuthOptions = {
-  signup_enabled: true,
-  phone_signup_enabled: false,
-  email_delivery: true,
-  require_email_verification: true,
-  phone: { enabled: false, default_country_code: '', allowed_prefixes: [] },
-  turnstile_site_key: '',
-  terms_url: '',
-  terms_text: '',
-  setup_required: false,
-  max_accounts_per_browser: 5,
-};
+const OPTIONS = authOptions();
 
-/** What the layouts render for a request, given what the root layout read from it. */
 function page(request: { sessionCookie: boolean; locale?: Locale }) {
   const { sessionCookie, locale } = request;
   return (
@@ -55,7 +42,6 @@ function page(request: { sessionCookie: boolean; locale?: Locale }) {
   );
 }
 
-/** The server's HTML for the request, as the browser receives it. */
 function serverRender(request: Parameters<typeof page>[0]): HTMLElement {
   const container = document.createElement('div');
   container.innerHTML = renderToString(page(request));
@@ -67,7 +53,6 @@ let root: Root | undefined;
 
 beforeEach(() => {
   vi.mocked(getAuthOptions).mockReset().mockResolvedValue(OPTIONS);
-  // Nobody is signed in; the browser's read of the session says so.
   vi.mocked(getSessionUser).mockReset().mockResolvedValue(null);
   window.localStorage.clear();
 });
@@ -91,10 +76,8 @@ describe('the home page in the server render', () => {
       'See it work',
     );
     expect(html.querySelector('footer a[href="/terms"]')).toHaveTextContent('Terms');
-    // The sections under the hero are there too.
     expect(html).toHaveTextContent('Eight agents.');
     expect(html).toHaveTextContent('With thanks for the support of');
-    // No spinner, no page that needs a session, and no demo: its frame waits empty.
     expect(html.querySelector('.animate-spin')).toBeNull();
     expect(html).not.toHaveTextContent('The task list');
     expect(html.querySelector('[data-demo="window"]')).toBeNull();
@@ -143,10 +126,8 @@ describe('the server-rendered home page in the browser', () => {
     } finally {
       logged.mockRestore();
     }
-    // The server's elements were kept, not drawn again.
     expect(html.querySelector('h1')).toBe(heading);
     expect(html.querySelector('[data-demo="window"]')).not.toBeNull();
-    // The read of the session found nobody, so the page stays.
     expect(getSessionUser).toHaveBeenCalled();
     expect(html.querySelector('h1')).toHaveTextContent('Coding agents, a click away.');
   });
@@ -171,7 +152,6 @@ describe('the server-rendered home page in the browser', () => {
     await act(async () => {
       root = hydrateRoot(html, page(request));
     });
-    // The demo's own controls take the cell, with the same buttons.
     expect(html.querySelector('[data-demo="controls-placeholder"]')).toBeNull();
     const controls = html.querySelector('[data-demo="controls"]');
     expect(controls).not.toBeNull();

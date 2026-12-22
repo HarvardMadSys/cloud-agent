@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseTerms, shownTerms, type TermsDocumentModel } from './termsContent';
 
-/** Everything a model renders, in order. */
 function flat(model: TermsDocumentModel): string {
   return [
     ...model.dates,

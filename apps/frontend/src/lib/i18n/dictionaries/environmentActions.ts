@@ -1,6 +1,3 @@
-// The Actions tab of the environment dialog: named commands a task can run
-// with one click, and what the dialog says about one the service would refuse.
-
 export const environmentActionsEn = {
   'environment.actionsHelp':
     "Saved commands you can run with one click from a task's Environment panel, such as running tests or a dev server.",

@@ -11,7 +11,6 @@ import {
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { ArchiveIcon } from './ArchiveControls';
 
-/** The pin on a row's Pin menu item; filled while pinned. */
 export function PinIcon({ filled }: { filled: boolean }) {
   return (
     <svg
@@ -32,14 +31,9 @@ export function PinIcon({ filled }: { filled: boolean }) {
 }
 
 /**
- * A row's More menu, which holds all of its actions: Pin (or Unpin), Archive
- * and permanent deletion. They are not buttons of the row, so they take no
- * room from the title. Deletion is never one click from a hover or one tap on
- * a phone, and choosing it only opens the confirmation. A long press on the
- * row opens the menu on a touch screen; the row owns `open` for that.
- *
- * The menu is drawn inside the row, so a key it handles stops there: the row
- * reorders on Alt + an arrow, and search results move focus on the arrows.
+ * A row's More menu, which holds all of its actions; permanent deletion only opens its
+ * confirmation. The menu is drawn inside the row, so a key it handles stops there: the row reorders
+ * on Alt + an arrow, and search results move focus on the arrows.
  */
 export function TaskRowMenu({
   title,
@@ -84,8 +78,7 @@ export function TaskRowMenu({
       if (event.defaultPrevented) event.stopPropagation();
     };
   const label = t('sidebar.moreActions', { title });
-  // Focus goes back to More first: the delete confirmation gives focus back
-  // to what held it when it opened.
+  // Focus goes back to More first: the delete confirmation gives focus back to what held it.
   const choose = (action: () => void) => () => {
     setOpen(false);
     trigger.current?.focus();
@@ -110,8 +103,8 @@ export function TaskRowMenu({
         <ArchiveIcon name="more" />
       </button>
       {open ? (
-        // `data-row-action` keeps a press on the panel from dragging the row,
-        // and the empty title keeps the row's reorder hint off the menu.
+        // `data-row-action` keeps a press on the panel from dragging the row, and the empty title
+        // keeps the row's reorder hint off the menu.
         <div
           ref={menu}
           id={menuId}

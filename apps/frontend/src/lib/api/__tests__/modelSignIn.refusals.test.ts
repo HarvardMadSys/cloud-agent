@@ -3,11 +3,6 @@ import { failure, loadDictionary, say, translate } from '@/lib/i18n/translate';
 import * as client from '../client';
 import { createModelAccount, finishModelSignIn, startModelSignIn } from '../modelConnections';
 
-// The service's refusals of a sign-in at the model provider, as the Models
-// page and the callback page say them (`failure()`): in the reader's language
-// where the code has one sentence, in the service's words where the sentence
-// names the provider or a connection.
-
 beforeAll(async () => {
   await loadDictionary('zh-CN');
 });
@@ -20,7 +15,6 @@ const REQUESTS = {
   account: createModelAccount,
 };
 
-/** What a page says for `request`, refused with `status`, `type` and `message`. */
 async function refusal(
   request: keyof typeof REQUESTS,
   status: number,

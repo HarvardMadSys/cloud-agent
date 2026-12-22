@@ -1,12 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// Both halves of the gate: an unauthenticated visitor is sent to the
-// gateway with a PKCE challenge, and an authenticated one sees the app.
-//
-// The session BFF is mocked rather than served — what is being tested is the
-// browser's half of the contract, and a real control plane would only add a
-// second thing that can be wrong.
+// The session BFF is mocked: what is tested is the browser's half of the contract.
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
@@ -21,6 +16,7 @@ import { getSessionUser, type SessionUserApi } from '@/lib/api/session';
 import { AuthProvider } from '@/components/providers/AuthProvider';
 import { ProtectedRoute } from './ProtectedRoute';
 import { APIError } from '@/lib/utils/errors';
+import type { ComponentProps } from 'react';
 
 const assign = vi.fn();
 
@@ -32,10 +28,10 @@ function stubLocation(pathname = '/task-1', search = '?tab=diff') {
   });
 }
 
-function renderApp() {
+function renderApp(props: Omit<ComponentProps<typeof ProtectedRoute>, 'children'> = {}) {
   return render(
     <AuthProvider>
-      <ProtectedRoute>
+      <ProtectedRoute {...props}>
         <p>task list</p>
       </ProtectedRoute>
     </AuthProvider>,
@@ -109,17 +105,9 @@ describe('ProtectedRoute', () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  // The admin console passes its own view, which keeps its sections and tries
-  // again by itself; the other errors still need the operator.
   it('shows the view it was given in place of the outage notice', async () => {
     vi.mocked(getSessionUser).mockRejectedValueOnce(new APIError('NETWORK_ERROR', 'No answer'));
-    render(
-      <AuthProvider>
-        <ProtectedRoute unavailable={<h1>admin outage</h1>}>
-          <p>task list</p>
-        </ProtectedRoute>
-      </AuthProvider>,
-    );
+    renderApp({ unavailable: <h1>admin outage</h1> });
 
     expect(await screen.findByRole('heading', { name: 'admin outage' })).toBeInTheDocument();
     expect(screen.queryByText(/cannot confirm your access/)).not.toBeInTheDocument();
@@ -129,23 +117,13 @@ describe('ProtectedRoute', () => {
 
   it('keeps the configuration notice when given an outage view', async () => {
     vi.mocked(getSessionUser).mockRejectedValueOnce(new APIError('UNKNOWN_ERROR', 'Gone', 404));
-    render(
-      <AuthProvider>
-        <ProtectedRoute unavailable={<h1>admin outage</h1>}>
-          <p>task list</p>
-        </ProtectedRoute>
-      </AuthProvider>,
-    );
+    renderApp({ unavailable: <h1>admin outage</h1> });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('not configured correctly');
     expect(screen.queryByRole('heading', { name: 'admin outage' })).not.toBeInTheDocument();
   });
 
   it("sends an unauthenticated visitor to this app's own login page, building no PKCE flow and parking nothing a script could read", async () => {
-    // Not straight at the control plane. Somebody who has never seen this
-    // service should be told what it is and which authority they are about to
-    // authenticate against, rather than arriving at a third party's consent
-    // screen having been bounced through two redirects.
     vi.mocked(getSessionUser).mockResolvedValue(null);
 
     renderApp();
@@ -158,12 +136,8 @@ describe('ProtectedRoute', () => {
     expect(url.searchParams.get('return_to')).toBe('/task-1?tab=diff');
     expect(screen.queryByText('task list')).not.toBeInTheDocument();
 
-    // The regression this whole change exists to prevent. The verifier used to
-    // be minted here and parked in `localStorage`, and the callback page
-    // redeemed the code for the gateway's identity token — two bearer
-    // credentials in page JavaScript. Both now live in the control plane, so
-    // there is nothing in browser storage and nothing on the wire from here
-    // but a landing path.
+    // The PKCE verifier and the identity token live in the control plane: nothing in browser
+    // storage, and nothing on the wire from here but a landing path.
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
     for (const leaked of ['code_challenge', 'code_verifier', 'client_id']) {
@@ -172,17 +146,10 @@ describe('ProtectedRoute', () => {
   });
 
   it('shows a signed-out visitor the page it was given instead of sending them to sign in', async () => {
-    // The app's root passes its home page here; every other route passes nothing.
     vi.mocked(getSessionUser).mockResolvedValue(null);
     stubLocation('/', '');
 
-    render(
-      <AuthProvider>
-        <ProtectedRoute signedOut={<h1>home page</h1>}>
-          <p>task list</p>
-        </ProtectedRoute>
-      </AuthProvider>,
-    );
+    renderApp({ signedOut: <h1>home page</h1> });
 
     expect(await screen.findByRole('heading', { name: 'home page' })).toBeInTheDocument();
     expect(screen.queryByText('task list')).not.toBeInTheDocument();
@@ -192,13 +159,7 @@ describe('ProtectedRoute', () => {
   it('gives a signed-in user the app, not the signed-out page', async () => {
     vi.mocked(getSessionUser).mockResolvedValue({ id: 'u1' });
 
-    render(
-      <AuthProvider>
-        <ProtectedRoute signedOut={<h1>home page</h1>}>
-          <p>task list</p>
-        </ProtectedRoute>
-      </AuthProvider>,
-    );
+    renderApp({ signedOut: <h1>home page</h1> });
 
     expect(await screen.findByText('task list')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'home page' })).not.toBeInTheDocument();
@@ -208,22 +169,14 @@ describe('ProtectedRoute', () => {
   it('still reports an outage rather than showing the signed-out page', async () => {
     vi.mocked(getSessionUser).mockRejectedValueOnce(new Error('Control plane unavailable'));
 
-    render(
-      <AuthProvider>
-        <ProtectedRoute signedOut={<h1>home page</h1>}>
-          <p>task list</p>
-        </ProtectedRoute>
-      </AuthProvider>,
-    );
+    renderApp({ signedOut: <h1>home page</h1> });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('cannot confirm your access');
     expect(screen.queryByRole('heading', { name: 'home page' })).not.toBeInTheDocument();
   });
 
   it('refuses to sign in rather than loop when the server says it cannot', async () => {
-    // The browser cannot see the control plane's configuration, so it learns
-    // this by being sent back with a flag. Asking again would be told the same
-    // thing again — which is the loop this refusal exists to prevent.
+    // The browser learns the refusal by being sent back with a flag. Asking again would loop.
     vi.mocked(getSessionUser).mockResolvedValue(null);
     Object.defineProperty(window, 'location', {
       configurable: true,
@@ -261,7 +214,6 @@ describe('ProtectedRoute for a request with no session cookie', () => {
   function renderHome({ sessionCookie }: { sessionCookie: boolean }) {
     let mounts = 0;
     function Home() {
-      // Counted on mount, so a page torn down and built again shows.
       useState(() => (mounts += 1));
       return <h1>home page</h1>;
     }
@@ -301,7 +253,6 @@ describe('ProtectedRoute for a request with no session cookie', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('cannot confirm your access');
     expect(screen.queryByRole('heading', { name: 'home page' })).not.toBeInTheDocument();
 
-    // Trying again after it is an ordinary read, with nothing to go on.
     vi.mocked(getSessionUser).mockReturnValue(new Promise(() => {}));
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(spinner()).toBeInTheDocument();

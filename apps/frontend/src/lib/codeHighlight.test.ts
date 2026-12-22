@@ -83,9 +83,6 @@ describe('highlightFence', () => {
     ]);
   });
 
-  // A fence label is the message author's text. As a plain-object key it
-  // used to find Object.prototype members, and scanning with no language
-  // threw while the message rendered.
   it.each(['constructor', 'Constructor', '__proto__'])(
     'leaves a fence labelled %s plain',
     (language) => {

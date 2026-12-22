@@ -1,10 +1,6 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 
-// Admin → Audit log in the production build: its filters write the address bar
-// and reach the server, Export hands the browser a real file of the rows they
-// match, and on a phone the filters and an open row fit the screen.
-
 function entry(id: number, over: Record<string, unknown> = {}) {
   return {
     id,
@@ -119,10 +115,6 @@ async function asAdministrator(page: Page, asked: URL[]) {
   });
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-
 test.describe('at the width an administrator reads it', () => {
   test.use({ viewport: { width: 1100, height: 760 } });
 
@@ -133,7 +125,6 @@ test.describe('at the width an administrator reads it', () => {
     await asAdministrator(page, asked);
     await page.goto('/admin/audit');
     await expect(page.getByText('Paused new work on runner-a')).toBeVisible();
-    // A request with no news for days is stale.
     await expect(page.getByText(/Stale: still in progress, no update for \d+ d/)).toBeVisible();
 
     await page.getByRole('textbox', { name: 'By' }).fill('lead');
@@ -147,7 +138,6 @@ test.describe('at the width an administrator reads it', () => {
     expect(last.get('q')).toBe('runner');
     expect(Date.parse(last.get('since') ?? '')).not.toBeNaN();
 
-    // The change opens as its fields, the raw JSON one click further.
     await page.getByRole('button', { name: /Set Turn time limit/ }).click();
     const changed = page.getByRole('row', { name: /^Turn time limit/ });
     await expect(changed).toContainText('1 h');
@@ -161,7 +151,6 @@ test.describe('at the width an administrator reads it', () => {
     const file = await download;
     expect(file.suggestedFilename()).toMatch(/^audit-log-.*Z\.csv$/);
     await expect(page.getByRole('status').filter({ hasText: 'Exported 3 rows' })).toBeVisible();
-    // The export asked for the same rows, a full page at a time.
     const exported = asked.at(-1)!.searchParams;
     expect(exported.get('actor')).toBe('lead');
     expect(exported.get('limit')).toBe('100');
@@ -175,8 +164,6 @@ test.describe('on a phone', () => {
     await asAdministrator(page, []);
     await page.goto('/admin/audit');
     await page.getByRole('button', { name: /Set Turn time limit/ }).click();
-    // The log is a table that scrolls sideways in its own box; the change it
-    // opens is a table inside it, held to the width of the screen.
     const changed = page.getByRole('row', { name: /^Turn time limit/ });
     await expect(changed).toBeVisible();
 

@@ -1,31 +1,24 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-
 import {
   getChameleonDefaults,
   saveChameleonDefaults,
   type ChameleonDefaults,
 } from '@/lib/api/compute';
-import { getErrorMessage } from '@/lib/utils/errors';
 
-import { parseStringList } from '../hosts/compute-ui';
-import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { SettingsSection } from '../SettingsSection';
-import { accessDenied, RetryAlert } from '../shared';
-import type { ReviewOutcome } from './ReviewChangesDialog';
-import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
-import { changedRows, type ReviewField } from './reviewRows';
-import { FieldRow, NOTICE_MUTED, SETTING_GROUP, SETTINGS_VIEW } from './settingRows';
-
-/** Where the section is, for links that open Settings → Compute at it. */
-const CHAMELEON_DEFAULTS_SECTION = 'compute-setting-chameleon';
+import {
+  DefaultField,
+  NODE_TYPES_LABEL,
+  NodeTypesField,
+  ProviderDefaults,
+  type ProviderDefaultsProps,
+} from './ProviderDefaults';
+import type { ReviewField } from './reviewRows';
 
 const RESOURCE_NAME = '[A-Za-z0-9][A-Za-z0-9_.:\\-]{0,127}';
 
-type ResourceKey = 'image' | 'flavor' | 'network' | 'public_network';
-
-const RESOURCES: { key: ResourceKey; label: string; hint: string }[] = [
+const RESOURCES = [
   { key: 'image', label: 'Image', hint: 'The image each node boots.' },
   { key: 'flavor', label: 'Flavor', hint: 'The bare-metal flavor; baremetal at both sites.' },
   { key: 'network', label: 'Network', hint: 'The network each node joins.' },
@@ -34,327 +27,112 @@ const RESOURCES: { key: ResourceKey; label: string; hint: string }[] = [
     label: 'Floating IP network',
     hint: 'Where each lease reserves its public address.',
   },
-];
+] as const;
 
-/** The defaults in the order the card shows them, as the review names them. */
 const FIELDS: ReviewField<ChameleonDefaults>[] = [
   { key: 'duration', label: 'Initial duration (hours)' },
-  { key: 'node_types', label: 'Preferred node types (top to bottom)' },
+  { key: 'node_types', label: NODE_TYPES_LABEL },
   ...RESOURCES.map(({ key, label }) => ({ key, label })),
   { key: 'ssh_username', label: 'Chameleon SSH user' },
 ];
 
-const inputClass = 'ui-input min-h-11 w-full';
-
-/**
- * Settings' defaults for new Chameleon servers and auto-scaling policies. A new
- * server, or a policy when it is saved, takes one for each field it leaves
- * blank; a saved policy then keeps its own values. `maxDuration` is the
- * catalog's bound for a lease, once the catalog has loaded; `onSaved` lets the
- * page read the catalog again, so the forms that start from it see the change.
- */
+/** `maxDuration` is the catalog's bound for a lease, once the catalog has loaded. */
 export default function ChameleonSettings({
-  onAccessDenied,
-  onSaved,
   maxDuration,
-}: {
-  onAccessDenied?: (cause: unknown) => void;
-  onSaved?: () => void;
-  maxDuration?: number;
-}) {
-  const [saved, setSaved] = useState<ChameleonDefaults | null>(null);
-  const [draft, setDraft] = useState<ChameleonDefaults | null>(null);
-  const [nodeTypes, setNodeTypes] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const editButton = useRef<HTMLButtonElement>(null);
-  const review = useReview<ChameleonDefaults>();
-
-  const fail = useCallback(
-    (cause: unknown) => {
-      if (accessDenied(cause)) {
-        onAccessDenied?.(cause);
-        return;
-      }
-      setError(getErrorMessage(cause));
-    },
-    [onAccessDenied],
-  );
-
-  const show = useCallback((defaults: ChameleonDefaults) => {
-    setSaved(defaults);
-    setDraft(defaults);
-    setNodeTypes(defaults.node_types.join('\n'));
-  }, []);
-
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoading(true);
-      try {
-        const response = await getChameleonDefaults(signal);
-        if (signal?.aborted) return;
-        show(response.defaults);
-        setError(null);
-      } catch (cause) {
-        if (!signal?.aborted) fail(cause);
-      } finally {
-        if (!signal?.aborted) setLoading(false);
-      }
-    },
-    [fail, show],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load]);
-
-  function cancel() {
-    if (saved) show(saved);
-    setError(null);
-    setEditing(false);
-    requestAnimationFrame(() => editButton.current?.focus());
-  }
-
-  /** Checks the draft, then opens its review. */
-  function prepare() {
-    if (!draft || !saved || busy) return;
-    if (
-      !Number.isInteger(draft.duration) ||
-      draft.duration < 1 ||
-      (maxDuration !== undefined && draft.duration > maxDuration)
-    ) {
-      setError(
-        maxDuration === undefined
+  ...page
+}: ProviderDefaultsProps & { maxDuration?: number }) {
+  return (
+    <ProviderDefaults
+      {...page}
+      provider="chameleon"
+      name="Chameleon"
+      description="Set up Chameleon once for every new Chameleon server: its node types, image, networks and SSH access. Add server uses these and does not ask for them again; only the initial duration can change per server. An auto-scaling policy takes these for the fields it leaves blank when it is saved, then keeps its own values: change them in the policy."
+      reviewDescription="New Chameleon servers, and auto-scaling policies saved from now on, start from these defaults. Check the values before applying."
+      savedNotice="Chameleon defaults saved. New servers and new auto-scaling policies start from them; a saved policy keeps its own values."
+      fields={FIELDS}
+      read={getChameleonDefaults}
+      write={saveChameleonDefaults}
+      durationProblem={(hours) => {
+        if (Number.isInteger(hours) && hours >= 1 && hours <= (maxDuration ?? hours)) return null;
+        return maxDuration === undefined
           ? 'Initial duration must be a whole number of hours, at least 1.'
-          : `Initial duration must be a whole number from 1 to ${maxDuration} hours.`,
-      );
-      return;
-    }
-    setError(null);
-    review.open(changedRows(FIELDS, saved, draft), draft);
-  }
-
-  async function save(defaults: ChameleonDefaults): Promise<ReviewOutcome> {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      show((await saveChameleonDefaults(defaults)).defaults);
-      setNotice(
-        'Chameleon defaults saved. New servers and new auto-scaling policies start from them; a saved policy keeps its own values.',
-      );
-      onSaved?.();
-      return { saved: true };
-    } catch (cause) {
-      fail(cause);
-      return accessDenied(cause)
-        ? { saved: false }
-        : { saved: false, refusal: getErrorMessage(cause) };
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const changes = draft && saved ? changedRows(FIELDS, saved, draft) : [];
-
-  return (
-    <div id={CHAMELEON_DEFAULTS_SECTION} className={`${SETTING_GROUP} scroll-mt-6`}>
-      <CardHeading
-        editing={editing}
-        canEdit={draft !== null}
-        busy={busy}
-        editLabel="Edit Chameleon defaults"
-        editButton={editButton}
-        onEdit={() => {
-          setEditing(true);
-          requestAnimationFrame(() =>
-            document
-              .getElementById(CHAMELEON_DEFAULTS_SECTION)
-              ?.querySelector<HTMLElement>('form input')
-              ?.focus(),
-          );
-        }}
-      >
-        <h2 className={SECTION_HEADING}>Chameleon defaults</h2>
-      </CardHeading>
-      <p className={`pt-2 ${FINE_PRINT}`}>
-        Set up Chameleon once for every new Chameleon server: its node types, image, networks and
-        SSH access. Add server uses these and does not ask for them again; only the initial duration
-        can change per server. An auto-scaling policy takes these for the fields it leaves blank
-        when it is saved, then keeps its own values: change them in the policy.
-      </p>
-      {error && <RetryAlert onRetry={draft ? undefined : () => void load()}>{error}</RetryAlert>}
-      {notice && (
-        <p role="status" className={NOTICE_MUTED}>
-          {notice}
-        </p>
-      )}
-      {loading && !draft && (
-        <p role="status" className={NOTICE_MUTED}>
-          Loading Chameleon defaults…
-        </p>
-      )}
-      {draft && (
-        <form
-          className="mt-5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            prepare();
-          }}
-        >
-          {/* Read-only until Edit: the fields show the saved defaults. */}
-          <fieldset
-            disabled={busy || !editing}
-            className={`space-y-6 ${editing ? '' : SETTINGS_VIEW}`}
+          : `Initial duration must be a whole number from 1 to ${maxDuration} hours.`;
+      }}
+    >
+      {(editor) => (
+        <>
+          <SettingsSection
+            title="Lease"
+            description="How long a new lease lasts, and the bare-metal hardware it reserves."
+            className=""
           >
-            <DefaultsFields
-              draft={draft}
-              nodeTypes={nodeTypes}
-              maxDuration={maxDuration}
-              was={(label) => changes.find((row) => row.label === label)?.current}
-              onChange={(update) => setDraft((current) => current && { ...current, ...update })}
-              onNodeTypes={(value) => {
-                setNodeTypes(value);
-                setDraft(
-                  (current) => current && { ...current, node_types: parseStringList(value) },
-                );
-              }}
+            <DefaultField
+              label="Initial duration (hours)"
+              hint={
+                <>
+                  {maxDuration === undefined ? '' : `A lease lasts at most ${maxDuration} hours. `}
+                  Chameleon extends a lease only within 48 hours of its end.
+                </>
+              }
+              was={editor.was}
+              aria-label="Chameleon initial duration (hours)"
+              type="number"
+              min={1}
+              max={maxDuration}
+              step={1}
+              required
+              value={editor.draft.duration}
+              onValue={(value) => editor.edit({ duration: Number(value) })}
             />
-          </fieldset>
-          {editing && (
-            <ReviewFooter
-              subject="Chameleon defaults"
-              changed={changes.length}
-              busy={busy}
-              onCancel={cancel}
-              onReview={(button) => {
-                review.returnFocus.current = button;
-              }}
+            <NodeTypesField
+              editor={editor}
+              name="Chameleon preferred node types (top to bottom)"
+              rows={7}
+              hint="A lease reserves the first type with a node free for its whole length. Put one type per line, or separate with commas. Leave blank to take any bare-metal node."
             />
-          )}
-        </form>
-      )}
-      <OpenReview
-        review={review}
-        busy={busy}
-        description="New Chameleon servers, and auto-scaling policies saved from now on, start from these defaults. Check the values before applying."
-        save={save}
-        onSaved={() => setEditing(false)}
-        focusAfter={editButton}
-      />
-    </div>
-  );
-}
+          </SettingsSection>
 
-function DefaultsFields({
-  draft,
-  nodeTypes,
-  maxDuration,
-  was,
-  onChange,
-  onNodeTypes,
-}: {
-  draft: ChameleonDefaults;
-  nodeTypes: string;
-  maxDuration?: number;
-  /** What a changed field still has saved, by the label the review names it with. */
-  was: (label: string) => ReactNode;
-  onChange: (update: Partial<ChameleonDefaults>) => void;
-  onNodeTypes: (value: string) => void;
-}) {
-  return (
-    <>
-      <SettingsSection
-        title="Lease"
-        description="How long a new lease lasts, and the bare-metal hardware it reserves."
-        className=""
-      >
-        <FieldRow
-          label="Initial duration (hours)"
-          was={was('Initial duration (hours)')}
-          hint={
-            <>
-              {maxDuration === undefined ? '' : `A lease lasts at most ${maxDuration} hours. `}
-              Chameleon extends a lease only within 48 hours of its end.
-            </>
-          }
-        >
-          <input
-            aria-label="Chameleon initial duration (hours)"
-            className={inputClass}
-            type="number"
-            min={1}
-            max={maxDuration}
-            step={1}
-            required
-            value={draft.duration}
-            onChange={(event) => onChange({ duration: Number(event.target.value) })}
-          />
-        </FieldRow>
-        <FieldRow
-          label="Preferred node types (top to bottom)"
-          was={was('Preferred node types (top to bottom)')}
-          hint="A lease reserves the first type with a node free for its whole length. Put one type per line, or separate with commas. Leave blank to take any bare-metal node."
-        >
-          <textarea
-            aria-label="Chameleon preferred node types (top to bottom)"
-            className={`${inputClass} font-mono`}
-            rows={7}
-            spellCheck={false}
-            value={nodeTypes}
-            onChange={(event) => onNodeTypes(event.target.value)}
-          />
-        </FieldRow>
-      </SettingsSection>
+          <SettingsSection
+            title="Image and network"
+            description="What each node boots and how it is reached. The defaults suit both bare-metal sites."
+            className=""
+          >
+            {RESOURCES.map(({ key, label, hint }) => (
+              <DefaultField
+                key={key}
+                label={label}
+                hint={hint}
+                was={editor.was}
+                aria-label={`Chameleon ${label.toLowerCase()}`}
+                maxLength={128}
+                pattern={RESOURCE_NAME}
+                required
+                autoComplete="off"
+                value={editor.draft[key]}
+                onValue={(value) => editor.edit({ [key]: value })}
+              />
+            ))}
+          </SettingsSection>
 
-      <SettingsSection
-        title="Image and network"
-        description="What each node boots and how it is reached. The defaults suit both bare-metal sites."
-        className=""
-      >
-        {RESOURCES.map(({ key, label, hint }) => (
-          <FieldRow key={key} label={label} hint={hint} was={was(label)}>
-            <input
-              aria-label={`Chameleon ${label.toLowerCase()}`}
-              className={inputClass}
-              maxLength={128}
-              pattern={RESOURCE_NAME}
+          <SettingsSection
+            title="Access"
+            description="The user the control plane signs in as, with the SSH key in Settings → Compute."
+            className=""
+          >
+            <DefaultField
+              label="Chameleon SSH user"
+              hint="cc on Chameleon's own images."
+              was={editor.was}
+              maxLength={64}
+              pattern="[a-zA-Z_][a-zA-Z0-9_.\-]*"
               required
               autoComplete="off"
-              value={draft[key]}
-              onChange={(event) => onChange({ [key]: event.target.value })}
+              value={editor.draft.ssh_username}
+              onValue={(value) => editor.edit({ ssh_username: value })}
             />
-          </FieldRow>
-        ))}
-      </SettingsSection>
-
-      <SettingsSection
-        title="Access"
-        description="The user the control plane signs in as, with the SSH key in Settings → Compute."
-        className=""
-      >
-        <FieldRow
-          label="Chameleon SSH user"
-          hint={<>cc on Chameleon&apos;s own images.</>}
-          was={was('Chameleon SSH user')}
-        >
-          <input
-            aria-label="Chameleon SSH user"
-            className={inputClass}
-            maxLength={64}
-            pattern="[a-zA-Z_][a-zA-Z0-9_.\-]*"
-            required
-            autoComplete="off"
-            value={draft.ssh_username}
-            onChange={(event) => onChange({ ssh_username: event.target.value })}
-          />
-        </FieldRow>
-      </SettingsSection>
-    </>
+          </SettingsSection>
+        </>
+      )}
+    </ProviderDefaults>
   );
 }

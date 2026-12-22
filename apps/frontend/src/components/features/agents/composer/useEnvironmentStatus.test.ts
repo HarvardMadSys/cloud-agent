@@ -15,7 +15,6 @@ it('reads as loading for a repository its picker has not reported for yet', () =
   const previous = result.current[1];
   rerender({ repo: 'owner/repository' });
   expect(result.current[0]).toBe('loading');
-  // A late report from the picker that was replaced is not this repository's.
   act(() => previous('error'));
   expect(result.current[0]).toBe('loading');
   act(() => result.current[1]('error'));

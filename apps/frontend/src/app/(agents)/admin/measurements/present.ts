@@ -1,13 +1,3 @@
-// Pure presentation for the Admin measurements page.
-//
-// Separate from `page.tsx` because Next type-checks a page's exports, and
-// tested directly rather than only through the rendered page. Nothing here
-// fetches or renders: it turns stored records into the words and rows the page
-// shows, and keeps an unknown value unknown instead of rendering it as zero.
-//
-// The turn page shows a turn's startup as one line that links to its sample
-// here, so the breakdown is read in one place only.
-
 import type {
   MeasurementRecord,
   MeasurementSummary,
@@ -16,46 +6,27 @@ import type {
 
 import { number } from '../shared';
 
-/**
- * What every number on the page covers, said once, in the page's tooltip.
- *
- * There is no browser-side producer, so every stored record stops at the
- * server: none of these durations is the wait a user saw.
- */
+/** There is no browser-side producer, so no stored duration is the wait a user saw. */
 export const SERVER_SIDE_NOTE =
   'Timed on the server only. A sandbox startup runs from the runner claiming the turn to the ' +
   'prompt reaching the agent; a terminal or file request runs from the request being ' +
   'authorized to its result being ready. Network, response transfer and browser time are not ' +
   'included, so none of these is the wait a user saw.';
 
-/** The minimum eligible sample a percentile needs before it is worth reading. */
+/** The fewest eligible samples that make a percentile worth reading. */
 export const MIN_PERCENTILE_SAMPLES = 20;
 
-/** A producer's telemetry ID as people read it: `sandbox_manager` is the Sandbox Manager. */
 export function producerLabel(producer: string): string {
   return producer === 'sandbox_manager' ? 'Sandbox Manager' : producer;
 }
 
-// ---------------------------------------------------------------------------
-// Durations and times
-// ---------------------------------------------------------------------------
-
 export interface FormattedDuration {
-  /** Rendered value; `—` for an unreported duration, never `0`. */
   display: string;
-  /** The exact recorded microseconds, for a tooltip: the display rounds, the record does not. */
+  /** The exact recorded microseconds: the display rounds, the record does not. */
   exact: string | null;
 }
 
-/**
- * Format recorded microseconds in the unit a reader compares in.
- *
- * Microseconds are what the producer recorded and stay exact in `exact`; the
- * display switches to milliseconds and then seconds so a 12-second startup
- * reads as `12.40 s` rather than `12,401.79 ms`. A missing value is `—`: an
- * unreported duration is unknown, and a zero would be a claim the record never
- * made.
- */
+/** A missing value is `—`: a zero would be a claim the record never made. */
 export function duration(us: number | null | undefined): FormattedDuration {
   if (typeof us !== 'number' || !Number.isFinite(us)) return { display: '—', exact: null };
   const exact = `${number(us)} µs`;
@@ -79,12 +50,7 @@ export function duration(us: number | null | undefined): FormattedDuration {
   return { display: `${us < 0 ? '-' : ''}${minutes} min ${seconds} s`, exact };
 }
 
-/**
- * One value's share of another, as a percentage.
- *
- * Null when the whole is zero or unreported: a share of nothing is not 0%, and
- * certainly not 100%. Callers render null as unknown rather than as a number.
- */
+/** Null when the whole is zero or unreported: a share of nothing is neither 0% nor 100%. */
 export function shareOf(
   part: number | null | undefined,
   whole: number | null | undefined,
@@ -95,10 +61,6 @@ export function shareOf(
   return `${percent.toLocaleString('en-US', { maximumFractionDigits: 1 })}%`;
 }
 
-// ---------------------------------------------------------------------------
-// Names
-// ---------------------------------------------------------------------------
-
 const OPERATION_NAMES: Record<string, string> = {
   'attempt.startup': 'Sandbox startup',
   'terminal.open': 'Terminal opening',
@@ -106,13 +68,8 @@ const OPERATION_NAMES: Record<string, string> = {
   'files.open': 'File opening',
 };
 
-/** The operations an admin can filter the sample list by, in the order they are offered. */
 export const LISTED_OPERATIONS = Object.keys(OPERATION_NAMES);
 
-/**
- * The requests one operation is made of, where there is more than one kind,
- * in the order they happen.
- */
 const REQUEST_KIND_NAMES: Record<string, string> = {
   'terminal.list': 'list terminals',
   'terminal.create': 'create terminal',
@@ -120,12 +77,7 @@ const REQUEST_KIND_NAMES: Record<string, string> = {
   'files.read': 'read file',
 };
 
-/**
- * The four startup paths the runner classifies, by what they had to do.
- *
- * They differ by the work they skipped, so they are never folded together: a
- * new sandbox and a reused live one are different operations.
- */
+/** Never folded together: a new sandbox and a reused live one are different operations. */
 const STARTUP_PATH_NAMES: Record<string, string> = {
   new_group: 'new sandbox',
   resume_stopped: 'stopped sandbox restarted',
@@ -134,18 +86,13 @@ const STARTUP_PATH_NAMES: Record<string, string> = {
   unknown: 'path unclassified',
 };
 
-/** An operation in the words an operator uses, or the raw name when this page does not know it. */
 export function operationName(operation: string): string {
   return OPERATION_NAMES[operation] ?? operation;
 }
 
 /**
- * One line naming what a sample measured.
- *
- * The operation, then which request of it, then which startup path. A coverage
- * scope is added only when it is not one this page knows: every known scope
- * follows from the operation, while an unknown one may cover something the
- * page's server-side note does not, and must not be read under it.
+ * The coverage scope is added only when this page does not know it: a known one follows from the
+ * operation, while an unknown one may cover something the server-side note does not.
  */
 export function operationLabel(item: {
   operation: string;
@@ -163,7 +110,6 @@ export function operationLabel(item: {
   return parts.join(' · ');
 }
 
-/** A stage or span name as words: `supervisor_acquire` reads as `Supervisor acquire`. */
 export function stageName(name: string): string {
   const words = name
     .replace(/^sandbox_manager(?=[_.]|$)/, 'Sandbox Manager')
@@ -171,10 +117,6 @@ export function stageName(name: string): string {
     .trim();
   return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : name;
 }
-
-// ---------------------------------------------------------------------------
-// Outcome and completeness
-// ---------------------------------------------------------------------------
 
 /** The outcomes the server counts as eligible for a distribution. */
 const COMPLETE_OUTCOMES = new Set(['completed', 'dispatched']);
@@ -191,12 +133,10 @@ const OUTCOME_LABELS: Record<string, string> = {
   error: 'Error',
 };
 
-/** Whether this outcome is one the summary's percentiles include. */
 export function isCompleteOutcome(outcome: string): boolean {
   return COMPLETE_OUTCOMES.has(outcome);
 }
 
-/** A recorded outcome, or the raw value when this page does not know the word. */
 export function outcomeLabel(outcome: string | null | undefined): string {
   if (!outcome) return 'Outcome not reported';
   return OUTCOME_LABELS[outcome] ?? `${outcome} (unrecognised outcome)`;
@@ -210,12 +150,8 @@ interface SampleResult {
 }
 
 /**
- * What a list row says about how its operation ended.
- *
- * Two different problems, said apart: an operation that did not succeed, and a
- * successful one whose collection did not close -- its duration may stop short
- * of the operation's end. A summary row carries no truncation flag, so a row
- * can be called partial here but never whole; the record says the rest.
+ * An operation that failed and one whose collection did not close are said apart. A summary row
+ * carries no truncation flag, so it can be called partial here but never whole.
  */
 export function sampleResult(
   row: Pick<MeasurementSummary, 'outcome' | 'collection_complete'>,
@@ -240,12 +176,8 @@ export function sampleResult(
 }
 
 /**
- * Every reason this record is not a whole measurement.
- *
- * Empty only when nothing in the record says it is partial. A failure and an
- * incomplete collection are different reasons and are listed separately,
- * because "the operation failed" and "we stopped looking" need different
- * follow-ups.
+ * "The operation failed" and "we stopped looking" need different follow-ups, so they are listed
+ * separately.
  */
 export function partialReasons(record: MeasurementRecord): string[] {
   const reasons: string[] = [];
@@ -293,10 +225,6 @@ export function partialReasons(record: MeasurementRecord): string[] {
   return reasons;
 }
 
-// ---------------------------------------------------------------------------
-// Coverage
-// ---------------------------------------------------------------------------
-
 interface CoverageLabel {
   label: string;
   basis: string;
@@ -318,10 +246,7 @@ const SCOPES: Record<string, CoverageLabel> = {
   },
 };
 
-/**
- * What a coverage scope covers, without inventing one for a value the server
- * has never sent this page.
- */
+/** Invents no meaning for a scope this page does not know. */
 export function coverageScope(scope: string | null | undefined): CoverageLabel {
   if (!scope) {
     return {
@@ -340,29 +265,20 @@ export function coverageScope(scope: string | null | undefined): CoverageLabel {
   };
 }
 
-/** One line naming the scope of a record or row. */
 export function coverageLine(scope: string | null | undefined): string {
   const { label, basis } = coverageScope(scope);
   return `${label} — ${basis}`;
 }
 
-// ---------------------------------------------------------------------------
-// One record's timeline
-// ---------------------------------------------------------------------------
-
-/** What an attached duration is and is not, for the tooltip where one is shown. */
 export const ATTACHED_STAGE_NOTE =
   'Measured by another process and attached to the stage above. It has no position on this ' +
   'timeline and is not added to the total.';
 
-/** What a truncated duration is, for the tooltip where one is shown. */
 export const TRUNCATED_STAGE_NOTE =
   'Observed up to the collection deadline: a floor, not the stage’s full duration.';
 
-/** The name of an interval no stage or span covers. */
 export const GAP_NAME = 'No stage recorded';
 
-/** What such an interval is, for its tooltip. */
 export const GAP_NOTE =
   'Part of the total, but no stage or span on this record covers this interval, so nothing ' +
   'says what happened in it.';
@@ -370,9 +286,8 @@ export const GAP_NOTE =
 export interface TimelineRow {
   key: string;
   /**
-   * `stage` and `span` sit on the record's own clock; `gap` is an interval of
-   * it nothing covers; `attached` is another process's duration, with no
-   * position on this clock.
+   * `stage` and `span` sit on the record's own clock; `gap` is an interval of it nothing covers;
+   * `attached` is another process's duration, with no position on this clock.
    */
   kind: 'stage' | 'span' | 'gap' | 'attached';
   depth: number;
@@ -397,7 +312,6 @@ function problemOutcome(outcome: string | null | undefined): string | null {
   return outcomeLabel(outcome);
 }
 
-/** Whether a stage row and an interval share any time on the record's timeline. */
 function overlaps(
   row: TimelineRow,
   startUs: number | null | undefined,
@@ -410,18 +324,9 @@ function overlaps(
 }
 
 /**
- * One record as a waterfall: where its time went, in time order.
- *
- * Stages and root spans are placed by their offset on the record's clock. An
- * interval none of them covers is shown as its own row, because "the first
- * stage began five seconds in" is the finding, and a list of stage durations
- * hides it. Gaps smaller than 1% of the total (and under a millisecond) are
- * boundary noise and are not shown.
- *
- * An attached child -- another process's duration -- goes under its stage with
- * no bar and no share: it is not on this clock and is never part of the total.
- * A stage without an offset cannot be placed; it is listed after the placed
- * ones, without a bar, rather than given a position it never recorded.
+ * One record as a waterfall, in time order. An interval no stage or root span covers is a row of
+ * its own, unless it is boundary noise. An attached child has no bar or share, because it is not on
+ * this clock; a stage without an offset is listed last, without a bar.
  */
 export function timelineRows(
   record: Pick<MeasurementRecord, 'stages' | 'spans' | 'duration_us'>,
@@ -430,16 +335,13 @@ export function timelineRows(
   interface Entry {
     row: TimelineRow;
     children: TimelineRow[];
-    order: number;
   }
   const placed: Entry[] = [];
   const unplaced: Entry[] = [];
-  let order = 0;
 
   (record.stages ?? []).forEach((stage, index) => {
     const start = typeof stage.start_offset_us === 'number' ? stage.start_offset_us : null;
     const entry: Entry = {
-      order: order++,
       row: {
         key: `stage-${index}`,
         kind: 'stage',
@@ -488,11 +390,10 @@ export function timelineRows(
   });
   const hasChildren = new Set(spans.map((span) => span.parent_span_id).filter(Boolean));
   for (const span of spans) {
-    // A child whose parent is not on this record is shown as a root rather
-    // than dropped: it was recorded, and hiding it would shorten the record.
+    // A child whose parent is not on this record is shown as a root rather than dropped.
     if (span.parent_span_id && spanIds.has(span.parent_span_id)) continue;
-    // The runner records some steps (preflight) as both a stage and a span
-    // over the same interval. One row says it; the span only adds a problem.
+    // The runner records some steps (preflight) as both a stage and a span over the same interval.
+    // One row says it; the span only adds a problem.
     const twin = placed.find(
       (entry) =>
         !hasChildren.has(span.span_id) &&
@@ -505,7 +406,7 @@ export function timelineRows(
       twin.row.truncated ||= Boolean(span.truncated);
       continue;
     }
-    const entry: Entry = { order: order++, row: spanRow(span, 0), children: [] };
+    const entry: Entry = { row: spanRow(span, 0), children: [] };
     spanEntries.set(span.span_id, entry);
     placed.push(entry);
   }
@@ -514,7 +415,7 @@ export function timelineRows(
     spanEntries.get(span.parent_span_id)?.children.push(spanRow(span, 1));
   }
 
-  placed.sort((a, b) => (a.row.startUs ?? 0) - (b.row.startUs ?? 0) || a.order - b.order);
+  placed.sort((a, b) => (a.row.startUs ?? 0) - (b.row.startUs ?? 0));
 
   const rows: TimelineRow[] = [];
   const threshold = Math.max(1_000, (Number.isFinite(total) ? total : 0) * 0.01);
@@ -546,7 +447,7 @@ export function timelineRows(
   return rows;
 }
 
-/** The first and last boundary a record was measured between, in words. */
+/** The boundaries a record was measured between, in words. */
 export function measuredBetween(
   record: Pick<MeasurementRecord, 'coverage_scope' | 'start_boundary' | 'end_boundary'>,
 ): string | null {
@@ -562,33 +463,22 @@ export function measuredBetween(
   return null;
 }
 
-// ---------------------------------------------------------------------------
-// Timings over a whole run
-// ---------------------------------------------------------------------------
-
 interface TimingRow {
   key: string;
   label: string;
-  /** What else tells this row apart from its neighbours, when anything does. */
   detail: string | null;
-  /** Every dimension the server grouped by, exactly as named, for a tooltip. */
   title: string;
   samples: number;
-  eligible: number;
-  /** Stored samples kept out of the percentiles, and why, when there are any. */
-  excluded: { count: number; label: string; title: string } | null;
+  excluded: { label: string; title: string } | null;
   min: FormattedDuration;
   p50: FormattedDuration;
   p95: FormattedDuration;
   max: FormattedDuration;
-  /** Fewer eligible samples than a percentile needs to be read as a distribution. */
+  /** Fewer eligible samples than a percentile needs. */
   few: boolean;
 }
 
-/**
- * Dimensions a timing row never adds as detail: the label already says the
- * first four, and the runtime version is said together with the runtime.
- */
+/** The label already says the first four, and the runtime version is said with the runtime. */
 const LABELLED_DIMENSIONS = new Set([
   'operation',
   'request_kind',
@@ -611,22 +501,11 @@ function dimensionText(name: string, group: Record<string, string | number | nul
 }
 
 /**
- * A run's summary as one row per comparable group.
- *
- * The server groups by every dimension that decides comparability, so two
- * rows can share an operation and differ only by runtime version. The label
- * names the operation, request and startup path; any other dimension is added
- * only when it actually differs between rows of the same operation, so the
- * common case reads as one short line and the rare one still tells its rows
- * apart. A dimension this page has never heard of is treated the same way
- * rather than dropped.
- *
- * Percentiles cover only the eligible samples -- completed, with collection
- * closed -- and the rest are counted beside them rather than hidden. With no
- * eligible sample a percentile is `—`: there is nothing to compute it from.
+ * One row per group the server compares. A dimension the label does not name is added only when it
+ * differs between rows of the same operation. Percentiles cover only the eligible samples; the rest
+ * are counted beside them.
  */
 export function timingRows(response: MeasurementSummaryResponse): TimingRow[] {
-  // operation -> dimension -> the values its groups carry.
   const seen = new Map<string, Map<string, Set<string>>>();
   for (const group of response.groups) {
     const dims = group.group ?? {};
@@ -644,8 +523,7 @@ export function timingRows(response: MeasurementSummaryResponse): TimingRow[] {
       .map(([name]) => name)
       .sort();
 
-  // The server orders groups alphabetically by dimension; a reader expects the
-  // order things happen in: startup first, a terminal's list before its create.
+  // The server orders groups alphabetically; a reader expects the order things happen in.
   const rank = (names: Record<string, string>, value: unknown) => {
     const index = Object.keys(names).indexOf(String(value ?? ''));
     return index === -1 ? Number.MAX_SAFE_INTEGER : index;
@@ -659,8 +537,7 @@ export function timingRows(response: MeasurementSummaryResponse): TimingRow[] {
         rank(REQUEST_KIND_NAMES, a.group.group?.request_kind) -
           rank(REQUEST_KIND_NAMES, b.group.group?.request_kind) ||
         rank(STARTUP_PATH_NAMES, a.group.group?.startup_path) -
-          rank(STARTUP_PATH_NAMES, b.group.group?.startup_path) ||
-        a.index - b.index,
+          rank(STARTUP_PATH_NAMES, b.group.group?.startup_path),
     );
 
   return ordered.map(({ group, index }) => {
@@ -673,14 +550,13 @@ export function timingRows(response: MeasurementSummaryResponse): TimingRow[] {
       reasons.push(`${number(group.incomplete_count)} with collection incomplete`);
     }
     if (group.failed_count) reasons.push(`${number(group.failed_count)} not successful`);
-    // The two counts are conditions, not categories: a sample that failed and
-    // whose collection did not close is in both, so they are not added up.
+    // A sample that failed and whose collection did not close is in both counts, so they are not
+    // added up.
     const overlap = reasons.length > 1 ? '; one sample can be both' : '';
     const excludedTitle =
       `${reasons.join(', ')}. The timings use the ${number(group.eligible_count)} that ` +
       `completed with collection closed${overlap}.`;
-    // Say the one reason when there is one: "1 failed" reads, "1 not counted"
-    // sends the reader to the tooltip.
+    // Say the one reason when there is one: "1 not counted" sends the reader to the tooltip.
     const excludedLabel =
       group.failed_count === excludedCount && !group.incomplete_count
         ? `${number(excludedCount)} failed`
@@ -693,20 +569,16 @@ export function timingRows(response: MeasurementSummaryResponse): TimingRow[] {
         .join('|')}`,
       label: operationLabel({
         operation,
-        request_kind: dims.request_kind === null ? null : String(dims.request_kind ?? ''),
-        startup_path: dims.startup_path === null ? null : String(dims.startup_path ?? '') || null,
-        coverage_scope: dims.coverage_scope === null ? null : String(dims.coverage_scope ?? ''),
+        request_kind: String(dims.request_kind ?? ''),
+        startup_path: String(dims.startup_path ?? ''),
+        coverage_scope: String(dims.coverage_scope ?? ''),
       }),
       detail: detail.length ? detail.join(' · ') : null,
       title: Object.entries(dims)
         .map(([name, value]) => `${name}=${value ?? 'not reported'}`)
         .join('\n'),
       samples: group.sample_count,
-      eligible: group.eligible_count,
-      excluded:
-        excludedCount > 0
-          ? { count: excludedCount, label: excludedLabel, title: excludedTitle }
-          : null,
+      excluded: excludedCount > 0 ? { label: excludedLabel, title: excludedTitle } : null,
       min: duration(group.min_us),
       p50: duration(group.p50_us),
       p95: duration(group.p95_us),

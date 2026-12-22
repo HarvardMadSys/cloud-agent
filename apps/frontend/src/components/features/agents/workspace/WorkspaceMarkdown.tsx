@@ -24,8 +24,7 @@ import { workspaceLinkPath } from '@/lib/workspaceLink';
 
 import { looksLikeImage, useWorkspaceImage } from './WorkspaceImage';
 
-/** Where a link in a workspace document goes. */
-export type DocumentLinkTarget =
+type DocumentLinkTarget =
   | { kind: 'anchor'; fragment: string }
   | { kind: 'file'; path: string }
   | { kind: 'external'; href: string };
@@ -33,7 +32,7 @@ export type DocumentLinkTarget =
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const UNSAFE = /[\u0000-\u001f\u007f\\]/;
 
-/** A link's path, without its query or fragment and decoded; null when it is no plain path. */
+/** Decoded, without its query or fragment; null when it is no plain path. */
 function linkPathPart(href: string): string | null {
   if (href !== href.trim() || UNSAFE.test(href)) return null;
   try {
@@ -45,10 +44,9 @@ function linkPathPart(href: string): string | null {
 }
 
 /**
- * A relative link's workspace path, read from the folder of the document at
- * `from` as GitHub reads it: `/` starts at the repository, and `..` may not
- * leave it. A sandbox path (`/workspace/…`) names the checkout wherever the
- * document is.
+ * A relative link's workspace path, from the folder of the document at `from` as GitHub reads it:
+ * `/` starts at the repository, and `..` may not leave it. A sandbox path (`/workspace/…`) names
+ * the checkout wherever the document is.
  */
 export function documentLinkPath(from: string, href: string): string | null {
   // The sandbox path reader decodes the link itself, once.
@@ -91,7 +89,6 @@ export function headingSlug(text: string): string {
     .replace(/ /g, '-');
 }
 
-/** The part of a hast node this module reads and writes. */
 interface HastNode {
   type: string;
   tagName?: string;
@@ -109,11 +106,9 @@ function textOf(node: HastNode): string {
 }
 
 /**
- * Ready a document's tree. Each heading gets GitHub's anchor, numbered when it
- * repeats, as `data-slug` and not as an `id` that could collide with the
- * page's own. An HTML comment is dropped, as GitHub drops it, and a `<br>`
- * breaks its line. Any other HTML stays text: nothing a repository writes runs
- * here.
+ * Each heading gets GitHub's anchor, numbered when it repeats, as `data-slug`: an `id` could
+ * collide with the page's own. An HTML comment is dropped and a `<br>` breaks its line, as on
+ * GitHub. Any other HTML stays text: nothing a repository writes runs here.
  */
 function rehypeWorkspaceDocument() {
   return (tree: HastNode) => {
@@ -249,10 +244,9 @@ function RepositoryImage({
 }
 
 /**
- * An image. One the repository holds is shown, read through the workspace. An
- * image anywhere else is never fetched, since its URL is someone else's choice
- * and fetching it would tell them who read the document and when; it is a link
- * to itself instead, as in the conversation.
+ * An image the repository holds is read through the workspace. One anywhere else is never fetched,
+ * since that would tell its host who read the document and when; it is a link to itself instead,
+ * as in the conversation.
  */
 function DocumentImage({ src, alt }: Props<'img'>) {
   const t = useT();
@@ -300,8 +294,8 @@ function classes(own: string, given?: string): string {
   return given ? `${own} ${given}` : own;
 }
 
-// Element defaults are reset by Tailwind's preflight and `prose` is not
-// installed, so every element is styled here, after GitHub's document styles.
+// Tailwind's preflight resets element defaults and `prose` is not installed, so every element is
+// styled here, after GitHub's document styles.
 const COMPONENTS: Components = {
   h1: heading('h1'),
   h2: heading('h2'),
@@ -378,10 +372,8 @@ const COMPONENTS: Components = {
 };
 
 /**
- * A Markdown file from the workspace, rendered as a document the way GitHub
- * renders one: headings with anchors, tables, task lists, highlighted fences
- * and footnotes. A link to `#anchor` moves within it, a relative link opens
- * that file in the workspace, and any other link opens in a new tab.
+ * A link to `#anchor` moves within the document, a relative link opens that file in the workspace,
+ * and any other link opens in a new tab.
  */
 export function WorkspaceMarkdown({
   jobId,
@@ -430,10 +422,8 @@ export function WorkspaceMarkdown({
   );
   return (
     <DocumentLinksContext.Provider value={links}>
-      {/* Relative, so what GFM positions absolutely (the footnotes' sr-only
-          heading) stays inside the scrolling document. Placed against the
-          workspace pane instead, it made the pane overflow, and a link to the
-          end of the document scrolled the whole pane, tab bar and all. */}
+      {/* Relative, so what GFM positions absolutely (the footnotes' sr-only heading) cannot make
+          the workspace pane overflow and scroll. */}
       <article
         ref={container}
         className="relative mx-auto max-w-[60rem] break-words px-6 py-5 text-[14px] leading-[1.7] text-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_[data-slug]]:scroll-mt-12 [&_[id]]:scroll-mt-12"

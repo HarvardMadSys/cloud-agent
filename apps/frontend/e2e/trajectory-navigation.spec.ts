@@ -1,13 +1,7 @@
-import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
+import { box, configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
-// Only a browser lays out the Trajectory's sticky header, its rows and the
-// composer that stays over the list's end, so where a selected row lands is
-// measured here: a step the keys or a link select has to be on screen, not
-// under the composer. The tall window leaves the list room under the
-// execution overview.
-
-/** One stored event of the conversation's first (`source`) or second (`other`) run. */
 function stored(id: number, job: 'source' | 'other', type: string, payload: object) {
   const turn = job === 'source' ? 1 : 2;
   const at = new Date(Date.UTC(2026, 11, 20, 10, 0, id)).toISOString();
@@ -23,7 +17,6 @@ function stored(id: number, job: 'source' | 'other', type: string, payload: obje
   };
 }
 
-/** A call and its result; a failed one says so only in its records. */
 function call(
   id: number,
   job: 'source' | 'other',
@@ -38,7 +31,6 @@ function call(
   ];
 }
 
-/** Two runs of twelve calls; the first fails a pip install, the second a test run. */
 function conversation() {
   const events = [stored(1, 'source', 'message', { text: 'Setting up.', usage_id: 'm1' })];
   for (let index = 0; index < 12; index += 1) {
@@ -71,20 +63,8 @@ function conversation() {
   return events;
 }
 
-async function state(request: APIRequestContext) {
-  return (await request.get('/__fixture/state')).json();
-}
-
-async function box(locator: Locator) {
-  const found = await locator.boundingBox();
-  if (!found) throw new Error('Not laid out');
-  return found;
-}
-
-/** The selected row lies below the list's sticky header and above the composer. */
 async function expectOnScreen(page: Page, row: Locator) {
   await expect(row).toHaveAttribute('aria-current', 'true');
-  // The row scrolls smoothly into place.
   await expect
     .poll(async () => {
       const { y, height } = await box(row);
@@ -100,17 +80,14 @@ const row = (page: Page, key: string) => page.locator(`[data-step-key="${key}"]`
 test.use({ viewport: { width: 1046, height: 1100 } });
 
 test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   const events = conversation();
   const config = {
     jobs: { other: { thread_id: 'thread-source', turn_no: 2, parent_job_id: 'source' } },
     threadEvents: { source: events, other: events },
   };
-  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
+  await configure(request, config);
 });
-test.afterEach(async ({ request }) => {
-  expect((await state(request)).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test('a failed step’s row has a red left edge and tint, and Errors keeps only those', async ({
   page,
@@ -146,7 +123,6 @@ test('the keys move the selection, keep it above the composer, and put it in the
     .getByRole('navigation', { name: 'Run views' })
     .getByRole('button', { name: 'trajectory' })
     .click();
-  // The page has moved on to the newest run's address.
   await expect(page).toHaveURL(/\/other$/);
   await expect(row(page, 'tool:other:2:toolu_11')).toBeVisible();
 
@@ -167,7 +143,6 @@ test('the keys move the selection, keep it above the composer, and put it in the
   await page.keyboard.press('k');
   await expect(row(page, 'user:source')).toHaveAttribute('aria-current', 'true');
 
-  // ? lists the keys; Escape closes that list, then the details, then the fragment goes.
   await page.keyboard.press('?');
   const keys = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
   await expect(keys).toBeVisible();
@@ -200,6 +175,5 @@ test('a link to a step the task does not have goes from the address, with a note
   await expect(page.getByText('The linked step is not in this task.')).toBeVisible();
   await expect(page).toHaveURL(/\/other$/);
   await expect(page.locator('#job-inspector-pane [data-inspector-close]')).toHaveCount(0);
-  // The page read every step before it gave up on the link.
   await expect(page.locator('[data-step-key]')).toHaveCount(28);
 });

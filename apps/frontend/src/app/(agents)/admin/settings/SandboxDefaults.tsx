@@ -1,8 +1,7 @@
 'use client';
 
-// The sandbox settings set for every server, edited like every other settings
-// card: Edit a section, change its values, review them, then Apply changes. A
-// server's own value, set on the Servers page, still wins over these.
+// The sandbox settings set for every server. A server's own value, set on the Servers page, still
+// wins.
 
 import { useRef, useState } from 'react';
 
@@ -28,11 +27,10 @@ import {
   type InputUnit,
 } from '../hosts/settings';
 import { CHANGED_SINCE_REVIEW, type ReviewOutcome, type ReviewRow } from './ReviewChangesDialog';
-import { EditButton, EditingBadge, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
+import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
 import { SettingHelp } from './SettingHelp';
 import {
   ChangedMark,
-  GROUP_HEAD,
   SAVED_VALUE,
   SETTING_GROUP,
   SETTING_HELP,
@@ -42,19 +40,17 @@ import {
   WasValue,
 } from './settingRows';
 
-/** What a save sends: a value per setting, or null for the deployment default. */
+/** A value per setting, or null for the deployment default. */
 export type SandboxDefaultChanges = Record<string, number | null>;
 
-/** Saves the reviewed changes of the section titled `section`. */
 type OnSave = (changes: SandboxDefaultChanges, section: string) => Promise<ReviewOutcome>;
 
-/** What a review saves, and the saved values it shows as current. */
 interface ReviewedChanges {
   changes: SandboxDefaultChanges;
   current: SandboxDefaultChanges;
 }
 
-/** A field being edited: the amount as typed, in its unit. An empty amount is the default. */
+/** The amount as typed, in its unit. An empty amount is the default. */
 interface Draft {
   amount: string;
   unit: InputUnit | null;
@@ -64,20 +60,19 @@ const INPUT_CLASS =
   'ui-input min-h-11 w-24 shrink-0 px-2 tabular-nums aria-[invalid=true]:border-status-error';
 const UNIT_CLASS = 'ui-input min-h-11 w-20 shrink-0 px-2';
 
-/** The value every server is given, in words. */
 function shownValue(definition: HostSettingDefinition, value: number | null): string {
   return value === null
     ? `Deployment default (${formatSettingValue(definition, definition.default)})`
     : formatSettingValue(definition, value);
 }
 
-/** A saved value as it opens for editing: 7200 s as 2 h, nothing for the default. */
+/** 7200 s opens as 2 h, the default as nothing. */
 function startDraft(definition: HostSettingDefinition, saved: number | null): Draft {
   const unit = unitFor(definition, saved ?? definition.default);
   return { amount: saved === null ? '' : amountIn(saved, unit), unit };
 }
 
-/** What a draft saves: a value, null for the default, or why it cannot be saved. */
+/** A value, null for the default, or why it cannot be saved. */
 function draftValue(
   definition: HostSettingDefinition,
   draft: Draft,
@@ -87,7 +82,6 @@ function draftValue(
     : parseSettingInput(definition, draft.amount, draft.unit);
 }
 
-/** What lowering a value cuts short, if anything. */
 function shortening(
   definition: HostSettingDefinition,
   saved: number | null,
@@ -112,7 +106,6 @@ function reviewRow(
   };
 }
 
-/** The values set for every server, each with how far it has reached. */
 export default function SandboxDefaults({
   definitions,
   values,
@@ -169,7 +162,6 @@ export default function SandboxDefaults({
   );
 }
 
-/** One section of the defaults, edited and reviewed as a whole. */
 function SectionEditor({
   section,
   values,
@@ -208,9 +200,8 @@ function SectionEditor({
     editing && (changed.length > 0 || Object.values(errors).some(Boolean)),
     onPendingChange,
   );
-  // The page reads the values again every 30 seconds. Once another
-  // administrator has saved a setting the review shows, applying it would
-  // overwrite a value the reviewer has not seen.
+  // The page reads the values again every 30 seconds. Applying over a value another administrator
+  // saved since would overwrite one the reviewer has not seen.
   const stale = Object.entries(review.review?.payload.current ?? {}).some(
     ([key, value]) => saved(key) !== value,
   );
@@ -251,24 +242,21 @@ function SectionEditor({
 
   return (
     <div className="mt-7 first:mt-0">
-      <div className={GROUP_HEAD}>
-        <div className="flex min-w-0 flex-wrap items-baseline gap-2.5">
-          <h3 id={headingId} className={SECTION_HEADING}>
-            {section.title}
-          </h3>
-          {editing && <EditingBadge />}
-        </div>
-        <EditButton
-          buttonRef={editButton}
-          label={`Edit ${section.title}`}
-          disabled={busy || editing}
-          hidden={editing}
-          onClick={() => {
-            setEditing(true);
-            requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('input')?.focus());
-          }}
-        />
-      </div>
+      <CardHeading
+        editing={editing}
+        canEdit
+        busy={busy}
+        editLabel={`Edit ${section.title}`}
+        editButton={editButton}
+        onEdit={() => {
+          setEditing(true);
+          requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('input')?.focus());
+        }}
+      >
+        <h3 id={headingId} className={SECTION_HEADING}>
+          {section.title}
+        </h3>
+      </CardHeading>
       <form
         ref={form}
         noValidate
@@ -326,7 +314,6 @@ function SectionEditor({
   );
 }
 
-/** One setting: what it is, how far its value has reached, and the value or its editor. */
 function DefaultRow({
   definition,
   values,
@@ -344,7 +331,6 @@ function DefaultRow({
   editing: boolean;
   busy: boolean;
   draft: Draft;
-  /** Whether the draft is another value than the saved one. */
   changed: boolean;
   error: string | undefined;
   onDraft: (draft: Draft) => void;
@@ -402,10 +388,7 @@ function DefaultRow({
   );
 }
 
-/**
- * An amount and its unit: 8 h, not 28800. Sent in the setting's own seconds,
- * MiB or millicores. Emptied, the setting goes back to the deployment default.
- */
+/** Emptied, the setting goes back to the deployment default. */
 function AmountEditor({
   id,
   definition,
@@ -448,7 +431,7 @@ function AmountEditor({
         {units.length > 0 && (
           <Select
             aria-label={`${label} unit`}
-            // With no unit chosen yet, the field shows the first, as a native select did.
+            // With no unit chosen yet, the field shows the first.
             value={draft.unit ?? units[0]}
             onValueChange={(unit) => onDraft({ ...draft, unit })}
             disabled={busy}

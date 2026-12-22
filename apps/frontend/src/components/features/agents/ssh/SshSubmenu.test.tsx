@@ -54,7 +54,6 @@ describe('SshSubmenu', () => {
     expect(row('lab').getByText('Not checked')).toBeInTheDocument();
     expect(row('db').getByText('Check failed')).toBeInTheDocument();
     expect(row('db').queryByText('Not checked')).not.toBeInTheDocument();
-    // Neither can be turned on until a check passes.
     expect(row('lab').queryByRole('switch')).not.toBeInTheDocument();
     expect(row('db').queryByRole('switch')).not.toBeInTheDocument();
   });

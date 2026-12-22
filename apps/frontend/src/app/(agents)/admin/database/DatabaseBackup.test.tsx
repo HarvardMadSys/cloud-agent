@@ -13,15 +13,31 @@ vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 
 import { downloadDatabaseBackup, getDatabaseBackupStatus } from '@/lib/api/adminDatabase';
 import { saveFile } from '@/lib/saveFile';
-import { DatabaseBackup } from './DatabaseBackup';
+import {
+  DatabaseBackupButton,
+  DatabaseBackupNotes,
+  DatabaseBackupResult,
+  useDatabaseBackup,
+} from './DatabaseBackup';
 
 const status = vi.mocked(getDatabaseBackupStatus);
 const download = vi.mocked(downloadDatabaseBackup);
 const save = vi.mocked(saveFile);
 const onDenied = vi.fn();
 
+function Backup() {
+  const backup = useDatabaseBackup(onDenied);
+  return (
+    <>
+      <DatabaseBackupButton backup={backup} />
+      <DatabaseBackupResult backup={backup} />
+      <DatabaseBackupNotes backup={backup} />
+    </>
+  );
+}
+
 function show() {
-  render(<DatabaseBackup trackRequest={() => () => undefined} onDenied={onDenied} />);
+  render(<Backup />);
 }
 
 beforeEach(() => {

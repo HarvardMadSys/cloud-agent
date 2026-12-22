@@ -6,17 +6,12 @@ import { useT } from '@/components/providers';
 import { forgetKeptSignIn, type KeptSignIn, listKeptSignIns } from '@/lib/api/subscriptionLogins';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 
-/** The `data-focus` of the line that says none is kept now, and of each Forget. */
 const NONE = 'none';
 const forgetOf = (runtime: string) => `forget:${runtime}`;
 
 /**
- * The agents whose sign-in this deployment keeps for the owner across their
- * chats: a section with one row each, Forget as the row's button. Nothing at
- * all where none is kept, or where the list cannot be read: the section is
- * only ever the way to forget one, and a chat's Terminal tab says when a
- * sign-in is kept. Once it has listed one, it stays when the last is
- * forgotten, to say none is kept now.
+ * The agents whose sign-in this deployment keeps for the owner across chats, each with Forget.
+ * Renders nothing while none was ever listed or the list cannot be read.
  */
 export function KeptSignInsCard() {
   const t = useT();
@@ -32,11 +27,8 @@ export function KeptSignInsCard() {
     return () => controller.abort();
   }, []);
 
-  // Forget is marked aria-disabled while a sign-in is forgotten, not disabled:
-  // a browser takes focus from a disabled button, the one just pressed. Once
-  // its row is gone, focus moves to the next row's Forget, else the one
-  // before, else the line that says none is kept: the `data-focus` named here.
-  // Focus the owner moved elsewhere meanwhile stays.
+  // Forget is aria-disabled, not disabled, so it keeps focus. Once its row is gone, focus moves to
+  // the `data-focus` named here, unless the owner moved it.
   const card = useRef<HTMLDivElement>(null);
   const [refocus, setRefocus] = useState<string | null>(null);
   useEffect(() => {

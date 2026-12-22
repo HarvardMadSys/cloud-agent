@@ -2,7 +2,7 @@
 
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { McpAddDialog, type McpAddMode } from './McpAddDialog';
+import { McpAddDialog } from './McpAddDialog';
 import {
   authorizeMcpConnection,
   disconnectMcpConnection,
@@ -45,12 +45,11 @@ function capabilitySummary(counts: CapabilityCounts): string {
   return parts.join(' · ') || 'No tools discovered';
 }
 
-/** What kind of server this is, in the owner's words: never where it is placed. */
+/** In the owner's words: never where it is placed. */
 function connectionKind(location: string): string {
   return location === 'remote' ? 'Online service' : 'Program';
 }
 
-/** The one line under a server's name on its card. */
 function cardSummary(connection: McpConnectionApi, active: boolean): string {
   if (active) return capabilitySummary(connection);
   if (connection.location === 'sandbox') {
@@ -80,7 +79,6 @@ const BUTTON = `ui-button ui-button-secondary min-h-8 ${COARSE}`;
 const QUIET = `ui-button ui-button-ghost min-h-8 ${COARSE}`;
 const ICON = `ui-icon-button ui-button-ghost min-h-8 min-w-8 ${COARSE} [@media(pointer:coarse)]:min-w-11`;
 
-/** What a server is, as plain lines, and the two ways to end or renew its sign-in. */
 function ServerDetails({
   id,
   connection,
@@ -147,7 +145,6 @@ function ServerDetails({
   );
 }
 
-/** A server list with one next action, automatic discovery, and optional details. */
 export function McpConnectionsSection({
   authorizationResult,
 }: {
@@ -158,7 +155,7 @@ export function McpConnectionsSection({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<Set<number>>(new Set());
-  const [adding, setAdding] = useState<McpAddMode | null>(null);
+  const [adding, setAdding] = useState(false);
   const [clientIdFor, setClientIdFor] = useState<{
     id: number;
     message: string;
@@ -262,12 +259,14 @@ export function McpConnectionsSection({
     setError(null);
     setNotice(null);
     try {
-      // The user explicitly chose Sign in after discovering that this URL
-      // needs OAuth. Do not change static-token connections on their behalf.
+      // The user chose Sign in after learning that this URL needs OAuth. Static-token connections
+      // are not changed on their behalf.
       if (connection.auth_kind === 'none') await enableMcpOAuth(connection);
-      const result = suppliedClientSecret
-        ? await authorizeMcpConnection(connection.id, suppliedClientId, suppliedClientSecret)
-        : await authorizeMcpConnection(connection.id, suppliedClientId);
+      const result = await authorizeMcpConnection(
+        connection.id,
+        suppliedClientId,
+        suppliedClientSecret,
+      );
       if (result.authorization_url) {
         setClientSecret('');
         window.location.assign(validateMcpAuthorizationUrl(result.authorization_url));
@@ -289,8 +288,8 @@ export function McpConnectionsSection({
       await load();
     } catch (cause: unknown) {
       setError(failureText(cause, 'Could not start sign-in.'));
-      // A successful auth-kind update may precede a failed discovery request.
-      // Refresh its revision so a retry does not use the stale config fence.
+      // A successful auth-kind update may precede a failed discovery request: refresh its revision
+      // so a retry does not use the stale one.
       await load().catch(() => undefined);
     } finally {
       setBusy(new Set());
@@ -298,7 +297,7 @@ export function McpConnectionsSection({
   }
 
   async function added(connections: McpConnectionApi[]) {
-    setAdding(null);
+    setAdding(false);
     setData((current) => ({
       connections: [
         ...connections,
@@ -373,11 +372,10 @@ export function McpConnectionsSection({
         title="MCP servers"
         description="Connect once. Enabled servers are available automatically in your tasks."
         action={
-          // JSON configuration is a tab of the same dialog.
           <button
             type="button"
             disabled={loading || busy.size > 0}
-            onClick={() => setAdding('servers')}
+            onClick={() => setAdding(true)}
             className={BUTTON}
           >
             Add server
@@ -552,10 +550,8 @@ export function McpConnectionsSection({
                 }
               >
                 <StatusText tone={tone}>{state}</StatusText>
-                {/* This button and the switch are marked aria-disabled while a
-                    server is checked or switched, not disabled: a browser
-                    takes focus from a disabled control, and these are the
-                    ones the owner just pressed. */}
+                {/* This button and the switch are aria-disabled while a server is checked or
+                    switched, not disabled, so the one just pressed keeps focus. */}
                 {enabled && connection.status !== 'disabled' ? (
                   <button
                     type="button"
@@ -610,8 +606,7 @@ export function McpConnectionsSection({
       {adding ? (
         <McpAddDialog
           templates={data?.templates ?? []}
-          initialMode={adding}
-          onClose={() => setAdding(null)}
+          onClose={() => setAdding(false)}
           onAdded={(connections) => void added(connections)}
         />
       ) : null}

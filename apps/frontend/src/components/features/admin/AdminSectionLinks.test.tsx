@@ -58,10 +58,8 @@ describe('AdminSectionLinks', () => {
     expect(overview).toHaveAttribute('aria-current', 'page');
   });
 
-  it('marks a turn page as Activity, and none when no section is current', () => {
-    const { rerender } = render(<AdminSectionLinks current="runs" layout="list" />);
-    expect(screen.getByRole('link', { name: 'Activity' })).toHaveAttribute('aria-current', 'page');
-    rerender(<AdminSectionLinks current={null} layout="list" />);
+  it('marks no link when no section is current', () => {
+    render(<AdminSectionLinks current={null} layout="list" />);
     for (const link of screen.getAllByRole('link')) {
       expect(link).not.toHaveAttribute('aria-current');
     }

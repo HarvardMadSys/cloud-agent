@@ -1,7 +1,6 @@
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import { runnerHost } from '@/test/runnerHost';
 
-/** A runner host the measurement tests list: Kata, two slots, seen two seconds ago. */
 export function host(overrides: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
   return runnerHost({
     host: 'host-a',

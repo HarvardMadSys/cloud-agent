@@ -4,8 +4,7 @@ const { connection } = vi.hoisted(() => ({ connection: vi.fn() }));
 
 vi.mock('server-only', () => ({}));
 vi.mock('next/server', () => ({ connection }));
-// `site.server.ts` wraps its page read in React's RSC `cache`, which this
-// suite's React 18 lacks outside a Server Component render.
+// React's RSC `cache` is missing from this suite's React 18.
 vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react')>()),
   cache: <T>(reader: T): T => reader,

@@ -1,10 +1,3 @@
-// A conversation's Trajectory view and the inspector beside it: the execution
-// overview and its time breakdown, the step list, one step's details, and one
-// turn's run details.
-//
-// A value that was not recorded says so rather than being guessed, and a
-// timing read from message arrival is marked as approximate.
-
 export const trajectoryEn = {
   'trajectory.region': 'Trajectory',
   'trajectory.noEvents':
@@ -28,17 +21,12 @@ export const trajectoryEn = {
   'trajectory.span': '{label} ({kind}, step {step})',
   'trajectory.spanTitle': '{label} ({kind})',
   'trajectory.spanPartial': 'Its start or its end is not recorded.',
-  // What kind of step a mark stands for, lowercase inside the span and
-  // spanTitle frames. `stepDetails.kind.*` is the capitalized word for the
-  // inspector's heading: merging the two would change English labels.
+  // Lowercase inside the span frames; `stepDetails.kind.*` is the capitalized word.
   'trajectory.kind.user': 'user',
   'trajectory.kind.assistant': 'assistant',
   'trajectory.kind.tool': 'tool',
   'trajectory.kind.event': 'event',
-  // The names the trajectory gives a step itself. A tool's own name, an event
-  // type or a protocol method is shown as recorded instead.
   'trajectory.label.user': 'User message',
-  // A message the owner sent into the running turn with Steer now.
   'trajectory.label.steer': 'Steer message',
   'trajectory.label.assistant': 'Assistant message',
   'trajectory.label.thinking': 'Thinking',
@@ -46,24 +34,18 @@ export const trajectoryEn = {
   'trajectory.label.emptyAssistant': 'Empty assistant record',
   'trajectory.label.toolResult': 'Tool result',
   'trajectory.label.runtimeRecords': 'Runtime records',
-  // Codex's shell command, which it records as `commandExecution`.
+  // Codex records its shell command as `commandExecution`.
   'trajectory.label.shell': 'Shell',
-  // A call whose record names no tool.
   'trajectory.label.unnamedTool': 'tool',
-  // The step that ends an attempt with failed tool calls: how its run ended,
-  // from the turn's row, or what it counts while the row does not say.
   'trajectory.label.runCompleted': 'Completed',
   'trajectory.label.runFailed': 'Failed',
   'trajectory.label.runStopped': 'Stopped by you',
   'trajectory.label.runCancelled': 'Cancelled',
   'trajectory.label.toolErrors': 'Tool errors',
-  // The count beside it: calls a completed run went on past, or calls that failed.
   'trajectory.outcome.recovered.one': '{count} recovered tool error',
   'trajectory.outcome.recovered.other': '{count} recovered tool errors',
   'trajectory.outcome.failedCalls.one': '{count} tool call failed',
   'trajectory.outcome.failedCalls.other': '{count} tool calls failed',
-  // A step's type: the overview's lane, the chip that keeps it, and the badge
-  // of its rows (user, assistant, tool) share these names.
   'trajectory.lane.input': 'User',
   'trajectory.lane.model': 'Assistant',
   'trajectory.lane.tools': 'Tools',
@@ -76,7 +58,6 @@ export const trajectoryEn = {
   'trajectory.allAgents': 'All agents',
   'trajectory.inRange': '{count} of {total} · Clear',
   'trajectory.matching': '{count} of {total}',
-  // Read to screen readers before a dimmed row beside a match.
   'trajectory.contextRow': 'Context, not a match: ',
   'trajectory.newSteps.one': '{count} new step',
   'trajectory.newSteps.other': '{count} new steps',
@@ -84,15 +65,11 @@ export const trajectoryEn = {
   'trajectory.runDetails': 'Run details ›',
   'trajectory.delegated': '↳ Subagent',
   'trajectory.delegatedTitle': 'Activity recorded from a delegated agent',
-  // The mark of a message sent into the running turn, in the step list and on
-  // its bubble in Chat. The step is the agent's step it arrived during, as the
-  // trajectory numbers the turn's steps.
   'trajectory.steer': 'Steer',
   'trajectory.steerDuringStep': 'Steer · during step {step}',
   'trajectory.steerTitle': 'Sent while the turn ran',
   'trajectory.steerDuringStepTitle':
     "Sent while the turn ran. It arrived during step {step} of the turn's trajectory.",
-  // Who a step came from; the badge capitalizes it.
   'trajectory.actor.user': 'user',
   'trajectory.actor.assistant': 'assistant',
   'trajectory.actor.tool': 'tool',
@@ -102,7 +79,6 @@ export const trajectoryEn = {
   'trajectory.actor.workspace': 'workspace',
   'trajectory.generatingText': 'Generating…',
   'trajectory.noText': '(no text recorded)',
-  // A task-list call's row, in place of its arguments as JSON.
   'trajectory.task.created': 'Added to-do · {subject}',
   'trajectory.task.createdNumbered': 'Added to-do #{id} · {subject}',
   'trajectory.task.movedTo': 'To-do #{id} → {status}',
@@ -113,29 +89,21 @@ export const trajectoryEn = {
   'trajectory.task.status.inProgress': 'In progress',
   'trajectory.task.status.completed': 'Done',
   'trajectory.task.status.deleted': 'Removed',
-  // A to-do's steps under one header. The unnamed one's words were not recorded.
   'trajectory.section.unnamed': 'To-do {id}',
   'trajectory.section.failed': '{count} failed',
-  // Calls of one tool in a row, by one message, folded under one line.
   'trajectory.group.calls': '{count} calls',
-  // With a search or filter on: the section's steps that match it.
   'trajectory.section.matching': '{count} of {total} steps',
-  // Beside To-dos, above the checklist below a run's prompt.
   'trajectory.plan.done': '{done} of {total} done',
-  // The card a run with to-dos ends with, under the outcome's name.
   'trajectory.outcomeCard.region': 'Run outcome',
   'trajectory.outcomeCard.finalMessage': 'Final message',
   'trajectory.outcomeCard.lastMessage': 'Last message',
   'trajectory.outcomeCard.showMore': 'Show more',
   'trajectory.outcomeCard.showLess': 'Show less',
   'trajectory.outcomeCard.openStep': 'Open step ›',
-  // An assistant step that wrote no text and only made calls.
   'trajectory.callsOnly.one': 'Called a tool',
   'trajectory.callsOnly.other': 'Called {count} tools',
   'trajectory.noOutput': '(no output)',
   'trajectory.failed': 'Failed',
-  // A call whose runtime answered that it had nothing to do, such as an edit
-  // that would change nothing: no failure, so it is said in grey.
   'trajectory.skipped': 'Skipped',
   'trajectory.generating': 'Generating',
   'trajectory.waiting': 'Waiting',
@@ -143,17 +111,12 @@ export const trajectoryEn = {
   'trajectory.noSteps':
     'No execution steps recorded yet. Runtime records for a run are in Run details.',
   'trajectory.noMatch': 'No step matches “{query}”.',
-  // The chips above the list, which keep failed steps or one lane, beside the
-  // search. A lane's chip has the lane's name.
   'trajectory.filter.label': 'Show only',
   'trajectory.filter.errors': 'Errors',
-  // The Other chip's and lane's tooltip, which says what it holds.
   'trajectory.filter.otherTitle':
     'Run outcomes, runtime events and recorded context: every step that is not a message from you, an assistant step or a tool call',
   'trajectory.noFilterMatch': 'No step matches this filter.',
-  // What `c` copies, in the `stepDetails.copied` frame.
   'trajectory.stepRecords': 'Step records',
-  // The Trajectory tab's single keys, listed by `?` and in Settings.
   'trajectory.keys.title': 'Keyboard shortcuts',
   'trajectory.keys.note':
     'These keys work in the Trajectory tab while focus is outside a text field.',
@@ -177,17 +140,12 @@ export const trajectoryEn = {
   'trajectory.keys.help': 'Show these shortcuts',
   'trajectory.keys.close': 'Close',
   'trajectory.keys.escape': 'Close this list, then the step details',
-  // Said once the page has read every step and none matches the address's step link.
   'trajectory.linkMissing': 'The linked step is not in this task.',
   'trajectory.time.title': 'Time breakdown',
   'trajectory.time.none': 'Timing not recorded yet.',
-  // The one length of a conversation's runs, which Context and the line under
-  // the composer show too, under Run details' name for a run's length. Tool
-  // time and other work are its parts.
   'trajectory.time.execution': 'Elapsed',
   'trajectory.time.tools': 'Using tools',
   'trajectory.time.other': 'Other work',
-  // The parts of Elapsed, in the folded overview's tooltip.
   'trajectory.time.split': 'Using tools {tools} · Other work {other}',
   'trajectory.time.approximate':
     'Some tool calls are timed from messages, including event-processing delay.',
@@ -215,7 +173,6 @@ export const trajectoryEn = {
   'stepDetails.close': 'Close details',
   'stepDetails.closeTitle': 'Close details (Esc)',
   'stepDetails.copyLink': 'Copy link to step',
-  // What Copy link copies, in the `stepDetails.copied` frame.
   'stepDetails.stepLink': 'Step link',
   'stepDetails.runTurn': 'Run {turn}',
   'stepDetails.runDetails': 'Run details',
@@ -289,7 +246,6 @@ export const trajectoryEn = {
   'stepDetails.attemptRunning': 'This call was issued on an attempt that is still running.',
   'stepDetails.attemptEnded':
     'The attempt that issued this call has ended without storing a result.',
-  'stepDetails.tool': 'Tool',
   'stepDetails.hierarchy': 'Hierarchy',
   'stepDetails.assistantMessage': 'Assistant message ›',
   'stepDetails.step': 'Step {step}',

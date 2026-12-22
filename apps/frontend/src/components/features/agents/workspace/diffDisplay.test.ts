@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { toDiffFileDetails } from '../adapt/diff';
 import { diffDisplay } from './diffDisplay';
 
-/** The one file a patch names, as the diff views draw it. */
 function shown(...patch: string[]) {
   const [file] = toDiffFileDetails(patch.join('\n'));
   return diffDisplay(file);

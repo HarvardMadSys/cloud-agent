@@ -134,12 +134,7 @@ async function drop(...entries: unknown[]) {
 }
 
 beforeEach(() => {
-  vi.mocked(uploadAttachment).mockImplementation(async (_file, path) => ({
-    id: 12,
-    path: path!,
-    size_bytes: 4,
-    content_type: 'text/plain',
-  }));
+  vi.mocked(uploadAttachment).mockImplementation(async () => ({ id: 12 }));
 });
 
 afterEach(() => {

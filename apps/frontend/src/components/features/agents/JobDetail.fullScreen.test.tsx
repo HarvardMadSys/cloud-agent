@@ -92,9 +92,7 @@ const RUNNING: AgentJob = {
 };
 
 beforeEach(() => {
-  vi.mocked(cancelAgentJob)
-    .mockReset()
-    .mockResolvedValue({ id: 'ajob_full', state: 'running', cancel_requested: true });
+  vi.mocked(cancelAgentJob).mockReset().mockResolvedValue({ id: 'ajob_full' });
   vi.mocked(getAgentJobFiles)
     .mockReset()
     .mockResolvedValue({ path: '', kind: 'directory', entries: [] });

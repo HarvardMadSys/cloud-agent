@@ -1,6 +1,4 @@
 'use client';
-// Sandboxes name each sandbox's host by its server, as Admin → Servers does,
-// and link to that server there. A host no server claims keeps its id.
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { getServerNames, type ServerName } from '@/lib/api/serverNames';
@@ -14,21 +12,17 @@ export function useServerNames(): Map<string, ServerName> {
       try {
         const next = await getServerNames(controller.signal);
         if (next && !controller.signal.aborted) setNames(next);
-      } catch {
-        // Names are a convenience: the host ids stay as they were.
-      }
+      } catch {}
     })();
     return () => controller.abort();
   }, []);
   return names;
 }
 
-/** Where Admin → Servers opens one server's panel. */
 export function serverHref(allocationId: string): string {
   return `/admin/hosts?server=${encodeURIComponent(allocationId)}`;
 }
 
-/** A sandbox's host: its server's name linking to that server, with the host id in the tooltip. */
 export function HostName({
   host,
   server,

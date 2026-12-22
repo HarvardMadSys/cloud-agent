@@ -1,19 +1,14 @@
 import { type Page } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
-
-// An admin page in the production build while the service cannot confirm the
-// session: the admin sections stay, the page tries again by itself and opens
-// when the service answers, all without a reload.
 
 const ADMIN = {
   id: 'browser-owner',
   agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
 };
 
-/** The session read fails as `failure` says until `service.up`. */
 async function sessionRead(page: Page, failure: 'no answer' | 503 | 403) {
   const service = { up: false, reads: 0 };
-  // The admin pages' own reads are not part of this test.
   await page.route('**/api/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
   );
@@ -33,7 +28,6 @@ async function sessionRead(page: Page, failure: 'no answer' | 503 | 403) {
 
 const sections = (page: Page) => page.getByRole('navigation', { name: 'Admin sections' });
 
-/** Marks the document, so a test can tell it was never reloaded. */
 const mark = (page: Page) =>
   page.evaluate(() => document.documentElement.setAttribute('data-kept', ''));
 const kept = (page: Page) =>
@@ -41,13 +35,7 @@ const kept = (page: Page) =>
 
 test.use({ viewport: { width: 1100, height: 760 } });
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test('the sections stay while the service is down, and the page opens by itself', async ({
   page,
@@ -62,7 +50,6 @@ test('the sections stay while the service is down, and the page opens by itself'
   );
   await mark(page);
 
-  // The sections still lead to the other pages.
   await sections(page).getByRole('link', { name: 'Audit log' }).click();
   await expect(page).toHaveURL(/\/admin\/audit$/);
   await expect(sections(page).getByRole('link', { name: 'Audit log' })).toHaveAttribute(
@@ -99,7 +86,6 @@ test('a refused session offers sign-in and does not try again by itself', async 
     '/login?return_to=%2Fadmin%2Fusage',
   );
   await expect(sections(page)).toBeVisible();
-  // Longer than the first automatic wait of a service that cannot be reached.
   await page.waitForTimeout(2_500);
   expect(service.reads).toBe(1);
 });

@@ -12,7 +12,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { BUTTON, FIELD, PRIMARY, SshDialogFrame } from './SshDialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-/** Add a server, or change one; changing how to reach it sends it back to checking. */
+/** Changing how to reach a server sends it back to checking. */
 export function SshServerDialog({
   server,
   onClose,

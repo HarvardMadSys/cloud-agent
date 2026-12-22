@@ -130,7 +130,6 @@ describe('AgentsSidebar layout', () => {
     const sidebar = document.getElementById('agents-sidebar')!;
     expect(sidebar).toHaveStyle({ width: '288px' });
 
-    // The account menu closes the list, in place of separate settings and documentation links.
     const archived = within(sidebar).getByRole('link', { name: 'Archived' });
     const account = within(sidebar).getByTestId('account-menu');
     expect(
@@ -149,8 +148,6 @@ describe('AgentsSidebar layout', () => {
     expect(localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY)).toBe('360');
   });
 
-  // Beside the page the list is the window's top-left corner: it has the
-  // app's name and the toggle, since the shell has no header then.
   it('opens with the app name and the toggle the shell hands it, then New task', async () => {
     render(<AgentsSidebar headerAction={<button type="button">Fold</button>} />);
     const sidebar = within(document.getElementById('agents-sidebar')!);
@@ -178,9 +175,8 @@ describe('AgentsSidebar layout', () => {
     const view = render(<AgentsSidebar />);
     const label = screen.getByText('Projects');
     expect(label).toHaveClass('text-[12px]', 'font-medium', 'text-muted');
-    expect(label).not.toHaveClass('uppercase', 'ui-section-label');
+    expect(label).not.toHaveClass('uppercase');
 
-    // The header has one button for search and for the view, and New project.
     const header = label.parentElement!;
     const search = () => screen.getByRole('button', { name: 'Search and filter tasks' });
     expect(
@@ -194,7 +190,6 @@ describe('AgentsSidebar layout', () => {
     expect(search()).toHaveAttribute('aria-expanded', 'false');
     expect(search()).not.toHaveClass('text-foreground');
 
-    // With search open the view menu is beside the field, in sight at rest.
     fireEvent.click(search());
     expect(search()).toHaveAttribute('aria-expanded', 'true');
     const options = () => screen.getByRole('button', { name: 'View options' });
@@ -206,8 +201,6 @@ describe('AgentsSidebar layout', () => {
     expect(options().className).not.toMatch(/opacity-0/);
     expect(options()).not.toHaveClass('text-foreground');
 
-    // A view that is not the default one draws both buttons in the foreground
-    // ink, and the search button keeps it while the panel is closed.
     fireEvent.click(options());
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'In one list' }));
     expect(options()).toHaveClass('text-foreground');
@@ -370,7 +363,6 @@ describe('AgentsSidebar project tree', () => {
     expect(newTask).toHaveAttribute('href', '/?repo=murphy%2FhybridInference');
     expect(project).not.toContainElement(newTask);
 
-    // The quiet project is a folder of its own, closed, with its rows unloaded.
     const quiet = screen.getByRole('button', { name: /sglang/ });
     expect(quiet).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('Profile the scheduler')).not.toBeInTheDocument();
@@ -419,7 +411,6 @@ describe('AgentsSidebar project tree', () => {
       ).toBeInTheDocument(),
     );
 
-    // A pinned row's menu offers Unpin, and an unpinned row's offers Pin.
     chooseRowAction('Add Git terminal', 'Unpin task');
 
     await waitFor(() => expect(mocks.unpinAgentJob).toHaveBeenCalledWith('hi-2'));

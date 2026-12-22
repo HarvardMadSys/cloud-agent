@@ -15,7 +15,7 @@ import {
 import { getAgentConfig, listAgentConversations, type AgentConfigApi } from '@/lib/api/agents';
 
 import { MODEL_CONNECTIONS_CHANGED } from './composer/modelConnectionEvents';
-import { isSubscriptionId, modelSetupRequired } from './composer/providedModels';
+import { isSubscriptionId } from './composer/providedModels';
 
 // First-run guidance: who gets it, how far along they are, and where it may
 // speak — decided once, for the whole app.
@@ -76,7 +76,7 @@ export function firstRunSteps(config: AgentConfigApi, started = false): FirstRun
   // to run on too, though `model_connection_required` counts no plan.
   if (config.model_connections_enabled === true) {
     const done =
-      !modelSetupRequired(config) || isSubscriptionId(config.default_model_connection_id);
+      !config.model_connection_required || isSubscriptionId(config.default_model_connection_id);
     const enable = !done && config.disabled_model_connections > 0;
     steps.push(enable ? { id: 'model', done, enable: true } : { id: 'model', done });
   }

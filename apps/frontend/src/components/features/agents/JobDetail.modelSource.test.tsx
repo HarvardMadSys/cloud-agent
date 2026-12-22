@@ -61,7 +61,6 @@ const OTHER = 'mconn_fedcba9876543210fedcba9876543210';
 const CONFIG: AgentConfigApi = agentConfig({
   repos: ['owner/repository'],
   runtimes: ['codex'],
-  runtime_reasoning_efforts: { codex: ['high'] },
   model_connections_enabled: true,
   model_connections: [
     {

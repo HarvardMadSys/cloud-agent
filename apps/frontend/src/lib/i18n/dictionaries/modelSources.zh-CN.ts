@@ -1,6 +1,3 @@
-// The Chinese for `./modelSources.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { modelSourcesEn } from './modelSources';
 
 export const modelSourcesZhCN: Record<keyof typeof modelSourcesEn, string> = {

@@ -1,12 +1,7 @@
 import type { AgentRunnerHost } from '@/lib/api/admin';
 
-/**
- * An online, enrolled host as the control plane sends it: unmeasured, with no
- * executor count, setting or warning of its own.
- */
 export function runnerHost(overrides: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
   return {
-    drain_fence_epoch: '00000000-0000-0000-0000-000000000001',
     host: 'runner-a',
     active: false,
     first_seen_at: '2026-09-11T12:00:00Z',
@@ -15,16 +10,13 @@ export function runnerHost(overrides: Partial<AgentRunnerHost> = {}): AgentRunne
     status: 'online',
     enrolled: true,
     labels: {},
-    capabilities: [],
     slots_total: 3,
     slots_used: 0,
     slots_desired: null,
     launch_error: null,
     runner_version: null,
-    sandbox_manager_url: null,
     last_heartbeat_at: null,
     sandbox_runtime: null,
-    sandbox_image_digest: null,
     runtime_versions: null,
     runtime_versions_available: null,
     capacity_epoch: null,

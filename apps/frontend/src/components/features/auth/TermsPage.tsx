@@ -1,7 +1,5 @@
 'use client';
-// The deployment's Terms of Service, as HybridInference's /terms page shows
-// its own: the operator's text in a reading column, or a link to where they
-// published it. Laid out like the Team page around it.
+// The deployment's Terms of Service: the operator's text, or a link to where they published it.
 import { useMemo, type ReactNode } from 'react';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { PublicPageFrame } from '@/components/PublicPageFrame';

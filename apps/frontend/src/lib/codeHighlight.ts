@@ -1,9 +1,6 @@
-/** Dependency-free syntax highlighting for the workspace file viewer.
- *
- * A real grammar engine would dwarf the rest of the frontend bundle, so this is
- * a single-pass scanner that classifies the things worth colouring: comments,
- * strings, numbers, keywords and markup tags. Anything it cannot classify stays
- * plain, which always renders correctly — the worst case is a bland preview.
+/**
+ * A dependency-free, single-pass scanner for the workspace file viewer: a real grammar engine would
+ * dwarf the rest of the bundle. What it cannot classify stays plain.
  */
 
 type TokenKind = 'plain' | 'comment' | 'string' | 'number' | 'keyword' | 'tag' | 'attr';
@@ -13,7 +10,6 @@ export interface CodeToken {
   kind: TokenKind;
 }
 
-/** Tailwind text colours per token kind, tuned for the light workspace pane. */
 export const TOKEN_CLASS: Record<TokenKind, string> = {
   plain: '',
   comment: 'text-muted',
@@ -24,18 +20,17 @@ export const TOKEN_CLASS: Record<TokenKind, string> = {
   attr: 'text-amber-700 dark:text-amber-300',
 };
 
-/** Past this size the scan is skipped so a huge preview cannot stall the tab. */
+/** Past this size the scan is skipped, so that a huge preview cannot stall the tab. */
 const MAX_HIGHLIGHT_CHARS = 200_000;
 
 interface LanguageSpec {
   lineComments: readonly string[];
   blockComment?: readonly [string, string];
   quotes: readonly string[];
-  /** Python-style `"""` / `'''` literals, which may span lines. */
+  /** Python-style literals, which may span lines. */
   tripleQuotes?: boolean;
   keywords: ReadonlySet<string>;
   caseInsensitive?: boolean;
-  /** Tag and attribute colouring for HTML/XML/Markdown. */
   markup?: boolean;
 }
 
@@ -158,7 +153,6 @@ const EXTENSIONS: Record<string, SpecName> = {
   rst: 'markup',
 };
 
-/** Files whose whole name — not extension — decides the language. */
 const FILENAMES: Record<string, SpecName> = {
   dockerfile: 'shell',
   makefile: 'shell',
@@ -170,11 +164,7 @@ const FILENAMES: Record<string, SpecName> = {
   '.editorconfig': 'data',
 };
 
-/**
- * `table[key]` when the table itself has that entry. Paths and fence labels
- * are data, and on a plain object `constructor` or `__proto__` would find an
- * Object.prototype member instead of nothing.
- */
+/** Paths and fence labels are data: `constructor` must not find an Object.prototype member. */
 const own = (table: Record<string, SpecName>, key: string): SpecName | undefined =>
   Object.hasOwn(table, key) ? table[key] : undefined;
 
@@ -191,7 +181,6 @@ function specForPath(path: string): LanguageSpec | null {
 const isWordStart = (char: string): boolean => /[A-Za-z_$]/.test(char);
 const isWordChar = (char: string): boolean => /[A-Za-z0-9_$]/.test(char);
 
-/** Index just past the closing quote, or the line/document end if unterminated. */
 function stringEnd(source: string, start: number, quote: string): number {
   let index = start + 1;
   while (index < source.length) {
@@ -308,7 +297,6 @@ function scan(source: string, spec: LanguageSpec): CodeToken[] {
   return tokens;
 }
 
-/** Split tokens — some of which span newlines — into one array per line. */
 function splitLines(tokens: CodeToken[]): CodeToken[][] {
   const lines: CodeToken[][] = [[]];
   for (const token of tokens) {
@@ -325,17 +313,13 @@ function plainLines(source: string): CodeToken[][] {
   return source.split('\n').map((line) => (line ? [{ text: line, kind: 'plain' as const }] : []));
 }
 
-/** Tokenize `source` for display, one token array per line of the file. */
 export function highlightCode(source: string, path: string): CodeToken[][] {
   const spec = specForPath(path);
   if (!spec || source.length > MAX_HIGHLIGHT_CHARS) return plainLines(source);
   return splitLines(scan(source, spec));
 }
 
-/**
- * Fence info strings that are not also file extensions. A harness writes
- * ```python far more often than ```py, and ```console for a shell transcript.
- */
+/** Fence info strings that are not also file extensions. */
 const LANGUAGE_ALIASES: Record<string, SpecName> = {
   javascript: 'js',
   typescript: 'js',
@@ -357,7 +341,6 @@ const LANGUAGE_ALIASES: Record<string, SpecName> = {
   dotenv: 'data',
 };
 
-/** Tokenize a fenced code block by the language its fence names. */
 export function highlightFence(source: string, language: string): CodeToken[][] {
   const key = language.trim().toLowerCase();
   const name = own(LANGUAGE_ALIASES, key) ?? own(EXTENSIONS, key);

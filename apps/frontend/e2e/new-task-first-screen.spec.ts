@@ -1,23 +1,15 @@
 import { type Page } from '@playwright/test';
+import { state } from './fixture';
 import { expect, test } from './network-change';
 
-// New task's first screen, measured in a browser: the task box is what the
-// page is for, so under the avatar and the heading it still starts in the top
-// two fifths of a laptop window with its controls and Run above the fold, and
-// a phone shows the whole box on its first screen. The page once put a 220px
-// avatar and a 205px notice about new models above the box, which left 115px
-// of the box in view at 1084 x 685.
-//
-// Everything that can stand above or around the box is on: a first visit (the
-// longer subheading), no GitHub connection, and new models on offer.
+// Everything that can stand above or around the box is on: a first visit, no GitHub connection, and
+// new models on offer.
 
 const FIRST_SCREEN = { width: 1084, height: 685 };
 const PHONE = { width: 414, height: 685 };
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  // The fixture's config, as an owner who has connected nothing would get it.
   await page.route('**/api/v1/agent/config', async (route) => {
     const config = await (await route.fetch()).json();
     await route.fulfill({
@@ -44,11 +36,9 @@ test.beforeEach(async ({ page, request }) => {
       },
     }),
   );
-  // No conversation yet: a first visit.
   await page.route('**/api/v1/agent/conversations?*', (route) =>
     route.fulfill({ json: { conversations: [], next_cursor: null } }),
   );
-  // A temporary workspace reads the account's global environment.
   await page.route('**/api/v1/agent/environment-globals', (route) =>
     route.fulfill({
       json: {
@@ -67,9 +57,9 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-  expect(state.creates).toEqual([]);
+  const seen = await state(request);
+  expect(seen.unknown).toEqual([]);
+  expect(seen.creates).toEqual([]);
 });
 
 async function arrive(page: Page) {
@@ -77,7 +67,6 @@ async function arrive(page: Page) {
   const box = page.getByRole('textbox', { name: 'What shall we build?' });
   await expect(box).toBeVisible();
   await expect(box).toHaveAttribute('placeholder', 'Describe a task');
-  // Marked once the offer is read: the last thing that could change the first screen.
   await expect(
     page.getByRole('button', { name: 'Agent, model and reasoning' }),
   ).toHaveAccessibleDescription(/ 3 new models available$/);
@@ -102,9 +91,6 @@ test('the task box starts in the top two fifths of a laptop window, Run above th
   }
   const composer = (await page.locator('.ui-composer').boundingBox())!;
   expect(composer.y + composer.height).toBeLessThanOrEqual(FIRST_SCREEN.height);
-  // The new models are a dot on the run settings chip, with nothing below the
-  // box for them. Nor is the keys hint drawn there: it describes the box, and
-  // Run carries the Return key's mark.
   const dot = page
     .getByRole('button', { name: 'Agent, model and reasoning' })
     .locator('[data-new-models]');
@@ -112,13 +98,11 @@ test('the task box starts in the top two fifths of a laptop window, Run above th
   await expect(page.getByRole('button', { name: /new models? available/ })).toHaveCount(0);
   await expect(page.getByText('Enter to run · Shift + Enter for a new line')).toBeHidden();
   await expect(box).toHaveAccessibleDescription(/Enter to run/);
-  // With a mouse, the caret is already in the box.
   await expect(box).toBeFocused();
 });
 
-// Chromium focuses a link it clicks, and the sidebar's New task link stays
-// mounted through the client-side navigation to New task, so it still has
-// focus when the page is ready. The caret goes to the box all the same.
+// Chromium focuses a link it clicks, and the sidebar stays mounted through the navigation, so the
+// link still has focus when the page is ready.
 test('the caret is in the box after the sidebar’s New task link', async ({ page }) => {
   await page.route('**/api/v1/agent/sessions?*', (route) =>
     route.fulfill({ json: { sessions: [], total: 0, next_cursor: null, projects: [] } }),
@@ -133,7 +117,6 @@ test('the caret is in the box after the sidebar’s New task link', async ({ pag
   await link.click();
   const box = page.getByRole('textbox', { name: 'What shall we build?' });
   await expect(box).toBeVisible();
-  // The same document: the router's navigation, not a full page load.
   expect(await page.evaluate(() => (window as Window & { stayed?: boolean }).stayed === true)).toBe(
     true,
   );
@@ -151,8 +134,6 @@ test.describe('on a phone', () => {
     await expect(box).not.toBeFocused();
   });
 
-  // One row says how the task runs and starts it; the keys a touch screen
-  // lacks are not offered, though the box is still described by them.
   test('the run settings chip shares its row with Run, and no Enter hint shows', async ({
     page,
   }) => {

@@ -8,8 +8,8 @@ import { McpSessionPanel } from './McpSessionPanel';
 import { ExitGhost } from '@/lib/exitGhost';
 
 /**
- * One conversation's per-tool Allow and Deny. Agents call MCP tools without
- * asking, so denying a tool here is how an owner keeps one from the agent.
+ * Agents call MCP tools without asking, so denying a tool here is how an owner keeps one from the
+ * agent.
  */
 export function McpPermissionsDialog({
   jobId,
@@ -20,7 +20,7 @@ export function McpPermissionsDialog({
   jobId: string;
   threadId: string;
   onClose: () => void;
-  /** Where focus goes on close: the menu item that opened it is gone by then. */
+  /** The menu item that opened it is gone by then. */
   returnFocus?: RefObject<HTMLElement>;
 }) {
   const t = useT();
@@ -65,7 +65,7 @@ export function McpPermissionsDialog({
           </button>
         </div>
         <div className="min-h-0 overflow-y-auto px-6 pb-5">
-          <McpSessionPanel jobId={jobId} threadId={threadId} active />
+          <McpSessionPanel jobId={jobId} threadId={threadId} />
         </div>
       </div>
       <ExitGhost />
@@ -74,10 +74,7 @@ export function McpPermissionsDialog({
   );
 }
 
-/**
- * The conversation's permissions dialog and what opens it: ``open`` is absent
- * before the conversation has a thread to bind tools to.
- */
+/** `open` is absent before the conversation has a thread to bind tools to. */
 export function useMcpPermissionsDialog(
   job: { id: string; threadId?: string | null },
   returnFocus?: RefObject<HTMLElement>,

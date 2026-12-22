@@ -1,6 +1,3 @@
-// The Chinese for `./archive.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { archiveEn } from './archive';
 
 export const archiveZhCN: Record<keyof typeof archiveEn, string> = {

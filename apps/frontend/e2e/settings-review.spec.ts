@@ -1,10 +1,6 @@
 import { type Page } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
-
-// Every card on the Settings page saves through the same review: Edit, change
-// values, Review changes, then Apply changes. These tests follow one sandbox
-// default and the Web app URL through it in a real browser, where focus and
-// the modal's inert background are real.
 
 const ALIAS = 'https://agent.example.org';
 
@@ -34,8 +30,7 @@ function pool(hostSettings: Record<string, number>) {
 
 let saved: unknown[] = [];
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   saved = [];
   let hostSettings: Record<string, number> = {};
   await page.route('**/api/v1/session/me', (route) =>
@@ -87,10 +82,7 @@ test.beforeEach(async ({ page, request }) => {
   );
 });
 
-test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 function sessionResources(page: Page) {
   return page.getByRole('form', { name: 'Session resources' });
@@ -101,7 +93,6 @@ for (const width of [1100, 404]) {
     await page.setViewportSize({ width, height: 760 });
     await page.goto('/admin/settings?tab=sandbox');
     const form = sessionResources(page);
-    // Until Edit, the card shows values, not fields.
     await expect(form.getByText('Deployment default (1 h)')).toBeVisible();
     const limit = page.getByRole('spinbutton', { name: 'Turn time limit for all servers' });
     await expect(limit).toHaveCount(0);
@@ -125,7 +116,6 @@ for (const width of [1100, 404]) {
     );
     await page.screenshot({ path: testInfo.outputPath('review.png') });
 
-    // Back to editing keeps the draft and returns to the button that opened the review.
     await dialog.getByRole('button', { name: 'Back to editing' }).click();
     await expect(dialog).toBeHidden();
     await expect(review).toBeFocused();
@@ -146,7 +136,7 @@ test('the Web app URL warns when it names another origin, and still saves', asyn
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1100, height: 760 });
-  await page.goto('/admin/settings?tab=application-General');
+  await page.goto('/admin/settings?tab=general');
   const served = new URL(page.url()).origin;
   const warning = (url: string) =>
     `This console is open at ${served}, but the Web app URL is ${url}. Sign-in callbacks and ` +

@@ -1,6 +1,3 @@
-// The Chinese for `./contextMeter.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { contextMeterEn } from './contextMeter';
 
 export const contextMeterZhCN: Record<keyof typeof contextMeterEn, string> = {

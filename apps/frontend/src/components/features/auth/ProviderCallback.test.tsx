@@ -1,10 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// The page the sign-in provider sends the browser back to: it finishes the
-// trip once, then goes where a password sign-in would, on to model sign-in for
-// a new account, or back to the Account page after a link.
-
 import { StrictMode } from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -156,7 +152,6 @@ describe('a new account', () => {
 describe('linking', () => {
   it('returns to the Account page the link started on, saying it was made', async () => {
     rememberProviderTrip({ kind: 'link', returnTo: '/account' });
-    // A link keeps the session it had: the answer carries none.
     finish.mockResolvedValue({ outcome: 'linked' });
     render(<ProviderCallback />);
     await waitFor(() => expect(leaveCallback).toHaveBeenCalledWith('/account?provider=linked'));

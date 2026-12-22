@@ -1,6 +1,3 @@
-// Export what the Audit log's filters match, as CSV or JSON, and say how many
-// rows went into the file and whether the limit cut it short.
-
 import { useEffect, useRef, useState } from 'react';
 
 import type { AdminAuditLogQuery, HostSettingDefinition } from '@/lib/api/admin';
@@ -9,21 +6,14 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { FINE_PRINT } from '../console';
 import { BUTTON, number } from '../shared';
-import {
-  auditCsv,
-  auditJson,
-  collectAuditRows,
-  EXPORT_LIMIT,
-  exportFilename,
-  type CollectedRows,
-} from './exportRows';
+import { auditCsv, auditJson, collectAuditRows, EXPORT_LIMIT, exportFilename } from './exportRows';
 
 type Format = 'csv' | 'json';
 
 type ExportState =
   | { kind: 'idle' }
   | { kind: 'reading'; format: Format; read: number }
-  | { kind: 'saved'; format: Format; count: number; truncated: boolean; filename: string }
+  | { kind: 'saved'; count: number; truncated: boolean; filename: string }
   | { kind: 'failed'; message: string };
 
 const TYPES: Record<Format, string> = {
@@ -31,37 +21,22 @@ const TYPES: Record<Format, string> = {
   json: 'application/json',
 };
 
-function fileText(
-  format: Format,
-  collected: CollectedRows,
-  query: AdminAuditLogQuery,
-  definitions: HostSettingDefinition[],
-): string {
-  return format === 'csv'
-    ? auditCsv(collected.entries, definitions)
-    : auditJson(collected, query, definitions);
-}
-
 function rows(count: number): string {
   return count === 1 ? '1 row' : `${number(count)} rows`;
 }
 
-/** What the export did, or what it is about to do. */
 function ExportStatus({ state }: { state: ExportState }) {
   if (state.kind === 'reading') return <>Reading rows… {number(state.read)} so far.</>;
   if (state.kind === 'failed') {
     return <span className="text-status-error">Export failed: {state.message}</span>;
   }
-  if (state.kind === 'saved' && state.truncated) {
-    return (
+  if (state.kind === 'saved')
+    return state.truncated ? (
       <>
         Exported the newest {rows(state.count)} to {state.filename}. More rows match: narrow the
         filters, such as the dates, to export older ones.
       </>
-    );
-  }
-  if (state.kind === 'saved')
-    return (
+    ) : (
       <>
         Exported {rows(state.count)} to {state.filename}.
       </>
@@ -91,11 +66,13 @@ export function AuditExport({
       );
       if (controller.signal.aborted) return;
       const filename = exportFilename(format);
-      const text = fileText(format, collected, query, definitions);
+      const text =
+        format === 'csv'
+          ? auditCsv(collected.entries, definitions)
+          : auditJson(collected, query, definitions);
       saveFile(new Blob([text], { type: TYPES[format] }), filename);
       setState({
         kind: 'saved',
-        format,
         count: collected.entries.length,
         truncated: collected.truncated,
         filename,

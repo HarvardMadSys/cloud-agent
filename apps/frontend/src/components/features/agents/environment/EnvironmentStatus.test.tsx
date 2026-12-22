@@ -26,7 +26,6 @@ it('shows an installation taken from a snapshot as such, then the update it ran'
   );
   expect(screen.getByText('environment.fromSnapshot')).toBeInTheDocument();
   expect(screen.getByText('environment.phase.update')).toBeInTheDocument();
-  // The host's English detail is not shown as an error beside it.
   expect(screen.queryByText('Installed from a snapshot')).toBeNull();
 });
 
@@ -39,8 +38,6 @@ it('shows an installation kept through a restore without calling it a snapshot',
 });
 
 it('shows a phase and state it does not know as sent, even one named like a built-in', () => {
-  // `__proto__` found Object.prototype in the label tables, and the phase label
-  // handed React that object to draw.
   render(<EnvironmentSteps steps={[{ phase: '__proto__', state: '__proto__', output: '' }]} />);
   expect(screen.getAllByText('__proto__')).toHaveLength(2);
 });

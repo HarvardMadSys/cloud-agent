@@ -1,9 +1,7 @@
 'use client';
 
-// A total over one stacked bar of its shares. The segments are hidden from
-// assistive technology; the legend under the bar is the accessible list. A
-// share too small to draw keeps a minimum width, so that a part that exists is
-// never invisible, and a part worth nothing has no segment at all.
+// A total over one stacked bar of its shares. The legend under the bar is the accessible list. A
+// share too small to draw keeps a minimum width; a part worth nothing has no segment.
 
 import type { ReactNode } from 'react';
 
@@ -32,26 +30,26 @@ export function ShareBar({
 }: {
   segments: ShareSegment[];
   total: ReactNode;
-  sub?: ReactNode;
+  sub: ReactNode;
   /** What the total counts, on hover. */
   tip?: string;
-  hoverKey?: string | null;
-  onHoverKey?: (key: string | null) => void;
+  hoverKey: string | null;
+  onHoverKey: (key: string | null) => void;
 }) {
   const spans = shareSpans(segments);
-  const hovering = hoverKey != null && spans.some((span) => span.key === hoverKey);
+  const hovering = spans.some((span) => span.key === hoverKey);
   return (
     <div>
       <p className="flex items-baseline gap-2 text-foreground" title={tip}>
         <b className="text-[1.75rem] font-semibold leading-8 tracking-[-0.025em] tabular-nums">
           {total}
         </b>
-        {sub !== undefined ? <span className="text-[13px] text-secondary">{sub}</span> : null}
+        <span className="text-[13px] text-secondary">{sub}</span>
       </p>
       <div
         aria-hidden="true"
         className="mt-3 flex h-2.5 gap-0.5 overflow-hidden rounded bg-surface-hover"
-        onMouseLeave={() => onHoverKey?.(null)}
+        onMouseLeave={() => onHoverKey(null)}
       >
         {spans.map((span) => (
           <span
@@ -60,7 +58,7 @@ export function ShareBar({
               hovering && hoverKey !== span.key ? 'opacity-30' : ''
             }`}
             style={{ flex: `${span.pct} 1 0` }}
-            onMouseEnter={() => onHoverKey?.(span.key)}
+            onMouseEnter={() => onHoverKey(span.key)}
           />
         ))}
       </div>

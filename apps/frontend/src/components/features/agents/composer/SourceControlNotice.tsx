@@ -3,10 +3,6 @@
 import { useT } from '@/components/providers';
 import { ConnectSourceControl } from './ConnectSourceControl';
 
-/**
- * What New task says above the box about GitHub: that it is down, or that it
- * gives the App no repository yet, with the ways to add one. Nothing otherwise.
- */
 export function SourceControlNotice({
   locked,
   noRepositories,

@@ -1,15 +1,9 @@
-// The signed-out home page, and the drawing of the app it plays. The site's
-// footer, its page-not-found and the names pages give themselves in the
-// browser's tab are in `./siteFooter.ts`, `./notFound.ts` and
-// `./pageTitles.ts`.
-
 export const landingEn = {
   'landing.nav': 'Account',
   'landing.signIn': 'Sign in',
   'landing.signUp': 'Sign up',
   'landing.signupHint': 'An admin reviews access after sign-up.',
-  // The headline's two halves. The first carries the space between them,
-  // since Chinese puts none there.
+  // Carries the space between the halves, since Chinese puts none there.
   'landing.titleLead': 'Coding agents, ',
   'landing.titleTail': 'a click away.',
   'landing.lede':
@@ -40,8 +34,7 @@ export const landingEn = {
     'Agents save your rules as memories and keep them current. Every later task starts with them, on any of the five agents that share memory.',
   'landing.agentabilityTitleLead': 'Get better at',
   'landing.agentabilityTitleTail': 'directing agents.',
-  // One sentence around a link to the course: before it, the link, after it.
-  // Each part carries its own spacing, since Chinese puts none around the link.
+  // One sentence around a link; each part carries its own spacing.
   'landing.agentabilityLedeBefore':
     'Agents do their best work on complete requests. Drawing on lessons from ',
   'landing.courseLink': 'Harvard CS2680',
@@ -53,7 +46,6 @@ export const landingEn = {
   'landing.closingTitle': 'What’s next on your list?',
   'landing.acknowledgementsTitle': 'With thanks for the support of',
 
-  // Words the demo's window shares with the app it draws.
   'landing.learnMemorySaved': 'saved',
   'landing.learnMemoryRule1': 'Run make check before every commit',
   'landing.learnPortraitTip': 'Make success explicit',
@@ -80,7 +72,6 @@ export const landingEn = {
   'landing.demo.viewExecution': 'View execution',
   'landing.demo.openPr': 'Open PR',
   'landing.demo.effortAuto': 'Auto',
-  // What the task's owner asks for once the run has ended.
   'landing.demo.askPr': 'Open a draft pull request.',
   // The new-task page's line and box, its bar, and the task's state
   // (`newTask.ts`, `composer.ts`, `conversation.ts`, `modelSources.ts`).
@@ -95,8 +86,6 @@ export const landingEn = {
   'landing.demo.done': 'Done',
   'landing.demo.you': 'You',
   'landing.demo.placeholder': 'Add a message for the agent, / for commands',
-  // The app's own words for Improve prompt at work
-  // (`rewrite.generating`, `rewrite.applied`).
   'landing.demo.rewriting': 'Improving…',
   'landing.demo.rewriteApplied': 'Prompt improved. Review it before sending.',
   'landing.demo.review': 'Review',
@@ -131,7 +120,6 @@ export const landingEn = {
     'Three callers now share `withRetry` and behave as before. Tests show it gives up after 3 attempts, and as your memory asks, `make check` passes.',
   'landing.demo.agentability.caption1':
     'Your portrait’s tip asks for a success check. Improve prompt adds it to the draft.',
-  // Names the agents the two examples run on (`demoScript.ts`).
   'landing.demo.agentability.caption2':
     'OpenCode runs make check unasked: it follows the rule Claude Code saved.',
   'landing.demo.agentability.caption3':

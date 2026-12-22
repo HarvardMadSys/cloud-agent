@@ -1,9 +1,7 @@
 'use client';
 
-// DNA bands for the trend's visible requests, read in windows of at most 60
-// and kept in a small cache per conversation (as dsh-context keeps its band
-// store, `trendChart.tsx`, LRU 512). Only while DNA is shown; a stale reply
-// for another conversation or window is dropped.
+// DNA bands for the trend's visible requests, read only while DNA is shown and kept per
+// conversation.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getThreadContextDna, type DnaBandsApi } from '@/lib/api/agents';
@@ -17,7 +15,10 @@ const CACHE_MAX = 512;
 /** The key of the band that stands for a request's earliest, folded items. */
 export const FOLDED_KEY = 'folded';
 
-/** A request's bands, its folded earliest items first as one band, so the column keeps its size. */
+/**
+ * A request's bands, its folded earliest items first as one band, so that the column keeps its
+ * size.
+ */
 export function withFolded(request: DnaBandsApi['requests'][number]): DnaItems {
   if (request.folded_tokens <= 0) return request.items;
   return [[FOLDED_KEY, FOLDED_KEY, request.folded_tokens], ...request.items];

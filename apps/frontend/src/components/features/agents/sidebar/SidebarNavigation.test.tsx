@@ -578,7 +578,6 @@ describe('sidebar navigation interactions', () => {
     api.list.mockClear();
     api.projects.mockClear();
 
-    // Each stored reply bumps the conversation; none of them relabels a row.
     for (let revision = 2; revision <= 6; revision += 1) {
       await act(async () => {
         receiveThreadChange({ ...thread, revision, updated_at: `2026-10-14T10:00:0${revision}Z` });
@@ -593,7 +592,6 @@ describe('sidebar navigation interactions', () => {
     expect(api.projects).toHaveBeenCalledOnce();
     expect(api.list).toHaveBeenCalledTimes(2);
 
-    // A rename is read at once.
     api.list.mockClear();
     api.projects.mockClear();
     await act(async () => {
@@ -1126,8 +1124,8 @@ describe('sidebar navigation interactions', () => {
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'In one list' }));
     await screen.findByRole('link', { name: 'Task a · owner/repo' });
     const saved = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);
-    expect(saved.tasks).toBeUndefined();
-    expect(saved.projects).toBeUndefined();
+    expect(saved.tasks).toEqual({});
+    expect(saved.projects).toEqual([]);
     openViewOptions();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Manual' }));
     const manual = JSON.parse(localStorage.getItem(sidebarPreferencesKey('alice'))!);

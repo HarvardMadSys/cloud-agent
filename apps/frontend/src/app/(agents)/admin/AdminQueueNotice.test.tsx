@@ -14,8 +14,6 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const AT = '2026-12-21T19:00:00Z';
-
 describe('admin queue outage notice', () => {
   it('names the empty credential, the value to save and where', async () => {
     vi.mocked(getAdminQueueStatus).mockResolvedValue({
@@ -24,7 +22,6 @@ describe('admin queue outage notice', () => {
         sandbox_manager_credential_missing: 1,
         sandbox_manager_credential_in_environment: 1,
       },
-      checked_at: AT,
     });
     render(<AdminQueueNotice />);
     const notice = await screen.findByRole('alert');
@@ -49,14 +46,14 @@ describe('admin queue outage notice', () => {
       false,
     ],
   ])('names the empty signing key (%o)', (queue, text, inEnvironment) => {
-    const notice = queueNoticeText({ alarm: 'execution_unconfigured', queue, checked_at: AT });
+    const notice = queueNoticeText({ alarm: 'execution_unconfigured', queue });
     expect(notice?.text).toContain(text);
     expect(notice?.text.includes('AGENT_CONTROL_TOKEN_SECRET')).toBe(inEnvironment);
     expect(notice?.href).toBe('/admin/settings');
   });
 
   it('shows nothing while turns start or when the read fails', async () => {
-    vi.mocked(getAdminQueueStatus).mockResolvedValueOnce({ alarm: '', queue: {}, checked_at: AT });
+    vi.mocked(getAdminQueueStatus).mockResolvedValueOnce({ alarm: '', queue: {} });
     render(<AdminQueueNotice />);
     await waitFor(() => expect(getAdminQueueStatus).toHaveBeenCalled());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -76,7 +73,7 @@ describe('admin queue outage notice', () => {
     ['queue_not_starting', { queued: 1, unavailable: 0, running: 0 }, '1 turn waiting'],
     ['queue_health_unavailable', {}, 'could not be read'],
   ])('says what %s means and links Servers', (alarm, queue, text) => {
-    const notice = queueNoticeText({ alarm, queue, checked_at: AT });
+    const notice = queueNoticeText({ alarm, queue });
     expect(notice?.text).toContain(text);
     expect(notice?.href).toBe('/admin/hosts');
   });

@@ -1,17 +1,13 @@
-// The deployment's Terms of Service as a reader sees them: which text or link
-// to show, a key that changes when the Terms themselves change, and the text
-// split into what a reader scans for (the date, numbered sections,
-// paragraphs). This only formats: every character the deployment wrote is
-// rendered, in order, as text. Nothing is read as HTML or Markdown.
+// The deployment's Terms of Service as a reader sees them. This only formats: every character the
+// deployment wrote is rendered, in order, as text, never as HTML or Markdown.
 import type { AuthOptions } from '@/lib/api/accounts';
 
 type TermsOptions = Pick<AuthOptions, 'terms_url' | 'terms_text' | 'terms_by_locale'>;
 
 export type ShownTerms =
   /**
-   * Text to read here. `locale` is the deployment file it came from, or null
-   * for the Admin text, whose language is not declared. `url` is an
-   * additional published copy, or empty.
+   * Text to read here. `locale` is null for the Admin text, whose language is not declared. `url`
+   * is an additional published copy, or empty.
    */
   | { kind: 'text'; text: string; locale: string | null; url: string; key: string }
   /** Only a link to Terms published elsewhere, which this page cannot show. */
@@ -32,9 +28,8 @@ function httpUrl(value: string | undefined): string {
 }
 
 /**
- * The Terms this deployment published, in the reader's language when it wrote
- * one, else English, else whichever it wrote. Text to read in the page comes
- * before a link elsewhere.
+ * The Terms in the reader's language, else English, else whichever was written. Text comes before
+ * a link elsewhere.
  */
 export function shownTerms(options: TermsOptions, locale: string): ShownTerms {
   const files = Object.entries(options.terms_by_locale ?? {})
@@ -42,8 +37,7 @@ export function shownTerms(options: TermsOptions, locale: string): ShownTerms {
     .filter(([, text]) => text.trim() !== '')
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const url = httpUrl(options.terms_url);
-  // Every version and the link: a change to any of them is a change to what
-  // was agreed to. The reader's language is not part of it.
+  // Every version and the link: a change to any of them changes what was agreed to.
   const key = JSON.stringify([url, options.terms_text ?? '', files]);
   if (files.length) {
     const byLocale = Object.fromEntries(files);
@@ -74,12 +68,11 @@ export interface TermsDocumentModel {
 
 const DATE_LINE =
   /^(?:last\s+(?:updated|revised|modified)|updated|revised|effective(?:\s+date)?|effective\s+as\s+of|最后更新|最近更新|更新日期|更新时间|修订日期|生效日期)(?:\s|[:：]|$)/i;
-// `1.` `2)` `3、` `一、` `第一条`. A digit straight after the dot is a decimal,
-// not a number: "1.5 GB" stays a paragraph.
+// `1.` `2)` `3、` `一、` `第一条`. A digit straight after the dot is a decimal, so "1.5 GB" stays a
+// paragraph.
 const SECTION_MARKER =
   /^(\d{1,3}[.)．、](?!\d)|[一二三四五六七八九十百]+[、.．]|第[一二三四五六七八九十百零〇\d]+条)\s*/;
-// A title is a short first sentence on the first line: it ends at `.` before
-// a space, or at a full-width stop.
+// A title is a short first sentence: it ends at `.` before a space, or at a full-width stop.
 const TITLE_END = /^(.{1,60}?(?:\.(?=\s)|。|．))\s*([\s\S]+)$/;
 const SHORT_LINE = /^[^\n]{1,60}$/;
 

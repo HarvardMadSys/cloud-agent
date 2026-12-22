@@ -43,7 +43,6 @@ describe('getErrorMessage', () => {
   });
 
   it('falls back to the message for a code that is not its own entry, even `__proto__`', () => {
-    // It used to return Object.prototype, which callers render as the message.
     expect(getErrorMessage(new APIError('__proto__', 'The server refused', 409))).toBe(
       'The server refused',
     );
@@ -76,7 +75,6 @@ describe('ownWords', () => {
       ownWords(new APIError('SERVER_ERROR', 'HTTP 500: Internal Server Error', 500)),
     ).toBeNull();
     expect(ownWords(new APIError('NETWORK_ERROR', 'Failed to fetch'))).toBeNull();
-    // Read by own entry only, as getErrorMessage reads it.
     expect(ownWords(new APIError('__proto__', 'The server refused', 409))).toBe(
       'The server refused',
     );
@@ -88,11 +86,9 @@ describe('failureText', () => {
     expect(failureText(new Error('Repository already exists'), 'Could not add it.')).toBe(
       'Repository already exists',
     );
-    // Shown as sent, these said nothing, or only the client's English.
     for (const silent of [new APIError('UNKNOWN_ERROR', '', 500), new Error(' \n'), 'offline']) {
       expect(failureText(silent, 'Could not add it.')).toBe('Could not add it.');
     }
-    // A request that got no answer says so: the reader can check the connection.
     expect(failureText(new APIError('NETWORK_ERROR', 'Failed to fetch'), 'Could not add it.')).toBe(
       ERROR_MESSAGES.NETWORK_ERROR,
     );

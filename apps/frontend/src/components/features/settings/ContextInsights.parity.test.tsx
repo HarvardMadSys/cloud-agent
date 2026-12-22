@@ -35,39 +35,24 @@ function row(id: string, repo: string | null): ConversationContext {
     archived: false,
     latest_job_id: `${id}-latest`,
     turns: 2,
-    first_turn_at: '2026-10-27T00:00:00Z',
     last_turn_at: '2026-10-28T09:00:00Z',
     runtimes: ['claude-code'],
     models: ['m'],
     attempts: 2,
     attempts_profiled: 2,
     main_requests: 4,
-    subagent_requests: 0,
     peak_prompt_tokens: 9_000,
     latest_prompt_tokens: 8_000,
-    latest_observed_at: '2026-10-28T09:00:00Z',
     context_window: null,
     compactions: 0,
     usage: null,
     composition: {
       recorded: {
-        basis: 'chars_cjk_v1',
         categories: [{ key: 'tool_results', tokens: 1_200 }],
         total_tokens: 1_200,
         turns: 2,
         turns_profiled: 2,
         turns_truncated: 0,
-      },
-      provider: {
-        requests: 4,
-        prompt_tokens: 30_000,
-        cache_read_tokens: 20_000,
-        cache_write_tokens: 0,
-        output_tokens: 400,
-        output_unreported: 0,
-        subagent_requests: 0,
-        subagent_prompt_tokens: 0,
-        subagent_output_tokens: 0,
       },
     },
   };
@@ -76,24 +61,19 @@ function row(id: string, repo: string | null): ConversationContext {
 function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage {
   return {
     period: WEEK,
-    sort: 'recent',
-    time_basis: 'job_created_at',
     generated_at: '2026-10-29T12:00:00Z',
     summary: {
       conversations: 2,
       conversations_observed: 2,
-      turns: 4,
       main_requests: 8,
       subagent_requests: 0,
       compactions: 0,
       peak_prompt_tokens: 9_000,
-      peak_thread_id: 'a',
       deleted_conversation_runs: 0,
     },
-    profiling: { pending_attempts: 0, pending_capped: false, refreshed: 0, complete: true },
+    profiling: { pending_attempts: 0, pending_capped: false, complete: true },
     conversations: [row('a', 'acme/web'), row('b', null)],
     next_cursor: 'next-1',
-    filters: { q: '', repo: null, temporary: false, day: null },
     activity: [
       {
         day: '2026-10-27',
@@ -101,7 +81,6 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
         conversations: 1,
         main_requests: 2,
         compactions: 0,
-        peak_prompt_tokens: 9_000,
         prompt_tokens: 18_000,
       },
       {
@@ -110,7 +89,6 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
         conversations: 2,
         main_requests: 6,
         compactions: 1,
-        peak_prompt_tokens: 9_000,
         prompt_tokens: 48_000,
       },
     ],
@@ -122,7 +100,6 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
         main_requests: 4,
         compactions: 0,
         peak_prompt_tokens: 9_000,
-        last_turn_at: '2026-10-28T09:00:00Z',
       },
       {
         repo: null,
@@ -131,12 +108,10 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
         main_requests: 4,
         compactions: 1,
         peak_prompt_tokens: 9_000,
-        last_turn_at: '2026-10-28T09:00:00Z',
       },
     ],
     composition: {
       recorded: {
-        basis: 'chars_cjk_v1',
         categories: [
           { key: 'turn_prompts', tokens: 600 },
           { key: 'tool_results', tokens: 2_400 },
@@ -145,17 +120,6 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
         turns: 4,
         turns_profiled: 3,
         turns_truncated: 1,
-      },
-      provider: {
-        requests: 8,
-        prompt_tokens: 60_000,
-        cache_read_tokens: 40_000,
-        cache_write_tokens: 5_000,
-        output_tokens: 800,
-        output_unreported: 2,
-        subagent_requests: 1,
-        subagent_prompt_tokens: 2_000,
-        subagent_output_tokens: 10,
       },
     },
     ...overrides,
@@ -195,7 +159,6 @@ it('searches the whole range on the server, and later pages keep the search', as
     vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS);
   });
   await waitFor(() => expect(lastFilters()).toEqual(expect.objectContaining({ q: 'login' })));
-  // One read for the whole word, not one per keystroke.
   expect(
     vi.mocked(getContextInsights).mock.calls.filter((call) => call[0].filters?.q === 'log'),
   ).toHaveLength(0);
@@ -277,7 +240,6 @@ it('analyses recorded content only, not the reported input the history already s
       'Runs read: 3 of 4 · Runs with clipped records, which are undercounted: 1',
     ),
   ).toBeInTheDocument();
-  // The estimate says it is not billed usage and where the reported tokens are.
   expect(within(chart).getByText(/This is not billed usage/)).toHaveTextContent(
     'the tokens and cache hit providers reported are in History above',
   );
@@ -293,7 +255,6 @@ it('analyses recorded content only, not the reported input the history already s
     expect(screen.queryByText(text)).not.toBeInTheDocument();
   }
   expect(screen.queryByText(/reported no output/)).not.toBeInTheDocument();
-  // No category is a difference between the estimate and the reported input.
   expect(within(chart).queryByText(/System prompt/)).not.toBeInTheDocument();
   // Each conversation carries its own recorded content.
   const item = screen.getByRole('link', { name: 'Conversation a' }).closest('li')!;

@@ -6,10 +6,9 @@ import type { SidebarReorderProps } from './SidebarRows';
 import type { SidebarConversation } from './useConversationList';
 
 /**
- * Drag and drop, and Alt+ArrowUp or Alt+ArrowDown, for the manual order of
- * projects and of the rows in each group. A row moves only among the peers of
- * its group, and only while the order is manual and no search is shown.
- * `announcement` tells a screen reader that a row moved.
+ * Drag and drop, and Alt+ArrowUp or Alt+ArrowDown, for the manual order of projects and of the rows
+ * in each group. A row moves only among the peers of its group. `announcement` tells a screen
+ * reader that a row moved.
  */
 export function useSidebarReorder(
   preferences: SidebarPreferences,
@@ -25,7 +24,7 @@ export function useSidebarReorder(
     id: string;
     position: 'before' | 'after';
   } | null>(null);
-  function reorder(group: string, ids: string[], source: string, target: string, after = false) {
+  function reorder(group: string, ids: string[], source: string, target: string, after: boolean) {
     const next = moveBeside(ids, source, target, after);
     updatePreferences((old) => withGroupOrder(old, group, ids, next));
     setAnnouncement(t('sidebar.moved'));
@@ -116,8 +115,7 @@ export function useSidebarReorder(
   }
   function orderedRows(rows: SidebarConversation[], group = `repo:${rows[0]?.job.repo}`) {
     if (preferences.order !== 'manual') return rows;
-    const result = manualOrder(rows, preferences.tasks[group] ?? [], (row) => row.key);
-    return result;
+    return manualOrder(rows, preferences.tasks[group] ?? [], (row) => row.key);
   }
   function taskReorder(
     rows: SidebarConversation[],

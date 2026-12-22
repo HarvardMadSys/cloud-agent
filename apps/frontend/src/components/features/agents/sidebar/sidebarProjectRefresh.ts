@@ -23,9 +23,11 @@ export function createProjectRefreshTracker() {
   let refresh = 0;
   let reorder = 0;
   let retryKey = 0;
-  function update(repo: string, token: string, membership: string | null) {
-    const previous = held.get(repo);
-    const next = previous ?? {
+  function update(repo: string) {
+    const project = projects.get(repo);
+    const token = project?.refresh_token ?? 'empty';
+    const membership = project ? (project.membership_token ?? null) : 'empty';
+    const next = held.get(repo) ?? {
       token,
       membership,
       refresh,
@@ -36,8 +38,8 @@ export function createProjectRefreshTracker() {
       observedReorder: reorder,
     };
     if (next.token !== token) {
-      // Owner pushes do not identify repo moves. The grouped membership
-      // fingerprint must prove that a first-page activity merge is safe.
+      // Owner pushes do not identify repo moves: the grouped membership fingerprint must prove that
+      // a first-page activity merge is safe.
       const activityOnly =
         membership !== null &&
         next.membership === membership &&
@@ -64,26 +66,10 @@ export function createProjectRefreshTracker() {
       snapshot = next;
       retryKey += 1;
       projects = new Map(next.map((project) => [project.repo, project]));
-      for (const repo of new Set([...held.keys(), ...projects.keys()])) {
-        const project = projects.get(repo);
-        update(
-          repo,
-          project?.refresh_token ?? 'empty',
-          project ? (project.membership_token ?? null) : 'empty',
-        );
-      }
+      for (const repo of new Set([...held.keys(), ...projects.keys()])) update(repo);
     },
     forRepo(repo: string): ProjectRefresh {
-      const project = projects.get(repo);
-      return {
-        ...(held.get(repo) ??
-          update(
-            repo,
-            project?.refresh_token ?? 'empty',
-            project ? (project.membership_token ?? null) : 'empty',
-          )),
-        retryKey,
-      };
+      return { ...(held.get(repo) ?? update(repo)), retryKey };
     },
   };
 }

@@ -1,6 +1,4 @@
-import { config } from '@/config/env';
-
-import { fetchWithAuth, jsonOrThrow } from './client';
+import { getJson, jsonRequest, requestJson, withQuery } from './request';
 
 export interface AdminSandboxResourceUsage {
   source: 'docker-stats';
@@ -29,7 +27,6 @@ export interface AdminSandbox {
   id: string;
   origin_thread_id: string;
   title: string | null;
-  /** Null for a temporary workspace. */
   repo: string | null;
   user_id: string;
   host: string;
@@ -54,7 +51,7 @@ export interface AdminSandbox {
   deletion_retry_exhausted_at?: string | null;
   memory_limit: string;
   cpu_limit: string;
-  /** Retained writable-layer quota; zero means no quota. */
+  /** Zero means no quota. */
   disk_limit_mib: number;
   member_count: number;
   active_attempt_count: number;
@@ -68,10 +65,8 @@ export interface AdminSandbox {
   idle_deadline: string | null;
   updated_at: string;
   host_last_heartbeat_at: string | null;
-  /** The status of the host it names; null once no host of that name is registered. */
+  /** Null once no host of that name is registered. */
   host_status?: string | null;
-  /** The host's server name as the Servers page shows it, else its ID. */
-  physical_host?: string | null;
   /** The newest incident's kind within 24 hours; listed sandboxes only. */
   last_incident?: string | null;
   last_incident_at?: string | null;
@@ -103,7 +98,6 @@ export interface AdminSandboxMember {
   updated_at: string;
 }
 
-/** The newest restorable checkpoint a host reported. Restore uses it later. */
 interface AdminSandboxCheckpoint {
   id: string;
   generation: number;
@@ -150,7 +144,6 @@ export interface AdminSandboxDetail {
   members: AdminSandboxMember[];
   observed_at: string;
   terminal_activity_error?: string | null;
-  latest_checkpoint?: AdminSandboxCheckpoint | null;
   deletion_attempts: AdminSandboxDeletionAttempt[];
 }
 
@@ -201,13 +194,14 @@ export interface AdminSandboxesPage {
   next_cursor: string | null;
   observed_at: string;
   total_count: number | null;
-  /** Present on the opt-in snapshot/change-feed protocol. */
   change_cursor?: string | null;
   mode?: 'snapshot' | 'delta';
   deleted_ids?: string[];
   hosts?: { host: string; last_heartbeat_at: string | null }[];
   reset_required?: boolean;
 }
+
+const SANDBOXES = '/admin/agent/sandboxes';
 
 export function getAdminSandboxes(
   filters: {
@@ -219,28 +213,14 @@ export function getAdminSandboxes(
   } = {},
   signal?: AbortSignal,
 ): Promise<AdminSandboxesPage> {
-  const params = new URLSearchParams();
-  if (filters.cursor) params.set('cursor', filters.cursor);
-  if (filters.limit !== undefined) params.set('limit', String(filters.limit));
-  if (filters.state) params.set('state', filters.state);
-  if (filters.include_archived !== undefined)
-    params.set('include_archived', String(filters.include_archived));
-  if (filters.sync) params.set('sync', 'true');
-  const query = params.size ? `?${params}` : '';
-  return fetchWithAuth(config.apiBase, `/admin/agent/sandboxes${query}`, {
-    signal,
-    cache: 'no-store',
-  }).then(jsonOrThrow<AdminSandboxesPage>);
+  return getJson(withQuery(SANDBOXES, { ...filters, sync: filters.sync || undefined }), signal);
 }
 
 export function getAdminSandbox(
   sandboxId: string,
   signal?: AbortSignal,
 ): Promise<AdminSandboxDetail> {
-  return fetchWithAuth(config.apiBase, `/admin/agent/sandboxes/${encodeURIComponent(sandboxId)}`, {
-    signal,
-    cache: 'no-store',
-  }).then(jsonOrThrow<AdminSandboxDetail>);
+  return getJson(`${SANDBOXES}/${encodeURIComponent(sandboxId)}`, signal);
 }
 
 export function getAdminSandboxTrajectory(
@@ -248,15 +228,8 @@ export function getAdminSandboxTrajectory(
   filters: { cursor?: string; limit?: number } = {},
   signal?: AbortSignal,
 ): Promise<AdminSandboxTrajectory> {
-  const params = new URLSearchParams();
-  if (filters.limit !== undefined) params.set('limit', String(filters.limit));
-  if (filters.cursor) params.set('cursor', filters.cursor);
-  const query = params.size ? `?${params}` : '';
-  return fetchWithAuth(
-    config.apiBase,
-    `/admin/agent/sandboxes/${encodeURIComponent(sandboxId)}/trajectory${query}`,
-    { signal, cache: 'no-store' },
-  ).then(jsonOrThrow<AdminSandboxTrajectory>);
+  const path = `${SANDBOXES}/${encodeURIComponent(sandboxId)}/trajectory`;
+  return getJson(withQuery(path, filters), signal);
 }
 
 export function stopAdminSandbox(
@@ -264,17 +237,7 @@ export function stopAdminSandbox(
   reviewed: AdminSandboxStopRequest,
   signal?: AbortSignal,
 ): Promise<AdminSandboxDetail> {
-  return fetchWithAuth(
-    config.apiBase,
-    `/admin/agent/sandboxes/${encodeURIComponent(sandboxId)}/stop`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(reviewed),
-      signal,
-      cache: 'no-store',
-    },
-  ).then(jsonOrThrow<AdminSandboxDetail>);
+  return postSandboxAction(sandboxId, 'stop', reviewed, signal);
 }
 
 export function deleteAdminSandbox(
@@ -284,11 +247,10 @@ export function deleteAdminSandbox(
   force = false,
   discard = false,
 ): Promise<AdminSandboxDetail> {
-  const params = new URLSearchParams();
-  if (force) params.set('force', 'true');
-  if (discard) params.set('discard', 'true');
-  const query = params.size ? `?${params}` : '';
-  return postSandboxAction(sandboxId, 'delete', reviewed, signal, query);
+  return postSandboxAction(sandboxId, 'delete', reviewed, signal, {
+    force: force || undefined,
+    discard: discard || undefined,
+  });
 }
 
 export function archiveAdminSandbox(
@@ -297,7 +259,7 @@ export function archiveAdminSandbox(
   signal?: AbortSignal,
   stale = false,
 ): Promise<AdminSandboxDetail> {
-  return postSandboxAction(sandboxId, 'archive', reviewed, signal, stale ? '?stale=true' : '');
+  return postSandboxAction(sandboxId, 'archive', reviewed, signal, { stale: stale || undefined });
 }
 
 export function restoreAdminSandbox(
@@ -310,20 +272,13 @@ export function restoreAdminSandbox(
 
 function postSandboxAction(
   sandboxId: string,
-  operation: 'archive' | 'restore' | 'delete',
-  reviewed: AdminSandboxInventoryRequest,
+  operation: 'stop' | 'archive' | 'restore' | 'delete',
+  reviewed: AdminSandboxStopRequest | AdminSandboxInventoryRequest,
   signal?: AbortSignal,
-  query = '',
+  options: Record<string, true | undefined> = {},
 ): Promise<AdminSandboxDetail> {
-  return fetchWithAuth(
-    config.apiBase,
-    `/admin/agent/sandboxes/${encodeURIComponent(sandboxId)}/${operation}${query}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(reviewed),
-      signal,
-      cache: 'no-store',
-    },
-  ).then(jsonOrThrow<AdminSandboxDetail>);
+  return requestJson(
+    withQuery(`${SANDBOXES}/${encodeURIComponent(sandboxId)}/${operation}`, options),
+    jsonRequest('POST', reviewed, signal),
+  );
 }

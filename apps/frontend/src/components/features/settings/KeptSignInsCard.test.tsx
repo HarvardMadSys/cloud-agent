@@ -17,13 +17,11 @@ const codex: KeptSignIn = {
   runtime: 'codex',
   agent: 'Codex',
   account: 'ChatGPT',
-  kept_at: '2026-12-09T00:00:00Z',
 };
 const grok: KeptSignIn = {
   runtime: 'grok',
   agent: 'Grok Build',
   account: 'Grok',
-  kept_at: '2026-12-09T00:00:00Z',
 };
 
 beforeEach(() => {

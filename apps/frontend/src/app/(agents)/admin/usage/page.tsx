@@ -2,10 +2,8 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useAuth } from '@/components/providers';
-import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
 import {
   getAdminUsage,
@@ -28,7 +26,7 @@ import {
 } from '../shared';
 import { DailyChart } from './DailyChart';
 import { IDENTITY_LABELS, notFinal, previousWindow, shortDay } from './dashboard';
-import { costHint, HEADLINE, Headline, showsCost } from './Headline';
+import { costHint, Headline, showsCost } from './Headline';
 import {
   activityHref,
   IDENTITY_KEYS,
@@ -42,24 +40,19 @@ import { ArrowIcon, Ranking, type RankedDimension } from './Ranking';
 import { rankedCosts } from './rows';
 import { UsageSkeleton } from './UsageSkeleton';
 
-//: What a Usage selection is, said once as the window control's tooltip.
 const BASIS =
   'Turns created in this window, with the tokens their agents reported. Days are UTC. A running turn may not be fully counted yet.';
 
 type IdentityKey = (typeof IDENTITY_KEYS)[number];
 
 const RANKINGS = 'grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))]';
-//: The cost column takes another 4rem.
+// The cost column takes another 4rem.
 const WIDE_RANKINGS = 'grid-cols-[repeat(auto-fit,minmax(min(100%,30rem),1fr))]';
 
 export default function AdminUsagePage() {
-  const { state } = useAuth();
-  // Subscribed here, one level above the panel, so a URL change re-renders
-  // this page rather than only the component that happens to read it.
   const query = useSearchParams().toString();
-  // The panel writes its selection into the address bar, and the router hands
-  // that write back here as a new query. It is the selection already on
-  // screen, so only a query the panel did not write starts a new panel.
+  // The router hands the panel's own address-bar write back here as a new query; only a query the
+  // panel did not write starts a new panel.
   const written = useRef<string | null>(null);
   const seen = useRef(query);
   const [panel, setPanel] = useState({ query, version: 0 });
@@ -73,16 +66,7 @@ export default function AdminUsagePage() {
   const onWrite = useCallback((next: string) => {
     written.current = next;
   }, []);
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return <AdminRequired />;
-  return (
-    <Suspense fallback={<UsageSkeleton headline={HEADLINE} />}>
-      <UsageView
-        key={`${state.user?.id ?? 'admin'}:${panel.version}`}
-        initialQuery={panel.query}
-        onWrite={onWrite}
-      />
-    </Suspense>
-  );
+  return <UsageView key={panel.version} initialQuery={panel.query} onWrite={onWrite} />;
 }
 
 function UsageView({
@@ -93,21 +77,16 @@ function UsageView({
   onWrite: (query: string) => void;
 }) {
   const linked = selectionFromQuery(initialQuery);
-  // The absolute window this page reads. A link supplies it; otherwise the
-  // default is resolved once, so a reload of the same URL selects the same turns.
+  // Absolute, resolved once, so a reload of the same URL selects the same turns.
   const [filters, setFilters] = useState<AdminUsageFilters>(() => linked.filters ?? windowFor(7));
-  // The preset the window is. A link's window is one only while it still ends
-  // now; a preset chosen here stays chosen as the clock moves on.
   const [windowKey, setWindowKey] = useState(() =>
     linked.filters ? presetKey(linked.filters) : '7',
   );
-  // A linked window stays exactly as linked. One chosen here re-anchors at now
-  // on Refresh, which is what refreshing "the last 7 days" means.
+  // A linked window stays exactly as linked. One chosen here re-anchors at now on Refresh.
   const [linkedWindow, setLinkedWindow] = useState(linked.linked);
-  // A link this page cannot serve. Choosing a window replaces it.
   const [linkError, setLinkError] = useState<string | null>(linked.error);
-  // Each result carries the selection that produced it. A result from another
-  // selection is never shown beside links built from the current one.
+  // Each result carries the selection that produced it, so it is never shown beside links built
+  // from another.
   const [result, setResult] = useState<{ selection: string; usage: AdminUsage } | null>(null);
   const [previous, setPrevious] = useState<{ selection: string; usage: AdminUsage } | null>(null);
   const [loading, setLoading] = useState(!linked.error);
@@ -119,8 +98,8 @@ function UsageView({
   const before = previous?.selection === selectionKey ? previous.usage : null;
 
   useEffect(() => {
-    // A link this page cannot serve stays in the address bar as it is:
-    // replacing it would hide the link being reported.
+    // A link this page cannot serve stays in the address bar: replacing it would hide the link
+    // being reported.
     if (linkError) return;
     const next = urlFor(window.location.pathname, filters);
     onWrite(next.slice(next.indexOf('?') + 1));
@@ -152,9 +131,8 @@ function UsageView({
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
-    // The same selection one window earlier, for the change beside each
-    // number. It is only a comparison: when it cannot be read, the numbers
-    // are shown without one.
+    // The window before, for the change beside each number. Without it the numbers are shown
+    // without one.
     const earlier = previousWindow(filters);
     if (earlier) {
       getAdminUsage(earlier, controller.signal)
@@ -171,7 +149,6 @@ function UsageView({
     if (!days) return;
     setWindowKey(key);
     setLinkedWindow(false);
-    // Choosing a window is the selection a broken link could not provide.
     setLinkError(null);
     setFilters((selected) => ({ ...identities(selected), ...windowFor(days) }));
   }
@@ -183,7 +160,6 @@ function UsageView({
     );
   }
 
-  // Narrowing keeps the window on screen: only choosing a window moves it.
   const narrow = useCallback((dimension: RankedDimension, key: string) => {
     setFilters((selected) => ({ ...selected, [dimension]: key }));
   }, []);
@@ -247,7 +223,7 @@ function UsageView({
           )}
 
           {loading && !current ? (
-            <UsageSkeleton headline={HEADLINE} />
+            <UsageSkeleton />
           ) : (
             current && (
               <Dashboard usage={current} previous={before} filters={filters} onNarrow={narrow} />
@@ -259,7 +235,6 @@ function UsageView({
   );
 }
 
-/** The actions beside the heading: the selection in Activity, the window, and Refresh. */
 function HeadActions({
   filters,
   windowKey,
@@ -270,7 +245,6 @@ function HeadActions({
 }: {
   filters: AdminUsageFilters;
   windowKey: string;
-  /** The link this page was opened with cannot be served. */
   broken: boolean;
   loading: boolean;
   onWindow: (key: string) => void;
@@ -331,11 +305,7 @@ function HeadActions({
   );
 }
 
-/**
- * The page's one row of filters: each identity the selection is narrowed to,
- * with a button that removes it, and at the far end what is not final yet.
- * A name in a ranking adds a filter. The row is left out while it has neither.
- */
+/** Left out while the selection has no identity filter and nothing is pending. */
 function Filters({
   filters,
   summary,
@@ -400,8 +370,6 @@ function Dashboard({
         filters={filters}
       />
       <DailyChart days={usage.days} filters={filters} />
-      {/* Side by side only where each table is wide enough for the names it ranks,
-          beside the cost column too where there is one. */}
       <div className={`mt-2 grid ${priced ? WIDE_RANKINGS : RANKINGS} gap-x-8 gap-y-8`}>
         <Ranking
           title="Users"
@@ -460,7 +428,6 @@ function FilterChip({
   );
 }
 
-/** The identities of a selection, without its window. */
 function identities(filters: AdminUsageFilters): AdminUsageFilters {
   const kept: AdminUsageFilters = {};
   for (const key of IDENTITY_KEYS) {

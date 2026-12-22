@@ -42,9 +42,8 @@ function planOnlyNote(
 }
 
 /**
- * Each agent's line in the Agent menu: who makes it and, for an agent only a
- * plan runs, that choosing it runs on that plan and whether the owner is
- * signed in to it (`PlanSignIn`). An agent with none of these has none.
+ * Each agent's line in the Agent menu: who makes it and, where only a plan runs it, the plan's
+ * sign-in.
  */
 function agentNotes(
   config: AgentConfigApi | null,
@@ -72,17 +71,10 @@ interface DraftedMode {
 }
 
 /**
- * The new-task composer's mode (`ComposerMode`) and the agent it shows.
- *
- * The Agent menu lists every agent either mode runs. The mode is the one the
- * owner last chose, by choosing a model in it or an agent that runs only in it
- * (an agent only a plan runs, or one no plan runs, which its line in the menu
- * says), else the one a kept draft was in (its own, or its pick's), else the
- * one their default model runs in; an agent that runs in only one mode is in
- * that one. The agent shown and run is the owner's pick, else the first one of
- * the mode, else the first one of the other. Going back to the other mode
- * gives back the agent it showed when that one does not run there. The model
- * is `useComposerModel`'s, which keeps one pick per mode.
+ * The new-task composer's mode (`ComposerMode`) and the agent it shows. The mode is the one the
+ * owner last chose, by a model or by an agent that runs only in it, else a kept draft's, else their
+ * default model's. The agent is the owner's pick, else the first one of the mode. Going back to a
+ * mode gives back the agent it showed.
  */
 export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedMode | null) {
   const t = useT();
@@ -136,7 +128,6 @@ export function useComposerMode(config: AgentConfigApi | null, drafted: DraftedM
     canLeavePlan: !config || modeRuntimes(config, 'models').length > 0,
     /** The owner's plan the agent runs on in `subscription`, which the badge names. */
     plan: mode === 'subscription' ? runtimeSubscription(config, runtime) : undefined,
-    /** Whether the owner is signed in to that plan before the task starts. */
     planSignIn: mode === 'subscription' ? planSignIn(config, runtime, kept) : undefined,
     /** The id of the subscription mode's text, which describes the task box too. */
     hintId,

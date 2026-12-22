@@ -36,7 +36,12 @@ function image(name = 'image.png') {
 }
 
 function saved(id: number): AttachmentApi {
-  return { id, path: 'file.txt', size_bytes: 4, content_type: 'text/plain' };
+  return { id };
+}
+
+function held({ entries }: ReturnType<typeof useAttachments>) {
+  const live = entries.filter((entry) => entry.status !== 'rejected');
+  return { count: live.length, bytes: live.reduce((sum, entry) => sum + entry.size, 0) };
 }
 
 beforeEach(() => {
@@ -46,7 +51,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  // Restored even when an assertion fails, so a stubbed URL never leaks.
   vi.unstubAllGlobals();
 });
 
@@ -84,8 +88,7 @@ describe('useAttachments reservation ownership', () => {
             error: bounds.max_files === 1 ? 'attach.errorTooMany' : 'attach.errorTotalTooLarge',
           },
         ]);
-        expect(result.current.count).toBe(1);
-        expect(result.current.totalBytes).toBe(4);
+        expect(held(result.current)).toEqual({ count: 1, bytes: 4 });
         await act(async () => current.resolve(saved(2)));
         expect(result.current.ids).toEqual([2]);
         unmount();
@@ -118,8 +121,7 @@ describe('useAttachments reservation ownership', () => {
         { path: 'current.txt', status: 'ready', id: 2 },
       ]);
       expect(result.current.ids).toEqual([2]);
-      expect(result.current.count).toBe(1);
-      expect(result.current.totalBytes).toBe(4);
+      expect(held(result.current)).toEqual({ count: 1, bytes: 4 });
       expect(result.current.uploading).toBe(false);
       act(() => result.current.add([file('over-limit.txt')]));
       expect(uploadAttachment).toHaveBeenCalledTimes(2);
@@ -131,7 +133,6 @@ describe('useAttachments reservation ownership', () => {
     vi.mocked(uploadAttachment).mockReturnValueOnce(upload.promise);
     const { result } = renderHook(() => useAttachments(t, limits), { wrapper });
 
-    // As a dropped folder brings them: an empty __init__.py beside real files.
     const empty = new File([], '__init__.py');
     act(() => result.current.add([empty, file('main.py')]));
 
@@ -141,7 +142,7 @@ describe('useAttachments reservation ownership', () => {
       { path: 'main.py', status: 'uploading' },
     ]);
     // max_files is 1 here: the empty file left the one slot to main.py.
-    expect(result.current.count).toBe(1);
+    expect(held(result.current).count).toBe(1);
     await act(async () => upload.resolve(saved(3)));
     expect(result.current.ids).toEqual([3]);
   });
@@ -162,8 +163,7 @@ describe('useAttachments reservation ownership', () => {
       status: 'rejected',
       error: 'server refused upload',
     });
-    expect(result.current.count).toBe(0);
-    expect(result.current.totalBytes).toBe(0);
+    expect(held(result.current)).toEqual({ count: 0, bytes: 0 });
     expect(result.current.uploading).toBe(false);
 
     act(() => {
@@ -195,7 +195,7 @@ describe('useAttachments reservation ownership', () => {
     expect(deleteAttachment).toHaveBeenCalledExactlyOnceWith(1);
     expect(uploadAttachment).toHaveBeenCalledTimes(2);
     expect(result.current.ids).toEqual([2]);
-    expect(result.current.count).toBe(1);
+    expect(held(result.current).count).toBe(1);
     expect(result.current.entries.at(-1)).toMatchObject({ status: 'rejected' });
   });
 
@@ -208,8 +208,7 @@ describe('useAttachments reservation ownership', () => {
 
     expect(deleteAttachment).not.toHaveBeenCalled();
     expect(result.current.entries).toEqual([]);
-    expect(result.current.count).toBe(0);
-    expect(result.current.totalBytes).toBe(0);
+    expect(held(result.current)).toEqual({ count: 0, bytes: 0 });
   });
 });
 
@@ -287,7 +286,6 @@ describe('uploads a composer leaves behind', () => {
 
     expect(created).toHaveBeenCalledOnce();
     expect(result.current.entries[0]!.previewUrl).toBe('blob:1');
-    // The preview does not change what is sent: still the staged upload id.
     expect(result.current.ids).toEqual([1]);
 
     act(() => result.current.remove(result.current.entries[0]!.key));
@@ -353,7 +351,6 @@ describe('uploads a composer leaves behind', () => {
       { path: 'image.png', status: 'rejected', error: 'attach.errorTooMany' },
     ]);
     expect(result.current.entries[0]!.previewUrl).toBeUndefined();
-    // Admission is decided first, so a refused file never holds a handle.
     expect(created).not.toHaveBeenCalled();
     expect(revoked).not.toHaveBeenCalled();
   });

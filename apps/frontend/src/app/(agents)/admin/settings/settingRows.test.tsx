@@ -25,7 +25,6 @@ describe('FieldRow', () => {
     );
     expect(screen.getByText('Changed')).toBeInTheDocument();
     expect(screen.getByText('Was node.')).toBeInTheDocument();
-    // The field keeps its own name; the row's text focuses it.
     const field = screen.getByRole('textbox', { name: 'Template name' });
     expect(field.closest('label')).toHaveTextContent('Template name');
   });

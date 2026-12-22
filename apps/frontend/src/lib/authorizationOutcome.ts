@@ -1,26 +1,15 @@
 /**
  * What an OAuth return page says about an authorization that did not finish.
  *
- * `/settings/plugins` and `/connected` are reached by redirects — from the
- * control plane's MCP callback, and from GitHub or GitLab — and the outcome arrives in
- * the query string. So does anything a crafted link puts there: the page looks
- * the same whoever wrote the URL. React escapes the text, so it cannot become
- * markup, but a sentence on a trusted page reads as the app speaking. So these
- * pages show wording written here, chosen by the outcome the redirect names.
- *
- * Text that names no known outcome is not dropped, because it may be the only
- * diagnosis there is (a token endpoint's status, an authorization server's own
- * error code). It is shortened, quoted and labelled as unverified instead, so it
- * reads as what it is: something the link carried, not something the app says.
+ * The outcome arrives in the query string, and so does anything a crafted link puts there, where it
+ * would read as the app speaking. So these pages show wording written here, chosen by the outcome
+ * the redirect names; any other text is shortened, quoted and labelled as unverified.
  */
 
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 
 /**
- * The authorization errors of RFC 6749 §4.1.2.1, plus the two GitHub adds.
- *
- * A fragment, so the MCP section can frame it in its own sentence. `/connected`
- * says each in a whole sentence of its own (`PROVIDER_ERRORS`).
+ * RFC 6749 §4.1.2.1, plus the two GitHub adds; fragments, framed by the MCP section's own sentence.
  */
 const AUTHORIZATION_ERRORS = new Map<string, string>([
   ['access_denied', 'access was cancelled or denied'],
@@ -35,12 +24,8 @@ const AUTHORIZATION_ERRORS = new Map<string, string>([
 ]);
 
 /**
- * The fixed reasons the MCP callback sends back as `mcp_message`.
- *
- * Written by the control plane (`oauth_callback` and `_callback_redirect` in
- * `apps/backend/cloud_agent/api/mcp_authorization.py`), so they are this
- * service's own wording and are shown as they are. A reason added there and
- * not here still reaches the reader, as unverified detail.
+ * The fixed reasons that `apps/backend/cloud_agent/api/mcp_authorization.py` sends back as
+ * `mcp_message`. One added there and not here still shows, as unverified detail.
  */
 const MCP_CALLBACK_REASONS = new Set([
   'GitHub sign-in was cancelled. You can try again.',
@@ -56,10 +41,7 @@ const MCP_CALLBACK_REASONS = new Set([
   'the connection changed during authorization',
 ]);
 
-/**
- * The same errors as `/connected` says them, in the reader's language: a whole
- * sentence each, since a fragment is not framed alike in every language.
- */
+/** The same errors as `/connected` says them, a whole sentence each. */
 const PROVIDER_ERRORS = new Map<string, TranslationKey>([
   ['access_denied', 'integrations.authError.accessDenied'],
   ['invalid_request', 'integrations.authError.invalidRequest'],
@@ -72,16 +54,11 @@ const PROVIDER_ERRORS = new Map<string, TranslationKey>([
   ['application_suspended', 'integrations.authError.applicationSuspended'],
 ]);
 
-/** Long enough for an error code or a status line, and no more. */
 const DETAIL_LIMIT = 120;
 
 /**
- * Query-string text made fit to quote after the app's own words, or '' when
- * nothing is left of it.
- *
- * Control and formatting characters go first: a bidirectional override would
- * otherwise reorder what is on screen, and a line break would make the quote
- * look like a paragraph of its own.
+ * Query-string text fit to quote. Control and formatting characters go first: a bidirectional
+ * override would reorder what is on screen.
  */
 function quotable(text: string): string {
   const flat = text
@@ -95,13 +72,6 @@ function quotable(text: string): string {
     : flat;
 }
 
-/** Query-string text after the app's own words, as a quotation of it. */
-function withDetail(summary: string, text: string): string {
-  const detail = quotable(text);
-  return detail ? `${summary} Unverified detail from the redirect: “${detail}”` : summary;
-}
-
-/** Why an MCP server's sign-in did not complete, from the callback's `mcp_message`. */
 export function describeMcpAuthorizationFailure(message: string | null | undefined): string {
   const generic = 'Sign-in did not complete. Try again.';
   const reason = message?.trim();
@@ -109,15 +79,13 @@ export function describeMcpAuthorizationFailure(message: string | null | undefin
   if (MCP_CALLBACK_REASONS.has(reason)) return reason;
   const known = AUTHORIZATION_ERRORS.get(reason);
   if (known) return `Sign-in did not complete: ${known} (${reason}). Try again.`;
-  return withDetail(generic, reason);
+  const detail = quotable(reason);
+  return detail ? `${generic} Unverified detail from the redirect: “${detail}”` : generic;
 }
 
 /**
- * Why GitHub or GitLab sent the browser back without a code, in the language
- * `t` translates into.
- *
- * Read from the provider's `error` code; its `error_description` is free text,
- * so it is shown only when the code names nothing known, and only as detail.
+ * From the provider's `error` code. Its `error_description` is free text, so it shows only as
+ * detail, when the code names nothing known.
  */
 export function describeProviderAuthorizationFailure(
   t: Translator,

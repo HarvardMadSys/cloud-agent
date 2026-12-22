@@ -17,7 +17,7 @@ vi.mock('./client', async (original) => ({
 }));
 
 function lastCall() {
-  const [, path, init] = vi.mocked(fetchWithAuth).mock.calls.at(-1)!;
+  const [path, init] = vi.mocked(fetchWithAuth).mock.calls.at(-1)!;
   return { path, method: init?.method, body: JSON.parse(String(init?.body)) as unknown };
 }
 

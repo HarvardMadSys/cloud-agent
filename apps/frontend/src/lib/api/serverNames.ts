@@ -1,15 +1,11 @@
 import { getComputeServers } from './compute';
 
-/** A sandbox host's server: the name Admin → Servers shows and the server to open. */
 export interface ServerName {
   name: string;
   allocationId: string;
 }
 
-/**
- * Each sandbox host the server inventory knows, by host id (`compute-…`).
- * A host no server claims, such as one removed from the inventory, is absent.
- */
+/** By host id (`compute-…`); a host that no server claims is absent. */
 export async function getServerNames(signal?: AbortSignal): Promise<Map<string, ServerName>> {
   const snapshot = await getComputeServers(signal);
   const names = new Map(snapshot.allocations.map((item) => [item.id, item.name]));

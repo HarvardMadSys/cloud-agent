@@ -52,19 +52,19 @@ describe('environment credentials and commands', () => {
       actions: [],
       variables: variableEdits(variables),
     });
-    const body = JSON.parse(fetch.mock.calls[0][2]?.body as string);
+    const body = JSON.parse(fetch.mock.calls[0][1]?.body as string);
     expect(body.variables).toEqual([
       { name: 'TOKEN', secret: true, phase: 'both', operation: 'keep' },
       { name: 'REGION', secret: false, phase: 'runtime', operation: 'keep' },
     ]);
-    expect(fetch.mock.calls[0][2]?.cache).toBe('no-store');
+    expect(fetch.mock.calls[0][1]?.cache).toBe('no-store');
     fetch.mockResolvedValue(
       new Response('{}', { headers: { 'Content-Type': 'application/json' } }),
     );
     await saveGlobalVariables(1, [
       { name: 'TOKEN', secret: true, phase: 'both', operation: 'replace', value: 'replacement' },
     ]);
-    expect(JSON.parse(fetch.mock.lastCall?.[2]?.body as string).variables[0].value).toBe(
+    expect(JSON.parse(fetch.mock.lastCall?.[1]?.body as string).variables[0].value).toBe(
       'replacement',
     );
   });
@@ -76,7 +76,7 @@ describe('environment credentials and commands', () => {
       ...variableEdits(variables),
       { name: '', secret: true, phase: 'both', operation: 'remove' },
     ]);
-    expect(JSON.parse(fetch.mock.lastCall?.[2]?.body as string).variables).toEqual([
+    expect(JSON.parse(fetch.mock.lastCall?.[1]?.body as string).variables).toEqual([
       { name: 'TOKEN', secret: true, phase: 'both', operation: 'keep' },
       { name: 'REGION', secret: false, phase: 'runtime', operation: 'keep' },
     ]);
@@ -92,11 +92,11 @@ describe('environment credentials and commands', () => {
       { ...token, operation: 'remove', value: undefined },
       { name: 'TOKEN', secret: true, phase: 'both', operation: 'replace', value: 'replacement' },
     ]);
-    expect(JSON.parse(fetch.mock.lastCall?.[2]?.body as string).variables).toEqual([
+    expect(JSON.parse(fetch.mock.lastCall?.[1]?.body as string).variables).toEqual([
       { name: 'TOKEN', secret: true, phase: 'both', operation: 'replace', value: 'replacement' },
     ]);
     await saveGlobalVariables(1, [{ ...token, operation: 'remove', value: undefined }]);
-    expect(JSON.parse(fetch.mock.lastCall?.[2]?.body as string).variables).toEqual([
+    expect(JSON.parse(fetch.mock.lastCall?.[1]?.body as string).variables).toEqual([
       { name: 'TOKEN', secret: true, phase: 'both', operation: 'remove' },
     ]);
   });
@@ -120,31 +120,31 @@ describe('environment credentials and commands', () => {
       team,
     };
     await saveEnvironment(draft);
-    expect(fetch.mock.lastCall?.[1]).toBe('/v1/agent/environments');
-    expect(JSON.parse(fetch.mock.lastCall?.[2]?.body as string).team_id).toBe('team-1');
+    expect(fetch.mock.lastCall?.[0]).toBe('/v1/agent/environments');
+    expect(JSON.parse(fetch.mock.lastCall?.[1]?.body as string).team_id).toBe('team-1');
     await saveEnvironment({ ...draft, id: 'env-1', revision: 1 });
-    expect(JSON.parse(fetch.mock.lastCall?.[2]?.body as string)).not.toHaveProperty('team_id');
+    expect(JSON.parse(fetch.mock.lastCall?.[1]?.body as string)).not.toHaveProperty('team_id');
     await saveEnvironment({ ...draft, team: null });
-    expect(JSON.parse(fetch.mock.lastCall?.[2]?.body as string)).not.toHaveProperty('team_id');
+    expect(JSON.parse(fetch.mock.lastCall?.[1]?.body as string)).not.toHaveProperty('team_id');
 
     await copyEnvironment('env-1', 1, 'org/repo', 'Copy', 'key', 'team-1');
-    expect(JSON.parse(fetch.mock.lastCall?.[2]?.body as string)).toEqual({
+    expect(JSON.parse(fetch.mock.lastCall?.[1]?.body as string)).toEqual({
       revision: 1,
       repo: 'org/repo',
       name: 'Copy',
       team_id: 'team-1',
     });
     await copyEnvironment('env-1', 1, 'org/repo', 'Copy', 'key');
-    expect(JSON.parse(fetch.mock.lastCall?.[2]?.body as string)).not.toHaveProperty('team_id');
+    expect(JSON.parse(fetch.mock.lastCall?.[1]?.body as string)).not.toHaveProperty('team_id');
   });
   it('requests saved actions by identity and binding without sending command text', async () => {
     const fetch = vi
       .spyOn(client, 'fetchWithAuth')
       .mockResolvedValue(new Response('{}', { headers: { 'Content-Type': 'application/json' } }));
     await startEnvironmentAction('job', 'build', 'request-key');
-    expect(fetch.mock.calls[0][1]).toBe('/v1/agent/jobs/job/thread/environment/actions/build/runs');
-    expect(fetch.mock.calls[0][2]?.body).toBeUndefined();
-    expect(fetch.mock.calls[0][2]?.headers).toHaveProperty('Idempotency-Key');
+    expect(fetch.mock.calls[0][0]).toBe('/v1/agent/jobs/job/thread/environment/actions/build/runs');
+    expect(fetch.mock.calls[0][1]?.body).toBeUndefined();
+    expect(fetch.mock.calls[0][1]?.headers).toHaveProperty('Idempotency-Key');
   });
   it('resends a test whose answer was lost under its key, and starts the next one afresh', async () => {
     const run = { id: 'run-1', state: 'queued', steps: [] };
@@ -160,7 +160,7 @@ describe('environment credentials and commands', () => {
     await testEnvironment('env-1', 3, 1);
     await testEnvironment('env-1', 4, 1);
     const keys = fetch.mock.calls.map(
-      ([, , init]) => (init?.headers as Record<string, string>)['Idempotency-Key'],
+      ([, init]) => (init?.headers as Record<string, string>)['Idempotency-Key'],
     );
     expect(keys[1]).toBe(keys[0]);
     expect(new Set(keys).size).toBe(3);

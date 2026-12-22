@@ -74,19 +74,13 @@ const connection: McpConnectionApi = {
   account_label: null,
   has_credential: true,
   secret_hint: null,
-  expires_at: null,
   config_revision: 1,
-  authorization_epoch: 1,
-  capability_revision: 1,
   server_name: null,
   server_version: null,
   protocol_version: null,
   tool_count: 0,
   resource_count: 0,
   prompt_count: 0,
-  support: {},
-  created_at: null,
-  updated_at: null,
   enabled: true,
 };
 
@@ -105,8 +99,7 @@ beforeEach(() => {
   vi.mocked(getAgentIntegrations).mockResolvedValue({ providers: [] });
   vi.mocked(listMcpConnections).mockResolvedValue({ connections: [connection], templates: [] });
   vi.mocked(getInsights).mockResolvedValue({
-    avatar: { data_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=', style: 'illustrated' },
-    focus_areas: [],
+    avatar: { data_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' },
     suggestions: [],
   });
   vi.mocked(getMemories).mockResolvedValue({
@@ -128,14 +121,9 @@ describe('MCP authorization return', () => {
       ok: true,
       error_kind: 'none',
       message: '',
-      protocol_version: '2025-11-25',
-      server_name: 'wiki',
-      server_version: '1',
       tool_count: 2,
       resource_count: 0,
       prompt_count: 0,
-      support: {},
-      capabilities: [],
     });
     render(<PluginsPage />);
     expect(await screen.findByText('Team wiki connected. 2 tools.')).toBeInTheDocument();

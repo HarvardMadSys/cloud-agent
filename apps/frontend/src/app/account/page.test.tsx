@@ -16,8 +16,7 @@ vi.mock('@/components/providers', async () => {
     useT: () => (key: Parameters<typeof translate>[1]) => translate('en', key),
   };
 });
-// The gate waits for the deployment's sign-in settings; what this page offers
-// once it opens is what is under test.
+// The gate waits for the deployment's sign-in settings.
 vi.mock('@/components/features/auth/LocalAccountGate', () => ({
   LocalAccountGate: ({ children }: { children: ReactNode }) => children,
 }));

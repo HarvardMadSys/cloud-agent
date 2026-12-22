@@ -1,8 +1,3 @@
-// How the File Activity section reads its data: which filters and sorts it
-// offers, how a row's numbers and lines are worded, and where a row's paths
-// are split for a narrow column. Kept apart from the component so the ordering
-// and the unknown-versus-zero distinction are tested directly.
-
 import type {
   FileActivityFilter,
   FileActivityRowApi,
@@ -49,9 +44,8 @@ export const STATUS_LABEL: Record<FileOperationStatus, TranslationKey> = {
 };
 
 /**
- * The colour of an operation's status word. A failed, running or unanswered
- * call is marked in the warning colour, an amber; an edit with nothing to
- * change or a call stopped on purpose did not fail, so it keeps the row's grey.
+ * A failed, running or unanswered call is a warning; one skipped or stopped on purpose did not
+ * fail, so it keeps the row's grey.
  */
 export const STATUS_TONE: Record<FileOperationStatus, string> = {
   succeeded: '',
@@ -69,81 +63,44 @@ export const BASIS_LABEL: Record<FilePathBasis, TranslationKey> = {
   unknown: 'files.basis.unknown',
 };
 
-/** A path split so a narrow column can wrap on its separators, not mid-token. */
-interface PathParts {
-  directory: string;
-  name: string;
+/** A path's directory (with its slash) and its name. */
+export function splitPath(path: string): { directory: string; name: string } {
+  const cut = path.lastIndexOf('/') + 1;
+  return { directory: path.slice(0, cut), name: path.slice(cut) };
 }
 
-export function splitPath(path: string): PathParts {
-  const cut = path.lastIndexOf('/');
-  if (cut < 0) return { directory: '', name: path };
-  // Keep the leading slash with the directory so the name stands alone.
-  return { directory: path.slice(0, cut + 1), name: path.slice(cut + 1) };
-}
-
-/** The count each filter shows, from the server's own per-filter totals. */
-export function filterCount(
-  counts: Partial<Record<FileActivityFilter, number>>,
-  filter: FileActivityFilter,
-): number {
-  return counts[filter] ?? 0;
-}
-
-/** A file's own filter counts, in the chips' order. */
 /** Whether a file has failed, pending or unanswered operations to disclose. */
 export function rowHasUnsettled(row: FileActivityRowApi): boolean {
   return row.failed + row.pending + row.not_recorded > 0;
 }
 
-/**
- * The line churn to show, in the form the design asks for: both sides known,
- * one side known, or neither. A dash is never a zero.
- */
 interface LineChurn {
   added: string;
   removed: string;
-  /** Which side has no recorded number; null when both do. */
-  unknown: 'added' | 'removed' | 'both' | null;
+  /** Some side has no recorded number: a dash, never a zero. */
+  unknown: boolean;
+}
+
+function churn(added: number | null, removed: number | null): LineChurn {
+  return {
+    added: added === null ? '—' : `+${added.toLocaleString('en-US')}`,
+    removed: removed === null ? '—' : `−${removed.toLocaleString('en-US')}`,
+    unknown: added === null || removed === null,
+  };
 }
 
 export function lineChurn(row: FileActivityRowApi): LineChurn {
-  const added = row.added_unknown_ops > 0 ? '—' : `+${row.added.toLocaleString('en-US')}`;
-  const removed = row.removed_unknown_ops > 0 ? '—' : `−${row.removed.toLocaleString('en-US')}`;
-  const addedUnknown = row.added_unknown_ops > 0;
-  const removedUnknown = row.removed_unknown_ops > 0;
-  return {
-    added,
-    removed,
-    unknown:
-      addedUnknown && removedUnknown
-        ? 'both'
-        : addedUnknown
-          ? 'added'
-          : removedUnknown
-            ? 'removed'
-            : null,
-  };
+  return churn(
+    row.added_unknown_ops > 0 ? null : row.added,
+    row.removed_unknown_ops > 0 ? null : row.removed,
+  );
 }
 
-/** One operation's own line churn, keeping an unknown side a dash. */
-export function operationChurn(operation: FileOperationApi): LineChurn | null {
-  if (operation.kind !== 'write' && operation.kind !== 'edit') return null;
-  if (operation.added === null && operation.removed === null) {
-    return { added: '—', removed: '—', unknown: 'both' };
-  }
-  return {
-    added: operation.added === null ? '—' : `+${operation.added.toLocaleString('en-US')}`,
-    removed: operation.removed === null ? '—' : `−${operation.removed.toLocaleString('en-US')}`,
-    unknown: operation.added === null ? 'added' : operation.removed === null ? 'removed' : null,
-  };
+/** One operation's own churn; none for an operation that writes nothing. */
+export function operationChurn({ kind, added, removed }: FileOperationApi): LineChurn | null {
+  return kind === 'write' || kind === 'edit' ? churn(added, removed) : null;
 }
 
-/**
- * File icons are a label, never activity evidence; they come from the kind. A
- * file of no known kind takes the neutral chip as a text file does: its label,
- * the file's extension, names it.
- */
 export const KIND_MARK: Record<string, string> = {
   code: CHIP.sky,
   data: CHIP.amber,
@@ -154,7 +111,6 @@ export const KIND_MARK: Record<string, string> = {
   other: CHIP.slate,
 };
 
-/** A stable key for one recorded operation. */
 export function operationKey(operation: FileOperationApi): string {
   const section = operation.patch_index === null ? '' : `:${operation.patch_index}`;
   const call = operation.call_id ?? `event-${operation.event_id}`;

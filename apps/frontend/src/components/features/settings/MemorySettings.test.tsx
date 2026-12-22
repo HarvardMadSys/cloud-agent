@@ -48,15 +48,9 @@ function scope(scopeRepo: string | null, content: string): AgentMemoryScope {
         id: `m-${scopeRepo ?? 'user'}`,
         repo: scopeRepo,
         content,
-        description: content,
-        status: 'active',
         origin: 'manual',
-        source_job_ids: [],
         version: 0,
-        created_at: '2026-10-14T00:00:00Z',
-        updated_at: '2026-10-14T00:00:00Z',
         last_used_at: null,
-        archived_at: null,
       },
     ],
     archived: [],
@@ -114,7 +108,6 @@ describe('memory settings card', () => {
     const project = within(screen.getByRole('tabpanel', { name: 'Project memory' }));
     await project.findByText('Use pnpm.');
 
-    // Only a repository's memory can take Claude Code's notes.
     expect(project.getByRole('switch', { name: 'Import Claude Code notes' })).toBeChecked();
     expect(
       account.queryByRole('switch', { name: 'Import Claude Code notes', hidden: true }),

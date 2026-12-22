@@ -117,10 +117,8 @@ describe('owner-scoped pending reads', () => {
 
 describe('reads ahead of an opening', () => {
   const THREAD = { thread_id: 'thread-a', jobs: [], messages: [] } as unknown as AgentThreadApi;
-  // The owner's change stream is live: a change would have invalidated.
   const LIVE = { live: () => true };
 
-  /** Let the reads made ahead answer, and the task in which they answered end. */
   const nextTask = () => new Promise((done) => setTimeout(done, 0));
 
   it('answers the opening that follows from the read made ahead, settled or not', async () => {
@@ -130,7 +128,6 @@ describe('reads ahead of an opening', () => {
     reads.prefetch('job-a');
     expect(getAgentJob).toHaveBeenCalledOnce();
     expect(getAgentJobThread).toHaveBeenCalledWith('job-a', { anchor: true });
-    // Opened while pending, as after a click.
     expect(await reads.getAgentJob('job-a')).toBe(JOB);
     expect(await reads.getAgentJobThread('job-a', { anchor: true })).toBe(THREAD);
     expect(getAgentJob).toHaveBeenCalledOnce();
@@ -138,8 +135,7 @@ describe('reads ahead of an opening', () => {
 
     await nextTask();
     reads.prefetch('job-a');
-    // Opened after it answered, as after a mouse rested on the row: the
-    // sidebar and the page both read it in the commit that opens the task.
+    // As after a mouse rested on the row.
     const opening = await Promise.all([
       reads.getAgentJob('job-a'),
       reads.getAgentJobThread('job-a', { anchor: true }),
@@ -160,7 +156,6 @@ describe('reads ahead of an opening', () => {
     await reads.getAgentJob('job-a');
     await reads.getAgentJobThread('job-a', { anchor: true });
     await nextTask();
-    // Coming back to the task, or a reload of its page, within the freshness.
     await reads.getAgentJob('job-a');
     await reads.getAgentJobThread('job-a', { anchor: true });
     expect(getAgentJob).toHaveBeenCalledTimes(2);
@@ -174,21 +169,16 @@ describe('reads ahead of an opening', () => {
     const reads = createAgentReadScope({ live: () => live });
     reads.prefetch('job-a');
     await nextTask();
-    // The stream drops, so a change to the task would drop nothing: the click
-    // reads it again.
     live = false;
     reads.prefetch('job-a', { opening: true });
     expect(getAgentJob).toHaveBeenCalledTimes(2);
     expect(getAgentJobThread).toHaveBeenCalledTimes(2);
-    // Those reads are the open's own: they serve it though they answered
-    // before the page asked.
     await nextTask();
     await reads.getAgentJob('job-a');
     await reads.getAgentJobThread('job-a', { anchor: true });
     expect(getAgentJob).toHaveBeenCalledTimes(2);
     expect(getAgentJobThread).toHaveBeenCalledTimes(2);
 
-    // A read made while a mouse rested on a row, with no click since.
     reads.prefetch('job-b');
     await nextTask();
     await reads.getAgentJob('job-b');
@@ -257,7 +247,6 @@ describe('reads ahead of an opening', () => {
     vi.mocked(getAgentJobThread).mockResolvedValue(THREAD);
     const reads = createAgentReadScope();
     reads.prefetch('job-a');
-    // An open while it is pending shares its failure, as any joined read does.
     await expect(reads.getAgentJob('job-a')).rejects.toThrow('offline');
     expect(await reads.getAgentJob('job-a')).toBe(JOB);
     expect(getAgentJob).toHaveBeenCalledTimes(2);
@@ -283,7 +272,6 @@ describe('owner-scoped usage snapshots', () => {
   it('keeps one snapshot per job and answers nothing before one is kept', () => {
     const reads = createAgentReadScope();
     expect(reads.getUsage('job-a')).toBeUndefined();
-    // A deployment without a ledger is an answer too, not a gap to re-read.
     reads.setUsage('job-a', null);
     expect(reads.getUsage('job-a')).toBeNull();
     reads.setUsage('job-a', USAGE);

@@ -1,14 +1,10 @@
-// Which jobs this tab holds an event stream open for, and each event those
-// streams deliver. `streamAgentJob` reports both. A view that needs to know only
-// *that* a turn's events arrived (the conversation totals on the composer)
-// listens here instead of reading on a clock, and keeps a slow clock only for
-// while no stream is open.
+// Which jobs this tab streams, and each event delivered. A view that needs to know only that events
+// arrived listens here instead of reading on a clock.
 
-/** An event arrived, the job's first stream opened, or its last one closed. */
 export type JobStreamActivity = 'event' | 'open' | 'closed';
 type Listener = (activity: JobStreamActivity) => void;
 
-/** Open connections per job: two views may stream the same job. */
+/** Two views may stream the same job. */
 const openStreams = new Map<string, number>();
 const listeners = new Map<string, Set<Listener>>();
 
@@ -22,12 +18,10 @@ function notify(jobId: string, activity: JobStreamActivity): void {
   }
 }
 
-/** Whether this tab holds an open event stream for the job. */
 export function isJobStreamOpen(jobId: string): boolean {
   return (openStreams.get(jobId) ?? 0) > 0;
 }
 
-/** Hear each event the job's streams deliver, and when the first opens or the last closes. */
 export function onJobStreamActivity(jobId: string, listener: Listener): () => void {
   const held = listeners.get(jobId) ?? new Set<Listener>();
   listeners.set(jobId, held);
@@ -38,14 +32,12 @@ export function onJobStreamActivity(jobId: string, listener: Listener): () => vo
   };
 }
 
-/** A connection the server accepted, before any of its frames. */
 export function reportJobStreamOpened(jobId: string): void {
   const count = (openStreams.get(jobId) ?? 0) + 1;
   openStreams.set(jobId, count);
   if (count === 1) notify(jobId, 'open');
 }
 
-/** That connection ended, for whatever reason. */
 export function reportJobStreamClosed(jobId: string): void {
   const count = openStreams.get(jobId) ?? 0;
   if (count === 0) return;
@@ -57,7 +49,6 @@ export function reportJobStreamClosed(jobId: string): void {
   notify(jobId, 'closed');
 }
 
-/** One stored event the stream delivered. */
 export function reportJobStreamEvent(jobId: string): void {
   notify(jobId, 'event');
 }

@@ -2,42 +2,16 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useSyncExternalStore } from 'react';
 
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import AdminSettingsPage from './page';
 import { accountProviderSnapshot } from './settingsTestFixtures';
+import { followAddressBar } from '../searchParamsTestFixtures';
 
-const search = vi.hoisted(() => {
-  const listeners = new Set<() => void>();
-  return {
-    value: '',
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    read: () => search.value,
-    set(next: string) {
-      search.value = next;
-      for (const listener of listeners) listener();
-    },
-  };
-});
-vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(useSyncExternalStore(search.subscribe, search.read)),
-}));
-vi.mock('@/components/providers', () => ({
-  useAuth: () => ({
-    state: {
-      user: {
-        id: 'admin-a',
-        role: 'free',
-        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
-      },
-    },
-  }),
-}));
+vi.mock('next/navigation', async () =>
+  (await import('../searchParamsTestFixtures')).navigationMock(),
+);
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
   setAgentAdminSettings: vi.fn(),
@@ -62,13 +36,8 @@ vi.mock('@/lib/api/adminRuntimeUpgrades', async (original) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  search.value = '';
   window.history.replaceState(null, '', '/admin/settings');
-  const replace = window.history.replaceState.bind(window.history);
-  vi.spyOn(window.history, 'replaceState').mockImplementation((data, unused, url) => {
-    replace(data, unused, url);
-    search.set(window.location.search);
-  });
+  followAddressBar();
 });
 afterEach(() => {
   cleanup();
@@ -103,7 +72,6 @@ describe('settings search over provider settings', () => {
     expect(searchResults('Tencent SES sender')).toEqual([]);
     expect(searchResults('Tencent SMS template')).toEqual([]);
     expect(searchResults('SecretKey')).toEqual([]);
-    // Searching a hidden provider by name still finds the setting that selects it.
     expect(searchResults('tencent sms')).toEqual(['Open Phone sign-in in Accounts']);
     expect(searchResults('tencent ses')).toEqual(['Open Email provider in Accounts']);
 
@@ -131,7 +99,7 @@ describe('settings search over provider settings', () => {
     );
     await waitFor(() => expect(field('accounts.tencent_secret_key')).toHaveFocus());
 
-    // The unsaved choice is withdrawn: an old link to a credential opens the provider instead.
+    // The unsaved choice is withdrawn: a link to a credential opens the provider instead.
     fireEvent.click(screen.getByRole('button', { name: 'Cancel editing Account email' }));
     expect(searchResults('SecretKey')).toEqual([]);
     await waitFor(() =>

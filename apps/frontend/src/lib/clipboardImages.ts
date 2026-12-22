@@ -1,12 +1,11 @@
-/** Read clipboard files synchronously while the paste event still owns them. */
+/** Synchronous: the paste event owns the files only while it runs. */
 export function imagesFromClipboard(clipboard: DataTransfer): File[] {
   const items = Array.from(clipboard.items ?? [])
     .filter((item) => item.kind === 'file')
     .map((item) => item.getAsFile())
     .filter((file): file is File => file !== null && file.type.startsWith('image/'));
   const files = Array.from(clipboard.files ?? []).filter((file) => file.type.startsWith('image/'));
-  // These are two views of the same clipboard. Keep the more complete view
-  // when some items are unreadable, without uploading their files twice.
+  // Two views of the same clipboard: keep the more complete one, without uploading files twice.
   const images = files.length >= items.length ? files : items;
 
   return images.map((file) => {
@@ -20,8 +19,7 @@ export function imagesFromClipboard(clipboard: DataTransfer): File[] {
           : /^[a-z0-9]+$/i.test(subtype)
             ? `.${subtype}`
             : '');
-    // Clipboard screenshots usually all arrive as "image.png". Upload paths
-    // must stay unique across messages and remounts in the same conversation.
+    // Screenshots all arrive as "image.png"; upload paths must be unique within a conversation.
     const id =
       globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     return new File([file], `pasted-image-${id}${extension}`, {

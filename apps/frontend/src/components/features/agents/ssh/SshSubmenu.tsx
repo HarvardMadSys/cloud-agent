@@ -9,14 +9,12 @@ import {
   MENU_FOOTER_ACTION,
   MENU_ROW_STATIC,
   MENU_SCROLL,
-  MENU_SURFACE,
 } from '@/components/ui/menuStyles';
 import { SkillSwitch } from '../skills/SkillDialog';
 import type { SshChoice } from './useComposerSsh';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-// Which of the owner's SSH servers this chat can reach. Nothing is on by
-// default: registering a server and opening it to a chat are separate choices.
+// Registering a server and opening it to a chat are separate choices, so nothing is on by default.
 
 function ServerMark() {
   return (
@@ -44,7 +42,6 @@ export function SshSubmenu({
   error,
   onToggle,
   onRetry,
-  embedded = false,
 }: {
   choices: SshChoice[];
   loading: boolean;
@@ -52,16 +49,10 @@ export function SshSubmenu({
   error: string | null;
   onToggle: (choice: SshChoice, on: boolean) => void;
   onRetry: () => void;
-  /** Rendered inside the composer's own panel, which already draws the card. */
-  embedded?: boolean;
 }) {
   const t = useT();
   return (
-    <div
-      className={`flex max-h-[320px] flex-col overflow-hidden ${
-        embedded ? 'w-full' : `w-[280px] ${MENU_SURFACE}`
-      }`}
-    >
+    <div className="flex max-h-[320px] w-full flex-col overflow-hidden">
       <div className={MENU_SCROLL}>
         {loading ? (
           <p role="status" className={MENU_EMPTY}>
@@ -94,8 +85,7 @@ export function SshSubmenu({
                       choice.blocked ? 'text-status-warning' : 'text-secondary'
                     }`}
                   >
-                    {/* A server that cannot be turned on says why, in the words of
-                        its badge in Settings: never checked, or its check failed. */}
+                    {/* The words of its badge in Settings. */}
                     {choice.blocked
                       ? t(choice.checkFailed ? 'ssh.statusFailed' : 'ssh.statusPending')
                       : choice.login}

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// This page exercises pgAdmin; setup reminders use a configured deployment.
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: async () => ({
     revision: 1,
@@ -15,20 +14,14 @@ vi.mock('@/lib/api/adminSettings', () => ({
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 
-const auth = vi.hoisted(() => ({ id: 'admin-a', access: undefined as AgentAccessApi | undefined }));
-vi.mock('@/components/providers', () => ({
-  useAuth: () => ({ state: { user: { id: auth.id, agent_access: auth.access } } }),
-}));
 vi.mock('@/lib/api/adminDatabase', () => ({
   getDatabaseTools: vi.fn(),
   setupPgAdmin: vi.fn(),
   getDatabaseTables: vi.fn(),
   queryDatabase: vi.fn(),
-  // The backup card has its own tests (DatabaseBackup.test.tsx).
   getDatabaseBackupStatus: vi.fn(async () => ({ enabled: false, available: true })),
   downloadDatabaseBackup: vi.fn(),
 }));
@@ -36,7 +29,6 @@ vi.mock('@/lib/api/adminDatabase', () => ({
 import {
   getDatabaseTools,
   setupPgAdmin,
-  type DatabaseTools,
   getDatabaseTables,
   queryDatabase,
   type DatabaseQueryResult,
@@ -92,8 +84,6 @@ function fillSetup(confirmation = 'chosen-password-42') {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  auth.id = 'admin-a';
-  auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
   load.mockResolvedValue({ enabled: true, available: true, url });
   loadTables.mockResolvedValue({ tables });
   query.mockResolvedValue(result);
@@ -107,16 +97,6 @@ describe('Admin Database', () => {
     expect(link).toHaveAttribute('href', url);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-  });
-
-  it('does not contact or expose pgAdmin to a non-admin', () => {
-    auth.access = { allowed: true, permissions: ['agent.use'] };
-    render(<AdminDatabasePage />);
-    expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    expect(load).not.toHaveBeenCalled();
-    expect(loadTables).not.toHaveBeenCalled();
-    expect(query).not.toHaveBeenCalled();
-    expect(screen.queryByRole('link', { name: /Open pgAdmin/ })).not.toBeInTheDocument();
   });
 
   it('inspects columns and queries with text filters, null operators, and sorting', async () => {
@@ -333,36 +313,13 @@ describe('Admin Database', () => {
     expect(screen.queryByText('job-one')).not.toBeInTheDocument();
   });
 
-  it('aborts a pending row query on account change and ignores the old rows', async () => {
-    let resolveOld: (value: DatabaseQueryResult) => void = () => {};
-    query.mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveOld = resolve;
-      }),
-    );
-    const view = render(<AdminDatabasePage />);
-    await screen.findByLabelText('Table');
-    fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
-    const oldSignal = query.mock.calls[0][1];
-    auth.id = 'admin-b';
-    view.rerender(<AdminDatabasePage />);
-    await screen.findByLabelText('Table');
-    expect(oldSignal?.aborted).toBe(true);
-    await act(async () => resolveOld(result));
-    expect(screen.queryByText('job-one')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Run query' })).toBeEnabled();
-  });
-
-  it('aborts pending database work when the client permission is revoked', async () => {
+  it('aborts a pending row query when the page unmounts', async () => {
     query.mockReturnValueOnce(new Promise(() => {}));
     const view = render(<AdminDatabasePage />);
     await screen.findByLabelText('Table');
     fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
-    const oldSignal = query.mock.calls[0][1];
-    auth.access = { allowed: true, permissions: ['agent.use'] };
-    view.rerender(<AdminDatabasePage />);
-    expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    expect(oldSignal?.aborted).toBe(true);
+    view.unmount();
+    expect(query.mock.calls[0][1]?.aborted).toBe(true);
   });
 
   it('loads successfully through StrictMode effect cleanup and restart', async () => {
@@ -409,27 +366,10 @@ describe('Admin Database', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it('aborts the old request and ignores its result when the signed-in user changes', async () => {
-    let resolveOld: (value: {
-      enabled: boolean;
-      available: boolean;
-      url: string;
-    }) => void = () => {};
-    load.mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveOld = resolve;
-      }),
-    );
-    const view = render(<AdminDatabasePage />);
-    const oldSignal = load.mock.calls[0][0];
-    auth.id = 'admin-b';
-    view.rerender(<AdminDatabasePage />);
-    await screen.findByRole('link', { name: /Open pgAdmin/ });
-    expect(oldSignal?.aborted).toBe(true);
-    resolveOld({ enabled: true, available: true, url: 'https://old.example.org/' });
-    await waitFor(() =>
-      expect(screen.getByRole('link', { name: /Open pgAdmin/ })).toHaveAttribute('href', url),
-    );
+  it('aborts a pending status read when the page unmounts', async () => {
+    load.mockReturnValueOnce(new Promise(() => {}));
+    render(<AdminDatabasePage />).unmount();
+    expect(load.mock.calls[0][0]?.aborted).toBe(true);
   });
 
   it('allows the first admin to choose credentials and polls until pgAdmin starts', async () => {
@@ -495,27 +435,13 @@ describe('Admin Database', () => {
     expect(screen.queryByLabelText('Administrator email')).not.toBeInTheDocument();
   });
 
-  it('aborts pending setup and clears credentials when the signed-in user changes', async () => {
+  it('aborts pending setup when the page unmounts', async () => {
     load.mockResolvedValue(waiting);
-    let resolveOld: (value: DatabaseTools) => void = () => {};
-    setup.mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveOld = resolve;
-      }),
-    );
+    setup.mockReturnValueOnce(new Promise(() => {}));
     const view = render(<AdminDatabasePage />);
     await screen.findByLabelText('Administrator email');
     fillSetup();
-    const oldSignal = setup.mock.calls[0][2];
-    auth.id = 'admin-b';
-    view.rerender(<AdminDatabasePage />);
-    await screen.findByLabelText('Administrator email');
-    expect(oldSignal?.aborted).toBe(true);
-    expect(screen.getByLabelText('Administrator email')).toHaveValue('');
-    expect(screen.getByLabelText('Password', { exact: true })).toHaveValue('');
-    resolveOld({ enabled: true, available: true, url: 'https://old.example.org/' });
-    await waitFor(() =>
-      expect(screen.queryByRole('link', { name: /Open pgAdmin/ })).not.toBeInTheDocument(),
-    );
+    view.unmount();
+    expect(setup.mock.calls[0][2]?.aborted).toBe(true);
   });
 });
