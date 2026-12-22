@@ -19,7 +19,7 @@ export function trajectoryLink(title: string | RegExp, root?: HTMLElement): HTML
   if (stepToggle(title, root).getAttribute('aria-expanded') === 'false') {
     fireEvent.click(stepToggle(title, root));
   }
-  return within(stepRow(title, root)).getByRole('button', { name: /Trajectory/ });
+  return within(stepRow(title, root)).getByRole('button', { name: /Trajectory|轨迹/ });
 }
 
 /** What each step row says it did, in order. */
