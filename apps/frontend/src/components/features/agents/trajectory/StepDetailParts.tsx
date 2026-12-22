@@ -295,11 +295,7 @@ export function TabStrip<T extends string>({
           aria-controls={`${idPrefix}-panel-${tab.key}`}
           tabIndex={active === tab.key ? 0 : -1}
           onClick={() => onSelect(tab.key)}
-          className={`shrink-0 border-b-2 px-2.5 py-2 text-[12px] transition-colors ${
-            active === tab.key
-              ? 'border-gray-900 font-medium text-gray-900 dark:border-gray-100 dark:text-gray-50'
-              : 'border-transparent text-secondary hover:text-foreground'
-          }`}
+          className="ui-tab shrink-0 px-2.5 py-2 text-[12px] aria-selected:font-medium"
         >
           {t(tab.label)}
         </button>
