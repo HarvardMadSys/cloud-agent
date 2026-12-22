@@ -19,7 +19,7 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.manager_api.calls import _EndingStreamingResponse
-from cloud_agent_host.manager_api.context import supervisor_error
+from cloud_agent_host.manager_api.context import supervised
 from cloud_agent_host.manager_api.models import (
     SharedTurnRequest,  # noqa: TC001 — FastAPI resolves it.
 )
@@ -381,7 +381,7 @@ class TurnRoutes:
         """Start one turn and stream its frames as NDJSON until its result or error."""
         owner = self._context.require_shared_supervisor()
         endpoint_calls = self._context.endpoint_calls
-        try:
+        with supervised(DriverError, SandboxError, ValueError):
             turn = await endpoint_calls.run(
                 owner.start_turn,
                 thread_id,
@@ -390,8 +390,6 @@ class TurnRoutes:
                 model=body.model,
                 reasoning_effort=body.reasoning_effort,
             )
-        except (DriverError, SandboxError, ValueError) as exc:
-            raise supervisor_error(exc) from exc
 
         boundary = _TurnBoundary()
         feed = _TurnFeed(_turn_frames(owner, thread_id, body.token, turn, boundary))
