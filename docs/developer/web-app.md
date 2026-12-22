@@ -1827,11 +1827,16 @@ down.
 
 Another device may have changed a connection since, and the server does not
 refuse an edit made to an old version, so a change pressed on the last
-connections waits until they are read again. It is not sent for a connection
-that is gone. An open form follows a newer version in the fields its owner left
-alone, keeps models added or removed on either side, and closes when its
-connection is gone; the page says so and gives focus to what is next. After a
-change whose end is not known, the connections are not kept for the next visit
+connections waits until they are read again. It is sent only to the version it
+was pressed on. Where the connection has changed, its card or form shows the
+newer version and says that nothing was done; where it is gone, the page says so
+and gives focus to what is next. When the reader leaves the page first, the
+change is still sent, or a toast says why it was not. Once the session has ended
+or changed, nothing is sent or said. An open form follows a newer version in the
+fields its owner left alone, keeps models added or removed on either side, and
+closes when its connection is gone. A key typed for a Base URL that has changed
+since is cleared, and the form asks for it again. After a change whose end is
+not known, the connections are not kept for the next visit
 ([`useConnectionList.ts`](../../apps/frontend/src/components/features/settings/useConnectionList.ts)).
 
 **Settings → Usage** draws each section once the lists above it are read, in the

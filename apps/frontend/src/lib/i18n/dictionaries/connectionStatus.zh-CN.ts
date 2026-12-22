@@ -25,6 +25,7 @@ export const connectionStatusZhCN: Record<keyof typeof connectionStatusEn, strin
   'connections.reason.unexpected_status': '服务商返回了非预期的 HTTP 状态。',
   'connections.reason.invalid_response': '无法解析服务商返回的数据。',
   'connections.error': '操作失败，请检查连接信息后重试。',
+  'connections.changedSince': '连接已被修改，未做任何更改。请查看后重试。',
   'connections.modelTaken':
     '{model} 已经在你的连接「{name}」里了。同一个模型只能放在一个连接里，请先从那边删掉。',
   'connections.notWith': '不可用于 {agents}：{checks}',

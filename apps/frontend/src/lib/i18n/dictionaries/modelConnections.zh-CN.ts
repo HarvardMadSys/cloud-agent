@@ -23,6 +23,8 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.keyForChangedUrl': 'Base URL 已修改，请填写 API key',
   'connections.secretHint':
     'Agent 及其运行的代码可以在你的沙箱内读取此密钥。建议使用专用密钥，并在服务商处设置额度限制。',
+  'connections.keyRetype':
+    '此连接的 Base URL 已被修改，你输入的 API key 已清空。请输入新地址的 API key，或取消。',
   'connections.models': '模型 ID',
   'connections.modelsHint': '须与服务商的写法完全一致。按回车可继续添加，最多 {max} 个。',
   'connections.modelList': '要保存的模型',
@@ -42,6 +44,7 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.limited': '过去一小时内验证次数过多，未保存任何内容，请稍后再试。',
   'connections.changed': '保存期间连接已被修改，未保存任何内容，请重试。',
   'connections.gone': '{name} 已被删除。',
+  'connections.unsaid': '{name}：{message}',
   'connections.nameTaken': '已有同名的连接。',
   'connections.enabled': '已启用',
   'connections.disabled': '已停用',

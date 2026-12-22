@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
-import { held, press } from '@/test/heldRequest';
+import { expectWaiting, held, press } from '@/test/heldRequest';
 import { connectionList, modelConnection, readyModel } from '@/test/modelConnections';
+import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 
 // The list a later visit starts from is the one this account last saw. Another device may have
@@ -21,6 +22,9 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   updateModelConnection: vi.fn(),
   deleteModelConnection: vi.fn(),
   createModelAccount: vi.fn(),
+  refreshModelConnectionEfforts: vi.fn(),
+  recheckConnectionModel: vi.fn(),
+  addConnectionModel: vi.fn(),
 }));
 vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
@@ -32,10 +36,19 @@ const connection = (name: string, models: string[], updated_at = 'first') =>
     id: `mconn_${name}`,
     name,
     models,
+    relayed: true,
     model_status: models.map((model) => readyModel(model)),
     updated_at,
   });
 const one = connection('One', ['m1', 'm2']);
+/** `one` with a model some agent cannot use, which offers Re-check. */
+const limited = {
+  ...one,
+  model_status: [
+    readyModel('m1', { unavailable: { 'claude-code': ['anthropic_messages'] } }),
+    readyModel('m2'),
+  ],
+};
 const two = connection('Two', ['n1']);
 const three = connection('Three', ['o1']);
 /** What another device made of `one`. */
@@ -127,6 +140,39 @@ describe('an edit begun on the last list', () => {
     });
   });
 
+  it('says that a key typed for the Base URL before has to be typed again, and stays open', async () => {
+    const moved = { ...one, base_url: 'https://moved.example/v1', updated_at: 'second' };
+    const read = await revisit();
+    fireEvent.click(button('Edit', card('One')));
+    const key = screen.getByLabelText('API key');
+    fireEvent.change(key, { target: { value: 'typed-key' } });
+    expect(key).not.toHaveAccessibleDescription(/Type the key for this Base URL/);
+    await read.answer(connectionList([moved, two]));
+    expect(screen.getByLabelText('Base URL')).toHaveValue(moved.base_url);
+    expect(key).toHaveValue('');
+    expect(key).toHaveAccessibleDescription(
+      /the key you typed was cleared. Type the key for this Base URL/,
+    );
+
+    // Not saved as if the key had been stored, whatever else was changed.
+    fireEvent.change(field()!, { target: { value: 'Mine' } });
+    await act(async () => fireEvent.click(button('Save')));
+    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(field()).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Check the highlighted fields');
+    expect(key).toBeInvalid();
+
+    fireEvent.change(key, { target: { value: 'new-key' } });
+    expect(key).not.toHaveAccessibleDescription(/Type the key for this Base URL/);
+    vi.mocked(api.updateModelConnection).mockResolvedValue({ ...moved, name: 'Mine' });
+    await act(async () => fireEvent.click(button('Verify and save')));
+    expect(api.updateModelConnection).toHaveBeenCalledWith(one.id, {
+      name: 'Mine',
+      api_key: 'new-key',
+    });
+    expect(field()).not.toBeInTheDocument();
+  });
+
   it('closes when the connection is gone, says so, and gives focus to Add connection', async () => {
     const read = await revisit();
     fireEvent.click(button('Edit', card('One')));
@@ -144,27 +190,71 @@ describe('an edit begun on the last list', () => {
 });
 
 describe('an action confirmed on the last list', () => {
-  it.each(['Disable', 'Delete'] as const)('%s waits for the read', async (item) => {
+  const confirmed = async (item: 'Delete' | 'Disable') => {
     const read = await revisit();
-    vi.mocked(api.updateModelConnection).mockResolvedValue({ ...added, enabled: false });
+    vi.mocked(api.updateModelConnection).mockResolvedValue({
+      ...one,
+      enabled: false,
+      updated_at: 'disabled',
+    });
     const confirm = confirmOn('One', item);
     await act(async () => fireEvent.click(confirm));
-    expect(confirm).toHaveAttribute('aria-disabled', 'true');
-    expect(api.updateModelConnection).not.toHaveBeenCalled();
-    expect(api.deleteModelConnection).not.toHaveBeenCalled();
-
-    // What it does holds for the connection as it is now.
-    await read.answer(connectionList([added, two]));
+    return { read, confirm };
+  };
+  const expectSentOnce = (item: 'Delete' | 'Disable') => {
     if (item === 'Delete') {
-      expect(api.deleteModelConnection).toHaveBeenCalledWith(one.id);
+      expect(vi.mocked(api.deleteModelConnection).mock.calls).toEqual([[one.id]]);
       expect(card('One')).not.toBeInTheDocument();
       expect(button('Edit', card('Two'))).toHaveFocus();
-      expect(screen.queryByRole('status')).not.toBeInTheDocument();
     } else {
-      expect(api.updateModelConnection).toHaveBeenCalledWith(one.id, { enabled: false });
+      expect(vi.mocked(api.updateModelConnection).mock.calls).toEqual([
+        [one.id, { enabled: false }],
+      ]);
       expect(card('One')).toHaveTextContent('Disabled');
       expect(button('More actions for One')).toHaveFocus();
     }
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  };
+  const expectUnsent = () => {
+    expect(api.updateModelConnection).not.toHaveBeenCalled();
+    expect(api.deleteModelConnection).not.toHaveBeenCalled();
+  };
+
+  it.each(['Disable', 'Delete'] as const)(
+    '%s waits for the read, and is sent once',
+    async (item) => {
+      const { read, confirm } = await confirmed(item);
+      expectWaiting(confirm);
+      expectUnsent();
+      await read.answer(connectionList([one, two]));
+      expectSentOnce(item);
+    },
+  );
+
+  it.each(['Disable', 'Delete'] as const)(
+    '%s is not sent to a version not seen: the card shows it, says so, and asks again',
+    async (item) => {
+      const { read, confirm } = await confirmed(item);
+      await read.answer(connectionList([added, two]));
+      expectUnsent();
+      expect(card('One')).toHaveTextContent('theirs');
+      expect(within(card('One')!).getByRole('alert')).toHaveTextContent('nothing was done');
+      expect(button('Confirm', card('One'))).toBe(confirm);
+      expect(confirm).toHaveFocus();
+
+      await act(async () => fireEvent.click(confirm));
+      expectSentOnce(item);
+    },
+  );
+
+  it('Disable has nothing to confirm once another device has disabled it', async () => {
+    const { read } = await confirmed('Disable');
+    await read.answer(connectionList([{ ...added, enabled: false }, two]));
+    expectUnsent();
+    expect(within(card('One')!).getByRole('alert')).toHaveTextContent('nothing was done');
+    expect(within(card('One')!).queryByRole('button', { name: 'Confirm' })).toBeNull();
+    expect(button('More actions for One')).toHaveFocus();
   });
 
   it('is not sent for a connection that is gone', async () => {
@@ -205,6 +295,65 @@ describe('an action confirmed on the last list', () => {
   });
 });
 
+describe('a card’s one-press actions on the last list', () => {
+  const off = { ...one, enabled: false };
+  const pressed = (control: HTMLElement) => {
+    press(control);
+    return control;
+  };
+  const chosen = (item: string) => {
+    const more = pressed(button('More actions for One'));
+    fireEvent.click(screen.getByRole('menuitem', { name: item }));
+    return more;
+  };
+
+  it.each([
+    ['Enable', off, () => chosen('Enable'), api.updateModelConnection],
+    ['Refresh', one, () => chosen('Refresh reasoning levels'), api.refreshModelConnectionEfforts],
+    ['Re-check', limited, () => pressed(button('Re-check m1')), api.recheckConnectionModel],
+    ['Add', one, () => pressed(button('Add kept')), api.addConnectionModel],
+  ])('%s is sent once, and only to the version it was pressed on', async (_, shown, act, sent) => {
+    vi.mocked(api.listKeptModels).mockResolvedValue([
+      { connection_id: one.id, connection_name: 'One', models: ['kept'], room: 14 },
+    ]);
+    vi.mocked(sent as () => Promise<unknown>).mockResolvedValue({ ...shown, updated_at: 'third' });
+    let read = await revisit([shown, two]);
+    act();
+    await read.answer(connectionList([{ ...shown, name: 'Renamed', updated_at: 'second' }, two]));
+    expect(sent).not.toHaveBeenCalled();
+    expect(within(card('Renamed')!).getByRole('alert')).toHaveTextContent(
+      /nothing was done|Nothing was changed/,
+    );
+    cleanup();
+
+    read = await revisit([shown, two]);
+    expectWaiting(act(), sent, 0);
+    await read.answer(connectionList([shown, two]));
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('a newer version read while an action is out', () => {
+  it('leaves the action’s card busy, sends nothing twice, and has its failure said there', async () => {
+    const read = await revisit();
+    await read.answer(connectionList([one, two]));
+    const deleting = held<void>();
+    vi.mocked(api.deleteModelConnection).mockReturnValue(deleting.promise);
+    const confirm = confirmOn('One', 'Delete');
+    fireEvent.click(confirm);
+    vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([added, two]));
+    await act(async () => announceModelConnectionsChanged());
+    expect(card('One')).toHaveTextContent('theirs');
+    expect(button('Confirm', card('One'))).toBe(confirm);
+    expectWaiting(confirm, api.deleteModelConnection);
+
+    await deleting.refuse(new APIError('SERVER_ERROR', 'HTTP 502', 502));
+    expect(within(card('One')!).getByRole('alert')).toHaveTextContent('The request failed.');
+    expect(confirm).toHaveAttribute('aria-disabled', 'false');
+  });
+});
+
 describe('focus on a card the read changes', () => {
   it.each([
     ['the next card', [one, two, three], 'Two', [one, three], 'Three'],
@@ -224,11 +373,22 @@ describe('focus on a card the read changes', () => {
     expect(button('Add connection')).toHaveFocus();
   });
 
-  it('stays on the same control of a card drawn anew', async () => {
+  it('stays on the same control of a card with a newer version', async () => {
     const read = await revisit();
-    act(() => button('Edit', card('One')).focus());
+    const edit = button('Edit', card('One'));
+    act(() => edit.focus());
     await read.answer(connectionList([added, two]));
-    expect(button('Edit', card('One'))).toHaveFocus();
+    expect(card('One')).toHaveTextContent('theirs');
+    expect(edit).toHaveFocus();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('goes to More when only the control is gone', async () => {
+    const read = await revisit([limited, two]);
+    act(() => button('Re-check m1', card('One')).focus());
+    await read.answer(connectionList([one, two]));
+    expect(screen.queryByRole('button', { name: 'Re-check m1' })).not.toBeInTheDocument();
+    expect(button('More actions for One')).toHaveFocus();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 

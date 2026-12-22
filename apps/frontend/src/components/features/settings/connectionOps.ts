@@ -1,3 +1,5 @@
+import type { ModelConnection } from '@/lib/api/modelConnections';
+
 /**
  * Decides which answers about one connection the page may apply. Overlapping operations can answer
  * out of order, so an answer is applied only when nothing else on that connection ran meanwhile;
@@ -9,13 +11,12 @@ interface OperationTicket {
 }
 
 /**
- * Runs one operation on a connection; `undefined` when another overlapped. `from` is the version
- * (`updated_at`) the change was made to, where it depends on one: a newer one refuses it.
+ * Runs one operation on `connection`, `null` for a new one; `undefined` when another overlapped. It
+ * is refused, unsent, when the connection is gone or no longer the version given.
  */
 export type Operate = <T>(
-  id: string,
+  connection: ModelConnection | null,
   action: () => Promise<T>,
-  from?: string,
 ) => Promise<T | undefined>;
 
 export type Settlement =

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useT } from '@/components/providers';
 import {
   CHECK_LIMIT,
+  CONNECTION_CHANGED,
   CONNECTION_FULL,
   takenModel,
   VERIFICATION_FAILED,
@@ -22,7 +23,7 @@ interface AddFailure {
 }
 
 /** What a refused add says. Nothing was added, whatever the reason. */
-function addFailure(cause: unknown, model: string): AddFailure {
+export function addFailure(cause: unknown, model: string): AddFailure {
   const taken = takenModel(cause);
   if (taken) {
     return {
@@ -35,6 +36,7 @@ function addFailure(cause: unknown, model: string): AddFailure {
   if (code === CHECK_LIMIT) return { key: 'connections.kept.limited' };
   if (code === VERIFICATION_TIMEOUT) return { key: 'connections.timedOut' };
   if (code === CONNECTION_FULL) return { key: 'connections.kept.full' };
+  if (code === CONNECTION_CHANGED) return { key: 'connections.changedSince' };
   return { key: 'connections.kept.failed', values: { model } };
 }
 

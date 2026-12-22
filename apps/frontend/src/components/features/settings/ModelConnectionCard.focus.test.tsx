@@ -60,7 +60,7 @@ function choose(name: string, item: string) {
   press(within(card(name)).getByRole('menuitem', { name: item }));
 }
 
-it('keeps focus on More while Enable works, then on More of the card drawn for the answer', async () => {
+it('keeps focus on More while Enable works, and once it is answered', async () => {
   const first = connection('a', 'First provider', false);
   const saving = held<api.ModelConnection>();
   vi.mocked(api.updateModelConnection).mockReturnValueOnce(saving.promise);
@@ -76,9 +76,9 @@ it('keeps focus on More while Enable works, then on More of the card drawn for t
   expect(screen.queryByRole('menu')).toBeNull();
   expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
   await saving.answer({ ...first, enabled: true, updated_at: 'enabled' });
-  await waitFor(() => expect(moreOf(first.name)).toHaveFocus());
-  expect(moreOf(first.name)).not.toBe(more);
-  fireEvent.click(moreOf(first.name));
+  await waitFor(() => expect(more).not.toHaveAttribute('aria-disabled', 'true'));
+  expect(more).toHaveFocus();
+  fireEvent.click(more);
   expect(screen.getByRole('menuitem', { name: 'Disable' })).toBeVisible();
 });
 

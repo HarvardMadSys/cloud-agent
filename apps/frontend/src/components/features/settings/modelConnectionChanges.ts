@@ -79,14 +79,15 @@ export function sameBaseUrl(typed: string, stored: string): boolean {
 }
 
 /**
- * Whether saving needs a typed key: for a new connection or a changed Base URL. The saved key is
- * only ever used at the URL it was saved with.
+ * Whether saving needs a typed key: for a new connection or a changed Base URL, or where the one
+ * typed was dropped (`rebased`). The saved key is only ever used at the URL it was saved with.
  */
 export function keyRequired(
   connection: ModelConnection | undefined,
   fields: ConnectionFields,
+  dropped = false,
 ): boolean {
-  return !connection || !sameBaseUrl(fields.base_url, connection.base_url);
+  return dropped || !connection || !sameBaseUrl(fields.base_url, connection.base_url);
 }
 
 /**

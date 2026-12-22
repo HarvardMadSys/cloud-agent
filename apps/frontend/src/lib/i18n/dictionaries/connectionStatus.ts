@@ -31,6 +31,8 @@ export const connectionStatusEn = {
   'connections.reason.invalid_response':
     'The provider’s answer could not be read in the expected format.',
   'connections.error': 'The request failed. Check the connection details and try again.',
+  'connections.changedSince':
+    'The connection has changed since, so nothing was done. Check it, then try again.',
   'connections.modelTaken':
     '{model} is already on your connection {name}. A model can be on only one of your connections; remove it there first.',
   'connections.notWith': 'Not with {agents}: {checks}',
