@@ -1,8 +1,4 @@
-"""A new chat's source, prepared on a thread of its own while its container starts.
-
-The runner's subclass says how the checkout is made. This module owns when
-each part of it is ready, and what a failure or a discard leaves behind.
-"""
+"""A new chat's source, prepared on a thread of its own while its container starts."""
 
 from __future__ import annotations
 
@@ -23,34 +19,20 @@ SOURCE_PREFETCH_JOIN_TIMEOUT_S = 2.0
 
 
 def _spool() -> BinaryIO:
-    """An unnamed file outside the checkout, gone once it is closed.
-
-    The archive is spooled to disk, not held in this process, and outlives the
-    thread that writes it: ``import_into`` or ``discard`` closes it.
-    """
+    # On disk, not in memory; it outlives the thread that writes it.
     return tempfile.TemporaryFile(prefix="cloud-agent-source-", suffix=".tar")
 
 
 class SourcePrefetch(abc.ABC):
     """A new chat's source, cloned and archived while its container starts.
 
-    Cloning outside the chat, scrubbing credentials and building the
-    normalized tar all happen on the host and need nothing from the container,
-    so they run on a thread of their own beside the activation, which creates
-    and boots the guest, instead of after it. Only the import waits for both.
-    A failure is raised where the checkout always failed, in the checkout
-    stage; a turn that stops before then discards whatever was prepared.
+    Only the import waits for both; a failure is raised there. The manifests
+    that choose an installation snapshot are published as soon as Git has
+    listed them, before the archive is built.
 
-    A group handed an installation snapshot chooses it by the checkout's
-    dependency manifests before it is created, so they are published as soon
-    as Git has listed them, and the archive is built while that group starts.
-
-    The thread is not a daemon: a turn that ends while the clone is still
-    running waits for it at exit, so its temporary directory is always removed.
-    Discarding cancels Git and archive preparation before joining its cleanup.
-
-    A subclass makes the checkout. It sets what its steps read before calling
-    this constructor, which starts the thread.
+    The thread is not a daemon, so its temporary directory is always removed.
+    A subclass sets what its steps read before calling this constructor, which
+    starts the thread.
     """
 
     def __init__(self) -> None:
@@ -103,17 +85,12 @@ class SourcePrefetch(abc.ABC):
                 else:
                     self._base_sha, self._archive = base_sha, archive
         finally:
-            # A preparation that failed or was discarded before Git listed the
-            # manifests releases their waiter too, which then sees the error.
+            # Releases the manifests' waiter after a failure too.
             self._listed.set()
             self._done.set()
 
     def lockfiles(self) -> dict[str, str] | None:
-        """The checkout's dependency manifests once Git has listed them; ``None`` if it failed.
-
-        It does not wait for the archive. A failure after the listing is
-        raised by :meth:`import_into`, in the checkout stage, as any other is.
-        """
+        """The checkout's dependency manifests once Git has listed them; ``None`` if it failed."""
         self._listed.wait()
         return None if self._error is not None else self._lockfiles
 
@@ -154,6 +131,3 @@ class SourcePrefetch(abc.ABC):
         if archive is not None:
             archive.close()
         self._thread.join(timeout=SOURCE_PREFETCH_JOIN_TIMEOUT_S)
-
-
-__all__ = ["SourcePrefetch"]

@@ -1,12 +1,4 @@
-"""What a member's UID does before its CLI starts runs in one exec, unchanged.
-
-The reap of its slot, the removal of stale pidfiles and credentials, the
-provider home's preparation and Claude's hook merge were one ``docker exec``
-each. They now run, in the order they ran, as processes of one host-supplied
-runner (``cloud_agent_host.member_setup.member_preparation``). The runner tests below run
-it for real on this host, as the exec would run it in the guest; the launch
-tests read the queue each exec carries.
-"""
+"""What a member's UID does before its CLI starts runs in one exec, unchanged."""
 
 from __future__ import annotations
 
@@ -27,7 +19,6 @@ from cloud_agent_host.container.chat_sandbox import (
     MEMBER_UID_BASE,
     ChatSandboxManager,
     ChatSandboxSpec,
-    claude_member_config_dir,
 )
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
@@ -35,6 +26,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     BROWSER_SERVICE_UID,
     MCP_RUNNER_UID_BASE,
     MCP_SERVICE_UID,
+    claude_member_config_dir,
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 from cloud_agent_host.drivers import DriverError
@@ -70,10 +62,7 @@ _SPEC = ChatSandboxSpec(
 
 
 class _LocalExec:
-    """Runs each exec on this host, as the guest would: the runner, or one command.
-
-    ``environment`` is what ``docker exec`` would hand the process.
-    """
+    """Runs each exec on this host, as the guest would: the runner, or one command."""
 
     def __init__(self, environment: dict[str, str] | None = None) -> None:
         self.environment = environment
@@ -148,11 +137,7 @@ def test_a_step_that_outlives_its_timeout_fails_as_its_exec_did(tmp_path):
 
 
 def test_each_step_sees_the_environment_its_own_exec_gave_it(tmp_path):
-    """The sandbox image sets no locale, so Python's start adds one to ``os.environ``.
-
-    PEP 538 sets ``LC_CTYPE`` in the runner's own environment; its steps must
-    not inherit it, or their tools would quote and classify differently.
-    """
+    """The sandbox image sets no locale, so Python's start adds one to ``os.environ``."""
     exec_environment = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "LANG": ""}
     manager = _LocalExec(exec_environment)
     preparation = _preparation(manager)
@@ -315,7 +300,7 @@ def _name(argv: list[str]) -> str:
         return "hooks"
     for marker, name in (
         ("resident-*.pid", "stale"),
-        ("Claude member home is not private", "claude-home"),
+        ("Claude history path is not a directory", "claude-home"),
         (".freeinference-member-state-v1", "home"),
         ("mkdir -m 3770", "collections"),
         ('cat > "$temporary"', "inference-env"),
@@ -362,16 +347,16 @@ class _Guest:
 def _manager(guest: _Guest) -> ChatSandboxManager:
     manager = ChatSandboxManager(ContainerBackend(image="img", sandbox_namespace="ns"))
     # The reaper was found in this container at an earlier census.
-    proven = manager.exact._proven.record(
+    proven = manager.exact.proven.record(
         _SPEC,
         container_inspection(
             {"Id": "container", "Name": "/chat", "State": {"Status": "running", "Running": True}}
         ),
     )
-    manager.exact._proven.note_helper(proven, MEMBER_REAPER_TARGET)
+    manager.exact.proven.note_helper(proven, MEMBER_REAPER_TARGET)
     # So was this host's member loopback service, which a direct plan's CLI
     # starts behind: once found, a launch spends no exec on it.
-    manager.exact._proven.note_helper(proven, helper_key())
+    manager.exact.proven.note_helper(proven, helper_key())
     manager.exec_capture = guest.exec_capture
     manager.spawn = lambda *_a, **_kw: guest.events.append(("spawn", None, None))
     manager.await_member_launch = lambda *_a, **_kw: None

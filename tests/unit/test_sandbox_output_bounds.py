@@ -1,15 +1,4 @@
-"""Output a sandbox writes is read in bounded pieces by the trusted host.
-
-Setup scripts, their dependencies' install hooks and the git a hostile
-repository configures all write to pipes the runner reads. Reading those
-line by line buffered a line whole before any limit was checked, so a stream
-that never wrote a newline grew the trusted reader until it ran out of
-memory. These run a real child process that floods without one.
-
-The sandbox manager is one process for every group on a host, and a bounded
-exec's reply was held whole however much its command printed. It now holds
-at most a bound of each stream, and stops a command that writes past it.
-"""
+"""Output a sandbox writes is read in bounded pieces by the trusted host."""
 
 from __future__ import annotations
 

@@ -7,22 +7,13 @@ import tarfile
 from pathlib import PurePosixPath
 from typing import BinaryIO, Final
 
-# The download's size limit applies to the export before compression, and
-# nothing compares its bytes, so its gzip level only trades bytes for time.
-# The owner waits for the whole archive to be compressed before the first byte
-# is sent, and a command slot stays taken until then, so it is the fastest:
-# on a 450 MB workspace, 8.4 s at 1 against 18.6 s at 6, for 9% more bytes.
+# The owner waits, and holds a command slot, until the whole archive is compressed: on a 450 MB
+# workspace, 8.4 s at level 1 against 18.6 s at 6, for 9% more bytes.
 WORKSPACE_DOWNLOAD_COMPRESSION_LEVEL: Final = 1
 
 
 def write_workspace_download(source: BinaryIO, destination: BinaryIO) -> None:
-    """Filter a completed Docker tar into a gzipped tar without extracting it.
-
-    Only entries named ``.git`` and their descendants are omitted, including
-    nested repositories and worktree/submodule metadata files. Other hidden
-    files, permissions, and links are preserved. Internal sandbox exports
-    remain unchanged and retain the Git data needed for workspace recovery.
-    """
+    """Filter a completed Docker tar into a gzipped tar without its ``.git`` entries."""
     with (
         gzip.GzipFile(
             fileobj=destination,

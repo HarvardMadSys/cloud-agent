@@ -1,16 +1,4 @@
-"""A retained chat keeps its Claude Code, and its launch passes only flags that version knows.
-
-A chat runs the CLI version its first turn was stamped with for as long as its
-container is retained (``resolve_runtime_version``): a host whose image now
-carries 2.1.337 still serves chats whose containers hold 2.1.220, and this
-release's adapter builds the launch for both. ``--system-prompt-snapshot``
-arrived in 2.1.267, and 2.1.220 exits on it as an unknown option ("error:
-unknown option '--system-prompt-snapshot'", run against the real 2.1.220), so
-every turn of such a chat would fail before it began. The version reaches the
-adapter from the attempt's stamp through the launch context, and the flag goes
-only to a CLI that has it. The version check of Settings → Agent versions
-launches the version it checks the same way.
-"""
+"""A retained chat keeps its Claude Code, and its launch passes only flags that version knows."""
 
 from __future__ import annotations
 
@@ -19,11 +7,12 @@ from types import SimpleNamespace
 
 import pytest
 from tests.support.member_loopback import HELPER_IN_PLACE
+from tests.support.model_urls import connection_url
 from tests.support.owners import launch_connection
 
 from cloud_agent_host import runtime_probe
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
-from cloud_agent_host.drivers import LaunchContext
+from cloud_agent_host.drivers import DriverError, LaunchContext
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
 from cloud_agent_host.runtimes.claude.adapter import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.live import get_driver
@@ -35,7 +24,7 @@ def _argv(cli_version: str | None) -> list[str]:
     argv, _env = ClaudeCodeRuntime().prepare_live(
         workdir="/workspace",
         model="glm-5.1",
-        model_base_url="https://gateway.example.com/v1",
+        model_base_url=connection_url("claude-code"),
         credential="ajt.a.b",
         cli_version=cli_version,
     )
@@ -70,21 +59,25 @@ def test_the_snapshot_flag_goes_only_to_a_cli_that_has_it(cli_version, flagged):
 
 
 def _session_argv(runtime_version: str | None) -> list[str]:
+    spawned: list[list[str]] = []
+
+    def spawn_live(argv, _env):
+        spawned.append(argv)
+        raise DriverError("not started")
+
     context = LaunchContext(
         workdir="/workspace",
-        model_base_url="http://gateway/v1",
+        model_base_url=connection_url("claude-code"),
         credential="resident-grant",
-        provides_isolation=True,
         state_dir="/agent-state",
-        spawn_live=lambda _argv, _env: SimpleNamespace(),
+        spawn_live=spawn_live,
         member_config_dir="/home/agent-member-2/.claude",
         runtime_version=runtime_version,
     )
     session = get_driver("claude-code").launch_live(context)
-    try:
-        return list(session._argv_template)
-    finally:
-        session.close()
+    with pytest.raises(DriverError, match="not started"):
+        session.ensure_started(model="m", reasoning_effort=None)
+    return spawned[0]
 
 
 def test_a_session_launches_the_version_its_context_names():
@@ -128,6 +121,11 @@ def test_the_transport_names_the_version_the_attempt_was_stamped_with():
 def test_the_version_check_launches_the_version_it_checks():
     box = SimpleNamespace(docker="docker", id="probe-container")
 
-    context = runtime_probe._context(box, "claude-code", "2.1.220")  # type: ignore[arg-type]
+    context = runtime_probe._context(
+        box,  # type: ignore[arg-type]
+        "claude-code",
+        "2.1.220",
+        model_base_url=connection_url("claude-code"),
+    )
 
     assert context.runtime_version == "2.1.220"

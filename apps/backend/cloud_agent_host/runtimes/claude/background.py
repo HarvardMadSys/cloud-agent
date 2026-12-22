@@ -1,21 +1,13 @@
 """Claude Code's background work, as a resident turn must follow it to end.
 
-A resident turn ends where the one-shot ``claude -p`` run would: not while a
-background agent is still running, and not before Claude has answered every
-background task that finished. Claude reports both on stdout:
+A resident turn ends where the one-shot ``claude -p`` run would: not while a background
+agent is still running (``background_tasks_changed`` lists them), and not before Claude has
+answered every background task that finished (``task_notification``).
 
-- ``system``/``background_tasks_changed`` lists what is still running;
-- ``system``/``task_notification`` says a task finished;
-- the notification is a message Claude reads into the conversation, and with
-  ``--replay-user-messages`` it echoes that read as a ``user`` replay whose
-  text is ``<task-notification>``, then ``<task-id>ID</task-id>``. From 2.1.300
-  (the pinned 2.1.337 included) Claude Code marks it
-  ``origin: {"kind": "task-notification"}`` as well; 2.1.220 echoed the
-  text alone.
-
-Claude reads it in the turn it is running, between tool calls, before the
-model's next request, so that turn's result answers it; or, when no request
-follows, in a turn of its own that it opens after its result with a
+Claude reads the notice of a finished task as a message, echoed as a ``user`` replay whose
+text is ``<task-notification>`` and which 2.1.300 and later mark with an ``origin``. It reads
+it in the turn it is running, between tool calls, so that turn's result answers it; or, when
+no request follows, in a turn of its own that it opens after its result with a
 ``system``/``init``. Only the second kind needs waiting for.
 """
 
@@ -25,6 +17,7 @@ import re
 from typing import Any
 
 from cloud_agent_host.driver_errors import UnreadableLine
+from cloud_agent_host.runtimes.events import content_text
 from cloud_agent_host.runtimes.unreadable import (
     OPTIONAL_FLAG,
     OPTIONAL_LIST,
@@ -44,19 +37,13 @@ _NOTIFIED_TASK = re.compile(r"<task-notification>\s*<task-id>([^<]+)</task-id>")
 ReadLine = tuple[dict[str, Any] | None, str | None, frozenset[str] | None]
 
 
-def record_text(record: dict[str, Any]) -> str:
-    """The text blocks of one stream-json message record, joined."""
-    message = record.get("message")
-    content = message.get("content") if isinstance(message, dict) else None
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return ""
-    return "\n".join(
-        str(block.get("text") or "")
-        for block in content
-        if isinstance(block, dict) and block.get("type") == "text"
-    )
+def json_object(line: str) -> dict[str, Any] | None:
+    """The object a stdout line holds, or ``None``."""
+    try:
+        value = parsed_cli_line(line)
+    except (ValueError, TypeError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def is_task_notification(record: dict[str, Any]) -> bool:
@@ -68,16 +55,12 @@ def is_task_notification(record: dict[str, Any]) -> bool:
 def notified_tasks(record: dict[str, Any], text: str, known: set[str]) -> frozenset[str] | None:
     """The tasks a replayed message tells Claude finished; ``None`` for any other message.
 
-    Without the ``origin`` mark (before 2.1.300) only the text tells, so it
-    must name a task Claude listed for this session: an owner's message that
-    quotes a notification, say pasted from a log, names none of them. An empty
-    set is a marked notification naming no task the driver can match.
+    Without the ``origin`` mark (before 2.1.300) the text must name a task Claude listed for
+    this session, which an owner's message quoting a notification does not. An empty set is a
+    marked notification naming no task the driver can match.
     """
     tasks = frozenset(task.strip() for task in _NOTIFIED_TASK.findall(text))
-    if is_task_notification(record):
-        return tasks
-    listed = tasks & known
-    return listed or None
+    return tasks if is_task_notification(record) else (tasks & known or None)
 
 
 def _unreadable_tasks(record: dict[str, Any]) -> str | None:
@@ -95,11 +78,7 @@ def _unreadable_tasks(record: dict[str, Any]) -> str | None:
 
 
 def require_readable(record: dict[str, Any]) -> None:
-    """Fail the turn on a record that may bear on when it ends, if it cannot be read.
-
-    Such are its kind, whose it is, a result's origin, a message Claude read, a
-    task's end, and a request of Claude's, which waits for an answer.
-    """
+    """Fail the turn on a record that may bear on when it ends, if it cannot be read."""
     require(record, "type", str)
     kind = record.get("type")
     if kind in ("system", "user"):
@@ -153,12 +132,11 @@ class SessionTasks:
     """Claude's background tasks as one resident session saw them, across its turns."""
 
     def __init__(self) -> None:
-        # Every task Claude has listed: a shell can outlive the turn that
-        # started it, and its end still opens a turn.
+        #: Every task Claude has listed: a shell can outlive the turn that started it, and
+        #: its end still opens a turn.
         self.known: set[str] = set()
-        # Every notification Claude has read: the read can be echoed before its
-        # ``task_notification``, and that record may come only after the
-        # result, in the next turn's slice.
+        #: Every notification Claude has read, whose ``task_notification`` may come later,
+        #: even in the next turn's slice.
         self.read: set[str] = set()
 
 
@@ -169,31 +147,25 @@ class BackgroundWork:
         self._known = session.known
         self._read = session.read
         self.running_agents: set[str] = set()
-        #: Why the last list of tasks could not be read. Until Claude sends
-        #: another, nobody knows which agents are running.
+        #: Why the last list of tasks could not be read: until the next one, nobody knows
+        #: which agents are running.
         self.unlisted: str | None = None
-        # Finished tasks whose notification Claude has not read yet.
+        #: Finished tasks whose notification Claude has not read yet.
         self._unread: set[str] = set()
-        # Notifications read but matched to no task, whose ``task_notification``
-        # has not arrived yet: that many are already answered when they do.
+        #: Notifications read but matched to no task: that many are already answered when
+        #: their ``task_notification`` arrives.
         self._unmatched_reads = 0
-        # The last line read, and what ``read`` made of it.
+        #: The last line read, and what ``read`` made of it.
         self._last: tuple[str, ReadLine] | None = None
 
     def read(self, line: str) -> ReadLine:
         """One stdout line, parsed and, if it is a replay, matched once.
 
-        The turn settles on a line, then turns it into events: both read the
-        same line object, so the second read reuses the first.
+        The turn settles on a line, then turns it into events: both read the same object.
         """
         if self._last is not None and self._last[0] is line:
             return self._last[1]
-        try:
-            record = parsed_cli_line(line)
-        except (ValueError, TypeError):
-            record = None
-        if not isinstance(record, dict):
-            record = None
+        record = json_object(line)
         text = notice = None
         # A subagent's replays are its sidechain, not this conversation's.
         if (
@@ -202,7 +174,8 @@ class BackgroundWork:
             and record.get("isReplay")
             and not record.get("parent_tool_use_id")
         ):
-            text = record_text(record)
+            message = record.get("message")
+            text = content_text(message.get("content")) if isinstance(message, dict) else ""
             notice = notified_tasks(record, text, self._known)
         self._last = (line, (record, text, notice))
         return self._last[1]
@@ -229,11 +202,9 @@ class BackgroundWork:
             }
         elif subtype == "task_notification":
             task_id = str(record.get("task_id") or "")
-            # A stopped task gets no turn of its own; a foreground agent's
-            # notification is answered by its tool result; and Claude Code
-            # starts none for a task a resumed process closed, which it marks
-            # with a ``reason`` (2.1.337's ``unfinished_at_resume`` may be
-            # ``failed``).
+            # A stopped task gets no turn of its own, a foreground agent's notification is
+            # answered by its tool result, and Claude Code starts none for a task a resumed
+            # process closed, which it marks with a ``reason``.
             if (
                 task_id not in self._known
                 or record.get("status") == "stopped"
@@ -252,8 +223,7 @@ class BackgroundWork:
     def observe_read(self, tasks: frozenset[str]) -> None:
         """Claude read these tasks' notification: the next result answers it."""
         if not tasks:
-            # A notification the driver cannot match is still read: waiting for
-            # a turn Claude will not open would hold the result forever. Its
+            # Waiting for a turn Claude will not open would hold the result forever. Its
             # task is one already waited for, or one whose notice is to come.
             if self._unread:
                 self._unread.clear()

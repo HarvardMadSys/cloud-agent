@@ -1,14 +1,4 @@
-"""Antigravity's live session: the ACP session Grok Build uses, on Antigravity's own terms.
-
-What differs from Grok Build (``test_acp_session``) is tested here: how the
-member's ``agy acp`` is started, with its state dir the member's login dir;
-that only its owner's Google sign-in may run it; that the platform's
-instructions reach its system prompt on every process of the chat; that the
-turn's model, which its argv cannot name, is selected in the session; and that
-the turn's reasoning level is set apart from it, as the session's thinking
-level. The session options are those 1.5.25 answered in a capture (see
-``tests/fixtures/agent_runtime_streams/effort_wire_shapes.md``).
-"""
+"""Antigravity's live session: the ACP session Grok Build uses, on Antigravity's own terms."""
 
 from __future__ import annotations
 
@@ -54,7 +44,6 @@ def _session(
         workdir="/workspace",
         model_base_url=base_url,
         credential="",
-        provides_isolation=True,
         state_dir=str(tmp_path),
         spawn_live=spawn_live,
         member_config_dir=_HOME,
@@ -428,7 +417,7 @@ def test_a_level_is_found_by_its_name_when_its_value_is_another(tmp_path) -> Non
 def test_antigravity_takes_its_four_levels_and_no_other(tmp_path) -> None:
     process = _AcpProcess()
     session, spawned = _session(process, tmp_path)
-    assert session.runtime.capabilities().reasoning_efforts == _ALL_LEVELS
+    assert session.runtime.definition.reasoning_efforts == _ALL_LEVELS
 
     with pytest.raises(RuntimeEffortUnsupportedError, match="'max'"):
         session.ensure_started(model=_MODEL, reasoning_effort="max")

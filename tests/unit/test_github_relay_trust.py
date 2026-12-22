@@ -1,9 +1,4 @@
-"""Every process in a sandbox trusts the GitHub relay, credential or not.
-
-The group bridge resolves ``github.com`` to the relay for every process on it,
-so a setup script or a temporary workspace's member must accept the relay's
-certificate as much as a member holding a placeholder does.
-"""
+"""Every process in a sandbox trusts the GitHub relay, credential or not."""
 
 from __future__ import annotations
 
@@ -57,7 +52,7 @@ def _fake_manager(exec_results):
     # container an inspection could verify.
     exact = ExactContainer(SimpleNamespace(), state_roots=("/workspace",))  # type: ignore[arg-type]
     manager = SimpleNamespace(exact=exact, exec_capture=exec_capture)
-    return manager, exact._proven, execs
+    return manager, exact.proven, execs
 
 
 def _relay(monkeypatch, tmp_path, pem=_CA):

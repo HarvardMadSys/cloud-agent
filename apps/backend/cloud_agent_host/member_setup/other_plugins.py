@@ -13,9 +13,7 @@ if TYPE_CHECKING:
 
 PLUGIN_PATHS_ENV = "AGENT_PLUGIN_PATHS"
 
-# Each package has its own member-owned prefix: versions of one package cannot
-# overwrite one another, and a failed install is retried without marking it as
-# complete. Neither npm nor pi sees the shared repository's settings here.
+# Each package version has its own member-owned prefix; a failed install is retried.
 _INSTALL_SCRIPT = r"""
 import fcntl
 import json
@@ -63,14 +61,12 @@ with os.fdopen(lock_fd, 'r+') as lock:
         if runtime == 'pi':
             install_env['npm_config_prefix'] = str(root)
             install_env['PI_CODING_AGENT_DIR'] = str(root / 'pi-config')
-            # No shared compile caches in /tmp, as for pi itself (runtimes/pi/adapter.py).
             install_env['JITI_FS_CACHE'] = 'false'
             install_env['NODE_DISABLE_COMPILE_CACHE'] = '1'
             subprocess.run(['pi', 'install', 'npm:' + spec], env=install_env,
                            cwd=home, check=True)
-            # pi 0.75.0 moved its own installs from npm's global prefix into
-            # the managed project in its config directory. The path handed to
-            # the CLI stays the same for every release: link it there.
+            # pi 0.75.0 moved its installs into its config directory; the path
+            # handed to the CLI stays the same for every release.
             managed = root / 'pi-config' / 'npm' / 'node_modules' / name
             if not package.exists() and (managed / 'package.json').is_file():
                 if package.is_symlink():
@@ -86,8 +82,7 @@ with os.fdopen(lock_fd, 'r+') as lock:
         if runtime != 'pi':
             with (package / 'package.json').open() as handle:
                 manifest = json.load(handle)
-            # Matches the pinned CLIs' plugin/shared.ts server entry selection:
-            # exports["./server"] (import/default), then main, then a local index.
+            # The pinned CLIs' own server entry selection (plugin/shared.ts).
             exports = manifest.get('exports')
             entry = exports.get('./server') if isinstance(exports, dict) else None
             if isinstance(entry, dict):
@@ -105,10 +100,8 @@ with os.fdopen(lock_fd, 'r+') as lock:
             if not entry_path.is_relative_to(package.resolve()) or not entry_path.is_file():
                 raise RuntimeError('plugin server entrypoint is invalid: ' + spec)
             source = json.dumps(entry_path.as_uri())
-            # A native v1 npm module may omit id; local modules require it.
-            # Preserve every named export and legacy default function while
-            # supplying the same package-name identity for a v1 default object.
-            # The no-op default supports legacy modules with named exports only.
+            # Local modules require an id, which a native v1 npm module may omit;
+            # the no-op default supports legacy modules with named exports only.
             selected.write_text(
                 'export * from ' + source + ';\n'
                 'import * as original from ' + source + ';\n'
@@ -160,6 +153,3 @@ def install_other_runtime_plugins(
         slot_id=slot_id,
     )
     return {PLUGIN_PATHS_ENV: json.dumps(paths)}
-
-
-__all__ = ["PLUGIN_PATHS_ENV", "install_other_runtime_plugins"]

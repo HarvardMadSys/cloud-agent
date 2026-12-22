@@ -1,10 +1,4 @@
-"""What a Host logs when it refuses to discard a stopped sandbox.
-
-Each refusal is produced by the real supervisor lifecycle and the real
-deletion receipts; only Docker is a stand-in. The record is checked as both
-log formats render it: the text format keeps only the message, so the
-diagnostics are in it too, and the JSON format carries them as fields.
-"""
+"""What a Host logs when it refuses to discard a stopped sandbox."""
 
 from __future__ import annotations
 

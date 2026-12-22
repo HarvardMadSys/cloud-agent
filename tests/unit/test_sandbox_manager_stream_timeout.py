@@ -102,6 +102,7 @@ def _run_turn(client, *, heart=None, control=None, timeout_s=5):
     return turn_stream._stream_shared_agent_turn(
         supervisor=client,
         job=SimpleNamespace(
+            job_id="ajob_quiet",
             thread_id="athr_quiet",
             task_prompt="inspect the repository",
             model="model",

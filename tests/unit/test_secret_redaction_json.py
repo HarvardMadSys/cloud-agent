@@ -19,7 +19,7 @@ from tests.unit.test_launch_secret_masking import _control, _Plane
 from tests.unit.test_secret_redaction import _OriginalRedactor
 
 from cloud_agent_host.runtimes import ClaudeCodeRuntime, NormalizedEvent
-from cloud_agent_host.runtimes.codex.session import _codex_raw_row
+from cloud_agent_host.runtimes.codex.session import _raw_row
 from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE
 from cloud_agent_shared.secret_redaction import MIN_SECRET_CHARS, SecretRedactor, secret_patterns
 
@@ -102,7 +102,7 @@ def test_spellings_escaped_twice_are_masked_in_event_text(ascii_only: bool) -> N
     # A command's output that is itself JSON, as a secret's file may be.
     output = json.dumps({"password": MIXED, "pin": SPARSE}, ensure_ascii=ascii_only)
     notification = {"method": "item/novel", "params": {"text": MIXED, "output": output}}
-    row = _codex_raw_row(notification, json.dumps(notification, ensure_ascii=ascii_only))
+    row = _raw_row(notification, json.dumps(notification, ensure_ascii=ascii_only), {})
     # The runner rebuilds each streamed event before it appends it.
     (payload,) = _stored(NormalizedEvent(row.event_type, row.payload))
     assert payload["protocol"] == "codex-app-server"

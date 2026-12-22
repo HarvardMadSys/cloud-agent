@@ -1,8 +1,4 @@
-"""What the runtimes now keep about context: compaction reports and windows.
-
-Context insights read compaction and capacity only from what the CLI itself
-said. These pin the shapes the pinned CLIs send and the payloads stored.
-"""
+"""What the runtimes now keep about context: compaction reports and windows."""
 
 from __future__ import annotations
 

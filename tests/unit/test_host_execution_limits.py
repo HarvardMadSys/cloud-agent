@@ -23,7 +23,6 @@ from cloud_agent_host.bounded_output import (
     text_chunks,
 )
 from cloud_agent_host.container import (
-    chat_sandbox,
     chat_sandbox_members,
     retained_backend,
     sandbox,
@@ -32,6 +31,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxManager,
     ChatSandboxSpec,
 )
+from cloud_agent_host.container.chat_sandbox_models import MemberProcessReceiptMissing
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import (
     ContainerBackend,
@@ -120,14 +120,13 @@ def _local_receipt_manager(monkeypatch, tmp_path):
     # Each caller's receipt is gone before its kill, so the reaper's two-second
     # wait for one to appear proves nothing a single look does not.
     receipt_wait = 'while [ "$attempt" -lt 40 ]; do '
-    reaper_script = manager._member_reaper_script
-
-    def one_look_reaper_script(pidfile_expression: str) -> str:
-        script = reaper_script(pidfile_expression)
-        assert receipt_wait in script
-        return script.replace(receipt_wait, receipt_wait.replace("40", "1"), 1)
-
-    monkeypatch.setattr(manager, "_member_reaper_script", one_look_reaper_script)
+    script = chat_sandbox_members._MEMBER_REAPER_SCRIPT
+    assert receipt_wait in script
+    monkeypatch.setattr(
+        chat_sandbox_members,
+        "_MEMBER_REAPER_SCRIPT",
+        script.replace(receipt_wait, receipt_wait.replace("40", "1"), 1),
+    )
     return manager, spec
 
 
@@ -139,12 +138,7 @@ def _wait_for(condition, seconds: float = 10) -> None:
 
 
 def test_a_resident_that_exited_on_end_of_input_closes_without_a_failed_kill(monkeypatch, tmp_path):
-    """Closing a resident sends EOF, then kills; a CLI may already have exited.
-
-    Its launcher removes the receipt on exit, so the reaper finds nothing to
-    signal. Reporting that as a failed kill made every stop skip the final
-    archive as if native history had not been flushed.
-    """
+    """Closing a resident sends EOF, then kills; a CLI may already have exited."""
     manager, spec = _local_receipt_manager(monkeypatch, tmp_path)
     pidfile = tmp_path / f"command-{'a' * 32}.pid"
     process = manager.spawn(
@@ -181,7 +175,7 @@ def test_a_missing_receipt_while_the_command_still_runs_is_a_failed_kill(monkeyp
     command_pid = int(pidfile.read_text().split()[0])
     pidfile.unlink()
     try:
-        with pytest.raises(chat_sandbox.MemberProcessReceiptMissing):
+        with pytest.raises(MemberProcessReceiptMissing):
             process.kill()
         # The Docker client is killed all the same.
         assert process.wait() is not None
@@ -191,13 +185,13 @@ def test_a_missing_receipt_while_the_command_still_runs_is_a_failed_kill(monkeyp
 
 def test_only_the_reapers_silent_exit_means_the_receipt_is_missing():
     missing = chat_sandbox_members._member_kill_failure(125, "")
-    assert isinstance(missing, chat_sandbox.MemberProcessReceiptMissing)
+    assert isinstance(missing, MemberProcessReceiptMissing)
     # Docker's own failures share the code and always explain themselves.
     explained = chat_sandbox_members._member_kill_failure(125, "Error response from daemon: gone")
-    assert not isinstance(explained, chat_sandbox.MemberProcessReceiptMissing)
+    assert not isinstance(explained, MemberProcessReceiptMissing)
     assert "Error response from daemon" in str(explained)
     stale = chat_sandbox_members._member_kill_failure(126, "")
-    assert not isinstance(stale, chat_sandbox.MemberProcessReceiptMissing)
+    assert not isinstance(stale, MemberProcessReceiptMissing)
 
 
 def test_command_reaper_refuses_a_stale_start_receipt(tmp_path):
@@ -212,7 +206,7 @@ def test_command_reaper_refuses_a_stale_start_receipt(tmp_path):
             [
                 "/bin/sh",
                 "-c",
-                ChatSandboxManager._member_reaper_script('"$2"'),
+                chat_sandbox_members._MEMBER_REAPER_SCRIPT,
                 "sh",
                 str(os.getuid()),
                 str(pidfile),
@@ -248,12 +242,7 @@ def test_newline_free_stderr_retains_only_a_byte_bounded_tail():
 
 @pytest.mark.parametrize("wrapper", ["process", "retained"])
 def test_a_live_process_stderr_is_read_without_waiting_for_its_exit(wrapper):
-    """A resident CLI keeps stderr open, so its tail cannot wait for EOF.
-
-    Every resident turn's result frame carries this tail. Joining the drain
-    thread of a process that is still running always ran the full timeout,
-    so each settled turn reached the runner five seconds late.
-    """
+    """A resident CLI keeps stderr open, so its tail cannot wait for EOF."""
     argv = [
         sys.executable,
         "-c",

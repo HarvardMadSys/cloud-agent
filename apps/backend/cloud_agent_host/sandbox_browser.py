@@ -1,23 +1,12 @@
 """The sandbox's shared browser service (browser contract v1).
 
-The sandbox image ships Chromium and ``cloud-agent-browser`` ("Sandbox
-browser" in docs/developer/operations.md). One browser
-serves a whole sandbox group: the chat and its Forks share its tabs and its
-sign-ins, as they share /workspace and as every member belongs to the same
-owner.
+The sandbox image ships Chromium and ``cloud-agent-browser``. One browser serves a whole
+sandbox group, whose members share its tabs and sign-ins.
 
-It runs as its own user, ``agent-browser``, for two reasons. A member's turn
-ends with a reap of every process its UID started during the turn, which
-would take the browser with it. And the browser outlives any one member, so
-it cannot be one member's process at all. A member cannot switch UID inside
-the sandbox, so the host starts the service, before each member launch, which
-also covers a container that was stopped and started again. The service is a
-small loopback server; Chromium itself starts only when a member's tool first
-connects, and stops again when no tool has been connected for a while.
-
-Starting it is best effort. A sandbox whose browser did not start keeps
-working: the failure is logged, and the member's ``cloud-agent-browser start``
-reports it.
+It runs as its own user, ``agent-browser``: the reap at a turn's end kills every process of
+the member's UID, and the browser outlives any one member. The host starts the service before
+each member launch; Chromium itself starts when a tool first connects. A sandbox whose browser
+did not start keeps working.
 """
 
 from __future__ import annotations

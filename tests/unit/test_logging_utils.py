@@ -1,11 +1,4 @@
-"""Pins the logging shim's contract — including the gap the entrypoint closes.
-
-The source repo's ``get_logger`` initialised root logging as a side effect;
-the host shim deliberately does not. These tests make that difference a stated
-contract instead of an accident: if someone adds side-effect configuration to
-the shim, or the runner entrypoint stops configuring logging, one of these
-assertions (or the entrypoint's own required test, below) is the tripwire.
-"""
+"""Pins the logging shim's contract — including the gap the entrypoint closes."""
 
 from __future__ import annotations
 
@@ -17,13 +10,7 @@ from cloud_agent_host.logging_utils import configure_process_logging, get_logger
 
 
 def test_configures_nothing_as_a_side_effect() -> None:
-    """The shim must not touch global logging state.
-
-    Handler/level configuration belongs to the process entrypoint (the
-    runner's). If this test starts failing because the shim grew a root
-    handler, that configuration moved to import time — which breaks any
-    embedding process that configures logging itself.
-    """
+    """The shim must not touch global logging state."""
     root_handlers_before = list(logging.getLogger().handlers)
     root_level_before = logging.getLogger().level
 
@@ -54,13 +41,7 @@ def _pristine_root():
 
 
 def test_configure_process_logging_makes_info_reach_a_handler(monkeypatch) -> None:
-    """The deferred register's required positive test (the runner-logging row).
-
-    In a process shaped like the runner (no logging configured yet), one
-    ``configure_process_logging()`` call must give a host module's INFO event
-    a real handler — the property the source repo used to provide through
-    import side effects.
-    """
+    """The deferred register's required positive test (the runner-logging row)."""
     monkeypatch.delenv("AGENT_LOG_LEVEL", raising=False)
     with _pristine_root() as root:
         configure_process_logging()
@@ -79,11 +60,7 @@ def test_configure_process_logging_makes_info_reach_a_handler(monkeypatch) -> No
 
 
 def test_configure_process_logging_has_httpx_log_urls_without_their_query(monkeypatch) -> None:
-    """A presigned URL's query is its signature, and HTTPX logs URLs at INFO.
-
-    That holds where logging was set up first too, and a second call adds
-    nothing more.
-    """
+    """A presigned URL's query is its signature, and HTTPX logs URLs at INFO."""
     httpx_logger = logging.getLogger("httpx")
     monkeypatch.setattr(httpx_logger, "filters", [])
     with _pristine_root() as root:

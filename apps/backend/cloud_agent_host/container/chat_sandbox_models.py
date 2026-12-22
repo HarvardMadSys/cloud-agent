@@ -1,9 +1,4 @@
-"""Retained container identities, ownership labels, inspected state, and lifecycle errors.
-
-The value objects here contain no Docker commands or process state. Execution
-and network reconciliation remain in :mod:`cloud_agent_host.container.chat_sandbox`,
-which reexports these names for existing callers.
-"""
+"""Retained container identities, ownership labels, inspected state, and lifecycle errors."""
 
 from __future__ import annotations
 
@@ -24,16 +19,14 @@ CHAT_GENERATION_LABEL = "org.freeinference.chat-generation"
 CHAT_RUNTIME_LABEL = "org.freeinference.chat-runtime"
 CHAT_RUNTIME_VERSION_LABEL = "org.freeinference.chat-runtime-version"
 CHAT_IMAGE_DIGEST_LABEL = "org.freeinference.chat-image-digest"
-#: Set only on a container recreated from a checkpoint: the checkpoint's id.
-#: Its image is that checkpoint's local image, which extends the image the
-#: digest label still names.
+#: Set only on a container recreated from a checkpoint: the checkpoint's id. Its image is that
+#: checkpoint's, which extends the image the digest label still names.
 CHAT_CHECKPOINT_LABEL = "org.freeinference.chat-checkpoint"
-#: ``<owner hash>:<snapshot id>`` of the installation snapshot a new group was
-#: created from; its image is that snapshot's and nothing else.
+#: ``<owner hash>:<snapshot id>`` of the installation snapshot a new group was created from, whose
+#: image it runs.
 CHAT_ENVIRONMENT_SNAPSHOT_LABEL = SNAPSHOT_LABEL
-#: Marks an environment run's disposable container. A snapshot's image
-#: inherits it from the run it was committed from, so a group created from a
-#: snapshot sets it empty: a marked container is never adopted as a chat.
+#: Marks an environment run's disposable container, which is never adopted as a chat. A snapshot's
+#: image inherits it, so a group created from a snapshot sets it empty.
 ENVIRONMENT_TEST_LABEL = "hybridinference.environment-test"
 CHAT_MEMORY_LIMIT_LABEL = "org.freeinference.chat-memory-limit"
 CHAT_CPU_LIMIT_LABEL = "org.freeinference.chat-cpu-limit"
@@ -41,88 +34,81 @@ CHAT_DISK_LIMIT_LABEL = "org.freeinference.chat-disk-limit-mib"
 CHAT_STOP_TIMEOUT_LABEL = "org.freeinference.chat-stop-timeout-seconds"
 CHAT_SHARED_LABEL = "org.freeinference.chat-shared-live"
 CHAT_RESIDENT_CAPACITY_LABEL = "org.freeinference.chat-resident-slot-capacity"
-#: Marks a disposable preflight probe with its creation time (Unix seconds).
-#: Retained-container discovery skips it: the sandbox manager adopted probes as orphan
-#: chats and stopped them mid-probe, failing the host's runtime qualification.
+#: Marks a disposable preflight probe with its creation time (Unix seconds); it is never adopted.
 CHAT_PROBE_LABEL = "org.freeinference.chat-probe-created"
 CHAT_NETWORK_LABEL = "org.freeinference.chat-sandbox-network"
-CHAT_NETWORK_SANDBOX_ID_LABEL = "org.freeinference.chat-sandbox-id"
-CHAT_NETWORK_GENERATION_LABEL = "org.freeinference.chat-generation"
 CHAT_NETWORK_SERVICES_LABEL = "org.freeinference.chat-service-aliases"
 CHAT_NETWORK_POOL_LABEL = "org.freeinference.chat-network-pool"
 CHAT_CONTAINER_PREFIX = "freeinference-chat"
+#: The labels a spec's identity is made of, which no extra label may use.
+OWNED_LABELS = frozenset(
+    {
+        CHAT_SANDBOX_LABEL,
+        CHAT_NAMESPACE_LABEL,
+        CHAT_THREAD_LABEL,
+        CHAT_SANDBOX_ID_LABEL,
+        CHAT_GENERATION_LABEL,
+        CHAT_RUNTIME_LABEL,
+        CHAT_RUNTIME_VERSION_LABEL,
+        CHAT_IMAGE_DIGEST_LABEL,
+        CHAT_MEMORY_LIMIT_LABEL,
+        CHAT_CPU_LIMIT_LABEL,
+        CHAT_DISK_LIMIT_LABEL,
+        CHAT_STOP_TIMEOUT_LABEL,
+        CHAT_SHARED_LABEL,
+        CHAT_RESIDENT_CAPACITY_LABEL,
+    }
+)
 
 MEMBER_UID_BASE = 11001
-MEMBER_UID_LIMIT = MAX_RESIDENT_SLOTS
 
 #: Private tmpfs mounts: the sandbox UID's activation state, and one per member slot.
 ACTIVATION_TMPFS = "/run/agent-activation"
 MEMBER_TMPFS_ROOT = "/run/agent-members"
-#: The user the sandbox's shared browser service runs as (cloud_agent_host.sandbox_browser).
+#: The user the sandbox's shared browser service runs as.
 BROWSER_SERVICE_UID = 10002
-#: The sandbox MCP gateway's user, and the first slot's server runner's: slot N's
-#: sandbox MCP servers run as MCP_RUNNER_UID_BASE + N (cloud_agent_host.sandbox_mcp).
+#: The sandbox MCP gateway's user; slot N's sandbox MCP servers run as MCP_RUNNER_UID_BASE + N.
 MCP_SERVICE_UID = 10003
 MCP_RUNNER_UID_BASE = 12001
 
-#: The chat's workspace, its uploads and its shared agent state, inside every
-#: retained container.
 CHAT_WORKDIR = "/workspace"
-#: Where a task's uploaded files land. Outside the worktree on purpose: the
-#: publish path stages the workspace with ``git add -A -N``, so anything
-#: written under CHAT_WORKDIR is committed and shows up in the draft pull
-#: request. Root-owned and read-only to the sandbox — see
-#: ``build_upload_archive``, and the Dockerfile that creates the directory.
+#: Where uploaded files land, root-owned and read-only to the sandbox. Outside the worktree on
+#: purpose: the publish path stages everything under CHAT_WORKDIR.
 CHAT_UPLOADS_DIR = "/uploads"
 CHAT_STATE_DIR = "/agent-state"
 CLAUDE_SHARED_PROJECTS_DIR = f"{CHAT_STATE_DIR}/claude/projects"
 
 
-def claude_member_config_dir(slot_id: int, thread_id: str) -> str:
-    """Return durable Claude launch state under this member's private home."""
+def _member_state_dir(slot_id: int, thread_id: str, collection: str) -> str:
+    """One chat's directory in ``collection``, under its member slot's private home."""
     if slot_id < 0 or not thread_id:
         raise ValueError("resident slot and member identity are required")
     member_key = hashlib.sha256(thread_id.encode("utf-8")).hexdigest()
-    return f"/home/agent-member-{slot_id}/.claude-members/{member_key}"
+    return f"/home/agent-member-{slot_id}/{collection}/{member_key}"
+
+
+# None of these holds a login: each member keeps its own on tmpfs
+# (``cloud_agent_host.subscription_sign_in``).
+
+
+def claude_member_config_dir(slot_id: int, thread_id: str) -> str:
+    """Claude's durable launch state for one chat."""
+    return _member_state_dir(slot_id, thread_id, ".claude-members")
 
 
 def grok_member_home(slot_id: int, thread_id: str) -> str:
-    """Return Grok Build's home (``GROK_HOME``) under this member's private home.
-
-    Its sessions and settings, which a later process of the same chat resumes
-    from; never its login, which the member keeps on tmpfs
-    (``cloud_agent_host.subscription_sign_in``).
-    """
-    if slot_id < 0 or not thread_id:
-        raise ValueError("resident slot and member identity are required")
-    member_key = hashlib.sha256(thread_id.encode("utf-8")).hexdigest()
-    return f"/home/agent-member-{slot_id}/.grok-members/{member_key}"
+    """Grok Build's home (``GROK_HOME``): the sessions and settings a later process resumes from."""
+    return _member_state_dir(slot_id, thread_id, ".grok-members")
 
 
 def muse_member_home(slot_id: int, thread_id: str) -> str:
-    """Return Muse Code's data home (``XDG_DATA_HOME``) under this member's private home.
-
-    Its sessions, which a later process of the same chat resumes from; never
-    its configuration or login, which the member keeps on tmpfs
-    (``cloud_agent_host.subscription_sign_in``).
-    """
-    if slot_id < 0 or not thread_id:
-        raise ValueError("resident slot and member identity are required")
-    member_key = hashlib.sha256(thread_id.encode("utf-8")).hexdigest()
-    return f"/home/agent-member-{slot_id}/.muse-members/{member_key}"
+    """Muse Code's data home (``XDG_DATA_HOME``): the sessions a later process resumes from."""
+    return _member_state_dir(slot_id, thread_id, ".muse-members")
 
 
 def antigravity_member_home(slot_id: int, thread_id: str) -> str:
-    """Return Antigravity's cache home (``XDG_CACHE_HOME``) under this member's private home.
-
-    What Antigravity and the commands it runs cache, on the sandbox's disk;
-    never its sessions, settings or login, which it keeps in the member's
-    login dir on tmpfs (``cloud_agent_host.subscription_sign_in``).
-    """
-    if slot_id < 0 or not thread_id:
-        raise ValueError("resident slot and member identity are required")
-    member_key = hashlib.sha256(thread_id.encode("utf-8")).hexdigest()
-    return f"/home/agent-member-{slot_id}/.antigravity-members/{member_key}"
+    """Antigravity's cache home (``XDG_CACHE_HOME``); its sessions stay in the login dir on tmpfs."""
+    return _member_state_dir(slot_id, thread_id, ".antigravity-members")
 
 
 class ChatSandboxStatus(StrEnum):
@@ -145,17 +131,11 @@ class ArchiveExportTooLarge(SandboxError):
 
 
 class MemberProcessReceiptMissing(SandboxError):
-    """A member process kill found no process receipt to honour.
-
-    The receipt is either not written yet or already removed: its launcher
-    deletes it when the command exits, as a resident CLI does after stdin EOF.
-    """
+    """A member process kill found no process receipt: not written yet, or its command has exited."""
 
 
-#: What the owner reads when their chat's container has to be created from the
-#: image its group was reserved with, and a deploy has since replaced that
-#: locally built image. The group's image is fixed when it is reserved, and
-#: Docker cannot fetch a local image, so this group's container cannot be made.
+#: The group's image is fixed when it is reserved, and Docker cannot fetch a locally built one that
+#: a deploy has since replaced.
 IMAGE_REPLACED_BEFORE_CREATE = (
     "This chat's sandbox was never started, and the sandbox image it was set up "
     "with has since been replaced on its server. Start a new chat to continue."
@@ -172,8 +152,8 @@ class SandboxImageReplaced(SandboxError):
 class SandboxRestoreFailed(SandboxError):
     """A moved group's checkpoint could not become its container on this host.
 
-    Unlike :class:`RetainedChatLost`, the chat is intact: its checkpoint is
-    unchanged and another attempt, here or elsewhere, may restore it.
+    Unlike :class:`RetainedChatLost`, the chat is intact: another attempt may restore its
+    checkpoint.
     """
 
 
@@ -203,25 +183,17 @@ class ChatSandboxSpec:
     labels: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        for name, value in (
-            ("thread_id", self.thread_id),
-            ("sandbox_id", self.sandbox_id),
-            ("runtime_id", self.runtime_id),
+        for name, value, limit in (
+            ("thread_id", self.thread_id, 256),
+            ("sandbox_id", self.sandbox_id, 256),
+            ("runtime_id", self.runtime_id, 256),
+            ("runtime_version", self.runtime_version, 128),
+            ("sandbox_image_digest", self.sandbox_image_digest, 512),
         ):
-            if not value or "\x00" in value or len(value) > 256:
-                raise ValueError(f"{name} must be a non-empty opaque id of at most 256 bytes")
-        if self.runtime_version is not None and (
-            not self.runtime_version
-            or "\x00" in self.runtime_version
-            or len(self.runtime_version) > 128
-        ):
-            raise ValueError("runtime_version must be a non-empty value of at most 128 bytes")
-        if self.sandbox_image_digest is not None and (
-            not self.sandbox_image_digest
-            or "\x00" in self.sandbox_image_digest
-            or len(self.sandbox_image_digest) > 512
-        ):
-            raise ValueError("sandbox_image_digest must be a non-empty value of at most 512 bytes")
+            if value is None and name in ("runtime_version", "sandbox_image_digest"):
+                continue
+            if not value or "\x00" in value or len(value) > limit:
+                raise ValueError(f"{name} must be a non-empty value of at most {limit} bytes")
         if self.generation < 1:
             raise ValueError("generation must be positive")
         if not 1 <= self.stop_timeout_s <= 300:
@@ -232,27 +204,12 @@ class ChatSandboxSpec:
             or not 0 <= self.disk_limit_mib <= 16777216
         ):
             raise ValueError("disk_limit_mib must be a whole number between 0 and 16777216")
-        if not MIN_RESIDENT_SLOTS <= self.resident_slot_capacity <= MEMBER_UID_LIMIT:
+        if not MIN_RESIDENT_SLOTS <= self.resident_slot_capacity <= MAX_RESIDENT_SLOTS:
             raise ValueError(
-                f"resident_slot_capacity must be between {MIN_RESIDENT_SLOTS} and {MEMBER_UID_LIMIT}"
+                "resident_slot_capacity must be between "
+                f"{MIN_RESIDENT_SLOTS} and {MAX_RESIDENT_SLOTS}"
             )
-        reserved = {
-            CHAT_SANDBOX_LABEL,
-            CHAT_NAMESPACE_LABEL,
-            CHAT_THREAD_LABEL,
-            CHAT_SANDBOX_ID_LABEL,
-            CHAT_GENERATION_LABEL,
-            CHAT_RUNTIME_LABEL,
-            CHAT_RUNTIME_VERSION_LABEL,
-            CHAT_IMAGE_DIGEST_LABEL,
-            CHAT_MEMORY_LIMIT_LABEL,
-            CHAT_CPU_LIMIT_LABEL,
-            CHAT_DISK_LIMIT_LABEL,
-            CHAT_STOP_TIMEOUT_LABEL,
-            CHAT_SHARED_LABEL,
-            CHAT_RESIDENT_CAPACITY_LABEL,
-        }
-        overlap = reserved.intersection(self.labels)
+        overlap = OWNED_LABELS.intersection(self.labels)
         if overlap:
             raise ValueError(f"reserved chat sandbox label(s): {', '.join(sorted(overlap))}")
 
@@ -294,11 +251,9 @@ class ChatSandboxSpec:
     def from_labels(cls, labels: dict[str, str]) -> ChatSandboxSpec:
         """Rebuild a shared group's identity from the labels :meth:`docker_labels` wrote.
 
-        The inverse of :meth:`docker_labels`, so the two cannot drift apart.
-        Of the extra labels a spec carries, only the environment-test run is
-        kept, the one a group needs again to be recognized. Raises ``KeyError``
-        or ``ValueError`` for labels that are missing or malformed, and for a
-        container that is not a shared-live group.
+        Of the extra labels only the environment-test run is kept. Raises ``KeyError`` or
+        ``ValueError`` for missing or malformed labels, or a container that is not a shared-live
+        group.
         """
         if labels.get(CHAT_SHARED_LABEL) != "true":
             raise ValueError("not a shared-live sandbox")
@@ -333,68 +288,19 @@ class ChatSandboxInspection:
     networks: tuple[str, ...]
     network_ids: tuple[tuple[str, str], ...] = ()
     sandbox_runtime: str = ""
-    #: ``--tmpfs`` destinations, which Docker lists in ``HostConfig`` rather
-    #: than with the other mounts.
+    #: ``--tmpfs`` destinations, which Docker lists apart from the other mounts.
     tmpfs: tuple[str, ...] = ()
     started_at: str = ""
 
 
 @dataclass
 class SandboxActionFacts:
-    """What one activation actually did to the container.
-
-    Startup classification needs the action, not a guess from timing: a stop
-    followed by a start is a different path from a container that never
-    stopped, and the container's state after the fact cannot tell them apart.
-    A ``group`` in the supervisor's memory can predate this attempt, so the
-    answer has to come from the call that performed the work.
-
-    ``create`` outranks the start that necessarily follows it, because an
-    attempt that paid for the container should not be reported as one that
-    found it stopped. Every other action is overwritten by the next one, so
-    adopting a container that already existed still lets ``start`` report
-    whether it had to run ``docker start``.
-    """
+    """What one activation actually did to the container, for startup classification."""
 
     container_action: str = "unknown"
 
     def note(self, action: str) -> None:
-        """Record what this activation did, keeping the strongest fact."""
+        """Record an action; ``create`` outranks the start that necessarily follows it."""
         if self.container_action == "create":
             return
         self.container_action = action
-
-
-__all__ = [
-    "CHAT_CONTAINER_PREFIX",
-    "CHAT_CPU_LIMIT_LABEL",
-    "CHAT_DISK_LIMIT_LABEL",
-    "CHAT_GENERATION_LABEL",
-    "CHAT_IMAGE_DIGEST_LABEL",
-    "CHAT_MEMORY_LIMIT_LABEL",
-    "CHAT_NAMESPACE_LABEL",
-    "CHAT_NETWORK_GENERATION_LABEL",
-    "CHAT_NETWORK_LABEL",
-    "CHAT_NETWORK_POOL_LABEL",
-    "CHAT_NETWORK_SANDBOX_ID_LABEL",
-    "CHAT_NETWORK_SERVICES_LABEL",
-    "CHAT_PROBE_LABEL",
-    "CHAT_RESIDENT_CAPACITY_LABEL",
-    "CHAT_RUNTIME_LABEL",
-    "CHAT_RUNTIME_VERSION_LABEL",
-    "CHAT_SANDBOX_ID_LABEL",
-    "CHAT_SANDBOX_LABEL",
-    "CHAT_SHARED_LABEL",
-    "CHAT_STOP_TIMEOUT_LABEL",
-    "CHAT_THREAD_LABEL",
-    "IMAGE_REPLACED_BEFORE_CREATE",
-    "MEMBER_UID_BASE",
-    "MEMBER_UID_LIMIT",
-    "ChatSandboxInspection",
-    "ChatSandboxSpec",
-    "ChatSandboxStatus",
-    "RetainedChatFailStopped",
-    "RetainedChatLost",
-    "SandboxActionFacts",
-    "SandboxImageReplaced",
-]

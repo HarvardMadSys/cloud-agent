@@ -1,17 +1,9 @@
 """Start, stop, network fail-stop and archive deletion of one shared sandbox group.
 
-A start completes the group's durable start fence; a stop reserves the group's
-lifecycle, inspects and classifies its exact container, flushes the members'
-native history and stops the container before its final archive; an archive
-deletion holds the same reservation across its Docker checks. Each runs its
-Docker, marker and archive I/O without the metadata lock and revalidates the
-reserved group before it accepts a result. The network guard's fail-stop and
-the shutdown stop of every group go through the same stop. The final-archive
-steps here are also how reconciliation finishes an orphan's archive.
-
-A stop may hand its final archive on (:class:`StoppedFinal`) instead of
-uploading it before it returns: the idle sweep gives it to the archive worker,
-which finishes it under the stop that stopped the group.
+Each transition reserves the group's lifecycle, runs its Docker, marker and archive I/O without
+the metadata lock, and revalidates the reserved group before it accepts a result. A stop may
+hand its final archive on (:class:`StoppedFinal`) to the archive worker instead of uploading it
+before it returns.
 """
 
 from __future__ import annotations
@@ -26,7 +18,6 @@ from cloud_agent_host.archive.archive_failure_diagnostics import (
     _archive_failure_diagnostic,
     logged_stopped_archive_failure,
 )
-from cloud_agent_host.archive.sandbox_archives import carried_by_checkpoint
 from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxInspection,
     ChatSandboxSpec,
@@ -64,7 +55,6 @@ from cloud_agent_host.supervisor.group_stop import (
     mark_members_stopped_locked,
     release_detached,
 )
-from cloud_agent_host.supervisor.shared_admission_proof import ensure_running
 from cloud_agent_host.supervisor.shared_session_state import (
     _SAME_RUN,
     SharedMemberManifest,
@@ -81,13 +71,9 @@ if TYPE_CHECKING:
     import builtins
     from collections.abc import Callable
 
-    from cloud_agent_shared.operation_profiling import (
-        StageRecorder,
-    )
+    from cloud_agent_shared.operation_profiling import StageRecorder
 
 
-# The supervisor's operational log names are stable: this component logs
-# under the supervisor's logger, as it did before it was split out.
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 
 StopReason = Literal["idle", "orphaned_attempt", "lost", "unguarded"]
@@ -97,18 +83,15 @@ StopReason = Literal["idle", "orphaned_attempt", "lost", "unguarded"]
 class StoppedFinal:
     """A stopped group whose final archive is still to be uploaded, and the stop that owes it.
 
-    The container is down with its bridge kept and the final owed, as the
-    durable retry marker for a restart. The stop's hold and its lifecycle
-    check go with it, so the group stays stopping until
-    :meth:`GroupLifecycleController.finish_stopped_final` uploads the final
-    and releases both, exactly once.
+    The container is down with its bridge kept, as the durable retry marker for a restart. The
+    stop's hold and lifecycle check go with it, so the group stays stopping until
+    :meth:`GroupLifecycleController.finish_stopped_final` releases both, exactly once.
     """
 
     check: _LifecycleCheck
     stop: Hold
     requested: _Member
     reason: StopReason
-    #: The stopped inspection the final archives.
     inspection: ChatSandboxInspection
     members: tuple[SharedMemberManifest, ...]
 
@@ -133,12 +116,7 @@ class GroupLifecycleController:
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
     ) -> bool:
-        """Ask the dynamic policy owner to authorize markerless cleanup.
-
-        A static archive service has no such authority and therefore keeps the
-        conservative quarantine behavior.  The dynamic controller writes the
-        disabled-policy marker atomically before returning ``True``.
-        """
+        """Ask the archive policy to durably authorize a markerless group's cleanup."""
         if not self._archives_finals:
             return False
         try:
@@ -154,14 +132,11 @@ class GroupLifecycleController:
             )
             return False
 
-    def stop_all_for_shutdown(self, *, include_running: bool = True) -> None:
+    def stop_all_for_shutdown(self) -> None:
         """Cleanly stop and archive every running group during sandbox manager shutdown.
 
-        The sandbox manager calls this only when final archival is configured, after
-        :meth:`quiesce` has stopped background admission but before
-        :meth:`close` detaches native transports. A failed archive remains
-        pending and is reported after the other groups have also had a chance
-        to stop.
+        It runs after :meth:`quiesce`. A failed archive stays pending and is reported once the
+        other groups have had a chance to stop.
         """
         with self._state.lock:
             candidates = [
@@ -169,7 +144,7 @@ class GroupLifecycleController:
                 for group in self._state.groups.values()
                 if group.members
                 and (
-                    (include_running and group.inspection.running)
+                    group.inspection.running
                     or group.life.final_archive_pending
                     or group.life.orphan is not None
                     or group.life.start_completion_pending
@@ -231,25 +206,12 @@ class GroupLifecycleController:
                 for group in self._state.groups.values()
             )
 
-    def has_pending_archive_work(self) -> bool:
-        """Whether shutdown must preserve or finish an older archive lifecycle."""
-        with self._state.lock:
-            return any(
-                group.life.final_archive_pending
-                or group.life.final_archive_blocked
-                or group.life.orphan is not None
-                or group.life.start_completion_pending
-                for group in self._state.groups.values()
-            )
-
     def read_final_marker(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
     ) -> bytes | None:
         """Read the exact object's marker with no supervisor metadata lock held.
 
-        A stopped container's marker from an earlier generation of its group
-        came in with the checkpoint it was restored from, and reads as absent,
-        as every other marker reader treats it (:func:`carried_by_checkpoint`).
+        A marker carried in with a restored checkpoint reads as absent.
         """
         if inspection.running:
             return self._manager.read_running_final_archive_marker(
@@ -297,17 +259,11 @@ class GroupLifecycleController:
                 group.life.settle_archive_locked()
                 return inspection
             group.life.owe_final_locked(members)
-            start_seq = (
-                None if group.life.run.unfenced else group.life.run.start_seq
-            )  # this run's own
+            start_seq = None if group.life.run.unfenced else group.life.run.start_seq
         with logged_stopped_archive_failure("final_archive", group.spec, inspection.container_id):
             self._archive.stopped(group.spec, inspection, members, start_seq=start_seq)
-        # The owned bridge is the durable marker that a stopped container has
-        # not completed its final archive. Release it only after the upload
-        # returned successfully, using the same exact-container fence as the
-        # original stop. A cleanup failure leaves ``stop_archive_pending`` and
-        # the bridge intact so this operation is retried rather than reported
-        # as a clean stop.
+        # The owned bridge is the durable marker that the final archive is not complete, so it
+        # is released only after the upload; a cleanup failure leaves both for a retry.
         with logged_stopped_archive_failure("network_release", group.spec, inspection.container_id):
             released = self._manager.stop(
                 group.spec, expected_container_id=inspection.container_id, release_networks=True
@@ -330,10 +286,8 @@ class GroupLifecycleController:
                 self._archive.prepare_final(group.spec, inspection)
             except Exception:
                 if not persist:
-                    # Network fail-stop phase one cannot leave a group
-                    # running merely because its prepared marker is no
-                    # longer usable. Skip this lifecycle's final archive:
-                    # this group must never upload unproven history.
+                    # A network fail-stop cannot leave a group running merely because its
+                    # marker is unusable. It must never upload unproven history either.
                     with self._state.lock:
                         group.life.owe_final_locked(members, blocked=True)
                     self.stop_blocked_group(group, inspection)
@@ -368,11 +322,8 @@ class GroupLifecycleController:
     ) -> ChatSandboxInspection:
         """Exact-stop a group whose native history is unproven, then finish without upload.
 
-        The invalidate hook durably records a skipped final. Once it has, the
-        group finishes its lifecycle like any clean stop: the bridge is released
-        and the group can start and resume again. Without that durable record
-        (the hook failed, or a static archive service cannot write one) the
-        group stays fenced with its bridge retained, and reconciliation retries.
+        Once the policy durably records a skipped final, the group finishes like any clean stop
+        and can start again. Until then it stays fenced with its bridge, for reconciliation.
         """
         current = inspection or self._state.require_current_inspection(group)
         marker_persisted = False
@@ -388,7 +339,6 @@ class GroupLifecycleController:
                 },
             )
         if current.running:
-            # Without archive hooks there is no retry marker to keep.
             current = self._manager.stop(
                 group.spec,
                 expected_container_id=current.container_id,
@@ -412,8 +362,7 @@ class GroupLifecycleController:
             return current
         with self._state.lock:
             members = group.life.final_archive_members or self._state.archive_members_locked(group)
-        # The skipped marker makes the final hook a no-op, so this only
-        # releases the bridge and clears the fences.
+        # The skipped marker makes the final hook a no-op: this only releases the bridge.
         return self.persist_stopped_archive(group, current, members)
 
     def start_group(
@@ -428,19 +377,13 @@ class GroupLifecycleController:
     ) -> tuple[ChatSandboxInspection, bool]:
         """Start a group and archive a guest-network fail-stop exactly once.
 
-        ``start_seq`` is the fence of the request the start is for. When the
-        container is found stopped, the run this starts is labelled with it,
-        and a fence already sealed is refused (``GroupLifecycleState.begin_run_locked``).
-        A running container is reused as it is: the request joins its run
-        once it is admitted (:meth:`SharedSessionState.join_run_locked`). The flag says whether
-        ``start`` proved the network here; a retried archive completion did not.
+        ``start_seq`` is the fence of the request the start is for; a fence already sealed is
+        refused (``GroupLifecycleState.begin_run_locked``). A running container is reused. The
+        flag says whether ``start`` proved the network here.
 
-        A request in the run it was admitted to (``_SAME_RUN``) begins no new
-        run, so when ``activation_owner`` names its lease, the group is started
-        only while a member still holds that lease: one a stop cleared would
-        restart the group under the label that stop's checkpoint names.
-        Refused, the start raises :class:`SessionLeaseLost` before Docker or
-        the group's bridge is touched, and records no failed start.
+        A request in the run it was admitted to (``_SAME_RUN``) begins no new run, so the group
+        is started only while a member still holds ``activation_owner``'s lease: one a stop
+        cleared would restart the group under the label that stop's checkpoint names.
         """
         with self._state.lock:
             self._state.wait_for_start_locked(group, retry_failed=True, wait_until=wait_until)
@@ -453,8 +396,7 @@ class GroupLifecycleController:
 
         def prepare_stopped_start(current: ChatSandboxInspection) -> None:
             nonlocal start_fence_prepared
-            # Docker has just proved this exact container stopped, and starts
-            # it next: this is where a new run begins.
+            # Docker has just proved this exact container stopped: a new run begins here.
             if start_seq is not _SAME_RUN:
                 with self._state.lock:
                     group.life.begin_run_locked(start_seq)
@@ -479,7 +421,6 @@ class GroupLifecycleController:
                 before_stopped_start=prepare_stopped_start,
             )
         except StaleStartFence:
-            # Refused before Docker was asked: nothing about the start failed.
             refused = True
             raise
         except RetainedChatLost:
@@ -508,23 +449,15 @@ class GroupLifecycleController:
                     if start_completed
                     else StartOutcome.FAILED,
                 )
-                group.lifecycle.record_combination(site="end_start")
 
     def _admit_start_locked(
         self, group: _Group, *, activation_owner: str | None
     ) -> tuple[Hold, tuple[SharedMemberManifest, ...], str]:
         """Admit a start and mark the group starting.
 
-        The caller holds the lock. Returns the start's hold, the final-archive
-        membership and the container the start is for.
-
-        ``activation_owner`` must still be a member's lease. Checked here, in
-        the same hold of the lock that marks the group starting, and before
-        ``ChatSandboxManager.start`` attaches the group's bridge, the check
-        holds until Docker starts the container: a stop is what both clears
-        the leases and seals the run's label, and no stop begins while a start
-        is in progress (``STOP`` and ``SHUTDOWN_TAKE_STOP`` refuse
-        ``STARTING``). A lease the runner gives up otherwise seals nothing.
+        Returns the start's hold, the final-archive membership and the container. The lease is
+        checked in the same hold of the lock that marks the group starting, and no stop, which
+        is what clears leases and seals the run's label, begins while a start is in progress.
         """
         group.lifecycle.admit(Operation.START)
         if activation_owner is not None and all(
@@ -536,22 +469,14 @@ class GroupLifecycleController:
         return hold, members, group.inspection.container_id
 
     def _retry_start_completion(self, group: _Group) -> ChatSandboxInspection | None:
-        """Finish a running group's pending start archive completion, if it has one.
-
-        Returns the running inspection it completed, or None when the group
-        needs an ordinary start.
-        """
+        """Finish a running group's pending start archive completion, if it has one."""
         with self._state.lock:
             completion_pending = group.life.start_completion_pending
         if completion_pending:
             current = self._state.require_current_inspection(group)
             if current.running:
-                # ``start_archive_completion_pending`` is set only after
-                # ``manager.start`` returned a fully network-verified running
-                # container and the durable marker completion hook failed.
-                # Retry that idempotent completion in place. A cold stop here
-                # would introduce a markerless crash window after the
-                # completion hook had already cleared the marker.
+                # The container started and proved its network; only the marker completion
+                # failed. A cold stop here would add a markerless crash window.
                 self._archive.started(group.spec, current)
                 with self._state.lock:
                     self._state.accept_inspection_locked(group, current)
@@ -578,12 +503,8 @@ class GroupLifecycleController:
     ) -> None:
         """Exact-stop a start that failed after its durable fence, then archive it.
 
-        Once the durable start fence exists, any untyped manager error is
-        ambiguous: Docker may have started the container before guest network
-        synchronization or proof failed. Never admit reuse from that state.
-        Exact-stop it with the bridge retained and complete the same fail-stop
-        archive path; if stopping itself fails, the pending barrier remains for
-        reconcile/shutdown to retry.
+        Docker may have started the container before network synchronization or proof failed,
+        so that state is never reused. If stopping fails, the pending barrier remains.
         """
         with self._state.lock:
             group.life.owe_final_locked(members if self._archives_finals else None)
@@ -609,14 +530,6 @@ class GroupLifecycleController:
             if start_fence_prepared or completion_pending:
                 group.life.settle_start_completion_locked()
 
-    def start_seq_for(self, sandbox_id: str) -> int | None:
-        """The start fence of the run a stop of this group ends, if known."""
-        with self._state.lock:
-            group = self._state.groups.get(sandbox_id)
-            if group is None or group.life.run.unfenced:
-                return None
-            return group.life.run.start_seq
-
     def stop_if_idle(
         self,
         thread_id: str,
@@ -631,26 +544,15 @@ class GroupLifecycleController:
     ) -> SharedSessionDescriptor:
         """Close all member transports, then stop the group exactly once.
 
-        ``stopping`` is an admission barrier across the blocking transport and
-        Docker calls. Without it, a new activation can start the container in
-        the gap after transports are detached but before the stale idle sweep
-        issues ``docker stop``.
+        ``stopping`` is an admission barrier across the blocking transport and Docker calls: a
+        new activation could otherwise start the container just before the stale stop does.
+        ``require_expired_deadline``: activity may have refreshed the deadline since the sweep
+        selected its candidates.
 
-        Sweep callers also require an expired deadline under this barrier:
-        activity can finish and refresh it after the sweep selects candidates.
-        Direct stop requests retain their quiescence-only admission behavior.
-
-        With ``hand_off``, a clean stop of a running group does not upload its
-        final archive before it returns. Once the container is stopped, the
-        final goes to ``hand_off`` as a :class:`StoppedFinal` still holding
-        this stop and its lifecycle check, and :meth:`finish_stopped_final`
-        must then run on it; the descriptor returned shows the group stopping.
-        A ``hand_off`` that raises :class:`FinalArchiveWorkerUnavailable`
-        has not taken the final: this call uploads it, as a stop that hands
-        nothing on does, and returns the group stopped. The receiver reports
-        why it could not take it, so a stop that succeeded is not reported as
-        one that failed. Any other error from ``hand_off`` means it took the
-        final, which is not uploaded here again, and goes on to the caller.
+        With ``hand_off``, a clean stop of a running group gives it the final archive as a
+        :class:`StoppedFinal` still holding this stop. Raising
+        :class:`FinalArchiveWorkerUnavailable`, it has not taken the final, which is uploaded
+        here; any other error means it took it, and goes on to the caller.
         """
         with self._state.lock:
             group, requested = self._state.member(thread_id)
@@ -699,31 +601,20 @@ class GroupLifecycleController:
                 result = self._state.descriptor(group, requested)
             if self._handed_off(stopped, hand_off):
                 return result
-            # Not taken, so the final, and the stop and check it holds, are
-            # still this call's: upload it here, as a stop that hands nothing
-            # on does, which ends both.
+            # Not taken: the final, and the stop and check it holds, are still this call's.
             return self.finish_stopped_final(stopped)
         with self._state.lock:
             self._state.end_lifecycle_check_locked(check)
             return replace(stopped, group_busy=not group.lifecycle.is_quiescent())
 
     def _handed_off(self, final: StoppedFinal, hand_off: Callable[[StoppedFinal], None]) -> bool:
-        """Give ``final`` to ``hand_off``; whether it took it.
-
-        Only :class:`FinalArchiveWorkerUnavailable` says it did not. That
-        error ends here, so an upload of ``final`` that fails next does not
-        carry it as its context, which that failure's log would name.
-        """
+        """Give ``final`` to ``hand_off``; whether it took it."""
         try:
-            # The final, and the stop and check it holds, are the receiver's now.
             hand_off(final)
         except FinalArchiveWorkerUnavailable:
             return False
-        # Any other error, ``BaseException`` included, goes on out of this
-        # stop untouched; the sweep logs an ``Exception`` as a stop that
-        # failed. The receiver took ``final`` before raising it: queued it,
-        # finished it, or gave it back to its queue. Uploading it here again
-        # would end its stop and check a second time.
+        # Any other error leaves this stop untouched: the receiver took ``final``, and uploading
+        # it here again would end its stop and check a second time.
         return True
 
     def _stop_checked_group(
@@ -735,12 +626,7 @@ class GroupLifecycleController:
         defer_archive: bool,
         hand_off: bool,
     ) -> SharedSessionDescriptor | StoppedFinal:
-        """Inspect and classify a reserved group before its existing stop transition.
-
-        With ``hand_off``, a clean stop of a running group returns its final
-        archive still owed, holding the stop and ``check``, instead of
-        uploading it (:meth:`stop_if_idle`).
-        """
+        """Inspect and classify a reserved group, then stop it as its state asks."""
         group = check.group
         current = self._manager.inspect(check.spec.container_name)
         with self._state.lock:
@@ -798,10 +684,7 @@ class GroupLifecycleController:
     def _read_stop_marker(
         self, check: _LifecycleCheck, current: ChatSandboxInspection
     ) -> tuple[bytes | None, bool]:
-        """Read a stopped group's final marker, or prepare a markerless final.
-
-        A marker that cannot be read fences the group as an unreadable orphan.
-        """
+        """Read a stopped group's final marker, or prepare a markerless final."""
         try:
             payload = self.read_final_marker(check.spec, current)
             if payload is None and current.status is not ChatSandboxStatus.CREATED:
@@ -867,23 +750,15 @@ class GroupLifecycleController:
             and not group.life.final_archive_pending
             and not group.life.start_completion_pending
         ):
-            # Docker create attaches the owned bridge before the first
-            # start fence exists. A canceled pre-start activation has no
-            # native history to archive; clean up that exact never-run
-            # container without inventing a final marker.
+            # A cancelled pre-start activation has no native history to archive.
             plan.created_cleanup = True
             group.life.settle_orphan_locked()
             plan.retry_pending = False
         elif marker_prepared:
-            # The dynamic controller atomically wrote an explicit
-            # disabled-policy or skipped-final marker.  Finish that
-            # no-upload lifecycle through the normal retry path and
-            # release its bridge.
+            # The policy durably recorded a skip: finish through the normal retry path.
             plan.retry_pending = True
         else:
-            # No policy has been delivered (or a static archive service
-            # cannot record a skip). Unclassified native history stays
-            # fenced with its bridge; never fabricate a final archive.
+            # Unclassified native history stays fenced with its bridge.
             plan.blocked = True
             group.life.owe_final_locked(self._state.archive_members_locked(group), blocked=True)
             plan.retry_pending = True
@@ -891,7 +766,6 @@ class GroupLifecycleController:
     def _end_stop(self, group: _Group, stop: Hold | None) -> None:
         with self._state.lock:
             group.life.end_stop_locked(stop)
-            group.lifecycle.record_combination(site="end_stop")
 
     def _quarantine_unreadable(
         self, group: _Group, current: ChatSandboxInspection, stop: Hold | None
@@ -970,10 +844,8 @@ class GroupLifecycleController:
         with self._state.lock:
             self._stopped_locked(group, progress.inspection, request.reason)
             if progress.final is not None:
-                # The stop and its check go on with the final.
                 return progress.final
             group.life.end_stop_locked(plan.stop)
-            group.lifecycle.record_combination(site="end_stop")
             return self._state.descriptor(group, request.requested)
 
     def _skip_unflushed_final(
@@ -984,11 +856,7 @@ class GroupLifecycleController:
         flush_error: Exception,
         progress: StopProgress,
     ) -> None:
-        """Record a skipped final for history that may not have flushed, and exact-stop.
-
-        Native history may be incomplete, so this lifecycle is never archived.
-        The next resume relies on the ordinary native checks.
-        """
+        """Record a skipped final for history that may not have flushed, and exact-stop."""
         with self._state.lock:
             group.life.owe_final_locked(
                 detached.archive_members if self._archives_finals else None, blocked=True
@@ -1021,10 +889,8 @@ class GroupLifecycleController:
         except Exception:
             if not request.defer_archive:
                 raise
-            # Network proof is already lost. Archive preparation failure
-            # cannot leave this group running while later groups wait. Skip
-            # this lifecycle's final archive and finish the exact stop
-            # without upload.
+            # Network proof is lost: a failed preparation cannot leave this group running, so
+            # skip its final archive and finish the exact stop without upload.
             with self._state.lock:
                 group.life.owe_final_locked(members, blocked=True)
             progress.inspection = self.stop_blocked_group(group, current)
@@ -1039,10 +905,7 @@ class GroupLifecycleController:
             expected_container_id=detached.expected_container_id,
             release_networks=not self._archives_finals,
         )
-        # Fail-closed from here: a failed upload remains pinned to the same
-        # policy revision and leaves the stopped container/network as the
-        # durable retry marker. A final handed off is uploaded under this
-        # same stop and check.
+        # Fail-closed from here: the stopped container and its network are the retry marker.
         if request.hand_off and self._archives_finals:
             assert plan.stop is not None
             progress.final = StoppedFinal(
@@ -1068,10 +931,8 @@ class GroupLifecycleController:
             if inspection is not None:
                 self._stopped_locked(group, inspection, reason)
             elif not inspected:
-                # Only Docker's "no such container" proves the container
-                # gone; a daemon that cannot answer proves nothing. Keep the
-                # last accepted observation for the next sweep or
-                # reconciliation to inspect again.
+                # A daemon that cannot answer proves nothing: only Docker's "no such container"
+                # does. Keep the last accepted observation.
                 if not group.life.container_lost:
                     for member in group.members.values():
                         member.resident_state = (
@@ -1090,28 +951,20 @@ class GroupLifecycleController:
                             "restarting" if member.native_session_id else "stopped"
                         )
             group.life.end_stop_locked(stop)
-            group.lifecycle.record_combination(site="end_stop")
             if inspection is None:
                 self._state.arm_idle_if_quiescent(group, allow_lifecycle_check=True)
 
     def _stopped_locked(
         self, group: _Group, inspection: ChatSandboxInspection, reason: StopReason
     ) -> None:
-        """Accept a stop's stopped inspection and mark every member stopped, or lost.
-
-        The caller holds the lock.
-        """
+        """Accept a stop's stopped inspection and mark every member stopped, or lost."""
         self._state.accept_inspection_locked(group, inspection)
         mark_members_stopped_locked(group, reason)
 
     def finish_stopped_final(self, final: StoppedFinal) -> SharedSessionDescriptor:
         """Upload a handed-off final archive, then end the stop that owed it and its check.
 
-        This is the rest of the stop that handed it on, so the group stays
-        stopping until it is done, as it did while a stop uploaded inline. A
-        failed upload leaves the final owed with the stopped container's
-        bridge, for reconciliation to retry, and raises. Either way the stop
-        and the check end here, exactly once.
+        A failed upload raises and leaves the final owed, for reconciliation to retry.
         """
         group = final.check.group
         inspection = final.inspection
@@ -1120,13 +973,10 @@ class GroupLifecycleController:
         finally:
             with self._state.lock:
                 try:
-                    # Again, as intended: it ran before the hand-off and is
-                    # idempotent. After a failed upload it re-accepts the
-                    # stopped inspection the upload started from.
+                    # Idempotent; after a failed upload it re-accepts the stopped inspection.
                     self._stopped_locked(group, inspection, final.reason)
                 finally:
                     group.life.end_stop_locked(final.stop)
-                    group.lifecycle.record_combination(site="end_stop")
                     self._state.end_lifecycle_check_locked(final.check)
         with self._state.lock:
             return self._state.descriptor(group, final.requested)
@@ -1163,7 +1013,6 @@ class GroupLifecycleController:
                     "inspection": asdict(current),
                     "members": [asdict(item) for item in self._state.descriptors(group)],
                 }
-
         finally:
             with self._state.lock:
                 self._state.end_lifecycle_check_locked(check)
@@ -1244,18 +1093,14 @@ class GroupLifecycleController:
         request_id: str,
         container_id: str,
     ) -> _LifecycleCheck | None:
-        """Fence an archive commit to its group, or reserve the sandbox id without one.
-
-        The caller holds the lock.
-        """
+        """Fence an archive commit to its group, or reserve the sandbox id without one."""
         if group is not None:
             if group.spec != spec or group.inspection.container_id != container_id:
                 raise SessionLeaseLost("sandbox archive identity changed")
             if group.life.archive_request_id not in (None, request_id):
                 raise SessionLeaseLost("sandbox archive request is stale")
             if group.life.archive_request_id is None and not group.life.container_lost:
-                # Refusing a busy deletion must not invalidate an active
-                # native fork merely by advancing the lifecycle clock.
+                # A refused deletion must not invalidate an active native fork.
                 group.lifecycle.admit(Operation.IDLE_DELETION)
             return self._state.begin_lifecycle_check_locked(group)
         if spec.sandbox_id in self._state.creating:
@@ -1264,13 +1109,9 @@ class GroupLifecycleController:
         return None
 
     def _forget_deleted_group_locked(self, spec: ChatSandboxSpec, group: _Group) -> None:
-        """Mark a deleted group's members lost and drop it from the registry.
-
-        The caller holds the lock.
-        """
+        """Mark a deleted group's members lost and drop it from the registry."""
         for member in group.members.values():
-            member.context_status = "lost"
-            member.resident_state = "lost"
+            member.lose()
             self._state.members.pop(member.thread_id, None)
         self._state.groups.pop(spec.sandbox_id, None)
 
@@ -1286,9 +1127,7 @@ class GroupLifecycleController:
     ) -> ChatSandboxInspection:
         """Start the group if it is stopped, and prove its network once for one request.
 
-        A start proves it; a retried archive completion starts nothing, so the
-        running container it reused is proved here instead. A start already in
-        progress is waited for until ``wait_until`` (see :func:`conflict_deadline`).
+        A retried archive completion starts nothing, so the network is proved here instead.
         """
         inspection, proved = self.start_group(
             group,
@@ -1309,8 +1148,20 @@ class GroupLifecycleController:
         start_seq: int | _SameRun | None = _SAME_RUN,
         activation_owner: str | None = None,
     ) -> None:
-        """Start the group if it is stopped, and prove its network for this request."""
-        ensure_running(self, group, start_seq=start_seq, activation_owner=activation_owner)
+        """Start the group if it is stopped, and prove its network for this request.
+
+        ``activation_owner`` is the lease a turn's own request runs under; a
+        stopped container is started for it only while a member still holds it.
+        """
+        if self._manager.inspect(group.spec.container_name) is None:
+            raise RetainedChatLost("shared sandbox container is missing")
+        with self._state.lock:
+            group.lifecycle.admit(Operation.RUN)
+        inspection = self.start_and_prove(
+            group, start_seq=start_seq, activation_owner=activation_owner
+        )
+        with self._state.lock:
+            group.inspection = inspection
 
     def recover_start_archive_completion(self, group: _Group) -> None:
         """Retry an idempotent post-start marker completion before admission."""
@@ -1341,9 +1192,7 @@ class GroupLifecycleController:
     def guard_network(self) -> builtins.list[SharedSessionDescriptor]:
         """Fail-stop every running workload when the host cannot prove its rules.
 
-        Discovery is host-wide, including environment runs and groups already
-        stopping or not yet reconciled. Retained groups keep their normal final
-        archive lifecycle and pending-archive bridge.
+        Discovery is host-wide, including environment runs and groups not yet reconciled.
         """
         inventory = running_guarded_workloads(self._manager)
         with self._state.lock:
@@ -1390,8 +1239,7 @@ class GroupLifecycleController:
                 else:
                     managed.append((next(iter(group.members)), workload.spec.generation, workload))
 
-        # Stop independent and already-stopping workloads before any retained
-        # group spends time flushing native state or preparing an archive.
+        # These stop before any retained group spends time flushing or preparing an archive.
         for workload in direct:
             self._exact_stop_unguarded(workload)
 
@@ -1413,8 +1261,7 @@ class GroupLifecycleController:
                         "generation": generation,
                     },
                 )
-                # A concurrent stop may have raised SessionBusy after discovery.
-                # Its exact container still must not keep running unguarded.
+                # A concurrent stop may hold it; the container must not keep running unguarded.
                 self._exact_stop_unguarded(workload)
             else:
                 staged.append((thread_id, generation))
@@ -1446,12 +1293,7 @@ class GroupLifecycleController:
 def _carried_final_marker(payload: bytes, spec: ChatSandboxSpec) -> bool:
     """Whether a final marker is an earlier generation's, restored with its checkpoint.
 
-    Reconciliation reads the marker before the archive decodes it, to decide
-    whether a final archive is owed at all. Without this a container restored
-    from a checkpoint, and left stopped before its first start wrote its own
-    marker, owed the earlier container's final archive, which the upload then
-    refused as not its own, every pass. A marker that does not parse is left
-    to the archive's own checks.
+    Taken for its own, it would owe a final archive the upload refuses on every pass.
     """
     try:
         named = json.loads(payload)
@@ -1462,14 +1304,4 @@ def _carried_final_marker(payload: bytes, spec: ChatSandboxSpec) -> bool:
     sandbox_id, generation = named.get("sandbox_id"), named.get("generation")
     if not isinstance(sandbox_id, str) or type(generation) is not int:
         return False
-    return carried_by_checkpoint(
-        marker_sandbox_id=sandbox_id,
-        marker_generation=generation,
-        sandbox_id=spec.sandbox_id,
-        generation=spec.generation,
-    )
-
-
-__all__ = [
-    "GroupLifecycleController",
-]
+    return sandbox_id == spec.sandbox_id and generation < spec.generation

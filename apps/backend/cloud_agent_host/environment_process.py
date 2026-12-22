@@ -20,19 +20,15 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 ENVIRONMENT_UIDS = (30000, 30001, 30002)
-#: The identity each script phase runs as. An update script amends the
-#: installation, so it runs as the installer.
+#: The identity each script phase runs as; an update script amends the installation.
 PHASE_UIDS = {"setup": 30000, "update": 30000, "start": 30001, "verify": 30002}
 ACTION_UIDS = tuple(range(31000, 31064))
 
-# The attached helper outlives the foreground script while any service still
-# owns its pipe. A completion receipt lets the caller hand off without waiting
-# for service EOF. When the script ends, all it wrote is either forwarded or
-# still in its pipe, so the helper forwards that much before it writes the
-# receipt, and records the count beside the exit status: what the stream holds
-# past it is a service's. The reader counts what it takes under the lock that
-# measuring the pipe holds, and waits for input outside it. No output or
-# variable values are written into the workspace.
+# The attached helper outlives the foreground script while any service still owns its pipe.
+# Its completion receipt lets the caller go on without waiting for service EOF: the exit
+# status, and how many bytes of the stream the script itself wrote, all forwarded before
+# the receipt is. The reader counts what it takes under the lock that measuring the pipe
+# holds, and waits for input outside it.
 _HELPER = r"""
 import array, fcntl, os, select, subprocess, sys, termios, threading
 path=os.environ.pop("AGENT_SCRIPT_STATUS")
@@ -77,11 +73,9 @@ reader.join()
 sys.exit(code)
 """
 
-# Waits in the guest for that receipt, checking every 50 ms up to its limit,
-# so the host learns of the end within a check and pays one exec per wait. A
-# wait that runs out exits 3 for the host to start the next; a limit of zero
-# reads once. It reads at most 64 bytes and follows no link, so a receipt the
-# script's own processes replaced cannot make the host capture more.
+# Waits in the guest for that receipt, so the host pays one exec per wait. One that runs
+# out exits 3; a limit of zero reads once. It reads at most 64 bytes and follows no link: a
+# replaced receipt cannot make the host capture more.
 _WAIT = """import os,sys,time
 path=sys.argv[1]
 end=time.monotonic()+float(sys.argv[2])
@@ -94,18 +88,14 @@ while True:
  os.write(1,os.read(fd,64))
  sys.exit(0)
 """
-#: How long one guest wait lasts.
 _WAIT_S = 30
-#: The least time between the starts of two guest waits, so waits that keep
-#: ending at once, failing or not, cost at most an exec a second.
+#: The least time between the starts of two guest waits, which may keep ending at once.
 _RETRY_S = 1.0
-#: How often an abandoned phase is reaped, and how long its exec may take to
-#: end after each.
+#: How often an abandoned phase is reaped, and how long its exec may take to end after each.
 _ABANDON_TRIES = 3
 _ABANDON_WAIT_S = 2.0
 #: A receipt: the exit status, then the count of bytes the script wrote.
 _RECEIPT = re.compile(rb"(-?[0-9]{1,10}) ([0-9]{1,19})")
-
 
 # Reaps every process of the identity but its own, detached ones included.
 _REAP = """import os,signal,sys,time
@@ -156,13 +146,10 @@ _TOOL_HOME = (
     "printf '\\n/.cloud-agent-tools/\\n' >> .git/info/exclude; fi"
 )
 
-# The three in order, in one exec, each as it runs alone and within the limit
-# it had as an exec of its own. The reap runs in this process, which it spares
-# as it spares itself alone; the tool home is a child started only after it,
-# with the environment the exec gave this process, which Python's start may
-# have added to (PEP 538's LC_CTYPE). A failing step stops the rest, its
-# number in the exit status saying which, even when its limit runs out as it
-# returns.
+# The three in order, in one exec, each within a limit of its own. The reap spares only its
+# own process, so the tool home is a child started after it, with the environment the exec
+# gave this process, not what Python's start added to it. A failing step stops the rest,
+# its number in the exit status, even when its limit runs out as it returns.
 _PREPARE = """import signal,subprocess,sys
 class Late(BaseException): pass
 def late(*_): raise Late
@@ -270,9 +257,7 @@ def prepare_tool_home(manager: Any, spec: Any, uid: int) -> str:
 def prepare_operation(backend: RetainedChatBackend, uid: int) -> tuple[str, str]:
     """Reap ``uid``, prepare its private home and the shared tool home, in one exec.
 
-    The three steps a script phase needs before it starts, each with the
-    checks and the error it has alone, for one exec instead of three. Returns
-    the private directory and the tool home.
+    Returns the private directory and the tool home.
     """
     if uid not in (*ENVIRONMENT_UIDS, *ACTION_UIDS):
         raise SandboxError("Invalid environment operation identity")
@@ -311,9 +296,8 @@ class EnvironmentProcess(SandboxProcess):
             "AGENT_SCRIPT_STATUS": self.status_path,
             "GIT_CONFIG_NOSYSTEM": "1",
         }
-        # Isolated Python never imports the workspace's modules or reads the
-        # owner's PYTHON* variables; the script it runs still starts in the
-        # workspace with all of them.
+        # Isolated Python never imports the workspace's modules or reads the owner's
+        # PYTHON* variables; the script it runs still has all of them.
         self.process = backend.manager.spawn(
             backend.spec,
             ["python3", "-I", "-u", "-c", _HELPER],
@@ -344,9 +328,7 @@ class EnvironmentProcess(SandboxProcess):
     def poll(self) -> int | None:
         """Read the foreground completion receipt without waiting for service EOF.
 
-        The receipt is waited for in the guest, by one exec at a time on a
-        thread of its own, so a call never blocks: it collects a wait that
-        ended and starts the next.
+        Never blocks: the guest wait runs on a thread of its own.
         """
         with self._lock:
             if self._code is not None:
@@ -354,7 +336,6 @@ class EnvironmentProcess(SandboxProcess):
             wait = self._guest_wait
             if wait is not None and wait.done():
                 self._guest_wait = None
-                # An exec that failed raises here, as it does from wait()'s read.
                 result = wait.result()
                 if result.returncode == 0:
                     self._take(result.stdout)
@@ -385,7 +366,6 @@ class EnvironmentProcess(SandboxProcess):
         return wait
 
     def _read(self, limit: float) -> subprocess.CompletedProcess[bytes]:
-        """Run the guest wait as this phase's identity; a zero limit reads once."""
         return self.backend.manager.exec_capture(
             self.backend.spec,
             ["python3", "-I", "-c", _WAIT, self.status_path, str(limit)],
@@ -396,7 +376,6 @@ class EnvironmentProcess(SandboxProcess):
         )
 
     def _read_now(self) -> int | None:
-        """Read the receipt once, or take the helper's own failure if it ended without one."""
         with self._lock:
             if self._code is not None:
                 return self._code
@@ -422,19 +401,14 @@ class EnvironmentProcess(SandboxProcess):
         return code
 
     def kill(self) -> None:
-        """Reap only this phase identity, including detached children.
-
-        A guest wait still running ends with them: it runs as the same identity.
-        """
+        """Reap only this phase identity, including detached children."""
         kill_identity(self.backend, self.uid)
 
     def abandon(self) -> None:
         """Stop this phase for a caller that is raising an error; never raises one itself.
 
-        The attached exec ends once nothing of the phase runs, so its exit
-        says the reap found all of it. One made before Docker had started the
-        helper finds nothing, and is made again. What is left after that is
-        the client, which is stopped so that nothing here waits on it.
+        The attached exec's exit says the reap found everything. A reap made before Docker
+        started the helper finds nothing, so it is made again, and the client stopped last.
         """
         for _ in range(_ABANDON_TRIES):
             try:

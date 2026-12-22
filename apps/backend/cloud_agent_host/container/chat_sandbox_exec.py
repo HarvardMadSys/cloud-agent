@@ -1,15 +1,4 @@
-"""What a retained chat's network proof keeps, and the checks a spawn and an install make.
-
-Which container a bounded command execs into, and when it is inspected first,
-is :class:`cloud_agent_host.container.exact_container.ExactContainer`'s. A spawn is
-inspected first (:func:`spawn_target`), since its refusal would surface only
-when it exits.
-
-A network proof stands for a short time too (:func:`standing_network_proof`):
-the exact running container it proved, unchanged and not restarted, may be
-admitted on it again without repeating the guest's network sync. A proof
-that fails withdraws the one before it.
-"""
+"""What a retained chat's network proof keeps, and the checks a spawn and an install make."""
 
 from __future__ import annotations
 
@@ -40,11 +29,7 @@ ProofArgs = ParamSpec("ProofArgs")
 def network_proof(
     method: Callable[Concatenate[ChatSandboxManager, ChatSandboxSpec, ProofArgs], Proved],
 ) -> Callable[Concatenate[ChatSandboxManager, ChatSandboxSpec, ProofArgs], Proved]:
-    """Make a manager method that proves ``spec``'s network keep or withdraw that proof.
-
-    One that returns proved the container it recorded; one that raises, for
-    any reason, leaves no earlier proof standing.
-    """
+    """Make a method that proves ``spec``'s network keep that proof, or withdraw it on error."""
 
     @functools.wraps(method)
     def proving(
@@ -58,9 +43,9 @@ def network_proof(
         try:
             result = method(manager, spec, *args, **kwargs)
         except BaseException:
-            manager.exact.withdraw_network_proof(spec)
+            manager.exact.proven.withdraw_proof(spec)
             raise
-        manager.exact.note_network_proof(spec, proved_from)
+        manager.exact.proven.note_proof(spec, proved_from)
         return result
 
     return proving
@@ -75,15 +60,12 @@ def standing_network_proof(
 ) -> float | None:
     """When the network proof ``current`` may still be admitted on began; ``None`` if none.
 
-    ``current`` is a fresh inspection. The proof stands only for exactly the
-    container it proved, still running, not restarted since (Docker's start
-    time), on exactly the bridge object it was proved on and nothing else, for
-    under ``max_age_s`` after it began, with no failed proof of the name since
-    and no start of it still unproven. The host's rules are still required:
-    the guard trusts its own verification no longer than it does for a start,
-    and checks again, or raises, once that lapses.
+    It stands for under ``max_age_s``, only for exactly the container it proved, not restarted
+    since, on exactly the bridge object it was proved on, with no failed proof or unproven start
+    since. The host's rules are still required: the guard checks again, or raises, once its own
+    verification lapses.
     """
-    standing = manager.exact.standing_proof(spec)
+    standing = manager.exact.proven.standing_proof(spec)
     if standing is None:
         return None
     proved, proved_from = standing
@@ -107,20 +89,16 @@ def install_once(
 ) -> None:
     """Run ``install`` under the container's install lock, unless it already did for ``key``.
 
-    ``key`` names a root-owned file no member can change, and ``install``
-    finds it in place or puts it there, raising otherwise. Once it has, in
-    the container ``spec``'s last start or network proof verified, it is not
-    run there again
-    (:meth:`~cloud_agent_host.container.exact_container.ExactContainer.note_helper`).
-    The check comes before the lock, so a launch whose file is known in place
-    does not queue behind a runtime or MCP install into the same container.
+    ``key`` names a root-owned file no member can change, which ``install`` finds or puts in place,
+    raising otherwise. The check comes before the lock, so a launch whose file is in place does not
+    queue behind another install into the container.
     """
-    proven = manager.exact.proven_container(spec)
-    if manager.exact.holds_helper(proven, key):
+    proven = manager.exact.proven.get(spec)
+    if manager.exact.proven.holds_helper(proven, key):
         return
     with install_lock(spec.container_name):
         install()
-    manager.exact.note_helper(proven, key)
+    manager.exact.proven.note_helper(proven, key)
 
 
 def spawn_target(
@@ -132,12 +110,11 @@ def spawn_target(
 ) -> tuple[ChatSandboxInspection, dict[str, str]]:
     """Inspect the container a process is spawned into, refusing a same-name replacement.
 
-    Also the environment the process starts with: ``env`` over the GitHub
-    relay's trust, which every process in the sandbox gets, credential or not
-    (:mod:`cloud_agent_host.github_relay_trust`).
+    Also the environment it starts with: ``env`` over the GitHub relay's trust, which every process
+    in the sandbox gets.
     """
     current = manager.exact.require(spec)
-    proven = manager.exact.proven_container(spec)
+    proven = manager.exact.proven.get(spec)
     if proven is not None and proven.container_id != current.container_id:
         raise RetainedChatLost("chat sandbox container identity changed")
     if not current.running:

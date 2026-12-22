@@ -1,18 +1,4 @@
-"""A momentary conflict on a turn's first sandbox request is asked again, not queued.
-
-A new chat's first message on staging met a 409 a second or two into its
-sandbox request, and the turn went back to the queue: thirty seconds of retry
-delay, a stop of the container it had just created, and a fresh start, before
-"hello" was answered. The sandbox manager now names its conflicts, and the
-runner asks again, briefly, for the ones that are over in a moment: an
-operation in progress, and a group that moved on during the request. A
-conflict that lasts still goes back to the queue at once.
-
-A repeat carries what is left of the runner's budget, counted from the first
-conflict, and every conflict wait inside it ends there. A refusal says what it
-had done to the container, so a cold start that was asked again is still
-recorded as one.
-"""
+"""A momentary conflict on a turn's first sandbox request is asked again, not queued."""
 
 from __future__ import annotations
 
@@ -424,10 +410,7 @@ def test_a_member_a_newer_activation_took_during_activation_is_a_stale_lease(mon
 
 
 class _Clock:
-    """One clock for the runner and the sandbox manager, moved only by their waits.
-
-    Every other ``time`` function is the real one.
-    """
+    """One clock for the runner and the sandbox manager, moved only by their waits."""
 
     def __init__(self) -> None:
         self.now = 0.0
@@ -445,12 +428,7 @@ class _Clock:
 
 
 def _clocked(monkeypatch, supervisor: SharedChatSessionSupervisor, *, on_wait=None) -> _Clock:
-    """Run the runner's pauses and the sandbox manager's waits on one :class:`_Clock`.
-
-    A wait on the sandbox manager's condition returns at once, its timeout
-    added to the clock, after ``on_wait`` (called with the lock held) has had
-    its chance to change the group, as another thread would have.
-    """
+    """Run the runner's pauses and the sandbox manager's waits on one :class:`_Clock`."""
     clock = _Clock()
     for module in (
         shared_live_attempt,
@@ -904,14 +882,7 @@ _THREAD = _JOB.thread_id
 
 @pytest.fixture
 def real_sandbox_manager(monkeypatch):
-    """Answer the harness's acquire with a real supervisor behind the real route and client.
-
-    The factory takes ``during_activation(state, group)``, which runs once,
-    with the lock held, while the first request asks Docker about the
-    container outside the lock: what another operation beginning or ending
-    there would do. The supervisor's acquire records what each request was
-    given, how it ended, and when it began and ended on the shared clock.
-    """
+    """Answer the harness's acquire with a real supervisor behind the real route and client."""
     clients: list[SandboxManagerClient] = []
 
     def build(*, during_activation):
@@ -960,7 +931,7 @@ def real_sandbox_manager(monkeypatch):
         )
         client = SandboxManagerClient("http://testserver", "sandbox-manager-secret")
         client._client.close()
-        client._client = TestClient(app, headers=client._headers)
+        client._client = TestClient(app, headers=client._client.headers)
         clients.append(client)
 
         def configure(_control, harness_supervisor, _finish):
@@ -983,11 +954,7 @@ def real_sandbox_manager(monkeypatch):
 def test_a_repeat_that_meets_a_check_that_does_not_end_stops_at_the_budget_and_leaves_nothing(
     monkeypatch, caplog, real_sandbox_manager
 ):
-    """A fast refusal, then a lifecycle check that does not end: one hand-back at 10 s.
-
-    Before the repeat carried the budget, the sandbox manager waited its own
-    30 s for that check, and the turn went back to the queue after 30.5 s.
-    """
+    """A fast refusal, then a lifecycle check that does not end: one hand-back at 10 s."""
 
     def a_check_begins_and_holds(state, group):
         state.begin_lifecycle_check_locked(group)

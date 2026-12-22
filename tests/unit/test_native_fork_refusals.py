@@ -1,10 +1,4 @@
-"""A native fork refuses what it cannot make, and trusts only a finished journal.
-
-These pin the paths the fork's own tests do not reach: a request refused before
-anything is journaled, a journal that is already ready, a journal a crash left
-preparing for a runtime that cannot be recovered, and a runtime that answers
-with the source's own session.
-"""
+"""A native fork refuses what it cannot make, and trusts only a finished journal."""
 
 from __future__ import annotations
 

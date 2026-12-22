@@ -1,10 +1,4 @@
-"""A host downloads an updated agent CLI, checks it, and copies it into a chat.
-
-Docker is faked at ``subprocess.run``; what is pinned is the order of steps and
-what each step is allowed — which one has a network, which one runs the
-packages' scripts, and that only a version that passed its check is kept where
-hosts look for it. ``tests/external`` runs the same steps against real Docker.
-"""
+"""A host downloads an updated agent CLI, checks it, and copies it into a chat."""
 
 from __future__ import annotations
 
@@ -19,7 +13,7 @@ import subprocess
 import tarfile
 import time
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.runner_fakes import NoRuntimeDownloads
@@ -38,7 +32,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_RUNTIME_VERSION_LABEL,
 )
 from cloud_agent_host.member_setup import runtime_install, tree_copy
-from cloud_agent_host.runtime_downloads import RuntimeDownloads, _Job
+from cloud_agent_host.runtime_downloads import RuntimeDownloads
 from cloud_agent_host.runtime_images import (
     by_runtime,
     discover,
@@ -50,6 +44,9 @@ from cloud_agent_host.runtime_probe import ContainerBounds, ProbeResult
 from cloud_agent_host.service import host_service, runner_stop
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.runtime_catalog import runtime_release
+
+if TYPE_CHECKING:
+    from cloud_agent_shared.runtime_downloads import DownloadTarget
 
 NAMESPACE = "freeinference-cloud-agent-sandbox-staging"
 IMAGE = "freeinference-cloud-agent-job:staging"
@@ -324,16 +321,13 @@ def _downloads(
     )
 
 
-def _run_once(downloads: RuntimeDownloads) -> _Job | None:
+def _run_once(downloads: RuntimeDownloads) -> DownloadTarget | None:
     """One pass of the worker loop, on this thread."""
-    job = downloads._next(BASE)
-    if job is not None:
-        downloads._attempted[(job.target.runtime, job.target.version)] = (
-            job.target.nonce,
-            job.base_id,
-        )
-        downloads._download(job)
-    return job
+    target = downloads._next(BASE, runtime_images.discover("docker", downloads._namespace))
+    if target is not None:
+        downloads._attempted[(target.runtime, target.version)] = (target.nonce, BASE)
+        downloads._download(target, BASE)
+    return target
 
 
 def _reported(
@@ -419,19 +413,14 @@ def test_a_failed_fetch_is_reported_and_not_retried_until_asked_again(docker):
     assert report["state"] == "failed"
     assert report["error"].startswith("npm could not download claude-code 2.1.300:")
     assert "ECONNRESET" in report["error"]
-    assert downloads._next(BASE) is None
+    assert downloads._next(BASE, []) is None
     # The admin pressing Try again sends a new nonce.
     downloads.apply([_target(nonce="f" * 32)])
-    assert downloads._next(BASE) is not None
+    assert downloads._next(BASE, []) is not None
 
 
 def test_a_scripts_step_docker_refuses_still_removes_the_fetched_tree(docker):
-    """The fetch is committed as an untagged image holding the whole tree again.
-
-    Nothing but this download ever removes it, so a scripts container Docker
-    will not create, as on a full disk, must not strand it, nor one more for
-    every Try again.
-    """
+    """The fetch is committed as an untagged image holding the whole tree again."""
     docker.refuse_committed_create = True
     downloads = _downloads()
     downloads.apply([_target()])
@@ -536,10 +525,10 @@ def test_the_version_in_use_is_held_beside_the_update_in_the_order_sent(docker):
     assert sorted(version for _, version in downloads._targets) == ["2.1.235", "2.1.300"]
 
     first = _run_once(downloads)
-    assert first is not None and first.target.version == "2.1.235"
+    assert first is not None and first.version == "2.1.235"
     docker.scripts_output = "2.1.300 (Claude Code)\n"
     second = _run_once(downloads)
-    assert second is not None and second.target.version == "2.1.300"
+    assert second is not None and second.version == "2.1.300"
     assert _run_once(downloads) is None
     assert {(report["version"], report["state"]) for report in downloads.report()} == {
         ("2.1.235", "ready"),
@@ -576,12 +565,7 @@ def test_a_restarted_runner_removes_what_a_stopped_download_left(docker):
 
 
 def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):
-    """Install scripts are a registry package's code: a sandbox's bounds, not the host's.
-
-    The bounds are the size an admin set for this host's sandboxes, as its next
-    one would be made: here half of a one-CPU host's CPU, which the default
-    two CPUs Docker would refuse there.
-    """
+    """Install scripts are a registry package's code: a sandbox's bounds, not the host's."""
     docker.ncpu = 1
     probe = Probe()
     downloads = _downloads(
@@ -610,12 +594,7 @@ def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):
     ids=["one-cpu-host", "daemon-cannot-say"],
 )
 def test_package_code_never_asks_docker_for_more_cpus_than_it_has(docker, ncpu, info_exit, cpus):
-    """Docker refuses a ``--cpus`` above the CPUs it counts.
-
-    A sandbox size above them fails that host's sandboxes too, but its
-    downloads still run, on the CPUs it has. A daemon that cannot say how many
-    it has keeps the size as set, and answers for itself at ``create``.
-    """
+    """Docker refuses a ``--cpus`` above the CPUs it counts."""
     docker.ncpu, docker.info_exit = ncpu, info_exit
     probe = Probe()
     downloads = _downloads(probe)
@@ -659,11 +638,7 @@ def test_with_no_settings_a_download_takes_the_hosts_own_sandbox_size(docker, mo
 
 
 def test_the_host_sizes_its_downloads_by_the_settings_its_turns_use(service, monkeypatch):
-    """The host service hands the worker its runner settings, read at each download.
-
-    Its sandboxes take their size from the same settings, so a size an admin
-    changes reaches the next download as it reaches the next new sandbox.
-    """
+    """The host service hands the worker its runner settings, read at each download."""
     made: dict[str, Any] = {}
 
     class Recorded(NoRuntimeDownloads):
@@ -701,16 +676,7 @@ def _runtime_of(step: list[str]) -> str | None:
 def test_the_fetch_leaves_the_sandboxes_runtime_only_for_a_network_a_host_names(
     docker, network, fetched_under
 ):
-    """A Kata guest has neither the host's network nor Docker's resolver on its own.
-
-    On Docker's default bridge the fetch keeps the sandboxes' runtime: npm's
-    own code still unpacks whatever the registry sent. ``--network host`` is
-    not something a Kata guest can join, and on a network a host made, names
-    resolve only through Docker's 127.0.0.11, which lives in a namespace the
-    guest does not share. There the fetch runs on Docker's default runtime,
-    which it can, as it runs no package code (see the first install test). The scripts keep the
-    sandboxes' runtime on every network.
-    """
+    """A Kata guest has neither the host's network nor Docker's resolver on its own."""
     downloads = _downloads(container_runtime="kata", network=network)
     downloads.apply([_target()])
 
@@ -724,13 +690,7 @@ def test_the_fetch_leaves_the_sandboxes_runtime_only_for_a_network_a_host_names(
 
 
 def test_a_container_made_from_a_kept_version_is_not_install_work(docker):
-    """``docker commit`` keeps a container's labels; the kept version drops this one.
-
-    The install containers are marked so a restarted runner removes what a
-    stopped download left. A chat copies the CLI out of a container made from
-    the kept image (``runtime_install``): marked too, it would be removed by a
-    runner restarting during the copy, failing the chat's start.
-    """
+    """``docker commit`` keeps a container's labels; the kept version drops this one."""
     downloads = _downloads()
     downloads.apply([_target()])
     _run_once(downloads)
@@ -1027,11 +987,15 @@ def _chat(docker: FakeDocker, version: str, namespace: str = NAMESPACE) -> str:
     return container
 
 
+def _clean_up(downloads: RuntimeDownloads) -> None:
+    downloads._clean_up(runtime_images.discover_or_none("docker", downloads._namespace))
+
+
 def _cleaned_up(downloads: RuntimeDownloads, clock: Clock) -> None:
     """Two passes, the grace period apart: the first only notes what is unneeded."""
-    downloads._clean_up()
+    _clean_up(downloads)
     clock.now += runtime_downloads.UNNEEDED_GRACE_S
-    downloads._clean_up()
+    _clean_up(downloads)
 
 
 def _held_versions() -> list[str]:
@@ -1068,39 +1032,35 @@ def test_cleanup_keeps_targets_and_what_chats_run_and_removes_the_rest(docker):
 
 
 def test_a_version_goes_only_after_nothing_has_needed_it_for_a_while(docker):
-    """A switch can replace the version a new chat was just claimed on.
-
-    That chat holds the version only once its container exists, and loading
-    an environment snapshot can make that a while after the claim.
-    """
+    """A switch can replace the version a new chat was just claimed on."""
     clock = Clock()
     downloads = _downloads(clock=clock)
     previous = _held(docker, "2.1.235")
     _held(docker, "2.1.300")
     downloads.apply([_target("2.1.235", nonce="a" * 32), _target()])
-    downloads._clean_up()
+    _clean_up(downloads)
 
     # The switch: the answer names only the update now.
     downloads.apply([_target()])
-    downloads._clean_up()
+    _clean_up(downloads)
     clock.now += runtime_downloads.UNNEEDED_GRACE_S - 1
-    downloads._clean_up()
+    _clean_up(downloads)
     assert previous in docker.images
 
     # The chat claimed just before the switch has made its container.
     chat = _chat(docker, "2.1.235")
     clock.now += runtime_downloads.UNNEEDED_GRACE_S
-    downloads._clean_up()
+    _clean_up(downloads)
     assert previous in docker.images
 
     # Deleted, the chat takes nothing with it until a whole grace period passes.
     docker.removed.add(chat)
-    downloads._clean_up()
+    _clean_up(downloads)
     clock.now += runtime_downloads.UNNEEDED_GRACE_S - 1
-    downloads._clean_up()
+    _clean_up(downloads)
     assert previous in docker.images
     clock.now += 1
-    downloads._clean_up()
+    _clean_up(downloads)
     assert previous not in docker.images
     assert _held_versions() == ["2.1.300"]
 
@@ -1109,19 +1069,12 @@ def test_a_version_goes_only_after_nothing_has_needed_it_for_a_while(docker):
 def test_a_version_named_again_waits_a_whole_grace_period_once_dropped(
     docker, monkeypatch, named_during
 ):
-    """A chat claimed on it while an answer named it may not run it yet.
-
-    An admin may select a version this host still offers: the control plane
-    accepts it because this host offers it, so a new chat may be claimed on it
-    before the next beat says it went. The answer naming it can land while a
-    cleanup decides, or while the worker downloads another version and runs no
-    cleanup at all.
-    """
+    """A chat claimed on it while an answer named it may not run it yet."""
     clock = Clock()
     downloads = _downloads(clock=clock)
     selected = _held(docker, "2.1.200")
     downloads.apply([_target()])
-    downloads._clean_up()
+    _clean_up(downloads)
     clock.now += runtime_downloads.UNNEEDED_GRACE_S
     naming = [_target("2.1.200", nonce="b" * 32), _target()]
     if named_during == "a_cleanup":
@@ -1133,7 +1086,7 @@ def test_a_version_named_again_waits_a_whole_grace_period_once_dropped(
             return read_chats(*args, **kwargs)
 
         monkeypatch.setattr(runtime_downloads, "chat_versions", answered_meanwhile)
-        downloads._clean_up()
+        _clean_up(downloads)
         monkeypatch.setattr(runtime_downloads, "chat_versions", read_chats)
         # That pass keeps it.
         assert selected in docker.images
@@ -1143,10 +1096,10 @@ def test_a_version_named_again_waits_a_whole_grace_period_once_dropped(
     # A later answer drops it again before the next cleanup.
     downloads.apply([_target()])
 
-    downloads._clean_up()
+    _clean_up(downloads)
     assert selected in docker.images
     clock.now += runtime_downloads.UNNEEDED_GRACE_S
-    downloads._clean_up()
+    _clean_up(downloads)
     assert selected not in docker.images
 
 
@@ -1160,10 +1113,10 @@ def test_nothing_is_removed_until_an_answer_says_what_to_hold(docker):
     assert stale in docker.images
 
     downloads.apply([_target()])
-    downloads._clean_up()
+    _clean_up(downloads)
     assert stale in docker.images
     clock.now += runtime_downloads.UNNEEDED_GRACE_S
-    downloads._clean_up()
+    _clean_up(downloads)
     assert stale not in docker.images
 
 
@@ -1271,12 +1224,7 @@ def test_a_failed_cleanup_never_stops_the_worker(docker, monkeypatch, caplog):
 
 
 def test_a_version_a_chat_still_runs_goes_once_that_chat_is_deleted(docker, monkeypatch):
-    """No answer comes when a chat is deleted, and the host may have nothing to download.
-
-    Every update was rolled back to the image default, so the answers name
-    nothing, and the one chat still on a downloaded version is deleted later.
-    The worker has to look again by itself.
-    """
+    """No answer comes when a chat is deleted, and the host may have nothing to download."""
     monkeypatch.setattr(runtime_downloads, "UNNEEDED_GRACE_S", 0.0, raising=False)
     monkeypatch.setattr(runtime_downloads, "_POLL_S", 0.01)
     withdrawn = _held(docker, "2.1.200")
@@ -1301,11 +1249,7 @@ def test_a_version_a_chat_still_runs_goes_once_that_chat_is_deleted(docker, monk
 
 
 def test_a_failed_listing_of_the_held_versions_is_tried_again(docker, monkeypatch):
-    """A Docker that cannot list images has not said that this host holds none.
-
-    The answers name nothing, so nothing but a cleanup still owed makes the
-    worker look again.
-    """
+    """A Docker that cannot list images has not said that this host holds none."""
     monkeypatch.setattr(runtime_downloads, "UNNEEDED_GRACE_S", 0.0, raising=False)
     monkeypatch.setattr(runtime_downloads, "_POLL_S", 0.01)
     withdrawn = _held(docker, "2.1.200")
@@ -1365,13 +1309,7 @@ def test_namespaces_that_read_the_same_get_repositories_of_their_own():
 
 
 def test_deployments_whose_namespaces_read_the_same_keep_their_downloads_apart(docker):
-    """Two deployments on one Docker daemon download the same version on the same image.
-
-    Sharing a repository, the second download moved the tag off the first
-    one's image: the version dropped out of that deployment's label-filtered
-    discovery, and its menu, until it downloaded the version again and moved
-    the tag back.
-    """
+    """Two deployments on one Docker daemon download the same version on the same image."""
     for namespace in (NAMESPACE, NEIGHBOUR):
         downloads = _downloads(namespace=namespace)
         downloads.apply([_target()])
@@ -1551,11 +1489,7 @@ def test_a_chat_gone_mid_call_says_so_before_any_image_is_looked_up(downloaded):
 
 
 def test_a_runner_restarting_mid_copy_leaves_the_copy_alone(downloaded):
-    """A runner restarting while a chat copies the CLI removes its install work.
-
-    The source container inherits its labels from the kept version, whose
-    image empties the install-work label, so the copy is not among that work.
-    """
+    """A runner restarting while a chat copies the CLI removes its install work."""
 
     class Manager(FakeManager):
         """Creates the source container through Docker."""
@@ -1580,11 +1514,7 @@ def test_a_runner_restarting_mid_copy_leaves_the_copy_alone(downloaded):
 
 
 def _leak_a_copy_source(docker: FakeDocker, version: str) -> str:
-    """Copy ``version`` into a chat whose process dies before removing its source.
-
-    The source container is made exactly as the copy makes it; only the
-    ``docker rm`` at the end never reaches Docker.
-    """
+    """Copy ``version`` into a chat whose process dies before removing its source."""
 
     class Dying(FakeManager):
         def run(self, argv, *, timeout):
@@ -1601,10 +1531,7 @@ def _leak_a_copy_source(docker: FakeDocker, version: str) -> str:
 
 
 def test_a_copy_source_left_behind_goes_once_it_is_old_and_its_version_with_it(docker):
-    """The leaked source pins its version's image: Docker refuses to remove it.
-
-    A copy may still be reading a young one; only an old one is left behind for good.
-    """
+    """The leaked source pins its version's image: Docker refuses to remove it."""
     clock = Clock()
     downloads = _downloads(clock=clock)
     held = _held(docker, "2.1.200")
@@ -1634,7 +1561,7 @@ def test_a_copy_source_left_behind_goes_once_it_is_old_and_its_version_with_it(d
 
     # An hour on, no copy can still be reading it.
     docker.now += 2
-    downloads._clean_up()
+    _clean_up(downloads)
 
     assert source in docker.removed
     assert held not in docker.images

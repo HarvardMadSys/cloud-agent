@@ -18,19 +18,21 @@ from typing import Any
 import pytest
 
 from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveReceipt
-from cloud_agent_host.archive.sandbox_checkpoints import (
-    CHECKPOINT_IMAGE_REPOSITORY,
+from cloud_agent_host.archive.sandbox_checkpoint_oci import (
     CheckpointContentUnavailable,
-    ContainerdContentStore,
-    SandboxCheckpointCapture,
-    SandboxCheckpointError,
-    SandboxCheckpointReceipt,
-    SandboxCheckpointStore,
     _image_names,
     export_checkpoint_archive,
     export_from_content_store,
     prepare_restore_archive,
     read_base_layers,
+)
+from cloud_agent_host.archive.sandbox_checkpoints import (
+    CHECKPOINT_IMAGE_REPOSITORY,
+    ContainerdContentStore,
+    SandboxCheckpointCapture,
+    SandboxCheckpointError,
+    SandboxCheckpointReceipt,
+    SandboxCheckpointStore,
 )
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 
@@ -429,10 +431,7 @@ def test_capture_commits_exports_uploads_and_records_the_receipt(tmp_path) -> No
             ),
             size=kwargs["size"],
             sha256=kwargs["sha256"],
-            etag='"etag"',
             version_id="version-1",
-            s3_checksum_sha256=None,
-            multipart=False,
         )
 
     receipt = capture.capture(
@@ -809,10 +808,7 @@ def _recording_upload(uploads: list[bytes]) -> Any:
             ),
             size=kwargs["size"],
             sha256=kwargs["sha256"],
-            etag="e",
             version_id="v",
-            s3_checksum_sha256=None,
-            multipart=False,
         )
 
     return upload

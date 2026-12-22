@@ -1,17 +1,9 @@
 """Stop a sandbox's shared-workspace writers for one capture, then resume exactly them.
 
-A snapshot of the shared workspace is consistent only if nothing writes to it
-while it is captured. Agent processes run under per-member UIDs, terminals and
-setup commands under the sandbox UID, and environment operations and actions
-under their own UIDs, so the freeze stops the complete census of every such
-identity, as that identity, and records each process it stopped by PID and
-start time. The thaw resumes exactly those, and reports a census that changed
-in between.
-
-The race handling here is deliberate: a census repeats until every process it
-sees is stopped, gives up at its own deadline, and keeps a receipt in a tmpfs
-only its identity can write, so a reply lost on the way back still leaves
-something to resume.
+A workspace snapshot is consistent only if nothing writes to it meanwhile. Members, terminals and
+setup, and environment operations each run under their own UIDs, so the freeze stops the complete
+census of every such identity, as that identity, recording each process by PID and start time. The
+thaw resumes exactly those and reports a census that changed in between.
 """
 
 from __future__ import annotations
@@ -32,17 +24,13 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
     from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
 
-#: Seconds a shared-writer census may hold writers stopped before it gives up
-#: and resumes them itself. Its exec allows 20, which leaves that resume time to
-#: finish before the host stops waiting for the census's reply.
+#: Seconds a census may hold writers stopped before it resumes them itself, well inside its exec's
+#: 20.
 CENSUS_BUDGET_S = 10
 
-#: Classify a complete thread group, failing closed on census races.
-#:
-#: A zombie group leader may still have live worker threads. Check every
-#: task and match both surrounding thread counts. Exited nonleaders make
-#: the census ambiguous: another task may replace them without changing
-#: the count. Only a sole dead leader proves the group has exited.
+#: Classify a complete thread group, failing closed on census races. A zombie leader may still have
+#: live workers, so check every task and match both surrounding thread counts. An exited nonleader
+#: makes the census ambiguous: another task may replace it without changing the count.
 TASK_STATE_SCRIPT = (
     "writer_state() { proc=$1; seen=0; live=0; stopped=1; "
     'threads=$(sed -n "s/^Threads:[[:space:]]*//p" "$proc/status" 2>/dev/null || :); '
@@ -67,14 +55,14 @@ TASK_STATE_SCRIPT = (
 
 def operation_writer_uids(manager: MemberExecMixin, spec: ChatSandboxSpec) -> list[int]:
     """Enumerate active operation identities without reading their environments."""
-    script = """import os
-# AGENT_OPERATION_UID_CENSUS
+    first, last = min(ACTION_UIDS), max(ACTION_UIDS)
+    script = f"""import os
 uids=set()
 for name in os.listdir('/proc'):
  if not name.isdigit(): continue
  try: uids.add(os.stat('/proc/'+name).st_uid)
  except FileNotFoundError: pass
-print(' '.join(str(uid) for uid in sorted(uids) if uid in (30000,30001,30002) or 31000<=uid<31064))
+print(' '.join(str(uid) for uid in sorted(uids) if uid in {tuple(ENVIRONMENT_UIDS)} or {first}<=uid<={last}))
 """
     result = manager.exec_capture(spec, ["python3", "-I", "-c", script], workdir="/", timeout_s=10)
     if result.returncode:
@@ -88,6 +76,18 @@ print(' '.join(str(uid) for uid in sorted(uids) if uid in (30000,30001,30002) or
     return uids
 
 
+def _writer_uids(manager: MemberExecMixin, spec: ChatSandboxSpec, slot_ids: list[int]) -> list[int]:
+    """Every identity that may write to the shared workspace now."""
+    slots = sorted(set(slot_ids))
+    if any(slot < 0 or slot >= spec.resident_slot_capacity for slot in slots):
+        raise ValueError("snapshot member slot is outside sandbox capacity")
+    return [
+        manager.backend.uid,
+        *manager.operation_writer_uids(spec),
+        *(MEMBER_UID_BASE + slot for slot in slots),
+    ]
+
+
 def freeze(
     manager: MemberExecMixin,
     spec: ChatSandboxSpec,
@@ -98,50 +98,25 @@ def freeze(
 ) -> str:
     """Stop every existing shared-workspace writer for one short capture.
 
-    Agent processes use per-member UIDs, while terminals/setup commands
-    use the sandbox UID.  Freezing the complete existing UID census closes
-    the detached-child gap that a process-group-only barrier leaves.  The
-    Git capture exec starts after this census and is the sole new writer;
-    admissions remain blocked by the supervisor until thaw completes.
+    The capture's exec starts after this census and is the sole new writer; the supervisor blocks
+    admissions until the thaw completes.
     """
     if not re.fullmatch(r"[0-9a-f]{32}", token):
         raise ValueError("snapshot freeze token is invalid")
-    unique_slots = sorted(set(slot_ids))
-    if any(slot < 0 or slot >= spec.resident_slot_capacity for slot in unique_slots):
-        raise ValueError("snapshot member slot is outside sandbox capacity")
     if expected_container_id is not None:
         manager.exact.require_exact(spec, expected_container_id)
     manifest = f"{ACTIVATION_TMPFS}/snapshot-{token}.pids"
-    target_uids = [
-        manager.backend.uid,
-        *manager.operation_writer_uids(spec),
-        *(MEMBER_UID_BASE + slot for slot in unique_slots),
-    ]
-    # The container drops every capability.  Even UID 0 therefore cannot
-    # signal a process owned by a member UID; CAP_KILL is intentionally not
-    # added back.  Run one census as each identity instead.  Repeating the
-    # census until every observed process is stopped closes the race where
-    # an idle CLI background process forks while /proc is being scanned.
-    # Exclude only fully exited thread groups: a zombie leader can retain
-    # live workers, and the leader stays Z even when SIGSTOP stops them.
-    #
-    # A process already stopped when the census first sees it was stopped
-    # on purpose, such as an owner terminal the Sandbox Manager suspended.
-    # It counts as frozen but enters neither receipt, so neither the thaw
-    # nor recovery resumes it; the manifest marks it only so that the
-    # exact thaw census knows it.  Like any newly seen process it costs
-    # another round, since it may have forked while the round scanned,
-    # and seen running in a later round it is frozen as a writer.
-    #
-    # The host can lose a reply after its census stopped writers: the exec
-    # times out, or its transport fails while the guest carries on.  Once
-    # it has stopped anything, the census therefore gives up at its own
-    # deadline, well inside the exec timeout, and resumes through its trap.
-    # It also keeps its receipt in the identity's private tmpfs, naming
-    # itself first and recording each writer before stopping it, so that
-    # recovery resumes the processes its trap or the thaw would.  Resuming
-    # every stopped process of the identity instead would also wake ones
-    # stopped on purpose meanwhile, such as a suspended terminal.
+    target_uids = _writer_uids(manager, spec, slot_ids)
+    # The container drops every capability, so not even UID 0 can signal a member's process; the
+    # census runs as each identity instead. It repeats until every observed process is stopped,
+    # since an idle CLI may fork while /proc is being scanned.
+    # A process already stopped when first seen, such as a suspended owner terminal, was stopped on
+    # purpose: it is never resumed, and the manifest marks it so the exact thaw census knows it. It
+    # costs another round, since it may have forked during the scan.
+    # The host can lose a reply after its census stopped writers. Once it has stopped anything, the
+    # census therefore gives up at its own deadline and resumes through its trap. Its receipt, in
+    # the identity's private tmpfs, names itself first and records each writer before stopping it,
+    # so recovery resumes exactly those.
     script = TASK_STATE_SCRIPT + (
         'set -eu; expected_uid="$1"; committed=0; receipt=""; already=""; receipt_file="$2"; '
         "resume_receipt() { "
@@ -273,16 +248,9 @@ def thaw(
     )
     if named is None:
         raise ValueError("snapshot writer manifest path is invalid")
-    unique_slots = sorted(set(slot_ids))
-    if any(slot < 0 or slot >= spec.resident_slot_capacity for slot in unique_slots):
-        raise ValueError("snapshot member slot is outside sandbox capacity")
     if expected_container_id is not None:
         manager.exact.require_exact(spec, expected_container_id)
-    target_uids = [
-        manager.backend.uid,
-        *manager.operation_writer_uids(spec),
-        *(MEMBER_UID_BASE + slot for slot in unique_slots),
-    ]
+    target_uids = _writer_uids(manager, spec, slot_ids)
     read = manager.exec_capture(
         spec,
         ["/bin/sh", "-c", 'cat -- "$1"', "sh", manifest],
@@ -340,10 +308,9 @@ def parse_frozen_processes(
     *,
     allowed_uids: set[int],
 ) -> tuple[list[tuple[int, int, int]], list[tuple[int, int, int]]]:
-    """Validate the private PID/start-time receipt before any signal.
+    """Validate the PID/start-time receipt before any signal.
 
-    Returns the processes the census stopped, then those it found already
-    stopped, which a trailing ``stopped`` marks and nothing may resume.
+    Returns the processes the census stopped, then those it found already stopped.
     """
     try:
         text = payload.decode("ascii")
@@ -371,7 +338,7 @@ def encode_frozen_processes(
     frozen: list[tuple[int, int, int]],
     already_stopped: list[tuple[int, int, int]],
 ) -> bytes:
-    """Encode a deterministic, private manifest for the later thaw."""
+    """Encode the manifest for the later thaw."""
     lines = [f"{pid} {uid} {started}\n" for pid, uid, started in sorted(frozen)]
     lines += [f"{pid} {uid} {started} stopped\n" for pid, uid, started in sorted(already_stopped)]
     return "".join(lines).encode("ascii")
@@ -403,12 +370,9 @@ def _resume(
 ) -> None:
     """Resume each receipt as its owner and report any changed census.
 
-    Each identity's guest-side census receipt is resumed too, then removed:
-    it is the only record of a census whose reply never reached the host.
-    The census it names first may still be running and would stop again
-    what this resumes, so it is killed and its exit awaited before anything
-    is resumed.  A process the census found already stopped is known to the
-    exact census, but never resumed.
+    Each identity's guest-side census receipt is resumed too, then removed: it is the only record of
+    a census whose reply never reached the host. The census it names first may still be running and
+    would stop again what this resumes, so it is killed, and its exit awaited, first.
     """
     by_uid = {
         uid: [(pid, started) for pid, owner, started in frozen if owner == uid]

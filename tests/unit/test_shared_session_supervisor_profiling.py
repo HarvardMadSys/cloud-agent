@@ -81,13 +81,7 @@ def test_shared_claude_turn_fences_and_returns_exact_tool_marks():
 
 
 def test_the_census_has_its_own_clock_and_honours_its_own_interval():
-    """The census must not depend on the turn emitting events.
-
-    Driving censuses from the turn's event stream meant a turn that spent its
-    time waiting on a model produced almost none, while the summary still
-    advertised a one-second period. This pins the independent tick: one
-    census, then nothing until the interval has passed.
-    """
+    """The census must not depend on the turn emitting events."""
     manager = _Manager()
     manager.backend.runtime = KATA_RUNTIME
     supervisor = SharedChatSessionSupervisor(
@@ -150,18 +144,7 @@ def test_a_member_without_an_open_window_is_never_censused():
 
 
 def test_the_final_report_sequence_stays_above_every_checkpoint():
-    """A checkpoint produced while the turn closes must not block the final.
-
-    The sampler keeps ticking while the closing observation runs, which takes a
-    guest exec. A final report that derived its sequence from the census counter
-    could come out below a checkpoint made in that window, and the store
-    rejects a lower sequence -- leaving a completed turn stored as collecting.
-
-    Uploads must not wait for the agent to say something either: the sampler
-    owns the upload cadence, so a tick alone produces a checkpoint, with no
-    turn event read. It is parked for the turn's stream, the only delivery
-    there is: the sandbox manager builds its supervisor with no observer.
-    """
+    """A checkpoint produced while the turn closes must not block the final."""
     manager = _Manager()
     manager.backend.runtime = KATA_RUNTIME
     supervisor = SharedChatSessionSupervisor(
@@ -233,14 +216,7 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
     ],
 )
 def test_acquire_reports_what_it_did_to_the_container(pre_existing, running, expected):
-    """The four startup paths differ by the action, and only the call knows it.
-
-    A group can outlive the sandbox manager that made it, and a container that was
-    stopped and restarted looks exactly like one that never stopped once it is
-    running again. So the action is reported by the code that performed it
-    rather than inferred later from the container's state. The action is a
-    fact, not a measurement: it is reported while this process is not profiling.
-    """
+    """The four startup paths differ by the action, and only the call knows it."""
     assert operation_profiling.active_run() is None
     manager = _Manager()
     spec = _spec()
@@ -422,11 +398,7 @@ def _enable_sandbox_manager_profiling(monkeypatch) -> None:
 
 
 def test_a_lapsed_selection_stops_the_sandbox_manager_recording(monkeypatch):
-    """A run that already expired must not collect container sub-stages.
-
-    Regression: the sandbox manager checked only that its cached run existed, so it
-    kept measuring after the runner had stopped.
-    """
+    """A run that already expired must not collect container sub-stages."""
     _enable_sandbox_manager_profiling(monkeypatch)
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager)
@@ -479,11 +451,7 @@ def test_a_selection_for_another_run_is_refused(monkeypatch):
 
 
 def test_a_reuse_with_no_stages_still_reports_that_it_collected(monkeypatch):
-    """An empty stage list is a completed collection, not a missing one.
-
-    Regression: the reuse path runs no `cli_spawn`, so it answers with no
-    stages, and the caller read that as never having heard from the sandbox manager.
-    """
+    """An empty stage list is a completed collection, not a missing one."""
     _enable_sandbox_manager_profiling(monkeypatch)
     manager = _Manager()
     factory = _TransportFactory()

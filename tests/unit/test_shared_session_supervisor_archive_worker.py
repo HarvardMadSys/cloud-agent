@@ -1,12 +1,4 @@
-"""The idle sweep's final archives upload on the archive worker, off the sweep's thread.
-
-The network guard and the lost-turn pass keep their cadence while a final
-uploads, groups that expire together all stop before the first final is
-stored, and a handed final keeps its group stopping until it is stored, once,
-whether it fails, the worker cannot take it, its thread dies, the host rules
-fail meanwhile, the supervisor quiesces, or the sandbox manager restarts.
-Only a worker that could not start its thread leaves a final to its stop.
-"""
+"""The idle sweep's final archives upload on the archive worker, off the sweep's thread."""
 
 from __future__ import annotations
 
@@ -47,11 +39,7 @@ def _wait_until(condition) -> bool:
 
 
 def _thread_deaths(monkeypatch) -> list[tuple[str, type[BaseException]]]:
-    """Record each thread an exception ends, by its name and the exception's type.
-
-    In place of pytest's warning: a test that kills a thread on purpose checks
-    which one died, and of what.
-    """
+    """Record each thread an exception ends, by its name and the exception's type."""
     deaths: list[tuple[str, type[BaseException]]] = []
 
     def record(args: threading.ExceptHookArgs) -> None:
@@ -158,11 +146,7 @@ def _groups(count: int):
 
 
 def _idle_groups(manager, supervisor, specs) -> None:
-    """Register each group running, with its inactivity deadline armed at 130.
-
-    Each container has its own id, as Docker gives it: the guard tells
-    workloads apart by container id.
-    """
+    """Register each group running, with its inactivity deadline armed at 130."""
     for spec in specs:
         container_id = f"container-{spec.sandbox_id}"
         manager.items[spec.container_name] = replace(
@@ -208,16 +192,7 @@ def _uploading(manager):
 def test_a_handed_final_holds_its_group_while_the_guard_and_lost_turns_keep_their_cadence(
     monkeypatch,
 ) -> None:
-    """A final can upload for minutes; the background passes still run, and it holds its group.
-
-    The guard's pass and the one that closes lost turns ran on the sweep's
-    thread, so a sweep that uploaded a final held them back for the whole
-    upload: the host rules went unchecked, and the next activation found
-    their verification lapsed. Handed to the worker, a final still holds its
-    group as an inline upload did: requests are refused as stopping, a
-    heartbeat's listing reports the lifecycle pending and queues no second
-    archive, and the final is stored once, however many passes run meanwhile.
-    """
+    """A final can upload for minutes; the background passes still run, and it holds its group."""
     manager = _GuardedManager()
     supervisor, uploads, spec = _uploading(manager)
     lost_turn_passes: list[None] = []
@@ -228,7 +203,7 @@ def test_a_handed_final_holds_its_group_while_the_guard_and_lost_turns_keep_thei
         close_lost_turns()
 
     try:
-        monkeypatch.setattr(supervisor._sessions, "close_lost_turns", counted_close)
+        monkeypatch.setattr(supervisor, "close_lost_turns", counted_close)
         guard_passes = manager.guard_passes
         assert _wait_until(lambda: manager.guard_passes >= guard_passes + 5), (
             "the network guard waited for the final upload"
@@ -239,7 +214,7 @@ def test_a_handed_final_holds_its_group_while_the_guard_and_lost_turns_keep_thei
         group = supervisor.state.groups[spec.sandbox_id]
         assert group.life.stop is not None
         assert group.life.check is not None
-        assert supervisor.has_pending_archive_work() is True
+        assert supervisor.shutdown_archive_candidate_count() == 1
         with pytest.raises(SessionBusy, match="stop is in progress"):
             supervisor.operation_opened(spec.thread_id)
         [row] = supervisor.list(background_recovery=True)
@@ -253,7 +228,7 @@ def test_a_handed_final_holds_its_group_while_the_guard_and_lost_turns_keep_thei
         supervisor.quiesce()
 
     assert uploads.entered == uploads.stored == [spec.sandbox_id]
-    assert supervisor.has_pending_archive_work() is False
+    assert supervisor.shutdown_archive_candidate_count() == 0
     [row] = supervisor.list()
     assert row.lifecycle_pending is False
     assert row.group_busy is False
@@ -261,13 +236,7 @@ def test_a_handed_final_holds_its_group_while_the_guard_and_lost_turns_keep_thei
 
 
 def test_groups_that_expire_together_all_stop_before_the_first_final_is_stored() -> None:
-    """No group keeps its VM running while another group's final uploads.
-
-    The sweep stored each final before it stopped the next group, so the last
-    of k groups expiring together kept running for k uploads. Quiesce returns
-    only once every handed final is stored, and a restarted supervisor hands
-    finals to its worker again.
-    """
+    """No group keeps its VM running while another group's final uploads."""
     manager = _Manager()
     now = [100.0]
     uploads = _Uploads()
@@ -365,12 +334,7 @@ def test_a_handed_final_that_fails_stays_owed_with_its_bridge_until_a_retry_stor
 
 
 def test_a_final_cut_off_by_a_restart_is_stored_once_by_the_next_sandbox_manager() -> None:
-    """The sweep hands a final on only once its container is stopped with its bridge kept.
-
-    That stopped container, its bridge and its marker are what a restarted
-    sandbox manager finishes the final from, so a final cut off mid-upload
-    is neither lost nor stored twice.
-    """
+    """The sweep hands a final on only once its container is stopped with its bridge kept."""
     manager = _MarkedManager()
     (spec,) = _groups(1)
     stored: list[str] = []
@@ -430,12 +394,7 @@ def test_a_final_cut_off_by_a_restart_is_stored_once_by_the_next_sandbox_manager
 
 
 def test_the_archive_worker_runs_finals_in_order_on_a_daemon_thread() -> None:
-    """In the order handed, all drained by quiesce, on the caller's thread once closed.
-
-    Its thread is a daemon, as the sweep's is: an exit without quiesce does not
-    wait for the uploads still queued, which a restart finishes from their
-    markers.
-    """
+    """In the order handed, all drained by quiesce, on the caller's thread once closed."""
     ran: list[tuple[str, str]] = []
     release = threading.Event()
 
@@ -472,14 +431,7 @@ def test_the_archive_worker_runs_finals_in_order_on_a_daemon_thread() -> None:
 
 
 def test_rules_that_fail_while_finals_upload_or_wait_leave_each_stored_once() -> None:
-    """The guard exact-stops a group whose stop is held; it never takes that stop's final.
-
-    One group's final is uploading and the next one's waits behind it. Both
-    groups' stops are held, so the guard's fail-stop takes the exact-stop path
-    for each: a stop of a container that is already stopped, keeping its
-    bridge. Each final is then stored once, in order, and only then is its
-    bridge released and its stop and check ended.
-    """
+    """The guard exact-stops a group whose stop is held; it never takes that stop's final."""
     manager = _StopLog()
     now = [100.0]
     uploads = _Uploads()
@@ -518,12 +470,7 @@ def test_rules_that_fail_while_finals_upload_or_wait_leave_each_stored_once() ->
 
 
 def test_rules_that_fail_during_a_sweep_stop_leave_its_final_owed_with_the_bridge() -> None:
-    """The guard exact-stops the container under the sweep's own stop, before its marker.
-
-    The marker cannot be written into a stopped container, so the idle stop
-    fails closed as any failed preparation does: its stop and check end, and
-    the final stays owed with the bridge kept, for reconciliation to retry.
-    """
+    """The guard exact-stops the container under the sweep's own stop, before its marker."""
     manager = _StopLog()
     now = [100.0]
     preparing, prepared = threading.Event(), threading.Event()
@@ -578,15 +525,7 @@ def test_rules_that_fail_during_a_sweep_stop_leave_its_final_owed_with_the_bridg
 def test_a_worker_thread_that_cannot_start_leaves_nothing_behind(
     monkeypatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The final whose thread fails to start is stored by its stop; the next one starts a thread.
-
-    The worker kept the queue and thread it built before ``start`` raised, so
-    every later final waited in a queue no thread ran, holding its group, and
-    quiescing failed joining a thread that never started. The stop succeeded,
-    so the sweep counts it among its stops, the group is not left stopping,
-    and only the worker's failure is logged, under its own event, by its type:
-    the sweep logged it as a stop that failed.
-    """
+    """The final whose thread fails to start is stored by its stop; the next one starts a thread."""
     manager = _Manager()
     now = [100.0]
     stored: list[str] = []
@@ -634,13 +573,7 @@ def test_a_worker_thread_that_cannot_start_leaves_nothing_behind(
 def test_a_failed_worker_start_keeps_its_type_when_the_final_its_stop_stores_fails_too(
     monkeypatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Each failure is logged under its own event, by its type, and neither message.
-
-    The upload's error replaced the start error, which then reached no log:
-    only the upload's type was logged, as a stop that failed. And the upload
-    ran in the start error's handler, so its own failure log, which follows
-    an error's context, named the start error's type for the upload's.
-    """
+    """Each failure is logged under its own event, by its type, and neither message."""
     unsafe = "https://bucket.invalid/final?credential=final-secret"
     manager = _Manager()
     now = [100.0]
@@ -683,14 +616,7 @@ def test_a_failed_worker_start_keeps_its_type_when_the_final_its_stop_stores_fai
 def test_a_worker_thread_a_base_exception_ends_is_replaced_and_what_it_left_stored_once(
     monkeypatch,
 ) -> None:
-    """The next hand-off starts a thread, which stores the finals the dead one left first.
-
-    The thread catches only ``Exception``, so a ``SystemExit`` or
-    ``KeyboardInterrupt`` that a library raised during an upload ended it with
-    its queue still kept. The final queued behind, and every final handed
-    after, then waited there with nothing to run it, each holding its group
-    stopping, and quiesce returned without them.
-    """
+    """The next hand-off starts a thread, which stores the finals the dead one left first."""
     deaths = _thread_deaths(monkeypatch)
     manager = _Manager()
     now = [100.0]
@@ -751,11 +677,7 @@ def test_a_worker_thread_a_base_exception_ends_is_replaced_and_what_it_left_stor
 def _worker_killed_with_a_final_left(
     deaths, ran: list[tuple[str, str]], *left: str, gate: threading.Event | None = None
 ) -> FinalArchiveWorker:
-    """A worker whose thread a ``KeyboardInterrupt`` ended mid-final, with ``left`` queued behind.
-
-    Each final is recorded with the thread that ran it, but ``interrupt``,
-    which raises a ``KeyboardInterrupt`` wherever it runs, once ``gate`` is set.
-    """
+    """A worker whose thread a ``KeyboardInterrupt`` ended mid-final, with ``left`` queued behind."""
     release = threading.Event()
 
     def finish(final) -> None:
@@ -782,11 +704,7 @@ def _worker_killed_with_a_final_left(
 
 
 def test_quiesce_finishes_the_finals_a_dead_worker_thread_left(monkeypatch) -> None:
-    """With no hand-off after the thread died, quiesce still finishes every final handed.
-
-    It joined the dead thread, which returned at once, and returned itself with
-    the finals that thread never reached still queued, each holding its group.
-    """
+    """With no hand-off after the thread died, quiesce still finishes every final handed."""
     deaths = _thread_deaths(monkeypatch)
     ran: list[tuple[str, str]] = []
     worker = _worker_killed_with_a_final_left(deaths, ran)
@@ -798,12 +716,7 @@ def test_quiesce_finishes_the_finals_a_dead_worker_thread_left(monkeypatch) -> N
 def test_a_hand_off_whose_thread_cannot_start_finishes_the_finals_a_dead_thread_left(
     monkeypatch,
 ) -> None:
-    """No final a dead thread left waits for a thread that cannot start.
-
-    The hand-off raises, so its caller finishes its own final, as under any
-    failed start; the finals the dead thread left are finished on the
-    caller's thread first. Nothing is kept: the next hand-off starts a thread.
-    """
+    """No final a dead thread left waits for a thread that cannot start."""
     deaths = _thread_deaths(monkeypatch)
     ran: list[tuple[str, str]] = []
     worker = _worker_killed_with_a_final_left(deaths, ran)
@@ -825,11 +738,7 @@ def test_a_hand_off_whose_thread_cannot_start_finishes_the_finals_a_dead_thread_
 
 
 def _drain_ended_by_a_base_exception(monkeypatch, ran: list[tuple[str, str]]) -> FinalArchiveWorker:
-    """A failed start whose drain of what a dead thread left a ``KeyboardInterrupt`` ended.
-
-    The drain reached ``interrupt`` first, with ``left`` behind it, so it ran
-    neither ``left`` nor the hand-off's own final, ``refused``.
-    """
+    """A failed start whose drain of what a dead thread left a ``KeyboardInterrupt`` ended."""
     deaths = _thread_deaths(monkeypatch)
     worker = _worker_killed_with_a_final_left(deaths, ran, "interrupt", "left")
     _refuse_worker_start(monkeypatch)
@@ -844,11 +753,7 @@ def _drain_ended_by_a_base_exception(monkeypatch, ran: list[tuple[str, str]]) ->
 def test_quiesce_finishes_the_finals_a_drain_a_base_exception_ended_gave_back(
     monkeypatch,
 ) -> None:
-    """They wait in a queue with no thread, which quiesce drains, the refused final last.
-
-    The drain took them out of the worker first, so they stayed in a queue
-    nothing referenced, each holding its group: quiesce returned without them.
-    """
+    """They wait in a queue with no thread, which quiesce drains, the refused final last."""
     ran: list[tuple[str, str]] = []
     worker = _drain_ended_by_a_base_exception(monkeypatch, ran)
 
@@ -873,12 +778,7 @@ def test_the_next_thread_runs_the_finals_a_drain_a_base_exception_ended_gave_bac
 def test_finals_a_drain_gives_back_join_the_thread_a_concurrent_hand_off_started(
     monkeypatch,
 ) -> None:
-    """They queue behind that thread's own final, which still runs, and each runs exactly once.
-
-    Kept in place of that thread's queue, they would leave its final and every
-    later one where no hand-off or quiesce reaches them, and quiesce would
-    wait for an end that thread never got.
-    """
+    """They queue behind that thread's own final, which still runs, and each runs exactly once."""
     deaths = _thread_deaths(monkeypatch)
     ran: list[tuple[str, str]] = []
     gate = threading.Event()
@@ -918,12 +818,7 @@ def test_finals_a_drain_gives_back_join_the_thread_a_concurrent_hand_off_started
 def test_a_hand_off_that_raises_after_taking_the_final_leaves_it_stored_once(
     monkeypatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Any error but an unavailable worker leaves the final with the receiver, not the stop.
-
-    Every ``Exception`` read as a final not taken, so the stop finished again
-    a final its receiver had already finished, ending its stop and check a
-    second time, and the error was logged as a worker that could not start.
-    """
+    """Any error but an unavailable worker leaves the final with the receiver, not the stop."""
     manager = _Manager()
     now = [100.0]
     stored: list[str] = []
@@ -954,12 +849,7 @@ def test_a_hand_off_that_raises_after_taking_the_final_leaves_it_stored_once(
 def test_a_base_exception_from_a_final_a_closed_worker_runs_inline_stores_it_once(
     monkeypatch,
 ) -> None:
-    """The stop does not upload the final again: a closed worker had already run it.
-
-    Every ``BaseException`` from the hand-off read as a final not taken, so
-    the stop uploaded it a second time, in that error's handler, and ended its
-    stop and check twice; the error the sweep then saw was that second end's.
-    """
+    """The stop does not upload the final again: a closed worker had already run it."""
     manager = _Manager()
     now = [100.0]
     attempts: list[str] = []

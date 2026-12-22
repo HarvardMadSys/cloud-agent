@@ -1,9 +1,4 @@
-"""A host service whose last start steps, or whose profiling sync, fail.
-
-``test_runner_host_service_shutdown`` covers a heartbeat that cannot be built and
-a policy sync that cannot install. These cover a failure after the heartbeat has
-started, which must stop it too, and a sync that cannot be built at all.
-"""
+"""A host service whose last start steps, or whose profiling sync, fail."""
 
 from __future__ import annotations
 

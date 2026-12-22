@@ -1,18 +1,4 @@
-"""Joining the pool, staying in it, and being told to leave.
-
-A host joins with `/v1/agent/host/register` and stays with `/heartbeat`.
-Everything hanging off a host row comes from these two calls: its capacity,
-whether it drains, whether it is offline, and the `sandbox_manager_url` from
-which files and terminals are served.
-
-What is checked here is the part that decides whether work is taken, because
-that is where a wrong answer costs an attempt:
-
-* draining stops claims and does not exit — the operator may undrain;
-* a rejected credential stops claims permanently, and is distinguished from
-  an unreachable control plane, which must not;
-* a machine with neither a credential nor a token does not start.
-"""
+"""Joining the pool, staying in it, and being told to leave."""
 
 from __future__ import annotations
 
@@ -173,19 +159,7 @@ def test_registration_without_a_credential_in_the_answer_is_an_error(
 
 
 def test_replicas_sharing_a_token_enroll_once(credential_file, monkeypatch) -> None:
-    """Three runner processes, one machine, one single-use token.
-
-    The compose file starts three replicas sharing a credential file, a host
-    name and an enrollment token. The control plane spends that token for
-    exactly one of them, so unlocked the other two fail and crash-loop until a
-    restart happens to read the file the winner wrote. It settles — and "a new
-    host crash-loops on first start" is not a thing to make an operator learn
-    to recognise.
-
-    Threads rather than processes because the lock is on a shared file either
-    way, and the assertion is about how many registrations reach the control
-    plane.
-    """
+    """Three runner processes, one machine, one single-use token."""
     monkeypatch.setenv(enrollment.ENV_ENROLL_TOKEN, "enroll-once")
     registrations = []
     lock = threading.Lock()
@@ -225,22 +199,7 @@ def test_replicas_sharing_a_token_enroll_once(credential_file, monkeypatch) -> N
 
 
 def test_the_runner_and_the_control_plane_mean_the_same_statuses() -> None:
-    """The mirror this package cannot import.
-
-    `cloud_agent_host` runs on the runner host, which has neither the control
-    plane nor its database, so the status vocabulary is copied rather than
-    imported — and a copy is a thing that drifts. This is the assertion that
-    makes the drift a failing test instead of a silent host.
-
-    It exists because the copy said `active`, which is not one of the five
-    statuses and is rejected outright by the schema's CHECK constraint. Every
-    test built its own identity with that same invented value, so the suite
-    agreed with the bug.
-
-    The whole vocabulary, not just the constant: fixing `CLAIMABLE_STATUSES`
-    alone left a third `"active"` behind, in a fallback no fake exercised. The
-    module's own source is read so a fourth cannot be added quietly.
-    """
+    """The mirror this package cannot import."""
     assert enrollment.CLAIMABLE_STATUSES == host_pool.CLAIMABLE_STATUSES
     assert enrollment.DEFAULT_STATUS in host_pool.HOST_STATUSES
     for status in enrollment.CLAIMABLE_STATUSES:
@@ -256,13 +215,7 @@ def test_the_runner_and_the_control_plane_mean_the_same_statuses() -> None:
 
 
 def test_an_overlong_launch_error_is_trimmed_to_what_the_control_plane_accepts(monkeypatch) -> None:
-    """A long reason must not cost the host its heartbeat.
-
-    The control plane refuses a beat whose ``launch_error`` is longer than its
-    schema allows, and refuses the whole beat: the host then misses its
-    intervals, is marked offline and stops renewing its residencies, all over
-    the length of an explanation. A failing Kata probe's stderr is that long.
-    """
+    """A long reason must not cost the host its heartbeat."""
     bodies: list[dict[str, Any]] = []
 
     def record(url, body, bearer=""):
@@ -285,16 +238,13 @@ def test_an_overlong_launch_error_is_trimmed_to_what_the_control_plane_accepts(m
     assert bodies[2]["launch_error"] is None, "an unreported reason must stay unreported"
 
 
-def test_the_host_speaks_only_the_sandbox_manager_names(credential_file, monkeypatch, capsys):
-    """It reports sandbox_manager_url, and heeds sandbox_manager_error alone.
-
-    The control plane takes the address under that name only.
-    """
+def test_the_host_reports_its_sandbox_manager_address_and_prints_the_verdict_on_it(
+    credential_file, monkeypatch, capsys
+):
     bodies: list[dict[str, Any]] = []
     answers = iter(
         [
-            {"host": "h1", "credential": "hc_secret", "status": "enrolling", "broker_error": "x"},
-            {**_ANSWERED, "status": "online", "broker_error": "x"},
+            {"host": "h1", "credential": "hc_secret", "status": "enrolling"},
             {**_ANSWERED, "status": "online", "sandbox_manager_error": "unreachable from here"},
         ]
     )
@@ -304,20 +254,13 @@ def test_the_host_speaks_only_the_sandbox_manager_names(credential_file, monkeyp
         return next(answers)
 
     monkeypatch.setattr(enrollment, "_post", record)
-    identity = enrollment.register(
-        base_url="http://cp", host="h1", enroll_token="t", sandbox_manager_url="http://sm:8092"
-    )
-    enrollment.heartbeat(
-        base_url="http://cp", identity=identity, sandbox_manager_url="http://sm:8092"
-    )
-    unheeded = capsys.readouterr().err
-    enrollment.heartbeat(
-        base_url="http://cp", identity=identity, sandbox_manager_url="http://sm:8092"
-    )
+    monkeypatch.setenv(enrollment.ENV_ENROLL_TOKEN, "t")
+    url = "http://sm:8092"
+    identity = enrollment.ensure_enrolled(base_url="http://cp", host="h1", sandbox_manager_url=url)
+    assert "sandbox manager address" not in capsys.readouterr().err
+    enrollment.heartbeat(base_url="http://cp", identity=identity, sandbox_manager_url=url)
 
-    assert [body["sandbox_manager_url"] for body in bodies] == ["http://sm:8092"] * 3
-    assert not any("broker_url" in body for body in bodies)
-    assert "sandbox manager address" not in unheeded
+    assert [body["sandbox_manager_url"] for body in bodies] == [url, url]
     assert "unreachable from here" in capsys.readouterr().err
 
 
@@ -337,12 +280,7 @@ def test_a_registration_without_a_status_is_refused(credential_file, monkeypatch
 
 
 def test_no_status_the_control_plane_can_send_is_unknown_here() -> None:
-    """Every real status has an answer, and none of them raises.
-
-    A status this side does not recognise must read as "do not claim" rather
-    than as an error: the control plane is free to add one, and a runner that
-    crashed on an unfamiliar word would turn a rollout into an outage.
-    """
+    """Every real status has an answer, and none of them raises."""
     for status in host_pool.HOST_STATUSES:
         identity = enrollment.HostIdentity(host="h1", credential="c", status=status)
         beat = enrollment.HostHeartbeat(base_url="http://cp", identity=identity)
@@ -355,14 +293,7 @@ def test_no_status_the_control_plane_can_send_is_unknown_here() -> None:
 
 
 def test_a_heartbeat_does_not_silence_a_healthy_host(monkeypatch) -> None:
-    """The shape the `active` bug actually had.
-
-    A stored credential starts the runner at its default status, and the first
-    heartbeat overwrites that with whatever the control plane says. If the two
-    disagree the host claims for one interval and then stops for good — which
-    reads as "the queue is broken", not as "this constant is wrong", and is
-    why the default and the claimable set are pinned to the same vocabulary.
-    """
+    """The shape the `active` bug actually had."""
     identity = enrollment.HostIdentity(host="h1", credential="c")
     beat = enrollment.HostHeartbeat(base_url="http://cp", identity=identity)
 
@@ -379,13 +310,7 @@ def test_a_heartbeat_does_not_silence_a_healthy_host(monkeypatch) -> None:
 
 
 def test_the_readiness_marker_is_compared_with_the_value_at_startup(tmp_path) -> None:
-    """Only a *change* is a reason to beat outside the schedule.
-
-    The deployment writes `pending:<sha>` before it replaces the runners and
-    the bare `<sha>` once every host check has passed. Treating a readable but
-    unchanged marker as news would beat on every poll; treating an unreadable
-    one as news would beat forever on a host whose mount is missing.
-    """
+    """Only a *change* is a reason to beat outside the schedule."""
     marker = tmp_path / "shared-live-ready"
     marker.write_text("pending:target\n")
     identity = enrollment.HostIdentity(host="h1", credential="c")
@@ -413,15 +338,7 @@ def test_the_readiness_marker_is_compared_with_the_value_at_startup(tmp_path) ->
 
 
 def test_a_published_readiness_marker_pulls_the_next_beat_forward(tmp_path, monkeypatch) -> None:
-    """The rollout fence must not wait out an interval for a fact already true.
-
-    `sandbox_host.sh` publishes readiness by rewriting the file every runner
-    mounts, and the control plane admits no rollout until a heartbeat carries
-    that exact SHA back. With a plain `wait(interval)` the beat carrying it
-    arrived up to one full interval after the host was ready: measured on
-    staging, 15.2s of a 46s host deployment, and the whole remaining wait of
-    the control job's 37.1s fence.
-    """
+    """The rollout fence must not wait out an interval for a fact already true."""
     monkeypatch.setattr(enrollment, "READINESS_MARKER_POLL_S", 0.01)
     marker = tmp_path / "shared-live-ready"
     marker.write_text("pending:target\n")
@@ -474,13 +391,7 @@ def test_a_rejected_credential_stops_claims_for_good(monkeypatch) -> None:
 
 
 def test_an_unreachable_control_plane_does_not_remove_the_host(monkeypatch) -> None:
-    """The distinction that matters.
-
-    A control plane restarting is not a host being retired, and treating them
-    alike would empty the pool during every deploy. The control plane's own
-    reaper decides when silence has gone on too long — duplicating that
-    judgement here would give two components a vote on the same fact.
-    """
+    """The distinction that matters."""
     identity = enrollment.HostIdentity(host="h1", credential="c")
     beat = enrollment.HostHeartbeat(base_url="http://cp", identity=identity)
     calls = {"n": 0}
@@ -549,7 +460,7 @@ def test_the_beat_hands_on_the_settings_and_survives_a_failing_handler(monkeypat
     identity = enrollment.HostIdentity(host="h1", credential="c")
     seen: list[dict] = []
     beats = [0]
-    reports = iter([({"agent_timeout_s": 3600}, {"agent_timeout_s": 3600}), ({}, {})])
+    reports = iter([{"agent_timeout_s": 3600}, {}])
 
     def on_settings(settings: dict) -> None:
         seen.append(settings)
@@ -558,7 +469,7 @@ def test_the_beat_hands_on_the_settings_and_survives_a_failing_handler(monkeypat
     beat = enrollment.HostHeartbeat(
         base_url="http://cp",
         identity=identity,
-        settings_report=lambda: next(reports),
+        report=lambda: {"settings_applied": next(reports)},
         on_settings=on_settings,
     )
     bodies: list[dict] = []
@@ -655,17 +566,7 @@ def test_a_nonsense_interval_is_ignored(monkeypatch) -> None:
 
 
 def test_a_reset_connection_is_an_enrollment_error(monkeypatch) -> None:
-    """The gap that killed the heartbeat thread on 2026-08-06.
-
-    `_post` wrapped `urllib.error.URLError`, which covers a connection that
-    could not be *made*. A control plane restarting mid-request resets one that
-    already exists, and http.client raises `ConnectionResetError` from under
-    urlopen — an OSError, not a URLError. It escaped this wrapper and therefore
-    escaped `HostHeartbeat._run`'s `except EnrollmentError`, ending the thread.
-
-    The existing retry test could not have caught it: it patches `_post`, which
-    is the layer the gap was in.
-    """
+    """The gap that killed the heartbeat thread on 2026-08-06."""
 
     def reset(request, timeout=None):
         raise ConnectionResetError(104, "Connection reset by peer")
@@ -677,13 +578,7 @@ def test_a_reset_connection_is_an_enrollment_error(monkeypatch) -> None:
 
 
 def test_the_heartbeat_thread_survives_an_unexpected_exception(monkeypatch) -> None:
-    """A dead heartbeat thread is silent and permanent.
-
-    Threads are not restarted, so an escaping exception means the host reports
-    offline for the life of the process — while claiming work normally, because
-    that loop catches its own errors. An operator sees a machine that looks
-    dead and is not.
-    """
+    """A dead heartbeat thread is silent and permanent."""
     identity = enrollment.HostIdentity(host="h1", credential="c")
     beat = enrollment.HostHeartbeat(base_url="http://cp", identity=identity)
     calls = {"n": 0}
@@ -703,34 +598,6 @@ def test_the_heartbeat_thread_survives_an_unexpected_exception(monkeypatch) -> N
     assert not beat.removed.is_set(), "an unexpected exception must not look like removal"
 
 
-def test_capacity_is_read_fresh_on_every_beat(monkeypatch) -> None:
-    """The age travels with the beat, not with the sample.
-
-    A cached block re-read on the next beat must carry the age it has *now*,
-    otherwise a stalled collector would keep presenting an old observation as
-    current — which is the one failure this whole feature exists to expose.
-    """
-    identity = enrollment.HostIdentity(host="h1", credential="c")
-    bodies: list[dict] = []
-    ages = iter([10, 20])
-    beat = enrollment.HostHeartbeat(
-        base_url="http://cp",
-        identity=identity,
-        capacity_beats=lambda: {"schema_version": 1, "sample_age_ms": next(ages)},
-    )
-
-    def record(url, body, bearer=""):
-        bodies.append(body)
-        if len(bodies) == 2:
-            beat._stop.set()
-        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
-
-    monkeypatch.setattr(enrollment, "_post", record)
-    beat._run()
-
-    assert [body["capacity"]["sample_age_ms"] for body in bodies] == [10, 20]
-
-
 def test_each_beat_reports_downloads_and_hands_on_the_targets(monkeypatch) -> None:
     """Progress goes out with every beat; the answered targets reach the downloader."""
     identity = enrollment.HostIdentity(host="h1", credential="c")
@@ -746,8 +613,10 @@ def test_each_beat_reports_downloads_and_hands_on_the_targets(monkeypatch) -> No
         base_url="http://cp",
         identity=identity,
         # Read per beat: a version that finished downloading is offered at once.
-        runtime_versions_available=lambda: menus[len(bodies)],
-        runtime_downloads_report=lambda: reports[len(bodies)],
+        report=lambda: {
+            "runtime_versions_available": menus[len(bodies)],
+            "runtime_downloads": reports[len(bodies)],
+        },
         on_runtime_downloads=handed.append,
     )
 
@@ -824,7 +693,6 @@ def test_a_host_keeps_the_archive_policy_and_drops_an_access_key_sent_with_it(
     assert kept["access_key_auth"] is True
     assert kept["s3_uri"] == sent["s3_uri"]
     assert kept["revision"] == 6
-    assert kept["updated_at"] == sent["updated_at"]
 
 
 def test_an_answer_without_the_archive_policy_is_refused(monkeypatch) -> None:

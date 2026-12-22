@@ -16,8 +16,8 @@ from botocore.exceptions import ClientError
 from cloud_agent_host.archive import sandbox_archive_ranges, sandbox_archive_s3
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveDownloadError,
-    SandboxArchiveS3Config,
     SandboxArchiveS3Uploader,
+    archive_destination,
 )
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
@@ -80,7 +80,7 @@ def _uploader(client: _RangedS3) -> SandboxArchiveS3Uploader:
         expected_bucket_owner=_OWNER,
         revision=1,
     )
-    config = SandboxArchiveS3Config.from_policy(policy)
+    config = archive_destination(policy)
     return SandboxArchiveS3Uploader(config, client=client)  # type: ignore[arg-type]
 
 

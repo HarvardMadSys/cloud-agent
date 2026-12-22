@@ -1,13 +1,4 @@
-"""A launch's facets decide process reuse exactly as the hand-kept list they replaced.
-
-``ResidentTransport.incompatible_fields`` was a hand-written list of sixteen
-checks. It is now derived: the launch's identity, each facet's
-``differs_from``, then the slot. ``_hand_list`` below is that list as it was,
-kept here as the reference while the derivation settles. Every pair drawn from
-a pool of launches -- one changed field at a time, two at a time, and the
-credential-less probes the runner sends -- must produce the same names, in the
-same order, since the order reaches the startup measurement.
-"""
+"""A launch's facets decide process reuse exactly as the hand-kept list they replaced."""
 
 from __future__ import annotations
 
@@ -17,7 +8,7 @@ from types import SimpleNamespace
 
 from cloud_agent_host.launch.browser import BrowserFacet
 from cloud_agent_host.launch.environment import EnvironmentFacet
-from cloud_agent_host.launch.facets import PREPARE_ORDER
+from cloud_agent_host.launch.facets import PREPARE_AT_SPAWN, PREPARE_BEFORE_LAUNCH
 from cloud_agent_host.launch.github_relay import GitHubRelayFacet
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.launch.mcp_relay import McpRelayFacet
@@ -253,7 +244,8 @@ def test_a_kept_sign_in_alone_never_starts_a_new_process():
 
 
 def test_the_trusted_steps_run_gateway_admission_before_the_runtime_and_its_helper():
-    assert (BrowserFacet, SandboxMcpFacet, RuntimeFacet, InferenceFacet) == PREPARE_ORDER
+    assert (BrowserFacet, SandboxMcpFacet) == PREPARE_BEFORE_LAUNCH
+    assert (RuntimeFacet, InferenceFacet) == PREPARE_AT_SPAWN
 
 
 def test_each_facet_names_the_secrets_it_brings_into_the_sandbox():

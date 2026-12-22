@@ -1,11 +1,4 @@
-"""Probes a turn's start no longer repeats once their answer cannot change.
-
-A follow-up turn used to ask a running container two questions whose answers
-were already settled: whether the image's member-process reaper is in place
-(asked at every census and reap, as root), and, from the runner, whether a CLI
-that is live in it has a binary. Each is a ``docker exec`` on the critical
-path, 100-300 ms under Kata.
-"""
+"""Probes a turn's start no longer repeats once their answer cannot change."""
 
 from __future__ import annotations
 
@@ -69,7 +62,7 @@ def test_an_unproven_container_is_probed_every_time(monkeypatch):
     """Without the exact container a proof names, there is nothing to remember it by."""
     manager, execs = _manager(monkeypatch)
     spec = _spec()
-    manager.exact._proven.record(_spec(generation=4), _running("container-other"))
+    manager.exact.proven.record(_spec(generation=4), _running("container-other"))
 
     manager.ensure_member_process_reaper(spec)
     manager.ensure_member_process_reaper(spec)
@@ -81,15 +74,15 @@ def test_a_replacement_under_the_same_name_is_probed_again(monkeypatch):
     manager, execs = _manager(monkeypatch)
     spec = _spec()
     first = _running("container-one")
-    manager.exact._proven.record(spec, first)
+    manager.exact.proven.record(spec, first)
     manager.ensure_member_process_reaper(spec)
-    assert manager.exact._proven.holds_helper(first, MEMBER_REAPER_TARGET)
+    assert manager.exact.proven.holds_helper(first, MEMBER_REAPER_TARGET)
 
-    manager.exact._proven.forget(spec)
-    assert not manager.exact._proven.holds_helper(first, MEMBER_REAPER_TARGET), (
+    manager.exact.proven.forget(spec)
+    assert not manager.exact.proven.holds_helper(first, MEMBER_REAPER_TARGET), (
         "forgetting a container forgets what was found in it"
     )
-    manager.exact._proven.record(spec, _running("container-two"))
+    manager.exact.proven.record(spec, _running("container-two"))
     manager.ensure_member_process_reaper(spec)
     manager.ensure_member_process_reaper(spec)
 
@@ -101,11 +94,11 @@ def test_a_missing_reaper_is_refused_and_not_remembered(monkeypatch):
     manager, execs = _manager(monkeypatch, answers=[1, 0])
     spec = _spec()
     proven = _running("container-one")
-    manager.exact._proven.record(spec, proven)
+    manager.exact.proven.record(spec, proven)
 
     with pytest.raises(SandboxError, match="no root-owned member-process-reaper"):
         manager.ensure_member_process_reaper(spec)
-    assert not manager.exact._proven.holds_helper(proven, MEMBER_REAPER_TARGET)
+    assert not manager.exact.proven.holds_helper(proven, MEMBER_REAPER_TARGET)
     manager.ensure_member_process_reaper(spec)
     manager.ensure_member_process_reaper(spec)
 
@@ -113,14 +106,10 @@ def test_a_missing_reaper_is_refused_and_not_remembered(monkeypatch):
 
 
 def test_the_reaper_check_does_not_wait_behind_an_install_into_its_container(monkeypatch):
-    """Runtime and MCP installs hold the container's install lock for minutes.
-
-    The reaper is not yet known here, so the whole check, probe included, runs
-    under the held lock; a known reaper's check is a subset of it.
-    """
+    """Runtime and MCP installs hold the container's install lock for minutes."""
     manager, _execs = _manager(monkeypatch)
     spec = _spec()
-    manager.exact._proven.record(spec, _running("container-one"))
+    manager.exact.proven.record(spec, _running("container-one"))
 
     with install_lock(spec.container_name):
         census = threading.Thread(
@@ -173,9 +162,7 @@ def _run_turn(
     )
     monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
     prepared = SimpleNamespace(import_into=lambda *_args, **_kwargs: "b" * 40, discard=lambda: None)
-    monkeypatch.setattr(
-        shared_live_attempt, "_prefetch_retained_source", lambda **_kwargs: prepared
-    )
+    monkeypatch.setattr(shared_live_attempt, "GitSourcePrefetch", lambda **_kwargs: prepared)
     monkeypatch.setattr(shared_live_attempt, "runtime_version_unavailable", lambda *_args: None)
     control = Mock(spec=ControlPlane)
     control.reserve_chat_sandbox.side_effect = lambda seed: {

@@ -69,9 +69,14 @@ def _until(reached: Callable[[], bool]) -> None:
 
 
 def _claim(base_url: str, pool: enrollment.HostHeartbeat) -> Any:
-    return claim_payload(
-        base_url=base_url, host_credential=pool.credential, worker_id="w-1", lease_ttl=120
-    )
+    with httpx.Client() as client:
+        return claim_payload(
+            base_url=base_url,
+            host_credential=pool.credential,
+            worker_id="w-1",
+            lease_ttl=120,
+            client=client,
+        )
 
 
 def test_a_host_beats_through_an_empty_key_and_claims_again_when_it_is_back(

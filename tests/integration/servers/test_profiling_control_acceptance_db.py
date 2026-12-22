@@ -113,10 +113,6 @@ class _IdleSupervisor:
         """Own no workspace."""
         return False
 
-    def has_pending_archive_work(self) -> bool:
-        """Report that this container-free double has nothing to archive."""
-        return False
-
 
 @dataclass
 class _ControlChain:
@@ -457,10 +453,10 @@ async def test_start_collects_reads_a_real_sample_and_stop_ends_it(
         finally:
             sync.stop()
         assert interval == 5.0, "an experiment in force is polled quickly"
-        state = sync.state()
-        assert state["run_id"] == run_id
-        assert state["applied_revision"] == 1
-        assert state["sandbox_manager_ok"] is True, state["sandbox_manager_detail"]
+        published = operation_profiling.policy_store().published()
+        assert published is not None and published.run is not None
+        assert published.run.run_id == run_id
+        assert published.config_version == 1
         # The sandbox manager really received it: its own applied state names the run.
         assert applied_state()["revision"] == 1
         assert applied_state()["run_id"] == run_id

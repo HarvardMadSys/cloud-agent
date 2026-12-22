@@ -7,6 +7,8 @@ import threading
 import httpx
 import pytest
 
+from cloud_agent_host.observe import sandbox_resources
+from cloud_agent_host.observe.resources import shared_member_resource_rollup
 from cloud_agent_host.observe.sandbox_resources import (
     MAX_STATS_BYTES,
     SandboxResourceCollector,
@@ -14,6 +16,7 @@ from cloud_agent_host.observe.sandbox_resources import (
     resource_sample,
 )
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
+from cloud_agent_shared.shared_protocol import SHARED_MEMBER_ACCOUNTING_VERSION
 
 
 class _Clock:
@@ -40,6 +43,12 @@ def _stats(*, cpu=1_000_000_000, memory=500, rx=100, tx=200, read=1000, write=20
                 {"op": "Write", "value": write},
             ]
         },
+    }
+
+
+def test_shared_member_rollup_never_claims_group_container_totals():
+    assert shared_member_resource_rollup() == {
+        "sampler_version": SHARED_MEMBER_ACCOUNTING_VERSION,
     }
 
 
@@ -97,10 +106,10 @@ def test_partially_reported_interfaces_and_block_operations_preserve_missingness
         {"op": "Write", "value": 0},
     ]
     reading = reading_from_stats(stats, mono=1)
-    assert reading.counters.net_rx_bytes is None
-    assert reading.counters.net_tx_bytes == 220
-    assert reading.counters.io_read_bytes is None
-    assert reading.counters.io_write_bytes == 0
+    assert reading.net_rx_bytes is None
+    assert reading.net_tx_bytes == 220
+    assert reading.io_read_bytes is None
+    assert reading.io_write_bytes == 0
 
 
 def test_any_lifetime_counter_reset_rewarms_every_rate():
@@ -212,7 +221,7 @@ def test_failure_discards_cache_and_the_next_read_starts_a_new_baseline():
         assert collector.latest("exact-one")["cpu_cores"] is None
 
 
-def test_time_bounded_batches_rotate_fairly_instead_of_starving_later_targets():
+def test_time_bounded_batches_rotate_fairly_instead_of_starving_later_targets(monkeypatch):
     clock = _Clock()
     calls = []
 
@@ -221,7 +230,8 @@ def test_time_bounded_batches_rotate_fairly_instead_of_starving_later_targets():
         clock.value += 2
         return httpx.Response(200, json=_stats())
 
-    collector = SandboxResourceCollector(clock=clock, cycle_budget_s=3)
+    monkeypatch.setattr(sandbox_resources, "CYCLE_BUDGET_S", 3)
+    collector = SandboxResourceCollector(clock=clock)
     collector.sync_targets([_target(f"exact-{index}") for index in range(4)])
     with httpx.Client(transport=httpx.MockTransport(handle), base_url="http://docker") as client:
         assert collector.sample_cycle(client) == 2
@@ -229,10 +239,11 @@ def test_time_bounded_batches_rotate_fairly_instead_of_starving_later_targets():
     assert calls == [f"/containers/exact-{index}/stats" for index in range(4)]
 
 
-def test_count_bound_rotates_targets_and_deduplicates_shared_members():
+def test_count_bound_rotates_targets_and_deduplicates_shared_members(monkeypatch):
     clock = _Clock()
     calls = []
-    collector = SandboxResourceCollector(clock=clock, max_reads_per_cycle=1)
+    monkeypatch.setattr(sandbox_resources, "MAX_READS_PER_CYCLE", 1)
+    collector = SandboxResourceCollector(clock=clock)
     collector.sync_targets([_target(), _target(), _target("exact-two")])
 
     def handle(request):
@@ -285,7 +296,7 @@ def test_trickling_stats_body_stops_at_total_deadline_and_closes_stream():
         def close(self):
             closed.set()
 
-    collector = SandboxResourceCollector(clock=clock, read_timeout_s=1)
+    collector = SandboxResourceCollector(clock=clock)
     collector.sync_targets([_target()])
     with httpx.Client(
         transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=StatsStream())),

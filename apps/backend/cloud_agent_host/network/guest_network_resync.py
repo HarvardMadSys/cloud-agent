@@ -1,49 +1,26 @@
-"""Skip a reused Kata guest's network rewrite while its files read back current (#1056).
+"""Skip a reused Kata guest's network rewrite while its files read back current.
 
-Every activation of a running Kata group rewrites the guest's relay block in
-``/etc/hosts`` and its one resolver in ``/etc/resolv.conf`` as guest root
-(:meth:`~cloud_agent_host.network.chat_sandbox_network.ChatSandboxNetwork._sync_kata_guest_network`),
-a ``docker exec`` through the Kata agent, even when nothing it would write has
-changed. With the host setting ``kata_guest_network_resync_s`` above 0, the
-sandbox manager skips it on an activation that reuses a running guest when
-both of these hold:
+Every activation of a running Kata group rewrites the guest's relay block in ``/etc/hosts`` and its
+resolver in ``/etc/resolv.conf`` as guest root. With the host setting
+``kata_guest_network_resync_s`` above 0, an activation skips that when both of these hold:
 
-* Docker's archive of the exact container, the read ``docker cp`` makes, holds
-  both files as regular, root-owned files that neither group nor others may
-  write, as the script's ``protected()`` requires, each holding exactly what
-  the script would leave in place for the relay addresses this activation's
-  reconciliation has just verified and for the deployment's resolver;
-* in this boot of this container on this bridge, a rewrite carrying a fresh
-  random mark was read back from both files on the host within the last
-  ``kata_guest_network_resync_s`` seconds. That shows this guest's writes
-  reach the files Docker's archive reads, as they do where Kata shares the
-  bind-mounted files with its guest (virtio-fs), and as they do not where it
-  copies them in. The guest's own ``protected()`` check, which every rewrite
-  runs, last passed within that time too.
+* Docker's archive of the exact container holds both files as regular, root-owned files that neither
+group nor others may write, each with exactly what the script would leave there for the relay
+addresses this activation has just verified and the deployment's resolver;
 
-Otherwise it rewrites both files, with a new mark, and reads them back.
+* within the last ``kata_guest_network_resync_s`` seconds, in this boot of this container on this
+bridge, a rewrite with a fresh random mark was read back from both files on the host. That shows
+that the guest's writes reach the files Docker's archive reads, as they do where Kata shares the
+bind-mounted files with its guest, and do not where it copies them in.
 
-A rewrite that fails, or is not read back with its mark, proves nothing. For
-one interval after it, that guest's activations rewrite exactly as at 0: the
-original script, and no reads. Then a marked rewrite tries again. A host that
-copies the files in so pays for one marked rewrite and its reads once an
-interval, not at every activation.
+Otherwise it rewrites both files, with a new mark, and reads them back. A rewrite that fails, or is
+not read back with its mark, proves nothing: for one interval that guest's activations rewrite as at
+0, without reads.
 
-No content is remembered between activations: each one reads both files
-again. A block that a turn's own process or an older sandbox manager wrote
-from stale relay addresses, a file Docker rewrote in place (a network connect
-or disconnect) and an operator's edit are all seen, and rewritten. Only the
-proof of sharing is kept, for one container boot, and it lapses.
-
-What the host-side read cannot see stays bounded by the same lapse: a guest
-whose ``/etc/hosts`` no longer is the shared file (a guest-root unmount, which
-needs a capability no member holds) fails its next marked read-back, and is
-rewritten at every activation from then on. Docker's archive read itself
-chowns a container's network files back to its root before reading them
-(moby's ``setupMounts``); their mode, which it leaves alone, is checked.
-
-Turn processes never skip: only the sandbox manager is given the setting. At
-0, the default, nothing here runs and the reuse path rewrites as before.
+No content is remembered between activations, so a stale block, a file Docker rewrote in place and
+an operator's edit are all seen. A guest whose ``/etc/hosts`` stops being the shared file (which
+needs a capability no member holds) fails its next marked read-back, so the skip ends within the
+interval.
 """
 
 from __future__ import annotations
@@ -81,9 +58,9 @@ HOSTS_PATH = "/etc/hosts"
 RESOLV_CONF_PATH = "/etc/resolv.conf"
 #: The largest hosts file the guest script accepts.
 MAX_GUEST_FILE_BYTES = 65536
-#: Room for one such file in a tar stream: headers, padding and end blocks.
+#: Room for one such file in a tar stream.
 MAX_ARCHIVE_BYTES = 2 * MAX_GUEST_FILE_BYTES
-#: How long one archive read may take before the rewrite goes ahead without it.
+#: An archive read that takes longer leaves the rewrite to go ahead without it.
 READ_TIMEOUT_S = 2.0
 _MARK = re.compile(r"[0-9a-f]{32}")
 
@@ -131,12 +108,10 @@ def guest_file(archive: bytes | None, path: str) -> GuestFile | None:
 
 
 def _text(content: bytes) -> str | None:
-    """ASCII text, which every guest locale decodes alike; ``None`` for anything else."""
     return content.decode("ascii") if content.isascii() else None
 
 
 def _mark_line(line: str) -> str | None:
-    """The mark a ``# sync`` line carries, without its newline; ``None`` if it is not one."""
     mark = line.removeprefix(SYNC_MARK_PREFIX)
     return mark if mark != line and _MARK.fullmatch(mark) else None
 
@@ -144,10 +119,8 @@ def _mark_line(line: str) -> str | None:
 def settled_hosts_mark(content: bytes, entries: Mapping[str, str]) -> str | None:
     """The mark of a hosts file the script would leave as it is, or ``None``.
 
-    As it is: one relay block, last in the file and listing exactly
-    ``entries`` in the script's order and form, after text already in the
-    script's form (trailing whitespace stripped, then one newline). ``""``
-    is a current block without a mark, the kind an older sandbox manager or
+    That is one relay block, last in the file and listing exactly ``entries`` in the script's order
+    and form, after text already in the script's form. ``""`` is a current block without a mark, as
     a turn's own process writes.
     """
     text = _text(content)
@@ -180,11 +153,7 @@ def _boot(current: ChatSandboxInspection) -> _Boot:
 
 
 def resync_interval(value: float) -> float:
-    """``kata_guest_network_resync_s`` as applied; ``ValueError`` unless finite and not negative.
-
-    A settings push checks it before it changes anything, so that the push
-    applies whole or not at all.
-    """
+    """``kata_guest_network_resync_s`` as applied; ``ValueError`` unless finite and not negative."""
     interval = float(value)
     if not math.isfinite(interval) or interval < 0:
         raise ValueError("the guest network resync interval must be finite and not negative")
@@ -198,16 +167,12 @@ class GuestNetworkResync:
         self._containers = containers
         #: ``kata_guest_network_resync_s``; 0 rewrites at every activation.
         self.max_age_s = 0.0
-        #: The clock proofs are aged by.
         self.clock: Callable[[], float] = time.monotonic
         self._lock = threading.Lock()
-        #: Each name's boot whose files a marked rewrite was read back from,
-        #: and when that rewrite began (monotonic).
+        #: Each name's boot whose files a marked rewrite was read back from, and when it began.
         self._shared: dict[str, tuple[_Boot, float]] = {}
-        #: When a rewrite of each name last failed or was not read back. For
-        #: one interval after it the name rewrites as at 0 (:meth:`tries`),
-        #: and no rewrite begun earlier proves sharing, even one read back
-        #: after it.
+        #: When a rewrite of each name last failed or was not read back: no rewrite begun earlier
+        #: proves sharing, even one read back later.
         self._withdrawn: dict[str, float] = {}
 
     def configure(self, max_age_s: float) -> None:
@@ -225,11 +190,7 @@ class GuestNetworkResync:
         return self.max_age_s > 0 and self._containers.backend.engine is not None
 
     def tries(self, name: str) -> bool:
-        """Whether ``name``'s activation goes through :meth:`resync`, not the rewrite at 0.
-
-        Not while :attr:`enabled` is false, and not for one interval after a
-        rewrite of ``name`` failed or was not read back with its mark.
-        """
+        """Whether ``name``'s activation goes through :meth:`resync`, not the rewrite at 0."""
         with self._lock:
             withdrawn = self._withdrawn.get(name)
             return self.enabled and (
@@ -247,9 +208,8 @@ class GuestNetworkResync:
     ) -> None:
         """Rewrite the guest's relay hosts and resolver unless both read back current.
 
-        Only for a name that :meth:`tries`. ``current`` is this activation's
-        fresh inspection of a running Kata guest on exactly its bridge, with
-        a start time; ``addresses`` are the relay addresses its
+        Only for a name that :meth:`tries`. ``current`` is this activation's fresh inspection of a
+        running Kata guest on exactly its bridge; ``addresses`` are the relay addresses its
         reconciliation verified.
         """
         name, boot = spec.container_name, _boot(current)
@@ -325,25 +285,7 @@ class GuestNetworkResync:
             self._withdrawn[name] = self.clock()
 
     def _prune(self) -> None:
-        """Drop proofs and withdrawals older than one interval. Under :attr:`_lock`.
-
-        Neither can matter any more: such a proof has lapsed, and such a
-        withdrawal holds back no name and refuses only rewrites begun before
-        it, whose proofs would have lapsed too.
-        """
+        """Drop proofs and withdrawals older than one interval, which can no longer matter."""
         horizon = self.clock() - self.max_age_s
         self._shared = {key: proof for key, proof in self._shared.items() if proof[1] > horizon}
         self._withdrawn = {key: at for key, at in self._withdrawn.items() if at > horizon}
-
-
-__all__ = [
-    "HOSTS_PATH",
-    "MAX_ARCHIVE_BYTES",
-    "RESOLV_CONF_PATH",
-    "GuestFile",
-    "GuestNetworkResync",
-    "guest_file",
-    "resync_interval",
-    "settled_hosts_mark",
-    "settled_resolver_mark",
-]
