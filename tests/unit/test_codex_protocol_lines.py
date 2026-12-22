@@ -43,7 +43,6 @@ def test_a_line_that_is_no_json_object_is_kept_as_a_line(tmp_path, line):
         {"method": "turn/started", "params": "not an object"},
         {"method": None, "params": None},
         {"id": "late-1", "result": {}},
-        _on_thread("item/completed", item="not an object"),
         _on_thread("item/completed", item={"type": "fileChange", "id": "f"}),
         _on_thread("item/started", item={"type": "agentMessage", "id": "m"}),
         _on_thread("item/agentMessage/delta", delta="no item named"),
@@ -65,6 +64,22 @@ def test_a_notification_with_no_event_of_its_own_is_stored_as_it_came(tmp_path, 
         "notification": notification,
     }
     assert len(process.sent) == sent
+
+
+def test_a_finished_item_that_is_no_object_fails_the_turn(tmp_path):
+    """It may have been the answer, so it is not stored as if it had only reported."""
+    process, turn = _codex_turn(tmp_path)
+    sent = len(process.sent)
+    line = json.dumps(_on_thread("item/completed", item="not an object"))
+    event = _event(turn, line)
+    assert (event.event_type, event.raw_line) == ("error", line)
+    assert "could not be read" in event.payload["text"]
+    assert len(process.sent) == sent
+
+    end = _on_thread("turn/completed", turn={"id": "turn-a", "status": "completed"})
+    process.feed.append(json.dumps(end))
+    result = turn.wait()
+    assert (result.status, result.native_turn_settled) == ("failed", True)
 
 
 def test_a_json_rpc_error_without_a_message_reads_as_the_error_itself(tmp_path):

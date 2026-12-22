@@ -17,6 +17,10 @@ class DriverError(Exception):
     listed_models: tuple[str, ...] = ()
 
 
+class UnreadableLine(DriverError):
+    """A line that may have ended the turn, or awaits an answer, could not be read."""
+
+
 class StaleActivationWrite(DriverError):
     """A write was queued by an activation that no longer owns the process."""
 

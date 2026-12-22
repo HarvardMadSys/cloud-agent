@@ -23,6 +23,7 @@ from cloud_agent_host.runtimes import (
     THINKING,
     TOOL_RESULT,
     cut_by_runner,
+    one_of,
     raw_payload,
 )
 from cloud_agent_host.runtimes.context_snapshot import bridge_report
@@ -31,6 +32,7 @@ from cloud_agent_host.runtimes.http_bridge.parts import (
     answer_preview,
     tool_call_event,
 )
+from cloud_agent_host.runtimes.unreadable import OPTIONAL_FLAG, require, unreadable
 from cloud_agent_host.stream_deltas import StreamDelta
 
 if TYPE_CHECKING:
@@ -98,6 +100,45 @@ def _bridge_failure_event(
     )
 
 
+#: The server's events the answer is put together from.
+_TEXT_EVENTS = frozenset({"message.updated", "message.part.updated", "message.part.delta"})
+
+
+def _unreadable_text_event(event: dict[str, Any], turn: HttpAgentLiveTurn) -> str | None:
+    """What keeps one of :data:`_TEXT_EVENTS` from being read."""
+    kind = event.get("type")
+    if not one_of(kind, _TEXT_EVENTS):
+        return None
+    properties = event.get("properties")
+    if not isinstance(properties, dict):
+        return unreadable(event, "properties", dict)
+    if kind == "message.part.delta":
+        return _unreadable_delta(properties, turn)
+    field = "info" if kind == "message.updated" else "part"
+    held = properties.get(field)
+    if not isinstance(held, dict):
+        return unreadable(properties, field, dict)
+    if kind == "message.updated":
+        return unreadable(held, "id", str) or unreadable(held, "role", str)
+    problem = unreadable(held, "type", str)
+    if problem is not None or held.get("type") != "text":
+        return problem
+    problem = unreadable(held, "id", str) or unreadable(held, "messageID", str)
+    if problem is not None or turn.message_roles.get(held.get("messageID") or "") == "user":
+        return problem  # The prompt, or what the server put beside it.
+    return unreadable(held, "text", str) or unreadable(held, "synthetic", *OPTIONAL_FLAG)
+
+
+def _unreadable_delta(properties: dict[str, Any], turn: HttpAgentLiveTurn) -> str | None:
+    """What keeps a delta from being read, unless its part is known not to be text."""
+    problem = unreadable(properties, "partID", str)
+    if problem is not None:
+        return problem
+    if turn.part_types.get(properties.get("partID") or "", "text") != "text":
+        return None
+    return unreadable(properties, "field", str) or unreadable(properties, "delta", str)
+
+
 def _text_part(
     part: dict[str, Any], part_id: str, line: str, turn: HttpAgentLiveTurn
 ) -> HarnessEvent:
@@ -138,7 +179,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
     """OpenCode/Kilo serve hidden behind the private loopback bridge."""
 
     def _initialize_protocol(self) -> None:
-        ready = self._read_until(lambda value: value.get("bridge") in {"ready", "fatal"})
+        ready = self._read_until(lambda value: one_of(value.get("bridge"), {"ready", "fatal"}))
         if ready.get("bridge") != "ready":
             raise DriverError(f"{self.runtime.name} live bridge failed: {ready.get('detail')}")
         session_id = str(ready.get("session_id") or "")
@@ -167,17 +208,54 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         self, line: str, turn: JsonResidentTurn[ResidentLiveRuntime]
     ) -> tuple[bool, bool, bool]:
         """Recognize the bridge settlement or command failure for this turn."""
-        value = self._object(line)
+        value = self.read_line(line)
         if value is None:
             return False, False, False
+        require(value, "bridge", str)
         bridge = value.get("bridge")
+        if bridge == "settled":
+            require(value, "turn_id", str)
+        elif bridge == "command_error":
+            require(value, "id", str)
+        elif bridge == "event":
+            self._require_readable_kind(value)
         if bridge == "settled" and value.get("turn_id") == turn.protocol_turn_id:
             return True, value.get("status") != "completed", True
-        if bridge in {"fatal", "command_error"}:
+        if one_of(bridge, {"fatal", "command_error"}):
             command_id = value.get("id")
-            if bridge == "fatal" or command_id in {"", turn.protocol_turn_id}:
+            if bridge == "fatal" or command_id == "" or command_id == turn.protocol_turn_id:
                 return True, True, False
         return False, False, False
+
+    @staticmethod
+    def _require_readable_kind(value: dict[str, Any]) -> None:
+        """Fail on an event that may be a question, which the server waits on."""
+        require(value, "event", dict)
+        event = value.get("event")
+        if not isinstance(event, dict):
+            return
+        require(event, "type", str)
+        if event.get("type") != "question.asked":
+            return
+        require(value, "turn_id", str)
+        require(event, "properties", dict)
+        properties = event.get("properties")
+        if isinstance(properties, dict):
+            require(properties, "id", str)
+            require(properties, "sessionID", str)
+
+    def unreadable_answer(
+        self, value: dict[str, Any], turn: JsonResidentTurn[ResidentLiveRuntime]
+    ) -> str | None:
+        """An event that may hold the answer's text, or say whose text is whose."""
+        assert isinstance(turn, HttpAgentLiveTurn)
+        event = value.get("event")
+        if value.get("bridge") != "event" or not isinstance(event, dict):
+            return None
+        problem = _unreadable_text_event(event, turn)
+        if problem is None and one_of(event.get("type"), _TEXT_EVENTS):
+            problem = None if self.line_only_reports(value) else unreadable(value, "turn_id", str)
+        return problem
 
     def stream_delta(
         self, line: str, turn: JsonResidentTurn[ResidentLiveRuntime]
@@ -190,7 +268,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         assert isinstance(turn, HttpAgentLiveTurn)
         if "message.part.delta" not in line:
             return None
-        value = self._object(line)
+        value = self.read_line(line)
         if (
             value is None
             or value.get("bridge") != "event"
@@ -215,17 +293,32 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             value, ("event", "properties", "delta"), properties["delta"], line, _bridge_raw_row
         )
 
+    def line_only_reports(self, value: dict[str, Any]) -> bool:
+        """The bridge's context report, or an update of a tool or reasoning part."""
+        if value.get("bridge") == "context":
+            return True
+        event = value.get("event")
+        if value.get("bridge") != "event" or not isinstance(event, dict):
+            return False
+        properties = event.get("properties")
+        part = properties.get("part") if isinstance(properties, dict) else None
+        return (
+            event.get("type") == "message.part.updated"
+            and isinstance(part, dict)
+            and one_of(part.get("type"), {"tool", "reasoning"})
+        )
+
     def event_for_protocol_line(
         self, line: str, turn: JsonResidentTurn[ResidentLiveRuntime]
     ) -> HarnessEvent:
         """Normalize one OpenCode/Kilo bridge event for the active turn."""
         assert isinstance(turn, HttpAgentLiveTurn)
-        value = self._object(line)
+        value = self.read_line(line)
         if value is None:
             return HarnessEvent(LINE, raw_line=line)
         bridge = value.get("bridge")
         turn.settle_question_reply(value)
-        if bridge in {"event", "settled"} and value.get("turn_id") != turn.protocol_turn_id:
+        if one_of(bridge, {"event", "settled"}) and value.get("turn_id") != turn.protocol_turn_id:
             return HarnessEvent(RAW, raw_payload(line), raw_line=line)
         if bridge == "event":
             return self._native_event(value.get("event"), line, turn)
@@ -238,7 +331,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             if value.get("turn_id") != turn.protocol_turn_id:
                 return HarnessEvent(RAW, raw_payload(line), raw_line=line)
             return HarnessEvent(LIFECYCLE, bridge_report(value, runtime=self.runtime.name))
-        if bridge in {"fatal", "command_error"}:
+        if one_of(bridge, {"fatal", "command_error"}):
             return _bridge_failure_event(value, line, turn)
         return HarnessEvent(RAW, raw_payload(line), raw_line=line)
 
@@ -250,7 +343,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         properties = properties if isinstance(properties, dict) else {}
         if event_type == "question.asked":
             self._question_asked(properties, turn)
-        elif event_type in {"question.replied", "question.rejected"}:
+        elif one_of(event_type, {"question.replied", "question.rejected"}):
             native_id = properties.get("requestID")
             if isinstance(native_id, str):
                 turn.forget_question(native_id)
@@ -368,7 +461,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         if status == "running" and call_id not in turn.reported_tools:
             turn.reported_tools.add(call_id)
             return tool_call_event(part, state, call_id, line)
-        if status in {"completed", "error"}:
+        if one_of(status, {"completed", "error"}):
             if call_id not in turn.reported_tools:
                 # It never ran, as when an interrupt stops a pending
                 # call: the update that ends it opens it as well.
@@ -407,12 +500,14 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         comes first.
         """
         assert isinstance(turn, HttpAgentLiveTurn)
-        value = self._object(line)
+        value = self.read_line(line)
         if (
             value is None
             or value.get("bridge") != "settled"
             or value.get("turn_id") != turn.protocol_turn_id
         ):
+            # A line that failed halfway leaves none of its call to this one.
+            turn.unopened_call = None
             event = self.event_for_protocol_line(line, turn)
             opened, turn.unopened_call = turn.unopened_call, None
             return [event] if opened is None else [opened, event]
@@ -460,8 +555,8 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         )
         response = self._read_until(
             lambda value: (
-                value.get("bridge") in {"fork_result", "command_error", "fatal"}
-                and (value.get("id") in {None, "", request_id})
+                one_of(value.get("bridge"), {"fork_result", "command_error", "fatal"})
+                and (value.get("id") is None or one_of(value.get("id"), {"", request_id}))
             )
         )
         if response.get("bridge") != "fork_result":

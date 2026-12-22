@@ -42,10 +42,12 @@ from ..events import (
     _harness_inventory,
     _payload_text,
     cut_by_runner,
+    one_of,
     reported_compaction,
     reported_context_windows,
 )
 from ..preview import ReplyPreview
+from ..unreadable import OPTIONAL_FLAG, OPTIONAL_TEXT, unreadable, unreadable_text
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -446,7 +448,7 @@ class ClaudeCodeRuntime(AgentRuntime):
         if kind == "stream_event":
             return self._from_stream(event)
         if kind == "assistant":
-            return self._from_assistant(event)
+            return self._from_assistant(line, event)
         if kind == "user":
             return self._from_user(event)
         if kind == "rate_limit_event":
@@ -457,7 +459,7 @@ class ClaudeCodeRuntime(AgentRuntime):
             self._preview.clear()
             self._message_id = self._text_block = None
             return self._from_result(event)
-        if kind in self.SILENT_TYPES:
+        if one_of(kind, self.SILENT_TYPES):
             return None
         return self._report_once(line, f"unknown type {kind!r}")
 
@@ -513,9 +515,9 @@ class ClaudeCodeRuntime(AgentRuntime):
         # attaching the inventory there would read as the session's.
         harness: dict[str, Any] | None = None
         if subtype == "init" and not event.get("parent_tool_use_id"):
-            captured = str(event.get("session_id") or "").strip()
-            if captured:
-                self.session_id = captured
+            captured = event.get("session_id")
+            if isinstance(captured, str) and captured.strip():
+                self.session_id = captured.strip()
             harness = _harness_inventory(event)
         payload: dict[str, Any] = {
             "phase": subtype,
@@ -605,10 +607,12 @@ class ClaudeCodeRuntime(AgentRuntime):
             USAGE, {"usage": {"output_tokens": output}, "usage_id": self._message_id}
         )
 
-    def _from_assistant(self, event: dict[str, Any]) -> NormalizedEvent:
+    def _from_assistant(self, line: str, event: dict[str, Any]) -> NormalizedEvent:
         """Map an assistant turn to its most significant block."""
         message = event.get("message") or {}
-        blocks = message.get("content") or []
+        blocks = (message.get("content") or []) if isinstance(message, dict) else None
+        if not isinstance(blocks, list):
+            return self._raw(line, "assistant message without content blocks")
         usage = message.get("usage") or {}
         # The CLI emits text and parallel tools as separate blocks of one
         # response, each repeating its usage. Keep the identity for counting.
@@ -643,9 +647,11 @@ class ClaudeCodeRuntime(AgentRuntime):
                     THINKING, {"text": block.get("thinking") or "", **usage_fields}
                 )
         text = "".join(
-            block.get("text", "")
+            block["text"]
             for block in blocks
-            if isinstance(block, dict) and block.get("type") == "text"
+            if isinstance(block, dict)
+            and block.get("type") == "text"
+            and isinstance(block.get("text"), str)
         )
         payload: dict[str, Any] = {"text": text, **usage_fields}
         preview_id = self._text_block
@@ -670,7 +676,8 @@ class ClaudeCodeRuntime(AgentRuntime):
         summary = self._compaction_summary(event)
         if summary is not None:
             return summary
-        blocks = (event.get("message") or {}).get("content") or []
+        content = _record_content(event)
+        blocks = content if isinstance(content, (str, list)) else []
         parent_tool_use_id = event.get("parent_tool_use_id")
         parent_fields = (
             {"parent_tool_use_id": parent_tool_use_id}
@@ -735,7 +742,7 @@ class ClaudeCodeRuntime(AgentRuntime):
         if not anchor or event.get("uuid") != anchor or not event.get("isSynthetic"):
             return None
         self._summary_anchor = None
-        text = _record_content_text((event.get("message") or {}).get("content"))
+        text = _record_content_text(_record_content(event))
         return NormalizedEvent(
             LIFECYCLE,
             cut_by_runner(
@@ -754,14 +761,19 @@ class ClaudeCodeRuntime(AgentRuntime):
         # Result usage is the total for this query (one platform attempt),
         # including failed queries. It supersedes provisional block usage.
         usage_fields = {"usage": event.get("usage") or None, "usage_scope": "attempt"}
-        if event.get("is_error") or event.get("terminal_reason") == "api_error":
+        # An outcome that cannot be read may have been an error.
+        problem = unreadable(event, "is_error", *OPTIONAL_FLAG) or unreadable(
+            event, "terminal_reason", *OPTIONAL_TEXT
+        )
+        if problem or event.get("is_error") or event.get("terminal_reason") == "api_error":
             # An API failure arrives as subtype "success" with the reason in
             # ``result``; the error subtypes carry it in ``errors`` instead
             # (both verified against 2.1.220).
             errors = event.get("errors")
             reasons = [str(item) for item in errors if item] if isinstance(errors, list) else []
             text = (
-                str(event.get("result") or "")
+                (unreadable_text(problem) if problem else "")
+                or str(event.get("result") or "")
                 or "; ".join(reasons)
                 or str(event.get("subtype") or "")
             )
@@ -939,6 +951,12 @@ def _result_status_fields(is_error: bool, content: Any) -> dict[str, Any]:
     if text.startswith(NO_CHANGE_RESULT_PREFIX):
         return {"native_tool_status": "skipped"}
     return {}
+
+
+def _record_content(event: dict[str, Any]) -> Any:
+    """The content of the message ``event`` carries, or ``None`` for no message."""
+    message = event.get("message")
+    return message.get("content") if isinstance(message, dict) else None
 
 
 def _record_content_text(content: Any) -> str:

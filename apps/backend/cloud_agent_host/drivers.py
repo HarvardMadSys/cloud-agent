@@ -43,16 +43,20 @@ from cloud_agent_host.driver_errors import (
     StaleActivationWrite,
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
+from cloud_agent_host.line_guard import events_or_raw_line
 from cloud_agent_host.native_process_input import NativeProcessInput
 from cloud_agent_host.runtimes import (
     EMPTY_RUNTIME_MCP_CONFIG,
+    ERROR,
     LIFECYCLE,
     MESSAGE,
     NormalizedEvent,
     ReplyPreview,
     RuntimeMCPConfig,
     SubscriptionBaseUrl,
+    one_of,
 )
+from cloud_agent_host.runtimes.unreadable import unreadable_text
 from cloud_agent_host.stream_deltas import DeltaBatcher, StreamDelta
 from cloud_agent_shared.event_payloads import parsed_cli_line, subagent_owned
 from cloud_agent_shared.runtime_catalog import runtime_forks
@@ -902,6 +906,8 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         self._saw_result = False
         self._saw_native_result = False
         self._protocol_failed = False
+        #: Whether a line that may have held some of the answer could not be read.
+        self._answer_unreadable = False
         self.protocol_turn_id: str | None = None
         # Several native protocols publish mutable updates for one tool item.
         # Keep this turn-scoped: item identifiers may be reused on later turns.
@@ -936,7 +942,7 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
 
     def settle_question_reply(self, value: dict[str, Any]) -> None:
         """Resolve bridge acknowledgements without waiting inside either turn lock."""
-        if value.get("bridge") not in {"question_answered", "command_error"}:
+        if not one_of(value.get("bridge"), {"question_answered", "command_error"}):
             return
         with self._replies_lock:
             reply = self._question_commands.pop(str(value.get("id") or ""), None)
@@ -975,6 +981,12 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
 
     def events_for_line(self, line: str) -> list[HarnessEvent]:
         """Map one protocol line to the events it yields, batching stream deltas."""
+        problem = self._session.unreadable_answer(self._session.read_line(line) or {}, self)
+        if problem is not None:
+            # Read on: the turn fails at the end the CLI gives it.
+            self._answer_unreadable = True
+            error = HarnessEvent(ERROR, {"text": unreadable_text(problem)}, raw_line=line)
+            return [*self.deltas.flush(), error]
         delta = self._session.stream_delta(line, self)
         if delta is not None:
             rows = self.deltas.add(delta)
@@ -986,7 +998,14 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         reply = self._reply_event(line)
         if reply is not None:
             return [*flushed, reply]
-        events = self._session.events_for_protocol_line(line, self)
+        events = events_or_raw_line(
+            line,
+            lambda: self._session.events_for_protocol_line(line, self),
+            only_reports=lambda: self._session.line_only_reports(
+                self._session.read_line(line) or {}
+            ),
+            runtime=self._runtime.name,
+        )
         for event in events:
             if event.event_type == MESSAGE and not subagent_owned(event.payload):
                 text = str(event.payload.get("text", ""))
@@ -1026,7 +1045,7 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         An answer is not an event of its own, except the one that accepts a
         steer: that is where the turn took the owner's message.
         """
-        value = self._session._object(line)
+        value = self._session.read_line(line)
         if value is None or "method" in value or ("result" not in value and "error" not in value):
             return None
         request_id = value.get("id")
@@ -1101,7 +1120,7 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
                 for line in self.raw_lines():
                     self.events_for_line(line)
             if self._saw_result:
-                exit_code = 1 if self._protocol_failed else 0
+                exit_code = int(self._protocol_failed or self._answer_unreadable)
             else:
                 exit_code = self._process.wait() or 1
             self._result = replace(
@@ -1135,6 +1154,8 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
         self._live_turn: JsonResidentTurn[_LiveRuntimeT] | None = None
         self._request_sequence = 0
         self._prefetched: list[str] = []
+        # The last line of a turn's stream read, and its value: see ``read_line``.
+        self._last_read: tuple[str, dict[str, Any] | None] | None = None
         # A mid-turn message is written from the sandbox manager's request thread while
         # the turn's own thread may be interrupting: one line at a time.
         self._request_lock = threading.Lock()
@@ -1213,6 +1234,17 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
         except json.JSONDecodeError:
             return None
         return value if isinstance(value, dict) else None
+
+    def read_line(self, line: str) -> dict[str, Any] | None:
+        """The object a line of the turn's stream holds, parsed once.
+
+        The turn settles on a line, then turns it into events in several
+        steps: all read the same line object, so each after the first reuses
+        its value. None of them may change it.
+        """
+        if self._last_read is None or self._last_read[0] is not line:
+            self._last_read = (line, self._object(line))
+        return self._last_read[1]
 
     def _read_until(self, predicate: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
         while True:
@@ -1320,6 +1352,27 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
     ) -> list[HarnessEvent]:
         """Every event one protocol line stands for; usually exactly one."""
         return [self.event_for_protocol_line(line, turn)]
+
+    def unreadable_answer(
+        self, value: dict[str, Any], turn: JsonResidentTurn[_LiveRuntimeT]
+    ) -> str | None:
+        """What keeps ``value``, which may hold some of the answer, from being read.
+
+        Such a line is not read at all, and fails the turn once the CLI ends it.
+        A line that may be that end raises instead, from :meth:`line_settles_turn`
+        (:mod:`cloud_agent_host.runtimes.unreadable`).
+        """
+        return None
+
+    def line_only_reports(self, value: dict[str, Any]) -> bool:
+        """Whether a turn goes on the same without the line ``value``, were it unreadable.
+
+        True only of a kind that neither ends the turn, asks, answers or
+        resolves anything, names the session, nor carries any of the answer,
+        and whose parser writes nothing to the process
+        (:mod:`cloud_agent_host.line_guard`). Each CLI's session lists its own.
+        """
+        return False
 
     def interrupt_turn(self, turn: JsonResidentTurn[_LiveRuntimeT]) -> None:
         """Interrupt ``turn`` through the CLI's native seam; each CLI's session defines it."""

@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE, bound_event_payload
 
 if TYPE_CHECKING:
+    from collections.abc import Container
+
     from cloud_agent_shared.secret_redaction import SecretRedactor
 
 # Normalized event kinds. Kept in lockstep with agent_job_events.event_type and
@@ -77,6 +79,15 @@ def cut_once_masked(payload: dict[str, Any], redactor: SecretRedactor) -> dict[s
 def sent_whole_chars(limit: int) -> int:
     """How long a field that keeps ``limit`` characters may be and reach the runner whole."""
     return _SENT_PER_KEPT * limit
+
+
+def one_of(value: object, names: Container[str]) -> bool:
+    """Whether ``value``, read from a CLI's line, is one of ``names``.
+
+    A malformed line can hold a list or an object where a name belongs, and
+    looking one of those up in a set raises TypeError: it is no name at all.
+    """
+    return isinstance(value, str) and value in names
 
 
 def raw_payload(line: str, /, **fields: Any) -> dict[str, Any]:
@@ -210,7 +221,9 @@ def _token_count(value: Any) -> int | None:
     """A non-negative whole token count, or None for anything else."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if value != value or value < 0 or value != int(value):  # NaN, negative, fraction
+    if isinstance(value, float) and not value.is_integer():  # NaN, infinite, fraction
+        return None
+    if value < 0:
         return None
     return int(value)
 
