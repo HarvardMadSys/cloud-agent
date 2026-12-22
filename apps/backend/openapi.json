@@ -22688,7 +22688,8 @@
             "items": {
               "enum": [
                 "database",
-                "background_loops"
+                "background_loops",
+                "execution"
               ],
               "type": "string"
             },
@@ -38845,7 +38846,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Readiness: the database answers and the essential background loops run.\n\nFor deployment checks and monitoring. Do not restart the control plane on\nit: a restart does not bring back a database.",
+        "description": "Readiness: the database answers, the essential loops run and turns can start.\n\nFor deployment checks and monitoring. Do not restart the control plane on\nit: a restart does not bring back a database.",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {
