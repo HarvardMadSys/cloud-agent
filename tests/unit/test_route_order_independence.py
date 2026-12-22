@@ -1,23 +1,4 @@
-"""Router order decides how soon a request finds its route, and nothing else.
-
-FastAPI 0.141.1 keeps each included router as a lazy wrapper and tries routes in
-registration order until one fully matches: once to find the router, and again
-inside it. ``api/routes.py`` and ``app.create_app`` therefore register the
-busiest routers first: a host's event batch, sent about five times a second per
-streaming turn, would otherwise be compared with every route registered ahead of
-it, twice, before reaching its own.
-
-Reordering is only safe if no request is fully matched (path and method) by
-routes of two different routers. If one were, the router registered first would
-answer it, and moving a router would change the handler. These tests prove that
-no such request exists for any pair of routes in the app, and that the check
-finds one when a shadowing router is registered in front.
-
-Two routes of one router may still accept the same request:
-``POST /v1/agent/worker/environment-runs/claim`` is also a ``{run_id}``. That
-router's own order answers it, because it lists ``claim`` first, and moving a
-router does not reorder the routes inside it.
-"""
+"""Router order decides how soon a request finds its route, and nothing else."""
 
 from __future__ import annotations
 
@@ -50,11 +31,7 @@ Table = list[tuple[object, Any]]
 
 
 def _route_table(app: FastAPI) -> Table:
-    """Every route the app tries, in its order, with the router that declares it.
-
-    An included router is a lazy wrapper whose candidates are its own routes
-    and the routers it includes, with their prefixes composed.
-    """
+    """Every route the app tries, in its order, with the router that declares it."""
 
     def walk(entries: Iterable[Any], owner: object) -> Iterator[tuple[object, Any]]:
         for entry in entries:
@@ -72,13 +49,7 @@ def _route_table(app: FastAPI) -> Table:
 
 
 def _segments(template: str) -> list[tuple[str, str]]:
-    """Each segment of the template, with what it accepts.
-
-    Starlette's ``{name}`` is ``[^/]+``, one whole non-empty segment, and a
-    trailing ``{name:path}`` is ``.*``, the rest of the path. Any other shape
-    (a parameter inside a segment, another convertor, ``path`` before the end)
-    needs its own rule in ``_witness`` before this file can vouch for it.
-    """
+    """Each segment of the template, with what it accepts."""
     parts = template.split("/")
     segments = []
     for index, part in enumerate(parts):
@@ -99,14 +70,7 @@ def _value(segment: tuple[str, str]) -> str:
 
 
 def _witness(left: str, right: str) -> str | None:
-    """The path both templates could accept, if their segments can agree.
-
-    Each segment is a literal where either template has one, and SAMPLE where
-    both have a parameter. A trailing ``{name:path}`` takes the other template's
-    remaining segments. Parameters match whole segments, so any path that both
-    templates accept agrees with this one wherever this one is fixed: if the two
-    routes do not both accept it, they accept no path in common.
-    """
+    """The path both templates could accept, if their segments can agree."""
     a, b = _segments(left), _segments(right)
     end = (None, "")
     path: list[str] = []
@@ -130,11 +94,7 @@ def _fully_matches(route: Any, method: str, path: str) -> bool:
 
 
 def _clashes(table: Table) -> list[str]:
-    """Requests that routes of two different routers both fully match.
-
-    Checking one shared method is enough: once the method is in both sets,
-    whether each route matches depends only on the path.
-    """
+    """Requests that routes of two different routers both fully match."""
     found = []
     for index, (left_owner, left) in enumerate(table):
         for right_owner, right in table[index + 1 :]:

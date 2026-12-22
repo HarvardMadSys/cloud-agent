@@ -1,12 +1,4 @@
-"""The Audit log route: what it asks the trail for, and what it answers.
-
-The SQL is pinned against Postgres in
-``tests/integration/storage/test_audit_store.py``. This file pins the route's
-side: the admin gate, how a filter becomes the actions it covers, that only
-people are shown unless everything is asked for, how the text and time filters
-reach the trail, how a row reads, and how one more row than asked for becomes a
-cursor.
-"""
+"""The Audit log route: what it asks the trail for, and what it answers."""
 
 from __future__ import annotations
 
@@ -111,10 +103,7 @@ async def test_a_page_is_newest_first_with_a_cursor_to_the_next(audit_api) -> No
 
 @pytest.mark.asyncio
 async def test_people_are_shown_unless_everything_is_asked_for(audit_api) -> None:
-    """Automation, the control plane's policy and self-service stay out by default.
-
-    A named admin token an administrator owns is shown with the people.
-    """
+    """Automation, the control plane's policy and self-service stay out by default."""
     client, trail, _ = audit_api
 
     await client.get("/admin/agent/audit-log", headers=ADMIN)

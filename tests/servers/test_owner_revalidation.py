@@ -26,7 +26,7 @@ from cloud_agent.api.deps import (
     verify_admin_access,
 )
 from cloud_agent.api.hosts import authenticate_host
-from cloud_agent.api.worker import _worker_claims, verify_claiming_host
+from cloud_agent.api.worker import _worker_claims
 
 pytestmark = pytest.mark.asyncio
 _OWNER = "user_1"
@@ -190,7 +190,7 @@ REVALIDATING_GATES = (require_agent_owner, verify_admin_access)
 #: wrong thing. Named by the call each route actually makes, not by URL prefix:
 #: a prefix exempts whatever is put under it, which is the same "the next one
 #: falls off the list" failure this test exists to catch.
-MACHINE_GATES = (verify_claiming_host, authenticate_host)
+MACHINE_GATES = (authenticate_host,)
 
 #: Routes that answer without a session or a machine credential, on purpose.
 #: Keyed by method and served path, so nothing inherits an exemption by sharing
@@ -283,13 +283,7 @@ PUBLIC_ROUTES = {
 
 
 def _calls_worker_claims(endpoint: Any) -> bool:
-    """Whether the handler itself verifies a worker token.
-
-    Worker routes check their capability token in the handler rather than
-    through a dependency, so the dependency tree cannot see it. A call is
-    required, not a mention: a comment or a docstring naming the gate verifies
-    nothing.
-    """
+    """Whether the handler itself verifies a worker token."""
     try:
         tree = ast.parse(textwrap.dedent(inspect.getsource(endpoint)))
     except (OSError, TypeError):  # pragma: no cover - defensive
@@ -328,15 +322,7 @@ def _served_routes() -> list[Any]:
 
 
 async def test_every_route_a_session_can_reach_revalidates():
-    """No route gets to skip this by being added later, or by being a read.
-
-    Walks the application ``create_app`` assembles, every route and every
-    method, rather than a list of routers: usage, skills, uploads and the MCP
-    connections are mounted directly on the app, and a hand-kept list is the
-    thing the next router falls off. A route wired to
-    ``authenticate_agent_owner`` directly, or to nothing at all, is one that
-    never re-asks.
-    """
+    """No route gets to skip this by being added later, or by being a read."""
     routes = _served_routes()
     served = {(method, route.path) for route in routes for method in route.methods}
     # The walk is not answering an empty question: owner reads and writes from
@@ -390,12 +376,7 @@ def _probe_app() -> FastAPI:
 
 
 async def test_the_walk_sees_a_read_a_name_and_a_mention_for_what_they_are():
-    """Negative cases for the check above, which passes on the tree either way.
-
-    A read behind the non-revalidating gate, a dependency named like the
-    revalidating one, and a worker route that only mentions its gate are all
-    unguarded; a worker route that calls the real gate is not.
-    """
+    """Negative cases for the check above, which passes on the tree either way."""
     unguarded = _unguarded(_flatten(_probe_app().routes))
 
     assert sorted(unguarded) == [

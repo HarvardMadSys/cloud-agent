@@ -74,7 +74,7 @@ class SubscriptionLoginRepository(Protocol):
         ...
 
     async def list_kept_logins(self, *, user_id: str) -> list[dict[str, Any]]:
-        """Each agent the owner has a kept sign-in to, by ``runtime``, with ``updated_at``."""
+        """Each agent the owner has a kept sign-in to, by ``runtime``."""
         ...
 
     async def forget_login(self, *, user_id: str, runtime: str) -> bool:

@@ -1,11 +1,4 @@
-"""Tests for the admin agent runner host pool endpoints.
-
-Ported from the gateway with assertions untouched. One piece of wiring changed
-and could not not change: the gateway's ``AppServices`` container became
-``app.state.storage``. ``verify_admin_access`` is this repository's own and is
-left real — the ``ADMIN_TOKEN`` these tests knock with is the door it
-actually opens.
-"""
+"""Tests for the admin agent runner host pool endpoints."""
 
 from __future__ import annotations
 
@@ -21,19 +14,14 @@ from tests.support.storage import AllCapabilities
 
 from cloud_agent.api import admin_hosts as admin_router
 from cloud_agent.api.deps import get_storage
+from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.domain.errors import Refused
 
 ADMIN = {"Authorization": "Bearer test-admin"}
 
 
 class _AuditTrail:
-    """The audit capability, in the shape ``Storage`` really exposes it.
-
-    The handler records through ``store.audit.record_admin_action``. This fake
-    used to carry that method flat on the store *and* an ``audit`` list beside
-    it — the shape #210 left behind — which is why these tests stayed green
-    while the deployed service wrote no audit rows at all.
-    """
+    """The audit capability, in the shape ``Storage`` really exposes it."""
 
     def __init__(self) -> None:
         self.rows: list[dict[str, Any]] = []
@@ -151,8 +139,18 @@ class FakeHostStore(AllCapabilities):
         self.global_settings = _changed(previous, changes)
         return previous
 
+    def _archive_payload(self, **extra: Any) -> dict[str, Any]:
+        """As the store's ``archive_settings_payload`` resolves both flags."""
+        settings = self.archive_settings
+        return {
+            "checkpoints_enabled": False,
+            **settings,
+            "aws_secret_access_key_configured": bool(settings.get("aws_secret_access_key")),
+            **extra,
+        }
+
     async def sandbox_archive_settings(self) -> dict[str, Any]:
-        return dict(self.archive_settings)
+        return self._archive_payload()
 
     async def set_sandbox_archive_settings(
         self, *, expected_revision: int, settings: dict[str, Any]
@@ -161,7 +159,7 @@ class FakeHostStore(AllCapabilities):
             return None
         same = all(self.archive_settings.get(key) == value for key, value in settings.items())
         if same:
-            return {**self.archive_settings, "_changed": False}
+            return self._archive_payload(_changed=False)
         if expected_revision != self.archive_settings["revision"]:
             return None
         # The store's set-once refusal, whatever holds the bucket.
@@ -175,7 +173,7 @@ class FakeHostStore(AllCapabilities):
             "revision": expected_revision + 1,
             "updated_at": datetime.now(UTC),
         }
-        return {**self.archive_settings, "_changed": True}
+        return self._archive_payload(_changed=True)
 
     async def set_runner_host_settings(
         self, *, host: str, changes: dict[str, int | None]
@@ -205,6 +203,7 @@ def _admin_app(store: FakeHostStore | None) -> FastAPI:
     app = FastAPI()
     app.state.storage = store
     app.include_router(admin_router.router)
+    install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
     return app
 
@@ -262,12 +261,7 @@ async def test_switching_host_returns_the_new_pool_state(admin_client):
 
 @pytest.mark.asyncio
 async def test_pinning_an_unknown_host_is_refused(admin_client):
-    """Regression: a typo here parks the queue with nothing in the logs.
-
-    Pinning to a machine no runner has ever polled from means every job queues
-    forever, and the only symptom is silence — so the write is refused rather
-    than accepted and discovered later.
-    """
+    """Regression: a typo here parks the queue with nothing in the logs."""
     client, store = admin_client
     store.seed("runner-a", active=True)
 
@@ -348,12 +342,7 @@ async def test_selecting_a_version_the_pool_offers_returns_the_new_state(admin_c
 
 @pytest.mark.asyncio
 async def test_a_version_no_image_holds_is_refused_rather_than_stored(admin_client):
-    """Storing it would put a version on the page that no job ever runs.
-
-    The claim falls back when its host cannot serve a selection, so an
-    unservable choice is not an outage — it is worse, a control that silently
-    does nothing while reporting success.
-    """
+    """Storing it would put a version on the page that no job ever runs."""
     client, store = admin_client
     store.seed("runner-a")
 
@@ -655,11 +644,7 @@ async def test_archive_policy_saves_another_bucket_and_keeps_it_when_omitted(adm
 
 @pytest.mark.asyncio
 async def test_a_refused_bucket_change_is_a_typed_conflict_and_changes_nothing(admin_client):
-    """The bucket is set once: the store refuses, and the page shows the reason.
-
-    The refusal is a 409 in the typed envelope, so the settings card can tell
-    it from a stale revision, which is a 409 too. Nothing is saved or audited.
-    """
+    """The bucket is set once: the store refuses, and the page shows the reason."""
     client, store = admin_client
     saved = await client.put(
         "/admin/agent/sandbox-archive-settings", json=_archive_policy(), headers=ADMIN

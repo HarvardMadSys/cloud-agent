@@ -14,54 +14,35 @@ MAX_TRAJECTORY_TIMING_ATTEMPTS: Final = 2_000
 class ToolCallResources(BaseModel):
     """Timing and attributable process resources for one tool call.
 
-    Current shared turns leave whole-container sample fields empty because
-    sibling members can execute concurrently. Kata may still attach exact
-    exit-time accounting for child processes attributed to this call. Older
-    rows can contain periodic sample windows; both shapes remain readable.
-
-    A call that ran alongside others could not have its readings separated
-    from theirs, so its numbers arrive in the ``shared`` fields with
-    ``overlap_n`` above one. Those are upper bounds and must be presented as
-    such; a reader that only understands the exclusive fields correctly shows
-    nothing for them.
+    A call that ran alongside others has its numbers in the ``shared`` fields, with
+    ``overlap_n`` above one: upper bounds, to be presented as such.
     """
 
     call_seq: int
     tool_use_id: str
     tool_name: str
-    #: ``exact`` when the sandbox's own hooks marked the boundaries,
-    #: ``message`` when the window is only when the platform parsed the
-    #: call's events — which brackets the execution from outside.
+    #: ``exact`` from the sandbox's own hooks; ``message`` brackets the call from its events.
     timing_source: str = "message"
-    #: Null for a call that never returned — an outcome, not a missing number.
+    #: Null for a call that never returned.
     duration_ms: int | None = None
-    #: Readings taken inside this call's window. Below two, nothing is measured.
     sample_count: int = 0
     #: Calls whose windows shared these readings, including this one.
     overlap_n: int = 1
-    #: How much of the call the readings actually span, so a reader can see
-    #: that the numbers below are a floor rather than the whole call.
+    #: How much of the call the readings span.
     measured_span_ms: int | None = None
     cpu_usec_exclusive: int | None = None
     cpu_usec_shared: int | None = None
     mem_peak_exclusive_bytes: int | None = None
     mem_peak_shared_bytes: int | None = None
-    #: Kernel-observed processes whose starts plausibly belong to this call.
     #: Zero proves none only when the attempt's process observation is complete.
     process_count: int = 0
-    #: What the processes this call alone started consumed, from the guest
-    #: kernel's exit-time accounting. Independent of the sampler and of the
-    #: call's length: a 35 ms call whose child exited has exact numbers here.
-    #: CPU and I/O are sums over those processes; the peak is the largest
-    #: single process. Null where no exited process was attributed to the
-    #: call alone, or where the kernel does not account that counter.
+    #: From the guest kernel's exit-time accounting of the processes this call alone
+    #: started: CPU and I/O are sums, the peak is the largest single process.
     process_cpu_usec: int | None = None
     process_mem_peak_bytes: int | None = None
     process_io_read_bytes: int | None = None
     process_io_write_bytes: int | None = None
-    #: True when a process this call may own was left out of the numbers:
-    #: shared with an overlapping call, or still running at turn end. The
-    #: numbers above are then floors, and a reader must say so.
+    #: True when a process was left out (shared, or still running), so the numbers are floors.
     process_resources_partial: bool = False
 
 
@@ -75,7 +56,7 @@ class ProcessObservation(BaseModel):
     ppid: int | None = None
     comm: str
     executable: str | None = None
-    #: Start relative to the turn's guest-observer cursor, not wall clock.
+    #: Relative to the turn's observer cursor, not wall clock.
     started_offset_ms: int
     duration_ms: int | None = None
     exit_code: int | None = None
@@ -84,29 +65,21 @@ class ProcessObservation(BaseModel):
     observed_exit: bool = False
     #: Every plausible call when tool windows overlap; empty is unassigned.
     tool_call_seqs: list[int] = Field(default_factory=list)
-    #: Exit-time accounting for the whole thread group, excluding children.
-    #: Null until the leader exited, and null for any counter the guest
-    #: kernel does not expose; never zero for something unmeasured.
+    #: Exit-time accounting for the thread group; null, never zero, where unmeasured.
     cpu_usec: int | None = None
     mem_peak_bytes: int | None = None
     io_read_bytes: int | None = None
     io_write_bytes: int | None = None
-    #: Bytes passed through read/write, which count pipes and caches too.
+    #: Through read/write, which count pipes and caches too.
     io_rchar_bytes: int | None = None
     io_wchar_bytes: int | None = None
 
 
-#: One metric's completeness, stated per metric rather than as a whole-turn
-#: percentage. ``available`` means complete *within its declared method and
-#: scope*: it never claims zero sampling error, zero boundary error, or that
-#: the number covers the platform's whole cost. ``partial`` is a measured lower
-#: bound for an additive quantity. ``unavailable`` carries no number at all.
+#: ``available`` is complete within its declared method and scope; ``partial`` is a
+#: measured lower bound; ``unavailable`` carries no number.
 ResourceMetricStatus = Literal["available", "partial", "unavailable"]
 
-#: Every way a ``member_execution_window`` measurement can be incomplete. A
-#: bounded enum, not free text: the admin UI maps each code to one fixed
-#: sentence, so no UID, lease token, kernel field name or exception string can
-#: reach a page through this field.
+#: A bounded enum, so nothing free-form from a guest can reach a page.
 TurnResourceReasonCode = Literal[
     "missing_thread_baseline",
     "counter_regressed",
@@ -120,44 +93,31 @@ TurnResourceReasonCode = Literal[
     "window_prefix_retained",
     "observer_unavailable",
     "not_a_kata_guest",
-    #: A run whose attempts were measured by different capabilities. Their
-    #: numbers do not share a method, so they are never added into one total.
+    #: Attempts measured by different methods, which are never added together.
     "source_mismatch",
-    #: The live census and the settled exits disagree by more than the
-    #: reconciliation tolerance. Both measure the same work, so a difference
-    #: that large means one of them is wrong; the larger is reported as a
-    #: floor rather than as an exact number.
+    #: The live census and the settled exits disagree beyond tolerance; the larger is a floor.
     "estimates_diverged",
 ]
 
-#: The only scope this schema describes. A member execution window bills what
-#: one member did inside a shared sandbox; it is not the platform cost of a
-#: task, and it must never be presented as one.
+#: What one member did inside a shared sandbox: not the platform cost of a task.
 TURN_RESOURCE_SCOPE: Final[Literal["member_execution_window"]] = "member_execution_window"
 
-#: The capability string that produced a summary. Summaries from different
-#: sources are never added together.
+#: Summaries from different sources are never added together.
 TURN_RESOURCE_SOURCE: Final[Literal["kata-guest-member-window-v1"]] = "kata-guest-member-window-v1"
 
-#: Reported before the sandbox has closed the window, and final once it has.
 TurnResourceState = Literal["collecting", "final"]
 
 
 class TurnCpuResources(BaseModel):
-    """One member's own scheduler time inside the execution window.
+    """One member's own scheduler time in the window, summed over threads.
 
-    The sum over every tracked work thread of its ``se.sum_exec_runtime``
-    delta. A thread that ran on two cores for ten seconds contributes about
-    twenty seconds, so this may legitimately exceed wall-clock duration.
-    Never derived from a utilisation percentage, and never summed from tool
-    rows in place of the whole turn.
+    It may exceed wall-clock duration.
     """
 
     status: ResourceMetricStatus
     method: Literal["live_and_exit_task_counters"]
     usec: int | None = Field(None, ge=0)
-    #: Sandbox CPU quota captured at window open, shared by all its members.
-    #: Null when the sandbox has no CPU quota or its quota could not be read.
+    #: The sandbox's CPU quota, shared by its members; null when there is none.
     capacity_cores: float | None = Field(..., gt=0, allow_inf_nan=False, strict=True)
     reason_codes: list[TurnResourceReasonCode] = Field(default_factory=list)
 
@@ -172,15 +132,10 @@ class TurnCpuResources(BaseModel):
 
 
 class TurnMemoryResources(BaseModel):
-    """The sampled peak of the member's proportional resident memory.
+    """The sampled peak of the member's proportional set size (PSS).
 
-    ``peak_bytes`` is the maximum over census cycles of the sum of PSS across
-    the member's distinct address spaces. PSS shares mapped resident pages
-    between users instead of billing each of them in full, but it is not
-    machine memory: it excludes the VM kernel, unmapped page cache, host
-    services and special page classes, and RSS is never substituted for it.
-    Sampling cannot see between ticks, so even a complete plan stays labelled
-    ``sampled``.
+    PSS shares mapped pages between users; it is not machine memory, and RSS is never
+    substituted for it.
     """
 
     status: ResourceMetricStatus
@@ -188,10 +143,7 @@ class TurnMemoryResources(BaseModel):
     peak_bytes: int | None = Field(None, ge=0)
     sample_interval_ms: int = Field(..., gt=0)
     #: Cycles in which every one of the member's address spaces read cleanly.
-    #: A cycle with one failed read is not a complete cycle and cannot set the
-    #: peak.
     valid_samples: int = Field(0, ge=0)
-    #: Cycles the schedule intended for ``window.duration_ms``.
     expected_samples: int = Field(0, ge=0)
     max_gap_ms: int = Field(0, ge=0)
     reason_codes: list[TurnResourceReasonCode] = Field(default_factory=list)
@@ -209,13 +161,9 @@ class TurnMemoryResources(BaseModel):
 
 
 class TurnStorageIoResources(BaseModel):
-    """Storage I/O the kernel charged to the member's own tasks.
+    """Storage I/O the kernel charged to the member's own tasks, not what the disk did.
 
-    This is task I/O accounting, not what the host disk physically did: page
-    cache, writeback, the filesystem and Kata virtiofs can all move where a
-    byte is attributed. ``rchar``/``wchar`` are deliberately absent — they
-    count pipes, sockets and terminals too, so they cannot stand in for
-    storage I/O.
+    ``rchar``/``wchar`` are absent on purpose: they count pipes and sockets too.
     """
 
     status: ResourceMetricStatus
@@ -239,11 +187,9 @@ class TurnResourceWindow(BaseModel):
     """Where the measurement actually reached, on the guest's monotonic clock."""
 
     duration_ms: int = Field(..., ge=0)
-    #: How far data reached before the window was frozen. Below ``duration_ms``
-    #: this is a prefix, and the missing tail is never filled in.
+    #: Below ``duration_ms`` this is a prefix, and the missing tail is never filled in.
     observed_through_ms: int = Field(..., ge=0)
-    #: What the open and close boundary scans themselves cost. They are the
-    #: measurement's own overhead, so they are reported rather than hidden.
+    #: What the measurement's own boundary scans cost.
     open_scan_ms: int = Field(0, ge=0)
     close_scan_ms: int = Field(0, ge=0)
 
@@ -258,16 +204,7 @@ class TurnResourceWindow(BaseModel):
 class WorkerTurnResourcesRequest(BaseModel):
     """One cumulative ``member_execution_window`` snapshot for one attempt.
 
-    This is an independent report, not a variant of
-    :class:`WorkerResourcesRequest`. It never writes, replaces or deletes that
-    report's tool-call and process rows, and it is deliberately not bound by
-    the guard that keeps ``shared-member-v1`` free of container totals: the
-    numbers here are attributed per member UID, which that guard exists
-    because the *container* sampler cannot do.
-
-    The body is a snapshot, not a batch of deltas. ``report_seq`` is monotonic
-    per ``measurement_id``, so a retry re-sends the same cumulative state and a
-    reordered or duplicated delivery cannot accumulate.
+    ``report_seq`` is monotonic per ``measurement_id``, so a retry cannot accumulate.
     """
 
     schema_version: Literal[1] = 1
@@ -283,27 +220,16 @@ class WorkerTurnResourcesRequest(BaseModel):
 
     @model_validator(mode="after")
     def a_final_report_states_a_complete_window(self) -> WorkerTurnResourcesRequest:
-        """Keep ``final`` meaning what it says.
-
-        A final report whose observation stopped short of its own window would
-        render as a finished turn with a silently short tail. Such a report
-        stays ``collecting`` (plus a ``window_prefix_retained`` reason code) so
-        the stored shape keeps telling the truth even after the attempt ends.
-        """
+        """A window prefix stays ``collecting``, or it would read as a finished turn."""
         if self.state == "final" and self.window.observed_through_ms < self.window.duration_ms:
             raise ValueError("a final turn resource report cannot describe a window prefix")
         return self
 
 
 class TurnResourceSummary(BaseModel):
-    """One attempt's whole-turn member execution window, as stored and read.
+    """One attempt's whole-turn member execution window, as read.
 
-    Derived from the stored snapshot rather than recomputed: the list view, the
-    detail view and any later aggregation share one reducer. ``state`` is
-    derived too — a stored ``collecting`` snapshot for an attempt that is
-    already terminal reads as ``interrupted``, with ``observed_through_ms``
-    kept so the UI can say how far it actually got instead of rounding it up
-    to the end of the task.
+    A stored ``collecting`` snapshot of an ended attempt reads as ``interrupted``.
     """
 
     measurement_id: str
@@ -317,18 +243,10 @@ class TurnResourceSummary(BaseModel):
 
 
 class AttemptResources(BaseModel):
-    """Attempt telemetry across historical samples and current guest observations.
+    """One attempt's telemetry.
 
-    Every aggregate counter is optional and ``coverage`` is not. Current shared
-    member turns intentionally report ``coverage = 0`` with null aggregate
-    counters, then carry per-tool timing and optional UID-filtered Kata process
-    rows. A reader must render that as "turn totals unavailable", not zero use.
-
-    ``turn_summary`` is separate from all of the above. It is the whole-turn
-    member execution window: this member's own CPU and PSS peak, reported by
-    the guest helper through its own endpoint. It is populated independently,
-    so a turn may have a complete ``turn_summary`` with no tool rows, or tool
-    rows with no ``turn_summary`` at all.
+    ``coverage = 0`` with null counters means "turn totals unavailable", not zero use.
+    ``turn_summary`` is reported and populated independently of the rest.
     """
 
     cpu_usec: int | None = None
@@ -342,14 +260,9 @@ class AttemptResources(BaseModel):
     #: Fraction of the attempt window actually sampled, 0..1.
     coverage: float = 0.0
     sampler_version: str | None = None
-    #: How long the turn spent inside tool calls — the union of their
-    #: windows, never the sum, so it cannot exceed the turn. Null where it was
-    #: not measured, which is not the same as zero.
+    #: The union of the tool calls' windows, not their sum; null where not measured.
     tool_time_ms: int | None = None
-    #: One row per tool call this attempt issued, in the order issued.
     tool_calls: list[ToolCallResources] = Field(default_factory=list)
-    #: True when the attempt issued more calls than ``tool_calls`` reports. A
-    #: cap nobody is told about reads exactly like a shorter turn.
     tool_calls_truncated: bool = False
     #: Null where the sandbox was not a Kata guest or its helper was unavailable.
     process_observer: str | None = None
@@ -358,8 +271,7 @@ class AttemptResources(BaseModel):
     process_events_lost: int = 0
     processes_truncated: bool = False
     processes: list[ProcessObservation] = Field(default_factory=list)
-    #: The whole-turn member execution window, or ``None`` where none was
-    #: reported. ``None`` is "not measured here", never zero.
+    #: ``None`` is "not measured here", never zero.
     turn_summary: TurnResourceSummary | None = None
 
 
@@ -371,13 +283,7 @@ class ResourceMetricBrief(BaseModel):
 
 
 class RunResourceSummary(BaseModel):
-    """The compact per-turn resource projection the Runs list shows.
-
-    Flattened scalars only, so listing a page of runs stays one bounded query
-    over exactly that page and never reads event or process tables. The detail
-    view carries the full :class:`TurnResourceSummary`; this exists so the list
-    does not have to.
-    """
+    """The compact per-turn resource projection the Runs list shows."""
 
     cpu_usec: int | None = None
     memory_peak_bytes: int | None = None
@@ -386,8 +292,7 @@ class RunResourceSummary(BaseModel):
     cpu: ResourceMetricBrief
     memory: ResourceMetricBrief
     storage_io: ResourceMetricBrief
-    #: How many attempts the numbers cover, and whether any of them is missing
-    #: a summary. A total over four of five executions is not the run's total.
+    #: A total over four of five executions is not the run's total.
     attempts_measured: int = 0
     attempts_total: int = 0
 
@@ -417,7 +322,7 @@ class AgentTrajectoryTimingRequest(BaseModel):
 
     @model_validator(mode="after")
     def unique_jobs(self) -> AgentTrajectoryTimingRequest:
-        """A repeated id is not another turn and must not multiply result rows."""
+        """Refuse repeated ids."""
         if len(set(self.job_ids)) != len(self.job_ids):
             raise ValueError("job_ids must be unique")
         return self
@@ -447,9 +352,7 @@ class AgentTrajectoryTimingResponse(BaseModel):
 class WorkerToolCallResources(BaseModel):
     """One tool call's window, and what the guest observer charged to it.
 
-    A member's turn shares its container with its siblings, so no call is
-    sampled from the container's counters: a row carrying any (a sample count,
-    a measured span, an exclusive or shared counter) is refused.
+    No sampled counters: a member shares its container with its siblings.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -529,21 +432,15 @@ class WorkerProcessObservation(BaseModel):
 
 
 class WorkerResourcesRequest(BaseModel):
-    """One closed attempt's resource/timing telemetry, reported by the runner.
+    """One closed attempt's resource and timing telemetry, reported by the runner.
 
-    A member's turn shares its container with its siblings, so a container
-    delta is never one member's work: ``shared-member-v1``, the only shape a
-    host reports, carries no aggregate counters and no sampled tool rows, and
-    a report that carries any is refused. The stored row keeps them null with
-    ``coverage = 0``, visibly unavailable, while tool timing and guest process
-    rows can still be present.
+    A container delta is never one member's work, so a report has no aggregate counters.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     sampler_version: Literal["shared-member-v1"]
-    #: Bounded so one turn cannot post an unbounded list; the runner caps at
-    #: the same number and says so through ``tool_calls_truncated``.
+    #: The runner caps at the same number, and says so in ``tool_calls_truncated``.
     tool_calls: list[WorkerToolCallResources] = Field(default_factory=list, max_length=500)
     tool_calls_truncated: bool = False
     tool_time_ms: int | None = Field(None, ge=0)
@@ -551,10 +448,7 @@ class WorkerResourcesRequest(BaseModel):
     process_observation_complete: bool = False
     process_events_lost: int = Field(0, ge=0)
     processes_truncated: bool = False
-    processes: list[WorkerProcessObservation] = Field(
-        default_factory=list,
-        max_length=4096,
-    )
+    processes: list[WorkerProcessObservation] = Field(default_factory=list, max_length=4096)
 
     def _check_process_references(self, call_seqs: list[int]) -> None:
         """Refuse process rows that do not match the tool calls they name."""

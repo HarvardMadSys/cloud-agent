@@ -12,8 +12,8 @@ from cloud_agent.domain.cursors import cursor_scope, encode_cursor
 from cloud_agent.domain.thread_stats import TOKEN_KEY_GROUPS
 from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
 from cloud_agent.ports.admin_queries import AdminRunQueries
-from cloud_agent.schemas import AttemptResources, ProcessObservation, ToolCallResources
 from cloud_agent.schemas.admin_observability import AdminRun, AdminRunList, RunCursor, RunFilters
+from cloud_agent.schemas.resources import AttemptResources, ProcessObservation, ToolCallResources
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.server_names import server_name_sql
 from cloud_agent.storage.repositories.admin._common import filter_values, read_view

@@ -1,10 +1,4 @@
-"""What a failed attempt at an administrator's sandbox deletion leads to.
-
-The deletion worker reports a failure, and the store records it under the
-request's claim. Whether the request is tried again, when, and what the
-administrator reads is decided here, from what the locked row says, so the
-store only locks, reads and writes.
-"""
+"""What a failed attempt at an administrator's sandbox deletion leads to."""
 
 from __future__ import annotations
 
@@ -19,8 +13,7 @@ DELETION_RETRY_WINDOW_SECONDS = 24 * 60 * 60
 DELETION_RETRY_BASE_SECONDS = 60
 DELETION_RETRY_MAX_SECONDS = 60 * 60
 
-#: The retry classes a worker may name. Anything else is treated as needing
-#: an administrator.
+#: Any other class is treated as needing an administrator.
 RETRY_CLASSES = frozenset({"transient", "permanent", "operator_action"})
 
 _TERMINAL_REASONS = {
@@ -42,9 +35,7 @@ class DeletionFailure:
     window_open: bool
     #: Whether the worker asks for a pending request to stay pending.
     retain_pending: bool
-    #: The retry class the worker reported, if any.
     retry_class: str | None
-    #: The worker's error text.
     error: str
 
 
@@ -61,7 +52,6 @@ class DeletionDecision:
     retry_stopped: bool
     #: Seconds until the scheduled retry; ``None`` when none is scheduled.
     delay_seconds: float | None
-    #: The error stored for, and shown to, the administrator.
     error: str
     #: Why automatic handling ended, or ``None`` while a retry is scheduled.
     terminal_reason: str | None
@@ -70,10 +60,9 @@ class DeletionDecision:
 def decide_deletion_failure(failure: DeletionFailure) -> DeletionDecision:
     """Decide whether a failed deletion is retried, and what is recorded.
 
-    An archived request, or a pending one the worker asks to keep, is retried
-    automatically when its failure is ``transient`` and the budget and window
-    allow. Otherwise it keeps its state with automatic retries stopped, for an
-    administrator to resume; any other request becomes ``failed``.
+    An archived request, or a pending one the worker asks to keep, is retried when its failure is
+    ``transient`` and the budget and window allow; otherwise it stops until an administrator resumes
+    it. Any other request becomes ``failed``.
     """
     retry_requested = failure.deletion_state == "archived" or failure.retain_pending
     retry_class = failure.retry_class if failure.retry_class in RETRY_CLASSES else "operator_action"
@@ -121,15 +110,3 @@ def decide_deletion_failure(failure: DeletionFailure) -> DeletionDecision:
         error=final_error,
         terminal_reason=terminal_reason,
     )
-
-
-__all__ = [
-    "DELETION_RETRY_BASE_SECONDS",
-    "DELETION_RETRY_MAX_ATTEMPTS",
-    "DELETION_RETRY_MAX_SECONDS",
-    "DELETION_RETRY_WINDOW_SECONDS",
-    "RETRY_CLASSES",
-    "DeletionDecision",
-    "DeletionFailure",
-    "decide_deletion_failure",
-]

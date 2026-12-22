@@ -31,7 +31,7 @@ from cloud_agent.storage._sql.goals import (
     arm_goal_wakeup,
 )
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
-from cloud_agent.storage._sql.jobs import JOB_SELECT, SESSION_DELETE_BLOCK_SQL, read_job
+from cloud_agent.storage._sql.jobs import JOB_SELECT, SESSION_FORKING_SQL, read_job
 from cloud_agent.storage._sql.mcp import write_mcp_bindings
 from cloud_agent.storage._sql.pending_messages import PAUSE_QUEUE_SQL
 from cloud_agent.storage._sql.queued_turns import require_queue_room
@@ -48,9 +48,6 @@ from cloud_agent.task_titles import fallback_title
 
 if TYPE_CHECKING:
     from cloud_agent.schemas.goals import GoalInput
-
-#: The refusal for each reason ``SESSION_DELETE_BLOCK_SQL`` can give.
-_DELETE_BLOCKS = {"fork_in_progress": SelectedSessionForking}
 
 
 async def _lock_with_side_chats(
@@ -339,22 +336,15 @@ class PostgresConversationCommands(ConversationCommands):
             if locked is None:
                 raise SelectedSessionsNotFound
             thread_ids = locked
-            blocked = await conn.fetchrow(
+            if await conn.fetchval(
                 f"""
-                WITH selected AS (
-                    SELECT id AS session_id, archived_at FROM agent_threads
-                    WHERE id = ANY($1::text[]) AND user_id = $2
-                ), checked AS (
-                    SELECT t.session_id, {SESSION_DELETE_BLOCK_SQL} AS reason
-                    FROM selected t
+                SELECT EXISTS (
+                    SELECT 1 FROM unnest($1::text[]) AS t(session_id) WHERE {SESSION_FORKING_SQL}
                 )
-                SELECT reason FROM checked WHERE reason IS NOT NULL ORDER BY session_id LIMIT 1
                 """,
                 thread_ids,
-                user_id,
-            )
-            if blocked is not None:
-                raise _DELETE_BLOCKS[blocked["reason"]]
+            ):
+                raise SelectedSessionForking
             await conn.execute(
                 "UPDATE agent_threads SET deleted_at = NOW() "
                 "WHERE id = ANY($1::text[]) AND user_id = $2",

@@ -127,24 +127,16 @@ const servers = {
 function aggregate(runs: number) {
   return {
     run_count: runs,
-    attempt_count: runs,
     totals: {
-      calls: null,
       tokens_in: runs * 40_000,
       tokens_out: runs * 1_000,
       cache_read: null,
       cache_write: null,
       reasoning: null,
-      spent_usd: null,
     },
     unknown_rows: null,
-    estimated_calls: 0,
-    oldest_queried_at: iso(now),
-    runs_with_snapshot: runs,
-    missing_attempts: 0,
     status_counts: { available: runs, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
-    refreshing_runs: 0,
   };
 }
 
@@ -158,11 +150,6 @@ const byUser = {
 };
 
 const usage = {
-  schema_version: 2,
-  source: 'runtime_reported',
-  finalized: false,
-  selection: {},
-  generated_at: iso(now),
   summary: aggregate(15),
   days: [],
   by_user: byUser,

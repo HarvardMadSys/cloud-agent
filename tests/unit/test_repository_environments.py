@@ -56,12 +56,7 @@ def test_phase_override_replaces_global_definition_before_filtering():
 
 
 def test_a_binding_keeps_replaced_runtime_secrets_for_masking():
-    """A refresh that removed the last runtime Secret leaves only its history.
-
-    The claim, snapshot and terminal paths drop a binding that is not
-    required, and with it the only copy of the values earlier turns may have
-    written into the workspace.
-    """
+    """A refresh that removed the last runtime Secret leaves only its history."""
     bound = BoundEnvironment(
         binding_id="bound",
         runtime_variables=[],
@@ -381,7 +376,6 @@ async def test_environment_repository_reads_without_app_installation_and_never_w
     )
     result = await environment_source.script_suggestions("owner/public", None, credentials)
     assert result["commit"] == "a" * 40
-    assert result["requires_choice"] is True
     assert {s["file"] for s in result["suggestions"]} == {"uv.lock", "package-lock.json"}
     assert all("Authorization" not in r.headers for r in requests)
     assert all(
@@ -681,7 +675,7 @@ async def test_repository_metadata_is_never_read_from_an_unusable_github_api(mon
 
 def test_environment_config_is_always_available_despite_legacy_flag(monkeypatch):
     from cloud_agent import settings
-    from cloud_agent.schemas import AgentConfigResponse
+    from cloud_agent.schemas.config import AgentConfigResponse
 
     monkeypatch.setenv("AGENT_REPOSITORY_ENVIRONMENTS_ENABLED", "false")
     settings.reset_settings()

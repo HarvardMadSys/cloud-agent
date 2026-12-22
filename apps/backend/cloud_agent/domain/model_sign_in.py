@@ -1,38 +1,12 @@
 """Signing in at a model provider for a key: what an operator configures.
 
-A deployment may name one model provider where an owner can create an
-account, or sign in to the one they already have, and come back with an API
-key of their own. The browser goes to the provider's authorization page, which
-runs the provider's own sign-up or sign-in and asks the owner to approve a key
-for this service; the provider sends the browser back with a one-time code,
-and the control plane exchanges that code, with the PKCE verifier only it
-holds, for a key on the owner's provider account (OpenRouter's PKCE key flow
-is the model). The key is saved as one of the owner's own model connections,
-verified like any other (``application.model_sign_in``).
+The browser goes to the provider's authorization page, and the control plane exchanges the one-time
+code, with a PKCE verifier, for the owner's own key, saved as one of their model connections
+(``application.model_sign_in``). It signs no one in here and decides no admission (AGENTS.md § 5).
+With a needed setting empty or unusable there is no offer and the routes refuse.
 
-This is a way to *obtain* the owner's own key, nothing more. It signs no one in
-to this service, decides no admission, grants nothing per turn and supplies no
-model catalog (AGENTS.md § 5): the provider never learns who the owner is here,
-and this service learns nothing about the owner there except the key.
-
-The settings are all-or-nothing: with any of them empty there is no offer, and
-the routes refuse. Each value is held to the rule the flow applies to it, so a
-value that saves is one that works.
-
-The application secret is apart from them and optional: sign-in works without
-it. It is what the provider is sent with a request so that it can tell this
-deployment's requests from any other holder of the owner's key
-(``application.model_sign_in_secret``).
-
-A provider may instead make the owner's account itself, so that setting up is
-one click and the owner never leaves this service: the account creation URL,
-on the Base URL's own origin, answers the application secret, this
-deployment's host and a random handle that stands for the owner with a key
-(``application.model_sign_in``). It replaces the authorization page and the
-key exchange, which are then not needed, and it needs the secret: with the
-URL set but the secret unset, or on another origin, there is no offer. The
-provider still learns nothing about who the owner is here: the handle is
-random, made for this and kept only to come back to the same account
+With an account creation URL the provider instead makes the owner's account in one click, answering
+the application secret and a random handle that stands for the owner
 (``docs/agents/specs/2026-12-07-model-provider-accounts.md``).
 """
 
@@ -55,8 +29,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 CATEGORY = "Model sign-in"
-#: The web app's page the provider sends the browser back to, under the web
-#: app URL. The operator registers ``<web app URL>`` + this with the provider.
+#: The web app's page the provider sends the browser back to; the operator registers it.
 CALLBACK_PATH = "/settings/models/connected"
 
 KEY_NAME = "model_sign_in.name"
@@ -69,11 +42,13 @@ KEY_ACCOUNT_URL = "model_sign_in.account_url"
 
 
 def split_models(value: str) -> list[str]:
-    """The model ids a saved value lists: separated by commas, spaces or new lines."""
+    """The model ids a saved value lists."""
     return [item for item in value.replace(",", " ").split() if item]
 
 
-def _empty_or(cleaner: Callable[[str], object]) -> Callable[[str], bool]:
+def empty_or(cleaner: Callable[[str], object]) -> Callable[[str], bool]:
+    """A setting check: empty, or a value ``cleaner`` takes."""
+
     def check(value: str) -> bool:
         if not value.strip():
             return True
@@ -92,7 +67,6 @@ def _header_value(value: str) -> bool:
 
 
 def _no_fragment(value: str) -> bool:
-    """Parameters are appended to this URL, so it may not end in a fragment."""
     return "#" not in value
 
 
@@ -107,7 +81,7 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
             "section is filled in."
         ),
         guide="operations.md#signing-in-at-a-provider-for-a-key",
-        check=_empty_or(clean_name),
+        check=empty_or(clean_name),
         hint="1 to 64 characters.",
     ),
     Setting(
@@ -165,7 +139,7 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
             "are not offered sign-in."
         ),
         guide="operations.md#signing-in-at-a-provider-for-a-key",
-        check=_empty_or(clean_base_url),
+        check=empty_or(clean_base_url),
         hint="An https:// address on port 443, without a query.",
     ),
     Setting(
@@ -177,7 +151,7 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
             "Model ids the new connection lists, comma-separated. Each is checked with the new key."
         ),
         guide="operations.md#signing-in-at-a-provider-for-a-key",
-        check=_empty_or(lambda value: clean_models(split_models(value))),
+        check=empty_or(lambda value: clean_models(split_models(value))),
         hint="1 to 16 model ids.",
     ),
     Setting(
@@ -203,9 +177,8 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
 class SignInProvider:
     """A provider fully configured for sign-in, its values already checked.
 
-    ``account_url`` is set when the provider makes the owner's account itself,
-    in one click; ``authorize_url`` and ``key_url`` are then empty, and set
-    otherwise.
+    With ``account_url`` the provider makes the owner's account in one click, and ``authorize_url``
+    and ``key_url`` are empty.
     """
 
     name: str
@@ -217,7 +190,7 @@ class SignInProvider:
 
     @property
     def creates_account(self) -> bool:
-        """Whether setting up is one click, with the account made by the provider."""
+        """Whether the provider makes the account in one click."""
         return bool(self.account_url)
 
 
@@ -225,30 +198,24 @@ class SignInProvider:
 class ModelAccountClaim:
     """One setup's hold on an owner's account setup at a provider that makes accounts.
 
-    ``handle`` stands for the owner at the provider. ``until`` is when the hold
-    ends, and also what tells it apart: a later setup can take the owner's
-    claim only after this one ended, so its ``until`` is a later one. Giving a
-    claim back names its ``until``, so a setup that outlived its own claim
-    leaves the next setup's in place.
+    ``handle`` stands for the owner at the provider. A claim is given back by its ``until``, so a
+    setup that outlived its own claim leaves the next setup's in place.
     """
 
     handle: str
     until: datetime
 
 
-def _plain_https(url: str) -> bool:
+def plain_https(url: str) -> bool:
+    """Whether ``url`` is an https:// URL with a host and neither query nor fragment."""
     parts = urlsplit(url)
     return (
         parts.scheme == "https" and bool(parts.hostname) and not parts.query and not parts.fragment
     )
 
 
-def _origin(url: str) -> tuple[str, int] | None:
-    """The host and port of an HTTPS URL with no credentials in it; ``None`` otherwise.
-
-    As ``application.model_sign_in_secret`` reads an origin, so that an account
-    URL offered here is one the secret is sent to.
-    """
+def https_origin(url: str) -> tuple[str, int] | None:
+    """The host and port of an HTTPS URL with no credentials in it; ``None`` otherwise."""
     try:
         parts = urlsplit(url)
         port = parts.port or 443
@@ -262,13 +229,13 @@ def _origin(url: str) -> tuple[str, int] | None:
 def configured_provider(values: Mapping[str, str]) -> SignInProvider | None:
     """The configured provider, or ``None`` while a needed setting is empty or unusable.
 
-    The name, Base URL and models are always needed. With an Account creation
-    URL the provider makes the account: the URL must be plain HTTPS on the Base
-    URL's origin and the Application secret set, or nothing is offered (an
-    operator who set it meant one click, not a fallback to the trip). Without
-    one, the authorization page and key exchange URLs are needed.
+    An account creation URL must be on the Base URL's origin and needs the application secret;
+    without one, the authorization page and key exchange URLs are needed.
     """
-    raw = {key: str(values.get(key) or "").strip() for key in (*_KEYS, KEY_SECRET)}
+    raw = {
+        setting.key: str(values.get(setting.key) or "").strip()
+        for setting in MODEL_SIGN_IN_SETTINGS
+    }
     if not all(raw[key] for key in (KEY_NAME, KEY_BASE_URL, KEY_MODELS)):
         return None
     try:
@@ -279,9 +246,9 @@ def configured_provider(values: Mapping[str, str]) -> SignInProvider | None:
         return None
     account_url = raw[KEY_ACCOUNT_URL]
     if account_url:
-        if not raw[KEY_SECRET] or not _plain_https(account_url):
+        if not raw[KEY_SECRET] or not plain_https(account_url):
             return None
-        if _origin(account_url) is None or _origin(account_url) != _origin(base_url):
+        if https_origin(account_url) is None or https_origin(account_url) != https_origin(base_url):
             return None
         return SignInProvider(
             name=name,
@@ -292,7 +259,7 @@ def configured_provider(values: Mapping[str, str]) -> SignInProvider | None:
             account_url=account_url,
         )
     for key in (KEY_AUTHORIZE_URL, KEY_KEY_URL):
-        if not raw[key] or not _plain_https(raw[key]):
+        if not raw[key] or not plain_https(raw[key]):
             return None
     return SignInProvider(
         name=name,
@@ -301,19 +268,3 @@ def configured_provider(values: Mapping[str, str]) -> SignInProvider | None:
         base_url=base_url,
         models=models,
     )
-
-
-_KEYS = (KEY_NAME, KEY_AUTHORIZE_URL, KEY_KEY_URL, KEY_BASE_URL, KEY_MODELS, KEY_ACCOUNT_URL)
-
-__all__ = [
-    "CALLBACK_PATH",
-    "CATEGORY",
-    "KEY_ACCOUNT_URL",
-    "KEY_BASE_URL",
-    "KEY_SECRET",
-    "MODEL_SIGN_IN_SETTINGS",
-    "ModelAccountClaim",
-    "SignInProvider",
-    "configured_provider",
-    "split_models",
-]

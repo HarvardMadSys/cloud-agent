@@ -213,7 +213,6 @@ async def owner_kept_logins(store: _Storage, *, user_id: str) -> list[dict[str, 
                     "runtime": vendor.runtime,
                     "agent": vendor.agent,
                     "account": vendor.account,
-                    "kept_at": row["updated_at"],
                 }
             )
     return kept

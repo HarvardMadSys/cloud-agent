@@ -383,7 +383,6 @@ test('the box eases its height over 160ms, and at once with reduced motion', asy
 
 const REPRODUCTION = {
   avatar: null,
-  focus_areas: [],
   suggestions: [
     {
       id: 'reproduction',

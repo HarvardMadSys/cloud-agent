@@ -1,28 +1,7 @@
-"""Dependencies the routers ask for.
-
-Two kinds arrive at this module:
-
-- **Wiring this service owns.** The job store, the source-control runtime
-  (GitHub App credentials and GitLab OAuth), the account directory and the
-  shared HTTP pool are all objects this repository builds; they are read off
-  ``app.state``. ``None`` is a working answer for the optional ones: a
-  deployment without a configured App is a supported shape, and the routes
-  already handle it. A configured App this process could not load is *not*
-  ``None``: see :func:`get_agent_app_credentials`. The attribute names
-  (``storage``, ``owners``, ``source_control``, ``http``) are the contract
-  with the lifespan.
-
-- **Identity and admin auth.** The browser credential is an account session,
-  a server-side row in this database carried in an ``HttpOnly`` cookie or as
-  a bearer of the session's own shape. Agent permissions are read from the
-  account on every protected request. The admin door is the deployment's
-  ``ADMIN_TOKEN``, a named admin token on the routes its scope allows
-  (:mod:`cloud_agent.api.admin_token_access`), or a session whose account
-  currently holds ``agent.admin``.
+"""Dependencies the routers ask for: what the lifespan put on ``app.state``, and authentication.
 
 **Every decision below fails closed.** An unset secret, an unreadable account
-store, an unconfigured store: each is a refusal, never a pass. That is the one
-property worth re-reading a diff of this file for.
+store, an unconfigured store: each is a refusal, never a pass.
 """
 
 from __future__ import annotations
@@ -41,7 +20,7 @@ from cloud_agent.accounts.directory import (
 )
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api.client_address import EDGE, forwarded_address, is_local
-from cloud_agent.api.errors import AgentConfigurationError, typed_error
+from cloud_agent.api.errors import AgentConfigurationError, error_detail, typed_error
 from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting, setting_env
@@ -68,67 +47,37 @@ if TYPE_CHECKING:
 
 
 class _Audited(Protocol):
-    """What recording an admin action reaches for: the assembly's audit port.
-
-    ``Storage`` has no top-level ``record_admin_action`` — it never had one
-    after #210 split the store into capabilities — so asking the assembly for
-    the method by name found nothing and the trail was skipped in silence.
-    Naming the one attribute this needs makes the mistake a type error.
-    """
+    """What recording an admin action reaches the store for."""
 
     audit: AuditRepository
 
 
-# ── Wiring this service owns ───────────────────────────────────────────
-
-# The providers that only read ``app.state`` are ``async def``. FastAPI awaits
-# a coroutine dependency on the event loop but sends a plain ``def`` one to its
-# threadpool: a thread hop, holding one of anyio's 40 tokens, for each such
-# provider on every request that depends on it. Code that calls one instead of
-# depending on it uses the plain ``def`` beside it (``app_storage``,
-# ``app_owner_directory``): called directly, an ``async def`` provider returns
-# a coroutine, not the value. The shared HTTP client has only the plain
-# ``def`` (``app_http_client``), since no route depends on it.
+# The providers that only read ``app.state`` are ``async def``: FastAPI runs a plain
+# ``def`` dependency in its threadpool. Code that calls one instead of depending on
+# it uses the plain ``def`` beside it.
 
 
 def app_storage(request: Request) -> Storage | None:
-    """What :func:`get_storage` hands a route, for a caller outside ``Depends``."""
+    """What :func:`get_storage` provides, for a caller outside ``Depends``."""
     return getattr(request.app.state, "storage", None)
 
 
 async def get_storage(request: Request) -> Storage | None:
-    """Dependency to obtain the assembled storage layer (if configured).
-
-    One provider for all sixteen capabilities, and not sixteen providers: a
-    handler takes this and annotates the Protocol naming the capabilities it
-    uses, so the narrowing is stated where the calls are, next to them.
-    """
+    """The assembled storage layer, if configured; a handler annotates the ports it uses."""
     return app_storage(request)
 
 
 class _NoDirectory:
-    """The directory of an application with no store: every question is refused.
+    """The directory of an application with no store: every question is a 503."""
 
-    Not a verdict on anyone: :class:`LocalDirectoryUnavailable` reads as 503,
-    so a request that needed an account is refused and one admitted by
-    ``ADMIN_TOKEN`` never asks.
-    """
-
-    async def agent_access(self, user_id: str) -> AgentAccessDecision:
+    async def _unavailable(self, user_id: str) -> Any:
         raise LocalDirectoryUnavailable("no account store is configured")
 
-    async def user_email(self, user_id: str) -> str:
-        raise LocalDirectoryUnavailable("no account store is configured")
-
-    async def user_name(self, user_id: str) -> str:
-        raise LocalDirectoryUnavailable("no account store is configured")
-
-    async def account_standing(self, user_id: str) -> str:
-        raise LocalDirectoryUnavailable("no account store is configured")
+    agent_access = user_email = user_name = account_standing = _unavailable
 
 
 def app_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
-    """What :func:`get_owner_directory` hands a route, for a caller outside ``Depends``."""
+    """What :func:`get_owner_directory` provides, for a caller outside ``Depends``."""
     owners = getattr(request.app.state, "owners", None)
     if owners is not None:
         return owners
@@ -142,111 +91,68 @@ def app_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
 
 
 async def get_owner_directory(request: Request) -> LocalOwnerDirectory | _NoDirectory:
-    """Dependency to obtain the account directory every owner check reads.
-
-    The lifespan installs it as ``app.state.owners``. An application that
-    did not (a test application with only a store) gets one over its store,
-    built once. With no store there is no account to admit: the directory it
-    gets refuses every question with 503 rather than admitting anyone.
-    """
+    """The account directory every owner check reads: the lifespan's, or one over the store."""
     return app_owner_directory(request)
 
 
 def app_http_client(request: Request) -> httpx.AsyncClient | None:
-    """The process's shared outbound connection pool.
-
-    Lent to calls that would otherwise open a client of their own. ``None`` in
-    a test application that has not set one: those callers then open a client
-    for the call.
-    """
+    """The process's shared outbound connection pool, if the lifespan set one."""
     return getattr(request.app.state, "http", None)
 
 
 async def get_work_signal(request: Request) -> WorkSignal | None:
-    """Dependency to obtain the signal idle hosts wait on.
-
-    ``None`` in a process that does not listen for work: the MCP relay, and a
-    test application that has not set one.
-    """
+    """The signal idle hosts wait on; ``None`` where nothing listens for work."""
     return getattr(request.app.state, "work_signal", None)
 
 
 async def get_job_event_signal(request: Request) -> JobEventSignal | None:
-    """Dependency to obtain the wake-ups owners' event streams wait on.
-
-    ``None`` where nothing listens for job events: the MCP relay, and a test
-    application that has not set one. Streams there read on a clock instead.
-    """
+    """The wake-ups owners' event streams wait on; without them, streams read on a clock."""
     return getattr(request.app.state, "job_event_signal", None)
 
 
 async def get_owner_change_signal(request: Request) -> OwnerChangeSignal | None:
-    """Dependency to obtain the per-owner change sets tabs' change streams read.
-
-    ``None`` where nothing listens for owner changes: the MCP relay, and a test
-    application that has not set one. Tabs there read on their own clocks.
-    """
+    """The per-owner change sets tabs' change streams read; ``None`` where nothing listens."""
     return getattr(request.app.state, "owner_change_signal", None)
 
 
 def get_mcp_decision_signal(request: Request) -> McpDecisionSignal | None:
-    """The wake-ups for tool calls the MCP relay holds for their owner's decision.
-
-    ``None`` where nothing listens for decisions: the main listener, which holds
-    no calls, and a test application that has not set one. A held call there
-    reads its row on a clock instead. A plain ``def``: the relay calls it, and
-    no route depends on it.
-    """
+    """The wake-ups for held MCP tool calls; ``None`` where nothing listens for decisions."""
     return getattr(request.app.state, "mcp_decision_signal", None)
 
 
 async def get_source_control(request: Request) -> SourceControlRuntime | None:
-    """Dependency to obtain the process's source-control runtime.
-
-    ``None`` in the MCP relay, which has no source-control work, and in a test
-    application that injects credentials through the dependencies below.
-    """
+    """The process's source-control runtime; ``None`` in the MCP relay."""
     return getattr(request.app.state, "source_control", None)
 
 
 def source_control_unavailable(provider: str) -> HTTPException:
-    """The answer while a configured provider cannot be loaded (issue #47).
+    """The 503 while a configured provider cannot be loaded; the reason is in the ERROR log.
 
-    503 with a retry hint, and nothing about why: the reason is an operator's
-    concern and is in the ERROR log. It must not read as "not configured" or
-    "no access" — both send the reader to fix something that is not broken.
+    It must not read as "not configured" or "no access", which nothing here can fix.
     """
     name = {"github": "GitHub", "gitlab": "GitLab"}.get(provider, provider)
     return HTTPException(
         status_code=503,
-        detail={
-            "error": {
-                "type": "source_control_unavailable",
-                "provider": provider,
-                "message": f"{name} is temporarily unavailable. Please try again shortly.",
-            }
-        },
+        detail=error_detail(
+            "source_control_unavailable",
+            f"{name} is temporarily unavailable. Please try again shortly.",
+            provider=provider,
+        ),
         headers={"Retry-After": str(int(number_setting("github_reload_interval_s")))},
     )
 
 
-# The source-control providers stay plain ``def``, on the threadpool: reading
-# one can reload its provider under a lock (after a settings change, or when a
-# failed GitHub App load is due again), and loading the App reads its key file
-# and signs with it.
+# Plain ``def``, on the threadpool: reading one can reload its provider under a lock.
 
 
 def get_agent_app_credentials(
     source_control: SourceControlRuntime | None = Depends(get_source_control),
 ) -> Any | None:
-    """Dependency to obtain the GitHub App credential minter (if configured).
+    """The GitHub App credential minter, if configured.
 
-    **Strict, and the default for that reason.** A configured App this process
-    could not load answers 503 before the handler runs: with ``None`` in hand
-    every caller would take the no-App path — the allowlist-only entitlement
-    check, the anonymous checkout — which is exactly the misreading issue #47
-    was about. A route that must still answer takes
-    :func:`get_github_app_state` instead, and says why.
+    A configured App that could not be loaded is a 503: ``None`` would send every
+    caller down the no-App path. A route that must still answer takes
+    :func:`get_github_app_state`.
     """
     if source_control is None:
         return None
@@ -259,17 +165,10 @@ def get_agent_app_credentials(
 def get_github_app_state(
     source_control: SourceControlRuntime | None = Depends(get_source_control),
 ) -> GitHubAppState:
-    """Dependency to obtain the App's credentials and load status, together.
+    """The App's credentials and load status in one reading, never a 503.
 
-    The lenient counterpart of :func:`get_agent_app_credentials`: ``None`` for
-    the credentials while the App is unavailable, never a 503. For the surfaces
-    that describe the state rather than act on it — the Integrations page, the
-    composer's config, a disconnect.
-
-    One reading, not two dependencies: read separately, a reload finishing in
-    between hands a route ``None`` beside ``ready``, and the page then says
-    GitHub is not configured. A test application with no runtime overrides
-    this, or gets an App that is not configured.
+    For surfaces that describe the state. Read separately, a reload in between could
+    pair ``None`` with ``ready``.
     """
     if source_control is None:
         return GitHubAppState(credentials=None, load_status="unconfigured")
@@ -279,12 +178,7 @@ def get_github_app_state(
 def get_agent_gitlab_oauth(
     source_control: SourceControlRuntime | None = Depends(get_source_control),
 ) -> Any | None:
-    """Dependency to obtain the configured GitLab.com OAuth client.
-
-    ``None`` when GitLab is unconfigured or failed to load, as before: GitLab is
-    not offered to connect, and it is never retried (see
-    :mod:`cloud_agent.source_control.source_control_runtime`).
-    """
+    """The GitLab.com OAuth client; ``None`` when unconfigured or not loaded."""
     return None if source_control is None else source_control.gitlab.client
 
 
@@ -292,11 +186,7 @@ def get_gitlab_load_status(
     source_control: SourceControlRuntime | None = Depends(get_source_control),
     gitlab_oauth: Any | None = Depends(get_agent_gitlab_oauth),
 ) -> LoadStatus:
-    """Dependency to obtain GitLab's load status.
-
-    Read beside the client without a shared snapshot, and safely: GitLab is
-    loaded once, so neither can change after startup.
-    """
+    """GitLab's load status, which cannot change after startup."""
     if source_control is not None:
         return source_control.gitlab.load_status
     return "ready" if gitlab_oauth is not None else "unconfigured"
@@ -305,14 +195,10 @@ def get_gitlab_load_status(
 # ── Agent permissions ──────────────────────────────────────────────────
 
 
-async def resolve_agent_access(
-    owners: Any, user_id: str, *, reject_unavailable_subject: bool = False
-) -> AgentAccessDecision:
+async def resolve_agent_access(owners: Any, user_id: str) -> AgentAccessDecision:
     """Read the account's current Agent permissions, with no session or role fallback.
 
-    An account that cannot sign in (unknown, unverified, suspended, deleted)
-    answers as a denial, or a 403 where ``reject_unavailable_subject`` asks
-    for one. A store that cannot answer is 503: no verdict, so no admission.
+    An account that cannot sign in is a denial; a store that cannot answer is a 503.
     """
     try:
         decision = AgentAccessDecision.model_validate(await owners.agent_access(user_id))
@@ -321,8 +207,6 @@ async def resolve_agent_access(
         return decision
     except OwnerDirectoryError as exc:
         if exc.status_code == 403 and exc.error_type == "subject_unavailable":
-            if reject_unavailable_subject:
-                raise HTTPException(status_code=403, detail="This account cannot sign in.") from exc
             return AgentAccessDecision(user_id=user_id, allowed=False, permissions=[])
     except ValueError:
         pass
@@ -340,11 +224,8 @@ async def require_agent_access(
     owners: Any, user_id: str, permission: str = "agent.use"
 ) -> AgentAccessDecision:
     """Require an explicit current permission before accessing Agent data."""
-    return _permitted(await resolve_agent_access(owners, user_id), permission)
+    decision = await resolve_agent_access(owners, user_id)
 
-
-def _permitted(decision: AgentAccessDecision, permission: str) -> AgentAccessDecision:
-    """Return ``decision`` if it grants ``permission``; refuse the request otherwise."""
     if not decision.permits(permission):
         raise HTTPException(
             status_code=403,
@@ -357,44 +238,27 @@ def _permitted(decision: AgentAccessDecision, permission: str) -> AgentAccessDec
     return decision
 
 
-#: The namespace :func:`cloud_agent.tokens.mint_worker_token` mints into. Kept
-#: as a literal rather than imported, because the token module's prefix is
-#: private; ``test_the_agent_token_prefix_still_matches_what_tokens_mints``
-#: fails the moment the two drift.
+#: The prefix :func:`cloud_agent.tokens.mint_worker_token` mints; a test pins the two.
 AGENT_TOKEN_PREFIX = "ajt."
-
 
 ENV_ADMIN_TOKEN = "ADMIN_TOKEN"
 
-#: Off by default. An ``X-Forwarded-For`` header is caller-controlled input
-#: except for the entry a proxy this deployment trusts wrote into it, so
-#: believing it without being told to would let anyone write any address into
-#: the audit trail.
+#: Off by default: ``X-Forwarded-For`` is the caller's input except for the entry a
+#: trusted proxy wrote into it.
 ENV_TRUST_PROXY_HEADERS = "AGENT_TRUST_PROXY_HEADERS"
 
 
 def looks_like_agent_token(api_key: str | None) -> bool:
-    """Whether a credential should be resolved as a worker token.
-
-    Structural, not a validation: it selects which authenticator a credential
-    reaches, so that an expired session stays a session failure instead of
-    being retried as something else.
-    """
+    """Whether a credential has a worker token's shape; not a validation."""
     return bool(api_key and api_key.startswith(AGENT_TOKEN_PREFIX))
 
 
-#: Seconds an enrolled host is told to wait while the signing key is empty. An
-#: operator has to act, so its claims, which honour this, come no more often
-#: than its heartbeats.
+#: An operator has to act, so a waiting host's claims come no more often than its heartbeats.
 HOST_KEY_RETRY_AFTER_SECONDS = 30
 
 
 def credentials_unverifiable(kind: str, *, retry_after: int = RETRY_AFTER_SECONDS) -> HTTPException:
-    """The 503 for a ``kind`` credential while the deployment has no signing key.
-
-    Nothing is authorized. It is a 503 because the fault is the deployment's:
-    the credential may be good, and works again once the same key is back.
-    """
+    """The 503 for a ``kind`` credential, possibly good, while the deployment has no signing key."""
     return typed_error(
         503,
         "credentials_unverifiable",
@@ -404,10 +268,9 @@ def credentials_unverifiable(kind: str, *, retry_after: int = RETRY_AFTER_SECOND
 
 
 def bearer_token(authorization: str | None, *, any_case: bool = False) -> str | None:
-    """Return the bearer credential in an ``Authorization`` header, if any.
+    """The bearer credential in an ``Authorization`` header, if any.
 
-    The scheme is ``Bearer`` exactly, except with ``any_case``, for the relays
-    a CLI in a sandbox calls with a header it spells itself.
+    ``any_case`` is for the relays a CLI in a sandbox calls with a header it spells itself.
     """
     scheme, _, credential = (authorization or "").partition(" ")
     if scheme != "Bearer" and not (any_case and scheme.lower() == "bearer"):
@@ -415,21 +278,20 @@ def bearer_token(authorization: str | None, *, any_case: bool = False) -> str | 
     return credential.strip() or None
 
 
-# ── Identity ───────────────────────────────────────────────────────────
-
-
 async def get_current_user(
     request: Request,
     authorization: str | None = Header(None),
     storage: Any = Depends(get_storage),
 ) -> dict[str, Any]:
-    """Verify the account session a request presents.
+    """Verify the account session a request presents."""
+    owner = await local_session_owner(request, authorization, storage)
+    if owner is not None:
+        return {"user_id": owner.account.id, "authenticated": True}
+    from cloud_agent.accounts.session_cookie import presented_local_token
 
-    Agent permissions are resolved separately on every protected request; see
-    :func:`local_session_owner` for the session itself. ``storage`` is the
-    store the session is read from; a direct caller passes the request's own.
-    """
-    return await _local_current_user(request, authorization, storage)
+    if presented_local_token(request.cookies, bearer_token(authorization)) is None:
+        raise HTTPException(status_code=401, detail="Missing authentication token.")
+    raise HTTPException(status_code=401, detail="Invalid authentication token.")
 
 
 async def verify_admin_access(
@@ -438,36 +300,28 @@ async def verify_admin_access(
     owners: Any = Depends(get_owner_directory),
     storage: Any = Depends(get_storage),
 ) -> str:
-    """Authenticate the recovery token, a named admin token or a current Agent administrator.
+    """Admit ``ADMIN_TOKEN``, a named admin token its scope allows, or an ``agent.admin`` session.
 
-    ``ADMIN_TOKEN`` is the operator's recovery door, and every use of it is
-    recorded. A named admin token (``caat1.``) acts as ``token:<id>`` on the
-    routes its scope allows, while its owner is an administrator. A browser
-    session needs its account's current ``agent.admin`` for reads and writes
-    alike.
+    ``ADMIN_TOKEN`` is the operator's recovery door, and every use of it is recorded.
     """
     from cloud_agent.accounts.tokens import looks_like_admin_token
     from cloud_agent.api import admin_token_access
 
     presented = bearer_token(authorization)
     configured = (os.environ.get(ENV_ADMIN_TOKEN) or "").strip()
-    # Bytes, not text: ``compare_digest`` raises on a non-ASCII ``str``, and a
-    # header value is whatever latin-1 the caller sent. A refusal, not a 500.
+    # Bytes: ``compare_digest`` raises on a non-ASCII ``str``.
     if configured and presented and hmac.compare_digest(presented.encode(), configured.encode()):
         await admin_token_access.note_shared_token_use(request, storage)
         return SHARED_ADMIN_TOKEN_ACTOR
     if looks_like_admin_token(presented):
         return await admin_token_access.admit_named_token(request, presented, owners, storage)
-    return await _local_admin(request, authorization, owners, storage)
+    user = await get_current_user(request, authorization, storage)
+    await require_agent_access(owners, user["user_id"], "agent.admin")
+    return f"admin:{user['user_id']}"
 
 
-# ── Account sessions ───────────────────────────────────────────────────
-
-
-#: The account a tab is showing. A request naming one is refused with 409
-#: ``account_switched`` once the browser's active account is another, so a tab
-#: left open on one account never acts as the next. Streams, which cannot set
-#: a header, name it in the query instead.
+#: The account a tab is showing: a request is refused with 409 once the browser's
+#: active account is another. Streams, which cannot set a header, use the query.
 LOCAL_ACCOUNT_HEADER = "x-agent-account"
 LOCAL_ACCOUNT_QUERY = "agent_account"
 
@@ -486,16 +340,10 @@ def pinned_local_account(request: Request) -> str | None:
 async def local_session_owner(
     request: Request, authorization: str | None, storage: Any = None
 ) -> SessionOwner | None:
-    """The live account session a request presents, read from this database.
+    """The live account session a request presents, by cookie or a bearer of its shape.
 
-    The session cookie, or a bearer of the session's shape; anything else
-    finds nothing. Either names a browser, and the request acts as its active
-    account (or the account it pins, which must be the active one). One read per request: the answer is kept on the
-    request, never across requests.
-
-    Raises:
-        HTTPException: 503 when the session store cannot be read; 409
-            ``account_switched`` when the request pins another account.
+    One read per request. 503 when the store cannot be read; 409 ``account_switched``
+    when the request pins an account that is not the browser's active one.
     """
     from cloud_agent.accounts.session_cookie import presented_local_token
 
@@ -510,21 +358,15 @@ async def local_session_owner(
     return owner
 
 
-def _account_switched() -> HTTPException:
-    return typed_error(
-        409, "account_switched", "This browser switched to another account. Reload to continue."
-    )
-
-
 async def _read_local_session(
     request: Request, token: str, storage: Any = None
 ) -> SessionOwner | None:
     from cloud_agent.accounts.config import LocalAuthNotConfigured
-    from cloud_agent.accounts.tokens import browser_hash, looks_like_browser_token
+    from cloud_agent.accounts.tokens import browser_hash, looks_like_session_token
     from cloud_agent.domain.accounts import may_sign_in
     from cloud_agent.ports.accounts import SessionOwner
 
-    if not looks_like_browser_token(token):
+    if not looks_like_session_token(token):
         return None
     storage = require_store(storage if storage is not None else app_storage(request))
     try:
@@ -534,7 +376,11 @@ async def _read_local_session(
         if browser is not None:
             pinned = pinned_local_account(request)
             if pinned is not None and pinned != browser.active_account_id:
-                raise _account_switched()
+                raise typed_error(
+                    409,
+                    "account_switched",
+                    "This browser switched to another account. Reload to continue.",
+                )
             member = browser.member(browser.active_account_id)
             if member is not None and member.session_live:
                 owner = SessionOwner(
@@ -555,7 +401,6 @@ async def _read_local_session(
         raise HTTPException(
             status_code=503,
             detail="Cannot confirm your session; try again shortly.",
-            # The same retry hint as every other answer a database restart gets.
             headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
         ) from None
     if owner is None or not may_sign_in(owner.account):
@@ -563,43 +408,13 @@ async def _read_local_session(
     return owner
 
 
-async def _local_current_user(
-    request: Request, authorization: str | None, storage: Any = None
-) -> dict[str, Any]:
-    owner = await local_session_owner(request, authorization, storage)
-    if owner is not None:
-        return {"user_id": owner.account.id, "authenticated": True}
-    from cloud_agent.accounts.session_cookie import presented_local_token
-
-    if presented_local_token(request.cookies, bearer_token(authorization)) is None:
-        raise HTTPException(status_code=401, detail="Missing authentication token.")
-    raise HTTPException(status_code=401, detail="Invalid authentication token.")
-
-
 async def require_local_admission(request: Request, user_id: str) -> None:
     """Refuse an identity-only route to an account without ``agent.use``."""
     await require_agent_access(app_owner_directory(request), user_id)
 
 
-async def _local_admin(
-    request: Request, authorization: str | None, owners: Any, storage: Any = None
-) -> str:
-    """Admit a session whose account currently holds ``agent.admin``."""
-    user = await _local_current_user(request, authorization, storage)
-    await require_agent_access(owners, user["user_id"], "agent.admin")
-    return f"admin:{user['user_id']}"
-
-
-# ── The admin audit trail ──────────────────────────────────────────────
-
-
 def _believes_forwarded(peer: str) -> bool:
-    """Whether the proxy at ``peer`` is one whose ``X-Forwarded-For`` is believed.
-
-    Every peer with ``AGENT_TRUST_PROXY_HEADERS`` on; otherwise only the
-    shipped edge, which is on the deployment's own network, so a peer
-    elsewhere is never looked up (:mod:`cloud_agent.api.client_address`).
-    """
+    """Whether to believe ``X-Forwarded-For`` from ``peer``: the shipped edge, or any if told to."""
     if (setting_env(ENV_TRUST_PROXY_HEADERS) or "").strip().lower() in ("1", "true", "yes"):
         return True
     address = forwarded_address(peer)
@@ -607,34 +422,14 @@ def _believes_forwarded(peer: str) -> bool:
 
 
 def get_client_ip(request: Request) -> str:
-    """Return the best-effort originating client IP for a request.
+    """The best-effort originating client IP of a request.
 
-    The socket peer, unless it is a proxy whose ``X-Forwarded-For`` is
-    believed: the shipped edge, which overwrites the header with the address
-    it derived, or, with ``AGENT_TRUST_PROXY_HEADERS`` on, any peer at all.
-    Believing the header from anyone else would let any caller write any
-    address into the audit trail and choose its abuse-limit windows, which is
-    worse than recording the proxy's address honestly.
-
-    Even then only the **rightmost** entry is believed: it is the one the
-    nearest proxy wrote, whether that proxy overwrites the header or appends
-    to it. Everything to its left arrived from the caller, and an appending
-    proxy such as nginx's ``$proxy_add_x_forwarded_for`` passes it through
-    verbatim, so the leftmost entry is whatever the caller typed. Repeated
-    header lines count as one list in order: HAProxy appends a line of its own
-    rather than editing the caller's, and the first line is then all theirs.
-
-    The entry is read as an address. A port some proxies write after it (Azure
-    Application Gateway does, by default) is dropped, the address is recorded
-    in one spelling, and an entry that names no address records the socket
-    peer. The address keys the per-address sign-in, sign-up and code limits,
-    and kept as written, each new connection of one caller, or any text at
-    all, would get windows of its own.
-
-    ``X-Real-IP`` is never read. The setting says which header the proxy
-    writes; falling back to another one would believe a header the proxy may
-    pass through untouched, so a request without ``X-Forwarded-For`` records
-    the socket peer.
+    The socket peer, unless it is a proxy whose ``X-Forwarded-For`` is believed.
+    Only the **rightmost** entry then counts, repeated header lines joined in order:
+    the nearest proxy wrote it, and everything to its left arrived from the caller.
+    It is normalized as an address, since it keys the per-address sign-in limits, and
+    one that names no address falls back to the peer. ``X-Real-IP`` is never read: the
+    proxy may pass it through untouched.
     """
     client = getattr(request, "client", None)
     peer = getattr(client, "host", None) or "unknown"
@@ -650,43 +445,16 @@ async def log_admin_action(
     store: _Audited | None,
     admin_ip: str,
     action: str,
-    target_user_id: str | None = None,
     details: dict[str, Any] | None = None,
     success: bool = True,
     *,
     actor_id: str,
 ) -> None:
-    """Append one admin action to this service's audit trail.
+    """Append one admin action to the audit trail; ``details`` must never hold a credential.
 
-    Rows go to the ``agent_admin_audit_log`` table, created with the rest of the schema by
-    ``apps/backend/migrations/versions/0141_schema_baseline.py``. The
-    actions logged here revoke a machine's credential, retarget every future
-    claim and remove hosts from the pool; a service that owns that surface and
-    keeps no record of who used it has no answer to the only question asked
-    after an incident.
-
-    **Never raises, and never undoes the action it is recording.** The write
-    has already happened by the time this is called, so a failure here is
-    logged and swallowed: turning an audit-write failure into a 500 would tell
-    the operator their drain failed when it did not.
-
-    Args:
-        store: The agent job store, or ``None`` on a deployment with no
-            database. The row goes through ``store.audit``, the capability
-            ``Storage`` exposes; #210 removed the top-level method this used to
-            look for, and the lookup kept answering "no such method" to a store
-            that had one, so nothing was recorded at all.
-        admin_ip: Best-effort caller address, from :func:`get_client_ip`.
-        action: Dotted action name, e.g. ``agent.runner_host.drain``.
-        actor_id: The authenticated administrator, from ``verify_admin_access``
-            — the answer to "who", which the address alone never was.
-        target_user_id: The user acted upon, where there is one.
-        details: Structured context. Never a credential — this trail is read by
-            more people than hold the things it would otherwise contain.
-        success: Whether the action succeeded.
+    **Never raises.** The action has already happened, so a failed audit write must
+    not report it as failed.
     """
-    from cloud_agent.logging_utils import get_logger
-
     if store is None:
         return
     try:
@@ -694,7 +462,6 @@ async def log_admin_action(
             action=action,
             actor_id=actor_id,
             admin_ip=admin_ip,
-            target_user_id=target_user_id,
             details=details,
             success=success,
         )
@@ -707,25 +474,7 @@ async def log_admin_action(
 
 
 def require_store(store: _StoreT | None) -> _StoreT:
-    """Return the store or fail with a clear 503 when the DB is absent.
-
-    Shared by the surfaces that answer with this shape. A router that answers
-    with a different refusal keeps its own, so no response body changes.
-    """
+    """Return the store, or fail with a 503 when there is no database."""
     if store is None:
         raise typed_error(503, "unavailable", "Agent jobs require a configured database.")
-    return store
-
-
-def require_jobs_store(store: _StoreT | None) -> _StoreT:
-    """Return the store or 503 — agent jobs are an optional deployment part.
-
-    :func:`require_store` for the routes that manage and serve the runner hosts,
-    whose refusal is a plain sentence rather than a typed error.
-    """
-    if store is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Agent jobs are not configured for this deployment.",
-        )
     return store

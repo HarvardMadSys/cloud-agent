@@ -1,13 +1,4 @@
-"""The Context view builds a model only for the points it returns, and answers as before.
-
-A conversation's view walks every request of every attempt: its turns, peak,
-compactions and largest changes cover them all. It returns only the latest
-``MAX_VIEW_POINTS`` requests, so a model is built only for those, its peak and
-its latest. The seeded conversation below is reduced by the real profile
-reducer; its view must assemble to the JSON recorded before the view stopped
-building a model per request (``tests/fixtures/context_view_points.json``,
-written by :func:`record`).
-"""
+"""The Context view builds a model only for the points it returns, and answers as before."""
 
 from __future__ import annotations
 
@@ -234,10 +225,7 @@ def _view(monkeypatch: pytest.MonkeyPatch, cut: int | None) -> context_view.Thre
 
 
 def record() -> None:
-    """Write the conversation's view to the fixture: a line per field and per list item.
-
-    ``uv run python -c "from tests.unit.test_context_view_points import record; record()"``
-    """
+    """Write the conversation's view to the fixture: a line per field and per list item."""
     jobs, attempts = _conversation()
     view = assemble_thread_context(thread_id="th", generated_at=T0, jobs=jobs, attempts=attempts)
     fields = []
@@ -256,11 +244,7 @@ def _recorded() -> dict[str, Any]:
 
 
 def test_the_view_is_the_json_recorded_before_points_were_built_lazily(monkeypatch):
-    """Every field of every point, turn, compaction and change, as recorded.
-
-    With the cut inside an attempt, only the list and its omitted count
-    change, and the conversation keeps the cases a lazy build could get wrong.
-    """
+    """Every field of every point, turn and compaction, as recorded."""
     whole = _view(monkeypatch, None)
     recorded = _recorded()
 
@@ -279,18 +263,12 @@ def test_the_view_is_the_json_recorded_before_points_were_built_lazily(monkeypat
     assert json.loads(view.model_dump_json()) == {
         **recorded,
         "requests": recorded["requests"][omitted:],
-        "coverage": {**recorded["coverage"], "points_omitted": omitted},
     }
     assert view.coverage.main_requests == 27
     assert [point.index for point in view.requests] == list(range(21, 27))
     # The peak ends a superseded attempt before the cut; index 22 ties it.
     assert view.peak is not None and view.peak.index == 7 and view.peak.step_ms is not None
     assert view.requests[1].prompt_tokens == view.peak.prompt_tokens
-    changes = [(c.direction, c.from_index) for c in view.largest_changes]
-    # Equal fifth-largest growths keep the earlier; six drops keep five.
-    assert ("growth", 18) in changes and ("growth", 19) not in changes
-    assert [direction for direction, _ in changes].count("drop") == 5
-    assert min(index for _, index in changes) < 21
     assert view.latest is not None and view.latest.compacted_after is True
     assert [c.completed for c in view.compactions] == [True, True, True]
 

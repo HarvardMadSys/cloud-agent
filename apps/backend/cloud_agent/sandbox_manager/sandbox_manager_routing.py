@@ -1,19 +1,10 @@
-"""Resolve the sandbox manager that owns a retained chat group.
+"""Resolve the sandbox manager that owns a retained chat group, from its host's row alone.
 
-Every executable attempt belongs to an enrolled host. The attempt records that
-host and the host heartbeat records its sandbox manager URL, so files, terminals, Git,
-fork, snapshots, and native-session operations all route through the same
-durable ownership record. There is deliberately no process-global fallback:
-using one would make a missing host fence silently address another machine's
-container.
+There is deliberately no process-global fallback: a missing host fence would silently
 
-**The token is still global.** Host rows carry a URL, not a credential; every
-sandbox manager in the pool authenticates the same `AGENT_SANDBOX_MANAGER_TOKEN`. That
-is what the phase-G task asked for and no more: per-host sandbox manager credentials are
-a secret-distribution design (issue one at enrollment, rotate it, get it onto
-the machine) rather than a routing change, and doing half of it here would look
-like the problem was solved. Until then, a compromised host's sandbox manager token
-opens every other host's sandbox manager.
+address another machine's container. Every manager in the pool authenticates the same
+
+``AGENT_SANDBOX_MANAGER_TOKEN``, so one compromised host's token opens every other's.
 """
 
 from __future__ import annotations
@@ -42,11 +33,8 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: Hosts a sandbox manager URL may name. Empty means "any", which is the shape a
-#: single-host deployment runs in and the shape this had before the check.
-#: An entry is either a bare hostname, which admits that host on any scheme and
-#: port as it always did, or a ``scheme://host:port`` origin, which admits
-#: exactly that origin.
+#: Hosts a sandbox manager URL may name; empty means any. A bare hostname admits that host on any
+#: scheme and port, a ``scheme://host:port`` origin exactly that origin.
 ENV_SANDBOX_MANAGER_HOSTS = "AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS"
 
 
@@ -74,13 +62,9 @@ def _allowlisted(entry: str, hostname: str, origin: str) -> bool:
     return _origin(parsed.scheme.lower(), parsed.hostname, port) == origin
 
 
-#: Addresses no sandbox manager lives at, whatever the allowlist says.
-#: Link-local holds the cloud metadata services (169.254.169.254, and AWS's
-#: fd00:ec2::254 over IPv6), and the control plane's probe of a sandbox manager
-#: carries the pool's token: aimed there, it is a credentialed request to the
-#: control plane's own instance identity. Loopback and private ranges stay
-#: allowed, because single-host and private pools put their sandbox managers
-#: exactly there.
+#: Addresses no sandbox manager lives at, whatever the allowlist says: link-local holds the cloud
+#: metadata services, and a probe there would be a credentialed request to the control plane's own
+#: instance identity. Loopback and private ranges stay allowed.
 _NEVER_SANDBOX_MANAGER_NETWORKS = (
     ipaddress.ip_network("169.254.0.0/16"),
     ipaddress.ip_network("fe80::/10"),
@@ -89,18 +73,14 @@ _NEVER_SANDBOX_MANAGER_NETWORKS = (
 
 
 def _literal_address(hostname: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
-    """The address a numeric host names, in any spelling the resolver accepts.
-
-    ``None`` for a name: what a name resolves to is the allowlist's business.
-    """
+    """The address a numeric host names, in any spelling the resolver accepts, else ``None``."""
     name = hostname.rstrip(".")
     try:
         address: ipaddress.IPv4Address | ipaddress.IPv6Address = ipaddress.ip_address(name)
     except ValueError:
         try:
-            # What the resolver applies to a numeric host, including shorthand
-            # spellings ``ip_address`` refuses: "2852039166", "0xa9fea9fe",
-            # "169.254.43518" all name 169.254.169.254.
+            # The resolver also takes shorthand ``ip_address`` refuses: "2852039166" and
+            # "0xa9fea9fe" both name 169.254.169.254.
             address = ipaddress.IPv4Address(socket.inet_aton(name))
         except (OSError, ValueError):
             return None
@@ -112,36 +92,21 @@ def _literal_address(hostname: str) -> ipaddress.IPv4Address | ipaddress.IPv6Add
 def validate_sandbox_manager_url(url: str | None) -> str | None:
     """Return ``url`` if this deployment may send its sandbox manager token there.
 
-    **A host proposes its own sandbox manager address, and the control plane then sends
-    the pool's shared token to it.** So an address accepted here is an address
-    that receives a credential good for every sandbox manager in the pool — a
-    compromised host, or one with a typo, could name anything and be handed it.
+    **A host proposes this address, and the control plane sends it the pool's shared token**,
 
-    The checks are structural:
+    so a compromised host could name anything and be handed it. Only an http(s) origin is
 
-    * **Scheme.** `http`/`https` only. A `file:` or `gopher:` URL is not a
-      sandbox manager, and the client would do something surprising with it.
-    * **An origin and nothing else.** Requests are built by appending
-      ``/workspaces/...`` to this address, so a query or fragment would swallow
-      that path and send the credentialed request somewhere else on the host,
-      a path would choose a different service behind it, and credentials in
-      the authority are a second secret no sandbox manager needs. Each is refused; a
-      single trailing slash is allowed.
-    * **Never a link-local address**, written in any spelling: that is where
-      cloud metadata services answer (see ``_NEVER_SANDBOX_MANAGER_NETWORKS``).
-    * **Allowlist**, when configured. Names or exact origins, not patterns: a
-      pattern is a thing to get subtly wrong, and the set of machines in a pool
-      is small and known. A bare name admits that host on any port; an origin
-      entry also pins the scheme and port, which is what tells apart sandbox
-      managers that share one tunnel address. Unconfigured means any other
-      host: the check is opt-in, a deployment's decision. It is also the only
-      check on what a *name* resolves to.
+    accepted: requests append a path, so a path, query, fragment or credentials would send
 
-    Raises:
-        SandboxManagerUrlRefused: If the URL is unusable, names a link-local
-            address, or names a host outside the allowlist. Refused rather than
-            dropped: a host whose address is ignored looks enrolled and
-            silently never serves a workspace.
+    the token elsewhere. Never a link-local address, in any spelling, and only what the
+
+    allowlist admits when one is configured, the only check on what a *name* resolves to.
+
+    || Raises:
+
+        SandboxManagerUrlRefused: Rather than dropping the address, which would look enrolled
+
+            and silently never serve a workspace.
     """
     if url is None or not url.strip():
         return None
@@ -174,8 +139,7 @@ def validate_sandbox_manager_url(url: str | None) -> str | None:
             f"fragment, got {candidate!r}"
         )
     if not parsed.hostname.isprintable():
-        # No name or address contains one, and the resolver stops reading a
-        # host at a NUL: what it would dial is not what was checked below.
+        # The resolver stops reading a host at a NUL: it would dial another than was checked.
         raise SandboxManagerUrlRefused(
             "sandbox_manager_url host must not contain control characters"
         )
@@ -231,45 +195,23 @@ def sandbox_manager_configuration_error(host: dict[str, Any] | None) -> str | No
     return None
 
 
-#: `{host: (url, pool)}` — one connection pool per enrolled host. A sandbox manager
-#: client is built per request — one per file read, one per terminal keystroke
-#: — so a pool on the instance would be a pool of one; it has to outlive the
-#: object that uses it.
-#:
-#: **Keyed by host, not by URL.** A heartbeat overwrites the address
-#: (`host_pool.py`: `sandbox_manager_url = EXCLUDED.sandbox_manager_url`), so a rebuilt machine
-#: that comes back on a different one would leave its old pool in a URL-keyed
-#: dictionary for the life of the process — and with
-#: `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS` unset, `validate_sandbox_manager_url` accepts any
-#: host, which makes the URL a value the far side chooses. Growth keyed on
-#: that is not growth this deployment controls. The host set is. This mirrors
-#: `_PROBE_CACHE` below, which keys by host and re-checks when the URL moves,
-#: for the same reason.
-#:
-#: **This is not the process-global fallback the module docstring refuses.**
-#: That rule is about *which* sandbox manager a request reaches, and the host row still
-#: decides that: nothing is looked up here without a URL that resolution
-#: already produced. What this removes is the TCP connect in front of a sandbox manager
-#: the row had already named.
+#: ``{host: (url, pool)}``, one connection pool per enrolled host, outliving the
+#: per-request clients. Keyed by host, not by URL: a heartbeat chooses the URL, so a
+#: URL-keyed dictionary would grow at the far side's will.
 _POOLS: dict[str, tuple[str, httpx.AsyncClient]] = {}
 _POOL_LEASES: dict[httpx.AsyncClient, SandboxManagerPoolLease] = {}
 SANDBOX_MANAGER_POOL_IDLE_S = 600.0
 _NEXT_POOL_SWEEP = 0.0
 
 
-#: Closes in flight for pools a moved host left behind. Held so the garbage
-#: collector cannot cancel one part-way; discarded as each finishes.
+#: Closes in flight, held so the garbage collector cannot cancel one part-way.
 _RETIRING: set[asyncio.Task[None]] = set()
 
 
 def _retire(pool: httpx.AsyncClient) -> None:
     """Close a pool its host moved away from, without blocking the caller.
 
-    Nothing else here needs awaiting, and making the factory async just for
-    this would push ``await`` into every caller — and into every test that
-    substitutes a stub for it. An idle httpx pool does not expire its own
-    sockets until it is used again, so a replaced pool that is never closed
-    keeps them until the process ends; this is what stops that.
+    An idle httpx pool never closes its own sockets.
     """
     lease = _POOL_LEASES.pop(pool, None)
     if lease is not None:
@@ -320,12 +262,10 @@ def _pool_for(host: str, url: str) -> httpx.AsyncClient:
         if cached_url == url and not pool.is_closed:
             _POOL_LEASES[pool].last_used = time.monotonic()
             return pool
-        # The address changed, or shutdown closed the pool under us. Either
-        # way the old one is unusable and must not be left holding sockets.
+        # The address changed, or shutdown closed the pool under us.
         del _POOLS[host]
         _retire(pool)
-    # No default timeout: every borrowed call passes its own, because the
-    # deadlines differ per operation and one client cannot carry them all.
+    # Every borrowed call passes its own timeout.
     pool = httpx.AsyncClient()
     _POOL_LEASES[pool] = SandboxManagerPoolLease(pool)
     _POOLS[host] = (url, pool)
@@ -333,12 +273,7 @@ def _pool_for(host: str, url: str) -> httpx.AsyncClient:
 
 
 async def close_sandbox_manager_clients() -> None:
-    """Close every sandbox manager pool this process opened; called at shutdown.
-
-    Failures are swallowed deliberately: this runs while the application is
-    already going away, and a sandbox manager that has stopped answering must not turn
-    shutdown into a traceback.
-    """
+    """Close every sandbox manager pool this process opened, at shutdown; failures are swallowed."""
     global _NEXT_POOL_SWEEP
     retire_sandbox_manager_hosts(list(_POOLS))
     _PROBE_CACHE.clear()
@@ -354,9 +289,7 @@ def _client_for(host: dict[str, Any]) -> SandboxManagerClient | None:
     try:
         url = validate_sandbox_manager_url(host.get("sandbox_manager_url"))
     except SandboxManagerUrlRefused:
-        # Host rows can predate an administrator narrowing the allowlist.
-        # Refusing new clients is not enough if a pooled connection remains
-        # available for that same host; retire it and its cached health proof.
+        # Host rows can predate a narrowed allowlist: a pooled connection to the host must go too.
         existing = _POOLS.pop(name, None)
         if existing is not None:
             _retire(existing[1])
@@ -372,20 +305,13 @@ def _client_for(host: dict[str, Any]) -> SandboxManagerClient | None:
     if not token:
         return None
     if not name:
-        # Nothing to bound a pool by, so this row does not get one: a
-        # connection per call is what it had before, and that is better than a
-        # dictionary keyed on whatever happened to be in the row.
-        return SandboxManagerClient(url, token)
+        return SandboxManagerClient(url, token)  # nothing to key a pool by
     pool = _pool_for(name, url)
     return SandboxManagerClient(url, token, client=pool, borrow=_POOL_LEASES[pool].borrow)
 
 
 def sandbox_manager_for_host(host: dict[str, Any]) -> SandboxManagerClient | None:
-    """Reach a Host whose row the caller already read.
-
-    For administrative readiness and inventory checks, and for an attached
-    terminal's control calls, whose one read names the job's host itself.
-    """
+    """Reach a Host whose row the caller already read."""
     return _client_for(host)
 
 
@@ -419,49 +345,37 @@ async def hydrate_shared_sandbox_manager(
 ) -> SandboxManagerClient | None:
     """Restore a shared group's aliases before a generic workspace request.
 
-    The sandbox manager can reconstruct a Docker group from immutable labels after a
-    restart, but forked thread ids are database-owned aliases.  Re-registering
-    the current bounded manifest makes Files/Terminal/Git work for a child even
-    when no subsequent Agent turn has happened yet.
+    Forked thread ids are database-owned aliases a restarted manager cannot know.
 
-    ``start_seq`` is the fence the caller took after reading ``job``, and the
-    one the manifest names in its place. The manager keeps the highest fence it
-    was told, so a stale one would leave the request's run labelled with the
-    previous fence, and the checkpoint of its stop would never cover the group.
+    ``start_seq`` is the fence the caller took after reading ``job``: a stale one would leave
+
+    the request's run mislabelled, and its checkpoint would never cover the group.
     """
     sandbox = job.get("thread_sandbox")
     if not isinstance(sandbox, dict):
         return None
     if sandbox.get("state") in {"cold", "restoring"}:
-        # No container to alias yet. Registering would describe a group with
-        # no container, which a sandbox manager may only recreate from the
-        # checkpoint the restoring turn carries.
+        # No container to alias yet: a manager may only recreate it from the restoring turn's
+        # checkpoint.
         return sandbox_manager
     if sandbox_manager is not None:
         if start_seq is not None:
             sandbox = {**sandbox, "start_seq": start_seq}
         await sandbox_manager.register_shared_sandbox(sandbox)
         if start_seq is not None:
-            # The request that follows names the fence too: only it may count
-            # in the label of the run it joins, not one registered beside it.
+            # The request that follows names the fence too: only it may count in its run's label.
             sandbox_manager = sandbox_manager.with_start_seq(start_seq)
     return sandbox_manager
 
 
-#: How long a probe result is reused before the next heartbeat re-checks.
-#: Heartbeats arrive every 30s per host; probing each one would make the
-#: control plane's liveness path depend on a second service's, and probing only
-#: at enrolment would never notice a token that was already wrong when the host
-#: enrolled — which is how the first remote host was misconfigured.
+#: How long a probe result is reused: heartbeats arrive every 30 s, and probing each would tie the
+#: control plane's liveness to a second service's.
 SANDBOX_MANAGER_PROBE_INTERVAL_S = 60.0
 
-#: `{host: (monotonic_deadline, url_probed)}`. In-process and deliberately not
-#: persisted: a control plane that restarts should re-probe, and the answer is
-#: about right now rather than about history.
+#: ``{host: (monotonic_deadline, url_probed)}``
 _PROBE_CACHE: dict[str, tuple[float, str]] = {}
 
-#: Probe answers about this deployment's own configuration. They say nothing
-#: about what the advertised address is or what answers there.
+#: Probe answers about this deployment's own configuration.
 PROBE_NO_URL = "host did not advertise a sandbox manager URL"
 PROBE_NO_CREDENTIAL = "control plane has no sandbox manager credential"
 PROBE_REFUSED_BY_POLICY = "sandbox manager is unavailable under the current configuration"
@@ -475,11 +389,9 @@ PROBE_FAILED_FOR_HOST = (
 def probe_error_for_host(error: str | None) -> str | None:
     """Reduce a probe failure to what the host that advertised the address may see.
 
-    The full reason names the dial error, or quotes the ``detail`` of whatever
-    answered at the address. Handed back to the host that chose the address,
-    it would make the control plane a reachability and content oracle for its
-    own network; the operator reads it in the control-plane log instead.
-    Answers about this deployment's configuration pass through unchanged.
+    The full reason quotes whatever answered at an address the host chose, which would make
+
+    the control plane an oracle for its own network. The operator reads it in the log.
     """
     if error is None or error in (PROBE_NO_URL, PROBE_NO_CREDENTIAL, PROBE_REFUSED_BY_POLICY):
         return error
@@ -489,21 +401,13 @@ def probe_error_for_host(error: str | None) -> str | None:
 async def probe_sandbox_manager(
     host: str, sandbox_manager_url: str | None, *, force: bool = False
 ) -> str | None:
-    """Check that this deployment can actually use ``sandbox_manager_url``.
+    """Check that this deployment can use ``sandbox_manager_url``: ``None``, or a short reason.
 
-    Returns ``None`` when it can, or a short reason when it cannot.
+    Until something tries it from here, nobody knows whether the address a host reports means
 
-    The reason this exists: a runner reports the address *it* uses, and until
-    something tries it from here, nothing knows whether it means anything on
-    this machine. On the first remote host it did not — a compose service name
-    that resolved nowhere — and the way that surfaced was a job failing at its
-    first terminal call, three attempts, six minutes, with `503` as the only
-    clue. The same probe also catches a sandbox manager token that does not match,
-    because `/health` is authenticated.
+    anything on this machine, or whether its token matches. Re-probes once per interval per
 
-    Re-probes at most every ``SANDBOX_MANAGER_PROBE_INTERVAL_S`` per host, and always
-    when the reported URL changes — a changed address is exactly when the
-    answer is most likely to be different.
+    host, and always when the URL changes.
     """
     url = (sandbox_manager_url or "").strip()
     if not url:
@@ -526,7 +430,7 @@ async def probe_sandbox_manager(
     except SandboxManagerError as exc:
         _PROBE_CACHE.pop(host, None)
         return f"{exc.message} ({url})"
-    except Exception as exc:  # pragma: no cover - defensive
+    except Exception as exc:
         _PROBE_CACHE.pop(host, None)
         return f"{type(exc).__name__}: {exc} ({url})"
 

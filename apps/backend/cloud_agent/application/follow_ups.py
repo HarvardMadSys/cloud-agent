@@ -13,7 +13,7 @@ from cloud_agent.application.job_admission import (
 )
 from cloud_agent.domain.conversation_refusals import SandboxContextLost, SessionArchived
 from cloud_agent.domain.errors import Refused
-from cloud_agent.schemas import RESET_REASONING_EFFORT
+from cloud_agent.schemas.jobs import RESET_REASONING_EFFORT
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
 
 if TYPE_CHECKING:

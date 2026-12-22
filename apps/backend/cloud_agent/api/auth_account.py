@@ -1,18 +1,8 @@
 """The signed-in owner's own account: ``/v1/auth/account/*``.
 
-Changing or setting the password, binding or changing the email, binding or
-removing a phone number, unlinking the identity provider and deleting the
-account, each as HybridInference allows where it has them (see
-:mod:`cloud_agent.application.account_security`). Each of these is confirmed
-by the owner again, not by the session alone. Identity only: an account
-without Agent use manages itself too. Under ``/v1/auth`` so the cross-site
-write guard checks every request and the device cookie is sent with it.
-
-Every proof of the owner counts against the same limits as signing in: a
-password against the sign-in windows (with the device cookie's own window),
-a phone code against the code windows. Deleting an account then stops its
-work through the durable termination record its transaction opened, in the
-background and again from the enforcement pass until acknowledged.
+Each change to how the account signs in is confirmed by the owner again, not by the
+session alone, and that proof counts against the same limits as signing in. An account
+without Agent use manages itself too.
 """
 
 from __future__ import annotations
@@ -127,7 +117,6 @@ def _no_phone() -> HTTPException:
     return typed_error(404, "phone_not_bound", "This account has no phone number.")
 
 
-#: What to add before the last way in can go, for each way.
 _ADD_FIRST = {
     "provider": "a phone number, or an email address and a password,",
     "phone": "an email address and a password, or link another service,",
@@ -167,16 +156,9 @@ async def read_account(request: Request) -> AccountIdentity:
 
 @router.put("/locale", response_model=LocaleResponse, dependencies=[Depends(require_json)])
 async def save_locale(body: LocaleRequest, request: Request) -> LocaleResponse:
-    """Keep the interface language with the account; the most recent choice wins.
-
-    As HybridInference's ``PUT /user/preferences/locale``: a choice carried in
-    from a signed-out browser keeps the time it was made, never later than
-    now, and one older than the account's stored choice is not written; the
-    answer is the language the account keeps, which the page then shows.
-    """
+    """Keep the interface language with the account; the most recent choice wins."""
     owner = await require_owner(request)
     now = datetime.now(UTC)
-    # LocaleRequest's type holds ``chosen_at`` in UTC already.
     chosen = now if body.chosen_at is None else min(body.chosen_at, now)
     locale, chosen_at = await local_accounts(request).set_locale(
         account_id=owner.account.id, locale=body.locale, chosen_at=chosen
@@ -218,12 +200,7 @@ async def change_password(
 async def bind_email(
     body: BindEmailRequest, request: Request, background: BackgroundTasks
 ) -> BindEmailResponse:
-    """Mail a link that makes the address the account's email once it is followed.
-
-    The new address is always proven by that link, whatever the sign-up
-    verification setting: an address nobody proved is never recorded as
-    verified. The current address stays until then, and is told.
-    """
+    """Mail a link that makes the address the account's email once followed; the old one is told."""
     owner = await require_owner(request)
     if owner.account.status != "active":
         raise typed_error(403, "account_inactive", "This account is not active.")
@@ -257,11 +234,7 @@ async def bind_phone(
 ) -> AccountIdentity:
     """Bind a phone number to an account that has none, with a ``bind`` code.
 
-    A number is another way into the account, so binding one is confirmed as
-    linking the identity provider is: with the password, or for an account
-    that signs in only with the provider a recent sign-in with it. A session
-    alone does not get to add one. The owner is confirmed before the code is
-    spent, and an account that has a number removes it first.
+    The owner is confirmed before the code is spent.
     """
     owner = await require_owner(request)
     flows = phone_flows(request, background)
@@ -296,12 +269,7 @@ async def remove_phone(
 ) -> AccountIdentity:
     """Remove the phone number while another way to sign in remains.
 
-    Confirmed as any change of how the account signs in: with the password,
-    or for an account without one a ``remove_phone`` code sent to the number
-    itself. Every other session of the account ends, as when the provider is
-    unlinked: a session the number's codes opened cannot be told from the
-    others. An account with a password removes its number even while phone
-    sign-in is off.
+    Every other session ends: one the number's codes opened cannot be told from the others.
     """
     owner = await require_owner(request)
     if owner.account.phone is None:
@@ -328,12 +296,7 @@ async def unlink_provider(
 ) -> AccountIdentity:
     """Unlink the identity provider while another way to sign in remains.
 
-    Confirmed as linking it is: with the password, or for an account without
-    one an ``unlink_provider`` code sent to its number. A session alone does
-    not get to take a way in away from the owner. Every other session of the
-    account ends, as when the password changes: a session the provider opened
-    cannot be told from the others, and an owner unlinks when that provider
-    account may no longer be theirs alone.
+    Every other session ends: one the provider opened cannot be told from the others.
     """
     owner = await require_owner(request)
     if owner.account.provider_key is None:
@@ -361,12 +324,7 @@ async def delete_account(
     response: Response,
     background: BackgroundTasks,
 ) -> OkResponse:
-    """Delete the signed-in account at its owner's request.
-
-    The same soft delete an administrator performs: the account signs in
-    nowhere, it is taken off every browser, its links stop working and its
-    work stops, while its data is kept and an administrator can resume it.
-    """
+    """Delete the signed-in account at its owner's request, as an administrator's delete does."""
     owner = await require_owner(request)
     await count_owner_proof(request, owner)
     flows = phone_flows(request, background)
@@ -406,6 +364,3 @@ async def _terminate(storage: Any, account_id: str, generation: int) -> None:
             exc_info=True,
             extra={"event": "agent_owner_access_termination_deferred", "user_id": account_id},
         )
-
-
-__all__ = ["count_owner_proof", "require_owner", "router"]

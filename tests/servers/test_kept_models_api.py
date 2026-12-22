@@ -1,15 +1,4 @@
-"""Offering an owner the models the sign-in provider keeps for this deployment, and adding one.
-
-The routes run through ASGI on the in-memory repository every connection test
-uses, with model verification stood in for by the same fake. What the provider
-keeps is stood in for at ``kept_by_provider`` (its listings are pinned in
-``tests/unit/test_kept_models.py``). What is pinned here: an owner is offered
-only what none of their connections lists, and only on their own connections
-to the provider; reading the offer writes nothing and spends no hourly check;
-and adding one is an ordinary edit that verifies that one model with the
-saved key, against the list as it is now, and adds nothing an agent cannot
-use.
-"""
+"""Offering an owner the models the sign-in provider keeps for this deployment, and adding one."""
 
 from __future__ import annotations
 
@@ -171,12 +160,7 @@ async def _listed(store: _Store, owner: str = "owner-1") -> dict[str, Any]:
 
 
 async def test_every_answer_says_whether_a_connection_can_be_offered_kept_models(configured, kept):
-    """``relayed`` is in each view, so a save that makes a connection eligible says so at once.
-
-    The Models page asks for offers only while an enabled connection is
-    relayed; it learns that from the answer to the save itself, not from a
-    connection list it read before the save. Saying so reads nothing.
-    """
+    """``relayed`` is in each view, so a save that makes a connection eligible says so at once."""
     store = _Store()
     view = await _create(store)
     other = await _create(

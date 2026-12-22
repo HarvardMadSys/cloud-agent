@@ -1,10 +1,4 @@
-"""Thread-level MCP bindings and their revision-fenced writes.
-
-A binding is the narrow bridge between a conversation and one owner-owned
-connection.  This module owns thread ownership, current-catalogue validation,
-alias assignment and the exact response shape; it never approves a tool call or
-touches a provider.
-"""
+"""Thread-level MCP bindings and their revision-fenced writes."""
 
 from __future__ import annotations
 
@@ -56,8 +50,8 @@ class BindingResponse(BaseModel):
 
     connection_id: int
     connection_label: str
-    #: ``sandbox`` for a program that runs with the agent: its calls are not
-    #: held for approval, so no per-tool policy is offered for it.
+    #: Calls of a ``sandbox`` program are not held for approval, so no per-tool policy is
+    #: offered.
     location: str = "remote"
     alias: str
     enabled: bool
@@ -146,13 +140,7 @@ async def _save_thread_bindings(
     *,
     merge: bool,
 ) -> BindingsResponse:
-    """Replace a session's selection.
-
-    The selection is validated against the connections' *current* revisions, so
-    a binding can never be written that already fails its own fence. Every
-    connection the user names must be theirs, which is what makes the
-    connection id safe to accept from a client.
-    """
+    """Replace a session's selection."""
     job_store = _require_store(store)
     await _require_thread(job_store, thread_id=thread_id, user_id=user["user_id"])
     prepared: list[dict[str, Any]] = []
@@ -172,9 +160,8 @@ async def _save_thread_bindings(
             known = {capability.name for capability in capabilities}
             unknown = sorted(set(rules) - known)
             if unknown:
-                # A rule for a tool the server does not offer is either a stale
-                # client or a typo; either way storing it would grant nothing
-                # now and something unexpected after the next discovery.
+                # A rule for a tool the server does not offer could grant something unexpected
+                # after the next discovery.
                 raise _bad_request(f"{connection.label} does not offer: {', '.join(unknown)}")
         binding = binding_from_selection(
             thread_id=thread_id,

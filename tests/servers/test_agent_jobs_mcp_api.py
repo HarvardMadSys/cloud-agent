@@ -1,8 +1,4 @@
-"""MCP selection, binding, and claim behavior for the job router.
-
-The fake store and HTTP fixtures remain owned by the core route suite; this
-module contains only the intact MCP-facing behavior cases.
-"""
+"""MCP selection, binding, and claim behavior for the job router."""
 
 from __future__ import annotations
 
@@ -26,7 +22,6 @@ from httpx import (
 from tests.support.fake_storage import (
     _OTHER,
     _OWNER,
-    _UPSTREAM_TOKEN,
     FakeStorage,
 )
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
@@ -58,11 +53,7 @@ def _binding(
     tools: dict[str, str] | None = None,
     **overrides: Any,
 ) -> dict[str, Any]:
-    """One ``McpBindingInput`` body, as the composer sends it.
-
-    ``tools`` is the selection itself, name to deny/confirm/allow. A name that
-    is absent is denied, which is why every case here names the tools it means.
-    """
+    """One ``McpBindingInput`` body, as the composer sends it."""
     binding: dict[str, Any] = {
         "connection_id": connection_id,
         "alias": alias,
@@ -163,59 +154,18 @@ async def test_plugin_changes_cannot_reuse_a_submission_key(
     assert len(store.jobs) == 1
 
 
-async def test_the_composer_is_told_which_connections_and_which_runtimes(
-    client: AsyncClient, store: FakeStorage
+async def test_the_composer_is_told_which_runtimes_take_connections_and_plugins(
+    client: AsyncClient,
 ):
-    """A picker built from anything but the create endpoint's rules is decoration.
-
-    The composer learns which connections exist, what they offer and whether
-    they currently work. It never learns the address or the credential:
-    ``McpConnectionSummary`` has no field either could land in.
-    """
-    store.connect_mcp(
-        user_id=_OWNER,
-        label="DeepWiki",
-        template="deepwiki",
-        url="https://wiki.example.com/mcp",
-        tools=("read_wiki",),
-    )
-    store.connect_mcp(user_id=_OWNER, label="GitHub", tools=("get_issue",))
+    """A picker built from anything but the create endpoint's rules is decoration."""
     config = (await client.get("/v1/agent/config")).json()
 
-    assert [entry["label"] for entry in config["mcp_connections"]] == ["DeepWiki", "GitHub"]
-    # The composer is told the same list the create path enforces, so a picker
-    # cannot offer a runtime that would then be refused.
     assert config["mcp_runtimes"] == ["claude-code", "codex", "kilo", "opencode", "pi"]
     assert sorted(config["plugin_runtimes"]) == ["claude-code", "codex", "kilo", "opencode", "pi"]
-    assert [entry["tool_count"] for entry in config["mcp_connections"]] == [1, 1]
-    assert all(entry["available"] for entry in config["mcp_connections"])
-    assert _UPSTREAM_TOKEN not in json.dumps(config)
-    assert "mcp.example.com" not in json.dumps(config)
-
-
-async def test_the_composer_offers_only_what_this_user_connected(
-    client: AsyncClient, store: FakeStorage
-):
-    """The property the deployment catalogue could not have.
-
-    Both users exist and both could connect the same service; only the
-    connection differs, and it is the only thing that may decide what the owner
-    sees.
-    """
-    store.connect_mcp(user_id=_OTHER, token="ghu_someone_elses_secret")
-
-    config = (await client.get("/v1/agent/config")).json()
-    assert config["mcp_connections"] == []
-    assert "ghu_someone_elses_secret" not in json.dumps(config)
 
 
 async def test_omitting_bindings_means_no_connections(client: AsyncClient, store: FakeStorage):
-    """Connecting is availability, not consent.
-
-    A task that says nothing about tools gets none: a job that silently received
-    every connection its owner has would be spending credentials the prompt was
-    never written around.
-    """
+    """Connecting is availability, not consent."""
     store.connect_mcp(user_id=_OWNER)
     created = await client.post("/v1/agent/jobs", json=_job_body())
 
@@ -226,12 +176,7 @@ async def test_omitting_bindings_means_no_connections(client: AsyncClient, store
 async def test_a_selection_is_stamped_against_the_snapshot_it_was_chosen_from(
     client: AsyncClient, store: FakeStorage
 ):
-    """An approval is an approval *of something*.
-
-    The fingerprint records the tool's description and schema at the moment the
-    owner allowed it. Without it, a server that later redefines the tool would
-    inherit the old approval for a different thing wearing the same name.
-    """
+    """An approval is an approval *of something*."""
     row = store.connect_mcp(user_id=_OWNER, tools=("get_issue",))
     created = await client.post(
         "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
@@ -303,11 +248,7 @@ async def test_new_jobs_honor_mcp_resource_and_prompt_only_selections(
 async def test_a_server_whose_tools_are_not_known_yet_can_be_turned_on_asking_first(
     client: AsyncClient, store: FakeStorage
 ):
-    """A program in the chat's sandbox lists its tools only once a chat started it.
-
-    ``use_defaults`` turns it on before that, every tool asking first; without
-    it, a selection that names nothing is a server switched off.
-    """
+    """A program in the chat's sandbox lists its tools only once a chat started it."""
     program = store.connect_mcp(user_id=_OWNER, label="Fetch", template=None, tools=())
     created = await client.post(
         "/v1/agent/jobs",
@@ -329,12 +270,7 @@ async def test_a_server_whose_tools_are_not_known_yet_can_be_turned_on_asking_fi
 async def test_naming_a_connection_the_caller_does_not_own_is_refused_at_creation(
     client: AsyncClient, store: FakeStorage
 ):
-    """Refused in the same words as one that does not exist.
-
-    A caller must not be able to tell "nobody has this" from "somebody else has
-    this" -- the difference is another user's account state, and the reply to a
-    request that may not have it is the same either way.
-    """
+    """Refused in the same words as one that does not exist."""
     theirs = store.connect_mcp(user_id=_OTHER, token="ghu_someone_elses_secret")
 
     owned = await client.post(
@@ -367,11 +303,7 @@ async def test_every_supported_runtime_accepts_mcp(
 async def test_an_unknown_tool_selection_is_refused_at_creation(
     client: AsyncClient, store: FakeStorage
 ):
-    """A selection naming a tool the server does not offer is a refusal.
-
-    Accepting it would create a job around a tool the agent turns out not to
-    have, which does not fail -- it quietly produces the wrong work.
-    """
+    """A selection naming a tool the server does not offer is a refusal."""
     row = store.connect_mcp(user_id=_OWNER, tools=("get_issue",))
     created = await client.post(
         "/v1/agent/jobs",
@@ -383,26 +315,14 @@ async def test_an_unknown_tool_selection_is_refused_at_creation(
     assert "does not offer" in created.text
 
 
-async def test_a_connection_that_cannot_be_used_says_why_instead_of_vanishing(
+async def test_a_connection_that_cannot_be_used_is_refused_with_its_reason(
     client: AsyncClient, store: FakeStorage
 ):
-    """Connected and unusable is a real state, and both surfaces must name it.
-
-    Omitting it from the composer leaves its owner with a picker that silently
-    drops the server they are looking for; letting a job name it puts a dead
-    credential behind tools the prompt was written around.
-    """
     row = store.connect_mcp(
         user_id=_OWNER,
         label="GitHub",
         expires_at=datetime.now(UTC) - timedelta(minutes=1),
     )
-
-    config = (await client.get("/v1/agent/config")).json()
-    (entry,) = config["mcp_connections"]
-    assert entry["connection_id"] == row["id"]
-    assert entry["available"] is False
-    assert "expired" in entry["error"]
 
     created = await client.post(
         "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
@@ -414,12 +334,7 @@ async def test_a_connection_that_cannot_be_used_says_why_instead_of_vanishing(
 async def test_a_follow_up_runs_when_an_account_connection_was_disconnected(
     client: AsyncClient, store: FakeStorage
 ):
-    """One disconnected integration must not prevent unrelated conversation work.
-
-    A job keeps the connection it was created with and loses the credential.
-    Nothing hunts down live jobs on disconnect: bindings are read per call, so
-    the job's own list stays as it was and each call fails the usability check.
-    """
+    """One disconnected integration must not prevent unrelated conversation work."""
     row = store.connect_mcp(user_id=_OWNER, label="GitHub")
     created = await client.post(
         "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
@@ -444,13 +359,7 @@ async def test_a_follow_up_runs_when_an_account_connection_was_disconnected(
 async def test_the_integrations_page_sees_every_connection_and_its_reason(
     client: AsyncClient, store: FakeStorage
 ):
-    """One request for one page, and an unusable connection is reported not hidden.
-
-    The aggregate endpoint is where the settings screen learns both halves at
-    once. A connection that has stopped working must appear with its reason:
-    a page that silently omits it leaves its owner looking for a server that is
-    right there, and the separate per-connection API is where they act on it.
-    """
+    """One request for one page, and an unusable connection is reported not hidden."""
     working = store.connect_mcp(user_id=_OWNER, label="GitHub")
     store.connect_mcp(user_id=_OTHER, label="Someone else's", template="sentry")
     broken = store.connect_mcp(user_id=_OWNER, label="Broken", template="wiki")
@@ -511,23 +420,7 @@ async def test_the_claim_hands_the_runner_the_job_s_bindings(
 async def test_the_claim_hands_over_no_mcp_credential_and_names_no_relay_address(
     client: AsyncClient, monkeypatch
 ):
-    """The member's MCP credential comes with its residency, never with the claim.
-
-    The claim used to carry an attempt-scoped ``mcp`` token as well, which no
-    host read once each member's CLI held its residency's credential (#974),
-    and which the relay no longer accepts. The residency route's own hand-over
-    is checked across the HTTP boundary in ``test_agent_jobs_api``.
-
-    The runner's control token is the only worker token in the claim, under
-    whatever name a second one might come back.
-
-    The relay is the claiming host's own, so the control plane names none.
-    It used to hand one over from `AGENT_SANDBOX_MCP_URL`, a copy of every
-    host's tunnel alias that nothing kept in step with the hosts. Left unset,
-    every turn whose owner had connected a tool failed at its resident launch.
-    A control plane whose environment still carries the variable must not
-    bring the copy back.
-    """
+    """The member's MCP credential comes with its residency, never with the claim."""
     monkeypatch.setenv("AGENT_SANDBOX_MCP_URL", "http://agent-mcp:8000")
     await _create_job(client)
 

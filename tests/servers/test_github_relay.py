@@ -215,11 +215,7 @@ async def test_a_method_override_header_spelled_with_underscores_does_not_reach_
 
 
 async def test_a_cookie_one_answer_sets_goes_out_with_no_later_request():
-    """Every owner's requests share one client, which keeps nothing between them.
-
-    Kept, the cookie GitHub set on an answer to the owner's token would go out
-    with whatever request reached GitHub next, another owner's included.
-    """
+    """Every owner's requests share one client, which keeps nothing between them."""
     github = _GitHub(headers={"set-cookie": "_gh_sess=first-caller; Path=/"})
     async with _upstream(github) as upstream:
         as_owner = await _send(
@@ -305,11 +301,7 @@ async def test_refused_requests_never_reach_github(method, url):
     ],
 )
 async def test_an_owner_without_github_is_told_to_connect_it(monkeypatch, configured, app_name):
-    """The message names this deployment's application, and links nowhere of its own.
-
-    No settings snapshot is loaded here, so the name is read from the
-    environment, as the token secret this file mints placeholders with is.
-    """
+    """The message names this deployment's application, and links nowhere of its own."""
     if configured is None:
         monkeypatch.delenv("AGENT_WEB_APP_NAME", raising=False)
     else:
@@ -728,12 +720,7 @@ async def _counted(head: bytes, repeated: bytes, total: int, sent: list[int]):
     ids=["endless-comment", "empty-blocks"],
 )
 async def test_gzip_that_inflates_to_nothing_is_refused_before_it_piles_up(head, repeated):
-    """What arrives is held until the ref updates are whole, so it is bounded as received too.
-
-    Both bodies inflate to nothing, so the bound on inflated ref updates never
-    stops them: the relay held every byte sent, on the one process every
-    chat's git shares.
-    """
+    """What arrives is held until the ref updates are whole, so it is bounded as received too."""
     github = _GitHub()
     sent: list[int] = []
     response = await _send(
@@ -758,12 +745,7 @@ async def test_gzip_that_inflates_to_nothing_is_refused_before_it_piles_up(head,
 
 
 async def test_a_gzip_push_with_ref_updates_near_their_bound_is_forwarded_whole():
-    """The bound on what arrives refuses no push a client sends.
-
-    Ref updates close to their inflated limit, of random object names so they
-    barely compress, then an incompressible pack larger than that bound, all
-    in small pieces.
-    """
+    """The bound on what arrives refuses no push a client sends."""
     github = _GitHub()
     line = len(_pkt(f"{_ZERO} {_OID} refs/heads/b000000\n"))
     updates = b"".join(
@@ -1032,11 +1014,7 @@ async def test_a_chat_with_its_requests_at_github_already_is_told_at_once_to_ret
     ids=["json", "push"],
 )
 async def test_a_body_still_arriving_holds_its_chat_s_place_at_github(url, content_type, head):
-    """A body the relay holds to check counts toward the chat's share while it arrives.
-
-    Otherwise a chat could have the relay hold any number of bodies at once,
-    each up to a megabyte or two, and be told 429 for none of them.
-    """
+    """A body the relay holds to check counts toward the chat's share while it arrives."""
     limits = RelayLimits(per_caller=2)
     github = _GitHub()
     go = asyncio.Event()

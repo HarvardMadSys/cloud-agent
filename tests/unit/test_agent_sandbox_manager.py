@@ -36,7 +36,8 @@ from tests.support.sandbox_manager_stand_ins import (
     session_descriptor,
 )
 
-from cloud_agent.schemas import RetainedSandboxStop, WorkerResourcesRequest
+from cloud_agent.schemas.hosts import RetainedSandboxStop
+from cloud_agent.schemas.resources import WorkerResourcesRequest
 from cloud_agent_host import sandbox_manager as sandbox_manager_mod
 from cloud_agent_host.container.chat_sandbox import (
     ACTIVATION_TMPFS,
@@ -2031,9 +2032,8 @@ async def test_terminal_routes_resolve_their_workspace_off_the_event_loop(method
     ) as client:
         answered = asyncio.create_task(client.request(method, path, headers=headers, json=body))
         try:
-            # Prove that the loop runs while inspection is still blocked. A
-            # wall-clock request budget also measures lazy route setup and
-            # shared-runner scheduling, neither of which is the regression.
+            # The loop runs while inspection is still blocked. A wall-clock budget would
+            # also measure lazy route setup and shared-runner scheduling.
             await asyncio.wait_for(inspection_started.wait(), timeout=5)
             assert not answered.done()
         finally:

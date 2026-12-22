@@ -1,12 +1,4 @@
-"""Account mail transports: Tencent SES templates, their size bound, and audiences.
-
-Review finding N8: SES sends only approved templates, and a message without
-its own template goes through the ``notice`` template with its whole text as
-one variable, which Tencent bounds at 800 bytes. A long administrator message
-used to be accepted and then fail for every recipient; it is now refused when
-it is previewed and created, with the reason. N7: a deleted account is no
-audience. Every request here goes to an in-process mock; no mail is sent.
-"""
+"""Account mail transports: Tencent SES templates, their size bound, and audiences."""
 
 from __future__ import annotations
 

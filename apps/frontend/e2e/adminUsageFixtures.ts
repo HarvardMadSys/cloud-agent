@@ -13,15 +13,12 @@ export const USAGE_MODELS = ['claude-sonnet-4-5-20250929', 'anthropic/claude-opu
 function aggregate(runs: number, tokensIn = runs * 40_000) {
   return {
     run_count: runs,
-    attempt_count: runs,
     totals: {
-      calls: null,
       tokens_in: tokensIn,
       tokens_out: Math.round(tokensIn / 40),
       cache_read: Math.round(tokensIn / 2),
       cache_write: null,
       reasoning: null,
-      spent_usd: null,
     },
     unknown_rows: {
       tokens_in: 0,
@@ -29,15 +26,9 @@ function aggregate(runs: number, tokensIn = runs * 40_000) {
       cache_read: 0,
       cache_write: 0,
       reasoning: 0,
-      spent_usd: 0,
     },
-    estimated_calls: 0,
-    oldest_queried_at: iso(Date.now()),
-    runs_with_snapshot: runs,
-    missing_attempts: 0,
     status_counts: { available: runs, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
-    refreshing_runs: 0,
   };
 }
 
@@ -52,21 +43,6 @@ function ranked(keys: string[], total: number) {
 function usage(since: string, until: string, previous: boolean) {
   const runs = previous ? 7 : 490;
   return {
-    schema_version: 2,
-    source: 'runtime_reported',
-    finalized: false,
-    selection: {
-      since,
-      until,
-      time_basis: 'job_created_at',
-      day_timezone: 'UTC',
-      model_basis: 'job_configured_model',
-      user_id: null,
-      model: null,
-      runtime: null,
-      repo: null,
-    },
-    generated_at: until,
     summary: aggregate(runs, previous ? 700 : runs * 40_000),
     days: Array.from({ length: 7 }, (_, index) => {
       const start = Date.parse(since) + index * DAY_MS;

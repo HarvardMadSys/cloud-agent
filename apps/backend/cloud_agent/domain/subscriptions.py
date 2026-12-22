@@ -1,26 +1,9 @@
-"""Bring your own subscription, as a deployment offers it: one switch per agent.
+"""Bring your own subscription, as a deployment offers it: one switch per agent, off by default.
 
-Pure rules, no I/O. An agent whose CLI can sign in to its vendor
-(``cloud_agent_shared.subscriptions``) may run on its owner's own subscription
-there, once an administrator turns that on for the agent. Off by default: each
-vendor's terms decide whether a hosted service may, and the administrator is
-the one who has read them (see "Bring your own subscription" in
-``docs/developer/operations.md``).
-
-Where the vendor does not forbid it, each owner's sign-in is kept across
-their chats (``cloud_agent_shared.kept_logins``), with no switch of its own.
-
-No one lists the models: the owner's own CLI, signed in, lists those their
-plan offers when its process starts, and the owner is offered that list
-(``cloud_agent_shared.subscription_models``); until it has, the vendor's
-defaults (``SubscriptionVendor.default_models``). Nothing verifies a model
-against either: a model the vendor does not offer that owner fails on the
-vendor's answer, in the turn.
-
-A turn on a subscription runs at Auto, the level the CLI chooses, unless its
-agent sets a level apart from the model id and its vendor documents levels
-for that model (``SubscriptionVendor.model_efforts``): then also at any of
-those its CLI can set.
+Each vendor's terms decide whether a hosted service may offer it, and the administrator is the one
+who has read them ("Bring your own subscription" in ``docs/developer/operations.md``). Nothing
+verifies a model: one the vendor does not offer that owner fails on the vendor's answer, in the
+turn.
 """
 
 from __future__ import annotations
@@ -51,8 +34,7 @@ def enabled_key(runtime: str) -> str:
     return f"subscription.{_key(runtime)}.enabled"
 
 
-#: What each vendor's terms say about a hosted service, for its switch's
-#: description. The operations guide quotes them.
+#: What each vendor's terms say about a hosted service, for its switch's description.
 _TERMS: dict[str, str] = {
     "claude-code": (
         "Anthropic allows an end user to sign in to the unmodified Claude Code with their own "
@@ -88,15 +70,12 @@ _TERMS: dict[str, str] = {
 
 
 def _settings(vendor: SubscriptionVendor) -> tuple[Setting, ...]:
-    # One line on what the switch does, then the vendor's terms, which the
-    # design record has the description quote; the guide says the rest.
     return (
         Setting(
             enabled_key(vendor.runtime),
             f"{vendor.agent} on owners' own {vendor.account} plans",
             CATEGORY,
             False,
-            kind="boolean",
             apply_mode="next_operation",
             description=(
                 f"Lets owners run {vendor.agent} on their own {vendor.account} plans instead of "
@@ -142,9 +121,7 @@ def configured_subscription(values: Mapping[str, object], runtime: str) -> Subsc
 def subscription_efforts(runtime: str, model: str) -> tuple[str, ...]:
     """The levels a turn on ``runtime``'s subscription may run ``model`` at, weakest first.
 
-    Those its vendor documents for the model that the agent's CLI can set, in
-    the agent's own order. None, so Auto only, for a model the vendor names no
-    level for, and for an agent that sets none.
+    Empty means Auto only.
     """
     vendor = SUBSCRIPTION_VENDORS.get(runtime)
     if vendor is None:
@@ -153,13 +130,3 @@ def subscription_efforts(runtime: str, model: str) -> tuple[str, ...]:
     return tuple(
         level for level in runtime_reasoning_efforts().get(runtime, ()) if level in documented
     )
-
-
-__all__ = [
-    "CATEGORY",
-    "SUBSCRIPTION_SETTINGS",
-    "SubscriptionOffer",
-    "configured_subscription",
-    "enabled_key",
-    "subscription_efforts",
-]

@@ -1,14 +1,8 @@
 """Encrypt the optional sandbox-archive access key at rest.
 
-The control plane signs hosts' archive requests with the key, so it needs the
-secret in memory; no host receives it. The database stores only ciphertext
-under the settings encryption key. Plaintext never stays in the JSONB column,
-and a missing key fails closed instead of writing the secret unprotected.
+The database stores only ciphertext, and a missing key fails closed. A stored policy is
 
-A stored policy is read through :func:`stored_archive_policy` alone, which
-opens the key before it parses. ``SandboxArchivePolicy.from_mapping`` refuses
-the sealed key, so a reader that parsed the stored settings itself refused
-every policy with a saved key (#984).
+read through :func:`stored_archive_policy` alone, which opens the key before it parses.
 """
 
 from __future__ import annotations
@@ -78,11 +72,9 @@ def seal_archive_storage(values: Mapping[str, Any]) -> dict[str, Any]:
 def stored_archive_policy(row: Mapping[str, Any] | None) -> SandboxArchivePolicy:
     """The archive policy an ``agent_runner_policy`` row stores, its access key opened.
 
-    The row holds the ``sandbox_archive_settings`` object and the
-    ``sandbox_archive_revision`` it is at. A missing row stores the default
-    policy. A policy that does not parse, or whose key does not open, raises
-    :class:`SandboxArchivePolicyError`, and each caller decides what that means
-    for it.
+    || Raises:
+
+        SandboxArchivePolicyError: The policy does not parse, or its key does not open.
     """
     if row is None:
         return SandboxArchivePolicy()
@@ -102,18 +94,16 @@ def archive_settings_payload(
     updated_at: Any,
     **extra: Any,
 ) -> dict[str, Any]:
-    """Return the control plane's read model: the policy, its key, and the admin configured flag.
+    """The control plane's read model: the policy, its key, and the admin configured flag.
 
-    The key is here for the admin save that keeps a stored secret. Neither
-    the admin answer nor a heartbeat carries the secret.
+    The key is for the admin save that keeps a stored secret; no answer carries it.
     """
     payload = policy.as_dict()
     if policy.aws_access_key_id:
         payload["aws_access_key_id"] = policy.aws_access_key_id
     if policy.aws_secret_access_key:
         payload["aws_secret_access_key"] = policy.aws_secret_access_key
-    # The wire form omits the default; admins and the heartbeat model read
-    # the resolved value.
+    # The wire form omits the default; readers want the resolved value.
     payload["checkpoints_enabled"] = policy.checkpoints_enabled
     payload["aws_secret_access_key_configured"] = bool(policy.aws_secret_access_key)
     payload["updated_at"] = updated_at

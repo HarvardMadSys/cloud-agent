@@ -1,14 +1,6 @@
 """Administrator routes for creating the deployment's GitHub App from the dashboard.
 
-``POST /admin/agent/source-control/github-app/manifest`` answers the GitHub
-page and the manifest the setup page posts there, under a state bound to the
-administrator. ``POST .../manifest/finish`` takes the code and the state GitHub
-sent back to the setup page, and answers the App it saved. The flow is
-``application.github_app_manifest``.
-
-Both routes are ``no-store`` and admin-only. Neither answers nor logs the code,
-the state or any of the App's secrets; the admin audit trail records the App's
-ID, slug and owner.
+Neither route answers nor logs the code, the state or any of the App's secrets.
 """
 
 from __future__ import annotations
@@ -62,10 +54,7 @@ class GitHubAppManifestRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=MAX_NAME_CHARS * 2)
     #: An organization's login; empty creates the App on the administrator's own account.
     organization: str = Field("", max_length=64)
-    #: Whether any GitHub account may install it. Users who install it on their
-    #: own accounts need this; an App for one organization's repositories does not.
     public: bool = True
-    #: Confirms replacing the App already configured.
     replace: bool = False
 
 
@@ -94,7 +83,6 @@ class GitHubAppCreated(BaseModel):
     owner: str
     html_url: str
     install_url: str
-    #: The co-author agents' commits name, or empty when GitHub did not name the bot.
     coauthor: str
     revision: int
 
@@ -139,11 +127,7 @@ async def finish_github_app_manifest(
     store: _Storage | None = Depends(get_storage),
     admin_id: str = Depends(verify_admin_access),
 ) -> GitHubAppCreated:
-    """Exchange GitHub's code for the App's credentials and save them all at once.
-
-    The state works once, for the administrator it was issued to, and is
-    checked before the code is exchanged.
-    """
+    """Exchange GitHub's code for the App's credentials and save them all at once."""
     storage = require_store(store)
     created = await finish_manifest(storage, admin_id=admin_id, code=body.code, state=body.state)
     await log_admin_action(
@@ -169,12 +153,3 @@ async def finish_github_app_manifest(
         coauthor=created.coauthor,
         revision=created.revision,
     )
-
-
-__all__ = [
-    "GitHubAppCreated",
-    "GitHubAppManifestFinish",
-    "GitHubAppManifestRequest",
-    "GitHubAppManifestStart",
-    "router",
-]

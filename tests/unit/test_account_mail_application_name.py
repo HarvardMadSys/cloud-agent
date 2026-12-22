@@ -1,11 +1,4 @@
-"""Account mail and the MCP consent screen name the deployment's application.
-
-free-agent#61: a distribution renames the product in Admin → Settings →
-Appearance (``site.app_name``), and its Terms name that product. Every
-message an account receives, and the name a third-party authorization server
-shows the owner when they connect an MCP server, must use the same name, with
-``Cloud Agent`` only where the deployment set none. No mail is sent here.
-"""
+"""Account mail and the MCP consent screen name the deployment's application."""
 
 from __future__ import annotations
 

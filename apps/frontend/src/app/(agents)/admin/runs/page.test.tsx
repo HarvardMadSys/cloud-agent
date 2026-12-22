@@ -90,7 +90,6 @@ function run(overrides: Partial<AdminRun> = {}): AdminRun {
 function usage(): AgentJobUsageApi {
   return {
     runtime: {
-      source: 'runtime',
       input_tokens: 20374,
       normalized_input_tokens: 40086,
       output_tokens: 413,
@@ -477,8 +476,7 @@ describe('admin run observation', () => {
   });
 
   it('says the owner\u2019s provider bills a turn on their connection, with no cost figure', async () => {
-    const external = { ...usage(), external_provider: true };
-    vi.mocked(getAdminRun).mockResolvedValue(detail({ usage: external }));
+    vi.mocked(getAdminRun).mockResolvedValue(detail({ usage: usage() }));
 
     render(<AdminRunPage />);
     await screen.findByRole('heading', { name: 'Token usage' });
@@ -559,7 +557,6 @@ describe('admin run observation', () => {
         session_statistics: null,
         usage: {
           runtime: {
-            source: 'runtime',
             input_tokens: null,
             output_tokens: null,
             cache_read_tokens: null,

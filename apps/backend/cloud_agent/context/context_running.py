@@ -1,23 +1,9 @@
 """What one attempt's profile keeps per request and over time, bounded.
 
-Two small accumulators the context profile reducer feeds while it reads an
-attempt's events in order (:mod:`cloud_agent.context.context_profile`):
-
-- :class:`RunningContent` -- the stored content recorded *before* each model
-  request, by category, as a token estimate (``chars_cjk_v1``). A completed
-  compaction starts it over, as the CLI's next request carries the summary
-  instead of what came before. A request's own output is never part of it:
-  Claude Code reports a request's usage on the first block of its answer
-  (read before that block is added); Codex, pi, OpenCode and Kilo report it
-  after the answer, so the output recorded since the previous request is
-  taken back out of that request's vector (it is input to the next one).
-- :class:`RunningTiming` -- the attempt's span (first to last event, as the
-  platform received them) and the union of its tool windows (``tool_use``
-  to its ``tool_result``), the same pairing ``cloud_agent.domain.thread_stats``
-  uses. Intervals are merged; past a bound the smallest gaps are closed and
-  the time that added is recorded.
-
-Neither reads anything but the events the reducer is already given.
+:class:`RunningContent` is the stored content recorded before each model request, by category, as a
+token estimate. A request's own output is never part of it: Claude Code reports usage on the first
+block of its answer; the others report it after the answer, so output since the previous request is
+taken back out. :class:`RunningTiming` is the attempt's span and the union of its tool windows.
 """
 
 from __future__ import annotations
@@ -30,7 +16,6 @@ from cloud_agent_shared.text_tokens import estimate_from_counts
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-#: The categories a request's vector holds, in order.
 POINT_CATEGORIES: tuple[str, ...] = (
     "user",
     "inject",
@@ -42,7 +27,6 @@ POINT_CATEGORIES: tuple[str, ...] = (
     "tool_results",
 )
 _INDEX = {key: index for index, key in enumerate(POINT_CATEGORIES)}
-#: Profile content categories, as the vector names them.
 CONTENT_TO_POINT: dict[str, str] = {
     "user_messages": "user",
     "injected": "inject",
@@ -80,7 +64,7 @@ class RunningContent:
     def __init__(self) -> None:
         self.local = [0] * len(POINT_CATEGORIES)
         self._output_since_point = [0] * len(POINT_CATEGORIES)
-        #: A completed compaction happened in this attempt (content restarted).
+        #: A completed compaction happened in this attempt.
         self.compacted = False
 
     def add(self, content_category: str, tokens: int) -> None:
@@ -136,12 +120,7 @@ def merge_intervals(intervals: list[list[int]]) -> list[list[int]]:
 def bound_intervals(intervals: list[list[int]], limit: int) -> tuple[list[list[int]], int]:
     """At most ``limit`` intervals, closing the smallest gaps; the ms that added.
 
-    Closing a gap joins its two neighbours and changes no other gap, so
-    closing the smallest one until ``limit`` remain, the earlier of equal
-    gaps first, closes exactly the ``len - limit`` smallest by (size,
-    position). One sort picks them all: finding each by scanning every gap
-    again was quadratic in an attempt's tool calls, and a running attempt is
-    derived again on every poll of its conversation's context.
+    One sort picks them all: a running attempt is derived again on every poll.
     """
     merged = merge_intervals(intervals)
     excess = len(merged) - limit
@@ -151,7 +130,7 @@ def bound_intervals(intervals: list[list[int]], limit: int) -> tuple[list[list[i
     closed = {index for _, index in gaps}
     bounded: list[list[int]] = []
     for index, interval in enumerate(merged):
-        if index - 1 in closed:  # the gap before it closes: it extends the last one
+        if index - 1 in closed:
             bounded[-1][1] = interval[1]
         else:
             bounded.append(interval)
@@ -166,7 +145,6 @@ class RunningTiming:
         self.last_ms: int | None = None
         self._open: dict[str, int] = {}
         self._windows: list[list[int]] = []
-        #: Past this many windows the list is merged again (see ``event``).
         self._merge_above = 4 * MAX_TOOL_INTERVALS
         self.tool_calls = 0
 
@@ -189,14 +167,8 @@ class RunningTiming:
                 self._windows.append([started, at])
                 if len(self._windows) > self._merge_above:
                     self._windows = merge_intervals(self._windows)
-                    # Merging shrinks only overlapping windows; sequential
-                    # calls' windows stay as many. Merging those again on
-                    # every later result was quadratic in the attempt's calls,
-                    # so the next merge waits until the list has doubled. The
-                    # union, all that ``finish`` reads, is the same however
-                    # often the list is merged. The price is memory: between
-                    # merges the list holds up to twice its merged size, or
-                    # 4 x MAX_TOOL_INTERVALS when that is more.
+                    # Sequential calls' windows never merge, so merging again on every result was
+                    # quadratic: the next merge waits until the list has doubled.
                     self._merge_above = max(4 * MAX_TOOL_INTERVALS, 2 * len(self._windows))
 
     def finish(self) -> dict[str, Any] | None:
@@ -209,7 +181,6 @@ class RunningTiming:
             "tools": windows,
             "tools_gap_closed_ms": added,
             "tool_calls": self.tool_calls,
-            # A call without a result (crashed, cancelled, still running)
-            # contributes no window rather than an open-ended one.
+            # A call without a result contributes no window.
             "tools_unpaired": len(self._open),
         }

@@ -1,8 +1,4 @@
-"""The public node-registration endpoint, with the real command service.
-
-A node calls it with nothing but its one-time token. Every answer must be the
-same for any token that is not the open one, and no response may echo it.
-"""
+"""The public node-registration endpoint, with the real command service."""
 
 from __future__ import annotations
 

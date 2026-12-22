@@ -105,7 +105,6 @@ async def test_a_conversations_files_across_runtimes_and_turns(ledger_db, ledger
     assert (app.reads, app.writes, app.images, app.searches) == (2, 1, 0, 0)
     assert app.operations == 3  # two reads and the edit
     assert app.added == 2 and app.removed == 1
-    assert app.attempts == 2
     assert rows["/workspace/docs/readme.md"].writes == 1
     assert rows["/workspace/docs/readme.md"].added == 2
     # A write's removed side is unknown, never zero.
@@ -139,7 +138,6 @@ async def test_failed_pending_and_unrecorded_calls_are_not_completed_work(ledger
     # The failed write and the unanswered one are listed, and count as neither.
     assert (row.writes, row.reads) == (0, 1)
     assert (row.failed, row.not_recorded) == (1, 1)
-    assert (view.totals.failed, view.totals.not_recorded) == (1, 1)
     page = await ledger_store.file_activity_queries.file_operations(
         job_id=job, user_id=OWNER, path=row.path, cursor=None, limit=50
     )
@@ -175,7 +173,6 @@ async def test_a_skipped_or_cancelled_edit_is_not_a_failed_one(ledger_db, ledger
     [row] = view.files
     assert (row.operations, row.writes, row.failed) == (3, 0, 1)
     assert (row.added, row.removed) == (0, 0)
-    assert view.totals.failed == 1
     page = await ledger_store.file_activity_queries.file_operations(
         job_id=job, user_id=OWNER, path=row.path, cursor=None, limit=50
     )
@@ -285,7 +282,6 @@ async def test_one_codex_item_announced_across_rows_counts_once(ledger_db, ledge
     assert rows["/workspace/app/a.py"].writes == 1
     assert rows["/workspace/app/a.py"].added == 2
     assert rows["/workspace/app/a.py"].removed == 1
-    assert view.totals.pending == 0
 
 
 async def test_a_multiedit_reads_its_pairs_from_the_real_projection(ledger_db, ledger_store):
@@ -450,11 +446,11 @@ async def test_sort_filter_search_and_cursor_consistency(ledger_db, ledger_store
     # A page at a time never repeats or skips a file.
     first = await _view(ledger_store, job, sort="path", limit=2)
     assert first is not None
-    assert len(first.files) == 2 and first.has_more is True
+    assert len(first.files) == 2 and first.next_cursor is not None
     rest = await _view(ledger_store, job, sort="path", limit=2, cursor=first.next_cursor)
     assert rest is not None
     assert [row.path for row in rest.files] == ["/w/zeta.ts"]
-    assert rest.has_more is False
+    assert rest.next_cursor is None
 
 
 async def test_cursor_from_another_list_is_refused(ledger_db, ledger_store):
@@ -509,7 +505,7 @@ async def test_large_history_scan_is_bounded_and_says_so(ledger_db, ledger_store
     # The page is bounded; the totals still cover every file the scan read.
     assert len(view.files) == 25
     assert view.totals.files == 40
-    assert view.has_more is True
+    assert view.next_cursor is not None
 
 
 async def test_a_capped_scan_keeps_the_newest_operations_and_says_so(
@@ -651,9 +647,7 @@ async def test_a_clipped_codex_item_keeps_one_identity_and_its_outcome(ledger_db
     )
     view = await _view(ledger_store, job)
     assert view is not None
-    # One item, so one operation, and its failed outcome is not read as success.
-    assert view.totals.operations == 1
-    assert view.totals.failed == 1
+    # One item, so one operation.
     assert view.totals.files == 0
     assert view.totals.unknown_path_operations == 1
 
@@ -674,7 +668,7 @@ async def test_a_well_formed_codex_item_with_no_changes_is_not_an_unknown_edit(
     view = await _view(ledger_store, job)
     assert view is not None
     # An explicit empty change list records no file operation, and invents none.
-    assert view.totals.operations == 0
+    assert view.totals.unknown_path_operations == 0
     assert view.totals.files == 0
 
 

@@ -212,7 +212,6 @@ describe('a running turn’s usage line', () => {
       .mockClear()
       .mockResolvedValue({
         runtime: {
-          source: 'runtime',
           input_tokens: 1200,
           output_tokens: 80,
           cache_read_tokens: null,

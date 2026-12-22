@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 
 def check_selection(rows: list[dict[str, Any]]) -> None:
-    """Bound what one turn can carry, on the server as well as in the browser."""
+    """Bound what one turn can carry."""
     max_files = attachment_max_files()
     max_total_bytes = attachment_max_total_bytes()
     if len(rows) > max_files:
@@ -35,12 +35,7 @@ def check_selection(rows: list[dict[str, Any]]) -> None:
 async def resolve_attachments(
     store: AttachmentRepository, *, user_id: str, attachment_ids: list[int] | None
 ) -> list[dict[str, Any]] | None:
-    """Turn staged upload ids into the manifest a turn keeps.
-
-    ``None`` attaches nothing: unlike skills there are no account defaults to
-    fall back on, because an upload is something the user did for this one task
-    rather than a standing preference.
-    """
+    """Turn staged upload ids into the manifest a turn keeps."""
     if not attachment_ids:
         return None
     if len(set(attachment_ids)) != len(attachment_ids):
@@ -57,15 +52,9 @@ async def resolve_attachments(
 
 
 def prompt_with_attachments(prompt: str, attachments: list[dict[str, Any]] | None) -> str:
-    """Name the uploaded files, in the same prompt the task already travels in.
+    """Name the uploaded files in the task's prompt.
 
-    No host protocol, no new network destination and no runtime adaptation: the
-    five Agent CLIs take a prompt and a working directory, so the files are put
-    on disk before the agent starts and the prompt simply says where.
-
-    Each path is quoted. A name keeps the whitespace it was uploaded with, and
-    unquoted, a trailing space at the end of a line is invisible: the agent
-    would open ``notes.txt`` when the file is ``notes.txt `` and not find it.
+    Each path is quoted, since a trailing space in a name would otherwise be invisible.
     """
     if not attachments:
         return prompt

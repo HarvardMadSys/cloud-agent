@@ -43,7 +43,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerStream,
 )
 from cloud_agent.storage.assembly import Storage
-from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
+from cloud_agent.tokens import mint_worker_token
 from cloud_agent_host import operation_call
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.control_plane_client import ControlPlane
@@ -288,10 +288,7 @@ class _Chain:
     def worker_token(self) -> str:
         """A real full-scope credential for this attempt, as the runner holds."""
         return mint_worker_token(
-            job_id=self.job_id,
-            attempt_id=self.attempt_id,
-            lease_generation=self.lease_generation,
-            scope=SCOPE_FULL,
+            job_id=self.job_id, attempt_id=self.attempt_id, lease_generation=self.lease_generation
         )
 
     def claimed_job(self) -> ClaimedJob:

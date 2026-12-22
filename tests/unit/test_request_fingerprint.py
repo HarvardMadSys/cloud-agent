@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from cloud_agent.domain.requests import request_fingerprint
-from cloud_agent.schemas import AgentJobCreate, AgentThreadMessageCreate
+from cloud_agent.schemas.jobs import AgentJobCreate
+from cloud_agent.schemas.messages import AgentThreadMessageCreate
 
 _CREATE = {"repo": "owner/repo", "task_prompt": "Fix it", "model": "m"}
 

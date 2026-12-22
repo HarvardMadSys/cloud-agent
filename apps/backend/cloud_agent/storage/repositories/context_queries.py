@@ -17,7 +17,6 @@ from cloud_agent.context.context_insights import InsightsFilters
 from cloud_agent.context.context_profile import (
     CONTENT_CATEGORIES,
     CONTEXT_PROFILE_VERSION,
-    TOTAL_FIELDS,
     ContextProfileAccumulator,
 )
 from cloud_agent.context.context_request import (
@@ -191,7 +190,6 @@ def _per_thread_sql(f: int) -> str:
     per_thread AS (
         SELECT r.thread_id,
                COUNT(DISTINCT r.id) AS turns,
-               MIN(r.created_at) AS first_turn_at,
                MAX(r.created_at) AS last_turn_at,
                ARRAY_AGG(DISTINCT r.runtime) AS runtimes,
                ARRAY_AGG(DISTINCT r.model) AS models,
@@ -208,7 +206,6 @@ def _per_thread_sql(f: int) -> str:
                (ARRAY_AGG(p.latest_prompt_tokens ORDER BY p.latest_observed_at DESC)
                     FILTER (WHERE p.latest_prompt_tokens IS NOT NULL))[1]
                    AS latest_prompt_tokens,
-               MAX(p.latest_observed_at) AS latest_observed_at,
                MAX(p.context_window) AS context_window,
                COALESCE(SUM(p.compactions), 0) AS compactions
         FROM runs r
@@ -257,8 +254,6 @@ _SUMMARY_SQL = f"""
            COALESCE(SUM(subagent_requests), 0) AS subagent_requests,
            COALESCE(SUM(compactions), 0) AS compactions,
            MAX(peak_prompt_tokens) AS peak_prompt_tokens,
-           (ARRAY_AGG(thread_id ORDER BY peak_prompt_tokens DESC, thread_id)
-                FILTER (WHERE peak_prompt_tokens IS NOT NULL))[1] AS peak_thread_id,
            (SELECT COUNT(*) FROM agent_jobs j JOIN agent_threads t ON t.id = j.thread_id
             WHERE j.user_id = $1 AND j.created_at >= $2 AND j.created_at < $3
               AND j.fork_source_job_id IS NULL AND t.deleted_at IS NOT NULL)
@@ -316,20 +311,8 @@ _CATEGORY_SUMS_SQL = ",\n           ".join(
     for category in CONTENT_CATEGORIES
 )
 
-_TOTALS = [(side, field) for side in ("main", "subagent") for field in TOTAL_FIELDS]
-
-#: One run's reported totals over every attempt it made: a retried one's requests were sent.
-_RUN_TOTALS_SQL = ",\n               ".join(
-    f"SUM((rp.profile->'totals'->'{side}'->>'{field}')::bigint) AS {side}_{field}"
-    for side, field in _TOTALS
-)
-
-_TOTAL_SUMS_SQL = ",\n           ".join(
-    f"COALESCE(SUM(k.{side}_{field}), 0) AS {side}_{field}" for side, field in _TOTALS
-)
-
 #: Each matching conversation's composition. Recorded content counts every stored item once,
-#: from the attempt each turn kept; reported request sizes sum every attempt's requests.
+#: from the attempt each turn kept.
 #:
 #: One row per run, read by index lookups and then summed. Joining whole-range sets, or a
 #: profiles table without ``OFFSET 0``, lets a bad row estimate rescan one side for every row
@@ -354,17 +337,11 @@ _COMPOSITION_SQL = f"""
                AS turns_truncated,
            COALESCE(SUM(prompt.tokens), 0) AS prompt_tokens,
            COALESCE(SUM(platform.tokens), 0) AS platform_tokens,
-           {_CATEGORY_SUMS_SQL},
-           {_TOTAL_SUMS_SQL}
+           {_CATEGORY_SUMS_SQL}
     FROM chosen r
     CROSS JOIN LATERAL (
-        SELECT (ARRAY_AGG(a.id ORDER BY a.attempt_no DESC, a.id DESC))[1] AS attempt_id,
-               {_RUN_TOTALS_SQL}
+        SELECT (ARRAY_AGG(a.id ORDER BY a.attempt_no DESC, a.id DESC))[1] AS attempt_id
         FROM agent_attempts a
-        LEFT JOIN LATERAL (
-            SELECT rp.profile FROM agent_attempt_context_profiles rp
-            WHERE rp.attempt_id = a.id AND rp.reducer_version = $4 OFFSET 0
-        ) rp ON TRUE
         WHERE a.job_id = r.id
     ) k
     LEFT JOIN LATERAL (
@@ -454,9 +431,8 @@ _REQUEST_PROMPTS_SQL = f"""
 
 _SUPERSEDED_SQL = f"""
     /* context_request_superseded */
-    SELECT COUNT(*) AS entries, COALESCE(SUM(length(body.text)), 0) AS chars
+    SELECT COUNT(*)
     FROM agent_job_events e
-    {_BODY_SQL.strip()}
     WHERE e.attempt_id = ANY($1::bigint[]) AND {_CONTENT_EVENTS_SQL.strip()}
 """
 
@@ -741,7 +717,7 @@ class PostgresContextQueries(ContextQueries):
         ):
             await conn.execute("SET LOCAL statement_timeout = '10s'")
             reads = await _request_reads(conn, located, event_id)
-        return await asyncio.to_thread(_composition, thread["thread_id"], located, reads)
+        return await asyncio.to_thread(_composition, located, reads)
 
     @override
     async def dna_bands(
@@ -849,19 +825,16 @@ def _window_bands(
 
 
 #: A composition's reads: the request's usage id, the carried rows as read, the
-#: carried turns' prompts, the superseded attempts' totals, the CLI's own
+#: carried turns' prompts, the superseded attempts' entry count, the CLI's own
 #: account and the measured prefix's record.
-_Reads = tuple[
-    str | None, Sequence[Mapping[str, Any]], list[dict[str, Any]], dict[str, int], Any, Any
-]
+_Reads = tuple[str | None, Sequence[Mapping[str, Any]], list[dict[str, Any]], int, Any, Any]
 
 
-def _composition(thread_id: str, located: LocatedRequest, reads: _Reads) -> RequestComposition:
-    """The request's composition from its reads; their rows become dicts here, not on the loop."""
+def _composition(located: LocatedRequest, reads: _Reads) -> RequestComposition:
+    """The request's composition; the rows become dicts here, not on the loop."""
     usage_id, records, prompts, superseded, snapshot, prefix = reads
     events = [dict(row) for row in records]
     return assemble_request(
-        thread_id=thread_id,
         located=located,
         usage_id=usage_id,
         prompts=prompts,
@@ -885,10 +858,9 @@ async def _request_reads(conn: Any, located: LocatedRequest, event_id: int) -> _
         MAX_REQUEST_EVENTS,
     )
     prompts = [dict(row) for row in await conn.fetch(_REQUEST_PROMPTS_SQL, located.carried_jobs)]
-    superseded: dict[str, int] = {"entries": 0, "chars": 0}
+    superseded = 0
     if located.superseded_attempts:
-        row = await conn.fetchrow(_SUPERSEDED_SQL, located.superseded_attempts)
-        superseded = {"entries": int(row["entries"]), "chars": int(row["chars"])}
+        superseded = await conn.fetchval(_SUPERSEDED_SQL, located.superseded_attempts)
     snapshot = None
     if located.snapshot_event_id is not None:
         snapshot = load_json(

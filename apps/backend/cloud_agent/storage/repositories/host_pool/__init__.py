@@ -245,8 +245,6 @@ class PostgresHostPoolRepository(
             sampled_at=accepted["capacity_sampled_at"],
             sample_id=str(accepted["capacity_sample_id"]),
         )
-        if point is None:
-            return
         try:
             async with conn.transaction():
                 await insert_capacity_history_point(

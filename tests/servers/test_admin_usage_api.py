@@ -108,19 +108,9 @@ async def test_an_administrator_reads_totals_days_and_both_breakdowns(setup):
     response = await get(app, f"{PATH}?since=2026-09-09T00:00:00Z&until=2026-09-11T00:00:00Z")
     assert response.status_code == 200
     body = response.json()
-    assert body["schema_version"] == 2
-    assert body["source"] == "runtime_reported"
-    assert body["finalized"] is False
-    assert body["selection"]["time_basis"] == "job_created_at"
-    assert body["selection"]["day_timezone"] == "UTC"
-    assert body["selection"]["model_basis"] == "job_configured_model"
     assert body["summary"]["run_count"] == 1
     assert body["summary"]["totals"]["tokens_in"] == 100
     assert body["summary"]["totals"]["tokens_out"] == 10
-    # The owner's provider bills the turn; nothing here knows the cost.
-    assert body["summary"]["totals"]["spent_usd"] is None
-    assert body["summary"]["totals"]["calls"] is None
-    assert body["summary"]["runs_with_snapshot"] == 1
     assert [day["date"] for day in body["days"]] == ["2026-09-09", "2026-09-10"]
     assert body["by_user"]["groups"][0]["key"] == "owner-one"
     assert body["by_model"]["groups"][0]["key"] == "model-a"
@@ -201,14 +191,7 @@ async def test_too_many_runs_refuses_the_whole_selection_without_totals(setup):
 
 
 async def test_a_response_over_its_byte_budget_is_refused_whole(setup, monkeypatch):
-    """The bound is checked on the bytes that would actually leave.
-
-    Wide counters are protocol-legal, cheap to store and bounded by nothing in
-    the row or snapshot budgets, so the guard has to look at the serialized
-    response. The bound is lowered here because reaching 1 MiB needs counters
-    no real gateway report carries; the message that would be returned is the
-    same one a real oversized selection gets.
-    """
+    """The bound is checked on the bytes that would actually leave."""
     app, _ = setup
     monkeypatch.setattr(admin_usage, "MAX_USAGE_RESPONSE_BYTES", 2_000)
     response = await get(app, PATH)
@@ -305,7 +288,6 @@ async def test_unstarted_terminal_runs_count_as_unavailable_not_as_zero(setup):
     response = await get(app, PATH)
     body = response.json()
     assert body["summary"]["run_count"] == 1
-    assert body["summary"]["runs_with_snapshot"] == 0
     assert body["summary"]["status_counts"]["unavailable"] == 1
     assert body["summary"]["totals"] is None
 
@@ -428,11 +410,7 @@ def cost_total(cost_microusd: int, requests: int) -> list[dict]:
 
 
 async def test_the_cost_is_compared_with_as_many_utc_days_just_before_its_own(setup):
-    """The relay cannot split a day, so the comparison's days never include one of the window's.
-
-    The window before a rolling window starts and ends mid-day too, so its UTC
-    days would share the day this window starts in.
-    """
+    """The relay cannot split a day, so the comparison's days never include one of the window's."""
     app, queries = setup
     queries.provided_cost.side_effect = [cost_total(1_250_000, 12), cost_total(1_000_000, 10)]
     response = await get(

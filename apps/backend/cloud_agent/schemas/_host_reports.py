@@ -9,14 +9,8 @@ from pydantic import BeforeValidator, Field
 from cloud_agent_shared.shared_protocol import HOST_VERSION_MENU_MAX_ITEMS
 from cloud_agent_shared.storable_text import storable_text
 
-# What a host may say about itself, bounded. A host is trusted to run turns,
-# not to size rows: these values are stored as JSONB that the admin pool view
-# and the owner's job view read back on every load. Each cap sits far above
-# anything a real runner sends — runtime and helper ids and their versions come
-# from image labels, capabilities from the shared protocol's own constants, the
-# worker id from a hostname — so only a machine that is misbehaving meets one.
-# The version menu is the exception: versions an admin updated to are added to
-# it on the host, so the host itself keeps it under the shared cap.
+# A host is trusted to run turns, not to size rows. Each cap sits far above what a real
+# runner sends, except the version menu, which the host itself keeps under the shared cap.
 HOST_REPORT_KEY_MAX_CHARS = 64
 HOST_REPORT_VERSION_MAX_CHARS = 128
 HOST_CAPABILITY_MAX_CHARS = 256
@@ -36,8 +30,6 @@ def _storable(value: object) -> object:
     return storable_text(value) if isinstance(value, str) else value
 
 
-#: A reason a host reports in its sandbox's own words -- a CLI's last error, the
-#: tail of what it printed. Text Postgres cannot store is replaced, not refused:
-#: refusing the reason would refuse the report that carries it. The replacement
-#: comes before the field's own checks, which cannot measure a surrogate.
+#: Text Postgres cannot store is replaced, not refused, or the whole report would be
+#: lost. Before the field's own checks, which cannot measure a surrogate.
 ReportedText = Annotated[str, BeforeValidator(_storable)]

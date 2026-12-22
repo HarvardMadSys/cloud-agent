@@ -1,11 +1,7 @@
 """A small TC3-signed Tencent Cloud API client, shared by SMS and SES delivery.
 
-Adapted from HybridInference ``integrations/tencent_cloud/api.py`` at
-``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c) 2026
-Harvard SEAS). One signed request per call and never a retry, since a send is
-paid. Provider messages and request bodies can carry personal data or codes,
-so a failure exposes only a bounded error code. Credentials are this
-service's own ``accounts.tencent_*`` settings, read on every call.
+One signed request per call and never a retry, since a send is paid. Provider messages can carry
+personal data or codes, so a failure exposes only a bounded error code.
 """
 
 from __future__ import annotations
@@ -38,7 +34,7 @@ def signed_headers(
     body: bytes,
     secret_id: str,
     secret_key: str,
-    token: str = "",
+    token: str,
     timestamp: int | None = None,
 ) -> dict[str, str]:
     """Sign the exact JSON bytes with Tencent Cloud's TC3-HMAC-SHA256."""
@@ -94,12 +90,7 @@ def call_tencent_cloud(
     *,
     transport: httpx.BaseTransport | None = None,
 ) -> dict[str, Any]:
-    """Submit one signed request; failures expose only a bounded error code.
-
-    Raises:
-        TencentCloudError: Missing credentials, a transport failure, or the
-            provider's error, by its code alone.
-    """
+    """Submit one signed request; failures expose only a bounded error code."""
     if not credentials_configured():
         raise TencentCloudError("CredentialsMissing")
     body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -132,6 +123,3 @@ def call_tencent_cloud(
         raise
     except (httpx.HTTPError, ValueError, AttributeError) as error:
         raise TencentCloudError("TransportError") from error
-
-
-__all__ = ["TencentCloudError", "call_tencent_cloud", "credentials_configured", "signed_headers"]

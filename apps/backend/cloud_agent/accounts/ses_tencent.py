@@ -1,16 +1,8 @@
 """Tencent Cloud SES delivery of account mail through approved templates.
 
-Adapted from HybridInference ``integrations/tencent_cloud/ses.py`` at
-``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c) 2026
-Harvard SEAS). SES sends only templates its operator had approved, so each
-kind of account mail maps to one template and passes scalar variables, HTML
-escaped, never markup of its own; anything without a dedicated template goes
-through the plain ``notice`` template with its text body. A verification mail
-shows its code only through a template approved with it,
-``verification_code``, when one is configured; through ``verification`` it
-carries the link alone, as the template expects. Selected with
-``accounts.email_provider = tencent_ses``; credentials and template ids are
-this service's own settings.
+SES sends only templates its operator had approved, so each kind of mail maps to one and passes
+HTML-escaped variables, never markup; a kind without its own goes through ``notice`` with its text
+body. A verification mail shows its code only through ``verification_code``.
 """
 
 from __future__ import annotations
@@ -85,11 +77,8 @@ def _template_data(mail: AccountMail, template: str) -> str:
 def template_refusal(mail: AccountMail) -> str | None:
     """Why SES would refuse this message before sending it, or ``None``.
 
-    SES sends only approved templates: a message of a kind without its own
-    goes through the ``notice`` template with its whole text as one
-    variable, and Tencent bounds the variables at
-    :data:`TEMPLATE_DATA_LIMIT_BYTES`. Administrator mail is told this when
-    it is previewed and created, not by every recipient failing later.
+    Administrator mail is told this when it is previewed and created, not by every recipient
+    failing.
     """
     template = _template(mail)
     if not _template_id(template):
@@ -112,7 +101,6 @@ class TencentSesMailer:
     """``SendEmail`` with one approved template per kind of account mail."""
 
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
-        """Use the default transport, or a test's mock."""
         self._transport = transport
 
     @property
@@ -170,6 +158,3 @@ class TencentSesMailer:
             )
             return False
         return bool(result.get("MessageId"))
-
-
-__all__ = ["TEMPLATE_FOR_KIND", "TencentSesMailer", "template_refusal"]

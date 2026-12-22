@@ -113,9 +113,8 @@ crash recovery stays with the durable delivery rows and their recovery worker.
 
 ## API schemas are organized by domain
 
-Import public models from `cloud_agent.schemas`, whose `__init__.py` exports
-them explicitly. Modules inside the package import each other directly, not
-through that facade.
+Import each model from the module that owns it, such as
+`cloud_agent.schemas.jobs`. The package itself exports nothing.
 
 | Modules | Models for |
 |---|---|
@@ -221,7 +220,7 @@ The adapters live in `cloud_agent_host/runtimes/`, one package per CLI:
 | `claude/` | Claude Code: its launch and event parsing (`adapter`), live session (`session`), background tasks (`background`), plugins (`plugins`), and member config, launch steps and native Fork (`member`) |
 | `codex/` | Codex: its app-server launch (`adapter`), notification readings (`app_server`), live session (`session`), MCP relay policy (`mcp`), plugins (`plugins`), and member home, launch steps and Fork recovery (`member`) |
 | `pi/` | pi: its launch and event parsing (`adapter`), live session with its native Fork (`session`), and launch steps (`member`) |
-| `http_bridge/` | OpenCode and Kilo: the launch they share (`adapter`), each CLI's name, wrapper binary and catalog entry (`opencode`, `kilo`), the bridge's records and live session (`parts`, `session`), Kilo's MCP runtime (`kilo_mcp`), and member home, launch steps and server locks (`member`) |
+| `http_bridge/` | OpenCode and Kilo: the launch they share and each CLI's name, wrapper binary and catalog entry (`adapter`), the bridge's records and live session (`parts`, `session`), Kilo's MCP runtime (`kilo_mcp`), and member home, launch steps and server locks (`member`) |
 | `registry.py` | Adapter lookup and construction |
 | `live.py` | Each CLI's live session class, the driver that opens it, and its launch steps |
 

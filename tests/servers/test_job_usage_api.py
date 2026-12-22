@@ -86,7 +86,6 @@ async def test_usage_is_what_the_agent_reported_and_nothing_else(app, store):
     body = response.json()
     assert body == {
         "runtime": {
-            "source": "runtime",
             "input_tokens": 200,
             "output_tokens": 20,
             "cache_read_tokens": 160,
@@ -95,7 +94,6 @@ async def test_usage_is_what_the_agent_reported_and_nothing_else(app, store):
             "reasoning_tokens": None,
             "normalized_input_tokens": None,
         },
-        "external_provider": False,
         # Whose connection the turn ran on; this one named none.
         "source": None,
         "version": VERSION,
@@ -124,7 +122,6 @@ async def test_a_job_whose_agent_reported_nothing_has_no_counts(app, store, stat
     assert response.status_code == 200
     body = response.json()
     assert body["runtime"] == {
-        "source": "runtime",
         "input_tokens": None,
         "output_tokens": None,
         "cache_read_tokens": None,

@@ -1,22 +1,7 @@
 """The owner route that rewrites a draft before it is sent.
 
-``POST /v1/agent/prompts/rewrite`` asks the model the composer has selected
-for clarification questions or a complete prompt
-(``application.prompt_rewrite``). It creates no job and stores nothing. The
-draft is sensitive input: a validation failure answers which field was wrong
-without echoing it, and every answer is ``no-store``.
-
-A rewrite on a connection the deployment provides spends the deployment's
-key, so what it used is added to the owner's use of that connection here, at
-the model's listed prices, as the model relay records a turn's request
-(``api.model_relay``). A record that could not be written is logged with its
-amount; the rewrite is still answered.
-
-**A caller that leaves ends its rewrite.** The owner cancels, or edits the
-draft, and the browser aborts the request. Nothing else watches the
-connection while the model answers, so the handler does: it cancels the call,
-which closes the provider's connection and frees the owner's one running
-rewrite at once. What a provided model had already used is still recorded.
+It creates no job and stores nothing. A validation failure never echoes the draft. A rewrite on
+a provided connection adds what it used to the owner's use of it, as the model relay does.
 """
 
 from __future__ import annotations
@@ -33,7 +18,7 @@ from cloud_agent.api._model_relay_charges import Charge, report, write_charge
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_json_response
 from cloud_agent.api.deps import get_storage, require_store
-from cloud_agent.api.errors import typed_error
+from cloud_agent.api.errors import error_detail, typed_error
 from cloud_agent.application.prompt_rewrite import (
     PromptRewriteError,
     RewriteLimiter,
@@ -64,13 +49,11 @@ class _RewriteRoute(SensitiveRoute):
         fields = [".".join(str(part) for part in error.get("loc", ())[1:]) for error in errors[:10]]
         return encodable_json_response(
             {
-                "detail": {
-                    "error": {
-                        "type": "invalid_rewrite_request",
-                        "message": "Check the draft, the model and the answers.",
-                        "fields": fields,
-                    }
-                }
+                "detail": error_detail(
+                    "invalid_rewrite_request",
+                    "Check the draft, the model and the answers.",
+                    fields=fields,
+                )
             },
             status_code=422,
         )
@@ -78,8 +61,7 @@ class _RewriteRoute(SensitiveRoute):
 
 router = APIRouter(prefix="/v1/agent", tags=["prompts"], route_class=_RewriteRoute)
 
-#: This process's rewrites in flight and in the last hour, per owner. A test
-#: replaces it through :func:`get_rewrite_limiter`.
+#: A test replaces it through :func:`get_rewrite_limiter`.
 _LIMITER = RewriteLimiter()
 
 
@@ -114,13 +96,13 @@ async def _record(store: _Storage, use: RewriteUse) -> None:
             charge = replace(charge, cost_microusd=request_cost(prices, use.used))
         await write_charge(store, charge)
     except Exception:
-        # The rewrite was served. Its record is reported, not allowed to fail it.
+        # The rewrite was served: its record is reported, not allowed to fail it.
         report("agent_prompt_rewrite_charge_lost", charge, error=True)
         return
     report("agent_prompt_rewrite_charged", charge)
 
 
-#: Answered to a caller that has gone, for the access log; nobody reads it.
+#: Answered to a caller that has gone, for the access log.
 _CALLER_LEFT = 499
 
 
@@ -133,16 +115,14 @@ async def _left(request: Request) -> None:
 async def _unless_left(request: Request, rewriting: Coroutine[Any, Any, _Result]) -> _Result | None:
     """What ``rewriting`` answers, or ``None`` once the caller has left.
 
-    Cancelling it closes the provider's connection and releases the owner's
-    running rewrite; its own cleanup, the use record included, has finished
-    when this returns.
+    Cancelling it closes the provider's connection; its cleanup, the use record included, has
+    finished when this returns.
     """
     answer = asyncio.ensure_future(rewriting)
     left = asyncio.ensure_future(_left(request))
     try:
         await asyncio.wait({answer, left}, return_when=asyncio.FIRST_COMPLETED)
     finally:
-        # Reached when this request is itself cancelled, too.
         left.cancel()
         if not answer.done():
             answer.cancel()
@@ -183,6 +163,3 @@ async def rewrite_agent_prompt(
     except PromptRewriteError as exc:
         raise typed_error(exc.status_code, exc.error_type, str(exc)) from None
     return Response(status_code=_CALLER_LEFT) if result is None else result
-
-
-__all__ = ["get_rewrite_limiter", "router"]

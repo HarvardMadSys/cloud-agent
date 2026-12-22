@@ -137,7 +137,6 @@ async def test_tokens_select_only_the_owners_runs(app):
     assert body["summary"]["run_count"] == 0
     assert len(body["days"]) == 7
     assert body["by_model"]["groups"] == []
-    assert body["day_timezone"] == "UTC" and body["time_basis"] == "job_created_at"
     assert body["period"]["preset"] == "7d" and body["period"]["bucket"] == "day"
     assert "by_user" not in body
 
@@ -165,7 +164,7 @@ async def test_each_preset_reads_its_utc_days(app, path, preset, count):
     response = await _get(app, f"/v1/agent/usage/{path}", range=preset)
     assert response.status_code == 200
     period = response.json()["period"]
-    assert period["preset"] == preset and period["day_timezone"] == "UTC"
+    assert period["preset"] == preset
     assert period["bucket"] == "day"
     if path == "resources":
         # The owner's history is read as one contiguous bucket per UTC day.

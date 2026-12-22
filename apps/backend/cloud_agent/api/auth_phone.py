@@ -2,15 +2,11 @@
 
 Adapted from HybridInference ``phone_auth_routes.py`` at
 ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c)
-2026 Harvard SEAS). Off unless an administrator turns phone sign-in on and
-configures a provider; every route then answers 503 ``phone_unavailable``
-before it counts, reserves or sends anything.
+2026 Harvard SEAS). While phone sign-in is off, every route answers 503
+``phone_unavailable`` before it counts or sends anything.
 
-Sends are limited per address first and then per number, each window counted
-in Postgres, so one address refused at its own limit does not use up a
-number's allowance; codes are checked against the same two kinds of window
-and, above all, against each code's own attempts (see
-:mod:`cloud_agent.application.phone_accounts`).
+Sends are limited per address first, so one address refused at its own limit does not
+use up a number's allowance.
 """
 
 from __future__ import annotations
@@ -103,8 +99,7 @@ async def _send_quota(request: Request, phone: str) -> None:
             request,
             ("phone_send_ip", HOUR, integer_setting("accounts.sms_send_per_ip_hour")),
             ("phone_send_ip_day", DAY, integer_setting("accounts.sms_send_per_ip_day")),
-            # Each text costs money and per-number windows cannot see one
-            # spread over many numbers: without an address, a shared window.
+            # Each text costs money, and per-number windows cannot see one spread over many.
             shared=True,
         ),
     )
@@ -202,6 +197,3 @@ async def phone_sign_in(
         request, method="phone", identifier=key, account_id=signed_in.account.id, failure=None
     )
     return await signed_in_response(request, response, owners, signed_in)
-
-
-__all__ = ["enforce_code_checks", "phone_flows", "router"]

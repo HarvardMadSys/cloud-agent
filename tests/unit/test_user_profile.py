@@ -92,12 +92,7 @@ def offered_to_other_parsers(monkeypatch):
 
 
 def test_no_parser_but_an_accepted_formats_reads_an_upload(monkeypatch):
-    """Left to choose, Pillow offers the bytes to every format it knows.
-
-    The first format that claims them parses them before the sanitizer compares
-    the result with the declared type, so each of those parsers would be
-    reachable by anyone who can upload a picture.
-    """
+    """Left to choose, Pillow offers the bytes to every format it knows."""
     accepted = [
         data_url(picture()),
         data_url(picture("JPEG"), "image/jpeg"),

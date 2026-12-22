@@ -1,16 +1,7 @@
 """The two ways a flow declines: a refusal its caller can act on, or an outage.
 
-Application flows run with and without a request behind them: a submission
-and a waiting message pass the same admission checks, and only the first has
-an HTTP answer to give. So the checks raise these, and the API maps them onto
-status codes and the ``{"error": {"type", "message"}}`` envelope in one place
-(``cloud_agent.api.errors``); a background caller reads the same exception by
-its class rather than by a status code.
-
-``type`` is the wire's ``error.type`` and ``message`` its sentence, both
-already safe to show the owner. ``details`` are further owner-facing fields
-the envelope carries between the two (a model connection's ``reason``, or
-the ``offered_efforts`` a refused level could be replaced with).
+``cloud_agent.api.errors`` maps them onto status codes and the error envelope: ``type`` is its
+``error.type``, ``message`` its sentence and ``details`` further fields, all safe to show the owner.
 """
 
 from __future__ import annotations
@@ -26,10 +17,8 @@ RefusalKind = Literal["invalid", "forbidden", "not_found", "conflict", "limited"
 class Refused(Exception):
     """A verdict the caller can understand: a bad argument, no permission, a conflict.
 
-    Nothing about it improves by retrying the same request unchanged, except a
-    ``conflict`` that names a ``retry_after_seconds``: another writer holds the
-    thing for a moment. A ``limited`` one passes once the caller has less of what
-    the limit counts.
+    Retrying unchanged helps only a ``conflict`` that names ``retry_after_seconds`` or a ``limited``
+    one once the caller has less of what is counted.
     """
 
     def __init__(
@@ -52,8 +41,7 @@ class Refused(Exception):
 class Unavailable(Exception):
     """The flow cannot be done right now; the same request may succeed later.
 
-    A ``type`` of ``None`` is an outage with no stable error type: its message
-    is the whole answer.
+    A ``type`` of ``None`` has no stable error type: the message is the whole answer.
     """
 
     def __init__(
@@ -67,6 +55,3 @@ class Unavailable(Exception):
         self.type = type
         self.message = message
         self.retry_after_seconds = retry_after_seconds
-
-
-__all__ = ["RefusalKind", "Refused", "Unavailable"]

@@ -1,9 +1,4 @@
-"""What the local-account routes share: mode gates, abuse limits, views and refusals.
-
-Every local-account router uses :class:`LocalAuthRoute`: no answer is cached,
-and a refused body is reported by field and rule without repeating its value,
-so a password or token never comes back in a 422.
-"""
+"""What the local-account routes share: mode gates, abuse limits, views and refusals."""
 
 from __future__ import annotations
 
@@ -12,11 +7,7 @@ import ipaddress
 import math
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from fastapi import (
-    HTTPException,
-    Request,
-)
-from fastapi.exceptions import RequestValidationError
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from cloud_agent.accounts.config import (
@@ -36,13 +27,10 @@ from cloud_agent.accounts.policy import (
 from cloud_agent.accounts.sms import configured_sender
 from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
-from cloud_agent.api._sensitive_routes import SensitiveRoute, validation_answer
+from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.client_address import is_local
 from cloud_agent.api.deps import app_storage, get_client_ip, require_store
-from cloud_agent.api.errors import (
-    AgentConfigurationError,
-    typed_error,
-)
+from cloud_agent.api.errors import AgentConfigurationError, error_response, typed_error
 from cloud_agent.application.account_security import (
     AccountChanged,
     ConfirmationMismatch,
@@ -104,13 +92,12 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: One rule: ``(bucket, key, window seconds, attempts allowed in the window)``.
+#: ``(bucket, key, window seconds, attempts allowed in the window)``.
 RateRule = tuple[str, str, int, int]
-#: How many times a per-address limit the one window that every request
-#: without a client address shares allows (:func:`unresolved_windows`).
+#: How much wider than a per-address limit :func:`unresolved_windows` is.
 UNRESOLVED_SHARE = 10
 
-#: The fixed answer for each refusal a flow raises.
+#: The fixed answer for each refusal a flow raises; without a message, the refusal's own.
 _REFUSALS: dict[type[Exception], tuple[int, str, str | None]] = {
     InvalidEmail: (400, "invalid_email", "Enter a valid email address."),
     InvalidLoginName: (400, "invalid_login_name", None),
@@ -182,28 +169,21 @@ _REFUSALS: dict[type[Exception], tuple[int, str, str | None]] = {
 class LocalAuthRoute(SensitiveRoute):
     """No caching, input-free validation errors, and the flows' refusals typed.
 
-    The class also marks its routes' bodies as a person's, so the parameter
-    check (``api/_parameters.py``) refuses NUL and half a surrogate pair in them
-    before the route runs. A route that takes what a machine sends, such as a
-    webhook, belongs on another router. The mark is this class's own: a
-    subclass is not marked unless it sets it too.
+    Its bodies are a person's, never a machine's such as a webhook's.
     """
 
-    #: Read by ``api/_parameters.py`` from this class itself: a body here is a person's.
+    #: Read by ``api/_parameters.py`` from this class itself, not a subclass: it refuses NUL
+    #: and half a surrogate pair in these bodies.
     body_written_by_a_person: ClassVar[bool] = True
-
-    def validation_response(self, exc: Exception) -> Response:
-        """Field and rule only, as every validation answer is: no value is repeated."""
-        return validation_answer(exc.errors() if isinstance(exc, RequestValidationError) else [])
 
     def domain_response(self, exc: Exception) -> Response | None:
         """Translate a flow's refusal into its fixed envelope."""
         if isinstance(exc, AccountTransitionRefused):
-            return _envelope(403 if exc.code == "actor_not_admin" else 409, exc.code, str(exc))
+            return error_response(403 if exc.code == "actor_not_admin" else 409, exc.code, str(exc))
         if isinstance(exc, PhoneCooldown):
-            response = _envelope(429, "rate_limited", str(exc))
-            response.headers["Retry-After"] = str(exc.retry_after)
-            return response
+            return error_response(
+                429, "rate_limited", str(exc), **{"Retry-After": str(exc.retry_after)}
+            )
         if isinstance(exc, LocalAuthNotConfigured):
             logger.warning(
                 "agent_local_auth_unconfigured", extra={"event": "agent_local_auth_unconfigured"}
@@ -214,21 +194,11 @@ class LocalAuthRoute(SensitiveRoute):
 
 
 def refusal_response(exc: Exception) -> JSONResponse | None:
-    """The fixed answer to a flow's refusal, or ``None`` for any other exception.
-
-    For a route that answers a refusal itself, with a header of its own,
-    rather than raising it for :class:`LocalAuthRoute` to answer.
-    """
+    """The fixed answer to a flow's refusal, or ``None`` for any other exception."""
     for kind, (status, code, message) in _REFUSALS.items():
         if isinstance(exc, kind):
-            return _envelope(status, code, message or str(exc))
+            return error_response(status, code, message or str(exc))
     return None
-
-
-def _envelope(status: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(
-        status_code=status, content={"detail": {"error": {"type": code, "message": message}}}
-    )
 
 
 async def _access_ended(store: Any, user_id: str) -> bool:
@@ -255,20 +225,10 @@ async def terminal_open_fence(
 ) -> AsyncIterator[dict[str, Any]]:
     """Fence a terminal opened by a request admitted before its owner's access ended.
 
-    Read from this database once the open has finished. The caller puts the opened terminal in the yielded dict under ``"terminal"``.
-
-    - Opened, and access has ended: a termination record is reopened first,
-      so the enforcement pass kills the group's terminals even if the kill
-      below fails, and then the terminal is killed and the request refused.
-    - The open failed in a way that leaves its outcome unknown, and access
-      has ended: the record is reopened, so a terminal it did create is
-      found and killed by the pass.
-
-    A revocation that commits after this check is followed by its own pass,
-    which kills every terminal of the group, this one included.
-
-    Raises:
-        HTTPException: 403 after reopening the cleanup and killing the terminal.
+    The caller puts the opened terminal in the yielded dict under ``"terminal"``. If access
+    has ended by now, a termination record is reopened first, so the enforcement pass kills
+    the terminal even if the kill below fails; so too when the open's outcome is unknown.
+    A revocation after this check is followed by its own pass.
     """
     opened: dict[str, Any] = {}
     try:
@@ -327,21 +287,12 @@ def mail_available(request: Request) -> bool:
 
 
 def email_codes_available(request: Request) -> bool:
-    """Whether verification mail shows its code here, so a code may be typed in its place.
-
-    Every verification link has a code, but only a transport that shows it
-    (:attr:`~cloud_agent.accounts.mail.AccountMailer.carries_codes`) mails
-    it: a code nobody was shown is never accepted.
-    """
+    """Whether verification mail shows its code; one nobody was shown is never accepted."""
     return mail_available(request) and account_mailer(request).carries_codes
 
 
 def signup_enabled(request: Request) -> bool:
-    """Whether email sign-up is offered: switched on, and able to verify what it creates.
-
-    As HybridInference, sign-up works without SMTP when email verification is
-    off: the account is verified at creation and nothing needs mailing.
-    """
+    """Whether email sign-up is offered: switched on, and able to verify what it creates."""
     return signup_flag_enabled() and (not require_email_verification() or mail_available(request))
 
 
@@ -374,10 +325,8 @@ def local_flows(
 ) -> LocalAccountFlows:
     """The flows for one request; mail is sent after the response.
 
-    A flow that must mail (``mails``) checks its configuration before touching
-    the database, so a misconfigured deployment refuses every address the same
-    way. Any other flow mails what it can, a notice or a link, when mail is
-    configured, and drops it silently otherwise.
+    With ``mails``, a deployment that cannot mail refuses before the database is touched, so
+    every address is refused the same way; any other flow drops its mail silently.
     """
     mailer = account_mailer(request)
     base = _web_base_or_none()
@@ -397,7 +346,6 @@ def local_flows(
     )
 
 
-#: Whether this process has said that the addresses it sees are a proxy's.
 _collapse_reported = False
 
 
@@ -427,11 +375,8 @@ def _report_collapsed(address: str) -> None:
 def client_bucket(request: Request) -> str | None:
     """The client address as abuse limits key it: IPv6 by its /64.
 
-    ``None`` when the address is no one client's own: a loopback, private or
-    link-local one, which is a proxy's, or a whole local network's. Every
-    client behind that proxy would share its windows, and anyone could fill
-    them, so callers keep no per-address window then (:func:`address_windows`).
-    A request with no address at all answers ``unknown``.
+    ``None`` for a loopback, private or link-local address: every client behind that proxy
+    would share its windows, and anyone could fill them.
     """
     address = get_client_ip(request)
     try:
@@ -450,13 +395,7 @@ def client_bucket(request: Request) -> str | None:
 
 
 def unresolved_windows(*windows: tuple[str, int, int]) -> list[RateRule]:
-    """Each ``(bucket, window_s, limit)`` as the one window every request without an address shares.
-
-    Its limit is :data:`UNRESOLVED_SHARE` times the per-address one: wide
-    enough that ordinary use from behind one proxy stays well inside it, and
-    still a cap on what is spread across many accounts, mailboxes or numbers,
-    which their own windows cannot see.
-    """
+    """Each ``(bucket, window_s, limit)`` as the one window requests without an address share."""
     return [
         (f"{bucket}_unresolved", "", window_s, limit * UNRESOLVED_SHARE)
         for bucket, window_s, limit in windows
@@ -468,14 +407,9 @@ def address_windows(
 ) -> list[RateRule]:
     """Each ``(bucket, window_s, limit)`` keyed by this request's client.
 
-    A request whose address is no one client's own (:func:`client_bucket`)
-    has no window of its own. With ``shared`` it counts in one window per
-    bucket that every such request shares (:func:`unresolved_windows`): for
-    limits on what can be spread across many accounts, mailboxes or numbers,
-    such as guessed passwords or mail and text messages sent. Without it, in
-    none: where what is checked cannot be guessed (a link's token, the setup
-    code) or is limited per number, a shared window would only let one caller
-    lock everyone out. Its other windows and the captcha still apply.
+    A request with no address of its own counts, with ``shared``, in one common window: for
+    limits on what can be spread across many accounts, mailboxes or numbers. Without it, in
+    none: a shared window would only let one caller lock everyone out.
     """
     address = client_bucket(request)
     if address is None:
@@ -484,11 +418,7 @@ def address_windows(
 
 
 async def enforce_rate_limits(request: Request, rules: Iterable[RateRule]) -> None:
-    """Count one attempt in every rule's window; 429 if any is over.
-
-    Counters live in Postgres, so every worker and replica shares them. A
-    store that cannot count refuses the attempt rather than letting it through.
-    """
+    """Count one attempt in every rule's window; 429 if any is over, 503 if it cannot count."""
     accounts = local_accounts(request)
     wait = 0.0
     try:
@@ -576,7 +506,7 @@ def account_entry(record: AccountRecord) -> AccountEntry:
 
 
 def _running_turns(own: int | None) -> AccountRunningTurns:
-    """The stored cap, whose ``0`` is no limit, in the words the API keeps apart."""
+    """The stored cap, where ``0`` is no limit."""
     return AccountRunningTurns(
         mode="default" if own is None else "limited" if own else "unlimited",
         limit=own or None,
@@ -594,28 +524,3 @@ def local_session_user(record: AccountRecord, decision: AgentAccessDecision) -> 
         identity=account_identity(record),
         is_local_admin=record.is_admin,
     )
-
-
-__all__ = [
-    "UNRESOLVED_SHARE",
-    "LocalAuthRoute",
-    "RateRule",
-    "account_entry",
-    "account_identity",
-    "account_mailer",
-    "address_windows",
-    "client_bucket",
-    "email_codes_available",
-    "enforce_rate_limits",
-    "local_accounts",
-    "local_flows",
-    "local_session_user",
-    "mail_available",
-    "refusal_response",
-    "require_json",
-    "signup_enabled",
-    "sms_sender",
-    "terminal_open_fence",
-    "unresolved_windows",
-    "waitlist_entry",
-]

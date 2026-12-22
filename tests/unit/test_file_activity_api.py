@@ -1,9 +1,4 @@
-"""The File Activity routes: ownership, cursors, filters and cache policy.
-
-The store is a fake here; what these tests settle is the wire contract a
-browser and a cursor depend on, and that a conversation that is not the
-caller's is a 404 rather than an empty page.
-"""
+"""The File Activity routes: ownership, cursors, filters and cache policy."""
 
 from __future__ import annotations
 
@@ -18,7 +13,6 @@ from cloud_agent.api import file_activity as file_activity_api
 from cloud_agent.api.deps import get_storage
 from cloud_agent.file_activity.models import (
     FileActivityCoverage,
-    FileActivitySemantics,
     FileActivityTotals,
     FileActivityView,
     FileOperationsPage,
@@ -27,38 +21,21 @@ from cloud_agent.file_activity.models import (
 USER = {"user_id": "owner-a", "email": "a@example.com"}
 
 
-def _view(**overrides: Any) -> FileActivityView:
-    defaults: dict[str, Any] = {
-        "thread_id": "t1",
-        "generated_at": datetime(2026, 10, 31, 9, tzinfo=UTC),
-        "sort": "active",
-        "filter": "all",
-        "q": "",
-        "totals": FileActivityTotals(
-            files=1,
-            operations=1,
-            reads=1,
-            writes=0,
-            searches=0,
-            images=0,
-            added=0,
-            removed=0,
-            added_unknown_files=0,
-            removed_unknown_files=0,
-            failed=0,
-            pending=0,
-            not_recorded=0,
-            unknown_path_operations=0,
-            search_unknown_scope=0,
-            subagent_operations=0,
-        ),
-        "filter_counts": {"all": 1, "read": 1, "written": 0, "searched": 0, "images": 0},
-        "coverage": FileActivityCoverage(turns=1, attempts=1, events_scanned=2),
-        "semantics": FileActivitySemantics(),
-        "files": [],
-    }
-    defaults.update(overrides)
-    return FileActivityView(**defaults)
+VIEW = FileActivityView(
+    generated_at=datetime(2026, 10, 31, 9, tzinfo=UTC),
+    totals=FileActivityTotals(
+        files=1,
+        added=0,
+        removed=0,
+        added_unknown_files=0,
+        removed_unknown_files=0,
+        unknown_path_operations=0,
+        search_unknown_scope=0,
+    ),
+    filter_counts={"all": 1, "read": 1, "written": 0, "searched": 0, "images": 0},
+    coverage=FileActivityCoverage(turns=1, attempts=1, events_scanned=2),
+    files=[],
+)
 
 
 class _Queries:
@@ -68,13 +45,13 @@ class _Queries:
 
     async def file_activity(self, **kwargs: Any) -> FileActivityView | None:
         self.calls.append(kwargs)
-        return None if self.missing else _view(sort=kwargs["sort"], filter=kwargs["filter_key"])
+        return None if self.missing else VIEW
 
     async def file_operations(self, **kwargs: Any) -> FileOperationsPage | None:
         self.calls.append(kwargs)
         if self.missing:
             return None
-        return FileOperationsPage(thread_id="t1", path=kwargs["path"], total=0)
+        return FileOperationsPage(total=0)
 
 
 class _Store:
@@ -91,7 +68,7 @@ def _client(queries: _Queries) -> AsyncClient:
 
 
 @pytest.mark.asyncio
-async def test_a_page_echoes_its_filters_and_is_never_cached():
+async def test_a_page_passes_its_filters_and_is_never_cached():
     queries = _Queries()
     async with _client(queries) as http:
         response = await http.get(
@@ -103,6 +80,7 @@ async def test_a_page_echoes_its_filters_and_is_never_cached():
     assert response.json()["filter_counts"]["written"] == 0
     assert queries.calls[0]["q"] == "src"
     assert queries.calls[0]["sort"] == "lines"
+    assert queries.calls[0]["filter_key"] == "written"
     assert queries.calls[0]["limit"] == 10
 
 

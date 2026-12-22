@@ -999,8 +999,7 @@ recovery behavior, the mail templates and the abuse limits are adapted from
 HybridInference (`HarvardMadSys/hybridInference` at
 `321e9a6c457dcc80d35977aaac472d54041204a8`, and later features at
 `8b49872d1dcbed5c4bc8132b026b6740c3437aa7`; MIT License, Copyright (c) 2026
-Harvard SEAS, the same license and holder as this repository). Each adapted
-module names its source file. Nothing imports `serving.*`, and nothing shares
+Harvard SEAS, the same license and holder as this repository). Nothing imports `serving.*`, and nothing shares
 HybridInference's database, sessions, secrets or tokens.
 
 Where Cloud Agent differs: a pending account can sign in; signing up with a

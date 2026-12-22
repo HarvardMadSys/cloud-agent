@@ -1,16 +1,4 @@
-"""What every route a machine calls refuses, with which answer, and in which order.
-
-A runner reports on its job with the attempt's worker token, and a host claims
-and beats with its enrolled credential. Each table below sends every kind of
-credential that must not pass to every route of its kind, through the
-application ``create_app`` serves, and pins the status and the whole body.
-
-The order is pinned too, because a caller sees it. On a job route, a request
-whose body does not validate is a 422 whatever credential it carries, and a
-deployment without a database is a 503 before the credential is read: the token
-is checked in the handler, once FastAPI has validated the request. On an
-enrolled-host route the credential is a dependency, so it is refused first.
-"""
+"""What every route a machine calls refuses, with which answer, and in which order."""
 
 from __future__ import annotations
 
@@ -127,8 +115,8 @@ JOB_ROUTES: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
     ("POST", "native-memories", {"runtime": "claude-code", "notes": []}),
 )
 
-#: Every route an enrolled host's credential opens through ``verify_claiming_host``.
-CLAIMING_ROUTES: tuple[tuple[str, str], ...] = (
+#: Every route an enrolled host's credential opens.
+HOST_ROUTES: tuple[tuple[str, str], ...] = (
     ("POST", "/v1/agent/worker/claim"),
     ("POST", "/v1/agent/worker/wait"),
     ("GET", "/v1/agent/worker/environment-runs/orphans"),
@@ -137,11 +125,6 @@ CLAIMING_ROUTES: tuple[tuple[str, str], ...] = (
     ("GET", "/v1/agent/worker/environment-snapshots/deletions"),
     ("POST", "/v1/agent/worker/environment-snapshots/retired"),
     ("POST", "/v1/agent/worker/environment-snapshots/{snapshot_id}/deleted"),
-)
-
-#: And through ``authenticate_host``, whose refusals say more and which reports
-#: a missing database as one.
-BEATING_ROUTES: tuple[tuple[str, str], ...] = (
     ("POST", "/v1/agent/host/heartbeat"),
     ("POST", "/v1/agent/host/archive-requests"),
     ("POST", "/v1/agent/hosts/profiling-policy"),
@@ -150,8 +133,7 @@ BEATING_ROUTES: tuple[tuple[str, str], ...] = (
 job_routes = pytest.mark.parametrize(
     ("method", "path", "body"), JOB_ROUTES, ids=[f"{m} {p}" for m, p, _ in JOB_ROUTES]
 )
-claiming_routes = pytest.mark.parametrize(("method", "path"), CLAIMING_ROUTES)
-beating_routes = pytest.mark.parametrize(("method", "path"), BEATING_ROUTES)
+host_routes = pytest.mark.parametrize(("method", "path"), HOST_ROUTES)
 
 
 def _error(kind: str, message: str) -> dict[str, Any]:
@@ -182,11 +164,7 @@ class _ClosedStore:
 
 
 class _LostLease:
-    """A store in which no attempt holds its lease any more.
-
-    Records the fence each call was made with, which can only have come from
-    the token.
-    """
+    """A store in which no attempt holds its lease any more."""
 
     _ANSWERS: ClassVar[dict[str, Any]] = {
         "heartbeat": {"ok": False},
@@ -318,8 +296,7 @@ async def test_the_tables_name_every_machine_route(app: FastAPI):
 
     assert served == {
         *((method, _JOBS + path) for method, path, _ in JOB_ROUTES),
-        *CLAIMING_ROUTES,
-        *BEATING_ROUTES,
+        *HOST_ROUTES,
     }
 
 
@@ -386,11 +363,7 @@ async def test_a_job_route_says_there_is_no_database_before_it_reads_the_credent
 async def test_a_job_route_without_the_signing_key_asks_the_runner_to_try_again(
     send, monkeypatch, caplog, method, path, body
 ):
-    """A 503, which a runner retries while its lease holds; a 401 would end its turn.
-
-    The store is never reached, whether the token was signed here or made up,
-    and neither the log nor the answer has a traceback or the token.
-    """
+    """A 503, which a runner retries while its lease holds; a 401 would end its turn."""
     minted = _worker_token()
     monkeypatch.delenv("AGENT_CONTROL_TOKEN_SECRET")
     for token in (minted, "ajt.e30.e30"):
@@ -452,11 +425,7 @@ async def test_an_invalid_attachment_id_is_refused_before_the_credential(send):
 async def test_a_superseded_attempt_is_refused_by_its_own_fence(
     send, monkeypatch, method, path, body, spacing
 ):
-    """A worker token carries no expiry: it dies with its lease, in the store.
-
-    Its token passes the checks above, so this is also the proof that those
-    routes are reachable, and that the fence comes from the token.
-    """
+    """A worker token carries no expiry: it dies with its lease, in the store."""
     keep = AsyncMock(return_value="lease_lost")
     monkeypatch.setattr(kept_logins, "keep_chat_login", keep)
     store = _LostLease()
@@ -473,7 +442,7 @@ async def test_a_superseded_attempt_is_refused_by_its_own_fence(
         assert response.json() == _LEASE_LOST
 
 
-#: What both enrolled-host gates refuse, with why ``authenticate_host`` does.
+#: What ``authenticate_host`` refuses, and why.
 HOST_REFUSALS: dict[str, tuple[Callable[[], str], str]] = {
     "not a token": (lambda: "nonsense", "malformed token"),
     "two parts": (lambda: "aht.e30", "malformed token"),
@@ -483,15 +452,11 @@ HOST_REFUSALS: dict[str, tuple[Callable[[], str], str]] = {
     "no host": (lambda: _signed("aht", {"h": "", "s": "host"}), "bad claims"),
     "worker token": (_worker_token, "malformed token"),
 }
-_HOST_REQUIRED = _error("unauthorized", "A valid enrolled host credential is required.")
 _HOST_REVOKED = _error("unauthorized", "This host credential is no longer valid.")
 
 
 async def _refused_for_now(send, method: str, path: str, good: str, caplog) -> None:
-    """Without the signing key a host credential, good or made up, gets a quiet 503.
-
-    A host takes a 401 as its removal and stops for good.
-    """
+    """Without the signing key a host credential, good or made up, gets a quiet 503."""
     for token in (good, "aht.e30.e30"):
         response = await send(method, path, f"Bearer {token}", store=_ClosedStore())
         assert (response.status_code, response.json()) == (
@@ -506,38 +471,8 @@ async def _refused_for_now(send, method: str, path: str, good: str, caplog) -> N
     assert not [record for record in caplog.records if record.exc_info]
 
 
-@claiming_routes
-async def test_a_claiming_route_gives_one_answer_to_what_is_not_a_host_credential(
-    send, monkeypatch, caplog, method, path
-):
-    """Before the body is validated: none of these requests has one."""
-    good = tokens.mint_host_token(host=_HOST)
-    headers = [header(good) for header in NO_BEARER.values()]
-    headers += [f"Bearer {credential()}" for credential, _ in HOST_REFUSALS.values()]
-    for header in headers:
-        response = await send(method, path, header, store=_ClosedStore())
-        assert (response.status_code, response.json()) == (401, _HOST_REQUIRED), header
-
-    # Nor does it say that the database is missing.
-    response = await send(method, path, f"Bearer {good}", store=None)
-    assert (response.status_code, response.json()) == (401, _HOST_REQUIRED)
-
-    # Without the signing key only what may be a host's own credential is told to retry.
-    monkeypatch.delenv("AGENT_CONTROL_TOKEN_SECRET")
-    for header in (None, "Bearer nonsense", "Bearer aht.e30", "Bearer ajt.e30.e30"):
-        response = await send(method, path, header, store=_ClosedStore())
-        assert (response.status_code, response.json()) == (401, _HOST_REQUIRED), header
-    response = await send(method, path, f"Bearer {good}", store=None)
-    assert (response.status_code, response.json()) == (401, _HOST_REQUIRED)
-    await _refused_for_now(send, method, path, good, caplog)
-
-    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "another-signing-key")
-    response = await send(method, path, f"Bearer {good}", store=_ClosedStore())
-    assert (response.status_code, response.json()) == (401, _HOST_REQUIRED)
-
-
-@beating_routes
-async def test_a_beating_route_says_what_is_wrong_with_the_credential(
+@host_routes
+async def test_a_host_route_says_what_is_wrong_with_the_credential(
     send, monkeypatch, caplog, method, path
 ):
     good = tokens.mint_host_token(host=_HOST)
@@ -651,7 +586,7 @@ async def test_a_credential_minted_for_an_unusable_enrollment_token_is_dropped(
     register.assert_not_awaited()
 
 
-@pytest.mark.parametrize(("method", "path"), [*CLAIMING_ROUTES, *BEATING_ROUTES])
+@host_routes
 async def test_a_revoked_or_replaced_host_credential_is_refused_by_the_live_row(send, method, path):
     """Its signature stays good, so the row decides, on the credential's own hash."""
     credential = tokens.mint_host_token(host=_HOST)
@@ -687,21 +622,28 @@ async def test_a_revoked_or_replaced_host_credential_is_refused_by_the_live_row(
         ("secret", None, None),
     ],
 )
-async def test_which_surfaces_read_the_bearer_scheme_in_any_case(header, exact, any_case):
+async def test_which_surfaces_read_the_bearer_scheme_in_any_case(
+    monkeypatch, header, exact, any_case
+):
     """The two relays do, because a CLI writes the header; everything else is exact."""
     assert bearer_token(header) == exact
 
     headers = {} if header is None else {"authorization": header}
     assert model_relay._presented(SimpleNamespace(headers=headers)) == any_case
     if any_case is None:
-        with pytest.raises(_mcp_relay_callers.HTTPException) as refused:
-            _mcp_relay_callers.bearer(header)
-        assert refused.value.status_code == 401
-        assert refused.value.detail == {
-            "error": {
-                "type": "invalid_request_error",
-                "message": "This endpoint takes a chat's MCP credential.",
-            }
-        }
+        status, error = (
+            401,
+            ("invalid_request_error", "This endpoint takes a chat's MCP credential."),
+        )
     else:
-        assert _mcp_relay_callers.bearer(header) == any_case
+        # A chat's own credential passes the door, and only then is the store missed.
+        monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "machine-credential-test-secret")
+        token = tokens.mint_residency_mcp_token(thread_id="athr_1", residency_generation=1)
+        header = header.replace(any_case, token)
+        status, error = (
+            503,
+            ("invalid_request_error", "MCP is unavailable without a configured database."),
+        )
+    with pytest.raises(_mcp_relay_callers.HTTPException) as refused:
+        await _mcp_relay_callers.authorize_fence(header, None)
+    assert (refused.value.status_code, refused.value.detail) == (status, _error(*error)["detail"])

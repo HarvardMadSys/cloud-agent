@@ -1,13 +1,4 @@
-"""A conversation's File Activity: one read for the Context view's section.
-
-Both routes are the signed-in owner's own and never cached. They answer 404 for
-a conversation that is not the caller's or is deleted, the same as its Context
-view, and a cursor from another list is a 422 before any SQL runs.
-
-Nothing is derived when a turn is sent, settles, is cancelled or forked: the
-read happens when the section asks for a page, and it is bounded — a capped
-scan says so on its coverage rather than passing for the whole history.
-"""
+"""A conversation's File Activity: one read for the Context view's section."""
 
 from __future__ import annotations
 
@@ -77,15 +68,7 @@ async def read_file_activity(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _FileActivityStorage | None = Depends(get_storage),
 ) -> FileActivityView:
-    """One page of the caller's conversation's File Activity.
-
-    Counts, totals and filter counts cover every operation the bounded scan
-    read; the page is one slice of the files matching the filter and search.
-
-    Raises:
-        HTTPException: 404 when the conversation is not the caller's or is
-            deleted; 422 for a cursor from another list.
-    """
+    """One page of the caller's conversation's File Activity."""
     if sort not in SORTS or filter not in FILTERS:
         raise _invalid("Unknown sort or filter.")
     file_store: _FileActivityStorage = require_store(store)
@@ -118,15 +101,7 @@ async def read_file_operations(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _FileActivityStorage | None = Depends(get_storage),
 ) -> FileOperationsPage:
-    """One page of one file's recorded operations, newest first.
-
-    ``path`` is a normalized path the overview returned; it is matched as a
-    string and never resolved on a filesystem.
-
-    Raises:
-        HTTPException: 404 when the conversation is not the caller's or is
-            deleted; 422 for a cursor from another list.
-    """
+    """One page of one file's recorded operations; ``path`` is only ever compared as a string."""
     file_store: _FileActivityStorage = require_store(store)
     try:
         page = await file_store.file_activity_queries.file_operations(

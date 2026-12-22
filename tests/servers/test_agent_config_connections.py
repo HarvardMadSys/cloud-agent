@@ -33,10 +33,7 @@ async def _config(
     connections: Callable[[str], list[dict[str, Any]]],
     subscription_models: dict[str, tuple[str, ...]] | None = None,
 ) -> dict[str, Any]:
-    """The owner's config while their connections are ``connections(user_id)``.
-
-    ``subscription_models``: the models the owner's own CLIs listed, by runtime.
-    """
+    """The owner's config while their connections are ``connections(user_id)``."""
     store = FakeStorage()
     store.owner_listed_models = {_OWNER: subscription_models or {}}
 

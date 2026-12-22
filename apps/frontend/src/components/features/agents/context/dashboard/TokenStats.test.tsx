@@ -28,7 +28,6 @@ function makeStats(overrides: Partial<AgentThreadStatsApi> = {}): AgentThreadSta
     cache_hit_ratio: 0,
     output_tokens_per_second: 135,
     tokens_source: 'runtime',
-    timing_source: 'message_events',
     ...overrides,
   };
 }

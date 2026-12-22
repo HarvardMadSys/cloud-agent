@@ -95,4 +95,4 @@ async def script_suggestions(repo: str, ref: str | None, credentials: Any) -> di
     ):
         if lock in paths:
             suggestions.append({"file": lock, "script": command})
-    return {"commit": sha, "suggestions": suggestions, "requires_choice": len(suggestions) > 1}
+    return {"commit": sha, "suggestions": suggestions}

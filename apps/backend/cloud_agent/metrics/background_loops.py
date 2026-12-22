@@ -1,9 +1,8 @@
 """Whether this process's background loops do their work, and how often each crashed.
 
-Read at each scrape from the process's own record of its loops, never from the
-database, so the values are there during a database outage too. That record
-holds only the loops this process started: one that it does not run has no
-series, rather than one that says it is down.
+Read from the process's own record, so the values are there during a database outage. A
+
+loop it did not start has no series, rather than one that says it is down.
 """
 
 from __future__ import annotations
@@ -59,11 +58,11 @@ class BackgroundLoopMetrics:
         return []
 
     def collect(self) -> Iterator[Metric]:
-        """One series per loop; a loop that never crashed has 0 restarts, not no value.
+        """One series per loop.
 
-        A loop that keeps crashing is down between its crashes too. It is alive
-        then, asleep before its next pass, and a scrape that found it up would
-        start the wait of an alert on it again.
+        One that keeps crashing is down between its crashes too, or a scrape that found it up
+
+        would restart the wait of an alert on it.
         """
         up = GaugeMetricFamily(
             "cloud_agent_background_loop_up",
@@ -80,6 +79,3 @@ class BackgroundLoopMetrics:
             restarts.add_metric((loop.name,), loop.restarts)
         yield up
         yield restarts
-
-
-__all__ = ["BackgroundLoopHealth", "BackgroundLoopMetrics", "BackgroundLoopStates"]

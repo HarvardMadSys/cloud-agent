@@ -112,7 +112,6 @@ const STATS: AgentThreadStatsApi = {
   cache_hit_ratio: 0.6,
   output_tokens_per_second: 20,
   tokens_source: 'runtime',
-  timing_source: 'message_events',
 };
 
 const TIMING: ThreadTimingApi = {
@@ -176,10 +175,10 @@ function composition(eventId: number): RequestCompositionApi {
       entries_omitted: 0,
       boundary: null,
       excluded: {
-        compacted: { entries: 0 },
-        superseded_attempts: { entries: 0 },
-        subagent: { entries: 0 },
-        this_request_output: { entries: 0 },
+        compacted: 0,
+        superseded_attempts: 0,
+        subagent: 0,
+        this_request_output: 0,
       },
       copied_turns: 0,
       events_capped: false,
@@ -306,7 +305,6 @@ beforeEach(() => {
           (_, k) => [`e${k}`, 'tool_results', 200] as [string, string, number],
         ),
       ],
-      folded_items: 0,
       folded_tokens: 0,
     })),
   }));

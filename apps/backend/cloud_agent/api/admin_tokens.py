@@ -1,19 +1,8 @@
 """Named admin tokens: ``/admin/agent/admin-tokens``.
 
-An administrator creates a token for automation that calls the admin API,
-with a name, a purpose, a scope and an expiry, and is its owner. The secret is
-in the answer that creates it and nowhere else: the database keeps only its
-keyed hash, and the fingerprint of the key that hash was made with, so a
-token made before ``AGENT_LOCAL_SESSION_SECRET`` was rotated is listed as
-``key_rotated``. Revoking a token refuses its next request. Revoked and
-expired tokens stay listed. Creating and revoking each write an audit row in
-the same transaction as the change, and fail with 500
-``admin_token_audit_failed``, changing nothing, when it cannot be written.
-
-Managing tokens needs a person: an administrator's session, or the
-deployment's recovery ``ADMIN_TOKEN``, which belongs to no account and so
-names the administrator who will own a token it creates. No named token
-reaches these routes (:data:`cloud_agent.domain.admin_tokens.NEVER`).
+The secret is in the answer that creates it and nowhere else. Creating and revoking each
+write an audit row in the change's own transaction, and fail when it cannot be written.
+No named token reaches these routes (:data:`cloud_agent.domain.admin_tokens.NEVER`).
 """
 
 from __future__ import annotations
@@ -90,8 +79,7 @@ def _state(row: dict[str, Any], owner_is_admin: bool | None, key: bytes) -> Admi
     if row["expires_at"] <= row["now"]:
         return "expired"
     if bytes(row["key_fingerprint"]) != key:
-        # Its hash was made under the key before AGENT_LOCAL_SESSION_SECRET
-        # was rotated: no request can present it any more.
+        # Made under the key before AGENT_LOCAL_SESSION_SECRET was rotated.
         return "key_rotated"
     if owner_is_admin is None:
         return None

@@ -32,7 +32,7 @@ def app(monkeypatch):
     use_session_secret(monkeypatch)
     application = FastAPI()
     application.include_router(user_profile.router)
-    install_admin_no_store(application, prefixes=(PATH,))
+    install_admin_no_store(application)
     repository = AsyncMock()
     repository.get_user_profile.return_value = ProfileView()
     repository.save_user_profile.return_value = ProfileView(
@@ -139,11 +139,7 @@ async def test_invalid_updates_do_not_echo_personal_data_or_write(app, extra):
 
 
 async def test_a_refused_picture_is_typed_apart_from_a_refused_name(app):
-    """Both are 422s, and only the picture's own refusal names it.
-
-    The editor blames, and remembers as refused, the picture it sent only for
-    that type; a name with a control character is a field error like any other.
-    """
+    """Both are 422s, and only the picture's own refusal names it."""
     body = {"first_name": "Alice", "last_name": "", "expected_revision": 0}
     unusable = "data:image/png;base64," + base64.b64encode(b"not an image").decode()
     oversized = "data:image/png;base64," + "A" * MAX_PROFILE_IMAGE_DATA_URL

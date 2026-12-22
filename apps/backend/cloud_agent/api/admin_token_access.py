@@ -1,29 +1,11 @@
 """The admin API's two kinds of token, at the door.
 
-:func:`cloud_agent.api.deps.verify_admin_access` hands this module two callers
-that are not a browser session:
-
-- **A named admin token** (``caat1.``). It is admitted while it is unexpired
-  and unrevoked, its scope allows the route
-  (:func:`cloud_agent.domain.admin_tokens.allows`), and its owner is still an
-  administrator. The request then acts as ``token:<id>``, which the audit
-  trail records, and the token's last use is noted.
-- **The deployment's ``ADMIN_TOKEN``**, the operator's recovery access. Each
-  write it makes records its own audit row, as before. Every request it makes
-  is also recorded as one ``agent.admin_token.shared_use`` row, at most one
-  per client per hour, so a script that polls cannot flood the trail. A
-  client is the address :func:`~cloud_agent.api.deps.get_client_ip` trusts;
-  where that address is no one client's own (a proxy's, a tunnel's or none,
-  as :mod:`cloud_agent.api.client_address` says), it is that address and a
-  hash of the request's User-Agent, so a second holder of the token behind
-  the same proxy, with another client, still gets a row. Each such row, and
-  each write, is logged as ``admin_token_shared_use`` and sent to the
-  operator's alert webhook where one is set.
-
-A named token's refusals fail closed, like every other decision at the door.
-Recording a use of the shared token never fails its request, a use that could
-not be recorded is asked about again on the next request, and the request
-never waits for the webhook, which is called in the background.
+- **A named admin token** (``caat1.``) acts as ``token:<id>`` while it is live, its scope
+  allows the route and its owner is still an administrator. Its refusals fail closed.
+- **The deployment's ``ADMIN_TOKEN``** is the operator's recovery access. Its use is
+  recorded at most once per client per hour, so a polling script cannot flood the trail,
+  and never fails or delays the request. Each such row and each write is sent to the
+  operator's alert webhook.
 """
 
 from __future__ import annotations
@@ -52,18 +34,15 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: A named token's last use is written again only after this long, or from
-#: another address, so a polling script does not write on every request.
+#: So that a polling script does not write a named token's last use on every request.
 USE_NOTE_INTERVAL = timedelta(minutes=1)
 
-#: The most clients one process remembers recording a shared-token use for.
-#: Past it the memory starts again; the database still coalesces.
+#: Past this the memory starts again; the database still coalesces.
 _REMEMBERED_CLIENTS = 4096
 
-#: Hex digits of the User-Agent hash that tells clients behind one proxy apart.
 _USER_AGENT_HASH_CHARS = 16
 
-#: Webhook deliveries in flight, held so none is collected before it finishes.
+#: Held so that no delivery is collected before it finishes.
 _DELIVERIES: set[asyncio.Task[None]] = set()
 
 
@@ -112,16 +91,7 @@ async def _read_token(store: AdminTokenRepository, presented: str) -> dict[str, 
 
 
 async def admit_named_token(request: Request, presented: str, owners: Any, storage: Any) -> str:
-    """Admit a named admin token on this route, or refuse it.
-
-    Returns:
-        The actor the request acts as: ``token:<id>``.
-
-    Raises:
-        HTTPException: 401 for a token that is unknown, malformed, revoked or
-            expired; 403 for a route its scope does not allow or an owner who
-            is no longer an administrator; 503 when it cannot be checked.
-    """
+    """Admit a named admin token on this route as ``token:<id>``, or refuse it."""
     from cloud_agent.api.deps import get_client_ip, resolve_agent_access
 
     store = _token_store(storage)
@@ -171,14 +141,7 @@ async def _note_use(store: AdminTokenRepository, row: dict[str, Any], address: s
 
 
 def user_agent_hash(request: Request, address: str) -> str | None:
-    """What tells clients at ``address`` apart: a hash of the User-Agent, or ``None``.
-
-    ``None`` for a public address, which is one client's own. A loopback,
-    private or link-local address is a proxy's, a tunnel's or a whole local
-    network's (:func:`~cloud_agent.api.client_address.is_local`), and a request
-    with no address has none: every client there would share one window, so
-    the window is kept per User-Agent as well.
-    """
+    """What tells clients at ``address`` apart, or ``None`` for a public one, which is one client."""
     if forwarded_address(address) is not None and not is_local(address):
         return None
     agent = request.headers.get("user-agent", "")
@@ -186,11 +149,7 @@ def user_agent_hash(request: Request, address: str) -> str | None:
 
 
 def _due(request: Request, client: str) -> bool:
-    """Whether this process should ask the database to record a use by ``client``.
-
-    The database decides; this only spares it a question on every request of
-    a script that polls.
-    """
+    """Whether this process should ask the database to record a use by ``client``."""
     state = request.app.state
     remembered: dict[str, float] | None = getattr(state, "shared_token_uses", None)
     if remembered is None or len(remembered) >= _REMEMBERED_CLIENTS:
@@ -243,11 +202,7 @@ def _client(address: str, agent_hash: str | None) -> str:
 
 
 async def note_shared_token_use(request: Request, storage: Any) -> None:
-    """Record a request made with the deployment's ``ADMIN_TOKEN``; never raises.
-
-    One ``agent.admin_token.shared_use`` row per client per hour, and an alert
-    for that row and for every write.
-    """
+    """Record a request made with the deployment's ``ADMIN_TOKEN``; never raises."""
     from cloud_agent.api.deps import get_client_ip
 
     address = get_client_ip(request)
@@ -293,12 +248,3 @@ async def _deliver(event: dict[str, str]) -> None:
                 "error_type": type(exc).__name__,
             },
         )
-
-
-__all__ = [
-    "USE_NOTE_INTERVAL",
-    "admit_named_token",
-    "matched_route",
-    "note_shared_token_use",
-    "user_agent_hash",
-]

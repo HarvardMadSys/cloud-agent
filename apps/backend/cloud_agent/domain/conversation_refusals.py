@@ -193,6 +193,5 @@ class SelectedSessionForking(Refused):
 class TurnAlreadyWaiting(Exception):
     """The conversation has a queued or running turn, so a yielding one is not appended.
 
-    Not a ``Refused``: no owner's request can meet it, because an idle-only
-    message is refused before this is asked.
+    Not a ``Refused``: an idle-only message is refused before this is asked.
     """

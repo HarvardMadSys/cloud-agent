@@ -1,10 +1,7 @@
 """Who an owner is and whether they may use Agent, answered from this database.
 
-Every owner check in this service (request admission, a claim, a goal round, a
-waiting message, a team approval, Profile's email, team rosters) reads the
-account directory the lifespan stores as ``app.state.owners``: one primary-key
-read of the account, fresh on every call, so an administrator's change governs
-the next request, claim and round. There is no cache and no other source.
+Every owner check reads the account fresh, with no cache, so an administrator's change governs the
+next request, claim and round.
 """
 
 from __future__ import annotations
@@ -25,15 +22,13 @@ logger = get_logger(__name__)
 class OwnerDirectoryError(Exception):
     """The directory's answer was a refusal, or it had none to give.
 
-    ``status_code`` and ``error_type`` say which: ``403
-    subject_unavailable`` is a verdict on the owner (unknown, unverified,
-    suspended or deleted); ``503`` means the store could not be read.
+    ``403 subject_unavailable`` is a verdict on the owner (unknown, unverified, suspended or
+    deleted); ``503`` means the store could not be read.
     """
 
     def __init__(
         self, message: str, *, status_code: int = 503, error_type: str | None = None
     ) -> None:
-        """Keep the shape callers branch on."""
         super().__init__(message)
         self.status_code = status_code
         self.error_type = error_type
@@ -47,7 +42,6 @@ class LocalOwnerDirectory:
     """Identity and admission for accounts, read fresh from the database."""
 
     def __init__(self, accounts: LocalAccountRepository) -> None:
-        """Answer from this repository."""
         self._accounts = accounts
 
     async def _account(self, user_id: str) -> Any:
@@ -62,11 +56,7 @@ class LocalOwnerDirectory:
             raise LocalDirectoryUnavailable("account store unavailable") from exc
 
     async def agent_access(self, user_id: str) -> AgentAccessDecision:
-        """The account's current permissions.
-
-        An unknown, unverified, suspended or deleted account is refused with
-        ``subject_unavailable``, a verdict every caller treats as a denial.
-        """
+        """The account's current permissions, or a refusal with ``subject_unavailable``."""
         record = await self._account(user_id)
         if record is None or not may_sign_in(record):
             raise OwnerDirectoryError(
@@ -85,7 +75,7 @@ class LocalOwnerDirectory:
         return str(record.email or "")
 
     async def user_name(self, user_id: str) -> str:
-        """The name the account chose or signs in with, for one that has no email.
+        """The name the account chose or signs in with.
 
         Never its phone number: a roster shows this to teammates.
         """
@@ -97,17 +87,9 @@ class LocalOwnerDirectory:
     async def account_standing(self, user_id: str) -> AccountStanding:
         """Whether the account may use Agent and, if not, why, for the admin team pages.
 
-        A verdict to show, never an admission check: those ask
-        :meth:`agent_access`.
+        Never an admission check: those ask :meth:`agent_access`.
         """
         record = await self._account(user_id)
         if record is None:
             raise OwnerDirectoryError("account not found", status_code=404)
         return account_standing(record)
-
-
-__all__ = [
-    "LocalDirectoryUnavailable",
-    "LocalOwnerDirectory",
-    "OwnerDirectoryError",
-]

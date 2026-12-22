@@ -23,7 +23,6 @@ from cloud_agent.domain.host_pool import (
     transition_allowed,
 )
 from cloud_agent.tokens import (
-    SCOPE_FULL,
     SCOPE_HOST,
     InvalidAgentToken,
     InvalidHostToken,
@@ -139,9 +138,7 @@ def test_a_host_credential_is_not_a_worker_token_and_the_reverse():
     write rather than a structural property.
     """
     host_token = mint_host_token(host="runner-a")
-    worker_token = mint_worker_token(
-        job_id="job-1", attempt_id=1, lease_generation=1, scope=SCOPE_FULL
-    )
+    worker_token = mint_worker_token(job_id="job-1", attempt_id=1, lease_generation=1)
 
     with pytest.raises(InvalidAgentToken):
         parse_worker_token(host_token)

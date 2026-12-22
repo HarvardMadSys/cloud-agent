@@ -1,13 +1,7 @@
-"""The two lifecycle axes of a sandbox group (``agent_sandboxes``).
+"""The two independent lifecycle axes of a sandbox group (``agent_sandboxes``).
 
-``state`` is where the group's container is in its life; ``deletion_state``
-is how far an administrator's deletion of it has gone. They move
-independently: a group being deleted still has a container state, and a
-``failed`` deletion leaves the group serving its chats.
-
-The store writes these values and the API reads them. Storage SQL names them
-through :attr:`GroupStateValue.sql` and :func:`sql_list` rather than spelling
-the literals out, so every value a statement compares with is one defined here.
+Storage SQL names the values through :attr:`GroupStateValue.sql` and :func:`sql_list` instead of
+spelling out literals.
 """
 
 from __future__ import annotations
@@ -52,25 +46,17 @@ class DeletionState(GroupStateValue):
     FAILED = "failed"
 
 
-#: The deletion states of a group whose deletion is in progress or done. A
-#: deletion that failed before its archive (``failed``) kept the container,
-#: and the group serves its chats as one never asked to be deleted: it is
-#: counted, moved out, handed over and lost with its machine like any other.
+#: Deletion in progress or done. A ``failed`` deletion kept its container, and the group serves its
+#: chats like any other.
 DELETED_GROUP_STATES = (DeletionState.PENDING, DeletionState.ARCHIVED, DeletionState.DELETED)
 
 
-#: The ``state`` a new group starts in: the column's default, which the
-#: reservation that inserts the group leaves to the database.
+#: The column's default.
 INITIAL_GROUP_STATE = GroupState.PROVISIONING
 
-#: For each ``state``, the other states the store's writes can move a group to.
-#: It is what the statements do today, not a policy they are checked against:
-#: ``tests/unit/test_sandbox_group_transitions.py`` names every statement that
-#: writes the column and the changes each can make, and requires this table to
-#: be exactly their union. Several statements do not test the state they
-#: replace (a turn's settlement, a confirmed start, Fork's materialization, a
-#: discard), so ``running``, ``lost`` and ``stopping`` are reachable from every
-#: state.
+#: The other states the store's writes can move a group to. ``test_sandbox_group_transitions.py``
+#: requires it to be exactly what the SQL statements can do; several do not test the state they
+#: replace.
 GROUP_STATE_TRANSITIONS: Mapping[GroupState, frozenset[GroupState]] = {
     GroupState.PROVISIONING: frozenset(
         {
@@ -117,13 +103,11 @@ GROUP_STATE_TRANSITIONS: Mapping[GroupState, frozenset[GroupState]] = {
     ),
 }
 
-#: The ``deletion_state`` a new group starts in, the column's default.
+#: The column's default.
 INITIAL_DELETION_STATE = DeletionState.NONE
 
-#: For each ``deletion_state``, the other states the store's writes can move a
-#: group to, derived and tested like :data:`GROUP_STATE_TRANSITIONS`. A resumed
-#: request returns to ``archived`` when it holds an archive and to ``pending``
-#: otherwise; an ``archived`` request always holds one, so it never goes back.
+#: As :data:`GROUP_STATE_TRANSITIONS`, for ``deletion_state``. An ``archived`` request always holds
+#: an archive, so it never goes back to ``pending``.
 DELETION_STATE_TRANSITIONS: Mapping[DeletionState, frozenset[DeletionState]] = {
     DeletionState.NONE: frozenset({DeletionState.PENDING}),
     DeletionState.PENDING: frozenset(

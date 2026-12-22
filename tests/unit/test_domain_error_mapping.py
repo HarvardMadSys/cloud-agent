@@ -1,8 +1,4 @@
-"""A flow's domain refusal reaches the owner as the same HTTP answer it always had.
-
-``cloud_agent.api.errors`` is the one place ``Refused`` and ``Unavailable`` turn
-into status codes, headers and the ``{"error": {"type", "message"}}`` envelope.
-"""
+"""A flow's domain refusal reaches the owner as the same HTTP answer it always had."""
 
 from __future__ import annotations
 

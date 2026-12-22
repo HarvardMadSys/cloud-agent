@@ -71,11 +71,7 @@ class _Answers:
 
 
 class _Request:
-    """One request to the relay, driven by hand: its body goes in only as the relay asks.
-
-    The body comes in two halves. The second is held back until ``rest`` is
-    set, when ``rest=False`` is passed.
-    """
+    """One request to the relay, driven by hand: its body goes in only as the relay asks."""
 
     def __init__(
         self,

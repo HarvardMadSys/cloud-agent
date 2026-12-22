@@ -246,11 +246,7 @@ PGADMIN_ONLY = (
 
 @pytest.mark.parametrize("status", [200, 500])
 async def test_pgadmin_pages_cannot_reach_the_rest_of_the_shared_origin(database_api, status):
-    """pgAdmin shares the Agent origin and its session; its pages stay on its path.
-
-    pgAdmin keeps its own script policy; the proxy adds what cannot break it, so
-    its pages cannot be framed elsewhere or sniffed.
-    """
+    """pgAdmin shares the Agent origin and its session; its pages stay on its path."""
     client, _, result, _, _, _ = database_api
     own = "default-src 'self' ws: http: data: blob:; script-src 'self' 'nonce-abc'"
     result["status"] = status
@@ -322,11 +318,7 @@ async def test_the_proxys_own_answers_are_sandboxed(database_api, path, error, s
     ],
 )
 async def test_a_dot_segment_is_refused_before_pgadmin_is_asked(database_api, path):
-    """A browser resolves dot segments before sending, and the edges refuse escaped ones.
-
-    One that reaches the Agent some other way is refused, not resolved by the
-    upstream URL into another pgAdmin page.
-    """
+    """A browser resolves dot segments before sending, and the edges refuse escaped ones."""
     client, seen, _, _, _, _ = database_api
     response = await client.get(f"{ROOT}/{path}", headers=ADMIN)
     assert response.status_code == 404

@@ -1,9 +1,4 @@
-"""The sample dashboard and alert rules use only metrics the control plane exposes.
-
-A query on a name or label that does not exist is not an error in Prometheus:
-it returns nothing, so the panel stays empty and the alert never fires. The
-names and labels are read from the registry that answers a scrape.
-"""
+"""The sample dashboard and alert rules use only metrics the control plane exposes."""
 
 from __future__ import annotations
 

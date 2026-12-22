@@ -1,27 +1,15 @@
-"""Cross-task usage aggregation for administrators.
-
-One read answers "who used how much" for runs created in a window, using only
-what each turn's agent reported about its own tokens (see
-:mod:`cloud_agent.usage.runtime_usage`). It never reads content and never asks a
-model provider; a turn that reported nothing stays missing and is visible as
-coverage rather than as zero usage. Cost belongs to each owner's provider.
-
-Beside the numbers it names, the response carries the states of the accounts
-its user breakdown ranks, and what the model relay recorded for the
-deployment's provided models over the same UTC days, at their listed prices,
-with as many UTC days before them to compare with.
-"""
+"""Cross-task usage aggregation for administrators, from what each turn's agent reported."""
 
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, date, datetime
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import AwareDatetime  # noqa: TC002 — FastAPI resolves this at runtime.
 
 from cloud_agent.api.deps import get_storage, require_store, verify_admin_access
+from cloud_agent.api.owner_usage import usage_error
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import (
@@ -34,10 +22,10 @@ from cloud_agent.usage.admin_usage import (
     MAX_USAGE_RESPONSE_BYTES,
     MAX_USAGE_RUNS,
     AdminUsageAccount,
+    AdminUsageBreakdown,
     AdminUsagePreviousCost,
     AdminUsageProvidedCost,
     AdminUsageResponse,
-    AdminUsageSelection,
     aggregate_prepared,
     breakdown,
     day_buckets,
@@ -47,6 +35,9 @@ from cloud_agent.usage.admin_usage import (
     resolve_usage_window,
     window_days,
 )
+
+if TYPE_CHECKING:
+    from datetime import date, datetime
 
 logger = get_logger(__name__)
 
@@ -59,7 +50,6 @@ class _AdminUsageStorage(Protocol):
 
 _TOO_LARGE = "usage_query_too_large"
 _UNAVAILABLE = "usage_temporarily_unavailable"
-#: The complete filter surface of this release. Anything else is refused.
 _SUPPORTED_QUERY_KEYS = frozenset({"since", "until", "user_id", "model", "runtime", "repo"})
 
 
@@ -68,8 +58,6 @@ def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
-# The guard is on the router, not each route: a route added to this surface
-# inherits it, so the next usage read cannot ship without one by omission.
 router = APIRouter(
     prefix="/admin/agent/usage",
     dependencies=[Depends(_no_store), Depends(verify_admin_access)],
@@ -83,14 +71,6 @@ def get_admin_usage_queries(
     return require_store(store).admin_usage
 
 
-def _error(status: int, error_type: str, message: str) -> HTTPException:
-    """Return the client's existing error envelope without echoing SQL or data."""
-    return HTTPException(
-        status_code=status,
-        detail={"error": {"type": error_type, "message": message, "code": status}},
-    )
-
-
 @router.get("", response_model=AdminUsageResponse)
 async def get_admin_usage(
     request: Request,
@@ -102,16 +82,8 @@ async def get_admin_usage(
     repo: str | None = Query(None, max_length=256),
     queries: AdminUsageQueries = Depends(get_admin_usage_queries),
 ) -> AdminUsageResponse:
-    """Aggregate cached usage for runs created in ``[since, until)``.
-
-    Raises:
-        HTTPException: 422 for an unusable window, an unsupported filter or an
-            oversized selection, and 503 when the selection cannot be read
-            inside its bounds. A refused selection returns no totals at all
-            rather than a partial sum.
-    """
-    # An unsupported filter must fail rather than be dropped: silently ignoring
-    # ``host`` would answer with a wider cohort than the one that was asked for.
+    """Aggregate cached usage for runs created in ``[since, until)``."""
+    # Dropping an unsupported filter would answer for a wider cohort than the one asked for.
     unknown = sorted(set(request.query_params) - _SUPPORTED_QUERY_KEYS)
     if unknown:
         raise HTTPException(status_code=422, detail=f"Unsupported filter: {unknown[0]!r}.")
@@ -123,9 +95,6 @@ async def get_admin_usage(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     since, until = window
-    # One clock reading for the window and for the response, so a client can
-    # tell when the numbers were read.
-    generated_at = datetime.now(UTC)
 
     try:
         cohort, rows = await queries.selection(
@@ -139,116 +108,100 @@ async def get_admin_usage(
             max_attempts=MAX_USAGE_ATTEMPTS,
         )
     except UsageQueryTooLarge:
-        raise _error(
+        raise usage_error(
             422, _TOO_LARGE, "Narrow the time range or add a user or model filter."
         ) from None
     except UsageQueryUnavailable:
         logger.warning("agent_admin_usage_read_failed")
-        raise _error(
+        raise usage_error(
             503, _UNAVAILABLE, "Usage could not be read right now. Please try again."
         ) from None
 
-    # Resolving the stored reports is CPU work that grows with the selection:
-    # seconds at the published bounds. This process serves every request, host
-    # heartbeat and event stream from one event loop, so it runs on a thread.
-    selection = AdminUsageSelection(
-        since=since, until=until, user_id=user_id, model=model, runtime=runtime, repo=repo
-    )
-    response, size = await asyncio.to_thread(
-        _summarize, cohort, rows, selection=selection, generated_at=generated_at
-    )
+    # Seconds of CPU work at the published bounds, so it leaves the event loop.
+    response, size = await asyncio.to_thread(_summarize, cohort, rows, since, until)
     try:
-        size += await _annotate(response, queries, selection)
+        await _add_accounts(response, queries)
+        # The relay records requests by account and model only: narrowed by agent
+        # or repository, its record would answer for a wider selection.
+        if runtime is None and repo is None:
+            await _add_provided_cost(
+                response,
+                queries,
+                days=window_days(since=since, until=until),
+                user_id=user_id,
+                model=model,
+            )
     except UsageQueryUnavailable:
         logger.warning("agent_admin_usage_read_failed")
-        raise _error(
+        raise usage_error(
             503, _UNAVAILABLE, "Usage could not be read right now. Please try again."
         ) from None
-    # The byte bound is on what actually leaves: a selection inside its row and
-    # attempt budgets can still serialize past it when a report carries very
-    # wide counters. Refuse the whole response rather than trimming days or
-    # groups, which would answer a different question than the one asked.
+    size += len(response.model_dump_json(include={"accounts", "provided_cost"}).encode())
+    # Refused whole: trimming days or groups would answer a different question.
     if size > MAX_USAGE_RESPONSE_BYTES:
-        raise _error(422, _TOO_LARGE, "Narrow the time range or add a user or model filter.")
+        raise usage_error(422, _TOO_LARGE, "Narrow the time range or add a user or model filter.")
     return response
 
 
 def _summarize(
-    cohort: list[dict[str, Any]],
-    rows: list[dict[str, Any]],
-    *,
-    selection: AdminUsageSelection,
-    generated_at: datetime,
+    cohort: list[dict[str, Any]], rows: list[dict[str, Any]], since: datetime, until: datetime
 ) -> tuple[AdminUsageResponse, int]:
-    """Reduce one selection to its response and that response's size in bytes.
-
-    CPU-bound and synchronous: the route runs it on a worker thread.
-    """
+    """Reduce one selection to its response and that response's size in bytes."""
     usage_by_job: dict[str, list[dict[str, Any]]] = {row["id"]: [] for row in cohort}
     for row in rows:
         usage_by_job[row["job_id"]].append(row)
     jobs = [{**row, "usage": usage_by_job[row["id"]]} for row in cohort]
-    # Resolving a stored report is the expensive part, so every reduction below
-    # reuses the summaries resolved here rather than resolving them again. The
-    # summary, the days and both breakdowns stay one read of one selection.
     prepared = prepare_jobs(jobs, terminal_states=TERMINAL_STATES)
 
     response = AdminUsageResponse(
-        selection=selection,
-        generated_at=generated_at,
         summary=aggregate_prepared(prepared),
-        days=days_breakdown(
-            prepared, buckets=day_buckets(since=selection.since, until=selection.until)
-        ),
+        days=days_breakdown(prepared, buckets=day_buckets(since=since, until=until)),
         by_user=breakdown(prepared, dimension="user_id"),
         by_model=breakdown(prepared, dimension="model"),
     )
     return response, len(response.model_dump_json().encode())
 
 
-async def _annotate(
-    response: AdminUsageResponse, queries: AdminUsageQueries, selection: AdminUsageSelection
-) -> int:
-    """Add the ranked accounts' states and the provided models' cost; return their bytes.
+def _ranked_keys(ranked: AdminUsageBreakdown) -> list[str]:
+    return [group.key for group in ranked.groups if group.key is not None]
 
-    Both name only what the breakdowns already rank, so they add at most a few
-    entries per ranked group to the response.
 
-    Raises:
-        UsageQueryUnavailable: If either read fails.
-    """
-    users = [group.key for group in response.by_user.groups if group.key is not None]
-    models = [group.key for group in response.by_model.groups if group.key is not None]
-    states = await queries.account_states(users)
+async def _add_accounts(response: AdminUsageResponse, queries: AdminUsageQueries) -> None:
+    states = await queries.account_states(_ranked_keys(response.by_user))
     response.accounts = {
         account: AdminUsageAccount.model_validate({"status": status, "admission": admission})
         for account, (status, admission) in states.items()
     }
-    # The relay records requests by account and model only: narrowed by agent
-    # or repository, its record would answer for a wider selection.
-    if selection.runtime is None and selection.repo is None:
-        days = window_days(since=selection.since, until=selection.until)
-        rows = await queries.provided_cost(
-            first_day=days[0],
-            last_day=days[1],
-            user_id=selection.user_id,
-            model=selection.model,
-            user_ids=users,
-            models=models,
-        )
-        # The comparison is over whole UTC days too, and none of them this
-        # window's: the previous window would share the day this one starts in.
-        before = days_before(first_day=days[0], last_day=days[1])
-        before_rows = await queries.provided_cost(
-            first_day=before[0],
-            last_day=before[1],
-            user_id=selection.user_id,
-            model=selection.model,
-            user_ids=[],
-            models=[],
-        )
-        response.provided_cost = _provided_cost(rows, days, before_rows, before)
-    return len(response.model_dump_json(include={"accounts", "provided_cost"}).encode())
+
+
+async def _add_provided_cost(
+    response: AdminUsageResponse,
+    queries: AdminUsageQueries,
+    *,
+    days: tuple[date, date],
+    user_id: str | None,
+    model: str | None,
+) -> None:
+    rows = await queries.provided_cost(
+        first_day=days[0],
+        last_day=days[1],
+        user_id=user_id,
+        model=model,
+        user_ids=_ranked_keys(response.by_user),
+        models=_ranked_keys(response.by_model),
+    )
+    # Whole UTC days before this window's: the previous window would share the day this one
+    # starts in.
+    before = days_before(first_day=days[0], last_day=days[1])
+    before_rows = await queries.provided_cost(
+        first_day=before[0],
+        last_day=before[1],
+        user_id=user_id,
+        model=model,
+        user_ids=[],
+        models=[],
+    )
+    response.provided_cost = _provided_cost(rows, days, before_rows, before)
 
 
 def _total(rows: list[dict[str, Any]]) -> dict[str, Any]:

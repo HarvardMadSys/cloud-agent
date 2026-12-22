@@ -7,7 +7,7 @@ from typing import Any
 from tests.support.owners import connection_access
 
 from cloud_agent.domain.runtimes import resolve_runtime_version
-from cloud_agent.schemas import WorkerClaimAttestation, WorkerClaimResponse
+from cloud_agent.schemas.workers import WorkerClaimAttestation, WorkerClaimResponse
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.sandbox import (
     RUNTIME_VERSION_LABEL_PREFIX,

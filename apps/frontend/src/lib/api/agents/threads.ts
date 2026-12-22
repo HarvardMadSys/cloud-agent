@@ -65,7 +65,6 @@ export interface AgentThreadStatsApi {
   cache_hit_ratio: number | null;
   output_tokens_per_second: number | null;
   tokens_source: string;
-  timing_source: string;
 }
 
 export interface AgentConversationApi {
@@ -114,7 +113,6 @@ export interface AgentProjectApi {
   /** Non-terminal jobs, so that a collapsed project can still show live work. */
   active_count: number;
   last_activity_at: string | null;
-  pinned_count?: number;
   pinned_at?: string | null;
   /**
    * Opaque; changes when the project's list must be read again. Absent on a folder the sidebar adds

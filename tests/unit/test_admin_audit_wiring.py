@@ -1,18 +1,4 @@
-"""The admin audit trail, checked through the assembly rather than a stand-in.
-
-`log_admin_action` looked the recorder up on the assembly by name:
-``getattr(store, "record_admin_action", None)``. `Storage` has not had that
-method since #210 split it into capabilities — the row goes through
-``store.audit`` — so the lookup answered "no such method" for a store that had
-one, and every admin action since then revoked a machine's credential or
-removed a host from the pool without leaving a record of who did it.
-
-The unit tests around `log_admin_action` could not see it: their fake carried
-the method flat, the way the assembly used to. These run against the real
-composition root and the real repository, over a pool that records what it was
-asked to do, so the assertion is that a row reaches Postgres — not that a
-method was called on something shaped like the fake.
-"""
+"""The admin audit trail, checked through the assembly rather than a stand-in."""
 
 from __future__ import annotations
 
@@ -80,7 +66,6 @@ async def test_an_admin_action_reaches_the_assembled_trail() -> None:
         storage,
         "203.0.113.9",
         "agent.runner_host.drain",
-        None,
         {"host": "runner-a"},
         actor_id="admin-1",
     )

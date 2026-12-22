@@ -17,25 +17,18 @@ class EnvironmentConflict(Exception):
     """A revision or idempotency key differs from the reviewed input."""
 
     def __init__(self, message: str, *, current_revision: int | None = None) -> None:
-        """Carry only safe revision metadata with a conflict explanation."""
         super().__init__(message)
         self.current_revision = current_revision
 
 
 class EnvironmentForbidden(Exception):
-    """The caller may use this environment but not change it.
-
-    A team's environments are changed by the team's owner and admins; every
-    other active member may only select them.
-    """
+    """The caller may use this environment but not change it: a team's members only select it."""
 
 
 class EnvironmentAccessRevoked(Exception):
     """A chat uses a team environment its owner may no longer use.
 
-    The owner left or was removed from that team, rejoined it since the chat
-    bound the environment, or the team was deleted. The binding carries the
-    team's Secrets, so no further turn runs on it.
+    The binding carries the team's Secrets, so no further turn runs on it.
     """
 
 

@@ -1,12 +1,4 @@
-"""The admin Overview routes: what they ask the store and the trail for, and what they answer.
-
-The two counts' SQL is pinned against Postgres in
-``tests/integration/storage/test_admin_overview_store.py``. This file pins the
-routes' side: the admin gate, the 24-hour window, that the sensitive actions
-are read from the trail as the Audit log's people view reads them, that the
-top token users are the Usage page's for a week too large for one Usage read,
-and how the answers read.
-"""
+"""The admin Overview routes: what they ask the store and the trail for, and what they answer."""
 
 from __future__ import annotations
 
@@ -25,8 +17,9 @@ from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavai
 from cloud_agent.usage.admin_usage import (
     MAX_USAGE_RUNS,
     aggregate_prepared,
-    breakdown,
+    grouped_aggregates,
     prepare_jobs,
+    ranked_breakdown,
 )
 
 ADMIN = {"Authorization": "Bearer test-overview-admin"}
@@ -87,11 +80,7 @@ class FakeTrail:
 
 
 class FakeUsage:
-    """Every owner's runs, handed out in batches of ``max_runs`` as the keyset read does.
-
-    The single Usage read refuses a selection over its run budget; asked for
-    one, this fake always refuses, so a route that used it could not answer.
-    """
+    """Every owner's runs, handed out in batches of ``max_runs`` as the keyset read does."""
 
     def __init__(self) -> None:
         self.jobs: list[dict[str, Any]] = []
@@ -281,7 +270,9 @@ async def test_top_users_sum_a_week_too_large_for_one_usage_read(overview_api) -
     prepared = prepare_jobs(usage.jobs, terminal_states=TERMINAL_STATES)
     assert body["summary"] == aggregate_prepared(prepared).model_dump(mode="json")
     # The first five of the Usage page's ``by_user`` breakdown, and the rest as one row.
-    expected = breakdown(prepared, dimension="user_id", top=admin_overview.TOP_USERS)
+    expected = ranked_breakdown(
+        grouped_aggregates(prepared, lambda row: row["user_id"]), top=admin_overview.TOP_USERS
+    )
     assert body["by_user"] == expected.model_dump(mode="json")
     assert [group["key"] for group in body["by_user"]["groups"]] == [
         "acct-6",

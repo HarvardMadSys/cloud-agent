@@ -212,7 +212,7 @@ billing: the provider keeps each key's quota and bill, a provided connection's
 included. The model relay records the tokens and listed-price cost of each
 provided-model request but limits nobody's use; it bounds only what it holds at
 once. The Usage pages show the tokens
-agents reported for calls attributable to a turn (`runtime_reported`), which
+agents reported for calls attributable to a turn, which
 may undercount the provider's bill; the admin Usage page adds the relay's
 recorded cost of provided models as an estimate. If a task seems to need a
 budget field, stop: having none is a settled decision.

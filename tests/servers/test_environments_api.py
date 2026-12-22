@@ -139,7 +139,7 @@ async def test_withdrawn_test_owner_gets_no_credentials_or_container(monkeypatch
     )
     app.dependency_overrides[get_owner_directory] = lambda: gateway
     app.dependency_overrides[get_agent_app_credentials] = lambda: credentials
-    app.dependency_overrides[environments.verify_claiming_host] = lambda: {
+    app.dependency_overrides[environments.authenticate_host] = lambda: {
         "host": "runner",
         "credential_hash": "hash",
     }
@@ -371,7 +371,7 @@ async def test_empty_binding_terminal_does_not_prepare_or_interrupt_a_running_tu
 
     from cloud_agent.api import workspace
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-    from cloud_agent.schemas import AgentTerminalSessionCreateRequest
+    from cloud_agent.schemas.workspace import AgentTerminalSessionCreateRequest
     from cloud_agent_shared.environment import BoundEnvironment
 
     job = {

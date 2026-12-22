@@ -20,8 +20,7 @@ class GitHubConnectionResponse(BaseModel):
 
     connections: list[dict[str, Any]] = Field(default_factory=list)
     repos: list[str] = Field(default_factory=list)
-    #: GitHub's install page, when the App is not on the user's own account yet
-    #: — whether or not an organization's installation already reached them.
+    #: GitHub's install page, when the App is not on the user's own account yet.
     install_url: str | None = None
 
 
@@ -72,21 +71,13 @@ class SourceControlProviderResponse(BaseModel):
     accounts: list[SourceControlAccount] = Field(default_factory=list)
     repositories: list[SourceControlRepository] = Field(default_factory=list)
     error: str | None = None
-    #: The deployment's side of the provider, not the user's: ``unavailable``
-    #: means configured, but this process could not load it and is retrying.
-    #: ``connected`` and ``accounts`` still come from the user's own records, so
-    #: a connection survives the outage. Required, so that a response built
-    #: somewhere new cannot default to a state nobody checked.
+    #: The deployment's side: ``unavailable`` is configured but not loaded, and being retried.
+    #: Required, so no response can default to a state nobody checked.
     load_status: LoadStatus
 
 
 class SourceControlIntegrationsResponse(BaseModel):
-    """Everything the Integrations page shows the current user.
-
-    Named for source control because that is all it carried first; ``mcp`` is
-    the second kind of connection on the same page, kept in one response so the
-    page makes one request and cannot render half-refreshed.
-    """
+    """Everything the Integrations page shows the current user."""
 
     providers: list[SourceControlProviderResponse]
     mcp: list[McpIntegrationResponse] = Field(default_factory=list)

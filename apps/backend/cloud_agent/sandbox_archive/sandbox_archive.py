@@ -1,14 +1,10 @@
 """Control-plane S3 storage for immutable, verified sandbox deletion archives.
 
-The destination and credentials are the deployment's sandbox archive policy
-(**Admin → Settings → Sandbox → Sandbox archives**), the same one sandbox
-managers use for lifecycle archives: its bucket and region, and its saved
-access key when it has one. A policy without an access key uses the control
-plane's standard AWS SDK chain, such as a workload role. Deletion archives
-are kept under :data:`DELETION_ARCHIVE_PREFIX`, inside the policy's fixed
-prefix, so one IAM grant on that prefix covers both. The host receives a
-short-lived upload capability for one checksum-bound object, never an AWS
-credential or a caller-selected bucket/key.
+The destination and credentials are the deployment's sandbox archive policy. The host
+
+receives a short-lived upload capability for one checksum-bound object, never an AWS
+
+credential or a caller-selected bucket or key.
 """
 
 from __future__ import annotations
@@ -36,8 +32,7 @@ UPLOAD_EXPIRES_SECONDS = 900
 ARCHIVE_CONTENT_TYPE = "application/octet-stream"
 _SHA256 = re.compile(r"[0-9a-fA-F]{64}\Z")
 _BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\Z")
-#: Where deletion archives go in the policy's bucket. Lifecycle archives use
-#: the ``v1/`` and ``v2/`` key spaces beside it.
+#: Lifecycle archives use the ``v1/`` and ``v2/`` key spaces beside it.
 DELETION_ARCHIVE_PREFIX = f"{SANDBOX_ARCHIVE_PREFIX}/deletion"
 
 
@@ -71,11 +66,7 @@ class _S3Client(Protocol):
 
 @dataclass(frozen=True)
 class SandboxArchiveConfiguration:
-    """Where deletion archives go and how the control plane authenticates there.
-
-    ``bucket`` is empty when the deployment's archive policy is disabled, which
-    leaves deletion with an archive unavailable.
-    """
+    """Where deletion archives go; ``bucket`` is empty when the archive policy is disabled."""
 
     bucket: str = ""
     region: str = ""
@@ -159,11 +150,7 @@ class S3SandboxArchiveStore:
 
     @classmethod
     async def for_deployment(cls, host_pool: _ArchivePolicySource) -> S3SandboxArchiveStore:
-        """Snapshot the stored archive policy; SDK creation is deferred until an action.
-
-        A stored policy that does not parse, or whose access key does not open,
-        leaves deletion with an archive unavailable rather than guessing.
-        """
+        """The stored archive policy's store; one that does not parse or open is unavailable."""
         try:
             policy = await host_pool.sandbox_archive_policy()
         except SandboxArchivePolicyError:
@@ -182,8 +169,6 @@ class S3SandboxArchiveStore:
     def _get_client(self) -> _S3Client:
         if self._client is None:
             configuration = self.configuration
-            # A saved access key authenticates as it does for sandbox managers;
-            # without one the SDK's standard chain applies.
             credentials = (
                 {
                     "aws_access_key_id": configuration.aws_access_key_id,
@@ -264,9 +249,9 @@ class S3SandboxArchiveStore:
     async def verify_archive(self, key: str, sha256: str, size_bytes: int) -> ArchiveReceipt:
         """Verify a current object key or an already trusted, persisted S3 receipt URI.
 
-        A persisted URI keeps its original bucket and prefix when settings change.
-        Callers must obtain that URI from the control-plane deletion record, never
-        from a browser or host-selected location.
+        A persisted URI keeps its original bucket and prefix. Callers must obtain it from the
+
+        control-plane deletion record, never from a browser or host-selected location.
         """
         digest, checksum = _archive_digest(sha256, size_bytes)
         bucket = self.configuration.bucket
@@ -301,8 +286,7 @@ class S3SandboxArchiveStore:
         request: dict[str, Any] = {"Bucket": bucket, "Key": key, "ChecksumMode": "ENABLED"}
         owner = self.configuration.expected_bucket_owner
         if owner and bucket == self.configuration.bucket:
-            # The policy names who owns its bucket; a receipt in a previous
-            # bucket is read without that assertion.
+            # A receipt in a previous bucket is read without the owner assertion.
             request["ExpectedBucketOwner"] = owner
 
         def inspect() -> dict[str, Any]:

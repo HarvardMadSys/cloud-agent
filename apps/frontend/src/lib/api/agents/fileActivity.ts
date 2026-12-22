@@ -109,7 +109,6 @@ export interface FileOperationApi {
 export interface FileOperationsPageApi {
   total: number;
   operations: FileOperationApi[];
-  has_earlier: boolean;
   next_cursor: string | null;
 }
 

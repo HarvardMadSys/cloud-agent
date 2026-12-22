@@ -481,9 +481,8 @@ HOST_ONLY_PREFIXES = ("/v1/agent/worker/", "/v1/agent/host/", "/v1/agent/hosts/"
 def _host_authenticated(route: APIRoute) -> bool:
     """Whether only a Host can call this route: by enrollment, host credential or job token."""
     from cloud_agent.api.hosts import authenticate_host
-    from cloud_agent.api.worker import verify_claiming_host
 
-    host_checks = {authenticate_host, verify_claiming_host}
+    host_checks = {authenticate_host}
 
     def depends_on_host(dependant) -> bool:
         return any(

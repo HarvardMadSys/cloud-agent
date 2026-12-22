@@ -169,18 +169,15 @@ async def test_a_finished_connection_turn_shows_its_agents_tokens(
         admin = await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
     assert mine.status_code == 200, mine.text
     body = mine.json()
-    assert body["source"] == "runtime_reported"
     totals = body["summary"]["totals"]
     # Cache-inclusive input: 20+80+0 for msg_1, 5+100+20 for msg_2, 20+80 for msg_3.
     assert totals["tokens_in"] == 100 + 125 + 100
     assert totals["tokens_out"] == 10 + 9 + 1
     assert totals["cache_read"] == 80 + 100 + 80
     assert totals["cache_write"] == 20
-    # The provider bills the turn; Claude Code does not report reasoning.
-    assert (totals["spent_usd"], totals["reasoning"], totals["calls"]) == (None, None, None)
+    # Claude Code does not report reasoning.
+    assert totals["reasoning"] is None
     assert body["summary"]["run_count"] == 2
-    assert body["summary"]["attempt_count"] == 2
-    assert body["summary"]["runs_with_snapshot"] == 2
     assert body["by_model"]["groups"][0]["usage"]["totals"]["tokens_out"] == 20
     assert admin.json()["summary"]["totals"] == totals
 
@@ -237,7 +234,6 @@ async def test_codex_turns_show_what_the_app_server_reported_once_each(
         admin = await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
     assert mine.status_code == 200, mine.text
     body = mine.json()
-    assert body["source"] == "runtime_reported"
     totals = body["summary"]["totals"]
     # Codex input already includes cached input.
     assert totals["tokens_in"] == 1000 + 300 + 1500
@@ -245,8 +241,6 @@ async def test_codex_turns_show_what_the_app_server_reported_once_each(
     assert totals["cache_read"] == 800 + 0 + 1400
     assert totals["cache_write"] == 0
     assert totals["reasoning"] == 20 + 10 + 30
-    assert (totals["spent_usd"], totals["calls"]) == (None, None)
-    assert body["summary"]["runs_with_snapshot"] == 2
     assert body["summary"]["unknown_rows"]["reasoning"] == 0
     assert admin.json()["summary"]["totals"] == totals
     stats = await ledger_store.execution_queries.thread_stats(
@@ -280,11 +274,9 @@ async def test_a_turn_that_reported_nothing_is_coverage_not_zero(
             await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
         ).json()["summary"]
     assert summary["run_count"] == 3
-    assert summary["runs_with_snapshot"] == 0
     assert summary["totals"] is None
     assert summary["status_counts"]["unavailable"] == 2
     assert summary["status_counts"]["pending"] == 1
-    assert summary["missing_attempts"] == 1
     assert summary["active_runs"] == 1
 
 
@@ -299,7 +291,6 @@ async def test_a_retry_adds_its_own_report_and_the_silent_attempt_is_missing(
         summary = (
             await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
         ).json()["summary"]
-    assert (summary["attempt_count"], summary["missing_attempts"]) == (2, 1)
     assert summary["status_counts"]["partial"] == 1
     assert summary["totals"]["tokens_out"] == 10
 
@@ -317,7 +308,7 @@ async def test_a_forks_copied_turns_are_not_counted_as_runs(ledger_db, ledger_st
         summary = (
             await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)
         ).json()["summary"]
-    assert (summary["run_count"], summary["attempt_count"]) == (1, 1)
+    assert summary["run_count"] == 1
     assert summary["status_counts"]["unavailable"] == 0
     cohort, _ = await _selection(ledger_store, user_id="owner-one")
     assert [row["id"] for row in cohort] == [source["id"]]

@@ -42,7 +42,6 @@ def test_retries_sum_active_windows_and_average_each_attempts_first_output():
     assert stats.tool_seconds == 0
     assert stats.first_output_seconds == 3  # mean of 2 and 4, never first-attempt-to-last-output
     assert stats.output_tokens_per_second == 6  # 120 tokens / 20 measured seconds
-    assert stats.timing_source == "message_events"
 
 
 def test_overlapping_tool_windows_count_once_with_reused_ids_in_a_retry():

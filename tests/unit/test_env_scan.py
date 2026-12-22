@@ -1,9 +1,4 @@
-"""The environment scan sees every spelling the classification gate depends on.
-
-A guard that quietly matches nothing is worse than none, so each read form the
-repository uses has a case here, and so does each form the scan reports as
-unnamed rather than guessing.
-"""
+"""The environment scan sees every spelling the classification gate depends on."""
 
 from __future__ import annotations
 

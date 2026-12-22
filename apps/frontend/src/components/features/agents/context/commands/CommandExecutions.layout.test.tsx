@@ -78,7 +78,6 @@ function page(rows: CommandExecutionApi[], next: string | null = null): ThreadCo
       name: `program-${index}`,
       count: 14 - index,
       share: (14 - index) / 14,
-      fallback: false,
     })),
     executions: rows,
     page: { total: rows.length, next_cursor: next },

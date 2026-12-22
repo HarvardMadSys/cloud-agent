@@ -42,11 +42,7 @@ def _message(error: Mapping[str, Any]) -> str:
 
 
 def _model_refusal(exc: ValidationError) -> str:
-    """Why a model a handler built refused, such as one variable of a .env import.
-
-    Says it as a request body's refusal does: an environment refusal names the
-    variable and the rule, and holds no value. Any other cause stays generic.
-    """
+    """Why a model a handler built refused: an environment refusal, or a generic line."""
     for error in exc.errors():
         cause = error.get("ctx", {}).get("error")
         if isinstance(cause, EnvironmentInputError):
@@ -113,6 +109,3 @@ class EnvironmentSensitiveRoute(SensitiveRoute):
         if isinstance(exc, EnvironmentInputError):
             return JSONResponse(status_code=422, content={"detail": str(exc)})
         return None
-
-
-__all__ = ["EnvironmentSensitiveRoute"]

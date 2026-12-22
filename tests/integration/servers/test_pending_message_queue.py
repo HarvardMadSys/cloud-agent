@@ -338,7 +338,7 @@ async def api(pool, monkeypatch):
         "role": "free",
         "authenticated": True,
     }
-    app.dependency_overrides[worker.verify_claiming_host] = lambda: {
+    app.dependency_overrides[worker.authenticate_host] = lambda: {
         "host": _HOST,
         "credential_hash": _HOST_CREDENTIAL,
     }

@@ -35,11 +35,7 @@ class AdminTokenEntry(BaseModel):
     name: str
     purpose: str
     scope: AdminTokenScopeName = Field(
-        description=(
-            "``read`` reads the admin API except accounts, account mail, admin tokens, "
-            "pgAdmin, conversations and sandbox trajectories; ``deploy`` also pauses and "
-            "resumes new work on a server; ``servers`` also manages servers."
-        )
+        description="``read`` excludes accounts, tokens, pgAdmin and chats; ``deploy`` adds drains."
     )
     owner: AdminTokenOwner
     created_at: datetime
@@ -50,12 +46,7 @@ class AdminTokenEntry(BaseModel):
     last_used_at: datetime | None = None
     last_used_ip: str | None = Field(None, description="Where it was last used from, best effort.")
     state: Literal["active", "expired", "revoked", "key_rotated", "owner_not_admin"] | None = Field(
-        description=(
-            "``active`` works; ``expired`` and ``revoked`` are refused; ``key_rotated`` is "
-            "refused because it was made before ``AGENT_LOCAL_SESSION_SECRET`` was rotated; "
-            "``owner_not_admin`` is refused while its owner holds no administrator access. "
-            "Null when the owner's access could not be read."
-        )
+        description="Only ``active`` works; null when the owner's access could not be read."
     )
 
 
@@ -79,10 +70,7 @@ class AdminTokenCreateRequest(BaseModel):
     owner_account_id: str | None = Field(
         None,
         max_length=64,
-        description=(
-            "Only with the deployment's recovery token, which belongs to no account: the "
-            "administrator who will own the token. An administrator's own tokens are theirs."
-        ),
+        description="Only with the recovery token, which has no account: who will own the token.",
     )
 
     @field_validator("purpose")

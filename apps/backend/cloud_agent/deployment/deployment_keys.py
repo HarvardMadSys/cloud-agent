@@ -1,34 +1,19 @@
 """Keep the control plane's deployment keys in their own volume, not in a ``.env``.
 
-The values every control-plane process needs before it can read a setting live
-as one file each in the ``agent-keys`` volume: the database connection, the
-bundled database's password, the account system's key and the settings root
-key. The Compose ``keys`` service runs this module before anything else starts:
+The database connection, the bundled database's password, the account system's key and
+the settings root key live as one file each in the ``agent-keys`` volume. The Compose
+``keys`` service runs this before anything else starts:
 
-* a value set in the environment (a deployment's ``.env`` or the deploying
-  process) is stored, so the environment need not keep it after one start. A
-  settings root key is the exception: one that differs from the stored root
-  is refused, never stored over it, because the stored root may be the only
-  copy of the key every saved secret needs;
+* a value set in the environment is stored, except a settings root key that differs from
+  the stored one: it is refused, because the stored root may be the only copy of the key
+  every saved secret needs;
 * a value already stored is kept;
-* a missing value is generated only on a provably new installation: the
-  database is the bundled one and its volume holds no database yet. Anywhere
-  else the start stops and names what to set, because the settings root key
-  decrypts every stored secret and a new one would lock them all.
+* a missing value is generated only on a provably new installation (the bundled database,
+  with an empty volume), since a new root key would lock every stored secret.
 
-It also warns, on every start, when the connection uses a database on the
-bundled server other than the one ``AGENT_POSTGRES_DB`` names
-(:func:`database_mismatch`).
-
-Each file is readable only by the user that needs it: the database password by
-the Postgres image's ``postgres`` user, everything else by the control-plane
-image's ``cloudagent`` user. Every control-plane process fills each variable
-the environment leaves unset from its file when it imports ``cloud_agent``
-(:mod:`cloud_agent.deployment.key_files`). Nothing here prints a value, except ``export``,
-which writes the keys an operator must back up apart from the database as
-``.env`` lines on standard output; that text restores them on another machine.
-
-Operators: see "Deployment keys" in ENVIRONMENT.md.
+Each file is readable only by the user that needs it. Nothing here prints a value,
+except ``export``, which writes the keys as ``.env`` lines for a backup. Operators: see
+"Deployment keys" in ENVIRONMENT.md.
 """
 
 from __future__ import annotations
@@ -147,13 +132,11 @@ def _bundled_database(environ: Mapping[str, str]) -> str:
 def database_mismatch(environ: Mapping[str, str], url: str) -> str:
     """Why the bundled database's own tools miss the one ``url`` uses; empty when they do not.
 
-    The Postgres healthcheck, pgAdmin's bundled server and the documented
-    backup, drain and undrain commands open the database ``AGENT_POSTGRES_DB``
-    names, and a new installation's connection is generated from it. A
-    deployment that moves to another database on the bundled server and
-    changes only ``AGENT_DATABASE_URL`` leaves all of them on the database it
-    moved from: pgAdmin and ``psql`` show its old state, and the backup dumps
-    it. The name is reported, never the connection, which holds the password.
+    The healthcheck, pgAdmin and the documented backup open the database ``AGENT_POSTGRES_DB``
+
+    names. A deployment that changes only ``AGENT_DATABASE_URL`` leaves them all on the old
+
+    one. The name is reported, never the connection, which holds the password.
     """
     if not url or not bundled(url):
         return ""
@@ -183,17 +166,16 @@ def _bundled_url(environ: Mapping[str, str], password: str) -> str:
             "AGENT_POSTGRES_USER and AGENT_POSTGRES_DB must be letters, digits and _ "
             f"for {DATABASE_URL} to be generated; set {DATABASE_URL} yourself."
         )
-    # The password file keeps the password itself; the connection carries it
-    # percent-encoded, so `/`, `?`, `#` or `@` in it cannot move the host.
+    # Percent-encoded, so `/`, `?`, `#` or `@` in the password cannot move the host.
     return f"postgresql://{user}:{quote(password, safe='')}@postgres:5432/{database}"
 
 
 def _collect(environ: Mapping[str, str], keys: Path, outcome: Outcome) -> dict[str, str]:
     """The environment's values over the stored ones; stores what changed.
 
-    Raises:
-        KeysRefused: The environment sets a settings root other than the stored
-            one. Nothing is stored then.
+    || Raises:
+
+        KeysRefused: The environment sets another settings root; nothing is stored then.
     """
     replaced = []
     for name in ROOTS:
@@ -222,10 +204,9 @@ def _collect(environ: Mapping[str, str], keys: Path, outcome: Outcome) -> dict[s
 
 
 def _complete_password(values: dict[str, str], keys: Path, outcome: Outcome) -> None:
-    """Give the bundled database the password its connection already names.
+    """Give the bundled database the password its connection names, or any new one.
 
-    With a database elsewhere the bundled one serves nothing, and only needs a
-    password to start, so any new one will do.
+    With a database elsewhere the bundled one only needs a password to start.
     """
     url = values.get(DATABASE_URL, "")
     if not url or values.get(POSTGRES_PASSWORD):
@@ -299,21 +280,18 @@ def prepare(environ: Mapping[str, str], keys: Path, database: Path) -> Outcome:
 def export(keys: Path) -> list[str]:
     """The stored keys this process can read, as ``.env`` lines that restore them exactly.
 
-    Each value is single-quoted: Compose reads a single-quoted ``.env`` value
-    literally, so a ``$`` or a space in a key survives the round trip, where an
-    unquoted one would be interpolated or trimmed.
+    Single-quoted, which Compose reads literally: a ``$`` or a space survives.
 
-    Raises:
-        KeysRefused: A value holds a single quote, which no ``.env`` quoting
-            Compose reads literally can carry.
+    || Raises:
+
+        KeysRefused: A value holds a single quote, which such a line cannot carry.
     """
     lines = []
     for name in STORED:
         try:
             value = _read(keys, name)
         except PermissionError:
-            # The database password is the Postgres user's; the bundled
-            # connection carries it, so the export restores it all the same.
+            # The database password is the Postgres user's; the bundled connection carries it.
             continue
         if not value:
             continue
@@ -342,9 +320,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         for line in lines:
             print(line)
         return 0
-    # Importing cloud_agent already filled what the environment left unset
-    # from this same volume; those values equal the stored ones, so they store
-    # nothing and replace no root.
+    # Importing cloud_agent already filled what the environment left unset from this same volume:
+    # equal values, which store nothing and replace no root.
     try:
         outcome = prepare(os.environ, arguments.keys_dir, arguments.database_dir)
     except KeysRefused as refused:
@@ -352,8 +329,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     for warning in outcome.warnings:
         print(f"[keys] WARNING: {warning}", file=sys.stderr)
-    # Stored by now, whether the environment gave it, the volume kept it or
-    # this run generated it.
+    # Stored by now, wherever it came from.
     try:
         url = _read(arguments.keys_dir, DATABASE_URL)
     except OSError:

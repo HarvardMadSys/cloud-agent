@@ -1,16 +1,4 @@
-"""DNA bands come from runs of each attempt's sorted rows, and answer as before.
-
-A window's bands are built from one read. Each carried attempt's content rows
-are put in sequence order once, with running token totals, so a request's
-items, counts and folded tokens come from its run of each attempt instead of a
-pass over every row the window read. The seeded conversation below is reduced
-by the real profile reducer, its requests are located as the reads locate
-them, and its rows are read as ``_REQUEST_EVENTS_SQL`` reads them; each window
-must give the bands recorded before the rewrite
-(``tests/fixtures/context_dna_bands.json``, written by :func:`record`), with
-``MAX_DNA_ITEMS`` lowered to ``FOLD_AT`` so the fixture stays small and most
-windows fold.
-"""
+"""DNA bands come from runs of each attempt's sorted rows, and answer as before."""
 
 from __future__ import annotations
 
@@ -21,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.context import context_dna
-from cloud_agent.context.context_dna import DnaBands, bands_for, prepare_rows
+from cloud_agent.context.context_dna import DnaBands, PreparedRows, bands_for
 from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent.context.context_request import locate_request
 from cloud_agent.context.context_view import request_points
@@ -152,14 +140,7 @@ def _job(turn_no: int, **extra: Any) -> dict[str, Any]:
 
 
 def _conversation() -> tuple[list[dict[str, Any]], list[_Attempt]]:
-    """Five turns, 165 requests: see each window in ``WINDOWS`` for what it holds.
-
-    Turn 1 starts with a request that carries only its prompt. Turn 2 is
-    tried twice: the first attempt is superseded, the kept one compacts and
-    has a delegated agent's answer. Turn 3 is a Fork's copy. Turn 4 runs on
-    Codex, whose reports follow the answers they measure. Turn 5 is long
-    enough that its requests carry more than ``MAX_DNA_ITEMS`` items.
-    """
+    """Five turns, 165 requests: see each window in ``WINDOWS`` for what it holds."""
     rng = random.Random(20261204)
     jobs = [_job(1), _job(2), _job(3, copied=True), _job(4, runtime="codex"), _job(5)]
     first = _Attempt(rng, 1, "j1")
@@ -255,7 +236,7 @@ def _recorded_way(case: _Case) -> DnaBands:
     located, events, prompts, capped = case
     if not located:
         return DnaBands(requests=[])
-    rows = prepare_rows(events)
+    rows = PreparedRows(events)
     return DnaBands(
         requests=[bands_for(item, prompts=prompts, rows=rows) for item in located],
         events_capped=capped,
@@ -271,10 +252,7 @@ def _lines(bands: DnaBands) -> str:
 
 
 def record() -> None:
-    """Write each window's bands to the fixture, a line per request.
-
-    ``uv run python -c "from tests.unit.test_context_dna_window import record; record()"``
-    """
+    """Write each window's bands to the fixture, a line per request."""
     limit, context_dna.MAX_DNA_ITEMS = context_dna.MAX_DNA_ITEMS, FOLD_AT
     try:
         lines = [
@@ -324,7 +302,7 @@ def test_the_windows_keep_the_cases_runs_could_get_wrong():
     assert "e5014" in keys and not {"e5011", "e5012", "e5013"} & set(keys)
     folded = bands["folded"].requests
     assert len(folded) == 12
-    assert all(len(r.items) == context_dna.MAX_DNA_ITEMS and r.folded_items for r in folded)
+    assert all(len(r.items) == context_dna.MAX_DNA_ITEMS for r in folded)
     assert bands["capped"].events_capped and bands["capped"] != bands["folded"]
     assert bands["out of range"] == DnaBands(requests=[])
 

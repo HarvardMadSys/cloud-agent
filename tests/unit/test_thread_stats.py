@@ -1,10 +1,4 @@
-"""Unit tests for the thread stats projection.
-
-The cases below pin the two properties the module exists to protect: that
-parallel tool calls cannot inflate tool time past wall time, and that a
-measure we do not have stays ``None`` instead of becoming a zero someone
-would read as a fact.
-"""
+"""Unit tests for the thread stats projection."""
 
 from __future__ import annotations
 
@@ -480,15 +474,7 @@ def test_first_output_uses_the_first_attempt_of_a_retried_turn() -> None:
 
 
 def test_first_output_across_a_thread_is_the_mean_of_its_turns() -> None:
-    """A multi-turn thread reports the average first-output time, not one turn's.
-
-    Every other first-output case here has exactly one sample, which makes the mean
-    indistinguishable from the max, the min, or the sum — mutation testing
-    found that replacing the mean with `max()` left the suite green. A thread
-    is the unit this stat is displayed for, so the aggregation across turns is
-    the behaviour worth pinning, and the three samples below are chosen so
-    that no other reduction produces the same number.
-    """
+    """A multi-turn thread reports the average first-output time, not one turn's."""
     stats = summarize_thread(
         job_ids=["job-1", "job-2", "job-3"],
         attempts=[
@@ -508,11 +494,7 @@ def test_first_output_across_a_thread_is_the_mean_of_its_turns() -> None:
 
 
 def test_first_output_ignores_a_turn_that_never_produced_output() -> None:
-    """A turn with no output contributes no sample, rather than a zero.
-
-    The same rule the rest of this module follows: a measure we do not have
-    stays absent instead of becoming a number someone would average in.
-    """
+    """A turn with no output contributes no sample, rather than a zero."""
     stats = summarize_thread(
         job_ids=["job-1", "job-2"],
         attempts=[
@@ -576,13 +558,7 @@ def test_multiple_turns_aggregate_across_the_thread() -> None:
 
 
 def test_the_wait_before_a_retry_is_not_model_time() -> None:
-    """A retried turn is two executions, and the wait between them is neither.
-
-    Regression: the wall span ran from the first attempt's first event to the
-    retry's last, so ten minutes of queueing and backoff were charged to the
-    model -- 611 s of model time and 0.33 tok/s here, where the run detail's
-    session statistics, which time each execution, said 21 s and 18.2 tok/s.
-    """
+    """A retried turn is two executions, and the wait between them is neither."""
     events = [
         _event(seq=1, event_type="thinking", offset=0),
         _event(seq=2, event_type="error", payload={"message": "lost"}, offset=10),
@@ -614,11 +590,7 @@ def test_the_wait_before_a_retry_is_not_model_time() -> None:
 
 
 def test_a_retry_cannot_finish_the_previous_attempts_tool_call() -> None:
-    """Tool-call ids restart with each process, so a call pairs within its attempt.
-
-    Regression: a call the first attempt never finished paired with the retry's
-    result for the same id, making a ten-minute tool window out of the gap.
-    """
+    """Tool-call ids restart with each process, so a call pairs within its attempt."""
     stats = summarize_thread(
         job_ids=["job-1"],
         attempts=[_attempt()],
@@ -710,15 +682,7 @@ def test_codex_lifecycle_usage_is_read_when_its_keys_are_recognizable() -> None:
 
 
 def test_a_zero_output_count_is_withheld_when_the_thread_plainly_produced_text() -> None:
-    """A count we can prove wrong is worse than no count.
-
-    Runtimes report their own usage, and a CLI talking to a model whose
-    response does not carry usage in the shape it reads reports **zero**
-    rather than nothing — which is what happens to every gateway-served
-    model this deployment actually runs. A thread that visibly produced
-    assistant text did not produce zero output tokens, and rendering that
-    figure states something false with the same confidence as a real number.
-    """
+    """A count we can prove wrong is worse than no count."""
     stats = summarize_thread(
         job_ids=["job-1"],
         attempts=[_attempt()],
@@ -742,11 +706,7 @@ def test_a_zero_output_count_is_withheld_when_the_thread_plainly_produced_text()
 
 
 def test_a_genuine_zero_output_survives_when_nothing_was_produced() -> None:
-    """Silence is for counts we disbelieve, not for every zero.
-
-    A turn that emitted no assistant text and reports zero output tokens is
-    reporting the truth, and withholding it would be its own dishonesty.
-    """
+    """Silence is for counts we disbelieve, not for every zero."""
     stats = summarize_thread(
         job_ids=["job-1"],
         attempts=[_attempt()],

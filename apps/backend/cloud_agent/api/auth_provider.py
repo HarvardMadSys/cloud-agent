@@ -1,18 +1,9 @@
 """Signing in with the deployment's identity provider: ``/v1/auth/provider/*``.
 
-``POST /start`` (anyone; continuing accepts the Terms) and ``POST /link`` (a
-signed-in owner, confirmed as for any change to how the account signs in)
-answer the provider's authorization page to send the browser to. ``POST
-/finish`` takes the code and the state the provider sent back to the web app's
-``/sign-in/provider`` page and, as the state says, signs in, creates the
-account, or links it. The flow is
-:mod:`~cloud_agent.application.sign_in_provider`; unlinking is ``DELETE
-/v1/auth/account/provider`` (:mod:`~cloud_agent.api.auth_account`).
-
-A sign-in's state is bound to the browser that started it by an ``HttpOnly``
-cookie set with it: with the cross-site write guard every ``/v1/auth`` route
-has, nobody can finish a sign-in in someone else's browser. The code, the
-state and the token are never answered or logged.
+``/start`` and ``/link`` answer the provider's authorization page; ``/finish`` takes the
+code and state it sent back to the web app. A state is bound to the browser that started
+it by an ``HttpOnly`` cookie, so nobody can finish a sign-in in someone else's browser.
+The code, the state and the token are never answered or logged.
 """
 
 from __future__ import annotations
@@ -112,10 +103,7 @@ async def start_provider_sign_in(
 ) -> ProviderRedirectResponse:
     """Start signing in with the provider in this browser; nothing is made until it returns.
 
-    Every sign-in this browser starts shares its cookie, so two tabs can each
-    finish their own. Finishing one leaves the cookie to the others, and it
-    lapses ten minutes after the last start: it binds only this browser's
-    own states, so keeping it grants nothing.
+    Every sign-in this browser starts shares its cookie, so two tabs can each finish theirs.
     """
     provider, callback = provider_flow.ready_provider()
     require_terms(body.accepted_tos)
@@ -143,12 +131,7 @@ async def start_provider_sign_in(
 async def start_provider_link(
     body: ProviderLinkRequest, request: Request, background: BackgroundTasks
 ) -> ProviderRedirectResponse:
-    """Start linking the provider to the signed-in account, once its owner confirmed it.
-
-    Linking adds a way into the account, so it asks for the password, or a
-    ``link_provider`` code for an account without one, as binding an email
-    does: a session alone does not get to add one.
-    """
+    """Start linking the provider to the signed-in account, once its owner confirmed it."""
     provider, callback = provider_flow.ready_provider()
     owner = await require_owner(request)
     if owner.account.provider_key is not None:
@@ -258,12 +241,7 @@ async def _sign_in(
 async def _create(
     request: Request, flows: LocalAccountFlows, provider: IdentityProvider, subject: str
 ) -> tuple[AccountRecord, Literal["signed_in", "created"]]:
-    """Create the account linked to ``subject``, as a sign-up does: while sign-up is open.
-
-    A browser already holding its maximum of accounts is refused before
-    anything is made. Should another request link the provider account
-    first, that account is the one signed in to.
-    """
+    """Create the account linked to ``subject``, as a sign-up does: while sign-up is open."""
     if not signup_flag_enabled():
         await record_sign_in(
             request,
@@ -293,6 +271,3 @@ async def _create(
         details={"method": "provider", "applied": False},
     )
     return account, "created"
-
-
-__all__ = ["FLOW_COOKIE", "FLOW_COOKIE_INSECURE", "router"]

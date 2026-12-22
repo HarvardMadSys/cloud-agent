@@ -1,14 +1,4 @@
-"""Every text field of every account route refuses NUL and half a surrogate pair, first.
-
-Sign-up, sign-in, recovery, phone codes, the waiting list and the account's own
-settings take what a person types with no session behind it, or one that is not
-admitted. A NUL there reached the query that stored it and failed with a 500,
-or was accepted: a password, which sign-in would then refuse. Each such field is
-refused with the 422 every person's body gets, before the route reads
-anything: the store, the directory, the mailer and the text provider here fail
-the test if anything asks them a question, so no refusal can depend on whether
-an account exists. The answer names the field and the rule, never the value.
-"""
+"""Every text field of every account route refuses NUL and half a surrogate pair, first."""
 
 from __future__ import annotations
 

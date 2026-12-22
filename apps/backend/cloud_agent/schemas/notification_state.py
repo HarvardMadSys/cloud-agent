@@ -9,7 +9,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from cloud_agent.domain.cursors import cursor_scope, encode_cursor
+from cloud_agent.domain.cursors import cursor_scope
 
 
 def notification_scope(user_id: str, limit: int) -> str:
@@ -112,11 +112,3 @@ def decode_notification_cursor(
         return cursor
     except (ValueError, binascii.Error):
         raise ValueError("Invalid notification-state cursor.") from None
-
-
-__all__ = [
-    "NotificationStateCursor",
-    "decode_notification_cursor",
-    "encode_cursor",
-    "notification_scope",
-]

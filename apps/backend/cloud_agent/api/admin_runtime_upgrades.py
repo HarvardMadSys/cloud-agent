@@ -1,11 +1,4 @@
-"""Admin endpoints for updating an agent CLI with one button.
-
-``GET`` shows each agent's version for new chats beside npm's latest release,
-with the progress of any update in flight; ``POST`` starts one, to the latest
-release or any other the version list offers. ``GET …/{runtime}/versions``
-lists those. Rolling back is the existing ``PUT /admin/agent/runtime-versions``,
-which also replaces the update. See :mod:`cloud_agent.application.runtime_upgrades` for how an update completes.
-"""
+"""Admin endpoints for updating an agent CLI (:mod:`cloud_agent.application.runtime_upgrades`)."""
 
 from __future__ import annotations
 
@@ -18,7 +11,7 @@ from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
     log_admin_action,
-    require_jobs_store,
+    require_store,
     verify_admin_access,
 )
 from cloud_agent.application.runtime_upgrades import (
@@ -31,7 +24,7 @@ from cloud_agent.application.runtime_upgrades import (
     update_runtimes,
     upgrade_state,
 )
-from cloud_agent.schemas import (
+from cloud_agent.schemas.runtime_upgrades import (
     RequestRuntimeUpgradeRequest,
     RuntimeUpgradeItem,
     RuntimeUpgradeProgress,
@@ -76,7 +69,6 @@ async def _snapshot(store: _UpgradeStorage, registry: RegistryClient) -> Runtime
         default = default_version(runtime, hosts)
         current = selection.get(runtime) or default
         state = upgrade_state(runtime, upgrades.get(runtime), hosts)
-        # Not offered again while that same version is on its way.
         on_its_way = state is not None and state.state != "updated" and state.version == newest
         items.append(
             RuntimeUpgradeItem(
@@ -102,7 +94,6 @@ async def _snapshot(store: _UpgradeStorage, registry: RegistryClient) -> Runtime
                 publisher=catalog[runtime].publisher or None,
             )
         )
-    # Shown before anyone presses Update, which the same check would refuse.
     return RuntimeUpgradesResponse(
         runtimes=items, registry_waiting_on=registry_lagging_hosts(hosts)
     )
@@ -114,7 +105,7 @@ async def list_runtime_upgrades(
     registry: RegistryClient = Depends(get_registry),
 ) -> RuntimeUpgradesResponse:
     """Each agent's version for new chats, npm's latest, and any update's progress."""
-    return await _snapshot(require_jobs_store(store), registry)
+    return await _snapshot(require_store(store), registry)
 
 
 @router.get("/agent/runtime-upgrades/{runtime}/versions", response_model=RuntimeVersionsResponse)
@@ -122,11 +113,7 @@ async def list_runtime_versions(
     runtime: str,
     registry: RegistryClient = Depends(get_registry),
 ) -> RuntimeVersionsResponse:
-    """Every stable npm release of one agent, newest first, for the version menu.
-
-    Its own request, not part of the page's poll: one package's document is
-    up to about 15 MB from npm, read once an hour, and the menu needs it once.
-    """
+    """Every stable npm release of one agent, newest first; its document can reach 15 MB."""
     definition = downloadable_runtimes().get(runtime)
     if definition is None:
         raise HTTPException(status_code=422, detail=f"{runtime} cannot be updated from this page.")
@@ -151,20 +138,16 @@ async def request_runtime_upgrade(
     store: _UpgradeStorage | None = Depends(get_storage),
     registry: RegistryClient = Depends(get_registry),
 ) -> RuntimeUpgradesResponse:
-    """Update one agent: every host downloads and checks the version, then new chats use it.
-
-    Any published version, older ones included. Asking again for the same
-    version retries it. Existing chats keep the version they started on.
-    """
-    job_store = require_jobs_store(store)
+    """Update one agent: every host downloads and checks the version, then new chats use it."""
+    job_store = require_store(store)
     definition = downloadable_runtimes().get(payload.runtime)
     if definition is None:
         raise HTTPException(
             status_code=422, detail=f"{payload.runtime} cannot be updated from this page."
         )
     if definition.releases:
-        # The vendor's own release, at a digest this deployment pins: no
-        # registry is involved, and nothing else may be downloaded.
+        # The vendor's own release, at a digest this deployment pins; nothing else may be
+        # downloaded.
         if payload.version not in pinned_versions(payload.runtime):
             raise HTTPException(
                 status_code=422,
@@ -182,7 +165,6 @@ async def request_runtime_upgrade(
         job_store,
         get_client_ip(request),
         "agent.runtime_version.upgrade",
-        None,
         {
             "runtime": payload.runtime,
             "version": payload.version,
@@ -199,8 +181,6 @@ async def _require_npm_version(
     """Refuse an npm version that is not published, or that a server could not download."""
     lagging = registry_lagging_hosts(await job_store.host_pool.list_runner_hosts())
     if lagging:
-        # A version listed from the saved registry might not be one these
-        # servers can download, so no update starts until they all use it.
         raise HTTPException(
             status_code=409,
             detail=(

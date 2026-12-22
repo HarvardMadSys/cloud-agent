@@ -1906,10 +1906,7 @@ async def test_unresolved_external_result_returns_safe_conflict(compute_api, mon
 async def test_inventory_reports_configured_period_only_for_observable_resources(
     compute_api, state, external_id, provider_id, expected, stale
 ):
-    """A periodic interval is configuration, not a promised next execution timestamp.
-
-    A failed observation of a released resource is not a stale-observation warning.
-    """
+    """A periodic interval is configuration, not a promised next execution timestamp."""
     client, repo, _ = compute_api
     _, operation = await allocation(client)
     repo.allocations[operation["allocation_id"]].update(

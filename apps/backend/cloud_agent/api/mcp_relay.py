@@ -1,44 +1,11 @@
 """The MCP relay: this service's own, and the only door to its tools.
 
-MCP belongs here. This service owns the registry, each upstream's credential,
-the job that requested a server and the attempt fence that says whether that
-job is still running — every input a tool-call decision needs.
-
-**Credentials deliberately not interchangeable.** A chat's resident process
-holds an MCP credential for tools, which this service mints and verifies, and
-any relay credential it has for model calls or GitHub is a separate one. The
-MCP credential parses only as itself: a leaked one buys no inference, no event
-log, no patch and no terminal state.
-
-**The MCP credential names a residency, not a turn.** A chat's process
-outlives the turn it was started for and serves the next ones, which are other
-jobs, so a per-attempt token would force a restart at every message. Its
-``amr.`` credential names the chat's residency, and the fence resolves it on
-every call to the turn that residency is running; with none running it buys
-nothing. From there the attempt it resolved to must still be current, running
-and leased, as for any write of that turn.
-
-**Nothing else opens the relay.** An ``ajt`` worker token is the runner's
-control credential, and it is refused here whatever its scope: a runner has no
-business making tool calls.
-
-**The upstream credential never travels.** A server's URL and headers stay in
-this process; the sandbox addresses the relay, and the relay addresses the
-upstream. The response is filtered before it goes back, so a tool outside the
-server's allowlist is neither advertised nor callable.
-
-**The credential is the job owner's, and the owner is read from the fence.**
-Servers resolve per user, so this has to name one — and the only defensible
-choice is the person whose job this is, taken from the same fence lookup that
-decides whether the token is still live. Not the caller: the caller is a
-sandbox running untrusted repository content, and it does not get to say whose
-tools it is spending.
-
-**Where each part lives.** This module holds the routes and the merged
-endpoint's dispatch. Resolving the caller and its bindings is in
-:mod:`cloud_agent.api._mcp_relay_callers`, the decision and the approval hold
-in :mod:`cloud_agent.api._mcp_relay_approval`, and rendering what goes back in
-:mod:`cloud_agent.mcp.relay_surface`.
+A chat's process holds an MCP credential that names its residency, not a turn, and parses only
+as itself: a leaked one buys no inference, event log, patch or terminal state. The fence
+resolves it on every call to the turn that residency is running. An ``ajt`` worker token is
+refused whatever its scope. The upstream's URL and credential never leave this process, and
+whose tools are spent is read from the fence, never from the caller, which runs untrusted
+repository content.
 """
 
 from __future__ import annotations
@@ -108,11 +75,7 @@ logger = get_logger(__name__)
 
 
 class McpRelayStorage(Protocol):
-    """The capabilities the relay's handlers reach the store for.
-
-    Named here so that reaching for one more is a deliberate edit to
-    this list rather than a call that happens to type-check.
-    """
+    """The capabilities the relay reaches the store for."""
 
     agent_memory: AgentMemoryRepository
     credential_queries: CredentialQueries
@@ -125,21 +88,15 @@ router = APIRouter(prefix="/v1/agent/mcp")
 
 _HOST_KEEPALIVE_S = 15.0
 
-
 _SSE_HEADERS = {
     "Cache-Control": "no-cache, no-transform",
     "X-Accel-Buffering": "no",
 }
 
-#: The largest request body the relay reads: the bound every JSON-RPC frame in
-#: this service already has. It is enforced on the declared length, and again
-#: while bytes arrive. The relay is one process every tenant shares; a body read
-#: whole before measurement has already cost what the bound saves.
+#: Enforced on the declared length, and again while bytes arrive.
 MAX_RELAY_BODY_BYTES = MAX_MESSAGE_BYTES
 
-#: The most messages one JSON-RPC batch may carry. Current MCP revisions do not
-#: batch at all, and no client batches tool calls in practice; the cap bounds
-#: how much work one request can queue behind itself.
+#: The most messages one JSON-RPC batch may carry.
 MAX_RELAY_BATCH_MESSAGES = 32
 
 
@@ -163,9 +120,7 @@ def _require_body_size(size: int) -> None:
 async def _read_body(request: Request) -> bytes:
     """Read a POST body under :data:`MAX_RELAY_BODY_BYTES`, or refuse it.
 
-    A declared length over the bound is refused before anything is read. The
-    bound is applied again to the bytes as they stream in, because
-    ``Content-Length`` is only the sender's claim and a chunked body makes none.
+    Bounded again as the bytes stream in, because ``Content-Length`` is only the sender's claim.
     """
     declared = request.headers.get("content-length", "")
     if declared.isdigit():
@@ -196,31 +151,16 @@ def _binding_error(request_id: Any, exc: HTTPException) -> dict[str, Any]:
     return error_reply(request_id, str(detail or "This MCP connection is unavailable."))
 
 
-# --------------------------------------------------------------------------
-# The merged host endpoint
-# --------------------------------------------------------------------------
-#
-# One URL that presents every connection this job is bound to as a single MCP
-# server, with tool names namespaced by binding alias.
-#
-# A runtime whose MCP entries are gated by a name-and-identity allowlist it
-# cannot extend at run time needs the *name* before the job starts, and a
-# per-conversation alias never is knowable then. One fixed name and one fixed
-# URL is the shape that fits every runtime.
-#
-# It is the design's "relay as protocol host" step: the platform owns the
-# protocol -- it answers ``initialize``, merges the catalogues, routes a call by
-# its namespaced name and normalizes what comes back -- and every call goes
-# through the one decision function above.
+# One URL presents every connection this job is bound to as a single MCP server, with tool names
+# namespaced by binding alias: a runtime whose MCP allowlist it cannot extend at run time needs
+# one name before the job starts.
 
 
 async def _host_session(authorized: Authorized, authorization: str | None) -> Any:
     """Open or reuse the host session for one connection, fenced to this attempt.
 
-    The member identity is the job and attempt the fence resolved, and the owner
-    lease generation is part of the session key: a takeover produces a new key
-    and leaves the superseded session to be reaped, rather than handing the new
-    owner the old one's upstream state.
+    The owner lease generation is part of the session key, so a takeover gets a new session
+    rather than the old owner's upstream state.
     """
     key = SessionKey(
         connection_id=str(authorized.connection_id),
@@ -249,10 +189,8 @@ async def _host_post(
     except _BodyRefused as exc:
         return exc.response
 
-    # The native HTTP stack can give up on a completely silent request even
-    # when the CLI's MCP timers cover the approval window. Stream a response
-    # immediately and keep its socket alive while the original fenced call
-    # waits. JSON-only callers and batches retain their response shape.
+    # The native HTTP stack can give up on a silent request before the approval window ends, so
+    # stream a response at once and keep its socket alive.
     if (
         isinstance(document, dict)
         and "id" in document
@@ -342,9 +280,8 @@ async def _host_call_stream(
     finally:
         if not task.done():
             task.cancel()
-        # Cancelling the dispatcher expires a pending approval, or marks an
-        # already-dispatched write's outcome unknown. It must finish before
-        # this request disappears; never leave a detached background write.
+        # Cancelling the dispatcher expires a pending approval, or marks an already-dispatched
+        # write's outcome unknown; it must finish before this request disappears.
         await asyncio.gather(task, return_exceptions=True)
 
 
@@ -364,16 +301,14 @@ async def _host_document(
         if not isinstance(payload, dict):
             replies.append(error_reply(None, "every message must be an object", INVALID_REQUEST))
             continue
-        # Reading the body or an earlier call in this batch may have outlived
-        # either fence. Keep the attempt captured at authentication throughout.
+        # Reading the body or an earlier call in this batch may have outlived either fence.
         identity = await recheck_fence(identity, store)
         params = payload.get("params")
         meta = params.get("_meta") if isinstance(params, dict) else None
         stateless = stateless or isinstance(meta, dict)
         method = str(payload.get("method") or "")
         if "id" not in payload:
-            # A notification. ``notifications/initialized`` is the only one this
-            # surface expects, and it is answered with an empty 202.
+            # A notification, answered with an empty 202.
             continue
         request_id = payload.get("id")
         if method == protocol.INITIALIZE:
@@ -398,8 +333,7 @@ async def _host_document(
             ]
             if web_search.configured():
                 tools.append(web_search.TOOL_DEFINITION)
-            # Platform tools, served here rather than by a connection. Memory is
-            # offered to every task; a scope turned off refuses writes itself.
+            # Memory is offered to every task; a scope turned off refuses writes itself.
             tools.extend(memory_tool.TOOL_DEFINITIONS)
             tools.sort(key=lambda tool: str(tool["name"]))
             replies.append(result_reply(request_id, {"tools": tools}, stateless=stateless))
@@ -464,14 +398,7 @@ async def _host_listing(
     store: McpRelayStorage,
     stateless: bool,
 ) -> dict[str, Any]:
-    """Answer one of the catalogue reads, filtered by this session's scopes.
-
-    Only what the binding enabled is listed. That is the rule the tool catalogue
-    already follows, and for the same reason: a model cannot be talked into
-    reading a resource it was never offered, and a server with a hundred
-    resources does not spend a small model's context on the ninety-nine this
-    session may not touch.
-    """
+    """Answer one of the catalogue reads; only what the binding enabled is listed."""
     if method == protocol.RESOURCES_LIST:
         catalogue = await host_catalogue(identity, store, CapabilityKind.RESOURCE)
         return result_reply(
@@ -518,13 +445,7 @@ async def _host_fetch(  # noqa: PLR0912 complexity baseline, #771
     stateless: bool,
     request: Request | None = None,
 ) -> dict[str, Any]:
-    """Read one resource or fetch one prompt, under its own scope.
-
-    Resolved through the same catalogue and decided by the same function as a
-    tool call, which is the whole point: the design gives resources and prompts
-    their own scopes so that they are not a way round tool authorization, and a
-    separate code path is exactly how they would become one.
-    """
+    """Read one resource or fetch one prompt, under its own scope, decided as a tool call is."""
     params = payload.get("params")
     settings = params if isinstance(params, dict) else {}
     reading = method == protocol.RESOURCES_READ
@@ -579,9 +500,6 @@ async def _host_fetch(  # noqa: PLR0912 complexity baseline, #771
                 f"{key!r} is not one of this session's prompts. Call prompts/list for the current set.",
             )
         try:
-            # Resources and prompts are connections only: the platform's own
-            # tools are a tool surface, so this catalogue holds nothing that is
-            # not a resolved connection.
             authorized, capability = await refresh_catalogue_entry(
                 cast("tuple[Authorized, Any]", entry), identity, store
             )
@@ -670,8 +588,7 @@ async def _host_web_search(
     """Dispatch the platform search tool without exposing its provider key."""
     search_arguments = arguments if isinstance(arguments, dict) else {}
     try:
-        # Validate before consuming a shared-key admission slot. ``search`` repeats
-        # this at the provider boundary so it remains safe as a standalone client.
+        # Validate before consuming a shared-key admission slot.
         web_search.validate(
             search_arguments,
             provider=web_search.selected_provider(),
@@ -803,9 +720,8 @@ async def _host_call(
     name = str(params.get("name") or "") if isinstance(params, dict) else ""
     arguments = params.get("arguments") if isinstance(params, dict) else None
     if name in memory_tool.TOOL_NAMES:
-        # The owner and task come from the fence, never from the arguments. The
-        # attempt goes along so the write re-checks it in its own transaction:
-        # this request may have been accepted before the task was stopped.
+        # The owner and task come from the fence, never from the arguments; the write re-checks
+        # the attempt in its own transaction.
         attempt_id = identity["attempt_id"]
         lease_generation = identity["lease_generation"]
         if attempt_id is None or lease_generation <= 0:
@@ -863,10 +779,6 @@ async def _host_call(
     if held is not None:
         return held
 
-    # The member identity is the job and attempt the fence resolved, and the owner
-    # lease generation is part of the session key: a takeover produces a new key
-    # and leaves the superseded session to be reaped, rather than handing the
-    # new owner the old one's upstream state.
     try:
         session = await _host_session(authorized, authorization)
         await recheck_authorized(authorized, store)
@@ -920,14 +832,7 @@ async def mcp_host_post(
 
 @router.get("")
 async def mcp_host_get() -> Any:
-    """Refuse the server-initiated stream, and say why.
-
-    This surface is request/response: it merges what its connections offer and
-    answers questions about them. A long-lived stream would have to relay
-    notifications from servers whose sessions it does not hold open between
-    calls, and answering 200 with a stream that never carries anything is worse
-    than saying so.
-    """
+    """Refuse the server-initiated stream: this surface is request/response."""
     return JSONResponse(
         error_reply(
             None,
@@ -935,6 +840,3 @@ async def mcp_host_get() -> Any:
         ),
         status_code=405,
     )
-
-
-__all__ = ["router"]

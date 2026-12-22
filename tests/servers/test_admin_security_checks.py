@@ -1,11 +1,4 @@
-"""The admin Overview's security checklist route: each check passing and failing.
-
-The shared token's count is pinned against Postgres in
-``tests/integration/storage/test_admin_overview_store.py``. This file pins the
-route: the admin gate and ``no-store`` as the assembled app answers them, which
-setting or fact turns each check, the seven-day window it asks the trail about,
-and that no secret it reads reaches the answer.
-"""
+"""The admin Overview's security checklist route: each check passing and failing."""
 
 from __future__ import annotations
 
@@ -236,12 +229,7 @@ def _signup_reasons(check: dict[str, Any]) -> tuple[str, str, int, bool]:
 async def test_a_sign_in_provider_that_approves_its_accounts_fails_open_sign_up(
     checks_api,
 ) -> None:
-    """Read through the provider's own saved settings, as the sign-in pages read them.
-
-    Manual approval and sign-up on, so the provider's approval is the only
-    reason the row fails: a reader of the wrong setting would leave it a
-    warning, and one that missed sign-up would mark it passed.
-    """
+    """Read through the provider's own saved settings, as the sign-in pages read them."""
     client, _, _, _ = checks_api
     approving = {
         **PROVIDER,

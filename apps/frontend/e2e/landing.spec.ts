@@ -13,7 +13,7 @@ const OPTIONS = {
   phone_signup_enabled: false,
   email_delivery: true,
   require_email_verification: true,
-  phone: { enabled: false, default_country_code: '', allowed_prefixes: [] },
+  phone: { enabled: false, default_country_code: '' },
   turnstile_site_key: '',
   terms_url: '',
   terms_text: 'Be kind.',

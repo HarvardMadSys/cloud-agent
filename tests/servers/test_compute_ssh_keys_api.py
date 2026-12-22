@@ -109,11 +109,7 @@ async def test_each_key_names_when_it_was_added_and_who_added_it(compute_api):
 
 
 async def test_a_failed_read_of_who_added_a_key_leaves_the_saved_key_saved(compute_api, caplog):
-    """Who added a key is read after the key is saved, so a failed read names no one.
-
-    An error would report a saved key as not saved, and Generate retried would
-    save a second key with the same name.
-    """
+    """Who added a key is read after the key is saved, so a failed read names no one."""
     client, repo, app = compute_api
     _with_ssh_keys(app)
     repo.first_actions = AsyncMock(

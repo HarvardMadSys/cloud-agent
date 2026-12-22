@@ -1,16 +1,7 @@
 """The one way a host reaches archive objects: requests the control plane signs for it.
 
-A host holds no S3 credential. For each archive operation, its sandbox manager
-asks through the host's archive relay, which adds the host's ``aht.``
-credential, and receives a presigned request for exactly that operation on
-exactly that object, valid for minutes. What a host may ask for, and what each
-request may say, is :mod:`cloud_agent.sandbox_archive.archive_requests`; this
-module authenticates the host, applies those rules to the whole batch, and
-signs only a batch it allows in full.
-
-A sibling of :mod:`cloud_agent.api.hosts`, under the same prefix and the same
-credential: revoking or removing a host ends its archive access with
-everything else, and there is no second secret to rotate.
+The rules are in :mod:`cloud_agent.sandbox_archive.archive_requests`; this module
+authenticates the host and signs only a batch it allows in full.
 """
 
 from __future__ import annotations
@@ -22,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from fastapi import APIRouter, Depends, Response
 
 from cloud_agent.api._body_limits import HostBodyLimitRoute
-from cloud_agent.api.deps import get_storage, require_jobs_store
+from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.sandbox_archive.archive_requests import (
@@ -66,7 +57,7 @@ class _ArchiveStorage(Protocol):
 
 
 def _refused(host: str, action: str, key: str, reason: str) -> None:
-    """Log one refused operation; the batch it came in is refused whole."""
+    """Log one refused operation."""
     logger.warning(
         "archive_request_refused",
         extra={
@@ -104,9 +95,8 @@ async def _current_policy(store: _ArchiveStorage, bucket: str) -> SandboxArchive
     if not policy.enabled:
         raise typed_error(409, "archives_disabled", "Sandbox archives are disabled.")
     if bucket != policy.bucket:
-        # The host's receipts name the bucket it asked for. Signing for this
-        # policy's would store objects where those receipts do not say. An
-        # older revision in the same bucket is signed as it is.
+        # Signing for this policy's bucket would store objects where the host's receipts do
+        # not say.
         raise typed_error(
             409, "archive_policy_changed", "The archive policy now names another bucket."
         )
@@ -121,16 +111,8 @@ async def sign_archive_requests(
     store: _ArchiveStorage | None = Depends(get_storage),
     signer: ArchiveSigner = Depends(get_archive_signer),
 ) -> ArchiveRequestsResponse:
-    """Sign each operation for the authenticated host, or refuse the batch.
-
-    Every operation is checked against its key and the policy, then against
-    what this host holds now; the first that fails is logged and refuses the
-    whole batch with 403, and nothing is signed. A write that could replace a
-    stored version needs bucket versioning, which is confirmed here rather
-    than by the host.
-    """
-    # Host authentication has refused already; this names the type.
-    store = require_jobs_store(store)
+    """Sign each operation for the authenticated host, or refuse the whole batch."""
+    store = require_store(store)
     name = str(host["host"])
     policy = await _current_policy(store, body.bucket)
     planned = _plan(name, body, policy)

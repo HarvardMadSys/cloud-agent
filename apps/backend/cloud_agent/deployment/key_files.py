@@ -1,14 +1,10 @@
 """Read the deployment keys a control-plane process needs from the ``agent-keys`` volume.
 
-The Compose ``keys`` service (:mod:`cloud_agent.deployment.deployment_keys`)
-keeps one file per key in the volume, mounted read-only at :data:`KEYS_DIR` in
-every control-plane container. :func:`fill_environment` runs when the
-``cloud_agent`` package is imported, so every Python process of the image sees
-the keys however it was started: as the service, by ``compose run``, by
-``compose exec`` or by a healthcheck. Neither of the last two goes through an
-image entrypoint, which is why this is not one.
+Runs when ``cloud_agent`` is imported, so a process started by ``compose exec`` or a
 
-Kept apart from ``deployment_keys`` so the package import loads only this.
+healthcheck, which no image entrypoint covers, sees the keys too. Kept apart from
+
+``deployment_keys`` so the package import loads only this.
 """
 
 from __future__ import annotations
@@ -26,9 +22,8 @@ DATABASE_URL = "AGENT_DATABASE_URL"
 LOCAL_SESSION_SECRET = "AGENT_LOCAL_SESSION_SECRET"
 SETTINGS_ROOT = "AGENT_SETTINGS_ENCRYPTION_KEY"
 
-#: What a control-plane process reads from the volume. The bundled database's
-#: password is not among them: it is the Postgres user's file, and the
-#: connection carries it.
+#: What a control-plane process reads. Not the bundled database's password, which is the Postgres
+#: user's file: the connection carries it.
 FILLED = (DATABASE_URL, LOCAL_SESSION_SECRET, SETTINGS_ROOT)
 
 
@@ -49,9 +44,7 @@ def given(environ: Mapping[str, str], name: str) -> str:
 def fill_environment(environ: MutableMapping[str, str], keys: Path = KEYS_DIR) -> list[str]:
     """Set each key the environment leaves unset from its stored file.
 
-    An environment value still wins. Without the volume (a development
-    checkout, the tests, another image) nothing changes. Returns the names
-    filled, never their values.
+    Returns the names filled, never their values. Without the volume nothing changes.
     """
     if not keys.is_dir():
         return []

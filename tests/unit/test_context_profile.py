@@ -1,8 +1,4 @@
-"""Context profiles: per-runtime request sizes, compactions, and their honesty.
-
-The fixtures use each pinned CLI's stored event shapes, as the projection in
-``storage/_sql/context.py`` hands them to the reducer.
-"""
+"""Context profiles: per-runtime request sizes, compactions, and their honesty."""
 
 from __future__ import annotations
 
@@ -331,7 +327,7 @@ def _job(job_id: str, turn_no: int, *, runtime: str = "claude-code", state: str 
     }
 
 
-def test_view_orders_turns_marks_compaction_and_lists_changes():
+def test_view_orders_turns_and_marks_compaction():
     first = _profile(
         _events(
             ("message", {**_claude_usage("a", 10, 1000, 0, 1), "chars": 400}),
@@ -361,27 +357,12 @@ def test_view_orders_turns_marks_compaction_and_lists_changes():
     assert view.peak is not None and view.peak.prompt_tokens == 60_010
     compaction = view.compactions[0]
     assert compaction.observed_before == 60_010 and compaction.observed_after == 8_010
-    assert view.turns[1].change_tokens == 2_010 - 60_010
-    # Largest growth first; the drop after the compaction says so, the later
-    # drop without one is a drop and nothing else.
-    growth = [c for c in view.largest_changes if c.direction == "growth"]
-    drops = [c for c in view.largest_changes if c.direction == "drop"]
-    assert growth[0].delta_tokens == 59_000
-    assert [(c.delta_tokens, c.compaction_between) for c in drops] == [
-        (-52_000, True),
-        (-6_000, False),
-    ]
     assert view.latest is not None
     assert view.latest.turn_active is True
     assert view.latest.compacted_after is False
-    # The second turn reported no window: no share, never 0%.
-    assert view.latest.window_share is None
-    assert view.turns[0].context_window == 200_000
-    claude = view.capabilities[0]
-    assert claude.window_reported_turns == 1 and claude.live_occupancy == "not_collected"
 
 
-def test_view_shares_only_a_reported_window_and_flags_a_later_compaction():
+def test_view_flags_a_compaction_after_the_latest_request():
     profile = _profile(
         _events(
             ("raw", _codex("thread/tokenUsage/updated", _codex_usage(10, 68_000, 0, 1, 272_000))),
@@ -401,7 +382,6 @@ def test_view_shares_only_a_reported_window_and_flags_a_later_compaction():
         attempts=[{"attempt_id": 1, "job_id": "j1", "profile": profile}],
     )
     assert view.latest is not None
-    assert view.latest.window_share == 68_000 / 272_000
     assert view.latest.compacted_after is True
 
 
@@ -414,5 +394,4 @@ def test_view_of_a_conversation_without_observations_is_honestly_empty():
     )
     assert view.latest is None and view.peak is None
     assert view.requests == [] and view.compactions == []
-    assert view.coverage.attempts == 1 and view.coverage.attempts_observed == 0
-    assert view.capabilities[0].context_window == "not_reported"
+    assert view.coverage.attempts_observed == 0

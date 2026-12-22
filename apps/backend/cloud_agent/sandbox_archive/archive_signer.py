@@ -1,28 +1,13 @@
 """Sign archive requests for hosts with the control plane's own S3 identity.
 
-The control plane is the only holder of S3 access to archives: the policy's
-saved access key when it has one, and otherwise the control plane's standard
-AWS SDK chain, such as a workload role. A host receives one presigned request
-per operation (:mod:`cloud_agent.sandbox_archive.archive_requests` decides
-which), valid for :data:`ARCHIVE_REQUEST_EXPIRES_S` at most.
+A presigned URL lists the headers its signature covers: the conditional, checksum,
+length, metadata, encryption and expected bucket owner are among them, so S3 refuses a
+request that drops or alters one. They are captured from the SDK's own request just
+before it is signed. The body is not signed; the signed checksum and length bind it.
 
-**What is signed.** A presigned URL carries its signature in the query string
-and lists the headers the signature covers. Every header the SDK would send
-for the call (the conditional, the checksum, the length, the metadata, the
-encryption and the expected bucket owner) is among them, so the host must
-send each one unchanged and S3 refuses a request that drops or alters one.
-They are captured from the SDK's own request just before it is signed and
-returned with the URL. The body is not signed; the signed checksum and length
-are what bind a write's bytes.
-
-**Where the URL points.** Each request goes to the bucket's regional endpoint,
-virtual-hosted where the bucket name allows it, so it needs no redirect: hosts
-follow none. Endpoint overrides inherited from the environment are ignored, as
-an unrelated setting must not send archives elsewhere.
-
-**Bucket versioning** is checked here, before any write that could replace a
-stored version in place, rather than by every host before every write: hosts
-have no permission to ask. A confirmed answer is reused for a minute.
+Each request goes to the bucket's regional endpoint, since hosts follow no redirect, and
+endpoint overrides from the environment are ignored. Bucket versioning is checked here,
+before any write that could replace a stored version in place.
 """
 
 from __future__ import annotations
@@ -48,9 +33,7 @@ if TYPE_CHECKING:
 
 #: How long a confirmed ``Enabled`` versioning answer is reused.
 VERSIONING_RECHECK_S: Final = 60.0
-#: How long any other answer is reused before S3 is asked again. Hosts retry
-#: failed archives on their own schedule; this keeps a bucket without
-#: versioning from turning every retry into a request to S3.
+#: How long any other answer is reused, so hosts' retries do not each become a request to S3.
 VERSIONING_REFUSAL_RECHECK_S: Final = 10.0
 
 
@@ -94,8 +77,6 @@ def default_s3_client(policy: SandboxArchivePolicy) -> _S3Client:
     )
     config = Config(
         signature_version="s3v4",
-        # The regional endpoint, and the bucket in the host name where its
-        # name allows (a dotted name falls back to the path): no redirect.
         s3={"addressing_style": "virtual", "us_east_1_regional_endpoint": "regional"},
         connect_timeout=5,
         read_timeout=30,
@@ -111,9 +92,7 @@ def default_s3_client(policy: SandboxArchivePolicy) -> _S3Client:
 class ArchiveSigner:
     """Presign archive requests, and confirm bucket versioning before writes.
 
-    One SDK client is kept for the policy's region and credentials and made
-    again when they change. Signing needs no network once credentials are
-    resolved; the versioning check is the only request this sends itself.
+    One SDK client is kept until the policy's region or credentials change.
     """
 
     def __init__(
@@ -187,9 +166,10 @@ class ArchiveSigner:
     def require_versioning(self, policy: SandboxArchivePolicy) -> None:
         """Refuse unless the policy's bucket keeps object versions.
 
-        Raises:
-            ArchiveVersioningDisabled: S3 answered, and versioning is not
-                ``Enabled``.
+        || Raises:
+
+            ArchiveVersioningDisabled: S3 answered, and versioning is not ``Enabled``.
+
             ArchiveStorageUnavailable: S3 could not be asked.
         """
         identity = (
@@ -224,14 +204,3 @@ class ArchiveSigner:
             self._versioning = {identity: (enabled, self._clock())}
         if not enabled:
             raise ArchiveVersioningDisabled("archive bucket versioning is not enabled")
-
-
-__all__ = [
-    "VERSIONING_RECHECK_S",
-    "VERSIONING_REFUSAL_RECHECK_S",
-    "ArchiveSigner",
-    "ArchiveStorageUnavailable",
-    "ArchiveVersioningDisabled",
-    "SignedRequest",
-    "default_s3_client",
-]

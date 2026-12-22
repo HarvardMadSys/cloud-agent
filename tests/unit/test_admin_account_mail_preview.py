@@ -40,9 +40,9 @@ async def test_a_preview_without_a_mail_transport_says_it_cannot_be_sent():
     assert shown.delivery_problem == NO_TRANSPORT
 
 
-@pytest.mark.parametrize("provider", ["smtp", ""])
+@pytest.mark.parametrize("provider", ["smtp", "unknown"])
 async def test_a_preview_with_a_transport_reports_only_what_it_would_refuse(monkeypatch, provider):
     # Only Tencent SES refuses by shape; any other configured transport takes the message.
-    monkeypatch.setattr("cloud_agent.accounts.delivery._provider", lambda: provider)
+    monkeypatch.setattr("cloud_agent.accounts.delivery.text_setting", lambda key: provider)
     shown = await preview(_MESSAGE, _request(configured=True), "admin")
     assert shown.delivery_problem is None

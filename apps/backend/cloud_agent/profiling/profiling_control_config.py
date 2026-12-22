@@ -1,19 +1,8 @@
 """Which deployment's control namespace this process commands.
 
-The profiling control row is keyed by a deployment name, and that name decides
-which experiment an Admin page can see and stop. It is therefore read from the
-process's own configuration and never from a request: a browser that could name
-its namespace could read another deployment's experiment, and -- worse -- stop
-it, since a Stop only has to name a run id.
+Read from the process's own configuration, never from a request: a browser that could
 
-The default is deliberately boring. A single-deployment install sets nothing and
-gets ``default``; an install that shares one database between staging and
-production gives each its own name and the two stop being able to reach each
-other's control state.
-
-This lives in its own module rather than in the profiling package because it is
-a *control-plane* concern: the host agent and the sandbox manager never read it, and a
-name they cannot act on is a name they should not be able to hold.
+name its namespace could see, or stop, another deployment's experiment.
 """
 
 from __future__ import annotations
@@ -26,34 +15,25 @@ from cloud_agent.logging_utils import get_logger
 
 logger = get_logger(__name__)
 
-#: The deployment namespace the control row is keyed by.
 ENV_PROFILING_CONTROL_DEPLOYMENT = "AGENT_OPERATION_PROFILING_DEPLOYMENT"
 
-#: Used when the deployment does not name itself.
 DEFAULT_DEPLOYMENT = "default"
 
-#: Longest accepted name, and the characters it may use. The name is a database
-#: key and appears in logs; bounding it here keeps a misconfiguration from
-#: becoming an unbounded row key.
+#: Longest accepted name: it is a database key and appears in logs.
 MAX_DEPLOYMENT_CHARS = 64
 _DEPLOYMENT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 
-#: The refused name already reported. The name is read on every host policy
-#: poll and every Admin read, so the warning is written once per value.
+#: The refused name already reported: the name is read on every host policy poll.
 _REPORTED_REFUSAL: str | None = None
 _REPORT_LOCK = threading.Lock()
 
 
 def profiling_control_deployment() -> str:
-    """Return this process's control namespace.
+    """This process's control namespace.
 
-    A name that is missing, too long or malformed falls back to the default
-    rather than raising: the alternative is a control plane that refuses to
-    start because of a cosmetic misconfiguration. The fallback is not
-    harmless, though -- a deployment that meant to have its own namespace
-    shares ``default`` with whoever else uses it, and each side's Admin page
-    can then see and stop the other's experiment -- so a refused name is
-    logged, with the name used instead.
+    A malformed name falls back to the default, and is logged: two deployments sharing
+
+    ``default`` can see and stop each other's experiment.
     """
     raw = (os.environ.get(ENV_PROFILING_CONTROL_DEPLOYMENT) or "").strip()
     if not raw:
@@ -83,11 +63,3 @@ def _report_refusal(raw: str) -> None:
             "deployment": DEFAULT_DEPLOYMENT,
         },
     )
-
-
-__all__ = [
-    "DEFAULT_DEPLOYMENT",
-    "ENV_PROFILING_CONTROL_DEPLOYMENT",
-    "MAX_DEPLOYMENT_CHARS",
-    "profiling_control_deployment",
-]

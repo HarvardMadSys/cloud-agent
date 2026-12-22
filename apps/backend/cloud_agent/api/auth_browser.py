@@ -4,12 +4,7 @@ Adapted from HybridInference ``auth_routes.py`` (``/auth/accounts``,
 ``/auth/switch``, ``DELETE /auth/accounts/{id}``, ``/auth/logout-all``) at
 ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c)
 2026 Harvard SEAS). Authenticated by the browser's cookie alone: the chooser is
-shown exactly when no account is active. Nothing here returns a credential.
-
-Switching needs no password: the account signed in here earlier and its own
-session is still live. A tab still showing the previous account is refused
-(409 ``account_switched``) on its next request, and its open streams end at
-their next re-check, so nothing it does lands on the new account.
+shown exactly when no account is active.
 """
 
 from __future__ import annotations
@@ -53,9 +48,7 @@ router = APIRouter(
 
 def _summaries(browser: Any) -> BrowserAccountsResponse:
     if browser is None:
-        return BrowserAccountsResponse(
-            active_account_id=None, accounts=[], max_accounts=MAX_ACCOUNTS_PER_BROWSER
-        )
+        return BrowserAccountsResponse(accounts=[], max_accounts=MAX_ACCOUNTS_PER_BROWSER)
     entries = []
     for member in browser.accounts:
         signed_in = member.session_live and may_sign_in(member.account)
@@ -72,7 +65,6 @@ def _summaries(browser: Any) -> BrowserAccountsResponse:
             )
         )
     return BrowserAccountsResponse(
-        active_account_id=browser.active_account_id,
         accounts=entries,
         max_accounts=MAX_ACCOUNTS_PER_BROWSER,
     )
@@ -118,11 +110,7 @@ async def switch_account(
 async def remove_browser_account(
     account_id: str, request: Request, response: Response
 ) -> BrowserAccountsResponse:
-    """Sign one account out of this browser and drop it from the chooser.
-
-    Works for an account whose session already ended, so the chooser can
-    forget it; the cookie goes with the last account.
-    """
+    """Sign one account out of this browser and drop it from the chooser."""
     browser = await current_browser(request)
     if browser is None or browser.member(account_id) is None:
         raise typed_error(404, "not_found", "That account is not signed in here.")
@@ -139,6 +127,3 @@ async def sign_out_everywhere_here(request: Request, response: Response) -> OkRe
         await local_accounts(request).revoke_browser(browser_id=browser.id)
     expire_local_session_cookies(response)
     return OkResponse()
-
-
-__all__ = ["router"]

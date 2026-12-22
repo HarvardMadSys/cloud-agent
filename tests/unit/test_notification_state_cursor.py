@@ -8,10 +8,10 @@ from datetime import UTC, datetime
 
 import pytest
 
+from cloud_agent.domain.cursors import encode_cursor
 from cloud_agent.schemas.notification_state import (
     NotificationStateCursor,
     decode_notification_cursor,
-    encode_cursor,
     notification_scope,
 )
 

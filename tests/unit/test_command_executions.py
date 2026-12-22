@@ -1,8 +1,4 @@
-"""Command executions: recorded shapes, parsing, identity and page consistency.
-
-Everything here is built from the row shapes the storage projection yields, so
-a test states the record it means rather than an execution the code invents.
-"""
+"""Command executions: recorded shapes, parsing, identity and page consistency."""
 
 from __future__ import annotations
 
@@ -18,7 +14,6 @@ from cloud_agent.context.command_executions import (
     MAX_COMMAND_EXECUTIONS,
     MAX_OUTPUT_PREVIEW,
     SLOW_COMMAND_MS,
-    ParseBasis,
     assemble_command_executions,
     command_executions_page,
     parse_program,
@@ -169,9 +164,7 @@ def build(rows: list[dict[str, Any]], jobs: list[dict[str, Any]] | None = None, 
     ],
 )
 def test_the_parsed_program_skips_setup_and_names_the_subject(command, expected):
-    """A resolved head is marked executable; only the fallback is marked shell."""
-    basis = "shell" if expected == "shell" else "executable"
-    assert parse_program(command) == (expected, basis)
+    assert parse_program(command) == expected
 
 
 #: Shell fragments that reach every branch of the tokenizer and resolver, and
@@ -213,7 +206,7 @@ def _count_resolutions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     resolved: list[str] = []
     resolve = command_program._parse_program
 
-    def counting_resolve(command: str) -> tuple[str, ParseBasis]:
+    def counting_resolve(command: str) -> str:
         resolved.append(command)
         return resolve(command)
 
@@ -412,7 +405,6 @@ def test_programs_rank_by_count_with_honest_shares():
     page = command_executions_page(build(rows))
     assert [(p.name, p.count) for p in page.programs] == [("git", 2), ("npm", 1), ("shell", 1)]
     assert page.programs[0].share == pytest.approx(0.5)
-    assert page.programs[2].fallback is True
 
 
 def test_wrappers_pipelines_and_heredocs_keep_the_subject_program():
@@ -422,11 +414,7 @@ def test_wrappers_pipelines_and_heredocs_keep_the_subject_program():
         call(3, call_id="c", command="python3 - <<'PY'\nprint(1)\nPY", second=2),
     ]
     page = command_executions_page(build(rows))
-    assert [(execution.program, execution.parse_basis) for execution in page.executions] == [
-        ("python3", "executable"),
-        ("cat", "executable"),
-        ("grep", "executable"),
-    ]
+    assert [execution.program for execution in page.executions] == ["python3", "cat", "grep"]
 
 
 def test_long_command_and_output_are_bounded_and_marked():
@@ -436,7 +424,6 @@ def test_long_command_and_output_are_bounded_and_marked():
     execution = command_executions_page(build(rows)).executions[0]
     assert len(execution.command) == MAX_COMMAND_CHARS
     assert execution.command_truncated is True
-    assert execution.command_chars > MAX_COMMAND_CHARS
     assert len(execution.output_preview) == MAX_OUTPUT_PREVIEW
     assert execution.output_truncated is True
     assert execution.output_chars > MAX_OUTPUT_PREVIEW
@@ -485,8 +472,6 @@ def test_multiple_turns_attempts_and_runtimes_are_kept_apart():
     page = command_executions_page(build(rows, jobs))
     assert page.summary.total == 4
     assert {execution.attempt_id for execution in page.executions} == {11, 12, 21, 13}
-    assert page.coverage.turns == 3
-    assert page.coverage.attempts == 4
     # The retried attempt is real history, listed and marked.
     assert [e.superseded for e in page.executions] == [False, True, False, False]
 

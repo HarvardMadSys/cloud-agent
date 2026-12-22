@@ -12,19 +12,16 @@ import { accountStatus, rankedCosts, rankingCsv, rankingFileName, rankingRows } 
 
 function aggregate(runs: number, tokensIn: number | null, tokensOut = 10): AdminUsageAggregate {
   const totals = {
-    calls: null,
     tokens_in: tokensIn,
     tokens_out: tokensOut,
     cache_read: null,
     cache_write: null,
     reasoning: null,
-    spent_usd: null,
   };
   return {
     run_count: runs,
     totals: tokensIn === null ? null : totals,
     unknown_rows: null,
-    oldest_queried_at: null,
     status_counts: { available: runs, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
   };

@@ -37,10 +37,7 @@ class AdminOverview(BaseModel):
     pending_applications: OverviewPendingApplications
     failed_turns: OverviewFailedTurns
     sensitive_events: list[AdminAuditLogEntry] = Field(
-        description=(
-            "The latest actions in ``cloud_agent.domain.audit.SENSITIVE_ACTIONS`` taken by "
-            "people (administrators and break-glass access), newest first."
-        )
+        description="The latest ``SENSITIVE_ACTIONS`` taken by people, newest first."
     )
 
 
