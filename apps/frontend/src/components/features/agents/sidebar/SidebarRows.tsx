@@ -11,7 +11,7 @@ import { byRecentActivity } from './sidebarSort';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import { useSessionReview } from './useSessionReview';
 import { SessionReviewBadge } from './SessionReviewBadge';
-import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
+import { SIDEBAR_ROW_ICON_BUTTON } from './sidebarIconButton';
 import { PinIcon, TaskRowMenu } from './TaskRowMenu';
 import { useRowLongPress } from './useRowLongPress';
 import { useRowOpening } from './useRowOpening';
@@ -62,8 +62,8 @@ const SHOWN_ON_HOVER =
  * 32 px to hit, 28 px painted. Pin and Archive give up the 4 px of edge they share with the next
  * button, so the painted squares touch.
  */
-const ROW_QUICK_ACTION = `${SIDEBAR_ICON_BUTTON} ${SHOWN_ON_HOVER} -mr-1 max-md:hidden [@media(pointer:coarse)]:hidden`;
-const ROW_MORE = `${SIDEBAR_ICON_BUTTON} ${SHOWN_ON_HOVER} max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60`;
+const ROW_QUICK_ACTION = `${SIDEBAR_ROW_ICON_BUTTON} ${SHOWN_ON_HOVER} -mr-1 max-md:hidden [@media(pointer:coarse)]:hidden`;
+const ROW_MORE = `${SIDEBAR_ROW_ICON_BUTTON} ${SHOWN_ON_HOVER} max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60`;
 /**
  * Not moved with a transform: More's menu is drawn inside at a fixed position, which a transformed
  * ancestor would re-anchor.
@@ -124,13 +124,13 @@ const ROW_INDENT = { flat: 'pl-2', project: 'pl-[26px]' } as const;
 /**
  * The ink of a row: the current one is filled with a crimson bar at its edge, a stopped one steps
  * back. A press changes the tint and not the scale: More's menu is drawn inside the row at a fixed
- * position.
+ * position. The hover tint is the wrapper's (`TaskRow`), so it holds over the row's buttons.
  */
 function rowTone(isActive: boolean, stopped: boolean): string {
   if (isActive) {
     return 'relative bg-surface-hover font-medium text-foreground active:bg-border before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent';
   }
-  return `${stopped ? 'text-muted' : 'text-foreground'} hover:bg-surface-hover active:bg-border`;
+  return `${stopped ? 'text-muted' : 'text-foreground'} active:bg-border`;
 }
 
 /** Pin (or Unpin) and Archive as buttons of the row, for a mouse. */
@@ -236,7 +236,7 @@ export function TaskRow({
   const archive = () => onArchive(key, job.id);
   return (
     <div
-      className="group relative"
+      className="group relative rounded-md transition-colors hover:bg-surface-hover"
       aria-busy={menuDisabled}
       data-flip-key={taskFlipKey(key, search)}
       {...reorderProps}
@@ -544,7 +544,7 @@ export function ProjectFolder({
           data-row-action
           aria-label={t('sidebar.newTaskIn', { project: projectLabel(repo, t) })}
           title={t('sidebar.newTaskIn', { project: projectLabel(repo, t) })}
-          className={`${SIDEBAR_ICON_BUTTON} opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 max-md:h-11 max-md:w-11 max-md:opacity-100 [@media(pointer:coarse)]:opacity-100`}
+          className={`${SIDEBAR_ROW_ICON_BUTTON} opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 max-md:h-11 max-md:w-11 max-md:opacity-100 [@media(pointer:coarse)]:opacity-100`}
         >
           <svg
             className="h-[15px] w-[15px]"

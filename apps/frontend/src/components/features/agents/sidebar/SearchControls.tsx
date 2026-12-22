@@ -39,7 +39,7 @@ export function SearchControls({
     }`;
   return (
     <div
-      className="mb-3 space-y-1.5 px-1"
+      className="mb-3 space-y-1.5"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault();
