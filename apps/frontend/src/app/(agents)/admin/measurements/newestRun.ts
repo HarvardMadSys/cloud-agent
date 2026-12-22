@@ -15,6 +15,9 @@ export function keptNewestRun(userId: string | undefined): string | null {
   return (userId && appQueryClient.getQueryData<string>([...NEWEST_RUN, userId])) || null;
 }
 
-export function keepNewestRun(userId: string, runId: string) {
-  appQueryClient.setQueryData([...NEWEST_RUN, userId], runId);
+/** Null, when the list names no run any more, forgets the one kept. */
+export function keepNewestRun(userId: string, runId: string | null) {
+  const queryKey = [...NEWEST_RUN, userId];
+  if (runId === null) appQueryClient.removeQueries({ queryKey, exact: true });
+  else appQueryClient.setQueryData(queryKey, runId);
 }

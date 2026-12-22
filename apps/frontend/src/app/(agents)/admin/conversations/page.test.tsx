@@ -13,7 +13,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
 }));
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type {
   AdminConversationDetail,
@@ -66,6 +66,7 @@ import ActivityList from '../activity/page';
 import SessionList from '../sessions/page';
 import SessionDetail from '../sessions/[threadId]/page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { countReads } from '@/test/countReads';
 import { deferred } from '@/test/deferred';
 import { holdFrames } from '@/test/heldFrames';
 
@@ -174,6 +175,36 @@ describe('a long page of sessions', () => {
     expect(screen.getAllByRole('row')).toHaveLength(46);
     while (drawn() < 45) await nextFrame();
     expect(screen.queryByRole('button', { name: /Load/ })).not.toBeInTheDocument();
+  });
+
+  it('says how long ago each session was active as of the last page, drawing again only the rows whose words change', async () => {
+    const start = Date.parse(until);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+    onTestFinished(() => clock.mockRestore());
+    const ago = (minutes: number) => new Date(start - minutes * 60_000).toISOString();
+    const recent = countReads({ ...rows[0], last_activity_at: ago(5) }, 'title');
+    const older = countReads({ ...rows[1], last_activity_at: ago(3 * 1440) }, 'title');
+    vi.mocked(getAdminConversations).mockResolvedValueOnce(
+      page([recent.object, older.object, ...rows.slice(2, 15)], 'cursor'),
+    );
+    vi.mocked(getAdminConversations).mockResolvedValueOnce(page(rows.slice(15, 45)));
+    const nextFrame = holdFrames();
+    render(<ActivityList />);
+    const row = (name: string) => screen.getByRole('link', { name }).closest('tr')!;
+    await screen.findByRole('link', { name: 'Session 0' });
+    expect(row('Session 0')).toHaveTextContent('5m ago');
+    expect(row('Session 1')).toHaveTextContent('3d ago');
+    recent.reads = older.reads = 0;
+
+    clock.mockReturnValue(start + 3_600_000);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more sessions' }));
+    await screen.findByRole('link', { name: 'Session 15' });
+    expect(row('Session 0')).toHaveTextContent('1h ago');
+    expect(recent.reads).toBeGreaterThan(0);
+    recent.reads = 0;
+    while (drawn() < 45) await nextFrame();
+    expect(row('Session 1')).toHaveTextContent('3d ago');
+    expect([recent.reads, older.reads]).toEqual([0, 0]);
   });
 });
 

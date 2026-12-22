@@ -149,6 +149,7 @@ function RunsTable({
   const drawn = useRowSteps(runs.length);
   // Every row's user in one lookup, with the rows still to be drawn.
   useAccounts(runs.map((run) => run.user_id));
+  const now = Date.now();
   return (
     <RunsTableScroll>
       <table className={`${DATA_TABLE} table-fixed`} style={{ minWidth: TABLE_WIDTH }}>
@@ -174,7 +175,14 @@ function RunsTable({
         </thead>
         <tbody>
           {runs.map((run, index) => (
-            <TurnRow key={run.id} drawn={index < drawn} run={run} user={user} onUser={onUser} />
+            <TurnRow
+              key={run.id}
+              drawn={index < drawn}
+              run={run}
+              user={user}
+              created={ago(run.created_at, now)}
+              onUser={onUser}
+            />
           ))}
         </tbody>
       </table>
@@ -186,11 +194,14 @@ function TurnRowView({
   drawn,
   run,
   user,
+  created,
   onUser,
 }: {
   drawn: boolean;
   run: AdminRunsPage['runs'][number];
   user: string | undefined;
+  /** Said by the table, so that a row is drawn again when its words change and not otherwise. */
+  created: string;
   onUser: (userId: string) => void;
 }) {
   if (!drawn) {
@@ -263,7 +274,7 @@ function TurnRowView({
         className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`}
         title={timeTitle(run.created_at)}
       >
-        {ago(run.created_at)}
+        {created}
       </td>
     </tr>
   );

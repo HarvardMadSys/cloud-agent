@@ -348,6 +348,7 @@ function ConversationsTable({
   const drawn = useRowSteps(page.conversations.length);
   // Every row's user in one lookup, with the rows still to be drawn.
   useAccounts(page.conversations.map((conversation) => conversation.user_id));
+  const now = Date.now();
   return (
     <div
       role="region"
@@ -390,6 +391,7 @@ function ConversationsTable({
               filters={filters}
               since={page.since}
               until={page.until}
+              lastActivity={ago(conversation.last_activity_at, now)}
               onUser={onUser}
             />
           ))}
@@ -405,6 +407,7 @@ function SessionRowView({
   filters,
   since,
   until,
+  lastActivity,
   onUser,
 }: {
   drawn: boolean;
@@ -412,6 +415,8 @@ function SessionRowView({
   filters: AdminRunFilters;
   since: string;
   until: string;
+  /** Said by the table, so that a row is drawn again when its words change and not otherwise. */
+  lastActivity: string;
   onUser: (userId: string) => void;
 }) {
   if (!drawn) {
@@ -458,7 +463,7 @@ function SessionRowView({
         className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`}
         title={timeTitle(conversation.last_activity_at)}
       >
-        {ago(conversation.last_activity_at)}
+        {lastActivity}
       </td>
     </tr>
   );

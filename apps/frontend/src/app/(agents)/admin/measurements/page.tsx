@@ -45,14 +45,14 @@ function useRunToRead(
   const userId = useAuth().state.user?.id;
   const [expected] = useState(() => keptNewestRun(userId));
   const runs = useAdminRead(readRuns, refreshKey, onDenied, enabled);
+  const named = runs.data !== null;
   const newest = runs.data?.runs[0]?.run_id ?? null;
   useEffect(() => {
-    if (userId && newest) keepNewestRun(userId, newest);
-  }, [userId, newest]);
+    if (userId && named) keepNewestRun(userId, newest);
+  }, [userId, named, newest]);
   if (selection.run !== null) return { runs, runId: selection.run, known: true };
   if (namesRecords(selection)) return { runs, runId: null, known: true };
-  const known = runs.data !== null || runs.error !== null;
-  return { runs, runId: known ? newest : expected, known };
+  return { runs, runId: runs.answered ? newest : expected, known: runs.answered };
 }
 
 /**

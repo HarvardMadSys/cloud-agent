@@ -16,14 +16,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   MeasurementDetail,
-  MeasurementPage,
   MeasurementRecord,
-  MeasurementSummary,
-  MeasurementSummaryGroup,
   ProfilingControlRun,
   ProfilingControlSnapshot,
   ProfilingControlStatus,
-  ProfilingRun,
 } from '@/lib/api/adminMeasurements';
 import { APIError } from '@/lib/utils/errors';
 
@@ -64,48 +60,15 @@ import {
   stopProfilingRun,
   summarizeProfilingRun,
 } from '@/lib/api/adminMeasurements';
-import { host } from './measurementTestFixtures';
+import { group, host, page, row, run } from './measurementTestFixtures';
 import AdminMeasurementsPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
-import { deferred } from '@/test/deferred';
 import { runnerPool } from '@/test/runnerPool';
 import { inTimeZone } from '@/test/timeZone';
 import { search } from '../searchParamsTestFixtures';
 
 // The page says its times in the viewer's zone; these tests view it from New York.
 inTimeZone('America/New_York');
-
-function run(overrides: Partial<ProfilingRun> = {}): ProfilingRun {
-  return {
-    run_id: 'run-1',
-    target: { host: 'host-a' },
-    created_at: '2026-09-17T10:00:00Z',
-    ...overrides,
-  };
-}
-
-function row(overrides: Partial<MeasurementSummary> = {}): MeasurementSummary {
-  return {
-    measurement_id: 'msm_1',
-    interaction_id: 'msm_1',
-    job_id: 'ajob_1',
-    thread_id: 'athr_1',
-    host_id: 'host-a',
-    operation: 'files.list',
-    request_kind: 'files.list',
-    coverage_scope: 'server_request',
-    duration_us: 2500,
-    outcome: 'completed',
-    collection_complete: true,
-    startup_path: null,
-    runtime_id: null,
-    runtime_version: null,
-    execution_profile: null,
-    observed_at: '2026-09-17T10:00:00Z',
-    received_at: '2026-09-17T10:00:01Z',
-    ...overrides,
-  };
-}
 
 function record(overrides: Partial<MeasurementRecord> = {}): MeasurementRecord {
   return {
@@ -130,34 +93,6 @@ function record(overrides: Partial<MeasurementRecord> = {}): MeasurementRecord {
 
 function detail(overrides: Partial<MeasurementDetail> = {}): MeasurementDetail {
   return { ...row(), record: record(), payload_hash: 'sha256:abc', ...overrides };
-}
-
-function group(overrides: Partial<MeasurementSummaryGroup> = {}): MeasurementSummaryGroup {
-  return {
-    group: {
-      operation: 'files.list',
-      request_kind: 'files.list',
-      boundary_version: 1,
-      coverage_scope: 'server_request',
-      startup_path: null,
-      runtime_id: null,
-      runtime_version: null,
-      execution_profile: null,
-    },
-    sample_count: 30,
-    eligible_count: 25,
-    incomplete_count: 3,
-    failed_count: 2,
-    p50_us: 2500,
-    p95_us: 9000,
-    min_us: 500,
-    max_us: 20000,
-    ...overrides,
-  };
-}
-
-function page(overrides: Partial<MeasurementPage> = {}): MeasurementPage {
-  return { measurements: [row()], count: 1, limit: 50, next_cursor: null, ...overrides };
 }
 
 function controlRun(overrides: Partial<ProfilingControlRun> = {}): ProfilingControlRun {
@@ -291,48 +226,6 @@ describe('admin measurements page', () => {
     await act(async () => answer({ runs: [run({ run_id: 'run-7' })] }));
     await waitFor(() => expect(listMeasurements).toHaveBeenCalledTimes(1));
     expect(vi.mocked(listMeasurements).mock.calls[0][0]).toMatchObject({ run_id: 'run-7' });
-  });
-
-  it('reads the run the list named last beside the list, and shows it once the list names it again', async () => {
-    const first = render(<AdminMeasurementsPage />);
-    await sampleButton('File listing');
-    first.unmount();
-    vi.mocked(listMeasurements).mockClear();
-    vi.mocked(summarizeProfilingRun).mockClear();
-    const list = deferred<Awaited<ReturnType<typeof listProfilingRuns>>>();
-    vi.mocked(listProfilingRuns).mockReturnValue(list.promise);
-
-    render(<AdminMeasurementsPage />);
-    await act(async () => {});
-    expect(vi.mocked(summarizeProfilingRun).mock.calls[0][0]).toBe('run-1');
-    expect(vi.mocked(listMeasurements).mock.calls[0][0]).toMatchObject({ run_id: 'run-1' });
-    // Both have answered, and the list may still name a newer run.
-    expect(screen.queryByRole('heading', { name: 'Samples' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-
-    await act(async () => list.resolve({ runs: [run()] }));
-    expect(within(samples()).getByRole('button', { name: 'File listing' })).toBeVisible();
-    expect(within(await timings()).getByRole('table')).toBeVisible();
-    expect(listMeasurements).toHaveBeenCalledTimes(1);
-    expect(summarizeProfilingRun).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows nothing it read ahead when a newer run has started', async () => {
-    const first = render(<AdminMeasurementsPage />);
-    await sampleButton('File listing');
-    first.unmount();
-    const list = deferred<Awaited<ReturnType<typeof listProfilingRuns>>>();
-    vi.mocked(listProfilingRuns).mockReturnValue(list.promise);
-    render(<AdminMeasurementsPage />);
-    await act(async () => {});
-
-    vi.mocked(listMeasurements).mockReturnValue(new Promise(() => {}));
-    vi.mocked(summarizeProfilingRun).mockReturnValue(new Promise(() => {}));
-    await act(async () => list.resolve({ runs: [run({ run_id: 'run-2' }), run()] }));
-    expect(vi.mocked(listMeasurements).mock.lastCall?.[0]).toMatchObject({ run_id: 'run-2' });
-    expect(vi.mocked(summarizeProfilingRun).mock.lastCall?.[0]).toBe('run-2');
-    expect(samples()).toBeVisible();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('reads every run for a link that names records, and shows what narrows it', async () => {

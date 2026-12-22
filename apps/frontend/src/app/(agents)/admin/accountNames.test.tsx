@@ -104,6 +104,48 @@ describe('AccountName (#1719)', () => {
     expect(screen.getAllByRole('link', { name: 'carol@example.edu' })).toHaveLength(2);
   });
 
+  it('asks once more, and no more than once, for a view that asked during a lookup that failed', async () => {
+    vi.mocked(lookupAccounts).mockReset();
+    const answer = deferred<Awaited<ReturnType<typeof lookupAccounts>>>();
+    vi.mocked(lookupAccounts).mockReturnValueOnce(answer.promise);
+    vi.mocked(lookupAccounts).mockRejectedValue(new Error('offline'));
+    render(<AccountName id="01DAVE" />);
+    render(<AccountName id="01ERIN" />);
+    await waitFor(() => expect(lookupAccounts).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(lookupAccounts).mock.calls[0][0]).toEqual(['01DAVE', '01ERIN']);
+    render(<AccountName id="01DAVE" />);
+    await act(async () => answer.reject(new Error('offline')));
+    // The id asked for meanwhile, and not the one whose only view has had its attempt.
+    expect(
+      vi
+        .mocked(lookupAccounts)
+        .mock.calls.slice(1)
+        .map(([ids]) => ids),
+    ).toEqual([['01DAVE']]);
+    await act(async () => {});
+    expect(lookupAccounts).toHaveBeenCalledTimes(2);
+
+    vi.mocked(lookupAccounts).mockResolvedValue({
+      accounts: [account('01DAVE', { email: 'dave@example.edu' })],
+    });
+    render(<AccountName id="01DAVE" />);
+    expect(await screen.findAllByRole('link', { name: 'dave@example.edu' })).toHaveLength(3);
+  });
+
+  it('names a view that asked during a lookup that failed', async () => {
+    vi.mocked(lookupAccounts).mockReset();
+    const answer = deferred<Awaited<ReturnType<typeof lookupAccounts>>>();
+    vi.mocked(lookupAccounts).mockReturnValueOnce(answer.promise);
+    vi.mocked(lookupAccounts).mockResolvedValue({
+      accounts: [account('01FAY', { email: 'fay@example.edu' })],
+    });
+    render(<AccountName id="01FAY" />);
+    await waitFor(() => expect(lookupAccounts).toHaveBeenCalledTimes(1));
+    render(<AccountName id="01FAY" />);
+    await act(async () => answer.reject(new Error('offline')));
+    expect(await screen.findAllByRole('link', { name: 'fay@example.edu' })).toHaveLength(2);
+  });
+
   it('reads an admin actor as its account', () => {
     expect(accountIdOf('admin:01X')).toBe('01X');
     expect(accountIdOf('01X')).toBe('01X');

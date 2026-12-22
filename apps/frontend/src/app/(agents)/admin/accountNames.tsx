@@ -21,6 +21,8 @@ const known = new Map<string, AccountEntry | null>();
 const queued = new Set<string>();
 /** Asked for, and not answered yet. */
 const asking = new Set<string>();
+/** Those of `asking` that a view asked for meanwhile, to be asked for once more if that fails. */
+const owed = new Set<string>();
 const listeners = new Set<() => void>();
 let version = 0;
 let flushing = false;
@@ -43,6 +45,7 @@ async function flush() {
   let learned = false;
   for (let start = 0; start < ids.length; start += BATCH) {
     const chunk = ids.slice(start, start + BATCH);
+    let failed = false;
     try {
       const { accounts } = await lookupAccounts(chunk);
       const found = new Map(accounts.map((account) => [account.id, account]));
@@ -50,9 +53,14 @@ async function flush() {
       learned = true;
     } catch {
       // The ids stay as they were, and the next page that shows them asks again.
-    } finally {
-      for (const id of chunk) asking.delete(id);
+      failed = true;
     }
+    const again = failed ? chunk.filter((id) => owed.has(id)) : [];
+    for (const id of chunk) {
+      asking.delete(id);
+      owed.delete(id);
+    }
+    request(again);
   }
   if (learned) changed();
 }
@@ -60,7 +68,11 @@ async function flush() {
 function request(ids: Iterable<string>) {
   let added = false;
   for (const id of ids) {
-    if (!id || known.has(id) || queued.has(id) || asking.has(id)) continue;
+    if (!id || known.has(id) || queued.has(id)) continue;
+    if (asking.has(id)) {
+      owed.add(id);
+      continue;
+    }
     queued.add(id);
     added = true;
   }
@@ -80,6 +92,7 @@ export function resetAccountNames() {
   known.clear();
   queued.clear();
   asking.clear();
+  owed.clear();
   flushing = false;
   changed();
 }

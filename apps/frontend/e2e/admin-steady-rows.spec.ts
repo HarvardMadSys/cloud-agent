@@ -111,6 +111,14 @@ const measurements = {
   limit: 50,
   next_cursor: null,
 };
+const otherMeasurements = {
+  ...measurements,
+  measurements: measurements.measurements.map((sample) => ({
+    ...sample,
+    operation: 'terminal.open',
+    request_kind: 'terminal.open',
+  })),
+};
 const runs = {
   runs: [1, 0].map((index) => ({
     run_id: `prun-${index}`,
@@ -280,26 +288,44 @@ test('Measurements keeps its place as the runs, their timings and their samples 
   expect((await watched(page)).shift).toBeLessThan(0.01);
 });
 
-test('Measurements reads the last run beside the list of runs on a second visit', async ({
-  page,
-}) => {
+const answerLast = (route: Route) =>
+  route.fulfill({ json: route.request().url().includes('/summary') ? summary : measurements });
+/** Found while it is hidden, too. */
+const samplesSection = (page: Page) => page.locator('section[aria-labelledby="samples-heading"]');
+const sections = (page: Page) => page.getByRole('navigation', { name: 'Admin sections' });
+
+/**
+ * Opens Measurements, leaves it, and opens it again with the list of runs held, up to when the run
+ * read ahead has answered. The function returned lets the list of runs answer.
+ */
+async function secondVisit(
+  page: Page,
+  { list, last }: { list: Reply; last: (route: Route) => Promise<void> },
+) {
   let hold: Promise<void> | null = null;
   let nameRuns = () => {};
   await asAdministrator(page, {
     '**/api/admin/agent/profiling-control': control,
     '**/api/admin/agent/measurement-writer': { counts: {} },
-    '**/api/admin/agent/measurements?*': measurements,
-    '**/api/admin/agent/profiling-runs/*/summary': summary,
+    // Every run but the last visit's newest one has samples of another operation, and so does the
+    // read across every run, whose address has no query.
+    '**/api/admin/agent/measurements*': (route) =>
+      route.request().url().includes('run_id=prun-1')
+        ? (hold ? last : answerLast)(route)
+        : route.fulfill({ json: otherMeasurements }),
+    '**/api/admin/agent/profiling-runs/*/summary': (route) =>
+      route.request().url().includes('/prun-1/')
+        ? (hold ? last : answerLast)(route)
+        : route.fulfill({ json: summary }),
     '**/api/admin/agent/profiling-runs?*': async (route) => {
+      if (!hold) return route.fulfill({ json: runs });
       await hold;
-      await route.fulfill({ json: runs });
+      await (typeof list === 'function' ? list(route) : route.fulfill({ json: list }));
     },
   });
   await page.goto('/admin/measurements');
-  const sample = page.getByRole('button', { name: 'File listing' }).first();
-  await expect(sample).toBeVisible();
-  const sections = page.getByRole('navigation', { name: 'Admin sections' });
-  await sections.getByRole('link', { name: 'Audit log' }).click();
+  await expect(page.getByRole('button', { name: 'File listing' }).first()).toBeVisible();
+  await sections(page).getByRole('link', { name: 'Audit log' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
 
   hold = new Promise<void>((resolve) => {
@@ -309,10 +335,80 @@ test('Measurements reads the last run beside the list of runs on a second visit'
     page.waitForResponse((response) => response.url().includes('/profiling-runs/prun-1/summary')),
     page.waitForResponse((response) => response.url().includes('/measurements?run_id=prun-1')),
   ]);
-  await sections.getByRole('link', { name: 'Measurements' }).click();
+  await sections(page).getByRole('link', { name: 'Measurements' }).click();
   await readAhead;
   await expect(page.getByRole('heading', { level: 1, name: 'Measurements' })).toBeVisible();
+  return () => nameRuns();
+}
+
+test('Measurements reads the last run beside the list of runs on a second visit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1084, height: 685 });
+  const nameRuns = await secondVisit(page, {
+    list: runs,
+    last: answerLast,
+  });
+  const sample = page.getByRole('button', { name: 'File listing' }).first();
+  await expect(samplesSection(page)).toContainText('File listing');
   await expect(sample).toBeHidden();
   nameRuns();
   await expect(sample).toBeVisible();
 });
+
+const newer = { run_id: 'prun-2', target: { host: 'host-a' }, created_at: iso(now) };
+const refuse = (status: number, detail: string) => (route: Route) =>
+  route.fulfill({ status, json: { detail } });
+
+for (const { when, list, last, ahead } of [
+  {
+    when: 'a newer run has started',
+    list: { runs: [newer, ...runs.runs] },
+    last: answerLast,
+    ahead: 'File listing',
+  },
+  {
+    when: 'the list of runs cannot be read',
+    list: refuse(500, 'The list is away'),
+    last: answerLast,
+    ahead: 'File listing',
+  },
+  {
+    when: 'the last run has been deleted',
+    list: { runs: runs.runs.slice(1) },
+    last: refuse(404, 'No such run'),
+    ahead: 'No such run',
+  },
+]) {
+  test(`Measurements never shows the run it read ahead when ${when}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1084, height: 685 });
+    const nameRuns = await secondVisit(page, { list, last });
+    // Until it has been drawn, hidden, it could not be shown by mistake.
+    await expect(samplesSection(page)).toContainText(ahead);
+    await page.evaluate(() => {
+      const seen: { text: string; top: number }[] = [];
+      Object.assign(window, { seen });
+      // Runs after each change to the document and before the next frame, so no frame is missed.
+      new MutationObserver(() => {
+        const heading = document.getElementById('samples-heading');
+        if (!heading?.checkVisibility()) return;
+        const section = heading.closest('section')!;
+        seen.push({ text: section.innerText, top: heading.getBoundingClientRect().top });
+      }).observe(document, {
+        attributes: true,
+        characterData: true,
+        childList: true,
+        subtree: true,
+      });
+    });
+    nameRuns();
+    await expect(page.getByRole('button', { name: 'Terminal opening' }).first()).toBeVisible();
+    const seen = await page.evaluate(
+      () => (window as unknown as { seen: { text: string; top: number }[] }).seen,
+    );
+    expect(seen.at(-1)!.text).toContain('Terminal opening');
+    expect(seen.filter(({ text }) => text.includes(ahead))).toEqual([]);
+    // Nothing above the samples changes height once they are shown.
+    expect(new Set(seen.map(({ top }) => top)).size, JSON.stringify(seen)).toBe(1);
+  });
+}
