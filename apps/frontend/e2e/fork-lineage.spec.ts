@@ -128,3 +128,39 @@ test('Fork from here stays on the reply and says why while a fork is being made'
   await expect(forkHere).toBeFocused();
   await expect(page.getByRole('tooltip')).toHaveText(reason);
 });
+
+for (const width of [1440, 1280]) {
+  test(`at ${width}px the view tabs are at one height in a fork and in any other task`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width, height: 720 });
+    const long =
+      'Move the billing exports onto the new queue and retire the old cron jobs this week';
+    const fork = { forked_from_job_id: 'other', fork_anchor_job_id: 'other' };
+    const heights: number[] = [];
+    for (const fields of [{}, { title: long }, fork, { title: long, ...fork }]) {
+      await request.post('/__fixture/reset');
+      await configure(request, { jobs: { source: fields } });
+      // The fixture's thread does not say where a fork came from.
+      await page.route(/\/api\/v1\/agent\/jobs\/source\/thread(\?.*)?$/, async (route) => {
+        const response = await route.fetch();
+        const source = { job_id: 'other', title: 'Fix the importer that rejects quoted numbers' };
+        const forked_from = 'forked_from_job_id' in fields ? source : null;
+        await route.fulfill({ response, json: { ...(await response.json()), forked_from } });
+      });
+      await page.goto('/source');
+      const header = page.locator('header.agent-conversation-header');
+      await expect(header).toHaveAttribute('data-rows', 'two');
+      if ('forked_from_job_id' in fields) {
+        await expect(header.getByRole('note', { name: 'Shared workspace' })).toBeVisible();
+        const link = await header.getByText(/^Forked from/).boundingBox();
+        expect(link!.width).toBeGreaterThanOrEqual(150);
+      }
+      const tabs = page.getByRole('navigation', { name: 'Run views' });
+      heights.push((await tabs.boundingBox())!.y);
+      await page.unrouteAll();
+    }
+    expect(heights).toEqual(heights.map(() => heights[0]));
+  });
+}
