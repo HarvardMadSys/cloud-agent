@@ -680,7 +680,30 @@ msgstr ""
 msgid "Histogram: how long callers waited for a connection."
 msgstr "直方图：调用方等待数据库连接的时间。"
 
-#: ../developer/deployment-reliability.md:282
+#: ../developer/deployment-reliability.md
+#, python-brace-format
+msgid "`cloud_agent_background_loop_up{loop}`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"1 while a [background loop](#readiness-and-background-loops) runs; 0 when"
+" it stopped, waits to be restarted, or crashed more than once in a row "
+"and has not yet run for five minutes since."
+msgstr ""
+"[后台循环](#readiness-and-background-loops)运行时为 "
+"1；已停止、正在等待重新启动，或者连续崩溃超过一次且此后还没有连续运行满五分钟时为 0。"
+
+#: ../developer/deployment-reliability.md
+#, python-brace-format
+msgid "`cloud_agent_background_loop_restarts_total{loop}`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "How often a loop was started again after a crash."
+msgstr "循环崩溃后被重新启动的次数。"
+
+#: ../developer/deployment-reliability.md:284
 msgid ""
 "The queue, turn and Host values come from one database read, at most "
 "every 10 seconds and only while something scrapes. When the read fails or"
@@ -692,7 +715,18 @@ msgstr ""
 "秒时，抓取仍会得到响应，只是不含队列和主机的数值。也要对 `absent(cloud_agent_queued_turns)` "
 "设告警，因为针对缺失数值的告警永远不会触发。"
 
-#: ../developer/deployment-reliability.md:288
+#: ../developer/deployment-reliability.md:290
+msgid ""
+"The loop values list only the loops the API process started, and need no "
+"database. A loop that logs a failed pass and goes on counts as running. "
+"The listener opens when the API has finished starting and closes before "
+"the loops stop, so a scrape during a restart fails instead of showing "
+"loops as down."
+msgstr ""
+"循环的数值只列出 API 进程启动过的循环，而且不需要数据库。如果循环只是记录某一轮失败并继续运行，仍算在运行。监听器在 API "
+"启动完成后才打开，并在各循环停止之前关闭，所以重启期间抓取会失败，而不会把循环显示为停止。"
+
+#: ../developer/deployment-reliability.md:295
 msgid ""
 "Counters and histograms start from zero when the API restarts, which "
 "`rate()` and `increase()` allow for. Turn counts come from comparing one "
@@ -705,17 +739,17 @@ msgstr ""
 "API 重启后，计数器和直方图从零开始，`rate()` 和 `increase()` "
 "能处理这种情况。轮次计数靠比较前后两次读取得出，所以会漏掉两种轮次：在一个进程最后一次抓取和下一个进程第一次抓取之间结束的，以及在抓取发现它结束之前就被删除的。如果超过一小时没有抓取，那么开始和结束都早于下一次抓取一小时以上的轮次也会漏掉。"
 
-#: ../developer/deployment-reliability.md:295
+#: ../developer/deployment-reliability.md:302
 msgid ""
 "The MCP, GitHub and model relays are separate processes and serve no "
 "metrics yet."
 msgstr "MCP、GitHub 和模型中继是独立的进程，目前还不提供指标。"
 
-#: ../developer/deployment-reliability.md:298
+#: ../developer/deployment-reliability.md:305
 msgid "Recovery boundaries"
 msgstr "恢复的边界"
 
-#: ../developer/deployment-reliability.md:300
+#: ../developer/deployment-reliability.md:307
 msgid ""
 "The [backup and recovery runbook](disaster-recovery.md) covers retention "
 "and recovery targets, coordinated database and host recovery sets, "
@@ -725,7 +759,7 @@ msgstr ""
 "[备份与恢复手册](disaster-"
 "recovery.md)涵盖保留期和恢复目标、协调一致的数据库与主机恢复集、加密密钥、恢复演练，以及恢复到上一个制品版本。"
 
-#: ../developer/deployment-reliability.md:304
+#: ../developer/deployment-reliability.md:311
 msgid ""
 "After a failed deployment, inspect both machines' deployment markers and "
 "the failure reason, then retry the same verified target. A failed host "
@@ -744,11 +778,11 @@ msgstr ""
 "的优雅停止；正在运行的轮次仍会完成，在针对同一目标重新执行激活之前，主机一直不可用。不要手动发布就绪状态。如果主机成功而控制平面失败，确切 SHA"
 " 的门槛可能让新工作一直排队，直到重试成功；队列监控会报告这种情况。"
 
-#: ../developer/deployment-reliability.md:315
+#: ../developer/deployment-reliability.md:322
 msgid "Push and pull-request failures"
 msgstr "推送和 pull request 失败"
 
-#: ../developer/deployment-reliability.md:317
+#: ../developer/deployment-reliability.md:324
 msgid ""
 "The platform does not publish workspaces, so there is no publication to "
 "retry. A push or pull request the agent could not make is part of its "
@@ -769,11 +803,11 @@ msgstr ""
 "`agent_github_relay_pull_request_recorded`。GitHub 自己的拒绝，比如分支保护、推送保护或缺少 "
 "App 权限，只会出现在对话记录中。见 [GitHub 中继](operations.md#the-github-relay)。"
 
-#: ../developer/deployment-reliability.md:209
+#: ../developer/deployment-reliability.md:334
 msgid "Sample dashboard and alerts"
 msgstr "示例仪表板和告警"
 
-#: ../developer/deployment-reliability.md:211
+#: ../developer/deployment-reliability.md:336
 msgid ""
 "`deploy/monitoring/` holds two samples for the control plane's Prometheus"
 " metrics. Copy them and adapt the copies; no deployment script loads "
@@ -810,15 +844,15 @@ msgid ""
 "scrape jobs at the top."
 msgstr "在 Grafana 中导入它，然后在页面顶部选择你的 Prometheus 数据源和两个抓取任务。"
 
-#: ../developer/deployment-reliability.md:220
+#: ../developer/deployment-reliability.md:345
 msgid "The rules expect these names for the scrape jobs:"
 msgstr "规则要求抓取任务使用以下名称："
 
-#: ../developer/deployment-reliability.md:222
+#: ../developer/deployment-reliability.md:347
 msgid "`cloud-agent` scrapes the control plane's metrics endpoint."
 msgstr "`cloud-agent` 抓取控制平面的指标端点。"
 
-#: ../developer/deployment-reliability.md:223
+#: ../developer/deployment-reliability.md:348
 msgid ""
 "`cloud-agent-node` scrapes the standard [node "
 "exporter](https://github.com/prometheus/node_exporter) on every host and "
@@ -828,15 +862,15 @@ msgstr ""
 "`cloud-agent-node` 抓取标准的 [node "
 "exporter](https://github.com/prometheus/node_exporter)，每台主机和数据库所在的机器都要运行它。磁盘告警和磁盘面板依赖这些数据。它的端口同样不要公开。"
 
-#: ../developer/deployment-reliability.md:228
+#: ../developer/deployment-reliability.md:353
 msgid "Before you rely on the alerts:"
 msgstr "正式使用这些告警之前："
 
-#: ../developer/deployment-reliability.md:230
+#: ../developer/deployment-reliability.md:355
 msgid "Run `promtool check rules prometheus-alerts.yml` after each edit."
 msgstr "每次修改后运行 `promtool check rules prometheus-alerts.yml`。"
 
-#: ../developer/deployment-reliability.md:231
+#: ../developer/deployment-reliability.md:356
 msgid ""
 "Route the `severity` label, `critical` or `warning`, to your own "
 "receivers in Alertmanager. The sample names none."
@@ -844,7 +878,7 @@ msgstr ""
 "在 Alertmanager 中按 `severity` 标签（`critical` 或 "
 "`warning`）把告警发给你自己的接收方。示例没有指定任何接收方。"
 
-#: ../developer/deployment-reliability.md:233
+#: ../developer/deployment-reliability.md:358
 msgid ""
 "Watch your normal load for a week, then adjust the limits. The API error "
 "alerts need at least ten failures in ten minutes, for host requests on "
@@ -853,16 +887,17 @@ msgid ""
 "pool alert needs at least 100 uses of a connection in ten minutes, and "
 "background work counts."
 msgstr ""
-"先观察一周的正常负载，再调整阈值。API 错误告警要求十分钟内至少失败十次（来自主机的请求按单条路由计算），API 变慢告警要求 15 分钟内至少有 100 "
-"个请求，所以使用量很小的部署可能永远达不到这些条件。数据库连接池告警要求十分钟内至少取用 100 次连接，后台工作取用的也算在内。"
+"先观察一周的正常负载，再调整阈值。API 错误告警要求十分钟内至少失败十次（来自主机的请求按单条路由计算），API 变慢告警要求 15 "
+"分钟内至少有 100 个请求，所以使用量很小的部署可能永远达不到这些条件。数据库连接池告警要求十分钟内至少取用 100 "
+"次连接，后台工作取用的也算在内。"
 
-#: ../developer/deployment-reliability.md:238
+#: ../developer/deployment-reliability.md:363
 msgid ""
 "Keep a check that runs on another machine. Prometheus cannot report that "
 "its own machine is down."
 msgstr "在另一台机器上保留一项检查。Prometheus 所在的机器停机时，它自己无法报告。"
 
-#: ../developer/deployment-reliability.md:241
+#: ../developer/deployment-reliability.md:366
 msgid ""
 "`CloudAgentHostSlotsFull` counts the free slots of a draining host, which"
 " takes no new turns, so it can stay silent while one drains. "
@@ -872,19 +907,23 @@ msgstr ""
 "会把正在排空的主机上的空闲槽位也算进去，而这样的主机不接新的轮次，所以排空期间这条告警可能不会触发。仍在等待的轮次由 "
 "`CloudAgentQueuedTurnTooOld` 报告。"
 
-#: ../developer/deployment-reliability.md:245
+#: ../developer/deployment-reliability.md:370
 msgid ""
 "The API error alerts do not count the errors that a route already had "
 "when its first error was scraped, so a single short burst can go "
-"unreported. Errors that continue are counted."
+"unreported. Errors that continue are counted. Requests that the client "
+"abandoned (`client_disconnect`) are left out of the share of failed "
+"requests."
 msgstr ""
-"某条路由的第一个错误被抓取到时，它此前已有的错误不会计入 API 错误告警，所以一次短暂的突发错误可能不会触发告警。持续出现的错误会计入。"
+"某条路由的第一个错误被抓取到时，它此前已有的错误不会计入 API "
+"错误告警，所以一次短暂的突发错误可能不会触发告警。持续出现的错误会计入。客户端中途放弃的请求（`client_disconnect`）不计入失败请求的占比。"
 
-#: ../developer/deployment-reliability.md:249
+#: ../developer/deployment-reliability.md:375
 msgid ""
-"The background loop alerts and panels stay empty until the API exports "
-"`cloud_agent_background_loop_up` and "
-"`cloud_agent_background_loop_restarts_total`."
+"`CloudAgentApiErrors` and `CloudAgentApiSlow` read only the job `cloud-"
+"agent`. A relay that you scrape under another job does not trigger them "
+"when the model provider or GitHub behind it fails or is slow."
 msgstr ""
-"在 API 导出 `cloud_agent_background_loop_up` 和 `cloud_agent_background_loop_restarts_total` 之前，后台循环的告警和面板都没有数据。"
+"`CloudAgentApiErrors` 和 `CloudAgentApiSlow` 只读取抓取任务 `cloud-"
+"agent`。如果你用另一个任务抓取某个中继，它背后的模型提供商或 GitHub 出错或变慢时，不会触发这两条告警。"
 

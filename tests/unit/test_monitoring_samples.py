@@ -1,44 +1,33 @@
-"""The sample dashboard and alert rules use only metrics the control plane agreed to expose.
+"""The sample dashboard and alert rules use only metrics the control plane exposes.
 
 A query on a name or label that does not exist is not an error in Prometheus:
-it returns nothing, so the panel stays empty and the alert never fires.
+it returns nothing, so the panel stays empty and the alert never fires. The
+names and labels are read from the registry that answers a scrape.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import yaml
 
+from cloud_agent.bootstrap.background_loops import LoopState
+from cloud_agent.domain.metrics import DeploymentReading, HostSlots, PoolUsage
+from cloud_agent.metrics.http import CLIENT_DISCONNECT, HTTP_DURATION, HTTP_REQUESTS
+from cloud_agent.metrics.listener import build_registry
+
 _MONITORING = Path(__file__).resolve().parents[2] / "deploy/monitoring"
 _DASHBOARD = _MONITORING / "grafana-dashboard.json"
 _RULES = _MONITORING / "prometheus-alerts.yml"
 
-#: Every metric the samples may use, with its labels.
-_METRICS: dict[str, set[str]] = {
-    "cloud_agent_queued_turns": set(),
-    "cloud_agent_oldest_queued_turn_age_seconds": set(),
-    "cloud_agent_turn_start_wait_seconds": set(),
-    "cloud_agent_turns_finished_total": {"result"},
-    "cloud_agent_host_slots_used": {"host"},
-    "cloud_agent_host_slots_total": {"host"},
-    "cloud_agent_http_requests_total": {"route", "method", "status_class"},
-    "cloud_agent_http_request_duration_seconds": {"route", "method"},
-    "cloud_agent_db_pool_connections_in_use": set(),
-    "cloud_agent_db_pool_connections_max": set(),
-    "cloud_agent_db_pool_acquire_wait_seconds": set(),
-    "cloud_agent_background_loop_up": {"loop"},
-    "cloud_agent_background_loop_restarts_total": {"loop"},
-}
-_HISTOGRAMS = {
-    "cloud_agent_turn_start_wait_seconds",
-    "cloud_agent_http_request_duration_seconds",
-    "cloud_agent_db_pool_acquire_wait_seconds",
-}
 #: Prometheus adds these to every series it scrapes.
 _TARGET_LABELS = {"job", "instance"}
 
@@ -48,18 +37,53 @@ _MATCHER = re.compile(rf"(\w+)\s*(?:=~|!~|!=|=)\s*{_STRING}")
 _GROUPING = re.compile(r"\b(?:by|without|on|ignoring|group_left|group_right)\s*\(([^)]*)\)")
 
 
+@cache
+def _exposed() -> tuple[dict[str, set[str]], set[str]]:
+    """Every metric of the registry behind ``/metrics`` with its labels, and which are histograms.
+
+    A metric shows its labels only with a value, so each gets one.
+    """
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    reading = DeploymentReading(
+        read_at=now, queued=0, oldest_wait_s=0.0, hosts=(HostSlots("host", 1, 0),), turns=()
+    )
+
+    async def read_deployment(**_asked: Any) -> DeploymentReading:
+        return reading
+
+    source = SimpleNamespace(
+        pool_usage=lambda: PoolUsage(in_use=0, size=1), read_deployment=read_deployment
+    )
+    loops = SimpleNamespace(states=lambda: [LoopState("loop", True, now, 0)])
+    registry, deployment = build_registry(source, loops)
+    asyncio.run(deployment.refresh())
+    HTTP_REQUESTS.labels("/monitoring-samples", "GET", "2xx")
+    HTTP_DURATION.labels("/monitoring-samples", "GET")
+
+    metrics: dict[str, set[str]] = {}
+    histograms = set()
+    for family in registry.collect():
+        if family.type == "histogram":
+            histograms.add(family.name)
+        for sample in family.samples:
+            name = family.name if family.type == "histogram" else sample.name
+            metrics.setdefault(name, set()).update(sample.labels.keys() - {"le"})
+    return metrics, histograms
+
+
 def _problems(expr: str, shown_labels: frozenset[str] = frozenset()) -> list[str]:
     """What ``expr``, and the labels its result is shown with, use that does not exist."""
+    metrics, histograms = _exposed()
     problems = []
     available = set(_TARGET_LABELS)
     selectors = _SELECTOR.findall(expr)
     for series, matchers in selectors:
         base = re.sub(r"_(bucket|sum|count)$", "", series)
-        name = base if base in _HISTOGRAMS else series
-        if name not in _METRICS or (name in _HISTOGRAMS and series == name):
+        name = base if base in histograms else series
+        if name not in metrics or (name in histograms and series == name):
             problems.append(f"unknown series {series}")
             continue
-        labels = _METRICS[name] | _TARGET_LABELS
+        labels = metrics[name] | _TARGET_LABELS
         if series.endswith("_bucket"):
             labels = labels | {"le"}
         available |= labels
@@ -85,7 +109,7 @@ def _alerts() -> list[dict[str, Any]]:
     return [rule for group in groups for rule in group["rules"]]
 
 
-def test_the_dashboard_uses_only_agreed_metrics_and_labels() -> None:
+def test_the_dashboard_uses_only_exposed_metrics_and_labels() -> None:
     """Each query, its legend, and each variable's query."""
     dashboard = _dashboard()
     targets = [target for panel in dashboard["panels"] for target in panel.get("targets", [])]
@@ -100,7 +124,7 @@ def test_the_dashboard_uses_only_agreed_metrics_and_labels() -> None:
     assert problems == []
 
 
-def test_the_alerts_use_only_agreed_metrics_and_labels() -> None:
+def test_the_alerts_use_only_exposed_metrics_and_labels() -> None:
     """Each expression, and the labels its texts print."""
     alerts = _alerts()
     assert alerts
@@ -111,10 +135,46 @@ def test_the_alerts_use_only_agreed_metrics_and_labels() -> None:
     assert problems == []
 
 
-def test_every_agreed_metric_is_on_the_dashboard() -> None:
+@pytest.mark.parametrize("name", ["CloudAgentApiErrors", "CloudAgentApiSlow"])
+def test_the_api_alerts_read_only_the_control_plane(name: str) -> None:
+    """A relay's requests are as slow, and fail as often, as the provider behind it."""
+    [alert] = [alert for alert in _alerts() if alert["alert"] == name]
+    selectors = _SELECTOR.findall(alert["expr"])
+    assert selectors
+    for series, matchers in selectors:
+        assert re.search(r'(?:^|,)\s*job="cloud-agent"\s*(?:,|$)', matchers), series
+
+
+def test_an_abandoned_request_is_in_no_share_of_failed_requests() -> None:
+    """It got no answer, so many of them must not make failures look rarer."""
+    queries = [alert["expr"] for alert in _alerts()]
+    queries += [
+        target["expr"] for panel in _dashboard()["panels"] for target in panel.get("targets", [])
+    ]
+    shares = [
+        query
+        for query in queries
+        if 'status_class="5xx"' in query and re.search(r"/ \(?sum", query)
+    ]
+    assert len(shares) == 3
+    for query in shares:
+        matched = [
+            matchers
+            for series, matchers in _SELECTOR.findall(query)
+            if series == "cloud_agent_http_requests_total"
+        ]
+        assert matched
+        for matchers in matched:
+            assert (
+                'status_class="5xx"' in matchers
+                or f'status_class!="{CLIENT_DISCONNECT}"' in matchers
+            ), query
+
+
+def test_every_exposed_metric_is_on_the_dashboard() -> None:
     """A metric nobody can see is one an operator does not know to ask about."""
     text = _DASHBOARD.read_text(encoding="utf-8")
-    assert [name for name in _METRICS if name not in text] == []
+    assert [name for name in _exposed()[0] if name not in text] == []
 
 
 def test_the_dashboard_can_be_imported_beside_any_data_source() -> None:

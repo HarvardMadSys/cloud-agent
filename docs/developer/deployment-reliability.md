@@ -278,12 +278,19 @@ services:
 | `cloud_agent_http_request_duration_seconds{route,method}` | Histogram: the time until the response starts, for requests that got one, so an event stream counts as fast however long it stays open. Hosts' long polls wait on purpose. |
 | `cloud_agent_db_pool_connections_in_use`, `cloud_agent_db_pool_connections_max` | Database connections taken, and how many there can be. |
 | `cloud_agent_db_pool_acquire_wait_seconds` | Histogram: how long callers waited for a connection. |
+| `cloud_agent_background_loop_up{loop}` | 1 while a [background loop](#readiness-and-background-loops) runs; 0 when it stopped, waits to be restarted, or crashed more than once in a row and has not yet run for five minutes since. |
+| `cloud_agent_background_loop_restarts_total{loop}` | How often a loop was started again after a crash. |
 
 The queue, turn and Host values come from one database read, at most every 10
 seconds and only while something scrapes. When the read fails or takes over 5
 seconds, the scrape still answers, without the queue and Host values. Alert on
 `absent(cloud_agent_queued_turns)` too, since an alert on a missing value never
 fires.
+
+The loop values list only the loops the API process started, and need no
+database. A loop that logs a failed pass and goes on counts as running. The
+listener opens when the API has finished starting and closes before the loops
+stop, so a scrape during a restart fails instead of showing loops as down.
 
 Counters and histograms start from zero when the API restarts, which `rate()`
 and `increase()` allow for. Turn counts come from comparing one read with the
@@ -362,8 +369,9 @@ no new turns, so it can stay silent while one drains.
 
 The API error alerts do not count the errors that a route already had when its
 first error was scraped, so a single short burst can go unreported. Errors that
-continue are counted.
+continue are counted. Requests that the client abandoned (`client_disconnect`)
+are left out of the share of failed requests.
 
-The background loop alerts and panels stay empty until the API exports
-`cloud_agent_background_loop_up` and
-`cloud_agent_background_loop_restarts_total`.
+`CloudAgentApiErrors` and `CloudAgentApiSlow` read only the job `cloud-agent`.
+A relay that you scrape under another job does not trigger them when the model
+provider or GitHub behind it fails or is slow.

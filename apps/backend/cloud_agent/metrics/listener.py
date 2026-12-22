@@ -21,6 +21,7 @@ from starlette.responses import PlainTextResponse, Response
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.metrics.background_loops import BackgroundLoopMetrics
 from cloud_agent.metrics.database_pool import POOL_WAIT
 from cloud_agent.metrics.http import HTTP_DURATION, HTTP_REQUESTS, HttpMetrics
 from cloud_agent.metrics.turns import DeploymentMetrics
@@ -31,12 +32,26 @@ if TYPE_CHECKING:
     from fastapi import FastAPI
     from starlette.types import ASGIApp, Receive, Scope, Send
 
+    from cloud_agent.metrics.background_loops import BackgroundLoopStates
     from cloud_agent.ports.metrics import MetricsQueries
 
 logger = get_logger(__name__)
 
 #: The control plane's metrics port, which no public proxy forwards to.
 METRICS_PORT = 9464
+
+
+def build_registry(
+    source: MetricsQueries, loops: BackgroundLoopStates
+) -> tuple[CollectorRegistry, DeploymentMetrics]:
+    """Everything a scrape answers, and the part of it to refresh before each one."""
+    # Each counter and histogram would add a series for when it was created.
+    disable_created_metrics()
+    registry = CollectorRegistry()
+    for process_metric in (HTTP_REQUESTS, HTTP_DURATION, POOL_WAIT):
+        registry.register(process_metric)
+    BackgroundLoopMetrics(loops, registry)
+    return registry, DeploymentMetrics(source, registry)
 
 
 def metrics_app(registry: CollectorRegistry, deployment: DeploymentMetrics) -> ASGIApp:
@@ -80,16 +95,15 @@ class _Server(uvicorn.Server):
 
 
 @asynccontextmanager
-async def serve_metrics(source: MetricsQueries, *, host: str, port: int) -> AsyncIterator[None]:
+async def serve_metrics(
+    source: MetricsQueries, loops: BackgroundLoopStates, *, host: str, port: int
+) -> AsyncIterator[None]:
     """Serve ``/metrics`` on ``host`` and ``port`` for as long as the context is open.
 
     A port that cannot be opened is logged and leaves the application running
     without metrics: they are not worth an outage.
     """
-    registry = CollectorRegistry()
-    for process_metric in (HTTP_REQUESTS, HTTP_DURATION, POOL_WAIT):
-        registry.register(process_metric)
-    deployment = DeploymentMetrics(source, registry)
+    registry, deployment = build_registry(source, loops)
     try:
         listening = socket.create_server((host, port))
     except OSError:
@@ -126,9 +140,12 @@ def install_metrics(app: FastAPI, *, host: str = "127.0.0.1", port: int = METRIC
 
     Call it once ``app`` has its other middleware, so that this one is
     outermost and sees the status each caller got.
+
+    The listener opens once the application's own lifespan has started, and
+    closes before that one stops anything. So a scrape before the end of
+    start-up or during shutdown is refused, and none finds a background loop
+    missing or stopped only because the process is starting or ending.
     """
-    # Each counter and histogram would add a series for when it was created.
-    disable_created_metrics()
     app.add_middleware(HttpMetrics)
     application_lifespan = app.router.lifespan_context
 
@@ -136,11 +153,13 @@ def install_metrics(app: FastAPI, *, host: str = "127.0.0.1", port: int = METRIC
     async def lifespan(running: Any) -> AsyncIterator[Any]:
         async with (
             application_lifespan(running) as state,
-            serve_metrics(app.state.storage.metrics, host=host, port=port),
+            serve_metrics(
+                app.state.storage.metrics, app.state.background_loops, host=host, port=port
+            ),
         ):
             yield state
 
     app.router.lifespan_context = lifespan
 
 
-__all__ = ["METRICS_PORT", "install_metrics", "metrics_app", "serve_metrics"]
+__all__ = ["METRICS_PORT", "build_registry", "install_metrics", "metrics_app", "serve_metrics"]

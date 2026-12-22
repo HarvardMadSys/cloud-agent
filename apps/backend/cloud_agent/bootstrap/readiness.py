@@ -83,9 +83,7 @@ class Readiness:
         answers = await self._database_answers()
         # A loop that crashes on every pass is alive while it sleeps before the
         # next one. Counting it as running then would flip the answer each time.
-        running = {
-            state.name for state in self._loops.states() if state.alive and not state.crash_looping
-        }
+        running = {state.name for state in self._loops.states() if state.working}
         stopped = sorted(ESSENTIAL_LOOPS - running)
         failed = (*(() if answers else (DATABASE,)), *((BACKGROUND_LOOPS,) if stopped else ()))
         if failed != self._reported:

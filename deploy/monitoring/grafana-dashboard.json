@@ -291,7 +291,7 @@
       "id": 5,
       "type": "stat",
       "title": "API errors, last 10 minutes",
-      "description": "Share of requests answered with a 5xx status. Requests from hosts and health checks are left out.",
+      "description": "Share of answered requests that got a 5xx status. Requests from hosts and health checks are left out.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -351,7 +351,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(sum(rate(cloud_agent_http_requests_total{job=\"$job\", status_class=\"5xx\", route!~\"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz\"}[10m])) or vector(0)) / (sum(rate(cloud_agent_http_requests_total{job=\"$job\", route!~\"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz\"}[10m])) > 0)",
+          "expr": "(sum(rate(cloud_agent_http_requests_total{job=\"$job\", status_class=\"5xx\", route!~\"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz\"}[10m])) or vector(0)) / (sum(rate(cloud_agent_http_requests_total{job=\"$job\", status_class!=\"client_disconnect\", route!~\"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz\"}[10m])) > 0)",
           "legendFormat": "5xx",
           "instant": true,
           "range": false
@@ -432,7 +432,7 @@
       "id": 7,
       "type": "stat",
       "title": "Background loops down",
-      "description": "Loops that are not running now. A crashed loop is restarted within about a minute.",
+      "description": "Loops that stopped, or that crashed more than once in a row and have not yet run for 5 minutes since.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1013,7 +1013,7 @@
       "id": 16,
       "type": "timeseries",
       "title": "Requests, by status",
-      "description": "All requests, those from hosts included.",
+      "description": "All requests, those from hosts included. client_disconnect: the client went away before an answer.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1119,6 +1119,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "client_disconnect"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "gray"
                 }
               }
             ]

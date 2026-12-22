@@ -89,14 +89,17 @@ groups:
     rules:
       # More than 5% failing, and at least 10 failures in 10 minutes, so a few errors on a quiet deployment do not alert.
       # Requests from hosts have their own rule: their steady polling would hide errors that users see.
+      # Only the control plane's job counts: a relay passes on what a model provider or GitHub answers, and their
+      # failures are not the API's. In both rules a request that its client abandoned was never answered, so it counts
+      # neither as failed nor as handled.
       # Both rules miss the errors a route and method had before the first scrape that shows any: the counter first
       # appears with them already in it, and `increase` counts from there. Errors that go on are counted.
       - alert: CloudAgentApiErrors
         expr: |
-          sum by (job) (rate(cloud_agent_http_requests_total{status_class="5xx", route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[10m]))
-          / sum by (job) (rate(cloud_agent_http_requests_total{route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[10m]))
+          sum by (job) (rate(cloud_agent_http_requests_total{job="cloud-agent", status_class="5xx", route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[10m]))
+          / sum by (job) (rate(cloud_agent_http_requests_total{job="cloud-agent", status_class!="client_disconnect", route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[10m]))
           > 0.05
-          and sum by (job) (increase(cloud_agent_http_requests_total{status_class="5xx", route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[10m])) >= 10
+          and sum by (job) (increase(cloud_agent_http_requests_total{job="cloud-agent", status_class="5xx", route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[10m])) >= 10
         for: 5m
         labels:
           severity: critical
@@ -111,7 +114,7 @@ groups:
       - alert: CloudAgentHostApiErrors
         expr: |
           sum by (job, method, route) (rate(cloud_agent_http_requests_total{status_class="5xx", route=~"/v1/agent/(worker|hosts?)/.*"}[10m]))
-          / sum by (job, method, route) (rate(cloud_agent_http_requests_total{route=~"/v1/agent/(worker|hosts?)/.*"}[10m]))
+          / sum by (job, method, route) (rate(cloud_agent_http_requests_total{status_class!="client_disconnect", route=~"/v1/agent/(worker|hosts?)/.*"}[10m]))
           > 0.05
           and sum by (job, method, route) (increase(cloud_agent_http_requests_total{status_class="5xx", route=~"/v1/agent/(worker|hosts?)/.*"}[10m])) >= 10
         for: 5m
@@ -124,11 +127,12 @@ groups:
             log has the error of each request.
 
       # 5% of requests over 2.5 seconds is slow enough to notice; needing 100 requests means at least 5 slow ones.
-      # Requests from hosts are left out: some wait for work on purpose, and some carry large uploads.
+      # Requests from hosts are left out: some wait for work on purpose, and some carry large uploads. So are the relays'
+      # jobs: how long a model provider takes to answer says nothing about the API.
       - alert: CloudAgentApiSlow
         expr: |
-          histogram_quantile(0.95, sum by (job, le) (rate(cloud_agent_http_request_duration_seconds_bucket{route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[15m]))) > 2.5
-          and sum by (job) (increase(cloud_agent_http_request_duration_seconds_count{route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[15m])) >= 100
+          histogram_quantile(0.95, sum by (job, le) (rate(cloud_agent_http_request_duration_seconds_bucket{job="cloud-agent", route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[15m]))) > 2.5
+          and sum by (job) (increase(cloud_agent_http_request_duration_seconds_count{job="cloud-agent", route!~"/v1/agent/(worker|hosts?)/.*|/healthz|/readyz"}[15m])) >= 100
         for: 10m
         labels:
           severity: warning
@@ -154,19 +158,22 @@ groups:
 
   - name: cloud-agent-background-loops
     rules:
-      # A crashed loop is started again within about a minute, so 5 minutes means it stopped for good.
+      # 0 means that the loop stopped, or crashed more than once in a row and has not yet run for 5 minutes since. 10
+      # minutes let one that recovers from a few quick crashes do so.
       - alert: CloudAgentBackgroundLoopDown
         expr: cloud_agent_background_loop_up == 0
-        for: 5m
+        for: 10m
         labels:
           severity: critical
         annotations:
-          summary: The background loop {{ $labels.loop }} is not running
+          summary: The background loop {{ $labels.loop }} is not doing its work
           description: >-
-            Its work has stopped. Find why it ended in the control plane's log, then restart
-            the control plane.
+            It stopped, or crashes each time it is started again. Find the cause in the
+            control plane's log. A loop that crashes is started again without you; restart
+            the control plane only if the loop ended without a crash.
 
-      # One crash can be chance; about 3 restarts in an hour means the cause is still there.
+      # One crash can be chance; about 3 restarts in an hour means the cause is still there. This also finds a loop that
+      # runs for more than 5 minutes before each crash, which the rule above does not.
       - alert: CloudAgentBackgroundLoopRestarting
         expr: increase(cloud_agent_background_loop_restarts_total[1h]) > 2.5
         labels:

@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+import yaml
 from fastapi import FastAPI
+from prometheus_client import CollectorRegistry
 
 from cloud_agent.bootstrap import background_loops as module, lifespan as lifespan_module
 from cloud_agent.bootstrap.background_loops import (
@@ -16,6 +19,7 @@ from cloud_agent.bootstrap.background_loops import (
     BackgroundLoops,
 )
 from cloud_agent.bootstrap.readiness import ESSENTIAL_LOOPS, Readiness
+from cloud_agent.metrics.background_loops import BackgroundLoopMetrics
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -327,3 +331,75 @@ async def test_an_alert_in_flight_does_not_hold_the_restart(bench: _Bench) -> No
 
     bench.loops.stop()
     await asyncio.wait_for(ended.wait(), 1)
+
+
+# --- What a scrape says, and the sample alert on it -----------------------------
+
+
+def _down_alert_wait() -> float:
+    """How long the sample alert waits for a loop to come up again, in seconds."""
+    rules = Path(__file__).resolve().parents[2] / "deploy/monitoring/prometheus-alerts.yml"
+    [rule] = [
+        rule
+        for group in yaml.safe_load(rules.read_text(encoding="utf-8"))["groups"]
+        for rule in group["rules"]
+        if rule["alert"] == "CloudAgentBackgroundLoopDown"
+    ]
+    assert rule["expr"] == "cloud_agent_background_loop_up == 0"
+    assert rule["for"].endswith("m")
+    return int(rule["for"][:-1]) * 60.0
+
+
+def _scrape(bench: _Bench) -> tuple[float | None, float | None]:
+    registry = CollectorRegistry()
+    BackgroundLoopMetrics(bench.loops, registry)
+    labels = {"loop": "reaper_task"}
+    return (
+        registry.get_sample_value("cloud_agent_background_loop_up", labels),
+        registry.get_sample_value("cloud_agent_background_loop_restarts_total", labels),
+    )
+
+
+@pytest.mark.parametrize("runs_for", [0.0, 60.0, HEALTHY_AFTER_S - 1])
+async def test_a_loop_that_crashes_every_time_is_down_until_the_alert_fires(
+    bench: _Bench, runs_for: float
+) -> None:
+    """At every scrape, those between two crashes included: one of 1 would reset the alert."""
+    assert _scrape(bench) == (None, None), "a loop that was not started has no series"
+    work = await bench.start()
+    assert _scrape(bench) == (1, 0)
+    await work.crash()
+    await bench.clock.advance(1)
+    assert _scrape(bench) == (1, 1), "one crash is over once the loop runs again"
+    await work.crash()
+
+    began = bench.clock.now
+    while bench.clock.now - began <= 2 * _down_alert_wait():
+        assert _scrape(bench)[0] == 0
+        [delay] = bench.clock.waiting
+        await bench.clock.advance(delay)
+        for _ in range(10):
+            assert _scrape(bench)[0] == 0
+            await bench.clock.advance(runs_for / 10)
+        await work.crash()
+    assert _scrape(bench)[1] == work.starts - 1 > 3
+
+
+async def test_a_loop_that_recovers_from_two_quick_crashes_is_up_before_the_alert_fires(
+    bench: _Bench,
+) -> None:
+    work = await bench.start()
+    for _ in range(2):
+        await work.crash()
+        began = bench.clock.now
+        [delay] = bench.clock.waiting
+        await bench.clock.advance(delay)
+    await bench.clock.advance(HEALTHY_AFTER_S)
+    assert _scrape(bench) == (1, 2)
+    assert bench.clock.now - began < _down_alert_wait() / 1.5
+
+
+async def test_a_loop_that_returned_is_down(bench: _Bench) -> None:
+    work = await bench.start()
+    await work.finish()
+    assert _scrape(bench) == (0, 0)
