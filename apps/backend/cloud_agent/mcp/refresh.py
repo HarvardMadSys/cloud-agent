@@ -549,20 +549,14 @@ async def _post(
     del fetcher  # Reserved for a caller that wants to inject a client.
     import asyncio
 
-    from cloud_agent.mcp.net_policy import (
-        EndpointRejected,
-        check_addresses,
-        dial_host,
-        validate_endpoint,
-    )
+    from cloud_agent.mcp.net_policy import EndpointRejected, resolve_checked, validate_endpoint
 
     loop = asyncio.get_running_loop()
     deadline = loop.time() + REFRESH_EXCHANGE_SECONDS
     try:
         async with asyncio.timeout_at(deadline):
             endpoint = validate_endpoint(request.url, policy)
-            infos = await loop.getaddrinfo(dial_host(endpoint.host), endpoint.port, type=0)
-            check_addresses(endpoint.host, {str(info[4][0]) for info in infos}, policy)
+            await resolve_checked(endpoint, policy)
     except EndpointRejected as exc:
         # Refused by policy, or not a URL a request can be built for. Nothing
         # was sent and nothing will be. The policy's own kind is carried through
