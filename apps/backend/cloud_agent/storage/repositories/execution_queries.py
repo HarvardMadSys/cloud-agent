@@ -7,10 +7,11 @@ they were; only the class holding them changed.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.execution import JobStreamState
 from cloud_agent.domain.thread_stats import summarize_thread_rollups
+from cloud_agent.ports.execution_queries import ExecutionQueries
 from cloud_agent.storage._sql.attempt_rollups import (
     STALE_STATE_SQL,
     THREAD_STATS_EVENT_PAGE_SIZE,
@@ -30,13 +31,14 @@ if TYPE_CHECKING:
 __all__ = ["THREAD_STATS_EVENT_PAGE_SIZE", "PostgresExecutionQueries"]
 
 
-class PostgresExecutionQueries:
+class PostgresExecutionQueries(ExecutionQueries):
     """Reading events, attempts and telemetry for one thread or job."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     async def list_thread_events_after(
         self,
         *,
@@ -45,43 +47,27 @@ class PostgresExecutionQueries:
         after_id: int = 0,
         limit: int = 500,
     ) -> list[dict[str, Any]] | None:
-        """Page a whole thread's events, payloads intact.
-
-        The per-job read beside this one is scoped to the turn being watched.
-        Without this thread read, history keeps only durable messages, so
-        everything an earlier turn *did* becomes invisible even though every
-        row remains stored.
-
-        Payloads are intentionally preserved: the caller needs tool inputs and
-        outputs to reconstruct the historical activity. The result is paged so
-        a long thread is not pulled into memory in one response.
-
-        The page's ids are picked first (issue #810): the events of a thread
-        are interleaved with every other thread's in `agent_job_events`, so
-        ordering the full remaining scan fetched nearly every heap row to
-        keep the first page's worth. Only the picked rows' payloads are
-        fetched.
-
-        The ids are picked per job, on the `(job_id, id)` index, so that a
-        page costs about its own size: ordering all of the thread's
-        remaining ids made every page cost the rest of the thread, and
-        reading a long history quadratic.
-
-        - `bound` caps the page. Any `limit` of the thread's ids after the
-          cursor put the page at or below the largest of them; it takes
-          them turn by turn from the cursor's turn (from the first turn when
-          the cursor is 0), where the next ids normally are. It is NULL,
-          and nothing is capped, when those turns hold fewer, or when the
-          cursor is not one of the thread's events.
-        - `page` takes each job's first `limit` ids after the cursor, under
-          the cap, then the first `limit` of all of those. Each id of the
-          page is among its own job's first `limit`, so this is the page an
-          ordered read of every remaining id gives. Every job is probed,
-          because an earlier turn can write an event after a later turn's.
-
-        :returns: ``None`` when the job does not exist or is not the caller's,
-            matching :meth:`get_thread_for_job`.
-        """
+        # The page's ids are picked first (issue #810): the events of a thread
+        # are interleaved with every other thread's in `agent_job_events`, so
+        # ordering the full remaining scan fetched nearly every heap row to keep
+        # the first page's worth. Only the picked rows' payloads are fetched.
+        #
+        # The ids are picked per job, on the `(job_id, id)` index, so that a
+        # page costs about its own size: ordering all of the thread's remaining
+        # ids made every page cost the rest of the thread, and reading a long
+        # history quadratic.
+        #
+        # - `bound` caps the page. Any `limit` of the thread's ids after the
+        #   cursor put the page at or below the largest of them; it takes them
+        #   turn by turn from the cursor's turn (from the first turn when the
+        #   cursor is 0), where the next ids normally are. It is NULL, and
+        #   nothing is capped, when those turns hold fewer, or when the cursor
+        #   is not one of the thread's events.
+        # - `page` takes each job's first `limit` ids after the cursor, under
+        #   the cap, then the first `limit` of all of those. Each id of the page
+        #   is among its own job's first `limit`, so this is the page an ordered
+        #   read of every remaining id gives. Every job is probed, because an
+        #   earlier turn can write an event after a later turn's.
         async with self._pool.acquire() as conn:
             thread_id = await conn.fetchval(
                 "SELECT j.thread_id FROM agent_jobs j "
@@ -154,17 +140,15 @@ class PostgresExecutionQueries:
             )
         return [{**dict(row), "payload": load_json(row["payload"])} for row in rows]
 
+    @override
     async def thread_stats(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
-        """Return a thread summary, refreshing only attempts whose ledger grew.
-
-        The existing ``(attempt_id, seq)`` index gives each attempt's newest
-        sequence without transferring an event row. A matching versioned
-        rollup is reusable; a stale attempt resumes from its stored state and
-        loads the compact projection of only the events after it, and a
-        missing one loads all of its events. Late snapshot events invalidate
-        the same way as streamed events, without adding work to either insert
-        path.
-        """
+        # The existing ``(attempt_id, seq)`` index gives each attempt's newest
+        # sequence without transferring an event row. A matching versioned
+        # rollup is reusable; a stale attempt resumes from its stored state and
+        # loads the compact projection of only the events after it, and a
+        # missing one loads all of its events. Late snapshot events invalidate
+        # the same way as streamed events, without adding work to either insert
+        # path.
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
@@ -229,8 +213,8 @@ class PostgresExecutionQueries:
             ),
         }
 
+    @override
     async def job_attempts_telemetry(self, *, job_id: str) -> list[dict[str, Any]]:
-        """Read lightweight attempt summaries without tool or process rows."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
@@ -244,17 +228,10 @@ class PostgresExecutionQueries:
             )
             return [dict(row) for row in rows]
 
+    @override
     async def trajectory_timings(
         self, *, job_ids: list[str], user_id: str, max_attempts: int
     ) -> dict[str, Any]:
-        """Read aggregate timing for a bounded job batch in one statement.
-
-        The metadata row survives an empty attempt set, an authorization
-        mismatch and an oversized result. Callers can therefore distinguish
-        all three without another ownership/count query. Tool and process
-        detail stays on :meth:`job_turn_telemetry`; only exactness of the tool
-        timing aggregate is reduced here.
-        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
@@ -330,23 +307,8 @@ class PostgresExecutionQueries:
             "attempts": [dict(row) for row in rows if row["attempt_id"] is not None],
         }
 
+    @override
     async def get_attempt(self, *, job_id: str, attempt_id: int) -> dict[str, Any] | None:
-        """Return one attempt of one job, by its exact id.
-
-        Bounded to the job on purpose: an attempt id is unique on its own, but
-        a caller that authenticated as this job has no business reading any
-        other job's attempt, and putting the constraint in the query means the
-        check cannot be forgotten by a caller.
-
-        The generation is included because a credential names one, and a
-        record that names it must be reporting on the attempt it belongs to.
-
-        ``thread_sandbox`` is decoded here rather than left as the JSONB text
-        asyncpg hands back for a ``to_jsonb`` projection. Callers read it as a
-        mapping -- the ingest needs the sandbox and host that served *this*
-        attempt -- and text fails at ``.get()`` with an ``AttributeError`` that
-        only a real database produces.
-        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -366,19 +328,10 @@ class PostgresExecutionQueries:
         attempt["thread_sandbox"] = load_json(attempt.get("thread_sandbox"))
         return attempt
 
+    @override
     async def job_turn_telemetry(
         self, *, job_id: str, attempt_id: int | None = None
     ) -> dict[str, Any] | None:
-        """Read one job-scoped attempt, defaulting to the newest attempt.
-
-        Newest attempt rather than the current one: a retried turn's earlier
-        attempts each have their own window, and the one a reader wants is the
-        one that produced the result in front of them. One repeatable-read
-        snapshot keeps the aggregate, per-call rows, and process rows from
-        different rollup retries out of the same response. The child rows stay
-        separate statements so counters arrive as numbers rather than as JSON
-        this pool would hand back as text.
-        """
         async with (
             self._pool.acquire() as conn,
             conn.transaction(
@@ -453,6 +406,7 @@ class PostgresExecutionQueries:
             telemetry["processes"] = [dict(process) for process in processes]
             return telemetry
 
+    @override
     async def list_events_after(
         self,
         *,
@@ -460,7 +414,6 @@ class PostgresExecutionQueries:
         after_id: int = 0,
         limit: int = 500,
     ) -> list[dict[str, Any]]:
-        """Return events for a job with a global id strictly greater than the cursor."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
@@ -476,20 +429,13 @@ class PostgresExecutionQueries:
             )
         return [{**dict(row), "payload": load_json(row["payload"])} for row in rows]
 
+    @override
     async def job_stream_page(
         self, *, job_id: str, user_id: str, after_id: int, limit: int
     ) -> tuple[list[dict[str, Any]], JobStreamState] | None:
-        """One wake-up of a job's event stream: its next events and its state.
-
-        A stream reads on every event its job stores, and reading the page and
-        the state apart cost two pool checkouts and two statements a wake-up.
-        One statement also gives both from the same snapshot. ``None`` when the
-        job is not this owner's.
-
-        Each payload comes back undecoded, as the text asyncpg hands over for
-        ``jsonb``: the stream writes it into its frame as it is
-        (:func:`_stream_event`).
-        """
+        # A stream reads on every event its job stores, and reading the page and
+        # the state apart cost two pool checkouts and two statements a wake-up.
+        # One statement also gives both from the same snapshot.
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
