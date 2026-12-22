@@ -42,7 +42,7 @@ function NoServers() {
       <p className="text-[13px] text-secondary">{t('attach.mcpEmpty')}</p>
       <Link
         href="/settings/plugins"
-        className="ui-button ui-button-primary min-h-9 text-[13px] [@media(pointer:coarse)]:min-h-11"
+        className="ui-button ui-button-primary text-[13px] [@media(pointer:coarse)]:min-h-11"
       >
         {t('attach.mcpAdd')}
       </Link>

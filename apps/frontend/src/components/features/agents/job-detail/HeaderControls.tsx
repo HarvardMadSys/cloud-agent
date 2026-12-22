@@ -243,7 +243,7 @@ export function ChangesSlot({
 }
 
 const STOP_BUTTON =
-  'ui-button ui-button-secondary min-h-9 min-w-9 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+  'ui-button ui-button-secondary min-h-9 min-w-9 whitespace-nowrap text-[13px] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
 
 function StopFace({ label, shortcut }: { label: string; shortcut: boolean }) {
   return (

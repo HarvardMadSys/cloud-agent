@@ -13,10 +13,9 @@ import { LandingHero } from './LandingHero';
 import { AcknowledgementsSection, Claims, ClosingSection, COLUMN } from './LandingSections';
 import '@/lib/i18n/dictionaries/landing';
 
-const BUTTON =
-  'ui-focus-ring inline-flex h-11 items-center justify-center rounded-lg px-5 text-[15px] font-medium transition-colors';
-const PRIMARY = `${BUTTON} bg-accent text-accent-foreground shadow-subtle hover:bg-accent-hover`;
-const SECONDARY = `${BUTTON} border border-border-control bg-surface text-foreground hover:bg-surface-hover`;
+const BUTTON = 'ui-button h-11 px-5 text-[15px]';
+const PRIMARY = `${BUTTON} ui-button-primary`;
+const SECONDARY = `${BUTTON} ui-button-secondary`;
 
 /** Sign up when this deployment takes sign-ups, sign in always. With `both`, offers each. */
 function AccountActions({
@@ -83,10 +82,7 @@ export function LandingPage() {
             {t('landing.signIn')}
           </Link>
           {!loading && signupOpen && (
-            <Link
-              href="/signup"
-              className="ui-focus-ring inline-flex h-9 items-center rounded-lg bg-accent px-3.5 text-sm font-medium text-accent-foreground transition-colors hover:bg-accent-hover"
-            >
+            <Link href="/signup" className="ui-button ui-button-primary h-9 px-3.5">
               {t('landing.signUp')}
             </Link>
           )}

@@ -54,7 +54,7 @@ export function SubscriptionSignIn({
         type="button"
         onClick={onSignIn}
         disabled={!canCreate || busy}
-        className="mt-2 inline-flex items-center rounded-md bg-gray-900 dark:bg-gray-100 px-3 py-1.5 text-xs font-medium text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white disabled:opacity-50"
+        className="ui-button ui-button-primary mt-2 text-[13px]"
       >
         {t('subscription.signIn', { account: signIn.account })}
       </button>

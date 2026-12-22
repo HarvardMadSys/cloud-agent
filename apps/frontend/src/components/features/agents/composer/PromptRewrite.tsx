@@ -229,7 +229,7 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
           disabled={locked || !complete}
           aria-busy={rewrite.pending || undefined}
           onClick={() => void rewrite.generate()}
-          className="ui-button ui-button-secondary rounded-lg px-3 text-xs aria-busy:cursor-wait aria-busy:opacity-100"
+          className="ui-button ui-button-secondary text-[13px] aria-busy:cursor-wait aria-busy:opacity-100"
         >
           <Faces
             shown={rewrite.pending ? 'rewrite.generating' : 'rewrite.generate'}
@@ -286,7 +286,7 @@ function RewritePreview({ rewrite }: { rewrite: Rewrite }) {
         <button
           type="button"
           onClick={rewrite.accept}
-          className="ui-button ui-button-secondary rounded-lg px-3 text-xs"
+          className="ui-button ui-button-secondary text-[13px]"
         >
           {t('rewrite.use')}
         </button>

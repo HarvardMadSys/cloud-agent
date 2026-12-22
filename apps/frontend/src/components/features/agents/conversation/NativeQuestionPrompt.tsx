@@ -239,7 +239,7 @@ function QuestionDialog({
               type="button"
               disabled={submitting}
               onClick={() => onAnswer({}, true)}
-              className="text-sm text-secondary hover:underline disabled:opacity-50"
+              className="ui-button ui-button-ghost -ml-3"
             >
               {t('nativeQuestion.skip')}
             </button>
@@ -248,14 +248,14 @@ function QuestionDialog({
                 type="button"
                 disabled={submitting}
                 onClick={onDismiss}
-                className="text-sm text-gray-600 disabled:opacity-50 dark:text-gray-400"
+                className="ui-button ui-button-ghost"
               >
                 {t('nativeQuestion.later')}
               </button>
               <button
                 type="submit"
                 disabled={submitting || !complete}
-                className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900"
+                className="ui-button ui-button-primary"
               >
                 {t(submitting ? 'nativeQuestion.sending' : 'nativeQuestion.send')}
               </button>

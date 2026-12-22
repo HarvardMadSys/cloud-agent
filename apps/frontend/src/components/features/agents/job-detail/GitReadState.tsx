@@ -68,7 +68,7 @@ export function GitReadNotice({
         <button
           type="button"
           onClick={onShowFiles}
-          className="ui-focus-ring mt-4 rounded-md border border-gray-200 dark:border-white/10 px-2.5 py-1 text-xs text-secondary hover:bg-gray-50 dark:hover:bg-white/5"
+          className="ui-button ui-button-secondary mt-4 text-[13px]"
         >
           {t('gitPanel.openFiles')}
         </button>

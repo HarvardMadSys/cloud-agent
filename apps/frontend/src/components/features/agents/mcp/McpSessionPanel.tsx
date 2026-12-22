@@ -708,7 +708,7 @@ function McpSessionPanelContent({ jobId, threadId }: McpSessionPanelProps) {
                     <button
                       type="button"
                       onClick={() => savePermissions(binding)}
-                      className="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-gray-100 dark:text-gray-900"
+                      className="ui-button ui-button-primary text-[13px]"
                     >
                       Save permissions
                     </button>

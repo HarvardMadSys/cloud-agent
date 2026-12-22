@@ -306,7 +306,7 @@ function ActionsCell({
           type="button"
           disabled={busy}
           onClick={onRemove}
-          className="ui-button border border-status-error/20 px-3 py-1.5 text-xs text-status-error hover:bg-status-error/10"
+          className="ui-button ui-button-secondary text-xs text-status-error"
         >
           {host.removal_pending ? 'Remove now' : 'Remove from pool'}
         </button>

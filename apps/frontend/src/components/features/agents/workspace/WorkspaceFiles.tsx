@@ -495,7 +495,7 @@ export function WorkspaceFiles({
                     type="button"
                     onClick={retryFile}
                     aria-label={t('workspaceFiles.retryFile')}
-                    className="rounded-md border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/5"
+                    className="ui-button ui-button-secondary text-[13px]"
                   >
                     {t('workspaceFiles.retry')}
                   </button>
@@ -511,7 +511,7 @@ export function WorkspaceFiles({
                     <button
                       type="button"
                       onClick={() => retryDirectory('')}
-                      className="rounded-md border border-gray-200 dark:border-white/10 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-white/5"
+                      className="ui-button ui-button-secondary text-[13px]"
                     >
                       {t('workspaceFiles.retry')}
                     </button>

@@ -214,7 +214,7 @@ export function McpAddDialog({
             type="button"
             disabled={saving || (authKind === 'static' && !secret.trim())}
             onClick={() => void connect()}
-            className="mt-4 rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900"
+            className="ui-button ui-button-primary mt-4"
           >
             {saving
               ? 'Connecting…'

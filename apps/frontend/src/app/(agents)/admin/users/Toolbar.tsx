@@ -23,8 +23,7 @@ const STATE_SELECT = 'ui-input h-9 rounded-lg px-3 py-0 text-sm';
 /** Beside the task list on a small laptop, tighter views leave the account state its place. */
 const VIEW_BUTTON = `ui-focus-ring ${QUICK_VIEW} [@container(min-width:44rem)_and_(max-width:50rem)]:gap-1 [@container(min-width:44rem)_and_(max-width:50rem)]:px-1.5`;
 /** The list's small outlined buttons: Refresh, Previous and Next. */
-export const SMALL_BUTTON =
-  'ui-focus-ring h-9 rounded-lg border border-border-control bg-surface px-3 text-sm text-foreground transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50';
+export const SMALL_BUTTON = 'ui-button ui-button-secondary h-9';
 const DENSITIES: { value: Density; label: TranslationKey }[] = [
   { value: 'compact', label: 'adminAccounts.density.compact' },
   { value: 'comfortable', label: 'adminAccounts.density.comfortable' },

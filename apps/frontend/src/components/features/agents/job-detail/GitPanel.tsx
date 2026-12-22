@@ -92,7 +92,7 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
               if (remaining <= MAX_DIFF_LINES) region.current?.focus({ preventScroll: true });
               setDrawn({ file, rows: shown.length + MAX_DIFF_LINES });
             }}
-            className="ui-focus-ring rounded-md border border-gray-200 dark:border-white/10 px-2.5 py-1 text-xs text-secondary hover:bg-gray-50 dark:hover:bg-white/5"
+            className="ui-button ui-button-secondary ui-button-compact"
           >
             {remaining > MAX_DIFF_LINES
               ? t('gitPanel.showMore', { count: MAX_DIFF_LINES.toLocaleString() })
@@ -372,7 +372,7 @@ export function GitPanel({
                   href={job.prUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex rounded-md bg-gray-900 dark:bg-gray-100 px-3 py-1.5 text-xs font-medium text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white"
+                  className="ui-button ui-button-secondary text-[13px]"
                 >
                   {t('turnResults.pullRequest')}
                 </a>

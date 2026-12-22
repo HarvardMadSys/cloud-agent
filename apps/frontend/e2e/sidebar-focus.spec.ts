@@ -73,7 +73,8 @@ test('a delete confirmation opened by a click keeps no focus ring, and keyboard 
   for (const key of ['PageDown', 'ArrowDown']) {
     await page.keyboard.press(key);
     await expect(cancel).toBeFocused();
-    await expect(cancel).toHaveCSS('box-shadow', 'none');
+    // The button's own soft shadow has no spread; a ring drawn as a shadow does.
+    await expect(cancel).not.toHaveCSS('box-shadow', / 0px 0px 0px [1-9]/);
     await expect(cancel).toHaveCSS('outline-style', 'none');
   }
 

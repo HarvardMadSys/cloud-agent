@@ -120,8 +120,8 @@ export function JoinTeamView() {
     }
   };
 
-  const primary = 'ui-button ui-button-primary ui-focus-ring min-h-11 flex-1 rounded-xl px-5';
-  const secondary = 'ui-button ui-button-secondary ui-focus-ring min-h-11 flex-1 rounded-xl px-5';
+  const primary = 'ui-button ui-button-primary min-h-11 flex-1 px-5';
+  const secondary = 'ui-button ui-button-secondary min-h-11 flex-1 px-5';
   const kind = request
     ? request.state === 'pending' || request.state === 'approved'
       ? request.state

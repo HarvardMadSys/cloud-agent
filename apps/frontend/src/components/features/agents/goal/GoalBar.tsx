@@ -14,9 +14,8 @@ import type { GoalLimitsApi, GoalPauseReason } from '@/lib/api/agents';
 import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-const BUTTON =
-  'inline-flex min-h-8 items-center rounded-lg px-3 py-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
-const PLAIN_BUTTON = `${BUTTON} text-gray-600 hover:bg-gray-200/60 dark:text-gray-300 dark:hover:bg-white/10`;
+const BUTTON = 'ui-button text-[13px] [@media(pointer:coarse)]:min-h-11';
+const PLAIN_BUTTON = `${BUTTON} ui-button-ghost`;
 
 interface GoalBandState {
   live: boolean;
@@ -208,7 +207,7 @@ export function GoalBar({
                 else trigger.current?.focus();
               });
             }}
-            className={`${BUTTON} bg-status-error font-medium text-white hover:bg-status-error/90`}
+            className={`${BUTTON} ui-button-danger`}
           >
             {t('goal.clear')}
           </button>
@@ -322,7 +321,7 @@ function GoalEditor({
           type="button"
           disabled={!canSave}
           onClick={() => onSave(trimmed)}
-          className={`${BUTTON} bg-crimson font-medium text-white hover:bg-crimson-dark`}
+          className={`${BUTTON} ui-button-primary`}
         >
           {busy ? t('goal.editSaving') : t('goal.editSave')}
         </button>
@@ -375,10 +374,8 @@ function GoalAction({
       disabled={disabled}
       aria-label={label}
       title={hint}
-      className={`inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${
-        tone === 'primary'
-          ? 'bg-crimson text-white hover:bg-crimson-dark'
-          : 'text-secondary hover:bg-gray-200/60 hover:text-foreground dark:hover:bg-white/10'
+      className={`ui-button shrink-0 px-2 text-[13px] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${
+        tone === 'primary' ? 'ui-button-primary' : 'ui-button-ghost'
       }`}
     >
       {children}

@@ -131,7 +131,7 @@ export function CommandExecutions({
             aria-expanded={railOpen}
             aria-controls="command-executions-rail"
             onClick={() => setRailOpen((open) => !open)}
-            className="ui-focus-ring ml-auto min-h-7 shrink-0 rounded-md border border-border px-2 text-[12px] text-secondary hover:text-foreground lg:hidden"
+            className="ui-button ui-button-secondary ui-button-compact ml-auto shrink-0 lg:hidden"
           >
             {railOpen ? t('executions.rail.hide') : t('executions.rail.show')}
           </button>
@@ -308,7 +308,7 @@ function CommandList({
             type="button"
             onClick={onShowMore}
             disabled={loading}
-            className="ui-focus-ring min-h-7 w-full rounded-md border border-border text-[12px] text-secondary hover:text-foreground"
+            className="ui-button ui-button-secondary ui-button-compact w-full"
           >
             {t('executions.page.showMore')}
           </button>

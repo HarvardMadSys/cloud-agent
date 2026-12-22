@@ -120,10 +120,7 @@ function ConnectedInner() {
           )}
         </p>
         <div className="flex items-center gap-3">
-          <a
-            href={install.url}
-            className="rounded-lg bg-crimson px-4 py-2 text-sm font-medium text-white hover:bg-crimson-dark"
-          >
+          <a href={install.url} className="ui-button ui-button-primary">
             {t(
               install.alreadyReaches
                 ? 'integrations.return.installOwn'
@@ -135,7 +132,7 @@ function ConnectedInner() {
             onClick={() =>
               router.replace(takeReturnPath() ?? '/settings/integrations?connected=github')
             }
-            className="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10"
+            className="ui-button ui-button-ghost"
           >
             {t('integrations.return.notNow')}
           </button>

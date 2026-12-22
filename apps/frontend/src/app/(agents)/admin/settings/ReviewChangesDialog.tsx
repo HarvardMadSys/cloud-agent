@@ -117,7 +117,7 @@ export function ReviewChangesDialog({
             type="button"
             disabled={busy || !!stale || held}
             onClick={onConfirm}
-            className={`ui-button ${reset ? 'bg-status-error text-white hover:opacity-90' : 'ui-button-primary'}`}
+            className={`ui-button ${reset ? 'ui-button-danger' : 'ui-button-primary'}`}
           >
             {busy ? 'Applying…' : confirmLabel}
           </button>

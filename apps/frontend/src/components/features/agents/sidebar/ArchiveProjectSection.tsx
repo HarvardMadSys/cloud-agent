@@ -120,7 +120,9 @@ function ArchivedRow({
           aria-label={t('archive.unarchiveSession', { title: session.title })}
           disabled={disabled}
           onClick={onUnarchive}
-          className={`inline-flex shrink-0 items-center justify-center rounded-lg bg-gray-100 px-3 py-2 text-xs font-medium text-gray-700 ui-press hover:bg-gray-200 disabled:cursor-wait disabled:opacity-50 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10 [@media(pointer:coarse)]:min-h-11 ${ARCHIVE_FOCUS}`}
+          className={
+            'ui-button ui-button-secondary shrink-0 text-[13px] [@media(pointer:coarse)]:min-h-11'
+          }
         >
           {unarchiving ? t('archive.unarchiving') : t('archive.unarchive')}
         </button>

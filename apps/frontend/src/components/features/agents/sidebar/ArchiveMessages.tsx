@@ -6,7 +6,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { FLIP_KEY } from '@/lib/useFlipRows';
 import { ARCHIVE_FOCUS, ArchiveIcon } from './ArchiveControls';
 
-const SOFT_BUTTON = `inline-flex items-center justify-center gap-1.5 rounded-lg bg-gray-100 px-3 py-2 text-xs font-medium text-gray-700 ui-press hover:bg-gray-200 disabled:opacity-50 dark:bg-white/5 dark:text-gray-200 dark:hover:bg-white/10 ${ARCHIVE_FOCUS}`;
+const SOFT_BUTTON = 'ui-button ui-button-secondary text-[13px]';
 export const TEXT_BUTTON = `ui-press-wide rounded px-1 py-1 text-xs font-medium ui-link disabled:opacity-50 ${ARCHIVE_FOCUS}`;
 
 /** What the last action on the archive did. */

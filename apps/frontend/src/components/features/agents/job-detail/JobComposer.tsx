@@ -328,7 +328,7 @@ export function JobComposer({
                   type="button"
                   disabled={restoring}
                   onClick={() => void unarchive()}
-                  className="rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-gray-700 disabled:opacity-50 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white"
+                  className="ui-button ui-button-secondary shrink-0 text-[13px]"
                 >
                   {t(
                     restoring

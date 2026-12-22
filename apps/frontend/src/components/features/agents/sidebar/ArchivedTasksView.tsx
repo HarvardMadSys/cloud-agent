@@ -17,7 +17,6 @@ import { projectKey } from '@/lib/temporaryWorkspace';
 import { APIError, failureText } from '@/lib/utils/errors';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 import {
-  ARCHIVE_FOCUS,
   ArchiveDeleteDialog,
   ArchiveIcon,
   SESSION_ERROR_KEYS,
@@ -349,7 +348,9 @@ export function ArchivedTasksView() {
             type="button"
             disabled={controlsDisabled || loading || error || filterPending}
             onClick={() => void prepareDelete()}
-            className={`ml-auto inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 ui-press hover:bg-red-100 disabled:opacity-40 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/20 ${ARCHIVE_FOCUS}`}
+            className={
+              'ui-button ui-button-secondary ml-auto text-[13px] text-status-error [@media(pointer:coarse)]:min-h-11'
+            }
           >
             <ArchiveIcon name="delete" />
             {t(filtered ? 'archive.deleteFiltered' : 'archive.deleteAll')}

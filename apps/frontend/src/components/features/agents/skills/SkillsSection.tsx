@@ -124,7 +124,7 @@ function SkillDetails({
                 type="button"
                 disabled={busy}
                 onClick={() => setRemoving(false)}
-                className={`${SKILL_BUTTON} ui-focus-ring min-h-11`}
+                className={`${SKILL_BUTTON} [@media(pointer:coarse)]:min-h-11`}
               >
                 Cancel
               </button>
@@ -132,7 +132,7 @@ function SkillDetails({
                 type="button"
                 aria-disabled={busy}
                 onClick={() => void remove()}
-                className={`ui-button min-h-11 bg-red-600 text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600 ${SKILL_BUSY}`}
+                className={`ui-button ui-button-danger [@media(pointer:coarse)]:min-h-11 ${SKILL_BUSY}`}
               >
                 {busy ? 'Removing…' : 'Confirm removal'}
               </button>
@@ -143,7 +143,7 @@ function SkillDetails({
                 type="button"
                 disabled={busy}
                 onClick={() => setRemoving(true)}
-                className="ui-button mr-auto min-h-11 text-status-error hover:bg-red-50 disabled:opacity-50 dark:hover:bg-red-500/10"
+                className="ui-button ui-button-ghost mr-auto text-status-error [@media(pointer:coarse)]:min-h-11"
               >
                 Remove skill
               </button>
@@ -152,7 +152,7 @@ function SkillDetails({
                   type="button"
                   disabled={busy}
                   onClick={() => onEdit(skill)}
-                  className={`${SKILL_BUTTON} ui-focus-ring min-h-11`}
+                  className={`${SKILL_BUTTON} [@media(pointer:coarse)]:min-h-11`}
                 >
                   Edit skill
                 </button>
@@ -161,7 +161,7 @@ function SkillDetails({
                 type="button"
                 disabled={busy}
                 onClick={onClose}
-                className="ui-button ui-button-primary min-h-11"
+                className="ui-button ui-button-primary [@media(pointer:coarse)]:min-h-11"
               >
                 Done
               </button>
@@ -212,7 +212,7 @@ function SkillDetails({
             setRetry((value) => value + 1);
           }}
           disabled={busy}
-          className={`${SKILL_BUTTON} ui-focus-ring mt-3 min-h-11`}
+          className={`${SKILL_BUTTON} mt-3 [@media(pointer:coarse)]:min-h-11`}
         >
           Refresh skill
         </button>

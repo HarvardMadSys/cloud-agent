@@ -144,7 +144,7 @@ function ContextState({
         <button
           type="button"
           onClick={retry}
-          className="ui-button ui-button-secondary mt-3 min-h-11"
+          className="ui-button ui-button-secondary mt-3 [@media(pointer:coarse)]:min-h-11"
         >
           {t('context.retry')}
         </button>

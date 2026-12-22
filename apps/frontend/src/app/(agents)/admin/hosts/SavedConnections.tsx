@@ -26,7 +26,7 @@ import {
 } from './ComputeCredentials';
 import {
   buttonClass,
-  dangerClass,
+  confirmDangerClass,
   ErrorNotice,
   Field,
   inputClass,
@@ -739,7 +739,7 @@ function ConnectionRow({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              className={`${dangerClass} ${BUSY}`}
+              className={`${confirmDangerClass} ${BUSY}`}
               aria-disabled={working}
               onClick={onConfirm}
             >
