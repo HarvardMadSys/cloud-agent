@@ -395,7 +395,7 @@ async def worker_claim(
     turn any host may take finds nothing, the next waiting host is woken.
     """
     job_store = require_store(store)
-    from cloud_agent.settings import setting_env
+    from cloud_agent.settings import integer_setting, setting_env
 
     if not (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip():
         raise typed_error(
@@ -410,6 +410,7 @@ async def worker_claim(
         host_credential_hash=claiming_host["credential_hash"],
         claim_attestation=(body.attestation.model_dump() if body.attestation is not None else None),
         expected_deployment_sha=(os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip() or None,
+        max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
     )
     if signal is not None:
         signal.claim_answered(

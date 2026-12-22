@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 import time
-from typing import Any, NamedTuple
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Any, NamedTuple
+from weakref import WeakValueDictionary
 
 import asyncpg
 
@@ -26,6 +29,7 @@ from cloud_agent.domain.host_pool import CLAIMABLE_STATUSES, HOST_ONLINE
 from cloud_agent.domain.runtimes import resolve_runtime_version
 from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
+from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL
 from cloud_agent.storage._sql.compute_admission import host_compute_admission, lock_compute_topology
 from cloud_agent.storage._sql.environment_runs import env_run_blocks_host, env_runs_holding_slots
 from cloud_agent.storage._sql.events import insert_event
@@ -65,6 +69,9 @@ from cloud_agent_shared.sandbox_restore import (
 )
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
 #: How long a claim waits for its turn's conversation at one ask, in
 #: milliseconds. Starting the turn writes the conversation's activity time,
 #: through a trigger, and a conversation comes before its turns, so a claim,
@@ -88,6 +95,28 @@ CLAIM_CONVERSATION_BUDGET_SHARE = 0.8
 #: for the next, so a conversation held for long (its erasure, a large Fork's
 #: finalization) does not keep its host from the rest of the queue.
 CLAIM_CANDIDATES = 3
+
+#: The advisory lock a claim takes for a turn's owner while running turns per
+#: user are capped, so that two claims for one owner never both count the same
+#: free place.
+_OWNER_CLAIM_LOCK_KEY = "cloud-agent:running-turns:{owner}"
+#: The owner's running turns. One asked to stop still counts until it ends: it
+#: still holds its host's slot.
+_COUNT_RUNNING_TURNS_SQL = (
+    "SELECT COUNT(*) FROM agent_jobs WHERE user_id = $1 AND state = 'running'"
+)
+
+#: How long one claim goes on trying, in milliseconds, when it found nothing but
+#: turns of owners other claims are starting turns for. Claims of one owner
+#: start their turns one after another, each in a few statements. The claims of
+#: one process wait for each other without a connection, so this may be as long
+#: as a host waits before its next poll, which is what a claim that gives up
+#: leaves the turn to.
+CLAIM_OWNER_WAIT_MS = 5000
+
+#: How long the one of them that waits in Postgres does so at one ask, in
+#: milliseconds: it keeps one of the pool's few connections.
+CLAIM_OWNER_LOCK_WAIT_MS = 500
 
 #: ``NO KEY``, so a foreign-key check of the conversation never waits for it.
 _TAKE_CONVERSATION_SQL = "SELECT TRUE FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE"
@@ -153,29 +182,99 @@ class _Pick(NamedTuple):
 
 
 async def _pick_turn(
-    conn: Any, selection: str, args: tuple[Any, ...], *, host: str
+    conn: Any,
+    args: tuple[Any, ...],
+    *,
+    host: str,
+    max_running_turns_per_user: int,
+    busy_owners: list[str],
 ) -> _Pick | None:
     """Select the oldest eligible turn whose conversation this claim can take.
 
-    ``selection`` locks one turn ``SKIP LOCKED``, passing over the
-    conversations its last parameter names. Each candidate is selected, and
-    its conversation and group taken, in a savepoint, and nothing is written
-    here: a candidate whose conversation stays busy is rolled back, which lets
-    its turn and its group go at once, and the next is selected, at most
-    :data:`CLAIM_CANDIDATES` in all. Each has its own budget, from its own
-    selection: an owner can wait for a turn only once it is selected, and a
-    turn passed over is let go before the next is selected.
+    The selection locks one turn ``SKIP LOCKED``, passing over the
+    conversations this claim names. While running turns are capped it also
+    passes over the owners at the cap, and those another claim is starting a
+    turn for (:func:`_take_owner_place`), which are added to ``busy_owners``.
+    Each candidate is selected, and its conversation and group taken, in a
+    savepoint, and nothing is written here: a candidate whose conversation
+    stays busy, or whose owner has no place, is rolled back, which lets its
+    turn, its group and its owner's lock go at once, and the next is selected,
+    at most :data:`CLAIM_CANDIDATES` in all. Each has its own budget, from its
+    own selection: an owner can wait for a turn only once it is selected, and
+    a turn passed over is let go before the next is selected.
     """
     passed_over: list[str] = []
+    passed_owners: list[str] = []
+    selection = _SELECT_TURN_SQL
+    args = (*args, passed_over)
+    if max_running_turns_per_user:
+        selection = _SELECT_TURN_UNDER_CAP_SQL
+        args = (*args, passed_owners, max_running_turns_per_user)
     for _ in range(CLAIM_CANDIDATES):
         try:
             # A savepoint per candidate: one passed over is rolled back,
             # however it ends, and one taken is kept.
             async with conn.transaction():
-                return await _try_candidate(conn, selection, (*args, passed_over), host=host)
+                return await _try_candidate(
+                    conn,
+                    selection,
+                    args,
+                    host=host,
+                    max_running_turns_per_user=max_running_turns_per_user,
+                )
         except _ConversationBusyError as busy:
             passed_over.append(busy.thread_id)
+        except _OwnerWithoutPlaceError as without:
+            passed_owners.append(without.owner)
+            if without.busy and without.owner not in busy_owners:
+                busy_owners.append(without.owner)
     return None
+
+
+#: The claims of this process that wait for an owner, by owner: one waits on a
+#: connection, in Postgres, and the others here, for it to be done. An entry
+#: goes with the last claim that uses it.
+_OWNER_QUEUES: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
+@asynccontextmanager
+async def _owner_queue(owner: str, *, until: float) -> AsyncIterator[bool]:
+    """This claim's place among this process's claims for ``owner``; ``False`` after ``until``."""
+    queue = _OWNER_QUEUES.get(owner)
+    if queue is None:
+        _OWNER_QUEUES[owner] = queue = asyncio.Lock()
+    try:
+        await asyncio.wait_for(queue.acquire(), max(0.0, until - time.monotonic()))
+    except TimeoutError:
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        queue.release()
+
+
+async def _wait_for_owner(conn: Any, owner: str, *, until: float) -> bool:
+    """Take ``owner``'s lock once the claim ahead lets it go, or ``False`` after a while.
+
+    The first statements of a transaction, which holds no other lock yet, so
+    nothing can wait for this claim meanwhile. ``until`` is when the claim gives up.
+    """
+    left_ms = math.ceil((until - time.monotonic()) * 1000)
+    # At least 1: a ``lock_timeout`` of 0 would wait without end.
+    wait_ms = max(1, min(CLAIM_OWNER_LOCK_WAIT_MS, left_ms))
+    try:
+        async with conn.transaction():
+            before = await conn.fetchval("SELECT current_setting('lock_timeout')")
+            await conn.execute(_SET_LOCK_TIMEOUT_SQL, f"{wait_ms}ms")
+            await conn.execute(
+                f"SELECT pg_advisory_xact_lock({LOCK_KEY_SQL})",
+                _OWNER_CLAIM_LOCK_KEY.format(owner=owner),
+            )
+            await conn.execute(_SET_LOCK_TIMEOUT_SQL, before)
+    except asyncpg.LockNotAvailableError:
+        return False
+    return True
 
 
 class _ConversationBusyError(Exception):
@@ -186,13 +285,52 @@ class _ConversationBusyError(Exception):
         self.thread_id = thread_id
 
 
-async def _try_candidate(
-    conn: Any, selection: str, args: tuple[Any, ...], *, host: str
-) -> _Pick | None:
-    """Select one turn and take its conversation and group, or raise :class:`_ConversationBusyError`.
+class _OwnerWithoutPlaceError(Exception):
+    """A candidate whose owner may not start another turn now: a signal, not a failure."""
 
-    ``None`` when no turn is eligible, or the turn's group cannot be claimed.
-    Nothing is written here.
+    def __init__(self, owner: str, *, busy: bool) -> None:
+        super().__init__(owner)
+        self.owner = owner
+        #: Another claim is starting a turn of this owner, who may have places
+        #: left. Otherwise the owner is at the cap.
+        self.busy = busy
+
+
+async def _take_owner_place(conn: Any, owner: str, *, cap: int) -> None:
+    """Hold one of ``owner``'s places for this claim until it commits.
+
+    Raises :class:`_OwnerWithoutPlaceError` when the owner has none, or another
+    claim is taking one.
+
+    The selection already skipped the owners at the cap, but claims on two
+    hosts can both see the last free place. The lock lets one of them count at
+    a time. Its holder commits the turn it started before the lock goes, and
+    the count is a statement of its own, after the lock, so under READ
+    COMMITTED it sees that turn. The lock is only tried here, never waited for: a
+    claim takes it after its turn, out of the lock order.
+    """
+    if not await conn.fetchval(
+        f"SELECT pg_try_advisory_xact_lock({LOCK_KEY_SQL})",
+        _OWNER_CLAIM_LOCK_KEY.format(owner=owner),
+    ):
+        raise _OwnerWithoutPlaceError(owner, busy=True)
+    if await conn.fetchval(_COUNT_RUNNING_TURNS_SQL, owner) >= cap:
+        raise _OwnerWithoutPlaceError(owner, busy=False)
+
+
+async def _try_candidate(
+    conn: Any,
+    selection: str,
+    args: tuple[Any, ...],
+    *,
+    host: str,
+    max_running_turns_per_user: int,
+) -> _Pick | None:
+    """Select one turn and take its conversation, its group and its owner's place.
+
+    Raises :class:`_ConversationBusyError` or :class:`_OwnerWithoutPlaceError`
+    for a turn to pass over. ``None`` when no turn is eligible, or the turn's
+    group cannot be claimed. Nothing is written here.
     """
     job_row = await conn.fetchrow(selection, *args)
     if job_row is None:
@@ -228,6 +366,8 @@ async def _try_candidate(
         held = held or await _take_conversation(conn, job_row["thread_id"], selected_at=selected_at)
     if not held:
         raise _ConversationBusyError(job_row["thread_id"])
+    if max_running_turns_per_user:
+        await _take_owner_place(conn, job_row["user_id"], cap=max_running_turns_per_user)
     return _Pick(job_row, thread_sandbox, restore or take_silent, take_silent)
 
 
@@ -383,11 +523,15 @@ async def _claim_gate(
     )
 
 
-#: The oldest queued turn this host may take. Parameters: the host, whether it
-#: is secure, whether its replica creates groups, whether it takes new chats,
-#: whether it serves follow-ups, whether it restores, and the conversations
-#: this claim passed over.
-_SELECT_TURN_SQL = f"""
+def _select_turn_sql(owner_condition: str = "") -> str:
+    """SQL: the oldest queued turn this host may take, locked ``SKIP LOCKED``.
+
+    Parameters: the host, whether it is secure, whether its replica creates
+    groups, whether it takes new chats, whether it serves follow-ups, whether
+    it restores, and the conversations this claim passed over.
+    ``owner_condition`` adds what is asked of the turn's owner.
+    """
+    return f"""
     SELECT {QUALIFIED_JOB_COLUMNS},
            -- Read for the turn this hands out, once every condition
            -- below has passed, not for each queued turn before it.
@@ -403,7 +547,7 @@ _SELECT_TURN_SQL = f"""
     -- created for here, immediately before it is handed out.
     WHERE {runnable_queued_turn("j")}
       -- The conversations this claim passed over as busy.
-      AND j.thread_id <> ALL($7::text[])
+      AND j.thread_id <> ALL($7::text[]){owner_condition}
       AND (
             t.execution_profile = '{ExecutionProfile.TRUSTED_V1.value}'
             OR (
@@ -484,6 +628,26 @@ _SELECT_TURN_SQL = f"""
     LIMIT 1
     FOR UPDATE OF j SKIP LOCKED
 """
+
+
+_SELECT_TURN_SQL = _select_turn_sql()
+
+#: The same while running turns per user are capped. Two more parameters: the
+#: owners this claim passed over, and the cap. The owners at the cap are read
+#: once per statement, not for each queued turn: one owner may have thousands
+#: queued. A claim tries only :data:`CLAIM_CANDIDATES` turns, so they are left
+#: out here rather than after the selection, where one owner's turns would
+#: hide everyone else's.
+_SELECT_TURN_UNDER_CAP_SQL = _select_turn_sql(
+    """
+      AND j.user_id <> ALL($8::text[])
+      AND j.user_id <> ALL(ARRAY(
+            SELECT active.user_id FROM agent_jobs active
+            WHERE active.state = 'running'
+            GROUP BY active.user_id
+            HAVING COUNT(*) >= $9::bigint
+      ))"""
+)
 
 
 async def _take_host_slot(
@@ -690,6 +854,77 @@ def _claim_payload(job_row: Any, attempt: Any, thread_sandbox: Any) -> dict[str,
     return claim
 
 
+class _ClaimRequest(NamedTuple):
+    """One host's request for a turn."""
+
+    worker_id: str
+    lease_ttl_seconds: float
+    host: str
+    credential_hash: str
+    attestation: _ClaimAttestation
+    max_running_turns_per_user: int
+
+
+async def _try_claim(
+    pool: Any,
+    request: _ClaimRequest,
+    *,
+    busy_owners: list[str],
+    until: float,
+    after_owner: str | None = None,
+) -> dict[str, Any] | None:
+    """Claim a turn in one transaction, or ``None`` when there is none for this host.
+
+    ``busy_owners`` gets the owners passed over because another claim was
+    starting a turn of theirs. With ``after_owner``, the transaction first
+    waits for the claim ahead of it for that owner, and holds the owner's lock
+    from then on, so that no other claim is in its way. An owner still busy
+    after that wait goes to the end of ``busy_owners``. ``until`` is when the
+    claim gives up.
+    """
+    host = request.host
+    attestation = request.attestation
+    async with pool.acquire() as conn, conn.transaction():
+        if after_owner is not None and not await _wait_for_owner(conn, after_owner, until=until):
+            busy_owners.append(after_owner)
+            return None
+        gate = await _claim_gate(
+            conn, host=host, credential_hash=request.credential_hash, attestation=attestation
+        )
+        if gate is None:
+            return None
+        pick = await _pick_turn(
+            conn,
+            (
+                host,
+                gate.secure,
+                attestation.creates_groups,
+                gate.takes_new_chats,
+                attestation.serves_followups,
+                gate.restores,
+            ),
+            host=host,
+            max_running_turns_per_user=request.max_running_turns_per_user,
+            busy_owners=busy_owners,
+        )
+        if pick is None:
+            return None
+        if not await _take_host_slot(
+            conn, pick, host=host, credential_hash=request.credential_hash, gate=gate
+        ):
+            return None
+        attempt, thread_sandbox = await _start_attempt(
+            conn,
+            pick,
+            worker_id=request.worker_id,
+            lease_ttl_seconds=request.lease_ttl_seconds,
+            host=host,
+            attestation=attestation,
+            gate=gate,
+        )
+    return _claim_payload(pick.job_row, attempt, thread_sandbox)
+
+
 class ClaimsMixin(AttemptCommandsBase):
     """Claim turns and release claims."""
 
@@ -713,6 +948,7 @@ class ClaimsMixin(AttemptCommandsBase):
         host_credential_hash: str,
         claim_attestation: dict[str, Any] | None = None,
         expected_deployment_sha: str | None = None,
+        max_running_turns_per_user: int = 0,
     ) -> dict[str, Any] | None:
         """Claim the oldest queued job, creating a new fenced attempt.
 
@@ -758,47 +994,51 @@ class ClaimsMixin(AttemptCommandsBase):
         requires the Kata runtime plus unequal host/guest kernels. The mutable
         heartbeat row is not evidence for a particular replica during a
         rolling deploy.
+
+        ``max_running_turns_per_user`` is how many turns of one owner may run
+        at once, ``0`` for no limit; the caller reads it from the
+        ``turns.max_running_per_user`` setting. The turns of an owner at the
+        cap are skipped and stay queued until one of the owner's running turns
+        ends. The cap is only read here, so lowering it stops nothing.
         """
         attestation = _parse_attestation(
             claim_attestation or {}, expected_deployment_sha=expected_deployment_sha
         )
         if not host or not host_credential_hash or not attestation.serves_followups:
             return None
-        async with self._pool.acquire() as conn, conn.transaction():
-            gate = await _claim_gate(
-                conn, host=host, credential_hash=host_credential_hash, attestation=attestation
-            )
-            if gate is None:
-                return None
-            pick = await _pick_turn(
-                conn,
-                _SELECT_TURN_SQL,
-                (
-                    host,
-                    gate.secure,
-                    attestation.creates_groups,
-                    gate.takes_new_chats,
-                    attestation.serves_followups,
-                    gate.restores,
-                ),
-                host=host,
-            )
-            if pick is None:
-                return None
-            if not await _take_host_slot(
-                conn, pick, host=host, credential_hash=host_credential_hash, gate=gate
-            ):
-                return None
-            attempt, thread_sandbox = await _start_attempt(
-                conn,
-                pick,
-                worker_id=worker_id,
-                lease_ttl_seconds=lease_ttl_seconds,
-                host=host,
-                attestation=attestation,
-                gate=gate,
-            )
-        return _claim_payload(pick.job_row, attempt, thread_sandbox)
+        request = _ClaimRequest(
+            worker_id=worker_id,
+            lease_ttl_seconds=lease_ttl_seconds,
+            host=host,
+            credential_hash=host_credential_hash,
+            attestation=attestation,
+            max_running_turns_per_user=max_running_turns_per_user,
+        )
+        busy_owners: list[str] = []
+        until = time.monotonic() + CLAIM_OWNER_WAIT_MS / 1000
+        claim = await _try_claim(self._pool, request, busy_owners=busy_owners, until=until)
+        # A turn left behind only because another claim was starting one of the
+        # same owner's would wait for a host's next poll: nothing announces it
+        # again, and the owner may have places left. Tried again in a new
+        # transaction, so the claim waits holding nothing.
+        while claim is None and busy_owners and time.monotonic() < until:
+            owner = busy_owners.pop(0)
+            # With other owners to try, no longer in line for this one than one ask.
+            in_line_until = until
+            if busy_owners:
+                in_line_until = min(until, time.monotonic() + CLAIM_OWNER_LOCK_WAIT_MS / 1000)
+            async with _owner_queue(owner, until=in_line_until) as next_in_line:
+                if next_in_line:
+                    claim = await _try_claim(
+                        self._pool,
+                        request,
+                        busy_owners=busy_owners,
+                        until=until,
+                        after_owner=owner,
+                    )
+                else:
+                    busy_owners.append(owner)
+        return claim
 
     async def release_claim(
         self,

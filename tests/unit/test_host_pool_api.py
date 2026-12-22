@@ -1235,9 +1235,8 @@ async def test_another_hosts_credential_does_not_authenticate_this_one(client):
 class ClaimRecorder(FakeHostPoolStore):
     """A pool store that also records what ``claim_job`` was asked for.
 
-    Returns ``None`` from the claim so the route stops there — everything after
-    it (token minting, entitlement, clone credentials) belongs to other tasks
-    and would only make this test about them.
+    Returns ``None`` from the claim so the route stops there: everything after
+    it (token minting, entitlement, clone credentials) belongs to other tasks.
     """
 
     def __init__(self) -> None:
@@ -1252,7 +1251,7 @@ class ClaimRecorder(FakeHostPoolStore):
         host: str,
         host_credential_hash: str,
         claim_attestation: dict[str, Any] | None = None,
-        expected_deployment_sha: str | None = None,
+        **options: Any,
     ):
         self.claims.append(
             {
@@ -1260,7 +1259,7 @@ class ClaimRecorder(FakeHostPoolStore):
                 "host": host,
                 "host_credential_hash": host_credential_hash,
                 "claim_attestation": claim_attestation,
-                "expected_deployment_sha": expected_deployment_sha,
+                **options,
             }
         )
         return None
@@ -1315,6 +1314,7 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
             "host": "runner-a",
             "host_credential_hash": hash_secret(credential),
             "expected_deployment_sha": "deployment-under-test",
+            "max_running_turns_per_user": 0,
             "claim_attestation": {
                 "sandbox_runtime": "io.containerd.kata.v2",
                 "sandbox_image_digest": None,

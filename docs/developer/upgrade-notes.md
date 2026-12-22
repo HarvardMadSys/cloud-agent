@@ -162,6 +162,17 @@ owner turned the import on, until its replacement does. The downgrade turns
 every `NULL` back into `FALSE` and restores the default and `NOT NULL`: a
 repository then imports only where its owner turned the import on.
 
+### Running turns are indexed by user
+
+`0164_running_turns_index` adds a small index of the running turns, which every
+claim reads while
+[Running turns per user](operations.md#running-turns-per-user) is set. It
+changes no row. The index is built `CONCURRENTLY`: turns go on being written,
+and the build waits for the transactions already running to finish. When it is
+interrupted, apply the revision again, which drops the invalid index and builds
+it anew. The control plane being replaced serves on this revision, and the
+downgrade drops the index.
+
 ### Imported notes wait for their owner's approval
 
 `0161_pending_native_memories` lets a memory's status be `pending`: a memory

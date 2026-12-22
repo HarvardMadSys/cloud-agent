@@ -15,7 +15,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from cloud_agent import settings
+from cloud_agent.api import worker
+from cloud_agent.application import compute_autoscale
 from cloud_agent.deployment import operational_health
+from cloud_agent.schemas.workers import WorkerClaimRequest
 from cloud_agent.workers import recovery_maintenance
 
 
@@ -68,3 +72,49 @@ async def test_goal_scheduling_passes_the_saved_goal_settings_on_every_sweep(mon
         {"arm_after_seconds": 120.0, "stalled_after_seconds": 1800.0},
         {"arm_after_seconds": 30.0, "stalled_after_seconds": 1800.0},
     ]
+
+
+async def test_every_claim_reads_the_cap_on_running_turns(monkeypatch):
+    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "unit-test-sandbox-manager-secret")
+    saved = {"turns.max_running_per_user": 0}
+    monkeypatch.setattr(settings, "integer_setting", saved.__getitem__)
+    claim_job = AsyncMock(return_value=None)
+    store = SimpleNamespace(attempt_commands=SimpleNamespace(claim_job=claim_job))
+
+    for cap in (0, 2):
+        saved["turns.max_running_per_user"] = cap
+        answer = await worker.worker_claim(
+            WorkerClaimRequest(worker_id="w1"),
+            claiming_host={"host": "runner-a", "credential_hash": "hash"},
+            store=store,
+            app_credentials=None,
+            owners=None,
+            signal=None,
+        )
+        assert answer is None
+
+    caps = [call.kwargs["max_running_turns_per_user"] for call in claim_job.await_args_list]
+    assert caps == [0, 2]
+
+
+async def test_every_autoscaling_pass_reads_the_cap_on_running_turns(monkeypatch):
+    class ObservedError(Exception):
+        """Ends the pass once it has asked for its observation."""
+
+    saved = {"turns.max_running_per_user": 0}
+    monkeypatch.setattr(compute_autoscale, "integer_setting", saved.__getitem__)
+    observe = AsyncMock(side_effect=ObservedError)
+    autoscaler = compute_autoscale.CloudLabAutoscaler(
+        repository=SimpleNamespace(
+            get_cloudlab_autoscaling=AsyncMock(return_value={"policy": {}, "runtime": {}})
+        ),
+        host_pool=SimpleNamespace(autoscaling_observation=observe),
+        expected_deployment_sha="deployment-sha",
+    )
+    for cap in (0, 2):
+        saved["turns.max_running_per_user"] = cap
+        with pytest.raises(ObservedError):
+            await autoscaler.reconcile()
+
+    caps = [call.kwargs["max_running_turns_per_user"] for call in observe.await_args_list]
+    assert caps == [0, 2]
