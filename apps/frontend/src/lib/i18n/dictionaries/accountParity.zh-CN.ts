@@ -96,6 +96,7 @@ export const accountParityZhCN: Record<keyof typeof accountParityEn, string> = {
   'security.addEmail': '添加邮箱',
   'security.deleteAction': '删除',
   'security.currentPassword': '当前密码',
+  'security.newPassword': '新密码',
   'security.noProof': '该账号没有可用于确认的密码或已验证手机号，请联系管理员。',
   'security.changePassword': '修改密码',
   'security.setPassword': '设置密码',

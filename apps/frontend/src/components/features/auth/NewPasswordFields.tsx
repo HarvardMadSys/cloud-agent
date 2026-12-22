@@ -5,18 +5,21 @@ import { PasswordInput, PasswordRules } from './PasswordInput';
 export function NewPasswordFields({
   password,
   confirm,
+  label,
   onPassword,
   onConfirm,
 }: {
   password: string;
   confirm: string;
+  /** Names the first field where the form also asks for the current password. */
+  label?: string;
   onPassword: (v: string) => void;
   onConfirm: (v: string) => void;
 }) {
   const t = useT();
   return (
     <>
-      <AccountField id="password" label={t('account.password')}>
+      <AccountField id="password" label={label ?? t('account.password')}>
         <PasswordInput
           id="password"
           className="ui-input w-full"

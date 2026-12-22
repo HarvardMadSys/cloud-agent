@@ -89,6 +89,7 @@ function PasswordForm({
       <NewPasswordFields
         password={password}
         confirm={confirm}
+        label={account.has_password ? t('security.newPassword') : undefined}
         onPassword={setPassword}
         onConfirm={setConfirm}
       />

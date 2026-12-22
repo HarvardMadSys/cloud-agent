@@ -368,7 +368,7 @@ describe('account security', () => {
     expect(screen.queryByLabelText('Current password')).toBeNull();
     await open('Change password');
     fill('Current password', 'Oldpass123');
-    fill('Password', 'Newpass123');
+    fill('New password', 'Newpass123');
     fill('Confirm password', 'Newpass123');
     fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
     await waitFor(() =>
@@ -415,7 +415,7 @@ describe('account security', () => {
     await open('Change password');
     expect(screen.getByLabelText('Current password')).toHaveValue('');
     fill('Current password', 'Oldpass123');
-    fill('Password', 'Newpass123');
+    fill('New password', 'Newpass123');
     fill('Confirm password', 'Newpass123');
     const save = screen.getByRole('button', { name: 'Save password' });
     fireEvent.click(save);
