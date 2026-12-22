@@ -64,18 +64,18 @@ function PlusIcon({ toolbar }: { toolbar?: boolean }) {
   );
 }
 
-/** A row's 17px line icon. */
+/** A row's 16px line icon. */
 function RowIcon({ children }: { children: ReactNode }) {
   return (
     <svg
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.6}
+      strokeWidth={1.8}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className="h-[17px] w-[17px] shrink-0"
+      className="h-4 w-4 shrink-0"
     >
       {children}
     </svg>
@@ -412,7 +412,7 @@ export function ComposerPlusMenu({
               <div role="group" aria-label={t('attach.tools')}>
                 <p className={GROUP_HEADING}>{t('attach.tools')}</p>
                 <MenuRow
-                  icon={<SkillIcon className="h-[17px] w-[17px] shrink-0" />}
+                  icon={<SkillIcon className="h-4 w-4 shrink-0" />}
                   label={t('attach.skills')}
                   detail={skillSummary}
                   onClick={() => {
