@@ -27,8 +27,12 @@
     --ui-status-error: 184 36 0;
     --ui-status-warning: 146 64 14;
     --ui-status-info: 29 78 216;
+    /* Motion: a hover or press is fast, something arriving takes enter, and
+       something leaving takes exit, about 30% shorter. Nothing else is used
+       (styles/motionTokens.test.ts); lib/motion.ts repeats these for script. */
     --ui-duration-fast: 160ms;
     --ui-duration-enter: 240ms;
+    --ui-duration-exit: 170ms;
     --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
     /* The faintest a live state's pulse gets (`ui-pulse`). */
     --ui-pulse-dim: 0.7;
@@ -152,7 +156,7 @@
 
   .ui-button,
   .ui-icon-button {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors duration-150;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors;
     transition-property: color, background-color, border-color, box-shadow, transform, opacity;
     transition-duration: var(--ui-duration-fast);
     transition-timing-function: var(--ui-ease);
@@ -281,7 +285,7 @@
   }
 
   .ui-tab {
-    @apply min-h-8 border-b-2 border-transparent text-muted transition-colors duration-150;
+    @apply min-h-8 border-b-2 border-transparent text-muted transition-colors;
   }
 
   .ui-tab:hover {
@@ -399,9 +403,9 @@
     @apply relative rounded-xl border border-border bg-surface text-foreground;
     box-shadow: var(--ui-shadow-sm);
     transition:
-      border-color var(--ui-duration-fast) ease,
-      box-shadow var(--ui-duration-fast) ease,
-      background-color var(--ui-duration-fast) ease;
+      border-color var(--ui-duration-fast) var(--ui-ease),
+      box-shadow var(--ui-duration-fast) var(--ui-ease),
+      background-color var(--ui-duration-fast) var(--ui-ease);
   }
 
   .ui-composer:hover {
@@ -460,7 +464,7 @@
 
   /* Opacity-only entrances keep measured menus and resizable panes stable. */
   .ui-enter {
-    animation: ui-fade-in var(--ui-duration-enter) ease-out;
+    animation: ui-fade-in var(--ui-duration-enter) var(--ui-ease);
   }
 
   /* The new-task page's column: 45rem at most, in the middle of its pane. Its
@@ -479,12 +483,16 @@
     }
   }
 
-  /* The new-task page's parts rise in one after another; each sets its own
-     delay. Filled backwards only, so nothing is left on them at rest. */
+  /* The new-task page's parts arrive one after another, each at the pace of
+     an entrance and a quarter of one after the part before it; each names
+     its place in the order. Filled backwards only, so nothing is left on
+     them at rest. Moving here from another page, the workspace's own
+     entrance (pageEntrance.ts) runs over the same time on the same curve,
+     from half opacity: the two multiply into one fade, not two in a row. */
   .ui-welcome-enter,
   .ui-welcome-enter-box {
-    animation: ui-welcome-in 480ms var(--ui-ease) backwards;
-    animation-delay: var(--ui-welcome-delay, 0ms);
+    animation: ui-welcome-in var(--ui-duration-enter) var(--ui-ease) backwards;
+    animation-delay: calc(var(--ui-duration-enter) / 4 * var(--ui-welcome-order, 0));
   }
 
   /* The task box only fades in. Menus opened inside it are placed by

@@ -3,6 +3,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { UI_DURATION_ENTER_MS, UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion';
 import { useCollapseHeight } from './useCollapseHeight';
 
 /**
@@ -18,6 +19,7 @@ type FakeAnimation = {
   onfinish: (() => void) | null;
   finished: boolean;
   keyframes: Keyframe[];
+  options: KeyframeAnimationOptions;
 };
 
 let animations: FakeAnimation[] = [];
@@ -26,9 +28,10 @@ function installAnimationSupport() {
   animations = [];
   Object.defineProperty(HTMLDivElement.prototype, 'animate', {
     configurable: true,
-    value(this: HTMLDivElement, keyframes: Keyframe[]) {
+    value(this: HTMLDivElement, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
       const animation: FakeAnimation = {
         keyframes,
+        options,
         finished: false,
         onfinish: null,
         cancel: () => {
@@ -158,6 +161,18 @@ describe('useCollapseHeight', () => {
     expect(animations.at(-1)!.keyframes).toEqual([{ height: '40px' }, { height: '100px' }]);
     // And the superseded motion was cancelled, so it cannot settle later.
     expect(animations[0]!.finished).toBe(true);
+  });
+
+  it('makes room at the entrance pace and gives it back at the faster exit pace', () => {
+    installAnimationSupport();
+    const { rerender } = render(<Probe count={1} />);
+    expect(animations.at(-1)!.options).toEqual({ duration: UI_DURATION_ENTER_MS, easing: UI_EASE });
+    drawnHeight = CONTENT_HEIGHT;
+    act(() => animations.at(-1)?.onfinish?.());
+
+    rerender(<Probe count={0} />);
+    expect(animations.at(-1)!.keyframes).toEqual([{ height: '100px' }, { height: '0px' }]);
+    expect(animations.at(-1)!.options).toEqual({ duration: UI_DURATION_EXIT_MS, easing: UI_EASE });
   });
 
   it('treats two items filling the same row as no height change', () => {

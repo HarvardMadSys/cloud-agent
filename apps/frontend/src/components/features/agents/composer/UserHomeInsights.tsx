@@ -104,7 +104,7 @@ export function UserHomeInsights({
       aria-labelledby={headingId}
       // Not delayed for chips that arrive late: the delay is for the page's
       // entrance, and they are then already past it.
-      style={{ '--ui-welcome-delay': '120ms' } as CSSProperties}
+      style={{ '--ui-welcome-order': 2 } as CSSProperties}
       className={`ui-welcome-enter ${SUGGESTIONS_ROOM}`}
     >
       <h2 id={headingId} className="sr-only">
@@ -153,7 +153,7 @@ export function UserHomeInsights({
                     setPointed(id);
                     onUse(starter);
                   }}
-                  className="ui-focus-ring inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-border bg-surface pl-2.5 pr-3 text-[13px] text-foreground/80 transition-colors duration-[var(--ui-duration-fast)] ease-[var(--ui-ease)] hover:border-border-control hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+                  className="ui-focus-ring inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-border bg-surface pl-2.5 pr-3 text-[13px] text-foreground/80 transition-colors hover:border-border-control hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
                 >
                   <InsertIcon />
                   <span className="truncate">{title}</span>

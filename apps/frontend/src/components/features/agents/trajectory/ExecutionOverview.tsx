@@ -553,9 +553,7 @@ export function ExecutionOverview({
             data-timeline-domain="true"
             data-animate-viewport={animate || undefined}
             className={`absolute inset-y-0 ${
-              animate
-                ? 'motion-safe:transition-[left,width] motion-safe:duration-200 motion-safe:ease-out'
-                : ''
+              animate ? 'motion-safe:transition-[left,width] motion-safe:duration-enter' : ''
             }`}
             style={domainStyle}
           >

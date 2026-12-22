@@ -530,7 +530,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
             .catch(() => setError(t('attach.dropFailed')))
             .finally(() => setReadingDrops((count) => count - 1));
         }}
-        style={{ '--ui-welcome-delay': '60ms' } as CSSProperties}
+        style={{ '--ui-welcome-order': 1 } as CSSProperties}
         className={`ui-composer ui-composer-hero ui-welcome-enter-box ${dropping ? 'ui-composer-dropping' : ''} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
       >
         <ComposerCommandMenu

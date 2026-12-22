@@ -22,7 +22,7 @@ export function DisclosureChevron({
       fill="none"
       stroke="currentColor"
       strokeWidth={1.75}
-      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-[var(--ui-duration-fast)] ease-[var(--ui-ease)] ${turn} ${className}`}
+      className={`h-3.5 w-3.5 shrink-0 transition-transform ${turn} ${className}`}
     >
       <path strokeLinecap="round" strokeLinejoin="round" d="m6 4 4 4-4 4" />
     </svg>
