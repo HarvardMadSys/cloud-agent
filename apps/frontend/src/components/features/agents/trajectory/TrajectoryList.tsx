@@ -110,7 +110,9 @@ function Item({ item, list }: { item: ListItem; list: TrajectoryListProps }) {
     />
   ));
   const checklist =
-    todos?.length && first.startsTurn ? <PlanChecklist todos={todos} tone={first.tone} /> : null;
+    todos?.tasks.length && first.startsTurn ? (
+      <PlanChecklist todos={todos} tone={first.tone} />
+    ) : null;
   return (
     <>
       {first.dividerBefore ? list.divider : null}

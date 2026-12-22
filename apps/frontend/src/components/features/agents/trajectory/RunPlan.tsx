@@ -6,16 +6,15 @@
 import { useMemo } from 'react';
 
 import { useT } from '@/components/providers';
-import { Markdown } from '@/components/ui/Markdown';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import type {
   RecordedFileSelection,
   RecordedTurnOutputs,
 } from '../conversation/recordedTurnOutputs';
-import type { ActivityTask } from '../conversation/toolActivity';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
-import { lastMessage } from './planSections';
+import { OutcomeMessage } from './OutcomeMessage';
+import { lastMessage, type PlanTodos } from './planSections';
 import { OUTCOME_LABEL, runOutcomeOf, type RunOutcome } from './runOutcome';
 import { todoName } from './TrajectorySection';
 import type { TrajectoryStep } from './trajectorySteps';
@@ -36,28 +35,31 @@ const STATUS: Record<string, { mark: string; tone: string; words: TranslationKey
 
 /** The run's to-dos as its calls left them: a mark for the reader, words for a screen reader. */
 export function PlanChecklist({
-  todos,
+  todos: { tasks, whole },
   tone,
 }: {
-  todos: readonly ActivityTask[];
+  todos: PlanTodos;
   /** Classes that fade a run another task ran; else empty. */
   tone: string;
 }) {
   const t = useT();
-  const done = todos.filter((task) => task.status === 'completed').length;
+  const done = tasks.filter((task) => task.status === 'completed').length;
   return (
     <div
       data-run-checklist=""
       className={`border-b border-gray-100 px-3 py-2 text-[12px] dark:border-white/5 ${tone}`}
     >
       <p className="font-medium text-foreground">
-        {t('composer.todos')}{' '}
-        <span className="font-normal tabular-nums text-muted">
-          {t('trajectory.plan.done', { done, total: todos.length })}
-        </span>
+        {t('composer.todos')}
+        {whole ? (
+          <span className="font-normal tabular-nums text-muted">
+            {' '}
+            {t('trajectory.plan.done', { done, total: tasks.length })}
+          </span>
+        ) : null}
       </p>
       <ul className="mt-1 space-y-0.5">
-        {todos.map((task, index) => {
+        {tasks.map((task, index) => {
           const recorded = task.status ?? '';
           const status = Object.hasOwn(STATUS, recorded) ? STATUS[recorded] : null;
           const subject = task.subject === `Task #${task.id}` ? undefined : task.subject;
@@ -86,7 +88,7 @@ export function PlanChecklist({
 
 const OUTCOME_TONE: Record<RunOutcome, string> = {
   completed: 'text-emerald-700 dark:text-emerald-400',
-  failed: 'text-rose-600 dark:text-rose-400',
+  failed: 'text-red-600 dark:text-red-400',
   stopped: 'text-muted',
   cancelled: 'text-muted',
 };
@@ -139,9 +141,7 @@ export function RunOutcomeCard({
               {t('trajectory.outcomeCard.openStep')}
             </button>
           </div>
-          <div className="mt-1 max-h-40 overflow-hidden leading-relaxed text-gray-700 dark:text-gray-300">
-            <Markdown text={message.text} />
-          </div>
+          <OutcomeMessage key={message.step.key} text={message.text} />
         </>
       ) : null}
       {onOpenFile ? <TurnDeliverables job={job} outputs={outputs} onOpenFile={onOpenFile} /> : null}

@@ -13,6 +13,7 @@ import { listItems, trajectoryRows, type ListItem } from './trajectoryRows';
 import type { StepFilter } from './trajectoryNavigation';
 import type { TrajectoryStep } from './trajectorySteps';
 import { useSectionFolds, type SectionFolds } from './useSectionFolds';
+import type { TrajectoryScroll } from './useTrajectoryScroll';
 
 export interface PlanView {
   plan: TrajectoryPlan;
@@ -79,29 +80,42 @@ export function usePlanView({
   return { plan, items, dividerAfter, drawn, liveKey, folds, topKey };
 }
 
+/** The header of a section on screen. */
+function headerOf(sectionKey: string): HTMLElement | undefined {
+  const headers = document.querySelectorAll<HTMLElement>('[data-section-key]');
+  return [...headers].find((node) => node.dataset.sectionKey === sectionKey);
+}
+
+/** Before a section folds: focus on one of its rows goes to its header. Whether it held focus. */
+function keepFocus(sectionKey: string): boolean {
+  const header = headerOf(sectionKey);
+  const holds = header?.closest('[data-section]')?.contains(document.activeElement) ?? false;
+  if (holds) header?.focus({ preventScroll: true });
+  return holds;
+}
+
 /** What a click, `o` and `O` do to the sections on screen. */
 export function useSectionToggles(
   { plan, items, folds, topKey }: PlanView,
   selectedKey: string | null,
-  holdSection: (sectionKey: string) => void,
+  { holdSection, isInView }: Pick<TrajectoryScroll, 'holdSection' | 'isInView'>,
 ) {
   const { isOpen, setOpen } = folds;
   const sections = items.flatMap(({ section }) => section ?? []);
 
   const toggle = useCallback(
     (section: TodoSection) => {
-      // Focus on a row about to be folded goes to its section's header.
-      const headers = document.querySelectorAll<HTMLElement>('[data-section-key]');
-      const header = [...headers].find((node) => node.dataset.sectionKey === section.key);
-      const group = header?.closest('[data-section]');
-      if (group?.contains(document.activeElement)) header?.focus({ preventScroll: true });
+      keepFocus(section.key);
       holdSection(section.key);
       setOpen([section], !isOpen(section));
     },
     [holdSection, isOpen, setOpen],
   );
 
-  /** The section of the focused row or header, the selected step, or the top of the view on. */
+  /**
+   * The section of the focused row or header; of the selected step while its
+   * row or its header is in view; or else the first from the top of the view.
+   */
   const current = (focus: Element | null): TodoSection | undefined => {
     const focused = focus
       ?.closest('[data-section]')
@@ -111,7 +125,10 @@ export function useSectionToggles(
     const from = items.findIndex(({ rows }) => rows.some((row) => row.step.key === top));
     return (
       sections.find((section) => section.key === focused) ??
-      sections.find((section) => section === selected) ??
+      sections.find(
+        ({ key }) =>
+          key === selected?.key && (isInView(key) || (selectedKey && isInView(selectedKey))),
+      ) ??
       items.slice(Math.max(0, from)).find(({ section }) => section)?.section ??
       sections.at(-1)
     );
@@ -126,7 +143,10 @@ export function useSectionToggles(
       return section !== undefined;
     },
     toggleAll: (): boolean => {
-      if (sections.length) setOpen(sections, !sections.every(isOpen));
+      const open = !sections.every(isOpen);
+      const focused = open ? undefined : sections.find(({ key }) => keepFocus(key));
+      if (focused) holdSection(focused.key);
+      if (sections.length) setOpen(sections, open);
       return sections.length > 0;
     },
   };

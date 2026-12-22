@@ -6,6 +6,10 @@
 // A step belongs to a to-do only when it was the one to-do in progress. With
 // none in progress, or several, the records do not say whose step it is, so it
 // belongs to none.
+//
+// The agent keeps one list through a conversation: a later run resumes its
+// session, and numbers go on. So names and statuses carry over from run to run,
+// but a run's steps belong to a to-do only once that run says it is on it.
 
 import {
   applyTaskPatches,
@@ -24,17 +28,24 @@ export interface TodoSection {
   jobId: string;
   /** The to-do's recorded number or id, when the runtime gave it one. */
   id?: string;
-  /** Its recorded words; left out when no call of the run recorded them. */
+  /** Its recorded words; left out when no loaded call recorded them. */
   subject?: string;
   steps: TrajectoryStep[];
+}
+
+/** A run's to-do list as its calls left it. */
+export interface PlanTodos {
+  tasks: ActivityTask[];
+  /** Every to-do on the agent's list is here. False while the loaded calls leave some out. */
+  whole: boolean;
 }
 
 export interface TrajectoryPlan {
   sections: TodoSection[];
   /** The section of each step that is in one, by step key. */
   sectionOf: ReadonlyMap<string, TodoSection>;
-  /** The to-do list of each run that recorded one, by job id, as its calls left it. */
-  todos: ReadonlyMap<string, ActivityTask[]>;
+  /** The to-do list of each run whose calls recorded any of it, by job id. */
+  todos: ReadonlyMap<string, PlanTodos>;
 }
 
 /** The task calls that name one to-do each; every other task call records the whole list. */
@@ -47,23 +58,128 @@ function isSubagentStep(step: TrajectoryStep): boolean {
   return Boolean(parent_tool_use_id || agent_thread_id);
 }
 
+/** The agent's to-do list as the calls read so far leave it, and how much of it they recorded. */
+interface KnownList {
+  list: TaskList;
+  /** The attempt that created or listed each to-do, by its key in the list; kept once removed. */
+  createdIn: Map<string, string>;
+  /** Every to-do numbered up to here was accounted for by a call that recorded the whole list. */
+  listed: { upTo: number; scope: string };
+  /** The highest number a call named. */
+  highest: number;
+  /** A run is missing between the ones read. */
+  gap: boolean;
+  /** The statuses an earlier attempt left in progress, by key, until a call records one. */
+  carried: Map<string, string>;
+}
+
+const newList = (): KnownList => ({
+  list: { tasks: new Map() },
+  createdIn: new Map(),
+  listed: { upTo: 0, scope: '' },
+  highest: 0,
+  gap: false,
+  carried: new Map(),
+});
+
+const numberOf = (id: string | undefined): number =>
+  id !== undefined && /^[1-9]\d*$/.test(id) ? Number(id) : 0;
+
+/** Whether an earlier attempt already had a to-do of this id: numbers are never given twice. */
+function givenBefore(known: KnownList, key: string, id: string, scope: string): boolean {
+  const created = known.createdIn.get(key);
+  if (created !== undefined) return created !== scope;
+  return numberOf(id) > 0 && numberOf(id) <= known.listed.upTo && known.listed.scope !== scope;
+}
+
+/** The agent began a new list, as in a new session: only what `scope` created is on it. */
+function startAgain(known: KnownList, scope: string): void {
+  known.highest = 0;
+  known.gap = false;
+  known.carried.clear();
+  if (known.listed.scope !== scope) known.listed = { upTo: 0, scope };
+  for (const key of [...known.createdIn.keys(), ...known.list.tasks.keys()]) {
+    if (known.createdIn.get(key) === scope) {
+      known.highest = Math.max(known.highest, numberOf(known.list.tasks.get(key)?.id));
+      continue;
+    }
+    known.createdIn.delete(key);
+    known.list.tasks.delete(key);
+  }
+}
+
+/** Add the to-dos a create call recorded. One with no status waits, as the agent creates them. */
+function addCreated(known: KnownList, call: RecordedCall, scope: string): void {
+  const created: TaskList = { tasks: new Map() };
+  applyTaskPatches(created, call);
+  for (const [key, task] of created.tasks) {
+    if (task.id !== undefined && givenBefore(known, key, task.id, scope)) startAgain(known, scope);
+    known.createdIn.set(key, scope);
+    known.highest = Math.max(known.highest, numberOf(task.id));
+    known.list.tasks.set(key, { ...task, status: task.status ?? 'pending' });
+  }
+}
+
+/** Apply a call that names one to-do by its id. */
+function applyNamed(known: KnownList, call: RecordedCall, named: readonly ActivityTask[]): void {
+  applyTaskPatches(known.list, call);
+  for (const { id } of [...named, ...known.list.tasks.values()]) {
+    known.highest = Math.max(known.highest, numberOf(id));
+  }
+}
+
+/** Replace the list with the whole one a call recorded. */
+function replaceList(
+  known: KnownList,
+  activity: Parameters<typeof applyTaskSnapshot>[1],
+  call: RecordedCall,
+  scope: string,
+): void {
+  const { list } = known;
+  const before = new Map(list.tasks);
+  applyTaskSnapshot(list, activity, call);
+  // A call that recorded no list, as one still waiting for its answer, changes none.
+  const same = [...list.tasks].every(([key, task]) => before.get(key) === task);
+  if (same && before.size === list.tasks.size) return;
+  const upTo = Math.max(0, ...[...list.tasks.values()].map(({ id }) => numberOf(id)));
+  known.createdIn = new Map([...list.tasks.keys()].map((key) => [key, scope]));
+  known.listed = { upTo, scope };
+  known.highest = upTo;
+  known.gap = false;
+  known.carried.clear();
+}
+
+/** Whether the calls read account for every to-do on the agent's list. */
+function isWhole({ list, createdIn, listed, highest, gap }: KnownList): boolean {
+  if (gap || [...list.tasks.keys()].some((key) => !createdIn.has(key))) return false;
+  // The agent numbers its to-dos in turn, so each number past the listed ones has a create.
+  const created = [...createdIn.keys()].filter((key) => numberOfKey(key) > listed.upTo);
+  return created.length === highest - listed.upTo;
+}
+
+/** The number in a task's key (`taskKey` in activityOverviewTasks), or 0 without one. */
+function numberOfKey(key: string): number {
+  const [, id] = JSON.parse(key) as unknown[];
+  return typeof id === 'string' ? numberOf(id) : 0;
+}
+
 /**
- * Apply `step` to its attempt's to-do list when it is an accepted task call of
+ * Apply `step` to the agent's to-do list when it is an accepted task call of
  * the main agent. Returns whether it was one.
  */
-function applyStep(list: TaskList, step: TrajectoryStep, index: number): boolean {
+function applyStep(known: KnownList, step: TrajectoryStep, index: number, scope: string): boolean {
   if (step.kind !== 'tool' || !step.toolName || step.payloadValue === undefined) return false;
   if (REFUSED.has(step.status) || step.result?.isError || isSubagentStep(step)) return false;
   const activity = parseToolActivity(step.toolName, step.payloadValue, step.mcpServer);
   if (activity?.kind !== 'tasks') return false;
   const answered = step.sourceEvents.find((event) => event.id === step.result?.eventIds[0]);
   const call: RecordedCall = {
+    // No attempt number: a to-do keeps its key from one attempt to the next.
     event: {
       kind: 'tool_use',
       tool: step.toolName,
       detail: '',
       input: step.payloadValue,
-      attemptNo: step.attemptId,
       sourceEventId: step.anchorEventId,
     },
     index,
@@ -71,20 +187,55 @@ function applyStep(list: TaskList, step: TrajectoryStep, index: number): boolean
     output: step.result?.text,
     structuredOutput: asRecord(answered?.payload).structured_output,
   };
-  if (ONE_TODO.has(call.key)) applyTaskPatches(list, call);
-  else applyTaskSnapshot(list, activity, call);
+  if (call.key === 'taskcreate') addCreated(known, call, scope);
+  else if (ONE_TODO.has(call.key)) applyNamed(known, call, activity.tasks);
+  else replaceList(known, activity, call, scope);
+  for (const [key, task] of known.list.tasks) if (task.status) known.carried.delete(key);
   return true;
 }
 
-/** The one to-do in progress; null when there is none, or more than one. */
-function onlyInProgress(list: TaskList): { task: ActivityTask | null; none: boolean } {
-  const active = [...list.tasks.values()].filter((task) => task.status === 'in_progress');
-  return { task: active.length === 1 ? active[0] : null, none: active.length === 0 };
+/**
+ * When `step` begins an attempt, no to-do is in progress until a call of that
+ * attempt says so.
+ */
+function beginAttempt(known: KnownList, last: TrajectoryStep, step: TrajectoryStep): void {
+  if (last.jobId === step.jobId && last.attemptId === step.attemptId) return;
+  // A run between them is not loaded, and may have changed the list.
+  if (step.turnNo > last.turnNo + 1) known.gap = true;
+  const { list, carried } = known;
+  for (const [key, task] of list.tasks) {
+    if (task.status !== 'in_progress') continue;
+    carried.set(key, task.status);
+    list.tasks.set(key, { ...task, status: undefined });
+  }
 }
 
-/** What tells one to-do of an attempt from another: its id, or its words without one. */
-function identityOf({ id, subject }: Pick<ActivityTask, 'id' | 'subject'>): string {
-  return JSON.stringify(id === undefined ? [subject] : [id, null]);
+function todosOf(known: KnownList): PlanTodos {
+  const tasks = [...known.list.tasks].map(([key, task]) => ({
+    ...task,
+    status: task.status ?? known.carried.get(key),
+  }));
+  return { tasks, whole: isWhole(known) };
+}
+
+/**
+ * What tells one to-do from another: its id, or without one its words and
+ * which of the to-dos with those words it is, in the list's order.
+ */
+function identityOf(task: ActivityTask, list: TaskList): string {
+  const { id, subject } = task;
+  if (id !== undefined) return JSON.stringify([id]);
+  const alike = [...list.tasks.values()].filter(
+    (other) => other.id === undefined && other.subject === subject,
+  );
+  return JSON.stringify([subject, alike.indexOf(task)]);
+}
+
+/** The one to-do in progress and what tells it from the others; null with none or several. */
+function onlyInProgress(list: TaskList): { task: ActivityTask; todo: string } | 'none' | null {
+  const active = [...list.tasks.values()].filter((task) => task.status === 'in_progress');
+  if (active.length > 1) return null;
+  return active.length === 0 ? 'none' : { task: active[0], todo: identityOf(active[0], list) };
 }
 
 /** The to-do's recorded words: `recordedTasks` makes some up for one known only by its id. */
@@ -94,6 +245,19 @@ function subjectOf({ id, subject }: ActivityTask): string | undefined {
 
 /** Every section's key begins so, and no step's key does. */
 const SECTION = 'section:';
+
+type InProgress = ReturnType<typeof onlyInProgress>;
+
+/**
+ * The to-do `step` ran for: the one in progress before it, or the one its own
+ * call put in progress when none was (`started`), which begins that to-do.
+ */
+function stepTodo(before: InProgress, after: InProgress, step: TrajectoryStep) {
+  const started = before === 'none';
+  const found = started ? after : before;
+  if (step.runOutcome || found === null || found === 'none') return null;
+  return { ...found, started };
+}
 
 /** The section steps are being added to, and the attempt and to-do it is for. */
 interface OpenSection {
@@ -121,27 +285,24 @@ function startSection(
 export function planOf(steps: readonly TrajectoryStep[]): TrajectoryPlan {
   const sections: TodoSection[] = [];
   const sectionOf = new Map<string, TodoSection>();
-  const todos = new Map<string, ActivityTask[]>();
-  // An attempt starts with no to-do in progress: a later attempt or run says
-  // again what it is on, or its steps belong to none.
-  const lists = new Map<string, TaskList>();
+  const todos = new Map<string, PlanTodos>();
+  const known = newList();
+  const { list } = known;
   let open: OpenSection | null = null;
+  let last: TrajectoryStep | undefined;
 
   for (const [index, step] of steps.entries()) {
     const scope = JSON.stringify([step.jobId, step.attemptId]);
-    let list = lists.get(scope);
-    if (!list) lists.set(scope, (list = { tasks: new Map() }));
+    if (last) beginAttempt(known, last, step);
+    last = step;
     const before = onlyInProgress(list);
-    if (applyStep(list, step, index)) todos.set(step.jobId, [...list.tasks.values()]);
-    // The call that puts the to-do in progress is the first of its steps.
-    const after = onlyInProgress(list);
-    const started = before.none ? after.task : null;
-    const task = step.runOutcome ? null : (before.task ?? started);
-    if (!task) {
+    if (applyStep(known, step, index, scope)) todos.set(step.jobId, todosOf(known));
+    const current = stepTodo(before, onlyInProgress(list), step);
+    if (!current) {
       open = null;
       continue;
     }
-    const todo = identityOf(task);
+    const { task, todo, started } = current;
     if (open === null || open.scope !== scope || open.todo !== todo) {
       const section = startSection(step, started ? steps[index - 1] : undefined, sectionOf);
       sections.push(section);

@@ -86,6 +86,13 @@ function dockOf(scroller: HTMLElement): HTMLElement | null {
 }
 
 /** The rows' places on screen, read before a change so it can be answered after it. */
+/** Where rows show: from the list's sticky header down to the composer. */
+function viewOf(section: HTMLElement, scroller: HTMLElement): { edge: number; foot: number } {
+  const dock = dockOf(scroller);
+  const foot = dock ? dock.getBoundingClientRect().top : scroller.getBoundingClientRect().bottom;
+  return { edge: headerBottom(section, scroller), foot };
+}
+
 interface Places {
   top: RowPlace | null;
   selected: RowPlace | null;
@@ -146,6 +153,8 @@ export interface TrajectoryScroll {
    * edge, through the fold about to be drawn.
    */
   holdSection: (sectionKey: string) => void;
+  /** Whether a row or a section's header shows between the list's header and the composer. */
+  isInView: (key: string) => boolean;
   /** The height the composer covers at the foot of the view. */
   dockHeight: number;
 }
@@ -453,9 +462,8 @@ export function useTrajectoryScroll({
       const scroller = section && scrollerOf(section);
       const row = rows.current.all.find((item) => placeKey(item) === sectionKey);
       if (!section || !scroller || !row) return;
-      const edge = headerBottom(section, scroller);
-      const foot = (dockOf(scroller) ?? scroller).getBoundingClientRect();
-      const limit = (dockOf(scroller) ? foot.top : foot.bottom) - row.offsetHeight;
+      const { edge, foot } = viewOf(section, scroller);
+      const limit = foot - row.offsetHeight;
       const top = Math.max(edge, Math.min(row.getBoundingClientRect().top, limit));
       const place = { key: sectionKey, offset: top - edge };
       pinned.current = { place, following: following.current };
@@ -465,5 +473,17 @@ export function useTrajectoryScroll({
     [section],
   );
 
-  return { sectionRef, newSteps, goToEnd, bringIntoView, holdSection, dockHeight };
+  const isInView = useCallback(
+    (key: string) => {
+      const scroller = section && scrollerOf(section);
+      const row = rows.current.all.find((item) => placeKey(item) === key);
+      if (!section || !scroller || !row) return row !== undefined;
+      const { edge, foot } = viewOf(section, scroller);
+      const { top, bottom } = row.getBoundingClientRect();
+      return bottom > edge && top < foot;
+    },
+    [section],
+  );
+
+  return { sectionRef, newSteps, goToEnd, bringIntoView, holdSection, isInView, dockHeight };
 }

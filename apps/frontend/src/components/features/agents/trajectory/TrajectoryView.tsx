@@ -172,11 +172,7 @@ export function TrajectoryView({
     topKey: planView.topKey,
   });
   const { bringIntoView } = scroll;
-  const { toggle, toggleCurrent, toggleAll } = useSectionToggles(
-    planView,
-    selectedKey,
-    scroll.holdSection,
-  );
+  const { toggle, toggleCurrent, toggleAll } = useSectionToggles(planView, selectedKey, scroll);
   const divider = inherited ? <TrajectoryForkDivider inherited={inherited} /> : null;
   const model = useMemo(() => deriveTimeline(steps, mode, compressed), [steps, mode, compressed]);
   const timed = useMemo(() => hasRecordedTiming(steps), [steps]);

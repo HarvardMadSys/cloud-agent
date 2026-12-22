@@ -216,6 +216,34 @@ test.describe('a finished run', () => {
     await expect(header(page, 1)).toHaveAttribute('aria-expanded', 'false');
   });
 
+  test('o acts on the section in view once the selected step is scrolled away', async ({
+    page,
+  }) => {
+    await page.goto('/source#run-1/step-tool:1:c1-3');
+    await expect(page.getByRole('button', { name: 'Close details' })).toBeFocused();
+    await expect(row(page, 1, 3)).toBeInViewport();
+    // While its row is in view, the selected step's section is the one at hand.
+    await page.keyboard.press('o');
+    await expect(row(page, 1, 3)).toHaveCount(0);
+    await page.keyboard.press('Shift+O');
+    await expect(row(page, 4, 11)).toBeAttached();
+    await row(page, 3, 6).evaluate((node) => node.scrollIntoView({ block: 'start' }));
+    await expect(header(page, 1)).not.toBeInViewport();
+    await page.keyboard.press('o');
+    await expect(row(page, 3, 6)).toHaveCount(0);
+    await expect(row(page, 1, 3)).toBeAttached();
+  });
+
+  test('O keeps focus in the list, on the header of the row it folds', async ({ page }) => {
+    await openTrajectory(page);
+    await page.keyboard.press('Shift+O');
+    await row(page, 3, 6).focus();
+    await page.keyboard.press('Shift+O');
+    await expect(row(page, 3, 6)).toHaveCount(0);
+    await expect(header(page, 3)).toBeFocused();
+    await expect(header(page, 3)).toBeInViewport();
+  });
+
   test('1, 2 and 3 switch the views from any of them, but not in the message box', async ({
     page,
   }) => {
@@ -238,6 +266,28 @@ test.describe('a finished run', () => {
     await page.keyboard.type('1');
     await expect(current).toHaveText(/trajectory/i);
   });
+});
+
+test('a long last message is cut with a cue, and Tab skips the links below the cut', async ({
+  page,
+  request,
+}) => {
+  const lines = Array.from({ length: 30 }, (_, at) => `- Line ${at + 1}`).join('\n');
+  const text = `See [the first note](https://example.com/1).\n\n${lines}\n\nThen [the last note](https://example.com/2).`;
+  await configure(request, finished, [
+    ...history(1, false),
+    stored('message', { text, usage_id: 'end' }),
+  ]);
+  await openTrajectory(page);
+  const outcome = page.getByRole('region', { name: 'Run outcome' });
+  await outcome.getByRole('link', { name: 'the first note' }).focus();
+  await page.keyboard.press('Tab');
+  const more = outcome.getByRole('button', { name: 'Show more' });
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(outcome.getByRole('button', { name: 'Show less' })).toBeFocused();
+  await outcome.getByRole('link', { name: 'the last note' }).focus();
+  await expect(outcome.getByRole('link', { name: 'the last note' })).toBeInViewport();
 });
 
 test.describe('a live run', () => {
@@ -282,6 +332,22 @@ test.describe('a live run', () => {
     await expect(row(page, 4, 0)).toBeInViewport();
     await expect(header(page, 3)).toHaveAttribute('aria-expanded', 'true');
     await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    await expect(newSteps(page)).toHaveCount(0);
+  });
+
+  test('at the end, a folded live section counts its new steps on its header alone', async ({
+    page,
+    request,
+  }) => {
+    await openTrajectory(page);
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    await expect(header(page, 3)).toContainText('13 steps');
+    await page.keyboard.press('o');
+    await expect(row(page, 3, 0)).toHaveCount(0);
+    await wheel(page, 3000);
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    await emit(request, command(3, 30));
+    await expect(header(page, 3)).toContainText('14 steps');
     await expect(newSteps(page)).toHaveCount(0);
   });
 

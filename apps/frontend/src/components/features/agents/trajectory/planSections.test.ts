@@ -88,7 +88,10 @@ describe('planOf', () => {
     for (const loose of ['before', 'between', 'after'])
       expect(sectionOf.has(command(steps, loose).key)).toBe(false);
     expect(sectionOf.get(command(steps, 'two').key)).toBe(sections[1]);
-    expect(todos.get('job-1')?.map((task) => task.status)).toEqual(['completed', 'completed']);
+    expect(todos.get('job-1')?.tasks.map((task) => task.status)).toEqual([
+      'completed',
+      'completed',
+    ]);
   });
 
   it('leaves steps alone while two to-dos are in progress', () => {
@@ -145,7 +148,6 @@ describe('planOf', () => {
       bash('first'),
       bash('retried', retry),
       bash('next run', next),
-      // The number is recorded and the words are not: they are left out.
       move(1, 'in_progress', next),
       bash('resumed', next),
     );
@@ -154,8 +156,27 @@ describe('planOf', () => {
     expect(sectionOf.has(command(steps, 'next run').key)).toBe(false);
     expect(sections.map(({ jobId, id: todo, subject }) => [jobId, todo, subject])).toEqual([
       ['job-1', '1', 'A'],
-      ['job-2', '1', undefined],
+      ['job-2', '1', 'A'],
     ]);
+  });
+
+  it('keeps two to-dos with the same words apart by their place in the list', () => {
+    const write = (first: string, second: string) =>
+      call('TodoWrite', {
+        todos: [
+          { content: 'Run tests', status: first },
+          { content: 'Run tests', status: second },
+        ],
+      });
+    const steps = stepsOf(
+      write('in_progress', 'pending'),
+      bash('one'),
+      write('completed', 'in_progress'),
+      bash('two'),
+    );
+    const { sections, sectionOf } = planOf(steps);
+    expect(sections).toHaveLength(2);
+    expect(sectionOf.get(command(steps, 'two').key)).toBe(sections[1]);
   });
 
   it('starts with the message that only made the starting call', () => {
@@ -174,6 +195,77 @@ describe('planOf', () => {
     const plan = planOf(stepsOf(bash('one'), bash('two')));
     expect(plan.sections).toEqual([]);
     expect(plan.todos.size).toBe(0);
+  });
+});
+
+describe('a run’s to-do list', () => {
+  const run = (n: number): Options => ({
+    over: { attempt_id: n, job_id: `job-${n}`, turn_no: n },
+  });
+  const createIn = (n: number, subject: string, more: Options) =>
+    call('TaskCreate', { subject }, `Task #${n} created successfully: ${subject}`, more);
+  /** A run's list as "#id words: status", then whether it is known whole. */
+  const listOf = (steps: TrajectoryStep[], job: string) => {
+    const todos = planOf(steps).todos.get(job);
+    return todos && [...todos.tasks.map((t) => `#${t.id} ${t.subject}: ${t.status}`), todos.whole];
+  };
+
+  it('goes on from the runs before it, and a created to-do waits', () => {
+    const steps = stepsOf(
+      create(1, 'A'),
+      create(2, 'B'),
+      move(2, 'in_progress'),
+      bash('later', run(2)),
+      move(1, 'completed', run(2)),
+    );
+    expect(listOf(steps, 'job-1')).toEqual(['#1 A: pending', '#2 B: in_progress', true]);
+    expect(listOf(steps, 'job-2')).toEqual(['#1 A: completed', '#2 B: in_progress', true]);
+    // Run 2 recorded no to-do in progress, so its steps belong to none.
+    expect(planOf(steps).sections.map(({ jobId }) => jobId)).toEqual(['job-1']);
+  });
+
+  it('is not known whole while an earlier part of it is missing', () => {
+    expect(listOf(stepsOf(move(1, 'completed', run(2))), 'job-2')).toEqual([
+      '#1 Task #1: completed',
+      false,
+    ]);
+    // The numbers before it say that other to-dos were created.
+    expect(listOf(stepsOf(createIn(3, 'C', run(2))), 'job-2')?.at(-1)).toBe(false);
+    // Run 2 is not loaded: it may have created some.
+    const gap = stepsOf(create(1, 'A'), move(1, 'completed', run(3)));
+    expect(listOf(gap, 'job-3')).toEqual(['#1 A: completed', false]);
+    // A removed one that no loaded call created.
+    const removed = stepsOf(create(1, 'A'), move(2, 'deleted'));
+    expect(listOf(removed, 'job-1')?.at(-1)).toBe(false);
+  });
+
+  it('counts calls made at once in any order, and one removed since', () => {
+    const steps = stepsOf(create(2, 'B'), create(1, 'A'), move(2, 'deleted'), create(3, 'C'));
+    expect(listOf(steps, 'job-1')).toEqual(['#1 A: pending', '#3 C: pending', true]);
+  });
+
+  it('starts again when a later run is given the same numbers', () => {
+    const steps = stepsOf(
+      create(1, 'Old'),
+      create(2, 'Older'),
+      move(1, 'completed'),
+      createIn(1, 'New', run(2)),
+    );
+    expect(listOf(steps, 'job-2')).toEqual(['#1 New: pending', true]);
+  });
+
+  it('is whole again once a call records all of it', () => {
+    const steps = stepsOf(
+      move(4, 'completed', run(2)),
+      call(
+        'TaskList',
+        {},
+        JSON.stringify({ tasks: [{ id: '4', subject: 'D', status: 'completed' }] }),
+        run(2),
+      ),
+      createIn(5, 'E', run(2)),
+    );
+    expect(listOf(steps, 'job-2')).toEqual(['#4 D: completed', '#5 E: pending', true]);
   });
 });
 

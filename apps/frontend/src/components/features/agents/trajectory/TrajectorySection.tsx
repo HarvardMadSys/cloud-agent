@@ -74,7 +74,7 @@ export function SectionHeader({
         {name}
       </span>
       {failed > 0 ? (
-        <span className="shrink-0 tabular-nums text-rose-600 dark:text-rose-400">
+        <span className="shrink-0 tabular-nums text-red-600 dark:text-red-400">
           {t('trajectory.section.failed', { count: failed })}
         </span>
       ) : null}

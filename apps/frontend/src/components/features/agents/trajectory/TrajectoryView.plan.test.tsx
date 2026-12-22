@@ -87,6 +87,7 @@ interface Props {
   onOpenFile?: () => void;
   initial?: string;
   subagentFilter?: string;
+  singleKeys?: boolean;
 }
 
 function Harness({ events = [...PLAN, ...END], state = 'succeeded', initial, ...more }: Props) {
@@ -233,6 +234,88 @@ describe('a live run with to-dos', () => {
   });
 });
 
+describe('a run’s checklist', () => {
+  const checklist = () => document.querySelector<HTMLElement>('[data-run-checklist]')!;
+
+  it('says a to-do that was only created is pending', () => {
+    render(<Harness events={PLAN.slice(0, 4)} />);
+    expect(checklist()).toHaveTextContent('0 of 2 done');
+    expect(within(checklist()).getAllByRole('listitem')[0]).toHaveTextContent(
+      '#1 Generate logs: Pending',
+    );
+  });
+
+  it('gives no count while part of the list is not known', () => {
+    render(<Harness events={move(3, 'completed')} />);
+    expect(checklist()).toHaveTextContent('To-dos');
+    expect(checklist()).not.toHaveTextContent('done');
+    expect(within(checklist()).getByRole('listitem')).toHaveTextContent('To-do #3: Done');
+  });
+});
+
+describe('the last message on the outcome card', () => {
+  /** The message is taller than its box, with a link below the cut. */
+  function tall() {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(160);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const top = this.tagName === 'A' ? 300 : 0;
+      return { top, bottom: top + (this.tagName === 'A' ? 20 : 160), height: 20 } as DOMRect;
+    });
+  }
+  afterEach(() => vi.restoreAllMocks());
+  const events = [
+    ...PLAN,
+    event('message', { text: 'Done. See [the notes](https://example.com/n).', usage_id: 'z' }),
+  ];
+
+  it('is cut with a Show more, and its links below the cut are out of the tab order', () => {
+    tall();
+    render(<Harness events={events} />);
+    const outcome = within(screen.getByRole('region', { name: 'Run outcome' }));
+    const more = outcome.getByRole('button', { name: 'Show more' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    const link = outcome.getByRole('link', { name: 'the notes' });
+    expect(link).toHaveAttribute('tabindex', '-1');
+    fireEvent.click(more);
+    expect(link).not.toHaveAttribute('tabindex');
+    expect(outcome.getByRole('button', { name: 'Show less' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('has no Show more when all of it fits', () => {
+    render(<Harness events={events} />);
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+});
+
+describe('with single keys off', () => {
+  it('no key acts, and the list of keys opens from its button and says so', () => {
+    render(<Harness singleKeys={false} />);
+    for (const key of ['j', 'e', ']', '/', 'o', '?', 'f']) press(key);
+    press('O', { shiftKey: true });
+    press('e');
+    expect(document.querySelector('[aria-current="true"]')).toBeNull();
+    expect(row('gen')).toBeNull();
+    expect(screen.getByRole('searchbox')).not.toHaveFocus();
+    expect(screen.getByRole('searchbox')).not.toHaveAttribute('aria-keyshortcuts');
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    const button = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    expect(button).not.toHaveAttribute('aria-keyshortcuts');
+    fireEvent.click(button);
+    expect(screen.getByRole('dialog')).toHaveTextContent('Single-key shortcuts are off');
+    expect(within(screen.getByRole('dialog')).getByRole('link')).toHaveAttribute(
+      'href',
+      '/settings/keyboard-shortcuts',
+    );
+  });
+});
+
 describe('the keys', () => {
   it('open and fold one section and all of them', () => {
     render(<Harness />);
@@ -256,6 +339,15 @@ describe('the keys', () => {
     fireEvent.keyDown(row('gen')!, { key: 'o' });
     expect(row('gen')).toBeNull();
     expect(header(/^#1/)).toHaveFocus();
+  });
+
+  it('move focus to the header when O folds the section of the focused row', () => {
+    render(<Harness />);
+    press('O', { shiftKey: true });
+    (row('test') as HTMLElement).focus();
+    fireEvent.keyDown(row('test')!, { key: 'O', shiftKey: true });
+    expect(row('test')).toBeNull();
+    expect(header(/^#2/)).toHaveFocus();
   });
 
   it('focus the search with / and set a filter with f and its letter', () => {
