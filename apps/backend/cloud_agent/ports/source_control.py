@@ -30,7 +30,7 @@ class GitHubAccountSession(Protocol):
         refresh_token_ciphertext: str | None = None,
         refresh_expires_at: Any = None,
     ) -> None:
-        """Record the GitHub account and replace its installation grants."""
+        """Record the GitHub account and make its installation grants exactly ``installations``."""
         ...
 
     async def get_github_account(self, *, user_id: str) -> dict[str, Any] | None:
@@ -40,7 +40,7 @@ class GitHubAccountSession(Protocol):
     async def claim_github_token_refresh(
         self, *, user_id: str, lease_seconds: int, margin_seconds: int
     ) -> dict[str, Any] | None:
-        """Take the lease to refresh an expiring token, or ``None`` if unavailable."""
+        """Take the lease to refresh an expiring token, or ``None`` if it is not ours."""
         ...
 
     async def store_github_tokens(
@@ -61,7 +61,7 @@ class GitHubAccountSession(Protocol):
         ...
 
     async def clear_github_tokens(self, *, user_id: str, access_token_ciphertext: str) -> bool:
-        """Forget a refused token unless it was replaced meanwhile."""
+        """Forget a token GitHub no longer honours, unless it was replaced meanwhile."""
         ...
 
     async def disconnect_github_account(
@@ -92,7 +92,7 @@ class GitLabAccountSession(Protocol):
         ...
 
     async def get_gitlab_connection(self, *, user_id: str) -> dict[str, Any] | None:
-        """Return the owning user's current GitLab connection."""
+        """Return the owning user's current GitLab connection, including encrypted tokens."""
         ...
 
     async def claim_gitlab_token_refresh(
@@ -103,7 +103,7 @@ class GitLabAccountSession(Protocol):
         lease_seconds: int,
         margin_seconds: int,
     ) -> dict[str, Any] | None:
-        """Exclusively claim rotation of the current expiring token."""
+        """Exclusively claim rotation of the current connection's expiring token."""
         ...
 
     async def update_gitlab_tokens(
@@ -116,10 +116,7 @@ class GitLabAccountSession(Protocol):
         refresh_token_ciphertext: str,
         expires_at: Any,
     ) -> bool:
-        """Rotate only while this claimed generation's lease is still live.
-
-        Expiry invalidates a late result even before another caller takes over.
-        """
+        """Rotate only while this owner holds the generation and its live lease."""
         ...
 
     async def delete_gitlab_connection(
@@ -143,25 +140,55 @@ class SourceControlRepository(Protocol):
     def serialize_github_account(
         self, *, user_id: str
     ) -> AbstractAsyncContextManager[GitHubAccountSession]:
-        """Serialize whole-grant GitHub authorization changes for one user."""
+        """Serialize whole-grant GitHub authorization changes for one user.
+
+        GitHub's revoke endpoint withdraws the complete user authorization, not
+        merely one access token. The OAuth callback therefore takes this lock
+        before exchanging its code, while disconnect holds it until the remote
+        revoke finishes. A token renewal takes it through
+        :meth:`try_serialize_github_account` and holds it across its refresh, so
+        disconnect never revokes with a token that refresh has just retired. A
+        session advisory lock is shared across every control-plane process while
+        each bound database mutation commits before its provider call.
+
+        This orders live callers; it cannot make GitHub's external revoke
+        atomic with the database across a process crash, so revocation retains
+        the endpoint's documented best-effort failure semantics.
+        """
         ...
 
     def try_serialize_github_account(
         self, *, user_id: str
     ) -> AbstractAsyncContextManager[GitHubAccountSession | None]:
-        """Take that same lock only if it is free; ``None``, holding nothing, if not."""
+        """Take that same lock only if it is free; ``None``, holding nothing, if not.
+
+        Yields ``None`` at once, holding no connection, while another session
+        holds it: a renewal waiting for the one in flight elsewhere must not
+        keep a pooled connection for that whole GitHub call.
+        """
         ...
 
     def serialize_gitlab_account(
         self, *, user_id: str
     ) -> AbstractAsyncContextManager[GitLabAccountSession]:
-        """Serialize GitLab connect and disconnect for one user."""
+        """Serialize GitLab connect and disconnect for one user.
+
+        The lock spans token exchange/revocation as well as the local mutation,
+        so whichever operation enters first completes before the other starts.
+        Refresh rotation takes the same lock, through
+        :meth:`try_serialize_gitlab_account`, for claim, provider I/O and store.
+        """
         ...
 
     def try_serialize_gitlab_account(
         self, *, user_id: str
     ) -> AbstractAsyncContextManager[GitLabAccountSession | None]:
-        """Take that same lock only if it is free; ``None``, holding nothing, if not."""
+        """Take that same lock only if it is free; ``None``, holding nothing, if not.
+
+        Yields ``None`` at once, holding no connection, while another session
+        holds it: a rotation waiting for the one in flight elsewhere must not
+        keep a pooled connection for that whole GitLab call.
+        """
         ...
 
     async def connect_github_account(
@@ -176,7 +203,7 @@ class SourceControlRepository(Protocol):
         refresh_token_ciphertext: str | None = None,
         refresh_expires_at: Any = None,
     ) -> None:
-        """Record the GitHub account and make its grants exactly ``installations``."""
+        """Record the GitHub account and make its installation grants exactly ``installations``."""
         ...
 
     async def get_github_account(self, *, user_id: str) -> dict[str, Any] | None:
@@ -199,7 +226,11 @@ class SourceControlRepository(Protocol):
         refresh_token_ciphertext: str | None,
         refresh_expires_at: Any,
     ) -> bool:
-        """Write only if this generation's lease is still live, then release it."""
+        """Write only if this generation's lease is still live, then release it.
+
+        Expiry makes the claim eligible for takeover and invalidates even a
+        same-generation result that returns late.
+        """
         ...
 
     async def clear_github_tokens(self, *, user_id: str, access_token_ciphertext: str) -> bool:
@@ -235,7 +266,9 @@ class SourceControlRepository(Protocol):
     async def count_recent_oauth_states(self, *, user_id: str, provider: str, seconds: int) -> int:
         """How many states the user was issued for ``provider`` in the last ``seconds``.
 
-        Consumed or not: each one is a flow the user started.
+        Read on the database's clock, which ``created_at`` was written with. A
+        state is kept a day past its expiry, so a window of up to a day sees
+        every one.
         """
         ...
 
@@ -255,7 +288,7 @@ class SourceControlRepository(Protocol):
         ...
 
     async def get_gitlab_connection(self, *, user_id: str) -> dict[str, Any] | None:
-        """Return the owning user's connection, including encrypted tokens."""
+        """Return the owning user's current GitLab connection, including encrypted tokens."""
         ...
 
     async def claim_gitlab_token_refresh(
