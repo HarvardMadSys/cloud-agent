@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useT } from '@/components/providers';
-import { getAgentConfig, type ProvidedModelSourceApi } from '@/lib/api/agents';
+import type { ProvidedModelSourceApi } from '@/lib/api/agents';
 import { providedSources } from '../agents/composer/providedModels';
+import { useAgentConfig } from '../agents/useAgentConfig';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 
 /** How long the page waits for `/config` before going on without it. */
@@ -17,26 +18,23 @@ export const PROVIDED_WAIT_MS = 4000;
  * answer still counts when it comes.
  */
 export function useProvidedSources(): ProvidedModelSourceApi[] | null {
-  const [sources, setSources] = useState<ProvidedModelSourceApi[] | null>(null);
+  const { data: config, isError } = useAgentConfig();
+  const [waited, setWaited] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    const waited = window.setTimeout(() => setSources((known) => known ?? []), PROVIDED_WAIT_MS);
-    void getAgentConfig()
-      .then((config) => providedSources(config).filter((source) => source.models.length > 0))
-      .catch(() => [])
-      .then((found) => {
-        window.clearTimeout(waited);
-        if (active) setSources(found);
-      });
-    return () => {
-      active = false;
-      window.clearTimeout(waited);
-    };
+    const timer = window.setTimeout(() => setWaited(true), PROVIDED_WAIT_MS);
+    return () => window.clearTimeout(timer);
   }, []);
 
-  return sources;
+  const found = useMemo(
+    () => (config ? providedSources(config).filter((source) => source.models.length > 0) : null),
+    [config],
+  );
+  if (found) return found;
+  return isError || waited ? NONE : null;
 }
+
+const NONE: ProvidedModelSourceApi[] = [];
 
 /**
  * The models this deployment provides to the owner, by name and nothing else:

@@ -1,8 +1,9 @@
 'use client';
 
-// Recreated from the source repo's provider stack, minus `QueryProvider`: no
-// moved file uses TanStack Query, so shipping it would be a dependency with no
-// caller.
+// Recreated from the source repo's provider stack, minus `QueryProvider`. The
+// TanStack Query cache is one module value (`@/lib/query/appQueryClient`) that
+// its hooks name, cleared with the account resources when the session changes,
+// so it needs no provider here (#808).
 
 import type { RuntimeSiteConfig } from '@/config/site';
 import type { Locale } from '@/lib/i18n/locales';

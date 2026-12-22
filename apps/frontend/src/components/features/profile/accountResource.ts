@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { appQueryClient } from '@/lib/query/appQueryClient';
 
 interface Snapshot<T> {
   data: T | null;
@@ -12,6 +13,7 @@ const clearers = new Set<() => void>();
 /** Drop private account data and pending reads before a session changes. */
 export function clearAccountResources() {
   clearers.forEach((clear) => clear());
+  appQueryClient.clear();
 }
 
 /** Share successful reads across views, retaining them during revalidation. */
