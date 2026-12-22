@@ -136,12 +136,21 @@ vi.mock('@/components/features/agents/sidebar/AgentsSidebar', () => ({
     collapsed,
     headerAction,
     settingsNavigation,
+    adminNavigation,
   }: {
     collapsed?: boolean;
     headerAction?: React.ReactNode;
     settingsNavigation?: { backHref: string };
+    adminNavigation?: { backHref: string };
   }) =>
-    collapsed ? null : settingsNavigation ? (
+    collapsed ? null : adminNavigation ? (
+      <aside id="agents-sidebar" data-testid="admin-sidebar-stub">
+        <Link href={adminNavigation.backHref} onClick={(event) => event.preventDefault()}>
+          Back to tasks
+        </Link>
+        {headerAction}
+      </aside>
+    ) : settingsNavigation ? (
       <aside id="agents-sidebar" data-testid="settings-sidebar-stub">
         <Link href={settingsNavigation.backHref} onClick={(event) => event.preventDefault()}>
           Back to tasks
@@ -1117,6 +1126,17 @@ describe('AgentsLayout permissions', () => {
     );
     expect(screen.getByText('private workspace')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument();
+  });
+
+  // Only an administrator gets the admin sections beside an admin address.
+  it.each([
+    [['agent.use', 'agent.admin'], 'admin-sidebar-stub', 'Collapse admin sections'],
+    [['agent.use'], 'sidebar-stub', 'Collapse task list'],
+  ])('beside an admin address, %j shows %s', (permissions, stub, toggle) => {
+    access = { allowed: true, permissions } as AgentAccessApi;
+    pathname = '/admin/users';
+    render(<AgentsLayout>page</AgentsLayout>);
+    expect(within(screen.getByTestId(stub)).getByRole('button', { name: toggle })).toBeVisible();
   });
 
   it.each([undefined, { allowed: false, permissions: [] }] as const)(

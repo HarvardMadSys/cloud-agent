@@ -68,13 +68,15 @@ const PAGE_SECTIONS: Record<string, string> = {
  * notice that the service cannot be reached.
  */
 export function adminSectionAt(pathname: string): { key: AdminSectionKey; label: string } | null {
-  const segment = pathname.split('/')[2] ?? '';
+  // A trailing slash is the same address.
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  const segment = path.split('/')[2] ?? '';
   const key = PAGE_SECTIONS[segment] ?? segment;
   // The Overview is /admin itself and marks no page below it, so it is found
   // only there: `/admin/overview` and an unknown address find none.
   const section = ADMIN_SECTION_GROUPS.flatMap((group) => group.sections).find((item) =>
     item.href === '/admin'
-      ? pathname === '/admin'
+      ? path === '/admin'
       : item.key === key || item.href === `/admin/${segment}`,
   );
   // Every section's key is one `AdminSectionKey` holds.

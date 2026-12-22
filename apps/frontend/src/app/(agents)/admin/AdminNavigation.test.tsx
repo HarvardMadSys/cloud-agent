@@ -57,7 +57,14 @@ describe('adminSectionAt', () => {
     expect(adminSectionAt(pathname)).toEqual({ key, label });
   });
 
-  it.each(['/admin/overview', '/admin/', '/admin/no-such-page'])('finds none at %s', (pathname) => {
+  it.each([
+    ['/admin/', 'overview'],
+    ['/admin/usage/', 'usage'],
+  ])('reads %s with its trailing slash as %s', (pathname, key) => {
+    expect(adminSectionAt(pathname)?.key).toBe(key);
+  });
+
+  it.each(['/admin/overview', '/admin/no-such-page'])('finds none at %s', (pathname) => {
     expect(adminSectionAt(pathname)).toBeNull();
   });
 });
