@@ -1,17 +1,4 @@
-"""The host service's own control-plane calls, and the client they keep alive.
-
-A claim, the wait between claims and a turn handed back are the host's calls,
-made from its claim loop under the enrolled host's credential or the turn's
-own token before any child runs the turn. The attempt-scoped calls a turn makes
-are :mod:`cloud_agent_host.control_plane_client`'s.
-
-Each of these used to open a connection, and build an SSL context, for itself:
-the claim, the wait and the environment-test claim made three in every idle
-cycle. The claim loop now holds one keep-alive client for them, and the
-environment-test worker one of its own. A turn's own client is built the same
-way, so :func:`~cloud_agent_host.control_plane_client.keepalive_client` and its
-limits are defined in :mod:`cloud_agent_host.control_plane_client`.
-"""
+"""The host service's own control-plane calls: a claim, the wait between claims, a hand-back."""
 
 from __future__ import annotations
 
@@ -26,31 +13,20 @@ from cloud_agent_host.logging_utils import get_logger
 
 logger = get_logger(__name__)
 
-#: Added to a wait's own timeout for the client's, so the control plane always
-#: answers first.
 _WORK_WAIT_GRACE_S = 10.0
 
 
-#: The longest a refused claim waits before the next. A refusal that persists
-#: (a control plane missing its sandbox manager credential, a database down)
-#: is one an operator has to fix; asking every tick until then only fills the
-#: control plane's access log, and once a minute still notices the fix soon.
+#: A refusal that persists is one an operator has to fix; once a minute still
+#: notices the fix soon.
 CLAIM_REFUSAL_BACKOFF_CAP_S = 60.0
 
 
 class ClaimRefusals:
     """How long to wait after each refused claim, and what to report about it.
 
-    A claim the control plane answers with an error status, a 503 above all,
-    is not "nothing to do": the queue may hold work that no host can take
-    until the cause is fixed. The loop used to print the bare HTTP status and
-    ask again after one tick, so a control plane that refused every claim for
-    a day answered thousands of them while the host's log never said why. This
-    keeps the reason the control plane gave, reports it once each time it
-    changes, and doubles the wait from one tick up to
-    :data:`CLAIM_REFUSAL_BACKOFF_CAP_S`, or waits as long as its
-    ``Retry-After`` asks, within the same cap. Any answer that is not a refusal
-    resets it.
+    The control plane's reason is reported once each time it changes, and the
+    wait doubles from one tick up to the cap, or follows ``Retry-After`` within
+    it. Any answer that is not a refusal resets it.
     """
 
     def __init__(self, tick_s: float, *, cap_s: float = CLAIM_REFUSAL_BACKOFF_CAP_S) -> None:
@@ -86,11 +62,7 @@ class ClaimRefusals:
 
 
 def claim_refusal_reason(response: httpx.Response) -> str:
-    """The status and the control plane's own reason for a refused claim.
-
-    The API answers ``{"detail": {"error": {"type", "message"}}}`` or a plain
-    ``{"detail": "..."}``; anything else is reported by its status alone.
-    """
+    """The status and the control plane's own reason for a refused claim."""
     status = f"{response.status_code} {response.reason_phrase}".strip()
     try:
         detail = response.json().get("detail")
@@ -117,19 +89,10 @@ def _retry_after_seconds(response: httpx.Response) -> float | None:
 
 
 class WorkWait(NamedTuple):
-    """A wait's answer: the token for the next wait, and what it said of environment runs."""
+    """A wait's answer: the token for the next wait, and the newest untaken environment run's."""
 
     token: str
-    #: The newest environment run announced that no claim has taken, as the
-    #: control plane's token for it; ``None`` when none waits.
     environment: str | None = None
-
-
-def _post(client: httpx.Client | None, url: str, **kwargs: Any) -> httpx.Response:
-    """POST on ``client``, or on a connection opened for this request alone."""
-    if client is None:
-        return httpx.post(url, **kwargs)
-    return client.post(url, **kwargs)
 
 
 def claim_payload(
@@ -139,35 +102,26 @@ def claim_payload(
     worker_id: str,
     lease_ttl: float,
     attestation: dict[str, Any] | None = None,
-    client: httpx.Client | None = None,
+    client: httpx.Client,
 ) -> dict[str, Any] | None:
     """Claim the next queued job and return the control plane's raw answer.
 
-    The host service hands this document to the child that will run the turn,
-    unread beyond the few fields it needs to account for the claim. Parsing it
-    into a :class:`ClaimedJob` is the child's job, in the process that will
-    actually use the credentials it carries.
-
-    ``client`` is the host service's keep-alive client; without one the claim
-    opens a connection for itself.
+    The child that runs the turn parses it, in the process that uses the
+    credentials it carries.
     """
     payload: dict[str, Any] = {"worker_id": worker_id, "lease_ttl_seconds": lease_ttl}
     if attestation:
         payload["attestation"] = attestation
     try:
-        response = _post(
-            client,
+        response = client.post(
             f"{base_url.rstrip('/')}/v1/agent/worker/claim",
             json=payload,
             headers={"Authorization": f"Bearer {host_credential}"},
             timeout=30.0,
         )
     except httpx.TransportError as exc:
-        # Tagged at the one place where "the gateway is unreachable" also means
-        # "no job was claimed". The same error from a later call — an event, an
-        # group snapshot, a terminal transition — happens with an attempt already
-        # running, and reporting *that* as an unreached gateway would hide the
-        # job an operator has to go look at.
+        # Tagged here, the one place where an unreachable gateway also means that
+        # no job was claimed.
         raise ClaimUnreachable(str(exc)) from exc
     response.raise_for_status()
     body = response.json()
@@ -180,18 +134,14 @@ def wait_for_work(
     host_credential: str,
     since: str | None,
     timeout_s: float,
-    client: httpx.Client | None = None,
+    client: httpx.Client,
 ) -> WorkWait:
     """Wait until the control plane says there may be work, and return its answer.
 
-    Answers at once when ``since`` is stale and at the latest after
-    ``timeout_s``; the host claims after either. ``client`` is the one the
-    claims use, so the claim after a wait goes out on the connection the wait
-    held open.
+    Answers at once when ``since`` is stale and at the latest after ``timeout_s``.
     """
     try:
-        response = _post(
-            client,
+        response = client.post(
             f"{base_url.rstrip('/')}/v1/agent/worker/wait",
             json={"since": since, "timeout_seconds": timeout_s},
             headers={"Authorization": f"Bearer {host_credential}"},
@@ -213,24 +163,15 @@ def release_turn(
     worker_token: str,
     job_id: str,
     reason: str,
-    client: httpx.Client | None = None,
+    client: httpx.Client,
 ) -> bool:
-    """Hand a claimed turn back to the queue, having proved it never began.
+    """Hand a claimed turn back to the queue; whether it went back.
 
-    Called only where this host can show the turn was not started — the child
-    could not be spawned, or exited without taking delivery. The control plane
-    checks the same thing from its own side and refuses otherwise, so a host
-    that is wrong about it cannot requeue work that ran.
-
-    Returns whether the turn went back. ``False`` is not an error path worth
-    retrying: the lease is the backstop it always was, and a turn this call
-    could not release is one the control plane has already decided about.
-    ``client`` is the host service's keep-alive client, which sends this
-    turn's own token with this request alone.
+    Called only where this host can show the turn never began, which the control
+    plane checks from its own side. A turn not released is left to its lease.
     """
     try:
-        response = _post(
-            client,
+        response = client.post(
             f"{base_url.rstrip('/')}/v1/agent/worker/jobs/{job_id}/release",
             json={"reason": reason},
             headers={"Authorization": f"Bearer {worker_token}"},

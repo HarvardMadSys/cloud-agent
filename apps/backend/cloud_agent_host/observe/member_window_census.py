@@ -1,20 +1,12 @@
 """One member execution window, as the shared-session supervisor holds it.
 
-A window belongs to exactly one activation: it opens on the turn's observation
-fence and ends with the turn. Everything the supervisor keeps for it lives
-here -- the handle and the sampler that drives it, the running accumulator and
-how far the journal has been read into it, the census and report sequences, the
-checkpoint cadence, and the checkpoint waiting to be forwarded. Dropping the
-window is therefore one assignment, made wherever the supervisor drops the
-turn's observer cursor, so nothing it keeps for one window reaches the next.
-
-The supervisor keeps the lock, the member lookup and the turn boundary; this
-module answers only for the window itself.
+It opens on the turn's observation fence and ends with the turn. Everything the supervisor keeps for
+it lives here, so dropping the window is one assignment and nothing reaches the next one. The
+supervisor keeps the lock, the member lookup and the turn boundary.
 """
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import time
 from dataclasses import dataclass, replace
@@ -31,28 +23,10 @@ from cloud_agent_host.observe.member_resources import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cloud_agent_host.container.chat_sandbox_observation import GuestObserverMixin
     from cloud_agent_host.observe.guest_observer import GuestObservation, GuestObserverCursor
 
 #: The supervisor's logger, so these records keep the name operators filter on.
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
-
-
-def window_boot_id(manager: GuestObserverMixin, spec: Any, cursor: Any) -> str:
-    """The boot every instance key in one window is stamped with.
-
-    The cursor carries it when the observer could report one. Falling back
-    to asking the manager keeps a window whose guest could not answer from
-    keying every thread under an empty boot, which would let two boots' task
-    numbers collide.
-    """
-    from_cursor = getattr(cursor, "guest_boot_id", "") or ""
-    if from_cursor:
-        return from_cursor
-    try:
-        return manager.guest_boot_id(spec) or ""
-    except Exception:
-        return ""
 
 
 @dataclass(eq=False)
@@ -61,29 +35,20 @@ class MemberWindow:
 
     handle: MemberWindowHandle
     sampler: MemberWindowSampler
-    #: This window's cumulative measurement, kept across journal reads so a
-    #: checkpoint describes the same counters the final report will.
     accumulator: WindowAccumulator
     checkpoints: CheckpointSchedule
-    #: How far the window's journal has been read. Only the offset is kept:
-    #: the accumulator carries identity between slices, so retaining every byte
-    #: read would grow without bound and re-parse it all on each checkpoint.
+    #: How far the window's journal has been read.
     journal_offset: int
     #: The number of the last census the sampler took.
     census_seq: int = 0
-    #: The last ``report_seq`` this window handed out. It is separate from the
-    #: census counter because both keep moving: the sampler ticks while a
-    #: closing census is in flight, so a final report that derived its sequence
-    #: from the census counter could come out below a checkpoint that was
-    #: produced in between -- and the store rejects a lower sequence, which
-    #: would leave a normally completed turn stored as still collecting.
+    #: The last ``report_seq`` handed out, apart from ``census_seq``: censuses tick while a closing
+    #: one is in flight, and the store rejects a final report whose sequence is below a
+    #: checkpoint's.
     report_seq: int = 0
     #: When this window's next census is due, on the supervisor's clock.
     next_census_mono: float = 0.0
-    #: The newest checkpoint the sampler produced and the turn has not
-    #: forwarded yet. It goes with the window: a checkpoint that names this
-    #: window's measurement must never reach the next turn's attempt, whose
-    #: record the first snapshot it accepts would claim for this window.
+    #: The newest checkpoint the turn has not forwarded yet. It must never reach the next turn's
+    #: attempt, which would claim that attempt's record for this window.
     pending_checkpoint: dict[str, Any] | None = None
 
     @classmethod
@@ -92,27 +57,22 @@ class MemberWindow:
         handle: MemberWindowHandle,
         sampler: MemberWindowSampler,
         *,
-        cursor: GuestObserverCursor | None,
-        boot_id: str,
         checkpoint_interval_s: float,
     ) -> MemberWindow:
         """The census state of a window admitted with its turn."""
+        cursor = handle.cursor
         return cls(
             handle=handle,
             sampler=sampler,
             accumulator=WindowAccumulator(
                 uid=handle.uid,
                 measurement_id=handle.measurement_id,
-                opened_guest_mono_ns=(getattr(cursor, "guest_mono_ns", 0) or 0),
-                boot_id=boot_id,
+                opened_guest_mono_ns=cursor.guest_mono_ns,
+                boot_id=cursor.guest_boot_id,
             ),
             checkpoints=CheckpointSchedule(interval_s=checkpoint_interval_s),
-            # The journal read fence starts at the window's opening cursor,
-            # not at zero and not at where a previous window stopped: the
-            # observer may have rotated the journal before this window began,
-            # and a stale offset would sit behind that fence and silence every
-            # later census read for this member.
-            journal_offset=getattr(cursor, "offset", 0) or 0,
+            # The window's own fence: the observer may have rotated the journal before it.
+            journal_offset=cursor.offset,
         )
 
     def duration_ms(self) -> int:
@@ -122,8 +82,7 @@ class MemberWindow:
     def census_due(self, now: float) -> int | None:
         """The number of the census due at ``now``, or None when none is.
 
-        A window whose opening census never landed has no baseline, and later
-        cycles cannot give it one, so it is never censused again.
+        A window whose opening census never landed has no baseline and is never censused again.
         """
         if not self.handle.baseline_taken or now < self.next_census_mono:
             return None
@@ -137,33 +96,19 @@ class MemberWindow:
         spec: Any,
         cursor: GuestObserverCursor,
     ) -> int:
-        """Fold this window's journal, read so far, into its accumulator.
+        """Fold this window's unread journal into its accumulator; return how many cycles it held.
 
-        The slice read is the new tail only -- re-reading the whole journal at
-        every checkpoint for the length of a turn would be wasteful -- but it is
-        handed on top of what was read before, because identity has to be
-        derived from the whole history rather than from whichever slice a
-        record landed in.
-
-        A read that raises leaves the offset, so the next call reads the same
-        bytes. A slice that was read but cannot be folded is skipped, logged
-        and counted as a gap: folding the same bytes again would fail again.
+        A read that raises leaves the offset, so the next call reads the same bytes. A slice that
+        was read but cannot be folded is skipped, logged and counted as a gap.
         """
         scoped = replace(cursor, offset=self.journal_offset)
         payload, new_offset = read(spec, scoped)
-        # A journal read can catch the observer mid-write, and the tail of such
-        # a read is half a record. Advancing past it would lose that cycle for
-        # good and leave nothing in the accounting to say so, so the offset
-        # stops at the last complete line and the partial tail is read again
-        # once the writer has finished it.
+        # A read can catch the observer mid-write. The offset stops at the last complete line, so
+        # the partial tail is read again once the writer has finished it.
         complete = payload.rfind(b"\n") + 1
         self.journal_offset = new_offset - (len(payload) - complete)
         try:
-            return self.accumulator.consume(
-                payload[:complete],
-                boot_id=cursor.guest_boot_id,
-                upto_offset=self.journal_offset,
-            )
+            return self.accumulator.consume(payload[:complete])
         except Exception:
             logger.warning(
                 "member window journal slice skipped for %s",
@@ -177,11 +122,7 @@ class MemberWindow:
             return 0
 
     def checkpoint_seq(self) -> int | None:
-        """The report sequence of a checkpoint due now, or None when none is.
-
-        The schedule owns the cadence, so a caller may ask on any poll and only
-        the interval's end produces a report.
-        """
+        """The report sequence of a checkpoint due now, or None when none is."""
         if not self.handle.baseline_taken or not self.checkpoints.due():
             return None
         self.checkpoints.mark_sent()
@@ -189,14 +130,8 @@ class MemberWindow:
         return self.report_seq
 
     def collecting_snapshot(self, report_seq: int, *, duration_ms: int) -> dict[str, Any]:
-        """The counters this window has been credited with so far.
-
-        Built from the running accumulator rather than a fresh reducer, so a
-        checkpoint describes the same measurement the final report will, with
-        the window still open.
-        """
+        """The counters this window has been credited with so far."""
         snapshot = self.accumulator.snapshot(
-            state="collecting",
             duration_ms=duration_ms,
             report_seq=report_seq,
             open_scan_ms=self.handle.open_scan_ms,
@@ -205,17 +140,13 @@ class MemberWindow:
         return snapshot
 
     def freeze(self, observation: GuestObservation, sequence: int) -> dict[str, Any] | None:
-        """Close the window and reduce it into the reported snapshot.
+        """Close the window and reduce it into the reported snapshot, or None if it was not measured.
 
-        Every failure here degrades to "not measured" rather than raising: a
-        turn whose resources could not be counted is still a turn that ran,
-        and observation must never be able to fail the user's work.
+        Never raises: observation must not fail the user's work.
         """
         if not self.handle.baseline_taken:
-            # The opening census never landed, so this window has no baseline.
-            # Reducing it would report the member's whole session as this
-            # turn's work, which is exactly the attribution this design
-            # refuses to make.
+            # Without a baseline, reducing would report the member's whole session as this turn's
+            # work.
             self.close()
             return None
         close_started = time.monotonic()
@@ -227,12 +158,11 @@ class MemberWindow:
             snapshot = reduce_window(
                 uid=self.handle.uid,
                 measurement_id=self.handle.measurement_id,
-                boot_id=getattr(cursor, "guest_boot_id", "") or "",
+                boot_id=cursor.guest_boot_id,
                 samples=observation.window_samples,
                 journal_payload=observation.journal_payload,
-                opened_guest_mono_ns=getattr(cursor, "guest_mono_ns", 0) or 0,
+                opened_guest_mono_ns=cursor.guest_mono_ns,
                 lost_events=observation.lost_events,
-                state="final",
                 duration_ms=duration_ms,
                 report_seq=sequence,
                 open_scan_ms=self.handle.open_scan_ms,
@@ -253,6 +183,5 @@ class MemberWindow:
             return None
 
     def close(self) -> None:
-        """Stop the observer tracking this window; a helper that cannot answer is ignored."""
-        with contextlib.suppress(Exception):
-            self.sampler.close(self.handle)
+        """Stop the observer tracking this window."""
+        self.sampler.close(self.handle)

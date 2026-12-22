@@ -16,11 +16,10 @@ if TYPE_CHECKING:
 def report_refused_start_models(
     control: ControlPlane, job: ClaimedJob, error: SandboxManagerError
 ) -> None:
-    """Report the models a failed resident start carried, ahead of the failure ending the turn.
+    """Report the models a CLI listed before it refused this turn's.
 
-    A CLI that listed its owner's models and then refused the turn's (one
-    their plan lacks) never started a turn to report them in, so the owner
-    would be offered the same refused defaults again. Only on a subscription.
+    Such a CLI never starts a turn to report them in, so its owner would be
+    offered the same refused defaults again.
     """
     subscription = job.model_connection is not None and job.model_connection.subscription
     if subscription and error.listed_models:
@@ -34,6 +33,3 @@ def report_refused_start_models(
                 },
             )
         )
-
-
-__all__ = ["report_refused_start_models"]

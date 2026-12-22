@@ -609,7 +609,7 @@ class SandboxManagerClient:
     async def resume_settled_terminals(self, workspace_id: str, *, job_id: str) -> dict[str, Any]:
         """Authoritatively resume terminals after the job can no longer retry."""
         return await self._request(
-            "POST", workspace_id, "terminals/resume-settled", json={"job_id": job_id}, timeout=60
+            "POST", workspace_id, "terminals/resume", json={"job_id": job_id}, timeout=60
         )
 
     async def stream_terminal(

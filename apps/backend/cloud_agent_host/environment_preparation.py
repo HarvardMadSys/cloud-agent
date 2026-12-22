@@ -26,20 +26,13 @@ if TYPE_CHECKING:
     from cloud_agent_shared.environment import BoundEnvironment
 
 
-# Running output is useful for status, but a durable receipt is a recovery
-# checkpoint rather than a terminal stream. The status API polls on the same
-# order of cadence, while transitions and final output are still saved below
-# without delay.
+# A running receipt is a recovery checkpoint, not a terminal stream; transitions and final
+# output are saved without delay.
 RUNNING_PROGRESS_INTERVAL_S = 5.0
 
 
 def step_state(result: SetupResult, cancel: threading.Event | None) -> str:
-    """Name the state an environment script's finished step is recorded in.
-
-    Cancelling the preparation or test run kills its script, which run_setup
-    then reports as stopped (130): the step was cancelled. A timeout, and any
-    nonzero exit of the script's own, 130 included, failed.
-    """
+    """The state a finished step is recorded in; a script stopped by ``cancel`` exits 130."""
     if result.exit_code == 0:
         return "succeeded"
     if result.exit_code == 130 and cancel is not None and cancel.is_set():
@@ -52,12 +45,7 @@ def runs_no_script(
 ) -> bool:
     """Whether preparing exactly this container runs none of the environment's scripts.
 
-    ``receipt`` is this container's (:meth:`EnvironmentPreparation.status`).
-    Its installation is done and no update is pending, so neither runs, and
-    the start script is empty or skipped for this turn: preparation then only
-    makes the shared tool home and records the start. Both receipt facts stay
-    true for the container's life once true: installation is never undone,
-    and an update becomes pending only while installation is not yet done.
+    Both facts of its ``receipt`` hold for the container's life once true.
     """
     return (
         receipt.get("container_id") == container_id
@@ -70,12 +58,8 @@ def runs_no_script(
 def prepared_in(receipt: dict[str, Any], inspection: Any) -> bool:
     """Whether ``receipt`` prepared exactly the boot ``inspection`` saw running.
 
-    :meth:`EnvironmentPreparation.status` answers from an inspection it keeps
-    for 15 s, stopped or not, so its ``ready`` can still name the boot before
-    a start made since: a status read just before a restart would make the new
-    boot look prepared, and its start script would never run. Only an
-    inspection taken after the start says which boot is running now.
-    :meth:`EnvironmentPreparation.prepare` records no boot without its identity.
+    :meth:`EnvironmentPreparation.status` answers from an inspection up to 15 s old, so its
+    ``ready`` can name the boot before a restart; ``inspection`` must be newer than the start.
     """
     return bool(
         inspection.running
@@ -98,9 +82,7 @@ def run_step(
 ) -> SetupResult:
     """Run one environment script in ``/workspace`` as ``step``.
 
-    The step keeps the last 64 KiB of the script's output, and ``on_output``
-    is called with it after each chunk. Once the script ends, the step holds
-    its state, exit code and duration.
+    The step keeps the last 64 KiB of output and is passed to ``on_output`` at each chunk.
     """
 
     def output(chunk: str) -> None:
@@ -171,7 +153,6 @@ class EnvironmentPreparation:
         """Run installation once and startup once per actual Docker boot."""
         from cloud_agent_host.environment_process import prepare_tool_home
 
-        # Create shared package directories even when both scripts are empty.
         prepare_tool_home(backend.manager, backend.spec, 30000)
         inspection = backend.manager.inspect(backend.spec.container_name)
         if inspection is None or not inspection.running:
@@ -211,9 +192,7 @@ class EnvironmentPreparation:
                         "output": "",
                         "detail": "Startup explicitly skipped for this turn",
                     }
-                    receipt["steps"] = [
-                        s for s in receipt["steps"] if s.get("phase") != "start"
-                    ] + [skipped]
+                    self._put_step(receipt, skipped)
                     self._save(path, receipt)
                     if callback:
                         callback(dict(skipped))
@@ -248,6 +227,10 @@ class EnvironmentPreparation:
             return bool(receipt.get("setup_done"))
         return bool(receipt.get("start_done") and receipt.get("boot_id") == boot_id)
 
+    @staticmethod
+    def _put_step(receipt: dict[str, Any], step: dict[str, Any]) -> None:
+        receipt["steps"] = [s for s in receipt["steps"] if s["phase"] != step["phase"]] + [step]
+
     def _run_phase(
         self,
         backend: RetainedChatBackend,
@@ -264,30 +247,26 @@ class EnvironmentPreparation:
         callback: Callable[[dict[str, Any]], None] | None,
         cancel: threading.Event | None,
     ) -> None:
-        """Run one phase's script and record its step, failing on a non-zero exit.
-
-        The caller holds the receipt's file lock.
-        """
+        """Run one phase's script under the receipt's lock, failing on a non-zero exit."""
         step: dict[str, Any] = {
             "phase": phase,
             "state": "running",
             "output": "",
             "duration_seconds": 0,
         }
-        receipt["steps"] = [s for s in receipt["steps"] if s.get("phase") != phase] + [step]
-
+        self._put_step(receipt, step)
         self._save(path, receipt)
-        last_saved = [time.monotonic()]
+        started = last_saved = time.monotonic()
 
-        def output(step: dict[str, Any], last_saved: list[float] = last_saved) -> None:
+        def output(step: dict[str, Any]) -> None:
+            nonlocal last_saved
             now = time.monotonic()
-            if now - last_saved[0] >= RUNNING_PROGRESS_INTERVAL_S:
+            if now - last_saved >= RUNNING_PROGRESS_INTERVAL_S:
                 self._save(path, receipt)
-                last_saved[0] = now
+                last_saved = now
             if callback:
                 callback(dict(step))
 
-        started = time.monotonic()
         try:
             result = run_step(
                 backend,
@@ -336,11 +315,9 @@ class EnvironmentPreparation:
     ) -> None:
         """Count an installation this container's layer already holds as done.
 
-        This host has no record of the container: it was just created from an
-        installation snapshot, or restored from a checkpoint here. The
-        root-only marker says which installation the layer holds; the same
-        fingerprint means the same script and setup values. A snapshot was
-        built for another workspace, so its update script still runs here.
+        The container was created from an installation snapshot or restored from a checkpoint.
+        The same fingerprint means the same script and setup values. A snapshot was built for
+        another workspace, so its update script still runs here.
         """
         try:
             raw = backend.manager.read_environment_setup_marker(
@@ -368,7 +345,7 @@ class EnvironmentPreparation:
             ),
             **({"snapshot_id": snapshot_id} if isinstance(snapshot_id, str) else {}),
         }
-        receipt["steps"] = [s for s in receipt["steps"] if s.get("phase") != "setup"] + [step]
+        EnvironmentPreparation._put_step(receipt, step)
         receipt["setup_done"] = True
         receipt["update_pending"] = from_snapshot
         if callback:
@@ -430,11 +407,6 @@ class EnvironmentPreparation:
 
     @staticmethod
     def _save(path: Path, receipt: dict[str, Any]) -> None:
-        # The receipt follows scripts with side effects. Once replacement
-        # succeeds, a directory-sync error must not report the script as failed
-        # and invite a replay; attempt the sync without changing that outcome.
-        atomic_replace_bytes(
-            path,
-            json.dumps(receipt).encode(),
-            directory_sync="best_effort",
-        )
+        # The receipt follows scripts with side effects: a directory-sync error must not
+        # report the script as failed and invite a replay.
+        atomic_replace_bytes(path, json.dumps(receipt).encode(), directory_sync="best_effort")

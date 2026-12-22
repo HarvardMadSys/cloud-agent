@@ -29,9 +29,9 @@ from cloud_agent.api.environments import RuntimeRefreshInput, refresh_runtime_en
 from cloud_agent.goals.controller import _check_access
 from cloud_agent.memory.agent_memory import claim_agent_memories as _claim_agent_memories
 from cloud_agent_host.container.sandbox import ProcessBackend
-from cloud_agent_host.manager_api.workspace_commands import _run_git, _run_git_metadata
 from cloud_agent_host.turn import source_preparation
 from cloud_agent_host.turn.source_preparation import prepare_temporary_worktree
+from cloud_agent_host.workspace_git import run_git, run_git_metadata
 from cloud_agent_shared.git.temporary_workspace import (
     TEMPORARY_WORKSPACE_BASE_SHA,
 )
@@ -98,8 +98,8 @@ def test_the_changes_leave_out_caches_and_installed_dependencies(tmp_path, monke
         (workspace / name).write_text("x\n")
     backend = ProcessBackend(acknowledged_unsafe=True)
 
-    metadata = _run_git_metadata(backend, workspace, TEMPORARY_WORKSPACE_BASE_SHA)
-    view = _run_git(backend, workspace, TEMPORARY_WORKSPACE_BASE_SHA)
+    metadata = run_git_metadata(backend, workspace, TEMPORARY_WORKSPACE_BASE_SHA)
+    view = run_git(backend, workspace, TEMPORARY_WORKSPACE_BASE_SHA)
 
     assert sorted(change["path"] for change in metadata["changes"]) == sorted(written)
     assert metadata["change_count"] == len(written)
@@ -114,7 +114,7 @@ def test_the_runner_builds_a_temporary_workspace_instead_of_cloning(monkeypatch)
     """No clone and no output branch: the import carries the empty repository on main."""
     monkeypatch.setattr(source_preparation, "prepare_worktree", _refuse_clone)
     monkeypatch.setattr(source_preparation, "checkout_output_branch", _refuse_clone)
-    prefetch = source_preparation._prefetch_retained_source(job=_TEMPORARY_JOB, uid=1000, gid=1000)
+    prefetch = source_preparation.GitSourcePrefetch(job=_TEMPORARY_JOB, uid=1000, gid=1000)
     imported: list[bytes] = []
     manager = Mock()
     manager.import_archive.side_effect = lambda _spec, _path, archive: imported.append(

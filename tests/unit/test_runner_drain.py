@@ -1,15 +1,4 @@
-"""SIGTERM finishes the job in hand instead of killing it.
-
-Docker sends SIGTERM to replace a container, and Python's default handler
-terminates the process. The runner only ever caught ``KeyboardInterrupt``,
-which is SIGINT — so every ``docker compose up -d`` that recreated a runner
-abandoned whatever job it was running.
-
-That was survivable while deploys were occasional and manual. Since CD it
-happens on every merge to dev, and it did: the first real job on this
-deployment lost its first attempt to a deploy that landed a minute after it
-started, and only the lease reaper noticed.
-"""
+"""SIGTERM finishes the job in hand instead of killing it."""
 
 from __future__ import annotations
 
@@ -21,17 +10,7 @@ import textwrap
 
 
 def test_sigterm_during_preflight_does_not_kill_the_turn_child() -> None:
-    """A deploy may arrive before the child answers the handover pipe.
-
-    That window used to have Python's default SIGTERM action, so a slow
-    preflight followed by a graceful runner drain could still kill the child
-    with ``-15`` and strand its claimed lease.
-
-    Run it in a child, because installing a SIGTERM handler in the test process
-    and sending it a signal is a good way to lose a test runner. The child
-    prints what it saw, and its exit code is the thing that used to be wrong:
-    a process killed by SIGTERM exits ``-15``.
-    """
+    """A deploy may arrive before the child answers the handover pipe."""
     program = textwrap.dedent(
         """
         import io, os, signal, sys, time
@@ -83,13 +62,7 @@ def test_sigterm_during_preflight_does_not_kill_the_turn_child() -> None:
 
 
 def test_sigint_is_left_alone() -> None:
-    """Ctrl-C still means now.
-
-    Turning an interactive interrupt into a several-minute wait for a job to
-    end would be its own surprise, and the two signals arrive from different
-    people: SIGTERM from docker, which is already waiting out its grace
-    period, and SIGINT from somebody at a keyboard.
-    """
+    """Ctrl-C still means now."""
     from cloud_agent_host.service import runner_stop
 
     before = signal.getsignal(signal.SIGINT)

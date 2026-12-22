@@ -1,10 +1,4 @@
-"""Run explicitly selected CLI plugins' installers inside private sandbox members.
-
-The bounded runner and the locked installer preamble every CLI's installer
-shares: Claude's (:mod:`cloud_agent_host.runtimes.claude.plugins`), Codex's
-(:mod:`cloud_agent_host.runtimes.codex.plugins`), and the npm installer pi,
-OpenCode and Kilo share (:mod:`cloud_agent_host.member_setup.other_plugins`).
-"""
+"""Run explicitly selected CLI plugins' installers inside private sandbox members."""
 
 from __future__ import annotations
 
@@ -40,8 +34,8 @@ def run_plugin_command(
         spec,
         argv,
         env=env,
-        # The installers' CLIs run in the shared workspace, so each installer
-        # is isolated Python (-I), which never imports the workspace's modules.
+        # The installers' CLIs run in the shared workspace, whose modules isolated
+        # Python (-I) never imports.
         workdir=CHAT_WORKDIR,
         user_uid=MEMBER_UID_BASE + slot_id,
         user_gid=manager.backend.gid,
@@ -92,11 +86,8 @@ def run_plugin_command(
         output.close()
 
 
-#: How a member's installer for Claude or Codex begins. It checks that the
-#: state directory ``config`` (argv 1) is the member's own, reads ``plugins``
-#: (argv 2), defines bounded ``read_json`` and atomic ``write_json`` receipts,
-#: and takes an exclusive lock on the directory. ``@DIRECTORY@`` and
-#: ``@RECEIPT@`` name the directory and its receipts in errors.
+#: How a member's installer for Claude or Codex begins: argv is the member's own
+#: state directory and the plugins, as JSON.
 _INSTALLER_PREAMBLE = r"""
 import fcntl
 import json
@@ -146,17 +137,6 @@ with os.fdopen(lock_fd, 'r+') as lock:
 
 
 def member_installer(*, directory: str, receipt: str, locked: str) -> str:
-    """The installer script: the shared preamble, then ``locked`` under the lock.
-
-    ``locked`` is written at the left margin; it is indented into the lock's
-    block here.
-    """
+    """The installer script: the shared preamble, then ``locked`` under the lock."""
     preamble = _INSTALLER_PREAMBLE.replace("@DIRECTORY@", directory)
     return preamble.replace("@RECEIPT@", receipt) + textwrap.indent(locked, "    ")
-
-
-__all__ = [
-    "PLUGIN_INSTALL_TIMEOUT_S",
-    "member_installer",
-    "run_plugin_command",
-]

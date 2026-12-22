@@ -1,9 +1,4 @@
-"""One retained chat container presented through the runner's sandbox contract.
-
-:class:`RetainedChatBackend` lets runtime parsing, setup, patch building and
-Agent CLI drivers execute with ``docker exec`` in a container
-:class:`~cloud_agent_host.container.chat_sandbox.ChatSandboxManager` owns.
-"""
+"""One retained chat container presented through the runner's sandbox contract."""
 
 from __future__ import annotations
 
@@ -31,20 +26,13 @@ if TYPE_CHECKING:
     from cloud_agent_shared.operation_profiling import StageObserver
 
 
-#: How long a turn's commands rely on a proof that the group bridge is in
-#: place before checking again: the minute the host guard already trusts its
-#: own last verification for.
+#: How long a turn's commands rely on a proof that the group bridge is in place: as long as the host
+#: guard trusts its own last verification.
 TURN_NETWORK_PROOF_S = GUARD_RECHECK_S
 
 
 class RetainedChatBackend(SandboxBackend):
-    """Present one retained container through the runner's sandbox contract.
-
-    This adapter is what lets runtime parsing, setup, patch building and Agent
-    CLI drivers execute with ``docker exec``. It never interprets a host
-    ``workdir`` or ``state_dir``: both canonical paths already live in the
-    container writable layer.
-    """
+    """Run runtime parsing, setup, patch building and Agent CLIs through ``docker exec``."""
 
     name = "retained-container"
 
@@ -59,22 +47,11 @@ class RetainedChatBackend(SandboxBackend):
         self.spec = spec
         self.image = spec.sandbox_image_digest or manager.backend.image
         self.runtime = manager.backend.runtime
-        # Monotonic time the group bridge was last proved, for a turn's or a
-        # workspace operation's backend; ``None`` checks before every command.
+        # Monotonic time the group bridge was last proved; ``None`` checks before every command.
         self._network_proved_at = network_proved_at
 
-    @property
-    def provides_isolation(self) -> bool:
-        """Report the retained container as the outer execution boundary."""
-        return True
-
-    @property
-    def is_vm_isolated(self) -> bool:
-        """Mirror whether the underlying container runtime uses a guest VM."""
-        return self.manager.backend.is_vm_isolated
-
     def sandbox_metadata(self) -> dict[str, str]:
-        """Describe the retained lifecycle alongside backend isolation metadata."""
+        """Describe the retained lifecycle beside the backend's own metadata."""
         return {
             **self.manager.backend.sandbox_metadata(),
             "sandbox_lifecycle": "restartable",
@@ -119,13 +96,8 @@ class RetainedChatBackend(SandboxBackend):
     def require_network(self, *, observer: StageObserver | None = None) -> None:
         """Prove the container is on its guarded group bridge before running anything.
 
-        A turn's backend starts from the proof its activation made: the sandbox manager
-        checked exactly this when it acquired the turn, moments before. A
-        workspace operation's backend starts from its admission's proof the
-        same way. That proof, and each one this backend makes itself, stands for
-        :data:`TURN_NETWORK_PROOF_S`; a command after that, such as one after a
-        long setup script or at the end of a long turn, checks again. A backend
-        built without a proof checks before every command.
+        The activation's or admission's proof, and each one made here, stands for
+        :data:`TURN_NETWORK_PROOF_S`. A backend built without a proof checks before every command.
         """
         proved_at = self._network_proved_at
         if proved_at is not None and time.monotonic() - proved_at < TURN_NETWORK_PROOF_S:
@@ -153,7 +125,7 @@ class RetainedChatBackend(SandboxBackend):
     def spawn_environment_script(
         self, *, phase: str, script: str, env: dict[str, str]
     ) -> SandboxProcess:
-        """Give install, services and verification independent non-root identities."""
+        """Run an environment phase under its own non-root identity."""
         from cloud_agent_host.environment_process import EnvironmentProcess
 
         return EnvironmentProcess(self, phase=phase, script=script, env=env)
@@ -176,6 +148,3 @@ class RetainedChatBackend(SandboxBackend):
     def preflight(self) -> None:
         """Use the container backend checks without probing a host bind mount."""
         self.manager.backend.preflight()
-
-
-__all__ = ["TURN_NETWORK_PROOF_S", "RetainedChatBackend"]

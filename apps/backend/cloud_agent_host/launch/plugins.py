@@ -13,12 +13,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class PluginsFacet(LaunchFacet):
-    """The validated plugin list, fixed at process start.
-
-    Validation and installation depend on the CLI, so the launch validates
-    them and the transport factory installs them; this states only that a
-    changed list needs a new process.
-    """
+    """The validated plugin list, fixed at process start."""
 
     plugins: tuple[dict[str, str], ...]
 

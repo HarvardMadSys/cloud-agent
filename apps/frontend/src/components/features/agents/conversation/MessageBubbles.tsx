@@ -35,40 +35,28 @@ function MessageActionButton({
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="ui-focus-ring inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-secondary hover:bg-gray-100 dark:hover:bg-white/10 hover:text-foreground"
+      className="ui-focus-ring ui-press inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-secondary hover:bg-gray-100 dark:hover:bg-white/10 hover:text-foreground"
     >
       {children}
     </button>
   );
 }
 
-/**
- * Where a pointer can hover, the actions lift off the message's last line, so
- * the row they stood in leaves no gap under it. Touch has no hover: there they
- * keep their row.
- */
-const FLOATING =
-  '[@media(hover:hover)]:md:absolute [@media(hover:hover)]:md:bottom-1 [@media(hover:hover)]:md:right-0 [@media(hover:hover)]:md:mt-0 [@media(hover:hover)]:md:rounded-lg [@media(hover:hover)]:md:border [@media(hover:hover)]:md:border-border [@media(hover:hover)]:md:bg-surface [@media(hover:hover)]:md:shadow-sm';
-
 /** Actions stay visible on touch; hover and keyboard focus reveal them on desktop. */
 function MessageActions({
   align = 'start',
   className = '',
-  floating = false,
   children,
 }: {
   align?: 'start' | 'end';
   className?: string;
-  /** Drawn over the message's corner instead of in a row under it. */
-  floating?: boolean;
   children: ReactNode;
 }) {
   return (
     <div
-      data-floating={floating || undefined}
       className={`mt-1 flex flex-wrap gap-1 opacity-100 transition-opacity md:opacity-0 focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100 ${
         align === 'end' ? 'justify-end' : ''
-      } ${floating ? FLOATING : ''} ${className}`}
+      } ${className}`}
     >
       {children}
     </div>
@@ -87,7 +75,7 @@ function MessageContent({ text }: { text: string }) {
         aria-label={t('transcript.copyMessage')}
         title={t('transcript.copyMessage')}
         onClick={() => void copyMessage(text, t)}
-        className="ui-focus-ring inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-gray-500 transition-opacity hover:bg-gray-100 hover:text-gray-700 md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        className="ui-focus-ring ui-press inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700 md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       >
         <CopyIcon />
       </button>
@@ -99,21 +87,23 @@ export function AssistantMessage({
   text,
   extraActions,
   footer,
+  endsTurn = false,
   blockKey,
 }: {
   text: string;
   extraActions?: ReactNode;
   footer?: ReactNode;
+  /** The last message of a turn that has ended: Copy stands in the row under it. */
+  endsTurn?: boolean;
   /** Stable row identity, so a layout change never moves a reader off it. */
   blockKey?: string;
 }) {
   const t = useT();
-  // A message written between calls has only Copy, which lifts off its corner under the pointer: a
-  // row for it would leave a blank line under every sentence, and beside the text it would keep a
-  // reply's code and tables short of the column's edge.
-  const interim = !footer && !extraActions;
-  const actions = (
-    <MessageActions floating={interim}>
+  // A message written between calls has no actions: a row for Copy would leave a blank line under
+  // every sentence, and Copy floating over the text covered it.
+  const interim = !footer && !extraActions && !endsTurn;
+  const actions = interim ? null : (
+    <MessageActions>
       <MessageActionButton
         label={t('transcript.copyMessage')}
         onClick={() => void copyMessage(text, t)}

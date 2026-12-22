@@ -744,7 +744,7 @@ def test_a_census_in_flight_when_the_containers_last_window_closes_starts_no_hel
     census.start()
     try:
         assert reached.wait(10)
-        assert sampler.close(handle)[0]
+        sampler.close(handle)
         manager.finish_guest_observation(spec, cursor)
     finally:
         release.set()
@@ -785,12 +785,9 @@ def test_the_managers_shutdown_closes_every_census_channel_after_the_supervisor(
         incidents=SimpleNamespace(close=lambda: None),
         supervisor_start=SimpleNamespace(ready=True),
         supervisor=SimpleNamespace(
-            has_pending_archive_work=lambda: False,
             close=lambda: events.append("supervisor.close"),
         ),
-        archive_service=None,
         archive_controller=None,
-        archive_boundary=None,
         retained_manager=manager,
     )
 
@@ -798,7 +795,7 @@ def test_the_managers_shutdown_closes_every_census_channel_after_the_supervisor(
         sandbox_manager._shut_down(
             SimpleNamespace(state=SimpleNamespace()),  # type: ignore[arg-type]
             context,  # type: ignore[arg-type]
-            archive_boundary_started=False,
+            archive_started=False,
             terminals_started=False,
             resource_collector=None,
         )

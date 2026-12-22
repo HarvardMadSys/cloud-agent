@@ -1,13 +1,4 @@
-"""What the host service hands each turn's child, and what the child does with it.
-
-The child starts from the host's runtime verdict and the host's own verification
-of the network rules, passed on its stdin after the claim's underscore keys are
-stripped, so a claim can never supply either. The child then checks only what
-is its own -- Docker's version and the relay network -- and starts no helper
-container; it declines a turn whose verification is missing, malformed or
-failed. One older than the window an activation trusts only means the child
-was slow to start, and the child checks the rules itself.
-"""
+"""What the host service hands each turn's child, and what the child does with it."""
 
 # ruff: noqa: F811 -- imported pytest fixtures remain parameters
 from __future__ import annotations
@@ -29,7 +20,7 @@ from tests.unit.test_runner_host_service import (
 
 from cloud_agent_host import runtime_qualification
 from cloud_agent_host.network.network_guard import VERIFICATION_KEY
-from cloud_agent_host.service import host_service, runner_stop
+from cloud_agent_host.service import host_service, runner_stop, turn_launch
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult
 from cloud_agent_host.turn import turn_child
 from cloud_agent_shared.egress import network_from_env
@@ -127,12 +118,7 @@ def test_a_child_with_the_hosts_verdict_checks_only_the_network(monkeypatch, ver
 
 
 def _child_docker(monkeypatch, kernel=None) -> list[list[str]]:
-    """Answer a turn child's Docker CLI as a healthy host would, recording each process.
-
-    A helper container, or the inspect that finds the helper's image, fails
-    unless ``kernel`` answers them: a child on a recent verification must not
-    need either.
-    """
+    """Answer a turn child's Docker CLI as a healthy host would, recording each process."""
     from types import SimpleNamespace
 
     from cloud_agent_host.container import sandbox as sandbox_mod
@@ -198,11 +184,7 @@ def _serve_child(monkeypatch, backend, payload: dict[str, Any]) -> tuple[int, st
 def test_a_child_declines_a_turn_without_a_sound_verification_of_the_rules(
     monkeypatch, rules, reason
 ):
-    """Before it accepts, and without a helper container of its own.
-
-    Only a child that declines hands its turn back unspent. One that accepted
-    and then found the rules unverified would strand the turn behind its lease.
-    """
+    """Before it accepts, and without a helper container of its own."""
     from cloud_agent_host.container.sandbox import ContainerBackend
 
     backend = ContainerBackend(image="sandbox", sandbox_network=_NETWORK)
@@ -224,14 +206,7 @@ def test_a_child_declines_a_turn_without_a_sound_verification_of_the_rules(
 def test_a_child_slow_to_start_checks_the_rules_itself_rather_than_decline(
     monkeypatch, caplog, check
 ):
-    """A sound verification that aged out before the child took it (#1006).
-
-    Nothing is wrong with the rules, so the child neither declines on it nor
-    trusts it. It makes the check every child made before the host handed its
-    own over: the inspect that finds the helpers' image, then the install and
-    read-back and the route read, five Docker processes in all. The turn is
-    accepted only if that check passes.
-    """
+    """A sound verification that aged out before the child took it (#1006)."""
     from tests.unit.test_network_guard import FakeNft
 
     from cloud_agent_host.container.sandbox import ContainerBackend
@@ -277,14 +252,7 @@ def test_a_child_slow_to_start_checks_the_rules_itself_rather_than_decline(
 def test_a_child_with_a_recent_verification_accepts_without_a_helper_container(
     monkeypatch, runtime
 ):
-    """The Docker version and the relay network are still the child's to check.
-
-    The rules' install and read-back, two helper containers, and the inspect
-    that finds the helpers' image are its host's: a runc child, like a Kata
-    child holding the host's runtime verdict, runs two Docker processes
-    before it accepts, where they used to run six and five. A runc child's
-    preflight asks Docker once both whether it answers and its versions.
-    """
+    """The Docker version and the relay network are still the child's to check."""
     from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend
 
     backend = ContainerBackend(
@@ -351,7 +319,7 @@ def test_only_this_host_can_hand_a_child_a_runtime_verdict_or_its_verification_o
         return "declined for the test"
 
     monkeypatch.setattr(subprocess, "Popen", popen)
-    monkeypatch.setattr(host_service, "read_handover", read)
+    monkeypatch.setattr(turn_launch, "read_handover", read)
     keys = (runtime_qualification.VERDICT_KEY, VERIFICATION_KEY)
     forged = {
         **_delivered_job(),
@@ -364,7 +332,7 @@ def test_only_this_host_can_hand_a_child_a_runtime_verdict_or_its_verification_o
     }
     # No qualification; one on a host without a verdict or network rules; one with both.
     for qualification in (None, Qualification({}), Qualification(proved)):
-        host_service._spawn_turn(
+        host_service.spawn_turn(
             forged,
             base_url="http://control",
             worker_id="runner-a",
@@ -404,7 +372,7 @@ def test_the_host_hands_each_turn_the_guard_its_startup_check_verified(service, 
         return LaunchResult(LAUNCH_STARTED, handle)
 
     monkeypatch.setattr(host_service, "claim_payload", claim)
-    monkeypatch.setattr(host_service, "_spawn_turn", spawn)
+    monkeypatch.setattr(host_service, "spawn_turn", spawn)
 
     host_service.run_forever(
         base_url="http://control", worker_id="runner-a", backend=backend, host="host-a"

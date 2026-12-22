@@ -1,3 +1,4 @@
+import { isActiveJobState } from '../conversationJob';
 import type { AgentEvent, AgentJob } from '../types';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
@@ -39,6 +40,14 @@ export function isLiveTranscript(
   selectedAttemptIsCurrent: boolean,
 ): boolean {
   return job.state === 'running' && selectedAttemptIsCurrent;
+}
+
+/** Whether the shown attempt is over. An earlier one is, even while the turn runs again. */
+export function hasEndedTranscript(
+  job: Pick<AgentJob, 'state'>,
+  selectedAttemptIsCurrent: boolean,
+): boolean {
+  return !(selectedAttemptIsCurrent && isActiveJobState(job.state));
 }
 
 /** The agent's closing record, which reads "Agent finished". */

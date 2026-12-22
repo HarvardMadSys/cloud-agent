@@ -1,29 +1,11 @@
 """A new chat's prepared workspace, kept for its next turn when none has settled.
 
-A chat's first turn clones its repository into the sandbox, then starts its
-CLI. When that turn ends before its prompt reaches the CLI (its agent is not
-signed in to its subscription, the owner pressed Stop, the runtime cannot
-start), nothing settles, so the chat's next turn is again a first turn. It used
-to reset the workspace and clone the same pinned commit again, which on a large
-repository was most of that turn's wait, though the tree was already there.
-
-So such a turn leaves a root-only marker in its container
-(``ArchiveMarkersMixin.read_prepared_workspace_marker``) naming what it
-prepared: the chat, the container, the repository, its pinned commit and
-branch, the setup script it ran, and the installation snapshot the container
-holds. The chat's next first turn, in that same container, takes the marker
-(reads and removes it) and keeps the workspace when every one of those is what
-it would prepare itself; otherwise it prepares the workspace as before.
-Only where no initial archive is kept: where one is, the tree is that
-archive's to recover (``_resolve_initial_archive``), and no marker is left.
-And only while the turn holds its lease: a turn that lost it leaves none.
-
-Why the tree can be kept: no turn has reached the CLI. A turn whose prompt was
-admitted either settles, after which the chat's turns are follow-ups that never
-prepare, or is marked lost with its sandbox; and only a turn that ends before
-admission leaves a marker. What is not the workspace is still reset, as before
-any first turn (``reset_unsettled_state`` with the workspace kept): the member
-homes a CLI started for the earlier turn left.
+A first turn that ends before its prompt reaches the CLI (no sign-in, a Stop, a
+CLI that cannot start) leaves a root-only marker in its container naming what
+it prepared. The chat's next first turn takes the marker and keeps the
+workspace when it would prepare exactly the same; no turn reached the CLI, so
+nothing in the tree is anyone's work. Where an initial archive is kept, the
+tree is that archive's to recover and no marker is left.
 """
 
 from __future__ import annotations
@@ -37,8 +19,6 @@ from cloud_agent_host.control_plane_client import _log_control_failure
 
 if TYPE_CHECKING:
     from cloud_agent_host.claimed_job import ClaimedJob
-    from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
-    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
     from cloud_agent_host.turn.shared_live_attempt import _SharedLiveAttempt
 
 _FORMAT = 1
@@ -65,81 +45,34 @@ def prepared_workspace_payload(
     ).encode("utf-8")
 
 
-def keep_prepared_workspace(
-    manager: ChatSandboxManager,
-    spec: ChatSandboxSpec,
-    job: ClaimedJob,
-    *,
-    container_id: str,
-    base_sha: str | None,
-    snapshot_id: str | None,
-) -> bool:
-    """Leave the marker for a first turn ending, unadmitted, with its workspace prepared.
-
-    Only for a pinned commit: a chat that named none takes the repository's
-    newest one each time it prepares. False when nothing was left.
-    """
-    if job.base_sha is None or base_sha != job.base_sha:
-        return False
-    payload = prepared_workspace_payload(
-        job, container_id=container_id, base_sha=base_sha, snapshot_id=snapshot_id
-    )
-    if len(payload) > PREPARED_WORKSPACE_MARKER_MAX_BYTES:
-        return False
-    manager.write_prepared_workspace_marker(spec, payload, expected_container_id=container_id)
-    return True
-
-
-def take_prepared_workspace(
-    manager: ChatSandboxManager,
-    spec: ChatSandboxSpec,
-    job: ClaimedJob,
-    *,
-    container_id: str,
-    snapshot_id: str | None,
-) -> bool:
-    """Whether a first turn keeps the workspace an earlier one left it; resets all else if so.
+def take_for(attempt: _SharedLiveAttempt) -> bool:
+    """Whether a first turn starts from the tree an unadmitted earlier one left it.
 
     Takes the marker either way, so a turn that goes on to admit its prompt
-    leaves none behind. False, with nothing changed, for a container holding
-    no marker, or one for another chat, container, commit, setup or snapshot.
+    leaves none behind. Everything but the workspace is reset, and the source
+    being cloned is discarded.
     """
-    if job.base_sha is None:
+    job, manager, spec = attempt.job, attempt.manager, attempt.spec
+    if (
+        job.base_sha is None
+        or attempt.startup_container_action == "create"
+        or attempt.snapshot_outcome is not None
+    ):
         return False
+    container_id = str(attempt.lease["container_id"])
     found = manager.read_prepared_workspace_marker(spec, expected_container_id=container_id)
     if found is None:
         return False
     manager.delete_prepared_workspace_marker(spec, found, expected_container_id=container_id)
-    wanted = prepared_workspace_payload(
-        job, container_id=container_id, base_sha=job.base_sha, snapshot_id=snapshot_id
-    )
-    if found != wanted:
-        return False
-    manager.reset_unsettled_state(spec, keep_workspace=True)
-    return True
-
-
-def take_for(attempt: _SharedLiveAttempt) -> bool:
-    """Whether a first turn starts from the tree an unadmitted earlier one left it.
-
-    Never in a container this activation created, which holds no marker an
-    earlier turn left (as ``_resolve_initial_archive`` reasons: a sandbox
-    manager that already held the group live reports no action at all), and
-    only when no installation snapshot is reported for this turn. If so, the turn
-    discards the source it was cloning and reports the checkout as reused.
-    """
-    base_sha = attempt.job.base_sha
-    if base_sha is None or attempt.startup_container_action == "create":
-        return False
-    if attempt.snapshot_outcome is not None or not take_prepared_workspace(
-        attempt.manager,
-        attempt.spec,
-        attempt.job,
-        container_id=str(attempt.lease["container_id"]),
+    if found != prepared_workspace_payload(
+        job,
+        container_id=container_id,
+        base_sha=job.base_sha,
         snapshot_id=attempt.lease.get("environment_snapshot_id"),
     ):
         return False
-    attempt.base_sha = base_sha
+    manager.reset_unsettled_state(spec, keep_workspace=True)
+    attempt.base_sha = job.base_sha
     attempt.reused_workspace = attempt.kept_prepared = True
     if attempt.source is not None:
         attempt.source.discard()
@@ -148,28 +81,25 @@ def take_for(attempt: _SharedLiveAttempt) -> bool:
 
 
 def leave_from(attempt: _SharedLiveAttempt) -> None:
-    """Leave a first turn's prepared workspace for the chat's next turn; never fails the turn.
+    """Leave an unadmitted first turn's workspace for the next turn; never fails the turn.
 
-    Called only while the turn still holds its lease, when it ends before its
-    prompt was admitted.
+    Only for a pinned commit: a chat that named none takes the newest one each
+    time it prepares. Called only while the turn still holds its lease.
     """
+    job = attempt.job
+    if job.base_sha is None or attempt.base_sha != job.base_sha:
+        return
     try:
-        keep_prepared_workspace(
-            attempt.manager,
-            attempt.spec,
-            attempt.job,
-            container_id=str(attempt.lease["container_id"]),
-            base_sha=attempt.base_sha,
+        container_id = str(attempt.lease["container_id"])
+        payload = prepared_workspace_payload(
+            job,
+            container_id=container_id,
+            base_sha=job.base_sha,
             snapshot_id=attempt.lease.get("environment_snapshot_id"),
         )
+        if len(payload) <= PREPARED_WORKSPACE_MARKER_MAX_BYTES:
+            attempt.manager.write_prepared_workspace_marker(
+                attempt.spec, payload, expected_container_id=container_id
+            )
     except Exception as exc:
-        _log_control_failure("prepared_workspace_keep", attempt.job.job_id, exc)
-
-
-__all__ = [
-    "keep_prepared_workspace",
-    "leave_from",
-    "prepared_workspace_payload",
-    "take_for",
-    "take_prepared_workspace",
-]
+        _log_control_failure("prepared_workspace_keep", job.job_id, exc)

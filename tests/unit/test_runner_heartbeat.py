@@ -106,13 +106,7 @@ def test_fenced_heartbeat_never_retries_or_claims_a_replacement(caplog):
 
 
 def test_cancellation_keeps_the_lease_renewed_until_the_runner_stops():
-    """A Stop is surfaced at once, but renewal continues while the runner cleans up.
-
-    The interrupted turn drains for up to three minutes and a startup that saw
-    the Stop still has to release its activation. Ending renewal at the first
-    cancelled beat let a 120-second lease expire under either, and the reaper
-    then marked the chat's context lost.
-    """
+    """A Stop is surfaced at once, but renewal continues while the runner cleans up."""
     control = Mock(job_id="ajob_cancelled", cancel_requested=False)
     control.heartbeat.return_value = {"cancel_requested": True}
     beats = []
@@ -132,13 +126,7 @@ def test_cancellation_keeps_the_lease_renewed_until_the_runner_stops():
 
 
 def test_an_outage_longer_than_the_lease_stops_the_agent(monkeypatch, caplog):
-    """No acknowledged renewal for a whole lease means the lease is gone.
-
-    The reaper supersedes such an attempt and marks its member lost, but the
-    heartbeat used to retry every five seconds for as long as the partition
-    lasted, so a silent agent kept writing to the shared workspace until a 409
-    finally got through.
-    """
+    """No acknowledged renewal for a whole lease means the lease is gone."""
     clock = SimpleNamespace(now=0.0)
     attempts = []
 
@@ -215,12 +203,7 @@ def test_a_lease_that_outlasts_its_first_renewal_is_used(monkeypatch):
 
 @pytest.mark.parametrize("network_recovers_at", [105])
 def test_silent_turn_completes_across_three_lease_periods(monkeypatch, network_recovers_at):
-    """A silent agent stream does not gate background renewal or successful finish.
-
-    Exercise the real heartbeat thread, stream loop and HTTP client against a
-    simulated lease endpoint. Advance virtual time instead of sleeping six
-    minutes; the two-second event waits are only deadlock watchdogs.
-    """
+    """A silent agent stream does not gate background renewal or successful finish."""
     clock = SimpleNamespace(now=0.0, expires_at=120.0)
     stream_started = threading.Event()
     renewal_done = threading.Event()
@@ -295,7 +278,11 @@ def test_silent_turn_completes_across_three_lease_periods(monkeypatch, network_r
     supervisor = Mock()
     supervisor.start_shared_turn.return_value = stream
     job = SimpleNamespace(
-        thread_id="athr_silent", task_prompt="wait", model="m", reasoning_effort=None
+        job_id="ajob_silent",
+        thread_id="athr_silent",
+        task_prompt="wait",
+        model="m",
+        reasoning_effort=None,
     )
     heart.start()
     try:

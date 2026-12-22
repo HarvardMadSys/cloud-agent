@@ -10,7 +10,7 @@ import {
   messageBlockKey,
   type ConversationTurnDescription,
 } from './conversationTurnNavigation';
-import { isSuccessfulState } from '../conversationJob';
+import { isActiveJobState, isSuccessfulState } from '../conversationJob';
 import type { AgentEvent, ToolUseEvent } from '../types';
 import { ReasoningGroup, ReasoningMessage } from './ReasoningMessage';
 import { subagentLaunches, subagentStatus, type SubagentLaunch } from './activityOverview';
@@ -265,12 +265,18 @@ export function EventList({
   live = false,
   firstRun = false,
   onInspectEvent,
-  renderEvent = (event, _index, blockKey) => (
-    <EventRow {...{ event, blockKey, firstRun, presentation, jobId, onInspectEvent }} />
+  finalMessage = -1,
+  renderEvent = (event, index, blockKey) => (
+    <EventRow
+      {...{ event, blockKey, firstRun, presentation, jobId, onInspectEvent }}
+      endsTurn={index === finalMessage}
+    />
   ),
 }: {
   events: AgentEvent[];
   jobId: string;
+  /** The place in `events` of the message an ended agent finished with. */
+  finalMessage?: number;
   /** Draws a row on its own; reasoning and tool groups use the shared transcript views. */
   renderEvent?: (event: AgentEvent, index: number, blockKey: string) => ReactNode;
   /** Keep delegation calls compact when their overview is shown elsewhere. */
@@ -388,6 +394,7 @@ function EventRowView({
   onFork,
   busy,
   footer,
+  endsTurn,
   blockKey,
   firstRun,
   presentation,
@@ -398,6 +405,8 @@ function EventRowView({
   onFork?: () => void;
   busy?: boolean;
   footer?: ReactNode;
+  /** The message an ended turn finished with (`AssistantMessage`). */
+  endsTurn?: boolean;
   /** Stable row identity, so a layout change never moves a reader off it. */
   blockKey?: string;
   firstRun?: boolean;
@@ -424,6 +433,7 @@ function EventRowView({
       <AssistantMessage
         text={event.text}
         footer={footer}
+        endsTurn={endsTurn}
         blockKey={blockKey}
         extraActions={
           onFork ? (
@@ -503,6 +513,7 @@ export function HistoryTurn({
   const { jobId } = turn;
   const lastEventMessageIndex = turn.events.findLastIndex((event) => event.kind === 'message');
   const lastFallbackMessageId = turn.fallbackResponses.at(-1)?.id;
+  const ended = !live && !isActiveJobState(turn.state);
 
   return (
     <section aria-label={`Run ${turn.displayNo}`} data-turn-key={turn.key} className={className}>
@@ -547,6 +558,7 @@ export function HistoryTurn({
               presentation={presentation}
               jobId={jobId}
               onInspectEvent={onInspectEvent}
+              endsTurn={ended && index === lastEventMessageIndex}
               onFork={
                 event.kind === 'message' && index === lastEventMessageIndex && onFork
                   ? () => onFork(turn.jobId)
@@ -561,6 +573,7 @@ export function HistoryTurn({
             message={message}
             blockKey={messageBlockKey(jobId, message.id)}
             busy={busy}
+            endsTurn={ended && message.id === lastFallbackMessageId}
             onFork={
               message.id === lastFallbackMessageId && onFork ? () => onFork(turn.jobId) : undefined
             }

@@ -25,7 +25,7 @@ from typing import Any
 import pytest
 from tests.support.claude_cli import ClaudeCli, sse
 
-from cloud_agent_host.observe.tool_windows import TOOL_MARK_SANDBOX_PATH, hook_settings
+from cloud_agent_host.observe.tool_windows import hook_settings
 
 pytestmark = pytest.mark.external
 
@@ -184,7 +184,7 @@ def test_a_timed_out_platform_hook_does_not_block_the_tool(tmp_path, hook_event)
     workdir.mkdir()
     config.mkdir()
     hook_started = tmp_path / "hook-started"
-    settings = hook_settings(TOOL_MARK_SANDBOX_PATH)
+    settings = hook_settings()
     stuck_hook = settings["hooks"][hook_event][0]["hooks"][0]
     stuck_hook["command"] = f"printf started > {shlex.quote(str(hook_started))}; sleep 10"
     (config / "settings.json").write_text(json.dumps(settings))

@@ -1,10 +1,4 @@
-"""Unit tests for agent runtime adapters.
-
-The Claude Code cases replay a sanitized, synthetic contract fixture derived
-from observed ``claude -p --output-format stream-json`` output. This pins the
-parser to the CLI's emitted shape without checking in a real machine's runtime
-metadata.
-"""
+"""Unit tests for agent runtime adapters."""
 
 from __future__ import annotations
 
@@ -12,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+from tests.support.model_urls import connection_url
 
 from cloud_agent.domain.thread_stats import AttemptStatsAccumulator
 from cloud_agent_host.runtimes import (
@@ -21,7 +16,9 @@ from cloud_agent_host.runtimes import (
     AgentRuntime,
     ClaudeCodeRuntime,
     CodexRuntime,
+    ExactBaseUrl,
     KiloRuntime,
+    MessagesBaseUrl,
     NormalizedEvent,
     OpencodeRuntime,
     PiRuntime,
@@ -36,7 +33,11 @@ from cloud_agent_shared.event_payloads import (
     MAX_SESSION_TITLE_CHARS,
     TRUNCATION_NOTICE,
 )
-from cloud_agent_shared.runtime_catalog import runtime_reasoning_efforts, runtimes_supporting_mcp
+from cloud_agent_shared.runtime_catalog import (
+    RuntimeDefinition,
+    runtime_reasoning_efforts,
+    runtimes_supporting_mcp,
+)
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "agent_runtime_streams"
 
@@ -387,11 +388,7 @@ def test_claude_transcript_preserves_content_past_4000_characters(kind):
 
 @pytest.mark.parametrize("kind", ["text", "tool_use"])
 def test_claude_subagent_blocks_keep_the_parent_call_identity(kind):
-    """Child activity retains its recorded owner without changing native ids.
-
-    Every block also repeats its model response's usage and id: parallel blocks
-    are one response, not separate calls.
-    """
+    """Child activity retains its recorded owner without changing native ids."""
     block = {"type": kind, kind: "Child reply"}
     if kind == "tool_use":
         block = {"type": kind, "id": "child-tool", "name": "Read", "input": {"path": "a.py"}}
@@ -463,11 +460,7 @@ def test_claude_does_not_invent_a_parent_call_identity(parent, kind):
 
 
 def _partial_stream_lines() -> list[str]:
-    """The pinned 2.1.220 with ``--include-partial-messages``, sanitized.
-
-    Captured against a fake gateway: one response streams a thinking block, a
-    text block and a Bash call; the next streams a five-piece answer.
-    """
+    """The pinned 2.1.220 with ``--include-partial-messages``, sanitized."""
     return (_FIXTURES / "claude_code_partial_stream_contract.jsonl").read_text().splitlines()
 
 
@@ -603,11 +596,7 @@ def test_claude_batches_pieces_and_drops_the_rest_at_the_complete_block():
 
 
 def test_a_claude_subagents_text_is_not_previewed():
-    """A subagent's answer is reported by its complete lines only.
-
-    Its stream yields nothing, not even an output count: the CLI does not
-    forward a subagent's stream, so its calls are counted by the ``result``.
-    """
+    """A subagent's answer is reported by its complete lines only."""
     runtime = ClaudeCodeRuntime(clock=_Clock(step=1.0))
     for line in _partial_stream_lines():
         record = json.loads(line)
@@ -617,11 +606,7 @@ def test_a_claude_subagents_text_is_not_previewed():
 
 
 def test_a_call_reporting_its_output_twice_counts_the_later_total():
-    """``message_delta`` counts are cumulative; a call may send more than one.
-
-    The pinned CLI was seen reporting 2 and then 9 for one call. Each rise is
-    reported under the call's id, so the stats (largest per id) read 9.
-    """
+    """``message_delta`` counts are cumulative; a call may send more than one."""
     runtime = ClaudeCodeRuntime()
 
     def stream(event):
@@ -668,17 +653,9 @@ def _pi_contract_lines() -> list[str]:
 
 
 def test_pi_contract_stream_maps_to_the_normalized_kinds():
-    """pi's stream normalizes, and the deltas that built each block do not.
-
-    The fixture's 27 lines carry one thinking block, one tool call, its
-    result, and one answer. Anything that emits per delta — or that emits the
-    same block again from ``turn_end`` — shows up here as extra events. The
-    answer's own deltas only feed its preview, under the id its block names.
-    """
+    """pi's stream normalizes, and the deltas that built each block do not."""
     runtime = PiRuntime(clock=_Clock(step=1.0))
-    events = [
-        event for line in _pi_contract_lines() if (event := runtime.parse_event(line)) is not None
-    ]
+    events = [event for line in _pi_contract_lines() for event in runtime.parse_events(line)]
     answer = next(event for event in events if event.event_type == "message")
     assert _pieces(events) == [
         (answer.payload["preview_id"], "PWD_OK: "),
@@ -733,29 +710,16 @@ def test_pi_contract_stream_maps_to_the_normalized_kinds():
 
 def _pi_answer(content: str) -> dict[str, object]:
     """Normalize one completed pi answer block and return its payload."""
-    event = PiRuntime().parse_event(
-        json.dumps(
-            {
-                "type": "message_update",
-                "assistantMessageEvent": {
-                    "type": "text_end",
-                    "contentIndex": 0,
-                    "content": content,
-                },
-            }
-        )
+    block = {"type": "text_end", "contentIndex": 0, "content": content}
+    (event,) = PiRuntime().parse_events(
+        json.dumps({"type": "message_update", "assistantMessageEvent": block, "message": {}})
     )
-    assert event is not None and event.event_type == "message"
+    assert event.event_type == "message"
     return event.payload
 
 
 def test_pi_answer_preserves_content_past_4000_characters():
-    """A long pi answer survives normalization whole, as Claude's does.
-
-    The goal report sits at the end of a final message. Clipping pi's answer
-    at 4,000 characters removed exactly that part and marked every long pi goal
-    round's report unreadable.
-    """
+    """A long pi answer survives normalization whole, as Claude's does."""
     content = "repository detail\n" * 500 + "END OF CONTENT"
     payload = _pi_answer(content)
     assert payload["text"] == content
@@ -783,21 +747,20 @@ def test_pi_failed_tool_result_reports_the_error_flag():
             },
         }
     )
-    event = PiRuntime().parse_event(line)
+    (event,) = PiRuntime().parse_events(line)
     assert event.event_type == "tool_result"
     assert event.payload["is_error"] is True
 
 
-@pytest.mark.parametrize("message", [None, {"responseId": 7}])
+@pytest.mark.parametrize("message", [{}, {"responseId": 7}])
 def test_pi_without_a_response_id_claims_no_identity(message):
     """A response pi could not name stays unattributed rather than blank."""
-    record: dict[str, object] = {
+    record = {
         "type": "message_update",
         "assistantMessageEvent": {"type": "text_end", "contentIndex": 0, "content": "hi"},
+        "message": message,
     }
-    if message is not None:
-        record["message"] = message
-    event = PiRuntime().parse_event(json.dumps(record))
+    (event,) = PiRuntime().parse_events(json.dumps(record))
     assert event.event_type == "message"
     assert "usage_id" not in event.payload
 
@@ -806,37 +769,27 @@ def test_pi_unknown_block_kind_is_reported_once_not_per_token():
     """A new sub-event degrades to one diagnostic, not one row per delta."""
     runtime = PiRuntime()
     line = json.dumps({"type": "message_update", "assistantMessageEvent": {"type": "citation_end"}})
-    first = runtime.parse_event(line)
-    assert first is not None and first.event_type == "raw"
-    assert runtime.parse_event(line) is None
+    assert [event.event_type for event in runtime.parse_events(line)] == ["raw"]
+    assert runtime.parse_events(line) == []
     # A fresh job starts over: the suppression is per-run state.
-    assert PiRuntime().parse_event(line).event_type == "raw"
+    assert [event.event_type for event in PiRuntime().parse_events(line)] == ["raw"]
 
 
 def test_pi_unknown_line_types_still_become_raw():
     """Promotion to Tier 1 keeps the never-drop-a-line contract."""
     runtime = PiRuntime()
     for line in ('{"type":"brand_new_thing","x":1}', "not json at all", "[1,2,3]"):
-        event = runtime.parse_event(line)
-        assert event is not None and event.event_type == "raw"
-    assert runtime.parse_event("   ") is None
+        assert [event.event_type for event in runtime.parse_events(line)] == ["raw"]
+    assert runtime.parse_events("   ") == []
 
 
 def _pi_1x_lines() -> list[str]:
-    """pi 1.2.0's ``--mode json`` stream, recorded against a fake gateway, sanitized.
-
-    The same turn as the 0.73.1 fixture, from ``@earendil-works/pi-coding-agent``:
-    one thinking block, one call, its result and one answer.
-    """
+    """pi 1.2.0's ``--mode json`` stream, recorded against a fake gateway, sanitized."""
     return (_FIXTURES / "pi_1x_stream_contract.jsonl").read_text().splitlines()
 
 
 def test_pi_1x_stream_maps_to_the_same_kinds_as_0_73_1():
-    """The package pi moved to reports a turn as the image's 0.73.1 does.
-
-    What 1.x adds to the stream is recognized and kept out of it: its system
-    prompt reported as a message, and ``agent_settled`` after ``agent_end``.
-    """
+    """The package pi moved to reports a turn as the image's 0.73.1 does."""
     runtime = PiRuntime(clock=_Clock(step=1.0))
     released = [
         (json.loads(line)["type"], event)
@@ -876,23 +829,8 @@ def test_pi_1x_stream_maps_to_the_same_kinds_as_0_73_1():
     ]
 
 
-def test_pi_1x_read_one_event_per_line_loses_no_block():
-    """``parse_event`` holds nothing back; only the response id is missing."""
-    runtime = PiRuntime()
-    events = [event for line in _pi_1x_lines() if (event := runtime.parse_event(line))]
-    assert [
-        (event.event_type, event.payload.get("usage_id"))
-        for event in events
-        if event.event_type in {"thinking", "tool_use", "message"}
-    ] == [("thinking", None), ("tool_use", None), ("message", None)]
-
-
 def test_pi_a_run_it_retries_is_not_the_turns_outcome():
-    """From 0.75.4 pi ends a failed run, then runs it again itself.
-
-    The failed run's error is not reported, the retry is one diagnostic, and
-    only the run that is not retried says how the turn went.
-    """
+    """From 0.75.4 pi ends a failed run, then runs it again itself."""
     runtime = PiRuntime()
     failed = {"role": "assistant", "stopReason": "error", "errorMessage": "500: transient"}
     assert (
@@ -955,7 +893,6 @@ def test_pi_system_prompt_is_not_part_of_the_conversation():
         }
     )
     assert PiRuntime().parse_events(line) == []
-    assert PiRuntime().parse_event(line) is None
 
 
 def test_claude_points_at_the_gateway_and_disables_telemetry():
@@ -963,7 +900,7 @@ def test_claude_points_at_the_gateway_and_disables_telemetry():
     argv, env = ClaudeCodeRuntime().prepare_live(
         workdir="/tmp/x",
         model="glm-5.1",
-        model_base_url="https://gateway.example.com/v1",
+        model_base_url=MessagesBaseUrl("https://gateway.example.com/v1"),
         credential="ajt.a.b",
         cli_version="2.1.337",
     )
@@ -994,15 +931,11 @@ def test_claude_points_at_the_gateway_and_disables_telemetry():
 
 
 def test_codex_config_targets_the_gateway():
-    """Codex is pointed at the gateway through command-line provider flags.
-
-    The model, the workspace and the sandbox mode go to the app-server over RPC
-    instead; ``test_live_sessions`` covers those.
-    """
+    """Codex is pointed at the gateway through command-line provider flags."""
     argv, env = CodexRuntime().prepare_live(
         workdir="/tmp/x",
         model="glm-5.1",
-        model_base_url="http://localhost:8000",
+        model_base_url=ExactBaseUrl("http://localhost:8000/v1"),
         credential="ajt.a.b",
     )
     assert argv[: len(NATIVE_LAUNCHER) + 1] == [*NATIVE_LAUNCHER, "codex"]
@@ -1026,9 +959,8 @@ def test_codex_keeps_its_native_state_in_the_state_root():
     argv, env = CodexRuntime().prepare_live(
         workdir="/tmp/x",
         model="glm-5.1",
-        model_base_url="http://backend:8080",
+        model_base_url=connection_url("codex"),
         credential="ajt.a.b",
-        provides_isolation=True,
         session_state_dir="/agent-state",
         resume_session_id="codex-thread-123",
     )
@@ -1037,19 +969,12 @@ def test_codex_keeps_its_native_state_in_the_state_root():
 
 
 def test_pi_runtime_targets_the_gateway_through_its_wrapper():
-    """pi is invoked via the wrapper, with everything the wrapper needs.
-
-    pi ignores OPENAI_BASE_URL (verified against a local fake: zero hits, a
-    real OpenAI 401), so the invocation must go through `pi-freeinference`,
-    which writes the provider config from the environment. A regression here
-    silently sends jobs to api.openai.com, where the egress policy turns them
-    into timeouts that read like a broken model.
-    """
+    """pi is invoked via the wrapper, with everything the wrapper needs."""
     runtime = PiRuntime()
     argv, env = runtime.prepare_live(
         workdir="/tmp/x",
         model="glm-5.1",
-        model_base_url="http://backend:8080",
+        model_base_url=connection_url(runtime.name),
         credential="ajt.a.b",
     )
 
@@ -1064,7 +989,7 @@ def test_pi_runtime_targets_the_gateway_through_its_wrapper():
     # including extensions committed under .pi/.
     assert "--no-extensions" in argv
     # Everything the wrapper reads to build ~/.pi/agent/models.json.
-    assert env["OPENAI_BASE_URL"] == "http://backend:8080/v1"
+    assert env["OPENAI_BASE_URL"] == "https://gw.example/v1"
     assert env["OPENAI_API_KEY"] == "ajt.a.b"
     assert env["PI_GATEWAY_MODEL"] == "glm-5.1"
     # Auto leaves the provider entry alone: declaring the model as reasoning
@@ -1075,7 +1000,7 @@ def test_pi_runtime_targets_the_gateway_through_its_wrapper():
 
 def test_pi_native_session_is_persisted_and_resumed_explicitly():
     runtime = PiRuntime()
-    event = runtime.parse_event(
+    (event,) = runtime.parse_events(
         json.dumps({"type": "session", "id": "pi-session-123", "version": 3})
     )
     assert event.payload["session_id"] == "pi-session-123"
@@ -1084,7 +1009,7 @@ def test_pi_native_session_is_persisted_and_resumed_explicitly():
     argv, env = runtime.prepare_live(
         workdir="/tmp/x",
         model="glm-5.1",
-        model_base_url="http://backend:8080",
+        model_base_url=connection_url(runtime.name),
         credential="ajt.a.b",
         session_state_dir="/agent-state",
         resume_session_id="pi-session-123",
@@ -1096,38 +1021,20 @@ def test_pi_native_session_is_persisted_and_resumed_explicitly():
     assert env["NODE_DISABLE_COMPILE_CACHE"] == "1"
 
 
-class _Unmediated(AgentRuntime):
-    """An adapter with no verified way to shut out the CLI's other MCP sources."""
-
-    name = "unmediated"
-
-    def prepare_live(
-        self, *, mcp_config: RuntimeMCPConfig, **_: object
-    ) -> tuple[list[str], dict[str, str]]:
-        env: dict[str, str] = {}
-        self._accept_mcp(mcp_config, env=env)
-        return ["unmediated"], env
-
-
 @pytest.mark.parametrize(
     "runtime",
-    [CodexRuntime(), PiRuntime(), OpencodeRuntime(), KiloRuntime(), _Unmediated()],
-    ids=["codex", "pi", "opencode", "kilo", "unmediated"],
+    [CodexRuntime(), PiRuntime(), OpencodeRuntime(), KiloRuntime()],
+    ids=["codex", "pi", "opencode", "kilo"],
 )
 def test_mcp_config_fails_closed_without_an_isolated_relay(runtime):
-    """An adapter with no mediated path refuses rather than dropping servers.
-
-    ``ClaudeCodeRuntime`` is excluded because it now *has* that path; the
-    invariant it has to satisfy instead is the next test's. An adapter that
-    does not override ``_accept_mcp`` refuses any server at all.
-    """
+    """A run whose relay is missing is refused rather than dropping its servers."""
     config = RuntimeMCPConfig(server_ids=("repository-supplied-server",))
 
     with pytest.raises(RuntimeMCPUnavailableError) as raised:
         runtime.prepare_live(
             workdir="/tmp/x",
             model="glm-5.1",
-            model_base_url="http://backend:8080",
+            model_base_url=connection_url(runtime.name),
             credential="mcp-secret-must-not-leak",
             mcp_config=config,
         )
@@ -1138,23 +1045,13 @@ def test_mcp_config_fails_closed_without_an_isolated_relay(runtime):
 
 
 def test_a_sandbox_managered_runtime_emits_only_relay_endpoints_and_no_credential():
-    """The same rule, for the adapter that does resolve servers.
-
-    "Fails closed" was only ever a stand-in for this: a requested server must
-    not become direct MCP, and neither credential must become a CLI argument.
-
-    **Two addresses and two credentials.** MCP is the cloud agent's relay, not
-    the inference gateway — a sandbox pointed at the gateway for tools reaches
-    a service that no longer answers for them. This case is where the two are
-    kept apart, so it asserts that the inference credential is *not* what opens
-    MCP.
-    """
+    """The same rule, for the adapter that does resolve servers."""
     from cloud_agent.mcp.invocations import DEFAULT_DECISION_WINDOW
 
     argv, env = ClaudeCodeRuntime().prepare_live(
         workdir="/tmp/x",
         model="glm-5.1",
-        model_base_url="http://backend:8080",
+        model_base_url=connection_url("claude-code"),
         credential="agr-inference-grant-must-not-leak",
         mcp_config=RuntimeMCPConfig(
             server_ids=("github",),
@@ -1192,7 +1089,7 @@ def test_runtime_credentials_stay_out_of_process_arguments(runtime):
     argv, _env = runtime.prepare_live(
         workdir="/tmp/x",
         model="glm-5.1",
-        model_base_url="http://backend:8080",
+        model_base_url=connection_url(runtime.name),
         credential=credential,
         mcp_config=RuntimeMCPConfig(),
     )
@@ -1201,25 +1098,19 @@ def test_runtime_credentials_stay_out_of_process_arguments(runtime):
 
 
 def test_opencode_runtime_targets_the_gateway_through_its_wrapper():
-    """OpenCode is invoked via the wrapper, with everything it needs.
-
-    OpenCode ignores OPENAI_BASE_URL and its built-in openai provider speaks
-    the Responses API; the wrapper declares a chat-completions provider over
-    the SDK package bundled in the binary and disables the models.dev fetch
-    that otherwise hard-fails every offline run.
-    """
+    """OpenCode is invoked via the wrapper, with everything it needs."""
     runtime = OpencodeRuntime()
     argv, env = runtime.prepare_live(
         workdir="/tmp/x",
         model="glm-5.1",
-        model_base_url="http://backend:8080",
+        model_base_url=connection_url(runtime.name),
         credential="ajt.a.b",
     )
 
     # The bridge runs the wrapper's `serve`; the host checks for the wrapper.
     assert argv == ["http-agent-live-bridge", "opencode"]
     assert runtime.binary == "opencode-freeinference"
-    assert env["OPENAI_BASE_URL"] == "http://backend:8080/v1"
+    assert env["OPENAI_BASE_URL"] == "https://gw.example/v1"
     assert env["OPENAI_API_KEY"] == "ajt.a.b"
     assert env["OPENCODE_GATEWAY_MODEL"] == "glm-5.1"
     assert env["AGENT_LIVE_WORKDIR"] == "/tmp/x"
@@ -1229,7 +1120,7 @@ def test_opencode_native_session_id_and_xdg_state_are_explicit():
     _argv, env = OpencodeRuntime().prepare_live(
         workdir="/tmp/x",
         model="glm-5.1",
-        model_base_url="http://backend:8080",
+        model_base_url=connection_url("opencode"),
         credential="ajt.a.b",
         session_state_dir="/agent-state",
         resume_session_id="ses_open_123",
@@ -1240,14 +1131,7 @@ def test_opencode_native_session_id_and_xdg_state_are_explicit():
 
 
 def test_system_telemetry_does_not_become_408_milestones():
-    """A progress counter must not enter the event log once per emission.
-
-    Shape taken from the first real staging job, not from documentation: it
-    stored 412 lifecycle events, 408 of them ``subtype: "thinking_tokens"``,
-    which the UI then drew as 408 ticked-off steps. A subtype nobody has
-    classified keeps its first occurrence as a raw diagnostic so it stays
-    discoverable; the rest are dropped.
-    """
+    """A progress counter must not enter the event log once per emission."""
     runtime = ClaudeCodeRuntime()
     line = json.dumps({"type": "system", "subtype": "brand_new_counter", "session_id": "s1"})
 
@@ -1284,21 +1168,12 @@ _KNOWN_SILENT_LINES = [
     "record", _KNOWN_SILENT_LINES, ids=lambda r: str(r.get("subtype") or r["type"])
 )
 def test_understood_telemetry_is_not_reported_as_unclassified(record):
-    """Lines the adapter understands are not stored, not even once per job.
-
-    Left unclassified, each arrived as a raw diagnostic in every job (staging:
-    100 jobs had ``status``, 43 ``task_started``), which buries a line that
-    really is new.
-    """
+    """Lines the adapter understands are not stored, not even once per job."""
     assert ClaudeCodeRuntime().parse_event(json.dumps(record)) is None
 
 
 def test_an_unknown_type_is_reported_once_per_job():
-    """A heartbeat of an unknown type must not be stored per emission either.
-
-    Before, only system subtypes were deduplicated: ``tool_progress`` stored
-    388 rows across 28 staging jobs.
-    """
+    """A heartbeat of an unknown type must not be stored per emission either."""
     runtime = ClaudeCodeRuntime()
     line = json.dumps({"type": "brand_new_heartbeat", "elapsed_time_seconds": 30})
 
@@ -1311,11 +1186,7 @@ def test_an_unknown_type_is_reported_once_per_job():
 
 
 def _rename_turn() -> list[dict]:
-    """The pinned 2.1.337's lines for a prompt of ``/rename Rattle language examples``.
-
-    Recorded against a fake gateway with the runtime's own launch, then cut
-    down: the init lists fewer tools and names another working directory.
-    """
+    """The pinned 2.1.337's lines for a prompt of ``/rename Rattle language examples``."""
     path = _FIXTURES / "claude_rename_turn.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()]
 
@@ -1356,13 +1227,7 @@ def _init(payload: dict[str, object]) -> dict[str, object]:
 
 
 def test_real_milestones_still_arrive_as_lifecycle():
-    """The allowlisted subtypes keep their phase, model and runtime version.
-
-    The init also republishes the harness the CLI reported. Claude Code never
-    puts its system prompt on the wire, so the tool menu and the permission
-    mode it reports at init are the only evidence the platform has of what the
-    session actually started with.
-    """
+    """The allowlisted subtypes keep their phase, model and runtime version."""
     payload = _init(
         {
             "session_id": "sess-1",
@@ -1395,11 +1260,7 @@ def test_init_without_a_harness_report_carries_none():
 
 
 def test_subagent_init_is_not_the_sessions_inventory():
-    """A subagent emits init too, for a narrower menu, and is not the session.
-
-    The normalized event carries no marker distinguishing the two, so
-    republishing a subagent's menu would read as the session's own.
-    """
+    """A subagent emits init too, for a narrower menu, and is not the session."""
     payload = _init(
         {
             "parent_tool_use_id": "toolu_1",
@@ -1454,7 +1315,7 @@ def _mcp_argv(*server_ids: str) -> list[str]:
     argv, _env = ClaudeCodeRuntime().prepare_live(
         workdir="/tmp/x",
         model="glm-5.1",
-        model_base_url=_MCP_GATEWAY,
+        model_base_url=connection_url("claude-code"),
         credential="mcp-secret-must-not-leak",
         mcp_config=RuntimeMCPConfig(server_ids=server_ids),
     )
@@ -1466,67 +1327,35 @@ def _mcp_config_of(argv: list[str]) -> dict:
 
 
 def test_repository_supplied_mcp_config_is_shut_out_even_with_no_servers():
-    """The repository is untrusted input and may not add its own servers.
-
-    Reproduced against the real CLI in a job's exact configuration (headless,
-    ``bypassPermissions``, cwd = a checkout carrying a ``.mcp.json``): without
-    this flag the CLI reports the repository's server alongside the platform's,
-    with no approval step — the permission mode the sandbox needs for its own
-    work is what removes the gate. Hence unconditional, rather than paired with
-    having servers: a job with no MCP at all is where an injected one would be
-    least expected.
-    """
+    """The repository is untrusted input and may not add its own servers."""
     argv = _mcp_argv()
     assert "--strict-mcp-config" in argv
     assert _mcp_config_of(argv) == {"mcpServers": {}}
 
 
 def test_requesting_mcp_with_no_relay_address_refuses_rather_than_guessing():
-    """**The failure this separation makes possible, refused explicitly.**
-
-    Falling back to the inference address would point the sandbox at a service
-    that does not answer for MCP — 404s from an unrelated host, which reads as
-    "the tool is broken" rather than "this run has no relay".
-    """
+    """**The failure this separation makes possible, refused explicitly.**"""
     with pytest.raises(RuntimeMCPUnavailableError):
         ClaudeCodeRuntime().prepare_live(
             workdir="/tmp/x",
             model="glm-5.1",
-            model_base_url=_MCP_GATEWAY,
+            model_base_url=connection_url("claude-code"),
             credential="inference-credential",
             mcp_config=RuntimeMCPConfig(server_ids=("github",)),
         )
 
 
 def test_only_runtimes_that_can_also_shut_out_repo_config_report_mcp():
-    """The claim is "both halves", so a runtime that has only one does not make it.
-
-    A runtime appears here only when it can be pointed at the platform's relay
-    *and* be stopped from reading a repository's own MCP config. Codex and pi
-    fail the second half at their pinned versions and say so, rather than
-    running with dropped tools or somebody else's servers.
-    """
+    """The claim is "both halves", so a runtime that has only one does not make it."""
     assert runtimes_supporting_mcp() == ["claude-code", "codex", "kilo", "opencode", "pi"]
-    assert ClaudeCodeRuntime().capabilities().mcp is True
-    assert OpencodeRuntime().capabilities().mcp is True
-    assert PiRuntime().capabilities().mcp is True
-    assert CodexRuntime().capabilities().mcp is True
-    assert KiloRuntime().capabilities().mcp is True
 
 
 def test_pi_loads_the_images_bridge_and_nothing_else():
-    """The only extension pi may load is the one the image was built with.
-
-    pi has no MCP client, so the bridge is the platform's MCP path on this
-    runtime -- and, because a project-local extension would otherwise be loaded
-    from the checkout, `--no-extensions` has to be in the same argv as the
-    explicit `-e`. Verified against 0.73.1: with both flags a repository's
-    `.pi/extensions/*.ts` does not load and the bridge's tools do.
-    """
+    """The only extension pi may load is the one the image was built with."""
     argv, env = PiRuntime().prepare_live(
         workdir="/w",
         model="glm-5.1",
-        model_base_url=_MCP_GATEWAY,
+        model_base_url=connection_url("pi"),
         credential="inference-credential",
         mcp_config=RuntimeMCPConfig(
             server_ids=("github",),
@@ -1550,7 +1379,7 @@ def test_codex_and_kilo_carry_one_relay_and_a_separate_mcp_token(runtime):
     settings = {
         "workdir": "/w",
         "model": "glm-5.1",
-        "model_base_url": _MCP_GATEWAY,
+        "model_base_url": connection_url(agent.name),
         "credential": "inference-token",
         "mcp_config": RuntimeMCPConfig(
             server_ids=("github", "docs"),
@@ -1573,21 +1402,11 @@ def test_codex_and_kilo_carry_one_relay_and_a_separate_mcp_token(runtime):
 
 
 def test_a_wrapper_runtime_publishes_the_relay_urls_and_the_token_reference():
-    """The Python half: address here, the dialect reference in the wrapper.
-
-    How a CLI spells "read this from the environment" is not portable -- Claude
-    Code expands ``${VAR}``, the OpenCode family expands ``{env:VAR}`` -- so the
-    endpoint map is neutral and each wrapper adds the header in its own syntax,
-    next to the pinned binary that has to expand it.
-
-    The run names two connections here and still gets one entry: the relay's
-    bare prefix answers for all of them and namespaces what it lists by alias,
-    so one entry per connection would register the same catalogue twice.
-    """
+    """The Python half: address here, the dialect reference in the wrapper."""
     argv, env = OpencodeRuntime().prepare_live(
         workdir="/w",
         model="glm-5.1",
-        model_base_url=_MCP_GATEWAY,
+        model_base_url=connection_url("opencode"),
         credential="inference-credential",
         mcp_config=RuntimeMCPConfig(
             server_ids=("github", "docs"),
@@ -1607,16 +1426,12 @@ def test_a_wrapper_runtime_publishes_the_relay_urls_and_the_token_reference():
 
 
 def test_a_wrapper_runtime_refuses_connections_it_has_no_credential_for():
-    """Referenced, not embedded, means a missing token is an empty bearer.
-
-    Left to run, every call would be refused with a 401 that reads as a broken
-    server rather than as a run that was never given a credential.
-    """
+    """Referenced, not embedded, means a missing token is an empty bearer."""
     with pytest.raises(RuntimeMCPUnavailableError):
         OpencodeRuntime().prepare_live(
             workdir="/w",
             model="glm-5.1",
-            model_base_url=_MCP_GATEWAY,
+            model_base_url=connection_url("opencode"),
             credential="inference-credential",
             mcp_config=RuntimeMCPConfig(server_ids=("github",), base_url=_MCP_GATEWAY),
         )
@@ -1626,7 +1441,7 @@ def _prepare(runtime, **kwargs):
     return runtime.prepare_live(
         workdir="/w",
         model="glm-5.3",
-        model_base_url="https://gw.test/v1",
+        model_base_url=connection_url(runtime.name),
         credential="tok",
         **kwargs,
     )
@@ -1639,23 +1454,14 @@ def test_claude_code_puts_the_effort_on_the_argv():
 
 
 def test_a_level_the_cli_does_not_have_is_refused_not_passed_through():
-    """Fail closed, and here that is load-bearing rather than tidy.
-
-    claude-code does not reject an unknown level — `--effort ultra`, `none`
-    and `minimal` all arrive on the wire as `high`. Forwarding one would run
-    the turn at a depth nobody chose while the UI reported the one they did.
-    """
+    """Fail closed, and here that is load-bearing rather than tidy."""
     for level in ("ultra", "none", "minimal"):
         with pytest.raises(RuntimeEffortUnsupportedError):
             _prepare(ClaudeCodeRuntime(), reasoning_effort=level)
 
 
 def test_codex_expresses_effort_as_a_config_override():
-    """Verified against the pinned 0.145.0, not assumed — see the wire fixture.
-
-    The CLI turns this into ``reasoning.effort`` in its /v1/responses body,
-    which is the field the gateway's Responses translation already reads.
-    """
+    """Verified against the pinned 0.145.0, not assumed — see the wire fixture."""
     argv, _env = _prepare(CodexRuntime(), reasoning_effort="high")
 
     at = argv.index('model_reasoning_effort="high"')
@@ -1663,12 +1469,7 @@ def test_codex_expresses_effort_as_a_config_override():
 
 
 def test_pi_needs_both_the_flag_and_the_provider_declaration():
-    """`--thinking` alone is a no-op — verified against 0.73.1, not assumed.
-
-    Without the provider entry declaring the model as a reasoning model, pi
-    emits no ``reasoning_effort`` whatsoever, so the flag would look set and
-    change nothing. The wrapper writes that entry, hence the environment half.
-    """
+    """`--thinking` alone is a no-op — verified against 0.73.1, not assumed."""
     argv, env = _prepare(PiRuntime(), reasoning_effort="low")
 
     assert argv[argv.index("--thinking") + 1] == "low"
@@ -1699,13 +1500,12 @@ def test_config_file_runtimes_carry_the_level_in_the_environment():
 
 
 def test_an_unknown_runtime_still_refuses_rather_than_ignores():
-    """The base class stays fail-closed for whatever gets registered next."""
-
     class Newcomer(AgentRuntime):
         name = "newcomer"
+        definition = RuntimeDefinition(name="newcomer")
 
     with pytest.raises(RuntimeEffortUnsupportedError):
-        Newcomer().effort_args("high")
+        Newcomer()._check_effort("high")
 
 
 #: Increasing effort, as both CLI vocabularies spell it. Not a platform scale —
@@ -1715,12 +1515,7 @@ _EFFORT_RANK = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
 def test_every_declaration_is_ordered_weakest_to_strongest():
-    """The composer takes the last level as the deepest, so order is a contract.
-
-    A declaration written out of order would silently make the composer
-    preselect the wrong depth — cheap where it should be deep, or the reverse
-    on someone's bill.
-    """
+    """The composer takes the last level as the deepest, so order is a contract."""
     for name, levels in runtime_reasoning_efforts().items():
         ranks = [_EFFORT_RANK.index(level) for level in levels]
         assert ranks == sorted(ranks), f"{name} declares {levels} out of order"

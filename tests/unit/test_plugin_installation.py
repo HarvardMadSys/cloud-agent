@@ -23,8 +23,8 @@ from cloud_agent_host.container.chat_sandbox import (
     CHAT_WORKDIR,
     ChatSandboxManager,
     ChatSandboxSpec,
-    claude_member_config_dir,
 )
+from cloud_agent_host.container.chat_sandbox_models import claude_member_config_dir
 from cloud_agent_host.container.sandbox import SandboxProcess
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.plugins import run_plugin_command
@@ -154,11 +154,7 @@ def _native_stub(tmp_path: Path) -> tuple[dict[str, str], Path, Path]:
 
 
 def test_claude_installs_in_the_workspace_without_importing_from_it_and_caches_success(tmp_path):
-    """Each marketplace is added once, and a complete success is cached.
-
-    The installer starts in the workspace as isolated Python: the project's own
-    module, named like the standard library's, is never imported.
-    """
+    """Each marketplace is added once, and a complete success is cached."""
     env, config, log = _native_stub(tmp_path)
     workspace = tmp_path / "workspace"
     workspace.mkdir()

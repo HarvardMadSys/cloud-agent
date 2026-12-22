@@ -20,6 +20,8 @@ export interface ConversationScrollOptions {
   conversationKey: string;
   /** False while another view occupies the transcript region. */
   active?: boolean;
+  /** False once no run adds to the transcript: a disclosure pressed there always holds still. */
+  live?: boolean;
 }
 
 export interface ConversationScroll {

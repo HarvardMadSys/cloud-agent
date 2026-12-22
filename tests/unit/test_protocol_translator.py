@@ -1,10 +1,4 @@
-"""The member's loopback service and its launcher, against a local fake upstream.
-
-The service is run in-process with its one connection factory pointed at a
-plain-HTTP fake (``UPSTREAM_CONNECTION``, settable only from Python). The
-launcher is run for real, from the zipapp the host installs, in front of a
-small CLI stand-in.
-"""
+"""The member's loopback service and its launcher, against a local fake upstream."""
 
 from __future__ import annotations
 
@@ -55,11 +49,7 @@ def _chunk(content: str | None = None, finish: str | None = None) -> dict[str, A
 
 
 class _Upstream:
-    """A plain-HTTP Chat provider whose answer each test scripts.
-
-    It records each connection it accepts and each one that has ended, by the
-    client's port, and each request with the port it came on.
-    """
+    """A plain-HTTP Chat provider whose answer each test scripts."""
 
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
@@ -480,11 +470,7 @@ def test_an_error_answer_is_relayed_without_its_body_and_not_kept(service, upstr
 
 
 def _trickle_after_done(handler, data: bytes, cut_off: list[float]) -> None:
-    """Stream ``data`` as one chunk, then one byte every 20 ms until the client closes.
-
-    After 5 s the answer is ended, so a client that waited that long could keep
-    the connection. ``cut_off`` records when the client closed it first.
-    """
+    """Stream ``data`` as one chunk, then one byte every 20 ms until the client closes."""
     handler.send_response(200)
     handler.send_header("content-type", "text/event-stream")
     handler.send_header("transfer-encoding", "chunked")
@@ -746,9 +732,16 @@ def test_a_launch_without_its_token_key_or_https_upstream_starts_nothing():
         "AGENT_COMPAT_MODEL": "m",
         "AGENT_COMPAT_TOKEN": _TOKEN,
     }
-    for missing in ("AGENT_COMPAT_TOKEN", "AGENT_COMPAT_UPSTREAM_KEY", "AGENT_COMPAT_CLIENT"):
+    for missing in (
+        "AGENT_COMPAT_TOKEN",
+        "AGENT_COMPAT_UPSTREAM_KEY",
+        "AGENT_COMPAT_CLIENT",
+        "AGENT_COMPAT_MODEL",
+    ):
         with pytest.raises(LaunchError):
-            Binding.from_launch({k: v for k, v in base.items() if k != missing}, ["cli"])
+            Binding.from_launch(
+                {k: v for k, v in base.items() if k != missing}, ["cli", "--model", "m"]
+            )
     # Not a token the control plane issued.
     with pytest.raises(LaunchError):
         Binding.from_launch({**base, "AGENT_COMPAT_TOKEN": "short"}, ["cli"])
@@ -758,8 +751,8 @@ def test_a_launch_without_its_token_key_or_https_upstream_starts_nothing():
         )
     with pytest.raises(LaunchError, match="argument"):
         Binding.from_launch(dict(base), ["cli", f"--key={TOKEN_PLACEHOLDER}"])
-    env = {**base, "AGENT_COMPAT_MODEL": "", "OTHER": "kept"}
-    binding = Binding.from_launch(env, ["claude", "--model", "pinned-model"])
+    env = {**base, "AGENT_COMPAT_MODEL": "pinned-model", "OTHER": "kept"}
+    binding = Binding.from_launch(env, ["claude"])
     assert binding.model == "pinned-model" and env == {"OTHER": "kept"}
     assert _KEY not in repr(binding) and binding.token not in repr(binding)
 
@@ -867,10 +860,7 @@ def _run_cli(argv: list[str]) -> str:
 
 @pytest.mark.skipif(sys.platform != "linux", reason="reads dispositions from /proc")
 def test_the_cli_gets_a_direct_launchs_signals_and_the_service_keeps_pythons(tmp_path: Path):
-    """CPython ignores SIGPIPE and SIGXFSZ, and an exec would hand that to the CLI.
-
-    ``grep`` stands in for a native CLI: nothing resets a disposition on its way.
-    """
+    """CPython ignores SIGPIPE and SIGXFSZ, and an exec would hand that to the CLI."""
     zipapp = tmp_path / "model-protocol-translator.pyz"
     zipapp.write_bytes(helper_archive())
     helper = ["/usr/bin/python3", "-I", str(zipapp)]

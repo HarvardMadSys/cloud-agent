@@ -3,6 +3,8 @@
 // (`content-visibility: auto`, see `JobTranscript`), and asking where a row inside it is lays the
 // whole turn out, so rows are read only near the view and in a turn asked for by name.
 
+import { glideShift } from '@/lib/glide';
+
 export interface TurnBox {
   key: string;
   top: number;
@@ -65,7 +67,8 @@ export function measureTranscript(
     const key = element.dataset.turnKey;
     if (!key) continue;
     const box = element.getBoundingClientRect();
-    const top = box.top - origin;
+    // Where it is laid out: a row on its way there is not at its place yet.
+    const top = box.top - glideShift(element) - origin;
     const named = key === span.turnKey;
     const skipped = isSkipped(element);
     turns.push({ key, top, element, skipped });
@@ -75,7 +78,7 @@ export function measureTranscript(
       if (row.closest('[hidden]')) continue;
       const rowKey = row.dataset.blockKey;
       if (!rowKey) continue;
-      const rowTop = row.getBoundingClientRect().top - origin;
+      const rowTop = row.getBoundingClientRect().top - glideShift(row) - origin;
       blocks.push(skipped ? { key: rowKey, top: rowTop, skipped } : { key: rowKey, top: rowTop });
     }
   }

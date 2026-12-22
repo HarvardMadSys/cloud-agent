@@ -111,7 +111,7 @@ function Todos({
       aria-controls={ACTIVITY_PANE_ID}
       aria-label={t('composer.todosLabel', { done, total })}
       data-fresh={fresh ? 'true' : undefined}
-      className={`ui-focus-ring relative flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 transition-colors hover:bg-surface-hover hover:text-foreground aria-expanded:text-foreground [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2.5 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-[''] ${
+      className={`ui-focus-ring relative flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 ui-press-wide hover:bg-surface-hover hover:text-foreground aria-expanded:text-foreground [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-y-2.5 [@media(pointer:coarse)]:after:inset-x-0 [@media(pointer:coarse)]:after:content-[''] ${
         fresh
           ? 'ring-2 ring-amber-300/80 ui-pulse motion-reduce:animate-none dark:ring-amber-500/40'
           : ''

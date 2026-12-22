@@ -1,20 +1,4 @@
-"""The check a downloaded agent CLI must pass before an admin can select it.
-
-``runtime_probe`` starts a networkless container whose main process is the
-one-answer model in ``runtime_probe_model``, runs one real turn of the CLI
-against it, and decides whether the version may be offered. Only
-``tests/external/test_runtime_updates_live.py`` runs it end to end, and CI does
-not run that file, so this one pins each part without Docker:
-
-* the model server, started the way the probe container starts it (its source
-  through ``python3 -I -c``), answers each dialect with a stream a client can
-  read to the end, carrying the reply the verdict looks for;
-* the verdict: which turns pass, and which are refused and why;
-* the container and the member process get no network, no capabilities, and no
-  credential on a command line;
-* the steps before the turn refuse a binary that is not the requested version,
-  and the probe as a whole never raises and never outlives its deadline.
-"""
+"""The check a downloaded agent CLI must pass before an admin can select it."""
 
 from __future__ import annotations
 
@@ -31,12 +15,18 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 import pytest
+from tests.support.model_urls import connection_url
 from tests.support.owners import on_connection
 
 from cloud_agent_host import runtime_probe
 from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT, SANDBOX_GID
 from cloud_agent_host.drivers import DriverError, TurnResult
-from cloud_agent_host.runtime_probe import PROBE_MODEL_PORT, ProbeResult, probe_runtime
+from cloud_agent_host.runtime_probe import (
+    PROBE_MODEL_PORT,
+    ContainerBounds,
+    ProbeResult,
+    probe_runtime,
+)
 from cloud_agent_host.runtime_probe_model import MODEL, REPLY
 from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
 from cloud_agent_host.runtimes.events import MESSAGE, RAW, NormalizedEvent
@@ -232,7 +222,7 @@ def test_the_probe_container_has_no_network_and_no_privileges(
         return subprocess.CompletedProcess(argv, 0, "container-id\n", "")
 
     monkeypatch.setattr(runtime_probe.subprocess, "run", run)
-    box = runtime_probe._Container("docker", "agent-image:candidate", "probe=abc")
+    box = runtime_probe._Container("docker", "agent-image:candidate", "probe=abc", None, _BOUNDS)
     assert box.id == "container-id"
     argv = calls[0]
     flags = list(pairwise(argv))
@@ -264,12 +254,11 @@ def test_the_probe_runs_under_the_runtime_it_is_given(monkeypatch: pytest.Monkey
         return subprocess.CompletedProcess(argv, 0, "container-id\n", "")
 
     monkeypatch.setattr(runtime_probe.subprocess, "run", run)
-    runtime_probe._Container("docker", "agent-image:candidate", "probe=abc", "kata")
+    runtime_probe._Container("docker", "agent-image:candidate", "probe=abc", "kata", _BOUNDS)
     flags = list(pairwise(calls[0]))
     assert ("--runtime", "kata") in flags
-    # A new sandbox's size at the settings' defaults, unless told this host's.
     assert {("--memory", "4096m"), ("--memory-swap", "4096m"), ("--cpus", "2")} <= set(flags)
-    runtime_probe._Container("docker", "agent-image:candidate", "probe=abc")
+    runtime_probe._Container("docker", "agent-image:candidate", "probe=abc", None, _BOUNDS)
     assert "--runtime" not in calls[-1]
 
 
@@ -282,7 +271,7 @@ def test_a_container_docker_refused_is_an_error_naming_why(
         lambda argv, **_: subprocess.CompletedProcess(argv, 125, "", "no such image\n"),
     )
     with pytest.raises(RuntimeError, match="no such image"):
-        runtime_probe._Container("docker", "missing:image", "probe=abc")
+        runtime_probe._Container("docker", "missing:image", "probe=abc", None, _BOUNDS)
 
 
 def test_the_member_is_started_without_its_values_on_the_command_line(
@@ -296,8 +285,9 @@ def test_the_member_is_started_without_its_values_on_the_command_line(
 
     monkeypatch.setattr(runtime_probe.subprocess, "Popen", popen)
     box = SimpleNamespace(docker="docker", id="container-id")
-    context = runtime_probe._context(box, "claude-code", VERSION)
-    assert context.model_base_url == f"http://127.0.0.1:{PROBE_MODEL_PORT}"
+    context = runtime_probe._context(
+        box, "claude-code", VERSION, model_base_url=connection_url("claude-code")
+    )
     assert context.spawn_live is not None
     context.spawn_live(["claude", "--print"], {"ANTHROPIC_API_KEY": context.credential})
 
@@ -574,6 +564,9 @@ def test_a_session_is_closed_when_reading_the_turn_raises(monkeypatch: pytest.Mo
 # --- The probe as a whole -------------------------------------------------
 
 
+_BOUNDS = ContainerBounds(memory="4096m", cpus="2")
+
+
 class FakeContainer:
     made: ClassVar[list[FakeContainer]] = []
 
@@ -582,8 +575,8 @@ class FakeContainer:
         docker: str,
         image: str,
         label: str,
-        runtime: str | None = None,
-        bounds: runtime_probe.ContainerBounds = runtime_probe.DEFAULT_SANDBOX_BOUNDS,
+        runtime: str | None,
+        bounds: ContainerBounds,
     ) -> None:
         self.docker, self.image, self.label = docker, image, label
         self.runtime, self.bounds = runtime, bounds
@@ -611,6 +604,8 @@ def _probe(timeout_s: float = 5) -> ProbeResult:
         version=VERSION,
         label="probe=abc",
         timeout_s=timeout_s,
+        container_runtime=None,
+        bounds=_BOUNDS,
     )
 
 
@@ -812,7 +807,13 @@ def test_only_an_agent_with_no_model_connection_is_checked_by_its_refusal(monkey
 
     for runtime, version in (("muse", MUSE), ("claude-code", VERSION)):
         result = probe_runtime(
-            docker="docker", image="image", runtime_id=runtime, version=version, label="k=v"
+            docker="docker",
+            image="image",
+            runtime_id=runtime,
+            version=version,
+            label="k=v",
+            container_runtime=None,
+            bounds=_BOUNDS,
         )
         assert result == ProbeResult(True)
 

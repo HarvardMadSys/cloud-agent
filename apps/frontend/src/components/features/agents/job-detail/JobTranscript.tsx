@@ -1,7 +1,16 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import { memo, useCallback, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
+import { GlideOnChange } from '@/lib/glide';
+import {
+  memo,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { AttemptTurnFooter } from '../conversation/AttemptTurnFooter';
 import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
 import { useUsageNote } from '../conversation/LedgerUsage';
@@ -27,9 +36,13 @@ import { TurnBackgroundCommands } from '../conversation/TurnBackgroundCommands';
 import { filesSentWith } from '../conversation/SentAttachments';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
-import { useArrivals } from '../conversation/useArrivals';
+import { EventsRead, useArrivals } from '../conversation/useArrivals';
 import { useFooterDisclosure } from '../conversation/useFooterDisclosure';
-import { isLiveTranscript, showsLiveStatus } from '../conversation/transcriptStatus';
+import {
+  hasEndedTranscript,
+  isLiveTranscript,
+  showsLiveStatus,
+} from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
 import { OutgoingMessage, type OutgoingMessageView } from './OutgoingMessage';
@@ -317,6 +330,7 @@ export function JobTranscript({
     -1,
   );
   const live = isLiveTranscript(job, selectedAttemptIsCurrent);
+  const ended = hasEndedTranscript(job, selectedAttemptIsCurrent);
   const statusShown = showsLiveStatus(live, visibleEvents, presentation);
   // What the running turn adds fades in (`useArrivals`). The rows the
   // subagent pane shows for now are known, so closing it fades nothing.
@@ -330,6 +344,7 @@ export function JobTranscript({
     [currentTurn.events, job.id],
   );
   useArrivals(activity, shownKeys, turnKeys, live);
+  const read = useContext(EventsRead);
   const usageNote = useUsageNote(selectedAttemptIsCurrent);
   const usage = placeUsage(
     usageNote,
@@ -381,6 +396,7 @@ export function JobTranscript({
                   ? usage.underReply
                   : undefined
               }
+              endsTurn={ended && lastVisibleMessageIndex < 0 && message.id === currentReplyId}
               busy={forking}
               onFork={
                 message.role === 'assistant' &&
@@ -459,6 +475,14 @@ export function JobTranscript({
           </div>
         ) : null}
 
+        {/* Rows make room for what the run adds, and close over the steps that
+            fold when it ends. */}
+        <GlideOnChange
+          target={activity}
+          scope={`${job.id}:${attemptNo}`}
+          on={[shownKeys.length, shownKeys.at(-1), job.state, statusShown, presentation].join('|')}
+          enabled={read && live}
+        />
         <div ref={activity} aria-label={t('conversationPage.activity')} className="mt-2">
           <EventList
             events={visibleEvents}
@@ -479,6 +503,7 @@ export function JobTranscript({
                 busy={forking}
                 firstRun={firstRun}
                 footer={index === lastVisibleMessageIndex ? usage.underReply : undefined}
+                endsTurn={ended && index === lastVisibleMessageIndex}
                 onFork={
                   event.kind === 'message' &&
                   index === lastVisibleMessageIndex &&

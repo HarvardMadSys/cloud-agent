@@ -1,40 +1,17 @@
 """Admit a member's sandbox MCP servers to the sandbox's MCP gateway.
 
-The gateway (``deploy/sandbox/cloud-agent-mcp``) runs the servers a user chose
-to run inside the sandbox. Three identities keep an unreviewed server inside
-its own member's slot:
+The gateway (``deploy/sandbox/cloud-agent-mcp``) runs the servers a user chose to run inside
+the sandbox. Three identities keep an unreviewed server inside its own member's slot: the
+admission, which the host writes as root; the gateway, ``agent-mcp``, which serves the fixed
+address and runs nothing; and the slot's runner, ``agent-mcp-<slot>``, which runs that slot's
+servers and answers only the gateway. A member cannot switch to any of them.
 
-- the admission, which the host writes as root, so no server can change it;
-- the gateway, ``agent-mcp``, which serves the fixed address and runs nothing;
-- the slot's runner, ``agent-mcp-<slot>``, which runs that slot's servers and
-  answers only the gateway.
+A launch whose admission fails is not told of the ``sandbox`` server at all: its CLI would send
+its MCP credential to whatever held the gateway's fixed address.
 
-None is a member's UID, so a member's turn-end reap stops none of them, and a
-member cannot switch to them: the host does all three, before each member
-launch that names sandbox servers. The admission carries the digest of the
-member's MCP credential, which the CLI sends to the gateway as it does to the
-relay (cloud_agent_shared.sandbox_mcp).
-
-An admission that fails leaves the member without its sandbox servers, not
-without its chat: the host logs why, and that launch's CLI is not told of the
-``sandbox`` server at all. Told of it anyway, the CLI would send its MCP
-credential to whatever held the gateway's fixed address, and a sibling
-member's process could have taken it before the gateway did; the gateway's
-own start refuses an address another user holds for the same reason.
-
-The gateway still starts at the first launch that names sandbox servers, not
-with the container. A gateway that exits later frees the address all the
-same, so its start has to check the address either way; and one started with
-every container would hold memory within the limit of each sandbox, those
-that run no sandbox server included.
-
-A launch that names no sandbox servers removes the slot's admission, so a
-server the user turned off is not reachable by any CLI in the slot, even with
-the credential an earlier launch was admitted with. The host skips that exec
-only for a slot it has itself seen without an admission since it started; a
-restarted host knows no slot, and revokes once per slot before it trusts that.
-The gateway and the runner also ignore an admission written before the
-container last started.
+A launch that names no sandbox servers removes the slot's admission, so a server the user
+turned off is not reachable even with an earlier credential. That exec is skipped only for a
+slot this process has itself seen without an admission.
 """
 
 from __future__ import annotations
@@ -58,12 +35,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 GATEWAY = "/usr/local/bin/cloud-agent-mcp"
-#: Each step writes a file or, at most, starts a listener.
 STEP_TIMEOUT_S = 30
 ROOT_UID = 0
 
-#: (container, slot) pairs this host saw left with no admission by its own
-#: revoke. Anything else is revoked before trusted.
+#: (container, slot) pairs whose admission this process has itself revoked.
 _known_clean: set[tuple[str, int]] = set()
 _known_clean_lock = threading.Lock()
 
@@ -73,8 +48,7 @@ def admission(
 ) -> bytes:
     """The gateway's admission document for one member: names, never secret values.
 
-    ``report_url`` is the relay, where the gateway reports the tools a server
-    lists, with the member's own MCP credential, so settings can show them.
+    ``report_url`` is where the gateway reports the tools a server lists, for the settings.
     """
     document: dict[str, object] = {
         "token_sha256": hashlib.sha256(credential.encode()).hexdigest(),
@@ -94,11 +68,7 @@ def runner_secrets(servers: tuple[SandboxMcpServer, ...], environment: Mapping[s
 
 
 def report_url(mcp_base_url: str) -> str:
-    """Where the gateway reports the tools a server lists: the relay's own endpoint.
-
-    The report is a JSON-RPC method there (``cloud_agent.mcp.sandbox_tools``),
-    since the relay listener serves the relay and nothing beneath it.
-    """
+    """Where the gateway reports the tools a server lists: the relay's own endpoint."""
     if not mcp_base_url:
         return ""
     return mcp_base_url.rstrip("/").removesuffix("/v1") + "/v1/agent/mcp"
@@ -149,10 +119,8 @@ def admit_sandbox_mcp(
 ) -> bool:
     """Replace one member's admission; whether its servers are now served. Never raises.
 
-    ``thread_id`` is the member's chat. The host remembers whose credential it
-    admitted, so a failure the slot's runner journals under that credential's
-    digest is that chat's, whoever holds the slot when the host reads it
-    (``cloud_agent_host.sandbox_incidents``).
+    The host remembers whose credential it admitted, so a failure the runner journals under that
+    credential's digest is attributed to ``thread_id`` whoever holds the slot by then.
     """
     if servers and not credential:
         logger.warning(
@@ -180,8 +148,7 @@ def admit_sandbox_mcp(
             with _known_clean_lock:
                 _known_clean.add(key)
             return False
-        # The gateway first: once it holds the fixed address, no server the
-        # runner starts can take that address and stand in for it.
+        # The gateway first: no server the runner starts can then take its fixed address.
         _step(manager, spec, "gateway", ["service", "start"], MCP_SERVICE_UID)
         uid = MCP_RUNNER_UID_BASE + slot_id
         # The runner's private directory is the only place a secret value goes.

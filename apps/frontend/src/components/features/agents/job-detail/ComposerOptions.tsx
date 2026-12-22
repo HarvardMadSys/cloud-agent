@@ -1,10 +1,20 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { MENU_POSITIONED } from '@/components/ui/menuStyles';
 import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
+import { leaveGhost } from '@/lib/exitGhost';
 import { useComposerPlacement } from '../composer/composerFrame';
 import { iconButtonSize, iconButtonTone } from '../composer/composerMenuStyles';
 
@@ -64,7 +74,7 @@ export function ComposerOptionsButton({
           event.preventDefault();
           options.close();
         }}
-        className={`ui-focus-ring inline-flex shrink-0 items-center justify-center transition-colors disabled:cursor-default ${iconButtonSize(toolbar)} ${iconButtonTone(options.open, toolbar)}`}
+        className={`ui-focus-ring ui-press inline-flex shrink-0 items-center justify-center disabled:cursor-default ${iconButtonSize(toolbar)} ${iconButtonTone(options.open, toolbar)}`}
       >
         <svg
           aria-hidden="true"
@@ -79,6 +89,32 @@ export function ComposerOptionsButton({
       </button>
     </Tooltip>
   );
+}
+
+/**
+ * Lets the panel fade out as every other popover does. It is hidden rather
+ * than removed, so the exit has to be drawn from what it shows just before
+ * the update that hides it, whichever way it closes. A class, because React
+ * gives only a class that look (`getSnapshotBeforeUpdate`).
+ */
+class LeaveWhenHidden extends Component<{
+  open: boolean;
+  panel: RefObject<HTMLElement | null>;
+}> {
+  getSnapshotBeforeUpdate(previous: { open: boolean }): null {
+    const panel = this.props.panel.current;
+    if (previous.open && !this.props.open && panel) {
+      leaveGhost(panel, { when: () => panel.hidden });
+    }
+    return null;
+  }
+
+  // React asks for this beside `getSnapshotBeforeUpdate`; the exit starts itself.
+  componentDidUpdate(): void {}
+
+  render() {
+    return null;
+  }
 }
 
 /**
@@ -131,6 +167,7 @@ export function ComposerOptionsPanel({
       className={`${MENU_POSITIONED} overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface-raised py-2 text-foreground shadow-card`}
     >
       {children}
+      <LeaveWhenHidden open={open} panel={panel} />
     </div>
   );
 }

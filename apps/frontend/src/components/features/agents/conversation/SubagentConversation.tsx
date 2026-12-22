@@ -2,7 +2,12 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
-import { subagentReturn, subagentStatus, type OverviewSubagent } from './activityOverview';
+import {
+  subagentFinalMessage,
+  subagentReturn,
+  subagentStatus,
+  type OverviewSubagent,
+} from './activityOverview';
 import { EventList } from './ChatMessages';
 import { UserMessage } from './MessageBubbles';
 import type { InspectTranscriptEvent } from './ToolCallChip';
@@ -128,6 +133,7 @@ export function SubagentConversation({
           completed={status === 'completed'}
           onInspectEvent={onInspectEvent}
           jobId={jobId}
+          finalMessage={subagentFinalMessage(agent, events)}
         />
       </div>
 

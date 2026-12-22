@@ -1,13 +1,4 @@
-"""Host-side reporting of the whole-turn member execution window.
-
-Two things are pinned here, and neither is "the numbers are right": the
-15-second checkpoint cadence that keeps a one-second census from becoming a
-one-second upload, and the runner's discipline when it forwards a snapshot.
-The second is mostly about refusals. A report is fenced on the attempt's live
-lease, it is never retried, a structurally broken snapshot is dropped rather
-than posted, and a turn the sandbox manager did not measure is left absent instead of
-being filled with zeros that a reader could not tell from a measured zero.
-"""
+"""Host-side reporting of the whole-turn member execution window."""
 
 from __future__ import annotations
 
@@ -116,12 +107,7 @@ def _reservation(seed: dict[str, Any]) -> dict[str, Any]:
 def _run_terminal_turn(
     monkeypatch, frame: dict[str, Any] | None, *, control: ControlPlane | None = None
 ) -> SimpleNamespace:
-    """Drive one successful shared turn to its terminal transition.
-
-    The heavy collaborators are mocked so the subject is the runner's own
-    terminal path: what it forwards, and in which order. An optional
-    ``control`` is used as given, so a caller can hold the real client.
-    """
+    """Drive one successful shared turn to its terminal transition."""
     backend = ContainerBackend(image="img")
     monkeypatch.setattr(backend, "version_stamp", _stamp)
     manager = Mock()
@@ -134,9 +120,7 @@ def _run_terminal_turn(
     )
     monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
     prepared = SimpleNamespace(import_into=lambda *_args, **_kwargs: "b" * 40, discard=lambda: None)
-    monkeypatch.setattr(
-        shared_live_attempt, "_prefetch_retained_source", lambda **_kwargs: prepared
-    )
+    monkeypatch.setattr(shared_live_attempt, "GitSourcePrefetch", lambda **_kwargs: prepared)
     monkeypatch.setattr(shared_live_attempt, "runtime_version_unavailable", lambda *_args: None)
     if control is None:
         control = Mock(spec=ControlPlane)
@@ -251,21 +235,12 @@ def test_a_lost_lease_is_fatal_and_never_swallowed():
         control.close()
 
 
-def test_a_platform_error_never_fails_a_turn_that_already_ran():
+@pytest.mark.parametrize("answer", ["500", "timeout"])
+def test_a_failed_report_never_fails_a_turn_that_already_ran(answer):
     def endpoint(request: httpx.Request) -> httpx.Response:
+        if answer == "timeout":
+            raise httpx.ReadTimeout("control plane unreachable", request=request)
         return httpx.Response(500, json={"detail": "internal error"})
-
-    control = _control()
-    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
-    try:
-        control.report_turn_resources(_snapshot())
-    finally:
-        control.close()
-
-
-def test_a_transport_error_never_fails_a_turn_that_already_ran():
-    def endpoint(request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("control plane unreachable", request=request)
 
     control = _control()
     control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
@@ -379,13 +354,7 @@ def test_a_structurally_invalid_frame_snapshot_is_not_posted(monkeypatch):
 
 
 def test_a_running_checkpoint_is_posted_as_collecting_during_the_stream(monkeypatch):
-    """A checkpoint is reported when it arrives, not held back for the final.
-
-    The terminal snapshot is deliberately not in this stream: it is the
-    runner's ``finally`` that posts that one, and the checkpoint has to have
-    crossed the wire while the turn was still running -- and while ``final``
-    is still an open question -- for a crash to leave anything behind.
-    """
+    """A checkpoint is reported when it arrives, not held back for the final."""
     monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", "8")
     bodies: list[dict[str, Any]] = []
     events: list[dict[str, Any]] = []
@@ -447,13 +416,7 @@ def test_a_running_checkpoint_is_posted_as_collecting_during_the_stream(monkeypa
 
 
 def test_the_sandbox_manager_and_the_runner_agree_about_where_the_summary_lives(monkeypatch):
-    """The frame contract between the two host modules, pinned by both sides.
-
-    The sandbox manager nests the summary under ``resources``; the runner used to read
-    the frame's top level, so every real turn reported nothing while a
-    hand-built fixture kept the test green. This asserts the producer's actual
-    key path and the consumer's read of it in one place.
-    """
+    """The frame contract between the two host modules, pinned by both sides."""
     from cloud_agent_host.manager_api.turns import build_turn_resources
     from cloud_agent_host.observe.guest_observer import GuestObservation
     from cloud_agent_host.observe.tool_windows import ToolWindowTracker
@@ -472,7 +435,7 @@ def test_the_sandbox_manager_and_the_runner_agree_about_where_the_summary_lives(
 
     # The real producer, not a frame written by hand: a source-text assertion
     # passed while the summary was still emitted from the wrong place.
-    produced = build_turn_resources(telemetry, ToolWindowTracker())
+    produced = build_turn_resources(telemetry, ToolWindowTracker(), thread_id="athr_test")
 
     assert produced["turn_resources"] == payload
     run = _run_terminal_turn(

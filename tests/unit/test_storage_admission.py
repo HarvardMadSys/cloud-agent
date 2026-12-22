@@ -7,12 +7,10 @@ import os
 from dataclasses import replace
 from types import SimpleNamespace
 
-import httpx
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import connection_access
 
-from cloud_agent.schemas import WorkerReleaseRequest
 from cloud_agent_host import storage_admission
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.container.sandbox import ProcessBackend
@@ -125,42 +123,3 @@ def test_low_storage_declines_handover_before_the_turn_starts(monkeypatch):
         assert started == []
     finally:
         os.close(read_fd)
-
-
-def test_direct_runner_storage_release_posts_a_valid_audit_reason(monkeypatch):
-    job = ClaimedJob.from_response(
-        {
-            **CLAIM_DEFAULTS,
-            "job_id": "ajob_test",
-            "thread_id": "athr_test",
-            "attempt_id": 1,
-            "attempt_no": 1,
-            "repo": "owner/repo",
-            "task_prompt": "work",
-            "runtime": "codex",
-            "model": "model",
-            "worker_token": "worker",
-        }
-    )
-    monkeypatch.setattr(
-        turn_child,
-        "_new_sandbox_storage_error",
-        lambda *_args: "new sandbox allocation declined: verified Docker storage is below reserve",
-    )
-    posted = []
-
-    def post(_url, **kwargs):
-        posted.append(WorkerReleaseRequest.model_validate(kwargs["json"]))
-        return SimpleNamespace(status_code=200)
-
-    monkeypatch.setattr(httpx, "post", post)
-    assert (
-        turn_child._run_turn(
-            job,
-            base_url="http://control",
-            worker_id="runner",
-            backend=ProcessBackend(acknowledged_unsafe=True),
-        )
-        == 0
-    )
-    assert [body.reason for body in posted] == ["storage_pressure"]

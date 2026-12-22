@@ -7,6 +7,7 @@ import json
 
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.group_lifecycle import set_flags
+from tests.support.sandbox_manager_stand_ins import QuestionlessTurn
 from tests.support.supervisor_stand_ins import StandInTurn as _Turn
 from tests.unit.test_shared_session_supervisor import (
     _HELD_S,
@@ -84,7 +85,7 @@ def test_http_observations_and_runner_heartbeats_do_not_wait_for_final_archive(m
     def client_from_env(**kwargs):
         client = SandboxManagerClient("http://testserver", "test-secret", **kwargs)
         client._client.close()
-        client._client = TestClient(app, headers=client._headers)
+        client._client = TestClient(app, headers=client._client.headers)
         client._client.portal = portal
         return client
 
@@ -332,11 +333,7 @@ def test_lifecycle_io_leaves_other_groups_available(monkeypatch, operation):
     [("index", "idle_stop"), ("lifecycle", "begin_archive"), ("container", "reconcile_marker")],
 )
 def test_lifecycle_check_rejects_superseded_observations(monkeypatch, caplog, operation, fence):
-    """An observation cannot commit to a group whose authority changed.
-
-    Reconciliation rejects it for that group alone: it logs the refusal and
-    goes on with the host's other groups rather than failing their listing.
-    """
+    """An observation cannot commit to a group whose authority changed."""
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager)
     spec = _spec()
@@ -935,10 +932,7 @@ def _run_once(supervisor: SharedChatSessionSupervisor, *, start_seq: int | None)
 
 
 def test_a_request_older_than_the_last_stop_cannot_start_the_group_again() -> None:
-    """Its fence is sealed: the checkpoint of that stop may be what the group moves with.
-
-    That checkpoint is labelled only with fences of requests the run admitted.
-    """
+    """Its fence is sealed: the checkpoint of that stop may be what the group moves with."""
     manager, supervisor, labels = _fenced_supervisor()
     _run_once(supervisor, start_seq=2)
     assert supervisor.stop_if_idle("athr_source", generation=1)
@@ -953,7 +947,7 @@ def test_a_request_older_than_the_last_stop_cannot_start_the_group_again() -> No
 
     # The refusal is no failed start: the control plane's next fence starts it.
     _run_once(supervisor, start_seq=3)
-    assert supervisor.start_seq_for("asbx_shared") == 3
+    assert supervisor.state.groups["asbx_shared"].life.run.start_seq == 3
     assert manager.items[_spec().container_name].running
 
 
@@ -962,9 +956,9 @@ def test_requests_joining_a_running_group_raise_its_label_or_unlabel_it() -> Non
     first, _ = supervisor.operation_opened("athr_source", start_seq=4)
 
     _run_once(supervisor, start_seq=2)
-    assert supervisor.start_seq_for("asbx_shared") == 4
+    assert supervisor.state.groups["asbx_shared"].life.run.start_seq == 4
     _run_once(supervisor, start_seq=6)
-    assert supervisor.start_seq_for("asbx_shared") == 6
+    assert supervisor.state.groups["asbx_shared"].life.run.start_seq == 6
     # A request without a fence, as from an older control plane.
     _run_once(supervisor, start_seq=None)
     supervisor.operation_closed("athr_source", first)
@@ -986,7 +980,7 @@ def test_a_group_found_after_a_restart_seals_its_last_checkpoint() -> None:
     assert not manager.items[_spec().container_name].running
 
     _run_once(supervisor, start_seq=6)
-    assert supervisor.start_seq_for("asbx_shared") == 6
+    assert supervisor.state.groups["asbx_shared"].life.run.start_seq == 6
 
 
 def _journal_sample_line(measurement_id: str, sample_seq: int) -> bytes:
@@ -1026,13 +1020,7 @@ def _journal_sample_line(measurement_id: str, sample_seq: int) -> bytes:
 
 
 class _RotatingJournalManager(_Manager):
-    """A manager with a simulated guest journal that tests can rotate.
-
-    The journal is a byte buffer with a device/inode identity, exactly what
-    ``member_window_journal_delta`` fences on: a read past the end of the
-    buffer raises the same "behind the read fence" error the real guest reader
-    raises when its file was rotated away.
-    """
+    """A manager with a simulated guest journal that tests can rotate."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -1065,10 +1053,7 @@ class _RotatingJournalManager(_Manager):
         self,
         spec: ChatSandboxSpec,
         cursor: GuestObserverCursor,
-        *,
-        timeout_s: float = 10.0,
     ) -> tuple[bytes, int]:
-        del spec, timeout_s
         if len(self.journal) < cursor.offset:
             raise SandboxError(
                 "member window journal read failed: observer journal is behind the read fence"
@@ -1095,21 +1080,13 @@ class _JournalReadCountingManager(_RotatingJournalManager):
         self,
         spec: ChatSandboxSpec,
         cursor: GuestObserverCursor,
-        *,
-        timeout_s: float = 10.0,
     ) -> tuple[bytes, int]:
         self.journal_reads += 1
-        return super().member_window_journal_delta(spec, cursor, timeout_s=timeout_s)
+        return super().member_window_journal_delta(spec, cursor)
 
 
 def test_the_census_reads_the_journal_only_for_a_checkpoint():
-    """A census writes its cycle; only a checkpoint reads the journal back.
-
-    Folding the journal after every census cost each running member a second
-    guest exec every second, although nothing between two checkpoints reads
-    the fold. Folding at the checkpoint loses no cycle: the window's cursor
-    keeps the journal from rotating while it is open.
-    """
+    """A census writes its cycle; only a checkpoint reads the journal back."""
     manager = _JournalReadCountingManager()
     manager.backend.runtime = KATA_RUNTIME
     supervisor = SharedChatSessionSupervisor(
@@ -1197,13 +1174,7 @@ class _CensusOverlapManager(_Manager):
 
 
 def test_separate_containers_are_censused_at_once_and_one_container_in_order():
-    """One slow guest must not stretch every other container's census period.
-
-    Each census is a Docker exec into its own container's guest. Taken one
-    after another, every concurrent turn on the host delayed all the others.
-    The censuses of one container still reach its single observer one at a
-    time.
-    """
+    """One slow guest must not stretch every other container's census period."""
     manager = _CensusOverlapManager()
     supervisor = SharedChatSessionSupervisor(
         manager,
@@ -1289,7 +1260,7 @@ def _windowed_supervisor(manager: _Manager, factory: _TransportFactory | None = 
     return supervisor, lease
 
 
-class _StreamedTurn(_Turn):
+class _StreamedTurn(QuestionlessTurn, _Turn):
     """A turn whose CLI says one thing, then works until it finishes or is interrupted."""
 
     def __init__(self) -> None:
@@ -1310,8 +1281,6 @@ class _StreamedTurn(_Turn):
             status="completed",
             final_output="done",
             exit_code=0,
-            usage=None,
-            raw=None,
             native_turn_settled=False,
         )
 
@@ -1352,16 +1321,7 @@ async def _read(stream, count: int | None = None) -> list[dict[str, Any]]:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("ending", ["abandon", "group stop"])
 async def test_a_stream_that_outlives_its_turn_never_takes_the_next_turns_checkpoint(ending: str):
-    """A stalled stream that outlives its turn takes nothing from the next one.
-
-    An abandon (the lost-turn sweep's or the runner's) or a group stop can end
-    a turn while the runner has stopped reading its stream. The member's next
-    lease then starts a turn whose window parks a checkpoint. A stream takes
-    what is parked at the top of every loop, before it reads its next event,
-    and the take used to name only the chat: the resumed stream forwarded the
-    next turn's checkpoint on its own response, under its own attempt, and
-    the next turn's stream never saw it.
-    """
+    """A stalled stream that outlives its turn takes nothing from the next one."""
     factory = _StreamedTransportFactory()
     supervisor, first_lease = _windowed_supervisor(_Manager(), factory)
     app = create_app(
@@ -1437,14 +1397,7 @@ async def test_a_stream_that_outlives_its_turn_never_takes_the_next_turns_checkp
 
 
 def test_a_journal_read_that_outlives_its_turn_does_not_move_the_next_windows_fence():
-    """A journal read still running when the next turn opens leaves that turn's fence.
-
-    A checkpoint reads the journal outside the supervisor lock, so a turn can
-    end and the member's next turn open while a read is still running. That
-    read used to record where it stopped on the member, which by then held the
-    next window, so the next window's first read began inside the previous
-    turn's bytes.
-    """
+    """A journal read still running when the next turn opens leaves that turn's fence."""
     read_held = threading.Event()
     release_read = threading.Event()
 
@@ -1457,9 +1410,9 @@ def test_a_journal_read_that_outlives_its_turn_does_not_move_the_next_windows_fe
             super().__init__()
             self.reads: list[tuple[str | None, int]] = []
 
-        def member_window_journal_delta(self, spec, cursor, *, timeout_s=10.0):
+        def member_window_journal_delta(self, spec, cursor):
             self.reads.append((cursor.measurement_id, cursor.offset))
-            read = super().member_window_journal_delta(spec, cursor, timeout_s=timeout_s)
+            read = super().member_window_journal_delta(spec, cursor)
             if self.hold_next_read:
                 self.hold_next_read = False
                 read_held.set()
@@ -1500,12 +1453,7 @@ def test_a_journal_read_that_outlives_its_turn_does_not_move_the_next_windows_fe
 
 
 def test_a_turn_refused_at_admission_closes_the_window_it_opened():
-    """A turn that loses its lease while starting closes its window with its cursor.
-
-    The turn is interrupted and refused, so no turn is left to close the
-    window's registration, which would otherwise keep measuring a member that
-    runs nothing.
-    """
+    """A turn that loses its lease while starting closes its window with its cursor."""
     holder: dict[str, Any] = {}
 
     class LeaseLosingTransport(_Transport):
@@ -1539,12 +1487,7 @@ def test_a_turn_refused_at_admission_closes_the_window_it_opened():
 
 
 def test_a_group_stop_drops_the_window_of_a_running_turn():
-    """Stopping a group drops each running turn's window with its cursor.
-
-    The stop detaches every member's turn and observer cursor. A window it left
-    on the member was censused on every later tick, against a container that
-    had stopped.
-    """
+    """Stopping a group drops each running turn's window with its cursor."""
     manager = _Manager()
     supervisor, lease = _windowed_supervisor(manager)
     supervisor.start_turn(
@@ -1559,12 +1502,7 @@ def test_a_group_stop_drops_the_window_of_a_running_turn():
 
 
 def test_abandon_drops_the_window_when_normal_turn_cleanup_fails(monkeypatch):
-    """An abandon that detaches the turn itself drops its window with its cursor.
-
-    ``complete_turn`` drops the window with the turn. When it fails, abandon's
-    own teardown detaches the turn and its cursor, and a window it left on the
-    member was censused on every later tick for a member running nothing.
-    """
+    """An abandon that detaches the turn itself drops its window with its cursor."""
     manager = _Manager()
     supervisor, lease = _windowed_supervisor(manager)
     supervisor.start_turn(
@@ -1606,17 +1544,7 @@ class _UncertainStartManager(_Manager):
 
 
 def test_shutdown_leaves_a_start_in_progress_its_own_final_archive():
-    """A start fail-stopping at shutdown is a failure there, not a second archive.
-
-    The shutdown's final archive retry holds no lifecycle check, so its
-    admission refuses a start in progress (A2 spec, step 4). Before, the retry
-    took the group's stop beside the start and archived the group again while
-    the start's own fail-stop archive was still uploading.
-
-    The cost, accepted: if that upload then fails, this shutdown does not
-    retry it. The group stays stopped with its bridge and pending marker, and
-    the next boot's reconciliation finishes the final archive.
-    """
+    """A start fail-stopping at shutdown is a failure there, not a second archive."""
     manager = _UncertainStartManager()
     spec = _spec()
     manager.items[spec.container_name] = manager._inspection(spec, running=False)
@@ -1635,7 +1563,7 @@ def test_shutdown_leaves_a_start_in_progress_its_own_final_archive():
     try:
         assert uploading.wait(_UNBLOCKED_S)
         with pytest.raises(SandboxError, match=r"^1 shared sandbox shutdown") as raised:
-            supervisor.stop_all_for_shutdown(include_running=False)
+            supervisor.stop_all_for_shutdown()
         refused = raised.value.__cause__
         # A start in progress ends by itself: the refusal is a transition.
         assert type(refused) is SessionInTransition
@@ -1669,14 +1597,7 @@ class _BridgeRecordingManager(_Manager):
 
 
 def test_a_turns_start_whose_lease_a_stop_cleared_starts_nothing():
-    """The lease is checked as the start is admitted, before Docker or the bridge.
-
-    A request in the run it was admitted to begins no run, so a stale
-    activation's start would carry the label of the stop that cleared it.
-    It is refused, it is not recorded as a failed start, and it leaves no
-    bridge attached to the stopped container: an attached bridge is the
-    durable sign of an unfinished final archive.
-    """
+    """The lease is checked as the start is admitted, before Docker or the bridge."""
     manager = _BridgeRecordingManager()
     spec = _spec()
     manager.items[spec.container_name] = manager._inspection(spec, running=False)

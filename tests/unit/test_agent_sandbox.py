@@ -51,18 +51,14 @@ def test_backends_report_the_boundary_they_actually_supply():
     container = ContainerBackend(image="registry.example/agent:1")
     kata = ContainerBackend(image="registry.example/agent:1", runtime=KATA_RUNTIME)
 
-    assert process.provides_isolation is False
     assert process.sandbox_metadata() == {"sandbox_backend": "process"}
 
-    assert container.provides_isolation is True
-    assert container.is_vm_isolated is False
     assert container.runtime is None
     assert container.sandbox_metadata() == {
         "sandbox_backend": "container",
         "sandbox_image": "registry.example/agent:1",
     }
 
-    assert kata.provides_isolation is True
     assert kata.sandbox_metadata() == {
         "sandbox_backend": "container",
         "sandbox_image": "registry.example/agent:1",
@@ -88,13 +84,13 @@ def test_process_backend_refuses_persistent_terminals_even_when_acknowledged():
         backend.spawn_terminal(_SPEC, rows=24, cols=80)
 
 
-def test_container_backend_rejects_removed_disposable_execution():
+def test_container_backend_runs_nothing_itself():
     """Raw container backends configure retained groups; they never run a turn."""
     backend = ContainerBackend(image="img:1", sandbox_network=_NETWORK)
 
-    with pytest.raises(SandboxError, match="direct container execution was removed"):
-        backend.spawn(_SPEC)
     with pytest.raises(SandboxError, match="RetainedChatBackend"):
+        backend.spawn(_SPEC)
+    with pytest.raises(SandboxError):
         backend.spawn_terminal(_SPEC, rows=24, cols=80)
 
 
@@ -107,7 +103,6 @@ def test_kata_backend_selects_the_vm_runtime():
         }
     )
     assert isinstance(backend, ContainerBackend)
-    assert backend.is_vm_isolated is True
     assert backend.runtime == KATA_RUNTIME
 
 
@@ -141,7 +136,6 @@ def test_explicit_runtime_override_wins():
         }
     )
     assert isinstance(backend, ContainerBackend)
-    assert backend.is_vm_isolated is True
     assert backend.runtime == "runsc"
 
 
@@ -156,24 +150,6 @@ def test_a_container_backend_without_an_image_refuses() -> None:
         build_backend_from_env({"AGENT_SANDBOX_BACKEND": "container"})
     with pytest.raises(ValueError, match="AGENT_SANDBOX_IMAGE"):
         build_backend_from_env({"AGENT_SANDBOX_BACKEND": "kata", "AGENT_SANDBOX_IMAGE": "  "})
-
-
-def test_the_container_backend_does_not_look_for_agent_binaries_on_the_runner():
-    """The CLIs live in the sandbox image, not on the host that starts it.
-
-    Probing the runner's PATH here is what made a correctly configured host
-    refuse every job with "runtime binary 'claude' is not installed".
-    """
-    backend = ContainerBackend(image="img")
-    assert backend.has_binary("claude") is True
-    assert backend.has_binary("definitely-not-installed-anywhere") is True
-
-
-def test_the_process_backend_does_check_this_host():
-    """With no isolation the agent runs here, so here is where it must exist."""
-    backend = ProcessBackend(acknowledged_unsafe=True)
-    assert backend.has_binary("sh") is True
-    assert backend.has_binary("definitely-not-installed-anywhere") is False
 
 
 def test_the_container_env_is_the_image_s_not_the_runner_s(monkeypatch):

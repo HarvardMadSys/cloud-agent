@@ -1,12 +1,4 @@
-"""Claude Code on an owner's Anthropic Messages connection: their URL, their key, nothing else.
-
-The CLI's SDK appends ``/v1/messages`` to ``ANTHROPIC_BASE_URL`` (observed
-against the CLI: ``/v1/messages?beta=true``, with ``x-api-key`` and
-``anthropic-version: 2023-06-01``), so one trailing ``/v1`` is dropped and any
-other path is kept. The check posts to the same URL. The key reaches the CLI
-only through its environment, never an argument, and never under an OpenAI
-name; an OpenAI-style adapter refuses a Messages connection outright.
-"""
+"""Claude Code on an owner's Anthropic Messages connection: their URL, their key, nothing else."""
 
 from __future__ import annotations
 
@@ -21,8 +13,9 @@ from cloud_agent_host.runtimes import (
     RuntimeConnectionUnsupportedError,
     RuntimeMCPConfig,
 )
-from cloud_agent_host.runtimes.base import MCP_TOKEN_ENV
+from cloud_agent_host.runtimes.base import MCP_TOKEN_ENV, SubscriptionBaseUrl
 from cloud_agent_shared.model_connections import anthropic_base_url
+from cloud_agent_shared.subscriptions import CLAUDE_SUBSCRIPTION
 
 _KEY = "sk-ant-owner-fixture-0123456789"
 
@@ -88,17 +81,6 @@ def test_anthropics_own_api_keeps_the_clis_tool_search():
     assert "--effort" not in argv
 
 
-def test_a_plain_address_is_normalized_for_claude_code():
-    _argv, env = ClaudeCodeRuntime().prepare_live(
-        workdir="/workspace",
-        model="glm-5.1",
-        model_base_url="http://relay.local:8080/v1",
-        credential="grant",
-    )
-    assert env["ANTHROPIC_BASE_URL"] == "http://relay.local:8080"
-    assert env["ANTHROPIC_API_KEY"] == "grant"
-
-
 @pytest.mark.parametrize("runtime", [PiRuntime(), CodexRuntime()])
 def test_an_openai_runtime_refuses_a_messages_connection(runtime):
     with pytest.raises(RuntimeConnectionUnsupportedError, match="Anthropic Messages"):
@@ -108,3 +90,15 @@ def test_an_openai_runtime_refuses_a_messages_connection(runtime):
             model_base_url=MessagesBaseUrl("https://api.example.com/v1"),
             credential=_KEY,
         )
+
+
+def test_a_subscription_launch_sets_nothing_that_outranks_the_login() -> None:
+    _, env = ClaudeCodeRuntime().prepare_live(
+        workdir="/workspace",
+        model="opus",
+        model_base_url=SubscriptionBaseUrl(CLAUDE_SUBSCRIPTION.origin),
+        credential="",
+        config_dir="/config",
+    )
+    assert env["ANTHROPIC_MODEL"] == "opus"
+    assert not set(CLAUDE_SUBSCRIPTION.clear_env) & set(env)

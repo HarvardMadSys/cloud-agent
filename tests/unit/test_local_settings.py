@@ -108,12 +108,6 @@ def test_a_whole_number_outside_its_bounds_is_the_default(
         assert capsys.readouterr().err == f"ignoring {name}={raw!r}: {reason}\n"
 
 
-def test_an_explicit_environment_replaces_the_process_one(monkeypatch) -> None:
-    monkeypatch.setenv("AGENT_SOURCE_IMPORT_MAX_MIB", "7")
-    assert local_settings.source_import_max_bytes({}) == 1024 * _MIB
-    assert local_settings.source_import_max_bytes() == 7 * _MIB
-
-
 @pytest.mark.parametrize(
     ("raw", "message"),
     [
