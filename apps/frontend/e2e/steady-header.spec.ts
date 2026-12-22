@@ -181,7 +181,9 @@ for (const width of [1680, 1084, 884, 404]) {
     const zeroTodos = keepsTodos ? await place(todosToggle(page)) : null;
 
     // The activity control and the to-dos toggle are Chat's: the other tabs
-    // keep their places, and no tab changes width.
+    // keep their places, and no tab changes width. The Context tab reads the
+    // turn's context while it is open, which the fixture does not serve.
+    await page.route('**/thread/context**', (route) => route.fulfill({ status: 404, json: {} }));
     for (const view of ['trajectory', 'context']) {
       await pick(page, view);
       await expect(activity(page)).toHaveCount(0);
