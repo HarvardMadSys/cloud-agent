@@ -1,4 +1,6 @@
-export const conversationActivityEn = {
+import { english } from '../english';
+
+export const conversationActivityEn = english({
   'threadStats.region': 'Task totals',
   'threadStats.elapsed': 'Elapsed {duration}',
   'threadStats.title':
@@ -70,18 +72,6 @@ export const conversationActivityEn = {
   'liveStatus.finishing': 'Finishing…',
 
   'runState.region': 'Run status',
-  'runState.queued': 'Queued',
-  'runState.settingUp': 'Setting up',
-  'runState.starting': 'Starting agent',
-  'runState.awaitingFirst': 'Awaiting reply',
-  'runState.thinking': 'Thinking',
-  'runState.runningTool': 'Running tool',
-  'runState.finishing': 'Finishing',
-  'runState.stopping': 'Stopping',
-  'runState.done': 'Done',
-  'runState.stopped': 'Stopped',
-  'runState.failed': 'Failed',
-
   'runStatus.settingUp': 'Setting up sandbox…',
   'runStatus.sandboxReady': 'Sandbox ready',
   'runStatus.providerBusy': 'The model provider is busy.',
@@ -205,4 +195,4 @@ export const conversationActivityEn = {
   'nativeQuestion.review': 'Review question',
   'nativeQuestion.gone':
     'This question is no longer available. Refresh to check for a new question.',
-};
+});

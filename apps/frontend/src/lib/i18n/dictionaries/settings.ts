@@ -1,27 +1,15 @@
-export const settingsEn = {
-  'settings.navigation': 'Settings',
-  'settings.general': 'General',
-  'settings.connections': 'Connections',
-  'settings.resizeNavigation': 'Resize settings navigation',
-  'settings.backToChats': 'Back to tasks',
-  'settings.collapseNavigation': 'Collapse settings navigation',
-  'settings.expandNavigation': 'Expand settings navigation',
+import { english } from '../english';
+
+export const settingsEn = english({
   'settings.personalDescription': 'Manage your profile and notifications.',
-  'settings.models.title': 'Models',
   'settings.models.description': 'The models your tasks can run on.',
-  'settings.plugins': 'Plugins & MCPs',
   'settings.pluginsDescription':
     'Connect MCP servers and manage the skills available to your agents.',
-  'settings.integrations': 'Integrations',
-  'settings.ssh': 'SSH connections',
   'settings.integrationsDescription':
     'Connect your source control accounts and manage repository access.',
-  'settings.environments': 'Environments',
   'settings.helpDescription':
     'Connect a model and a repository, prepare its environment, and start your first task.',
   'settings.helpEnvironment': 'Optional: set up a repository environment',
-  'settings.title': 'My settings',
-  'settings.shortcuts.title': 'Keyboard shortcuts',
   'settings.shortcuts.navigation': 'Navigation',
   'settings.shortcuts.description':
     'Customize navigation shortcuts. Changes apply immediately and are saved for your account in this browser.',
@@ -57,7 +45,6 @@ export const settingsEn = {
   'settings.profile.title': 'Profile',
   'settings.profile.email': 'Email',
   'settings.profile.image': 'Profile image',
-  'settings.profile.imageAlt': 'Your profile image',
   'settings.profile.upload': 'Upload image',
   'settings.profile.remove': 'Remove image',
   'settings.profile.imageHelp': 'PNG, JPEG, or WebP up to 2 MB',
@@ -84,7 +71,6 @@ export const settingsEn = {
   'settings.profile.imageError.size': 'Choose a nonempty image up to 2 MB.',
   'settings.profile.imageError.read':
     'Could not use this image. Choose a valid PNG, JPEG, or WebP with at most 16 million pixels.',
-  'settings.memory.title': 'Memory',
   'settings.memory.description':
     'Lasting rules that agents save during tasks, and ones you write yourself. Every later task follows them.',
   'settings.memory.tabs': 'Memory scope',
@@ -160,13 +146,6 @@ export const settingsEn = {
   'settings.notifications.error':
     'Could not enable notifications. Check your browser settings and try again.',
 
-  'settings.appearance.title': 'Appearance',
-  'settings.appearance.light': 'Light',
-  'settings.appearance.dark': 'Dark',
-  'settings.appearance.system': 'System',
-
-  'settings.language.title': 'Language',
-
   'settings.gettingStarted.help': 'Takes you from connecting a model to your first task.',
   'settings.gettingStarted.show': 'Show again',
   'settings.gettingStarted.shown': 'Shown',
@@ -177,4 +156,4 @@ export const settingsEn = {
   'settings.gettingStarted.act.connect': 'Connect',
   'settings.gettingStarted.act.repository': 'Grant',
   'settings.gettingStarted.act.task': 'Start',
-};
+});

@@ -6,6 +6,7 @@ import { KeptSignInsCard } from './KeptSignInsCard';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { ProvidedModelsCard, useProvidedSources } from './ProvidedModelsCard';
 import { SettingsPage } from './SettingsPage';
+import '@/lib/i18n/dictionaries/settings';
 
 /**
  * The models an owner's tasks can run on: those the deployment provides first, with the owner's

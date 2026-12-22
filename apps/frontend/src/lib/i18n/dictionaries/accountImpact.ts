@@ -1,7 +1,9 @@
+import { english } from '../english';
+
 // Each count has a string for none, for one and for any other number; the caller picks (see
 // `./counts.ts`).
 
-export const accountImpactEn = {
+export const accountImpactEn = english({
   'adminAccounts.impact.title': 'What this affects, counted now',
   'adminAccounts.impact.loading': 'Counting what this affects…',
   'adminAccounts.impact.failed': 'Could not count what this affects: {message}',
@@ -92,4 +94,4 @@ export const accountImpactEn = {
   'adminAccounts.compare.undo.suspend': 'Restore account, then approve access',
   'adminAccounts.compare.undo.close': 'Reopen account, then approve access',
   'adminAccounts.compare.undo.erase': 'Nothing: it cannot be undone',
-} as const;
+} as const);

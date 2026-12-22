@@ -1,4 +1,6 @@
-export const accountAdminEn = {
+import { english } from '../english';
+
+export const accountAdminEn = english({
   'adminAccounts.section': 'Users',
   'adminAccounts.description':
     'Everyone with an account: review applications, manage access, and see the teams each person is in.',
@@ -302,4 +304,4 @@ export const accountAdminEn = {
   'adminAccounts.mail.recipient.sent': 'Sent',
   'adminAccounts.mail.recipient.failed': 'Failed',
   'adminAccounts.mail.recipient.skipped': 'Skipped',
-};
+});

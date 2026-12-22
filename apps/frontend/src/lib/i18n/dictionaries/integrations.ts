@@ -1,4 +1,6 @@
-export const integrationsEn = {
+import { english } from '../english';
+
+export const integrationsEn = english({
   'integrations.sourceControl': 'Source control',
   'integrations.githubDescription':
     'Connect GitHub for tasks on your repositories and enhanced codebase context.',
@@ -17,9 +19,6 @@ export const integrationsEn = {
   'integrations.comingSoon': 'Coming soon',
   'integrations.adminSetup': 'Admin setup required',
   'integrations.connect': 'Connect',
-  'integrations.refused.expired': 'The source-control authorization expired or is invalid.',
-  'integrations.refused.failed':
-    'The source-control authorization could not be completed. Please try again.',
   'integrations.configureRepositories': 'Configure repositories',
   'integrations.manageProvider': 'Manage {name}',
   'integrations.reauthorize': 'Reauthorize {name}',
@@ -69,4 +68,4 @@ export const integrationsEn = {
   'integrations.authError.incomplete': '{name} did not complete the authorization.',
   // `{detail}` is what the link carried, never the app's words.
   'integrations.authError.withDetail': '{summary} Unverified detail from the redirect: “{detail}”',
-};
+});

@@ -18,4 +18,8 @@ export const contextMeterZhCN: Record<keyof typeof contextMeterEn, string> = {
   'contextBar.toolSchemas': '工具定义',
   'contextBar.toolSchemasTitle':
     '最近一次请求所在的运行发送的工具定义的估算大小，共 {count} 个工具。点击打开“上下文”。',
+  'context.loading': '正在加载上下文…',
+  'context.loadError': '无法加载这个任务的上下文。',
+  'context.about': '关于{card}',
+  'context.noteTerm': '{term}：',
 };

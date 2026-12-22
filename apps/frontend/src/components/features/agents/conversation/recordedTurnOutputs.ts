@@ -1,6 +1,7 @@
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { toDiffFileDetails } from '../adapt/diff';
 import { isActiveJobState } from '../conversationJob';
+import { recordedResultUrl } from '../recordedResultUrl';
 import type { AgentJobState, DiffLine } from '../types';
 
 /** A file from a recorded native diff, never the shared workspace's live Git view. */
@@ -39,16 +40,6 @@ interface RecordedOutputsSelector {
 
 export function hasSettledTurn(state: AgentJobState | AgentJobApi['state'] | undefined): boolean {
   return state !== undefined && !isActiveJobState(state);
-}
-
-export function recordedResultUrl(value: string | null | undefined): string | undefined {
-  if (!value) return undefined;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' || url.protocol === 'http:' ? value : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /** A clipped native diff must not advertise complete line counts. */

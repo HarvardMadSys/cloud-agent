@@ -91,4 +91,7 @@ export const accountsEn = {
   'waitlist.refresh': 'Refresh status',
   'waitlist.openAgent': 'Open {app_name}',
   'waitlist.loadFailed': 'Could not load your application. Try refreshing its status.',
+  'integrations.refused.expired': 'The source-control authorization expired or is invalid.',
+  'integrations.refused.failed':
+    'The source-control authorization could not be completed. Please try again.',
 } as const;

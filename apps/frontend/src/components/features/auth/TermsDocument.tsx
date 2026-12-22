@@ -4,6 +4,7 @@
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { LOCALE_HTML_LANG, LOCALE_LABELS, isLocale } from '@/lib/i18n/locales';
 import type { ShownTerms, TermsDocumentModel, TermsSection } from './termsContent';
+import '@/lib/i18n/dictionaries/termsReader';
 
 export type TextTerms = Extract<ShownTerms, { kind: 'text' }>;
 

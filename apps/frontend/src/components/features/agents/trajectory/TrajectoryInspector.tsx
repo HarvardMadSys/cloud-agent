@@ -42,6 +42,7 @@ import { stepLabel } from './trajectoryStepText';
 import type { StepFilter } from './trajectoryNavigation';
 import type { AgentJob } from '../types';
 import { Markdown } from '@/components/ui/Markdown';
+import '@/lib/i18n/dictionaries/trajectory';
 
 /**
  * The sandbox's own measurement of the selected call. Without one, the Timing tab falls back to

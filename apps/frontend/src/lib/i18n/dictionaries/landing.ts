@@ -1,4 +1,6 @@
-export const landingEn = {
+import { english } from '../english';
+
+export const landingEn = english({
   'landing.nav': 'Account',
   'landing.signIn': 'Sign in',
   'landing.signUp': 'Sign up',
@@ -124,4 +126,4 @@ export const landingEn = {
     'OpenCode runs make check unasked: it follows the rule Claude Code saved.',
   'landing.demo.agentability.caption3':
     'The tests prove the success check the improved prompt asked for.',
-} as const;
+} as const);

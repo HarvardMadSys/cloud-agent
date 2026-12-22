@@ -11,10 +11,11 @@ import type {
   EnvironmentVariable,
   SavedEnvironment,
 } from '@/lib/api/environments';
-import { EnvironmentDialog } from './EnvironmentDialog';
-import { emptyEnvironment } from './EnvironmentManager';
+import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
+import { emptyEnvironment } from './emptyEnvironment';
 import { Badge, TeamBadge, TestBadge, variableCount } from './EnvironmentStatus';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { useLoadWhen } from '@/lib/onDemand';
 import { ExitGhost } from '@/lib/exitGhost';
 
 export interface EnvironmentSelection {
@@ -123,6 +124,7 @@ export function EnvironmentPicker({
     onClose,
     initialFocus: temporary ? '[data-environment-done]' : 'input[type="radio"]:checked',
   });
+  useLoadWhen(open, DeferredEnvironmentDialog);
   useEffect(() => {
     let active = true;
     // A later read, such as the one after the editor closes, refreshes the list in place: the
@@ -354,7 +356,7 @@ export function EnvironmentPicker({
         </div>
       </div>
       {editing ? (
-        <EnvironmentDialog
+        <DeferredEnvironmentDialog
           initial={editing.config}
           globals={editing.globals}
           onSaved={(next) => {

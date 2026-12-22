@@ -30,6 +30,7 @@ import {
 import { setAsideModels, useNewModelsLanding } from './newModels';
 import { useKeptModels } from './useKeptModels';
 import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
+import '@/lib/i18n/dictionaries/modelConnections';
 
 const SECTION_ID = 'settings-connections';
 const BODY_ID = 'settings-connections-body';

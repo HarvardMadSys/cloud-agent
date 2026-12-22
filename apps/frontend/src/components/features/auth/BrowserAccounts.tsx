@@ -14,6 +14,7 @@ import {
 import { announceSession, listenForSession } from '@/lib/auth/sessionSync';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AccountFrame, AccountNotice } from './AccountFrame';
+import '@/lib/i18n/dictionaries/accountParity';
 
 export function BrowserAccounts() {
   const t = useT();

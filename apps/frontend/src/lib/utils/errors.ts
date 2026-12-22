@@ -1,7 +1,7 @@
-import { en } from '@/lib/i18n/dictionaries/en';
+import { ENGLISH } from '@/lib/i18n/english';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 
-const english: Translator = (key) => en[key];
+const english: Translator = (key) => ENGLISH[key];
 
 /** The language on screen, once the LocaleProvider has named it; English on the server. */
 let speak: Translator = english;

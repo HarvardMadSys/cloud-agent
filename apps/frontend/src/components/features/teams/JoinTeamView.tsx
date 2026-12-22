@@ -21,6 +21,7 @@ import { formatTeamTime, teamErrorMessage } from './teamUi';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { TeamJoinIcon } from './TeamJoinIcon';
 import { ErrorText } from '@/components/ui/ErrorText';
+import '@/lib/i18n/dictionaries/teams';
 
 const JOIN_PATH = '/teams/join';
 

@@ -6,6 +6,7 @@ import type { ProvidedModelSourceApi } from '@/lib/api/agents';
 import { providedSources } from '../agents/composer/providedModels';
 import { useAgentConfig } from '../agents/useAgentConfig';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import '@/lib/i18n/dictionaries/providedModels';
 
 /** How long the page waits for `/config` before going on without it. */
 export const PROVIDED_WAIT_MS = 4000;

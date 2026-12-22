@@ -198,8 +198,6 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'taskActions.pinFailed': '无法更新置顶状态',
   'taskActions.downloadLogFailed': '无法下载任务日志',
 
-  'paneResizer.title': '{label}（双击复位）',
-
   'workspaceTabs.views': '工作区视图',
   'workspaceTabs.close': '关闭侧边栏',
   'workspace.region': '任务工作区',

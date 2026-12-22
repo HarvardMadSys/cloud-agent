@@ -7,6 +7,7 @@
  */
 
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import '@/lib/i18n/dictionaries/integrations';
 
 /**
  * RFC 6749 §4.1.2.1, plus the two GitHub adds; fragments, framed by the MCP section's own sentence.

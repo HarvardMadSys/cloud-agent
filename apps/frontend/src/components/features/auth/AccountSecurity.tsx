@@ -28,6 +28,7 @@ import { PhoneRow, ProviderRow } from './AccountSignInRows';
 import { NewPasswordFields } from './NewPasswordFields';
 import { validNewPassword } from './passwordPolicy';
 import { useAuthOptions } from './useAuthOptions';
+import '@/lib/i18n/dictionaries/accountParity';
 
 function PasswordForm({ account, options, onChanged, onDone, onCancel }: FormProps & RowProps) {
   const t = useT();

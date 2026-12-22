@@ -13,6 +13,7 @@ import { PasswordInput } from './PasswordInput';
 import { validNewPassword } from './passwordPolicy';
 import { useAuthOptions } from './useAuthOptions';
 import { useMailToken } from './useMailToken';
+import '@/lib/i18n/dictionaries/accountParity';
 
 /**
  * The server takes a verification link from the browser that signed up or one signed in to the

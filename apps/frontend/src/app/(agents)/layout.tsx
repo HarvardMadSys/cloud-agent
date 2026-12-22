@@ -50,8 +50,8 @@ import { useSidebarMotion, type Direction } from './sidebarMotion';
 import { SIDEBAR_COLLAPSED_STORAGE_KEY } from './sidebarStorage';
 
 // Rendered on the server too, so a request without a session gets the page in its HTML. The loader
-// is written out in the call so that Next can name the chunk and preload it.
-const loadLandingPage = () => import('@/components/features/landing/LandingPage');
+// is written out in the call so that Next can name the chunk and preload it. Nothing here asks for
+// it ahead of time: a signed-in home page would download it for nothing (`preloadLandingPage`).
 const LandingPage = dynamic(() =>
   import('@/components/features/landing/LandingPage').then((module) => module.LandingPage),
 );
@@ -459,10 +459,6 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
     query.addEventListener('change', sync);
     return () => query.removeEventListener('change', sync);
   }, []);
-
-  useEffect(() => {
-    if (pathname === '/') void loadLandingPage().catch(() => undefined);
-  }, [pathname]);
 
   useEffect(() => setMobileSidebarOpen(false), [pathname]);
 

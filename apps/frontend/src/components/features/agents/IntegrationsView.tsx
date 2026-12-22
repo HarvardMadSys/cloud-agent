@@ -33,6 +33,8 @@ import {
 import { GitHubMark } from './composer/GitHubMark';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
 import { ErrorIcon } from '@/components/ui/ErrorText';
+import '@/lib/i18n/dictionaries/integrations';
+import '@/lib/i18n/dictionaries/settings';
 
 const PROVIDERS: AgentIntegrationProvider[] = ['github', 'gitlab'];
 

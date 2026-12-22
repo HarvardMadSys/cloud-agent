@@ -3,10 +3,10 @@
 import { useId, useState } from 'react';
 import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
+import { recordedResultUrl } from '../recordedResultUrl';
 import type { AgentJobState } from '../types';
 import {
   hasSettledTurn,
-  recordedResultUrl,
   type RecordedFileSelection,
   type RecordedTurnOutputs,
 } from './recordedTurnOutputs';

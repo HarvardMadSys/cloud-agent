@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
+import { AfterLoadingDialog } from '@/components/ui/dialogMotion';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import {
   getEnvironmentHistory,
@@ -29,6 +30,8 @@ import { ScriptsTab, type ScriptSuggestion } from './ScriptsTab';
 import { TestTab } from './TestTab';
 import { VariablesTab, type ImportPreview } from './VariablesTab';
 import { ExitGhost } from '@/lib/exitGhost';
+import '@/lib/i18n/dictionaries/environmentEditor';
+import '@/lib/i18n/dictionaries/environmentActions';
 
 type Tab = 'variables' | 'scripts' | 'actions' | 'test' | 'history';
 const TAB_LABELS: Record<Tab, TranslationKey> = {
@@ -395,6 +398,7 @@ export function EnvironmentDialog({
           perform={perform}
         />
       </div>
+      <AfterLoadingDialog />
       <ExitGhost />
     </div>,
     document.body,

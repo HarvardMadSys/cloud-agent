@@ -11,6 +11,7 @@ import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { useTheme } from '@/components/providers/ThemeProvider';
+import { preloadLandingPage } from '@/components/features/landing/preloadLandingPage';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { accountDisplayName } from '@/components/features/profile/accountName';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
@@ -353,6 +354,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
 
   const handleLogout = async () => {
     close(false);
+    preloadLandingPage();
     try {
       await logout();
     } catch {

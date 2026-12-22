@@ -8,6 +8,8 @@ import { forgetComposerConfig } from './src/components/features/agents/composer/
 import { clearAccountResources } from './src/components/features/profile/accountResource';
 import { resetAccountNames } from './src/app/(agents)/admin/accountNames';
 import { resetServerReach } from './src/lib/api/serverReach';
+// All the English: a test may render a part without the page that brings its strings.
+import './src/lib/i18n/dictionaries/en';
 
 vi.mock('@/lib/api/accountLookup', () => ({
   lookupAccounts: vi.fn(async () => ({ accounts: [] })),

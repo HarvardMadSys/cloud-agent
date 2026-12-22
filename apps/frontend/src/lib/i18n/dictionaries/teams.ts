@@ -1,5 +1,6 @@
-export const teamsEn = {
-  'teams.title': 'Teams',
+import { english } from '../english';
+
+export const teamsEn = english({
   'teams.description':
     'Invite the people you work with. An owner or admin reviews each request to join.',
   'teams.signIn': 'Sign in to see your teams.',
@@ -133,4 +134,4 @@ export const teamsEn = {
     'This invitation expired before your request was approved. Ask for a new link to try again.',
   'teams.join.checkAgain': 'Refresh status',
   'teams.join.openTeams': 'Go to Teams',
-};
+});

@@ -76,14 +76,6 @@ export const contextParityZhCN: Record<keyof typeof contextParityEn, string> = {
   'context.events.reason.per_request': '依据每次请求报告的模型。',
   'context.events.reason.unknown_runtime': '没有针对这个 Agent 核对过。',
 
-  'commands.context': '上下文',
-  'commands.contextHint': '打开这个任务的「上下文」标签页，不会发送任何内容',
-  'context.command.title': '上下文',
-  'context.command.noConversation': '还没有上下文：从这个任务的第一次模型请求开始才有记录。',
-  'context.command.insights': '设置里的「上下文洞察」可以比较你之前的任务。',
-  'context.command.openInsights': '打开上下文洞察',
-  'context.command.close': '关闭',
-
   'contextRequest.search': '搜索这些内容',
   'contextRequest.searchPlaceholder': '名称或文字',
   'contextRequest.order': '顺序',

@@ -1,4 +1,6 @@
-export const commandExecutionsEn = {
+import { english } from '../english';
+
+export const commandExecutionsEn = english({
   'executions.title': 'Command executions',
   'executions.search': 'Filter commands…',
   'executions.searchLabel': 'Filter commands by text, working directory or program',
@@ -85,4 +87,4 @@ export const commandExecutionsEn = {
   'executions.page.showMore': 'Show more',
   'executions.page.range': 'Showing {from}–{to} of {total}.',
   'executions.page.more': '{count} more match.',
-};
+});

@@ -54,6 +54,10 @@ import { ForkProviders } from './fork/ForkProviders';
 import { useForkLineage } from './fork/useForkLineage';
 import { runState } from './runState';
 import { useShowRun } from './shownRun';
+import '@/lib/i18n/dictionaries/taskPage';
+import '@/lib/i18n/dictionaries/messageQueue';
+import '@/lib/i18n/dictionaries/conversationActivity';
+import '@/lib/i18n/dictionaries/goal';
 
 const EMPTY_STORED_EVENTS: StoredEvent[] = [];
 const EMPTY_THREAD_JOBS: AgentJobApi[] = [];

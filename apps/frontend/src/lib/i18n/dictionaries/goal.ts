@@ -1,4 +1,6 @@
-export const goalEn = {
+import { english } from '../english';
+
+export const goalEn = english({
   'goal.region': 'Current goal',
   'goal.options': 'Goal options',
   'goal.needsInput': 'Needs your input',
@@ -19,7 +21,6 @@ export const goalEn = {
   'goal.edit': 'Edit goal',
   'goal.clear': 'Clear goal',
   'goal.actionFailed': 'Could not update the goal',
-  'goal.commandFailed': 'Could not set the goal',
   'goal.resumeHint': 'Continue the goal and queue its next round',
   'goal.editHint': 'Change the objective; the round in flight is left alone',
   'goal.clearHint': 'Remove the goal and stop future rounds; the task and its history stay',
@@ -30,7 +31,6 @@ export const goalEn = {
   'goal.editSave': 'Save',
   'goal.editSaving': 'Saving…',
   'goal.editCancel': 'Cancel',
-  'goal.needsObjective': 'Add what “done” means — e.g. /goal make the unit tests pass',
   'goal.pauseUser': 'you paused it',
   'goal.pauseNeedsInput': 'the agent needs input from you',
   'goal.pauseRoundLimit': 'all rounds used',
@@ -49,4 +49,4 @@ export const goalEn = {
   'goal.reportComplete': 'complete',
   'goal.reportNeedsInput': 'needs input',
   'goal.reportUnreadable': 'the report could not be read',
-};
+});

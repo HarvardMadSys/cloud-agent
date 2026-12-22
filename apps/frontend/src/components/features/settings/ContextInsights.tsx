@@ -36,6 +36,9 @@ import {
   useFocusAdded,
 } from './UsageParts';
 import { cachedShare, compactCount, formatShare, relativeTime } from './usagePresent';
+import '@/lib/i18n/dictionaries/contextParity';
+import '@/lib/i18n/dictionaries/contextRequest';
+import '@/lib/i18n/dictionaries/contextDashboard';
 
 /** How soon to ask again while runs are still being read. */
 export const PROFILING_RETRY_MS = 2_500;

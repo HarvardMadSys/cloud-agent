@@ -1,4 +1,6 @@
-export const filesEn = {
+import { english } from '../english';
+
+export const filesEn = english({
   'files.title': 'File activity',
   'files.filesCount': '{count} files',
   'files.churnTip': 'Cumulative lines in recorded writes and patches.',
@@ -66,4 +68,4 @@ export const filesEn = {
   'files.coverage.detail':
     'Recorded events scanned: {events}. Runs: {turns}. Attempts: {attempts}.',
   'files.coverage.notGit': 'Net Git diff is not read here.',
-} as const;
+} as const);

@@ -1,7 +1,9 @@
+import { english } from '../english';
+
 // Recorded content is an estimate that counts each item once; the request input is exact as
 // reported, so kept text counts again for every request that carried it.
 
-export const contextParityEn = {
+export const contextParityEn = english({
   'context.events': 'Context events',
   'context.events.note':
     'What entered, left or changed the context, from the platform’s and the agent CLIs’ own records. A size appears only where the record carries one; a rise or drop in size on its own is not an event.',
@@ -80,15 +82,6 @@ export const contextParityEn = {
   'context.events.reason.per_request': 'From the model each request reported.',
   'context.events.reason.unknown_runtime': 'Not checked for this agent.',
 
-  'commands.context': 'Context',
-  'commands.contextHint': 'Open this task’s Context tab; nothing is sent',
-  'context.command.title': 'Context',
-  'context.command.noConversation':
-    'There is no context yet: it is recorded from this task’s first model request on.',
-  'context.command.insights': 'Context insights in Settings compare your earlier tasks.',
-  'context.command.openInsights': 'Open Context insights',
-  'context.command.close': 'Close',
-
   'contextRequest.search': 'Search these entries',
   'contextRequest.searchPlaceholder': 'Name or text',
   'contextRequest.order': 'Order',
@@ -137,4 +130,4 @@ export const contextParityEn = {
     'Runs with clipped records, which are undercounted: {count}',
   'contextInsights.composition.none': 'Nothing recorded yet for these tasks.',
   'contextInsights.row.recorded': '{tokens} recorded',
-} as const;
+} as const);

@@ -46,6 +46,7 @@ import {
 } from './TrajectoryLiveRow';
 import { TrajectoryToolbar } from './TrajectoryToolbar';
 import { useTrajectoryScroll } from './useTrajectoryScroll';
+import '@/lib/i18n/dictionaries/trajectory';
 
 const EMPTY_TIMING_JOBS: AgentJobApi[] = [];
 const EMPTY_SUBAGENT_OPTIONS: readonly { value: string; label: string }[] = [];

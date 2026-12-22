@@ -1,5 +1,6 @@
-export const usageEn = {
-  'settings.usage.title': 'Usage',
+import { english } from '../english';
+
+export const usageEn = english({
   'settings.usage.description':
     'Your containers, what they use right now, and what your work has used over time.',
   'settings.usage.loading': 'Loading usage…',
@@ -81,4 +82,4 @@ export const usageEn = {
     'Days start at 00:00 UTC. A run counts on the day it started; CPU and memory count when they were used.',
   'settings.usage.utcNoteLocal':
     'Days start at 00:00 UTC ({time} your time). A run counts on the day it started; CPU and memory count when they were used.',
-} as const;
+} as const);

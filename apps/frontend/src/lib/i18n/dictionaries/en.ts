@@ -1,129 +1,66 @@
-import { accountParityEn } from './accountParity';
-import { termsReaderEn } from './termsReader';
+import { shellEn } from './shell';
 import { accountAdminEn } from './accountAdmin';
 import { accountImpactEn } from './accountImpact';
-import { providerSignInEn } from './providerSignIn';
-import { sessionGateEn } from './sessionGate';
-import { accountsEn } from './accounts';
-import { siteFooterEn } from './siteFooter';
-import { notFoundEn } from './notFound';
-import { pageTitlesEn } from './pageTitles';
-import { landingEn } from './landing';
-import { countsEn } from './counts';
-import { environmentEn } from './environment';
-import { environmentActionsEn } from './environmentActions';
-import { conversationPageEn } from './conversationPage';
-import { conversationActivityEn } from './conversationActivity';
-import { metricsEn } from './metrics';
-import { trajectoryEn } from './trajectory';
-import { backgroundCommandsEn } from './backgroundCommands';
-import { taskPageEn } from './taskPage';
-import { appShellEn } from './appShell';
-import { sidebarEn } from './sidebar';
-import { sidebarTimeEn } from './sidebarTime';
-import { homeSuggestionsEn } from './homeSuggestions';
-import { avatarEn } from './avatar';
-import { settingsEn } from './settings';
-import { integrationsEn } from './integrations';
-import { composerEn } from './composer';
-import { attachmentsEn } from './attachments';
-import { modelConnectionsEn } from './modelConnections';
-import { modelSignInEn } from './modelSignIn';
-import { modelSourcesEn } from './modelSources';
 import { providedModelsEn } from './providedModels';
-import { subscriptionSignInEn } from './subscriptionSignIn';
-import { modelSelectionEn } from './modelSelection';
+import { providerSignInEn } from './providerSignIn';
+import { termsReaderEn } from './termsReader';
+import { accountParityEn } from './accountParity';
+import { landingEn } from './landing';
+import { contextDashboardEn } from './contextDashboard';
 import { contextRequestEn } from './contextRequest';
 import { commandExecutionsEn } from './commandExecutions';
-import { contextParityEn } from './contextParity';
-import { contextDashboardEn } from './contextDashboard';
-import { contextMeterEn } from './contextMeter';
 import { filesEn } from './files';
+import { contextParityEn } from './contextParity';
 import { contextEn } from './context';
-import { usageEn } from './usage';
-import { notificationsEn } from './notifications';
-import { taskListEn } from './taskList';
-import { archiveEn } from './archive';
-import { turnNavigationEn } from './turnNavigation';
-import { conversationEn } from './conversation';
-import { newTaskEn } from './newTask';
-import { repositoryCreateEn } from './repositoryCreate';
-import { temporaryWorkspaceEn } from './temporaryWorkspace';
-import { composerCommandsEn } from './composerCommands';
-import { pluginsEn } from './plugins';
-import { skillsEn } from './skills';
-import { goalEn } from './goal';
-import { gettingStartedEn } from './gettingStarted';
-import { firstRunEn } from './firstRun';
-import { messageQueueEn } from './messageQueue';
+import { trajectoryEn } from './trajectory';
 import { teamsEn } from './teams';
+import { usageEn } from './usage';
+import { integrationsEn } from './integrations';
 import { sshServersEn } from './sshServers';
+import { settingsEn } from './settings';
+import { modelConnectionsEn } from './modelConnections';
+import { environmentEditorEn } from './environmentEditor';
+import { environmentActionsEn } from './environmentActions';
+import { taskPageEn } from './taskPage';
+import { conversationActivityEn } from './conversationActivity';
+import { messageQueueEn } from './messageQueue';
+import { goalEn } from './goal';
 
 /**
  * English is the key set: every other language is typed as a total map over it, so a string added
  * here fails the type-check until it is translated. Placeholders are `{name}`; see `translate()`.
+ *
+ * Pages import only its types: a dictionary listed here beside `shellEn` ships with the code that
+ * says it (`../english.ts`).
  */
 export const en = {
-  ...accountParityEn,
-  ...termsReaderEn,
+  ...shellEn,
   ...accountAdminEn,
   ...accountImpactEn,
-  ...providerSignInEn,
-  ...sessionGateEn,
-  ...accountsEn,
-  ...siteFooterEn,
-  ...notFoundEn,
-  ...pageTitlesEn,
-  ...landingEn,
-  ...countsEn,
-  ...environmentEn,
-  ...environmentActionsEn,
-  ...conversationPageEn,
-  ...conversationActivityEn,
-  ...metricsEn,
-  ...trajectoryEn,
-  ...backgroundCommandsEn,
-  ...taskPageEn,
-  ...appShellEn,
-  ...sidebarEn,
-  ...sidebarTimeEn,
-  ...homeSuggestionsEn,
-  ...avatarEn,
-  ...settingsEn,
-  ...integrationsEn,
-  ...composerEn,
-  ...attachmentsEn,
-  ...modelConnectionsEn,
-  ...modelSignInEn,
-  ...modelSourcesEn,
   ...providedModelsEn,
-  ...subscriptionSignInEn,
-  ...modelSelectionEn,
+  ...providerSignInEn,
+  ...termsReaderEn,
+  ...accountParityEn,
+  ...landingEn,
+  ...contextDashboardEn,
   ...contextRequestEn,
   ...commandExecutionsEn,
-  ...contextParityEn,
-  ...contextDashboardEn,
-  ...contextMeterEn,
   ...filesEn,
+  ...contextParityEn,
   ...contextEn,
-  ...usageEn,
-  ...notificationsEn,
-  ...taskListEn,
-  ...archiveEn,
-  ...turnNavigationEn,
-  ...conversationEn,
-  ...newTaskEn,
-  ...repositoryCreateEn,
-  ...temporaryWorkspaceEn,
-  ...composerCommandsEn,
-  ...pluginsEn,
-  ...skillsEn,
-  ...goalEn,
-  ...gettingStartedEn,
-  ...firstRunEn,
-  ...messageQueueEn,
+  ...trajectoryEn,
   ...teamsEn,
+  ...usageEn,
+  ...integrationsEn,
   ...sshServersEn,
+  ...settingsEn,
+  ...modelConnectionsEn,
+  ...environmentEditorEn,
+  ...environmentActionsEn,
+  ...taskPageEn,
+  ...conversationActivityEn,
+  ...messageQueueEn,
+  ...goalEn,
 } as const;
 
 export type TranslationKey = keyof typeof en;

@@ -1,7 +1,9 @@
+import { english } from '../english';
+
 // "Recorded" is an estimate from stored text; "observed" and "reported" are what a provider
 // reported.
 
-export const contextDashboardEn = {
+export const contextDashboardEn = english({
   'dashboard.selected': 'Request details',
   'dashboard.selected.providerTip':
     'As the provider reported this request: the cache split is billing, not more content.',
@@ -181,4 +183,4 @@ export const contextDashboardEn = {
   'dashboard.browser.prefix.othersShort': 'Not shown: other prefixes ({count})',
   'dashboard.browser.prefix.others':
     'This run’s requests also sent other prefixes (delegated agents, titles), not shown here: {count}.',
-} as const;
+});

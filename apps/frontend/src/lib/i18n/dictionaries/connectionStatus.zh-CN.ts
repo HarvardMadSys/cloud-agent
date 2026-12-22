@@ -1,0 +1,47 @@
+import type { connectionStatusEn } from './connectionStatus';
+
+export const connectionStatusZhCN: Record<keyof typeof connectionStatusEn, string> = {
+  'connections.timedOut': '验证超时，未保存任何内容，请稍后重试。',
+  'connections.reason.supported': '流式回复及工具调用往返验证成功。',
+  'connections.reason.blocked_address':
+    '地址指向私有、保留或受保护的网络，或没有可用的公网 IPv4 地址。',
+  'connections.reason.unreachable': '无法连接服务商，或服务商未及时响应。',
+  'connections.reason.tls': '无法验证服务商的 TLS 证书。',
+  'connections.reason.redirected': '服务商返回了重定向，请填写最终的 Base URL。',
+  'connections.reason.auth': '服务商拒绝了 API key（401/403），请检查密钥。',
+  'connections.reason.rate_limited': '此密钥被服务商限流（429），请稍后重试。',
+  'connections.reason.upstream_error': '服务商返回错误（5xx），请稍后重试。',
+  'connections.reason.too_large': '服务商返回的数据超过验证的大小限制。',
+  'connections.reason.endpoint_missing': '未找到接口或模型（404），请检查地址和模型 ID。',
+  'connections.reason.request_rejected':
+    '服务商拒绝了流式工具调用请求（400/422），此模型可能不支持工具调用。',
+  'connections.reason.not_streaming': '服务商未返回流式回复。',
+  'connections.reason.no_tool_call': '模型未按要求调用工具。',
+  'connections.reason.missing_call_id': '工具调用缺少调用 ID。',
+  'connections.reason.wrong_tool_arguments': '模型未按要求传入工具参数。',
+  'connections.reason.no_final_answer': '模型未正确处理工具返回的结果。',
+  'connections.reason.stream_error': '服务商在流式回复中报错或提前中断。',
+  'connections.reason.incomplete_stream': '回复尚未完成，流式连接已结束。',
+  'connections.reason.unexpected_status': '服务商返回了非预期的 HTTP 状态。',
+  'connections.reason.invalid_response': '无法解析服务商返回的数据。',
+  'connections.error': '操作失败，请检查连接信息后重试。',
+  'connections.modelTaken':
+    '{model} 已经在你的连接「{name}」里了。同一个模型只能放在一个连接里，请先从那边删掉。',
+  'connections.notWith': '不可用于 {agents}：{checks}',
+  'connections.checkFailed': '{api} 检查：{reason}',
+  'connections.kept.listTitle': '新模型',
+  'connections.kept.settings': '打开“设置 → 模型”',
+  'connections.kept.new': '新',
+  'connections.kept.title': '「{name}」还可以添加这些模型',
+  'connections.kept.hint':
+    '这些模型是服务商专门给本服务保留的。添加前会先用这个连接的密钥验证一下，计入每小时检查次数；这几次请求服务商可能会计费。',
+  'connections.kept.full': '这个连接的模型已经加满了，先删掉一个才能再添加。',
+  'connections.kept.add': '添加 {model}',
+  'connections.kept.adding': '正在添加 {model}…',
+  'connections.kept.addShort': '添加',
+  'connections.kept.addingShort': '正在添加…',
+  'connections.kept.verifying': '正在用你的密钥验证 {model}，可能需要一分钟左右。',
+  'connections.kept.unusable': '{model} 没有通过任何 Agent 的验证，所以没有添加。',
+  'connections.kept.limited': '过去一小时内验证次数过多，没有添加任何模型，请稍后再试。',
+  'connections.kept.failed': '未能添加 {model}，没有做任何更改，请稍后再试。',
+};

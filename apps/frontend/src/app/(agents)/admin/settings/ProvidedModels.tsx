@@ -18,6 +18,8 @@ import { ProvidedConnectionForm } from './ProvidedConnectionForm';
 import { isAccessDenied, providedProblem } from './providedModelsForm';
 import { PROVIDED_MODELS_TARGET } from './settingsSearchIndex';
 import { useVisited } from './useVisited';
+import '@/lib/i18n/dictionaries/providedModels';
+import '@/lib/i18n/dictionaries/modelConnections';
 
 function withConnection(
   list: OperatorModelConnectionList,

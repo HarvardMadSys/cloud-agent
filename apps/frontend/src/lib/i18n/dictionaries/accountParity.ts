@@ -1,4 +1,6 @@
-export const accountParityEn = {
+import { english } from '../english';
+
+export const accountParityEn = english({
   'accounts.title': 'Accounts on this browser',
   'accounts.description':
     'Switch between the accounts signed in here without a password while each one stays signed in.',
@@ -76,7 +78,6 @@ export const accountParityEn = {
   'setup.siteRetry': 'Read the saved settings again',
   'setup.siteLoading': 'Reading the saved settings…',
 
-  'security.title': 'Account',
   'security.description': 'Manage how you sign in and your password, or delete your account.',
   'security.back': 'Back',
   'security.administrator': 'Administrator',
@@ -125,4 +126,4 @@ export const accountParityEn = {
     'An administrator account cannot delete itself. Ask another administrator.',
   'security.typeToConfirm': 'Type {label} to confirm',
   'security.delete': 'Delete my account',
-} as const;
+} as const);
