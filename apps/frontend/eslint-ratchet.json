@@ -242,16 +242,16 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/settings/ApplicationSettingGroup.tsx",
-        "src/components/features/agents/goal/GoalBar.tsx"
-      ],
+      "files": ["src/components/features/agents/goal/GoalBar.tsx"],
       "rules": {
         "complexity": ["error", 41]
       }
     },
     {
-      "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
+      "files": [
+        "src/app/(agents)/admin/settings/ApplicationSettingGroup.tsx",
+        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
+      ],
       "rules": {
         "complexity": ["error", 40]
       }

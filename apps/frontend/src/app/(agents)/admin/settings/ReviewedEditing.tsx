@@ -3,8 +3,7 @@
 import { useCallback, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 
 import { ReviewChangesDialog, type ReviewOutcome, type ReviewRow } from './ReviewChangesDialog';
-
-const BUTTON_CLASS = 'ui-button ui-button-secondary min-h-11';
+import { GROUP_HEAD } from './settingRows';
 
 /**
  * Settings are read-only until Edit. This is the same button on every card of
@@ -50,11 +49,7 @@ export function EditButton({
 }
 
 export function EditingBadge() {
-  return (
-    <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[12px] font-medium text-accent">
-      Editing
-    </span>
-  );
+  return <span className="text-xs text-accent">Editing</span>;
 }
 
 /** A card's title, Editing while it is edited, and its Edit button at the end of the row. */
@@ -78,8 +73,8 @@ export function CardHeading({
   onEdit: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4">
-      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+    <div className={GROUP_HEAD}>
+      <div className="flex min-w-0 flex-wrap items-baseline gap-2.5">
         {children}
         {editing && <EditingBadge />}
       </div>
@@ -97,9 +92,14 @@ export function CardHeading({
 }
 
 /**
- * The last line of a card being edited: how many changes it holds, Cancel,
- * which discards them, and Review changes, which submits the card's form.
+ * The bar under a group being edited: how many changes it holds and what it
+ * edits, Cancel, which discards them, and Review changes, which submits the
+ * group's form. It floats at the bottom of the column while its group is in
+ * view, so the count and both buttons stay in reach of a long group.
  */
+export const REVIEW_BAR =
+  'sticky bottom-4 z-10 mt-4 rounded-xl border border-border bg-surface-raised py-2 pl-4 pr-2 shadow-card';
+
 export function ReviewFooter({
   subject,
   changed,
@@ -107,7 +107,7 @@ export function ReviewFooter({
   onCancel,
   canReview = true,
   onReview,
-  className = 'rounded-b-xl border-t border-border bg-surface-muted/60 px-4 py-3 sm:px-5',
+  className = REVIEW_BAR,
 }: {
   /** What the card edits, for the buttons' names: "Review Sandbox archives changes". */
   subject: string;
@@ -122,13 +122,18 @@ export function ReviewFooter({
 }) {
   return (
     <div className={`flex flex-wrap items-center justify-end gap-2 ${className}`}>
-      <span className="mr-auto text-xs text-muted">
-        {changed ? `${changed} unsaved ${changed === 1 ? 'change' : 'changes'}` : 'No changes yet'}
+      <span className="mr-auto min-w-0 text-sm">
+        <span className="font-medium text-foreground">
+          {changed
+            ? `${changed} unsaved ${changed === 1 ? 'change' : 'changes'}`
+            : 'No changes yet'}
+        </span>
+        <span className="text-muted"> · {subject}</span>
       </span>
       <button
         type="button"
         disabled={busy}
-        className={BUTTON_CLASS}
+        className="ui-button ui-button-ghost min-h-11"
         onClick={onCancel}
         aria-label={`Cancel editing ${subject}`}
       >

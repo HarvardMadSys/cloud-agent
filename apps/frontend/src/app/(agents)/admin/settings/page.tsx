@@ -45,7 +45,15 @@ import {
   providedModelsSearchItem,
   type SettingsSearchItem,
 } from './settingsSearchIndex';
+import {
+  NOTICE_ERROR,
+  NOTICE_MUTED,
+  SETTING_GROUP,
+  SETTINGS_COLUMNS,
+  SETTINGS_CONTENT,
+} from './settingRows';
 import { AdminNavigation } from '../AdminNavigation';
+import { PAGE_HEAD } from '../console';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import type { NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
@@ -126,9 +134,6 @@ function withArchiveSettings(
 
 const ADMINS_ONLY = 'Settings are visible to admins only.';
 
-const ALERT_CLASS =
-  'mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400';
-
 export default function AdminSettingsPage() {
   const { state } = useAuth();
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
@@ -169,7 +174,7 @@ function HostedApplicationSettings({
   const hosted = hostedCategories(settings, tab);
   if (hosted.length === 0) return null;
   return (
-    <div>
+    <div className={SETTING_GROUP}>
       <ApplicationSettingsFeedback settings={settings} />
       {hosted.map((category) => (
         <ApplicationSettingsCategory
@@ -498,25 +503,29 @@ function SettingsView() {
   if (denied) return <AdminRequired message={ADMINS_ONLY} />;
 
   return (
-    <div ref={content} lang="en" className="min-w-0 flex-1 overflow-y-auto">
+    // No scroll box of its own: the app's main column scrolls, and the section
+    // list and the review bar stick to that.
+    <div ref={content} lang="en" className="min-w-0 flex-1 overflow-x-clip">
       <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section="Settings"
-          description="Configure the workspace, its integrations, and the servers its agents run on."
-          details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models and the GitHub App are saved when you add or change them."
-        />
-        <AdminNavigation current="settings" />
-        {/* Search comes first on narrow screens; on wide ones it heads the content. */}
-        <div className="lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start lg:gap-x-8">
-          <div className="min-w-0 lg:col-start-2 lg:row-start-1">
-            <SettingsSearch
-              items={searchItems}
-              loading={loading || applicationSettings.loading}
-              onInteract={() => setSearchTarget(null)}
-              onSelect={selectSearchResult}
+        <div className={PAGE_HEAD}>
+          <div className="min-w-0 flex-[1_1_20rem]">
+            <AdminPageHeader
+              section="Settings"
+              description="Configure the workspace, its integrations, and the servers its agents run on."
+              details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models and the GitHub App are saved when you add or change them."
             />
           </div>
-          <div className="lg:sticky lg:top-6 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+          <SettingsSearch
+            items={searchItems}
+            loading={loading || applicationSettings.loading}
+            onInteract={() => setSearchTarget(null)}
+            onSelect={selectSearchResult}
+          />
+        </div>
+        <AdminNavigation current="settings" />
+        {/* The section list is beside the content on wide screens and above it on narrow ones. */}
+        <div className={`mt-6 ${SETTINGS_COLUMNS}`}>
+          <div className="lg:sticky lg:top-5 lg:w-40 lg:shrink-0">
             <SettingsSectionNav
               tabs={settingsTabs}
               selected={selectedTab}
@@ -525,7 +534,7 @@ function SettingsView() {
               focusedTab={focusedTab}
             />
           </div>
-          <div className="min-w-0 lg:col-start-2 lg:row-start-2">
+          <div className={SETTINGS_CONTENT}>
             <SettingsSectionHeader
               tab={settingsTabs[selectedTabIndex]}
               action={
@@ -537,7 +546,7 @@ function SettingsView() {
             {showHostStatus && loadError && (
               <div
                 role="alert"
-                className={`${ALERT_CLASS} flex items-center justify-between gap-4`}
+                className={`${NOTICE_ERROR} flex items-center justify-between gap-4`}
               >
                 <span>{loadError}</span>
                 <button
@@ -551,17 +560,17 @@ function SettingsView() {
               </div>
             )}
             {tabRefusals.map(([subject, refusal]) => (
-              <p key={subject} role="alert" className={`${ALERT_CLASS} break-words`}>
+              <p key={subject} role="alert" className={NOTICE_ERROR}>
                 {refusal}
               </p>
             ))}
             {notice?.tab === selectedTab && (
-              <p role="status" className="mt-6 text-sm text-gray-600 dark:text-gray-300">
+              <p role="status" className={NOTICE_MUTED}>
                 {notice.message}
               </p>
             )}
             {showHostStatus && loading && (
-              <p role="status" className="mt-8 text-sm text-gray-500 dark:text-gray-400">
+              <p role="status" className={NOTICE_MUTED}>
                 Loading settings…
               </p>
             )}
@@ -600,9 +609,7 @@ function SettingsView() {
                 );
               })}
               {applicationSettings.snapshot && applicationCategories.length === 0 && (
-                <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-secondary">
-                  No application settings are available.
-                </p>
+                <p className={NOTICE_MUTED}>No application settings are available.</p>
               )}
             </div>
             <div
@@ -697,7 +704,7 @@ function SettingsView() {
                     }
                   />
                 ) : (
-                  <p className="mt-8 text-sm text-secondary">No sandbox settings are available.</p>
+                  <p className={NOTICE_MUTED}>No sandbox settings are available.</p>
                 ))}
               {archiveSettings && (
                 <SandboxArchiveSettingsCard

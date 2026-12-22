@@ -18,6 +18,7 @@ import {
 } from '@/lib/api/adminTokens';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { FINE_PRINT, SECTION_HEADING, Status } from '../console';
 import { ago, accessDenied, dateTime } from '../shared';
 import {
   AdminTokenSecretDialog,
@@ -114,18 +115,17 @@ function TokenCard({ token, onRevoke }: { token: AdminToken; onRevoke: () => voi
   const live = !['revoked', 'expired', 'key_rotated'].includes(token.state ?? '');
   const revocable = token.state !== 'revoked';
   return (
-    <li
-      aria-label={token.name}
-      className={`rounded-xl border border-border p-4 ${live ? '' : 'bg-surface-muted/40'}`}
-    >
+    <li aria-label={token.name} className="py-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-2">
-            <span className="break-all font-mono text-sm font-medium text-foreground">
+            <span
+              className={`break-all font-mono text-sm font-medium ${live ? 'text-foreground' : 'text-muted'}`}
+            >
               {token.name}
             </span>
-            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${badge.tone}`}>
-              {badge.label}
+            <span className="text-xs">
+              <Status tone={badge.tone}>{badge.label}</Status>
             </span>
           </p>
           <p className="mt-1 break-words text-sm text-secondary">{token.purpose}</p>
@@ -201,12 +201,12 @@ export default function AdminTokensSettings({
   const revoke = useRevoke(put);
   const createButton = useRef<HTMLButtonElement>(null);
   return (
-    <section aria-labelledby={ADMIN_TOKENS_TARGET} className="ui-card mt-6 p-4 sm:p-6">
+    <section aria-labelledby={ADMIN_TOKENS_TARGET}>
       <div className="flex items-center justify-between gap-3">
         <h2
           id={ADMIN_TOKENS_TARGET}
           tabIndex={-1}
-          className="text-base font-semibold text-gray-900 focus:outline-none dark:text-gray-50"
+          className={`${SECTION_HEADING} focus:outline-none`}
         >
           Tokens
         </h2>
@@ -220,7 +220,7 @@ export default function AdminTokensSettings({
           Create token
         </button>
       </div>
-      <p className="mt-1 max-w-3xl text-xs text-secondary">
+      <p className={`mt-1 ${FINE_PRINT}`}>
         A token stops working when it expires, when it is revoked, when its owner is no longer an
         administrator, or when the deployment&apos;s session secret is rotated.{' '}
         <LearnMore guide="local-accounts.md#admin-tokens" about="admin tokens" />
@@ -248,7 +248,7 @@ export default function AdminTokensSettings({
         <p className="mt-4 text-sm text-secondary">No admin tokens yet.</p>
       )}
       {list && list.tokens.length > 0 && (
-        <ul className="mt-4 space-y-3">
+        <ul className="mt-4 divide-y divide-border/60 border-t border-border">
           {list.tokens.map((token) => (
             <TokenCard key={token.id} token={token} onRevoke={() => revoke.open(token)} />
           ))}

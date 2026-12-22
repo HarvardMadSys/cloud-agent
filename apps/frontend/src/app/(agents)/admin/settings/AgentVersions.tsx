@@ -9,6 +9,7 @@ import type { SelectItem } from '@/components/ui/selectModel';
 import DinoProgress from './DinoProgress';
 import { ReviewChangesDialog, type ReviewOutcome } from './ReviewChangesDialog';
 import { useReview } from './ReviewedEditing';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, TABLE_SCROLL } from '../console';
 import { SettingsSection } from '../SettingsSection';
 import type { NamedHost } from '../hosts/HostSettings';
 
@@ -421,7 +422,7 @@ function VersionRow({
   const downloads = update !== undefined && pending && draft !== '' && missing.length > 0;
   return (
     <form
-      className="grid gap-3 py-5 lg:grid-cols-[minmax(0,1fr)_minmax(240px,360px)] lg:items-center lg:gap-8"
+      className="grid gap-x-8 gap-y-2 py-3.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] sm:items-start"
       onSubmit={(event) => {
         event.preventDefault();
         if (draft === saved) return;
@@ -484,7 +485,7 @@ function VersionRow({
         {pending && <p className="mt-2 text-xs text-secondary">Unsaved change</p>}
       </div>
       {update && (
-        <div className="min-w-0 lg:col-span-2">
+        <div className="min-w-0 sm:col-span-2">
           <UpdateControls
             item={update}
             busy={busy || updateBusy}
@@ -609,7 +610,7 @@ export default function AgentVersions({
   }
   return (
     // The tab's own heading names it and says what it sets.
-    <section aria-label="Agent versions" className="ui-card mt-6 p-4 sm:p-6">
+    <section aria-label="Agent versions">
       <SettingsSection
         title="Default versions"
         description="Update an agent, or pick any release for new sandboxes."
@@ -622,11 +623,9 @@ export default function AgentVersions({
         )}
         <RegistryWaitingNote waitingOn={registryWaitingOn} servers={servers} />
         {entries.size === 0 ? (
-          <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-secondary">
-            No server has reported available versions yet.
-          </p>
+          <p className="py-4 text-sm text-muted">No server has reported available versions yet.</p>
         ) : (
-          <div className="mt-4 divide-y divide-border">
+          <div className="divide-y divide-border/60 border-t border-border">
             {[...entries]
               .sort(([a], [b]) => a.localeCompare(b))
               .map(([runtime, versions]) => (
@@ -657,27 +656,28 @@ export default function AgentVersions({
       <SettingsSection
         title="Installed versions"
         description="Review the versions installed on each server."
+        className="mt-9"
       >
         {servers.length === 0 ? (
           <p className="py-4 text-sm text-secondary">
             No active servers have reported versions yet.
           </p>
         ) : (
-          <div className="overflow-x-auto py-3">
-            <table className="w-full text-left text-sm">
+          <div className={TABLE_SCROLL}>
+            <table className={DATA_TABLE}>
               <caption className="sr-only">Agent versions installed on each server</caption>
               <thead>
-                <tr className="border-b border-border text-secondary">
-                  <th scope="col" className="p-2 font-medium">
+                <tr>
+                  <th scope="col" className={DATA_TH}>
                     Server
                   </th>
-                  <th scope="col" className="p-2 font-medium">
+                  <th scope="col" className={DATA_TH}>
                     Agent
                   </th>
-                  <th scope="col" className="p-2 font-medium">
+                  <th scope="col" className={DATA_TH}>
                     Default
                   </th>
-                  <th scope="col" className="p-2 font-medium">
+                  <th scope="col" className={DATA_TH}>
                     Available versions
                   </th>
                 </tr>
@@ -685,19 +685,16 @@ export default function AgentVersions({
               <tbody>
                 {servers.flatMap(({ name, host }) =>
                   [...installedRuntimes].sort().map((runtime) => (
-                    <tr
-                      key={`${host.host}:${runtime}`}
-                      className="border-b border-border last:border-b-0"
-                    >
-                      <th scope="row" className="p-2 font-medium">
+                    <tr key={`${host.host}:${runtime}`} className={DATA_ROW}>
+                      <th scope="row" className={`${DATA_TD} font-medium`}>
                         {name}
                       </th>
-                      <td className="p-2">{agentName(runtime)}</td>
-                      <td className="p-2">
+                      <td className={DATA_TD}>{agentName(runtime)}</td>
+                      <td className={DATA_TD}>
                         {host.runtime_versions?.[runtime] ??
                           (updateFor.get(runtime)?.source === 'release' ? 'None' : 'Not reported')}
                       </td>
-                      <td className="p-2">
+                      <td className={DATA_TD}>
                         {host.runtime_versions_available?.[runtime]?.join(', ') || 'Not reported'}
                       </td>
                     </tr>

@@ -1,6 +1,8 @@
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import { GITHUB_APP_SETUP_PATH } from '@/lib/api/adminGitHubApp';
 
+import { SECTION_HEADING } from '../console';
+
 /** The settings tab the card heads, where the GitHub App's fields are. */
 export const GITHUB_APP_CATEGORY = 'Integrations';
 
@@ -19,10 +21,10 @@ export default function GitHubAppSetupCard({ snapshot }: { snapshot: AgentAdminS
   const github = snapshot.setup?.groups.find((group) => group.key === 'github');
   const missing = github?.missing.map((field) => field.label) ?? [];
   return (
-    <div className="mt-5 rounded-xl border border-border bg-surface-muted p-4">
-      <h3 className="text-sm font-semibold">GitHub App</h3>
+    <div className="mb-9">
+      <h3 className={`${SECTION_HEADING} border-b border-border pb-2`}>GitHub App</h3>
       {appId ? (
-        <p className="mt-1 text-sm text-secondary">
+        <p className="mt-3 text-sm text-muted">
           Uses GitHub App {appId}.
           {installUrl && (
             <>
@@ -39,14 +41,12 @@ export default function GitHubAppSetupCard({ snapshot }: { snapshot: AgentAdminS
           )}
         </p>
       ) : (
-        <p className="mt-1 text-sm text-secondary">
+        <p className="mt-3 text-sm text-muted">
           Not set up. Users cannot connect GitHub, and agents clone public repositories only.
         </p>
       )}
       {appId && missing.length > 0 && (
-        <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">
-          Still missing: {missing.join(', ')}.
-        </p>
+        <p className="mt-1 text-sm text-status-warning">Still missing: {missing.join(', ')}.</p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <a href={GITHUB_APP_SETUP_PATH} className="ui-button ui-button-primary min-h-11 px-5">

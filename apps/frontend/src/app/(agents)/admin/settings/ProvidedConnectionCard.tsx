@@ -246,7 +246,7 @@ export function ProvidedConnectionCard({
   };
 
   return (
-    <article className="min-w-0 rounded-xl border border-border p-4" aria-label={connection.name}>
+    <article className="min-w-0 py-4" aria-label={connection.name}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="break-words text-sm font-semibold">{connection.name}</h3>

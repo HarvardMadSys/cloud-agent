@@ -12,6 +12,7 @@ import {
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { say, type Message } from '@/lib/i18n/translate';
 
+import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { ProvidedConnectionCard } from './ProvidedConnectionCard';
 import { ProvidedConnectionForm, type SavedConnection } from './ProvidedConnectionForm';
 import { isAccessDenied, providedProblem } from './providedModelsForm';
@@ -41,14 +42,14 @@ function DeploymentNotices({ list }: { list: OperatorModelConnectionList }) {
   return (
     <>
       {list.feature_enabled ? null : (
-        <p role="status" className="mt-4 rounded-xl bg-surface-muted p-3 text-sm leading-6">
+        <p role="status" className="mt-4 text-sm leading-6 text-muted">
           {t('adminModels.featureOff')}
         </p>
       )}
       {list.relay_hosts === 0 ? (
         <p
           role="alert"
-          className="mt-4 rounded-xl border border-status-warning/40 p-3 text-sm leading-6 text-status-warning"
+          className="mt-4 border-l-2 border-status-warning pl-4 text-sm leading-6 text-status-warning"
         >
           {t('adminModels.noRelayHosts')}
         </p>
@@ -162,21 +163,15 @@ export default function ProvidedModelsSettings({
   const featureOff = list?.feature_enabled === false;
   // In the administrator's language, on a Settings page that is English otherwise.
   return (
-    <section
-      lang={LOCALE_HTML_LANG[locale]}
-      aria-labelledby={PROVIDED_MODELS_TARGET}
-      className="ui-card mt-6 p-4 sm:p-6"
-    >
+    <section lang={LOCALE_HTML_LANG[locale]} aria-labelledby={PROVIDED_MODELS_TARGET}>
       <h2
         id={PROVIDED_MODELS_TARGET}
         tabIndex={-1}
-        className="text-lg font-semibold text-foreground focus:outline-none"
+        className={`${SECTION_HEADING} focus:outline-none`}
       >
         {t('adminModels.title')}
       </h2>
-      <p className="mt-1 max-w-3xl text-sm leading-6 text-secondary">
-        {t('adminModels.description')}
-      </p>
+      <p className={FINE_PRINT}>{t('adminModels.description')}</p>
       {list ? <DeploymentNotices list={list} /> : null}
       {error ? <LoadProblem error={error} onRetry={list ? undefined : () => void load()} /> : null}
       <div role="status" aria-live="polite">
@@ -205,7 +200,7 @@ export default function ProvidedModelsSettings({
       {idle && connections.length === 0 ? (
         <p className="mt-4 text-sm text-secondary">{t('adminModels.empty')}</p>
       ) : null}
-      <div className="mt-4 space-y-3">
+      <div className="mt-4 divide-y divide-border/60 border-t border-border empty:hidden">
         {connections.map((connection) => (
           <ProvidedConnectionCard
             key={connection.id}

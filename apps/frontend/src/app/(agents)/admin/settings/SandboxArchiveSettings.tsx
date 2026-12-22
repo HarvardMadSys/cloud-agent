@@ -10,12 +10,14 @@ import type {
 } from '@/lib/api/adminArchiveSettings';
 import { SANDBOX_ARCHIVE_PREFIX } from '@/lib/api/adminArchiveSettings';
 
+import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { AdvancedSettings, SettingsSection } from '../SettingsSection';
 import { Time } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
 import { archiveReviewRows, formatBytes } from './sandboxArchiveReview';
 import { LearnMore } from './SettingHelp';
+import { ChangedMark, FieldRow, SETTING_GROUP, SETTING_HELP, SETTING_LABEL } from './settingRows';
 import {
   validateSandboxArchiveSettings,
   type Draft,
@@ -64,11 +66,21 @@ const STALE_REVIEW =
   'These settings changed after this review. Go back to editing, load the latest settings, then review your changes again.';
 
 const INPUT =
-  'mt-1 w-full rounded-md border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 shadow-sm disabled:opacity-50 read-only:bg-gray-50 aria-[invalid=true]:border-red-400 dark:border-white/10 dark:bg-gray-950 dark:text-gray-100 dark:read-only:bg-gray-950/50';
+  'ui-input min-h-11 w-full disabled:opacity-50 read-only:border-transparent read-only:bg-transparent read-only:px-0 read-only:shadow-none aria-[invalid=true]:border-status-error';
+
+/** A checkbox as a row: the box, then its label and what it does. */
+const CHECK_ROW = 'flex items-start gap-3 border-t border-border/60 py-3.5 first:border-t-0';
+const CHECKBOX = 'ui-focus-ring mt-1 h-4 w-4 shrink-0 rounded accent-accent';
+
+/** What the secret key's empty field says until Edit, by whether one is saved. */
+const SECRET_STATE: Record<string, string> = {
+  true: 'Configured · value hidden',
+  false: 'Not configured',
+};
 
 function ErrorText({ id, error }: { id: string; error: string | undefined }) {
   return error ? (
-    <p id={id} role="alert" className="mt-1 text-xs text-red-600 dark:text-red-400">
+    <p id={id} role="alert" className="mt-1 block text-xs leading-5 text-status-error">
       {error}
     </p>
   ) : null;
@@ -82,7 +94,7 @@ function ErrorText({ id, error }: { id: string; error: string | undefined }) {
 function ArchiveField({
   id,
   label,
-  wide = false,
+  was,
   type,
   inputMode,
   step,
@@ -92,6 +104,7 @@ function ArchiveField({
   autoComplete,
   spellCheck,
   placeholder,
+  empty = 'Not set',
   onChange,
   note,
   errorId,
@@ -99,8 +112,8 @@ function ArchiveField({
 }: {
   id: string;
   label: string;
-  /** Spans both columns of the grid. */
-  wide?: boolean;
+  /** The saved value, while the field holds another. */
+  was?: ReactNode;
   type: 'text' | 'password' | 'number';
   inputMode?: 'numeric';
   step?: string;
@@ -111,6 +124,8 @@ function ArchiveField({
   autoComplete?: string;
   spellCheck?: boolean;
   placeholder?: string;
+  /** What an empty field says while it is shown, not edited. */
+  empty?: string;
   onChange: (value: string) => void;
   note?: { id: string; text: ReactNode; keptBesideError: boolean };
   errorId: string;
@@ -119,10 +134,11 @@ function ArchiveField({
   let describedBy = note?.id;
   if (error) describedBy = note?.keptBesideError ? `${note.id} ${errorId}` : errorId;
   return (
-    <label
-      className={`${wide ? 'sm:col-span-2 ' : ''}text-sm font-medium text-gray-800 dark:text-gray-200`}
+    <FieldRow
+      label={label}
+      was={was}
+      hint={note ? <span id={note.id}>{note.text}</span> : undefined}
     >
-      {label}
       <input
         id={id}
         type={type}
@@ -137,16 +153,12 @@ function ArchiveField({
         aria-invalid={error !== undefined}
         aria-describedby={describedBy}
         onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
+        // An example is for typing over. Until Edit, an empty field says it is empty.
+        placeholder={readOnly ? empty : placeholder}
         className={INPUT}
       />
-      {note && (
-        <span id={note.id} className="mt-1 block text-xs font-normal text-secondary">
-          {note.text}
-        </span>
-      )}
       <ErrorText id={errorId} error={error} />
-    </label>
+    </FieldRow>
   );
 }
 
@@ -289,12 +301,11 @@ export default function SandboxArchiveSettingsCard({
     numericFields.some(({ key }) => draft[key] !== editor.saved[key] || errors[key]) ||
     errors.form !== undefined;
   const { rolloutText, pendingText } = rolloutStatus(hosts, settings.revision);
+  // What a changed field still has saved, by the label the review names it with.
+  const was = (label: string) => changes.find((row) => row.label === label)?.current;
 
   return (
-    <section
-      aria-labelledby="sandbox-archive-settings-title"
-      className="mt-8 rounded-2xl border border-gray-200 bg-white p-5 dark:border-white/10 dark:bg-gray-900"
-    >
+    <section aria-labelledby="sandbox-archive-settings-title" className={SETTING_GROUP}>
       <CardHeading
         editing={editing}
         canEdit
@@ -306,25 +317,22 @@ export default function SandboxArchiveSettingsCard({
           requestAnimationFrame(() => document.getElementById('archive-setting-enabled')?.focus());
         }}
       >
-        <h2
-          id="sandbox-archive-settings-title"
-          className="text-base font-semibold text-gray-900 dark:text-gray-50"
-        >
+        <h2 id="sandbox-archive-settings-title" className={SECTION_HEADING}>
           Sandbox archives
         </h2>
       </CardHeading>
-      <p className="mt-1 text-xs text-secondary">
+      <p className={`pt-2 ${FINE_PRINT}`}>
         Archive to S3 and delete uses these settings too. The control plane signs every archive
         request, so hosts hold no S3 credential.{' '}
         <LearnMore guide="operations.md#sandbox-archives" about="sandbox archives" />
       </p>
-      <p className="mt-1 text-[12px] text-secondary">
+      <p className={FINE_PRINT}>
         {rolloutText}
         {pendingText}
       </p>
       <form
         noValidate
-        className="mt-5 space-y-5"
+        className="mt-5"
         onSubmit={(event) => {
           event.preventDefault();
           const result = validateSandboxArchiveSettings(draft, editor.revision, {
@@ -342,7 +350,7 @@ export default function SandboxArchiveSettingsCard({
         {stale && (
           <div
             role="alert"
-            className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300"
+            className="mb-4 border-l-2 border-status-warning pl-4 text-sm leading-6 text-status-warning"
           >
             These settings changed while you were editing. Your draft is preserved, but it cannot be
             saved over the newer revision.{' '}
@@ -357,8 +365,8 @@ export default function SandboxArchiveSettingsCard({
           title="Archive storage"
           description="Enable archives and configure their destination, ownership, and encryption."
         >
-          <div className="space-y-4">
-            <label className="flex items-start gap-3 text-sm text-gray-800 dark:text-gray-200">
+          <div>
+            <label className={CHECK_ROW}>
               <input
                 id="archive-setting-enabled"
                 type="checkbox"
@@ -367,20 +375,18 @@ export default function SandboxArchiveSettingsCard({
                 checked={draft.enabled}
                 disabled={busy || !editing}
                 onChange={(event) => set('enabled', event.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-gray-300 text-crimson focus:ring-crimson dark:border-white/20 dark:bg-gray-950"
+                className={CHECKBOX}
               />
-              <span>
-                <span className="block font-medium">Enable sandbox archives</span>
-                <span
-                  id="archive-enabled-description"
-                  className="mt-0.5 block text-xs text-secondary"
-                >
+              <span className="min-w-0">
+                <span className={SETTING_LABEL}>Enable sandbox archives</span>
+                <ChangedMark changed={!!was('Enable sandbox archives')} />
+                <span id="archive-enabled-description" className={`block ${SETTING_HELP}`}>
                   Keeps an initial and a final copy of each sandbox in S3. While off, a deleted
                   chat&apos;s sandbox is removed without one.
                 </span>
               </span>
             </label>
-            <label className="flex items-start gap-3 text-sm text-gray-800 dark:text-gray-200">
+            <label className={CHECK_ROW}>
               <input
                 id="archive-setting-checkpoints"
                 type="checkbox"
@@ -389,14 +395,12 @@ export default function SandboxArchiveSettingsCard({
                 checked={draft.enabled && draft.checkpointsEnabled}
                 disabled={busy || !editing || !draft.enabled}
                 onChange={(event) => set('checkpointsEnabled', event.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-gray-300 text-crimson focus:ring-crimson dark:border-white/20 dark:bg-gray-950"
+                className={CHECKBOX}
               />
-              <span>
-                <span className="block font-medium">Save restorable checkpoints</span>
-                <span
-                  id="archive-checkpoints-description"
-                  className="mt-0.5 block text-xs text-secondary"
-                >
+              <span className="min-w-0">
+                <span className={SETTING_LABEL}>Save restorable checkpoints</span>
+                <ChangedMark changed={!!was('Save restorable checkpoints')} />
+                <span id="archive-checkpoints-description" className={`block ${SETTING_HELP}`}>
                   On by default with archives. At each clean stop, also store the container&apos;s
                   changes over its image, so another server can restore the chat once this one is
                   removed. Adds a commit and export to each stop.
@@ -404,11 +408,11 @@ export default function SandboxArchiveSettingsCard({
               </span>
             </label>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div>
               <ArchiveField
                 id="archive-setting-s3_uri"
                 label="S3 bucket"
-                wide
+                was={was('S3 bucket')}
                 type="text"
                 value={draft.bucket}
                 disabled={busy}
@@ -434,6 +438,7 @@ export default function SandboxArchiveSettingsCard({
               <ArchiveField
                 id="archive-setting-region"
                 label="AWS region"
+                was={was('AWS region')}
                 type="text"
                 value={draft.region}
                 disabled={busy}
@@ -447,6 +452,7 @@ export default function SandboxArchiveSettingsCard({
               <ArchiveField
                 id="archive-setting-aws_access_key_id"
                 label="AWS access key ID"
+                was={was('AWS access key ID')}
                 type="text"
                 value={draft.awsAccessKeyId}
                 disabled={busy}
@@ -467,6 +473,8 @@ export default function SandboxArchiveSettingsCard({
               <ArchiveField
                 id="archive-setting-aws_secret_access_key"
                 label="AWS secret access key"
+                empty={SECRET_STATE[String(settings.aws_secret_access_key_configured)]}
+                was={was('AWS secret access key')}
                 type="password"
                 value={draft.awsSecretAccessKey}
                 disabled={busy}
@@ -491,6 +499,7 @@ export default function SandboxArchiveSettingsCard({
               <ArchiveField
                 id="archive-setting-expected_bucket_owner"
                 label="Expected bucket owner"
+                was={was('Expected bucket owner')}
                 type="text"
                 inputMode="numeric"
                 value={draft.expectedBucketOwner}
@@ -505,7 +514,7 @@ export default function SandboxArchiveSettingsCard({
               <ArchiveField
                 id="archive-setting-kms_key_arn"
                 label="Customer-managed KMS key ARN"
-                wide
+                was={was('Customer-managed KMS key ARN')}
                 type="text"
                 value={draft.kmsKeyArn}
                 disabled={busy}
@@ -523,16 +532,17 @@ export default function SandboxArchiveSettingsCard({
           count={numericFields.length}
           description="Archive size limits and multipart uploads, which most deployments keep at their defaults."
           pending={limitsPending}
-          className="mt-0"
+          className="mt-4"
         >
-          <div className="space-y-4">
-            <h3 className="text-base font-semibold text-foreground">Upload limits</h3>
-            <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <h3 className={SECTION_HEADING}>Upload limits</h3>
+            <div>
               {numericFields.map(({ key, targetId, label, description }) => (
                 <ArchiveField
                   key={key}
                   id={targetId}
                   label={label}
+                  was={was(label)}
                   type="number"
                   inputMode="numeric"
                   step="1"
@@ -557,7 +567,7 @@ export default function SandboxArchiveSettingsCard({
             </div>
 
             {errors.form && (
-              <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+              <p role="alert" className="text-sm text-status-error">
                 {errors.form}
               </p>
             )}
@@ -574,11 +584,10 @@ export default function SandboxArchiveSettingsCard({
             onReview={(button) => {
               review.returnFocus.current = button;
             }}
-            className="border-t border-border pt-4"
           />
         )}
         {settings.updated_at && (
-          <p className="text-xs text-gray-500 dark:text-gray-400">
+          <p className={`mt-4 ${FINE_PRINT}`}>
             Last saved <Time value={settings.updated_at} />
           </p>
         )}

@@ -11,6 +11,16 @@ import SshKeyFacts from '../hosts/SshKeyFacts';
 import SshKeyName from '../hosts/SshKeyName';
 import { ReviewChangesDialog, type ReviewOutcome } from './ReviewChangesDialog';
 import { useReview } from './ReviewedEditing';
+import { FieldRow } from './settingRows';
+
+/** The saved key's name while another is chosen, for the row to say what it was. */
+function savedKeyIfChanged(
+  draft: string,
+  current: string | null,
+  nameOf: (id: string | null) => string,
+): string | null {
+  return draft && draft !== (current ?? '') ? nameOf(current) : null;
+}
 
 /**
  * The one saved SSH key every machine signs in with: CloudLab, Chameleon and
@@ -81,8 +91,15 @@ export default function SshKeySetting({
           );
         }}
       >
-        <label className="block max-w-xl space-y-2 text-sm">
-          <span className="font-medium">SSH key</span>
+        <FieldRow
+          label="SSH key"
+          hint={
+            keys.length
+              ? 'Add or generate keys under Accounts & SSH keys below.'
+              : 'Add or generate one under Accounts & SSH keys below, or let Server setup add one.'
+          }
+          was={savedKeyIfChanged(draft, current, nameOf)}
+        >
           <Select
             id="compute-setting-ssh_connection_id"
             aria-label="SSH key every server signs in with"
@@ -103,12 +120,7 @@ export default function SshKeySetting({
               ...keys.map((key) => ({ value: key.id, label: key.name })),
             ]}
           />
-          <span className="block text-xs text-secondary">
-            {keys.length
-              ? 'Add or generate keys under Accounts & SSH keys below.'
-              : 'Add or generate one under Accounts & SSH keys below, or let Server setup add one.'}
-          </span>
-        </label>
+        </FieldRow>
         {chosen && (
           <div className="space-y-3">
             <SshKeyName sshKey={chosen} />
@@ -116,12 +128,12 @@ export default function SshKeySetting({
           </div>
         )}
         {error && (
-          <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+          <p role="alert" className="text-sm text-status-error">
             {error}
           </p>
         )}
         {saved && (
-          <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+          <p role="status" className="text-sm text-muted">
             Every server now signs in with {chosen?.name ?? 'this key'}.
           </p>
         )}

@@ -31,7 +31,8 @@ export function SettingsSearch({
   };
 
   return (
-    <div className="mt-6">
+    // At the far end of the page head; its results open under it, over the page.
+    <div className="relative w-full sm:w-80 sm:flex-none">
       {/* The box says what it is; its label and help are for screen readers. */}
       <label htmlFor="admin-settings-search" className="sr-only">
         Search settings
@@ -87,11 +88,11 @@ export function SettingsSearch({
           id="admin-settings-search-results"
           role="region"
           aria-label="Settings search results"
-          className="mt-3 overflow-hidden rounded-xl border border-border bg-surface"
+          className="absolute right-0 top-full z-30 mt-2 w-full overflow-hidden rounded-xl border border-border bg-surface-raised shadow-card sm:w-[28rem]"
         >
           <p
             role="status"
-            className="border-b border-border bg-surface-muted px-4 py-3 text-sm text-muted"
+            className="border-b border-border px-4 py-2.5 text-xs leading-5 text-muted"
           >
             {results.length > 0
               ? `${results.length} ${results.length === 1 ? 'setting' : 'settings'} found.${loading ? ' Loading more settings…' : ''}`
@@ -118,10 +119,7 @@ export function SettingsSearch({
                       <span className="text-xs text-secondary">{item.section}</span>
                     </span>
                     {item.description && (
-                      <span
-                        lang={item.lang}
-                        className="mt-1 block text-sm leading-6 text-secondary"
-                      >
+                      <span lang={item.lang} className="mt-0.5 block text-xs leading-5 text-muted">
                         {item.description}
                       </span>
                     )}
