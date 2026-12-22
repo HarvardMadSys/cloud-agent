@@ -9,6 +9,8 @@
 // deleted) removes its identity and Agent data for good.
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useT } from '@/components/providers/LocaleProvider';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 import type { TranslationKey } from '@/lib/i18n/translate';
 
 const COLUMNS: TranslationKey[] = [
@@ -56,8 +58,10 @@ const ROWS: [TranslationKey, (TranslationKey | [TranslationKey, number])[]][] = 
   ],
 ];
 
-const HEAD = 'border-b border-border px-1.5 py-1.5 font-medium first:pl-0';
-const CELL = 'border-b border-border/60 px-1.5 py-1.5 align-top first:pl-0';
+// Small print, padded less than a full-width table's: five columns of sentences fit a narrow panel.
+const TABLE = `${DATA_TABLE} !text-xs !leading-5`;
+const HEAD = `${DATA_TH} !whitespace-normal !px-1.5 first:!pl-0`;
+const CELL = `${DATA_TD} !px-1.5 !align-top first:!pl-0`;
 
 /** A disclosure under the action menu that opens the comparison. */
 export function ActionComparison() {
@@ -68,10 +72,10 @@ export function ActionComparison() {
       summary={t('adminAccounts.compare.show')}
       summaryClassName="text-xs font-medium text-secondary"
     >
-      <div className="mt-2 overflow-x-auto">
-        <table className="w-full border-separate border-spacing-0 text-left text-xs leading-5">
+      <TableScroll localized label={t('adminAccounts.compare.caption')} className="mt-2">
+        <table className={TABLE}>
           <caption className="sr-only">{t('adminAccounts.compare.caption')}</caption>
-          <thead className="text-secondary">
+          <thead>
             <tr>
               <th scope="col" className={HEAD}>
                 {t('adminAccounts.compare.row')}
@@ -85,7 +89,7 @@ export function ActionComparison() {
           </thead>
           <tbody>
             {ROWS.map(([label, cells]) => (
-              <tr key={label} className="[&:last-child>*]:border-b-0">
+              <tr key={label} className={DATA_ROW}>
                 <th scope="row" className={`${CELL} font-medium text-secondary`}>
                   {t(label)}
                 </th>
@@ -101,7 +105,7 @@ export function ActionComparison() {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
     </Disclosure>
   );
 }

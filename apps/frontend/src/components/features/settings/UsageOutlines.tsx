@@ -50,8 +50,8 @@ export function ByModelOutline() {
   return (
     <Outline id="by-model" className="pb-1.5">
       <Line width="w-20" className="mb-1 mt-4" />
-      <Line width="w-1/2" className="my-1.5" />
-      <Line width="w-2/3" className="mb-2 mt-[0.5625rem]" />
+      <Line width="w-1/2" className="!h-9" />
+      <Line width="w-2/3" className="!h-10" />
     </Outline>
   );
 }

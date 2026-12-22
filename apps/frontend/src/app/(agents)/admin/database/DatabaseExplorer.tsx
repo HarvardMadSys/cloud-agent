@@ -12,16 +12,9 @@ import {
 import { Select } from '@/components/ui/Select';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  FINE_PRINT,
-  PAGE_STACK,
-  RemoveIcon,
-  TABLE_SCROLL,
-} from '../console';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
+import { FINE_PRINT, PAGE_STACK, RemoveIcon } from '../console';
 import { Below, Bone, Outlined } from '../outlines';
 import { accessDenied, BUTTON, ICON_BUTTON } from '../shared';
 
@@ -475,7 +468,7 @@ function TableColumns({ table }: { table: DatabaseTable }) {
       summary={`Columns and types (${table.columns.length})`}
       summaryClassName="min-h-8 px-2.5 text-secondary transition-colors"
     >
-      <div className={`mt-1 ${TABLE_SCROLL}`}>
+      <TableScroll label={`Columns in ${table.name}`} className="mt-1">
         <table className={DATA_TABLE}>
           <caption className="sr-only">Columns in {table.name}</caption>
           <thead>
@@ -502,7 +495,7 @@ function TableColumns({ table }: { table: DatabaseTable }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
     </Disclosure>
   );
 }
@@ -602,12 +595,7 @@ function QueryResults({
   return (
     <div className="flex flex-col gap-3">
       {result.rows.length > 0 && (
-        <div
-          role="region"
-          aria-label="Database query results"
-          tabIndex={0}
-          className={`ui-focus-ring ${TABLE_SCROLL}`}
-        >
+        <TableScroll label="Database query results">
           <table className={DATA_TABLE}>
             <caption className="sr-only">Query results for {result.table}</caption>
             <thead>
@@ -636,7 +624,7 @@ function QueryResults({
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <p role="status" className="flex-1 text-sm text-secondary">

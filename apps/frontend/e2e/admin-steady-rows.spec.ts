@@ -222,7 +222,7 @@ for (const { level, path, row, width } of [
   { level: 'Sessions', path: '/admin/activity', row: 'th a[title^="thread_"]', width: 1440 },
   // The agent and model are a third line of the session's cell.
   { level: 'Sessions', path: '/admin/activity', row: 'th a[title^="thread_"]', width: 1084 },
-  // Scrolls sideways, with its own scrollbar above the table.
+  // Scrolls sideways, with a strip beside the table for the button that scrolls it.
   { level: 'Turns', path: '/admin/activity?level=turns', row: 'th a[title^="ajob_"]', width: 1084 },
 ]) {
   test(`${level} at ${width}px draws a screenful first, in a table of its final height`, async ({
@@ -249,6 +249,57 @@ for (const { level, path, row, width } of [
     expect(shift).toBeLessThan(0.01);
   });
 }
+
+test('one button walks through every column of the turns, and stays in view down the table', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1084, height: 685 });
+  await asAdministrator(page, { '**/api/admin/agent/runs?*': turns });
+  await page.goto('/admin/activity?level=turns');
+  const table = page.getByRole('region', { name: 'Turns table' });
+  await expect(table.getByRole('link', { name: 'Turn 1', exact: true })).toBeVisible();
+  // The headings wholly in view, beside the turn, which stays there.
+  const shown = () =>
+    table.evaluate((box) => {
+      const [turn, ...rest] = box.querySelectorAll('th[scope="col"]');
+      const from = turn.getBoundingClientRect().right - 1;
+      const to = box.getBoundingClientRect().right + 1;
+      return rest
+        .filter((cell) => {
+          const { left, right } = cell.getBoundingClientRect();
+          return left >= from && right <= to;
+        })
+        .map((cell) => cell.textContent!);
+    });
+  await page.locator('#agents-workspace').evaluate((element) => element.scrollTo(0, 900));
+  const seen = new Set(await shown());
+  const next = page.getByRole('button', { name: /^Show the (next|remaining) columns$/ });
+  while (await next.isVisible()) {
+    await expect(next).toBeInViewport({ ratio: 1 });
+    const before = await table.evaluate((box) => box.scrollLeft);
+    await next.click();
+    await expect.poll(() => table.evaluate((box) => box.scrollLeft)).toBeGreaterThan(before);
+    await table.evaluate(async (box) => {
+      for (let last = -1; last !== box.scrollLeft; ) {
+        last = box.scrollLeft;
+        for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
+      }
+    });
+    for (const label of await shown()) seen.add(label);
+  }
+  expect([...seen]).toEqual([
+    'User',
+    'Status',
+    'Agent / model',
+    'Host',
+    'Tool calls',
+    'CPU',
+    'Peak memory',
+    'Resources',
+    'Created',
+  ]);
+  await expect(page.getByRole('button', { name: 'Back to the first columns' })).toBeInViewport();
+});
 
 test('Measurements keeps its place as the runs, their timings and their samples arrive', async ({
   page,

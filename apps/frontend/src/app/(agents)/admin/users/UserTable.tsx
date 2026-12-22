@@ -23,13 +23,17 @@ import {
   DATA_TABLE,
   DATA_TD,
   DATA_TH,
+  NUMERIC,
+  PINNED,
+  PINNED_GROUND,
+} from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
+import {
   EMPTY_VALUE,
   Fact,
   Facts,
   FINE_PRINT,
-  NUMERIC,
   Status,
-  TABLE_SCROLL,
   type StatusTone,
   HEAD_STATE,
   HEAD_STATES,
@@ -39,7 +43,6 @@ import type { Density } from './density';
 import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
 import { AccountName, ListedAccountName } from '../accountNames';
-import { SideScroll } from '../SideScroll';
 import { TableOutline } from '../outlines';
 
 /**
@@ -82,13 +85,6 @@ const OWN_CLICKS =
   'a, button, input, textarea, select, label, [role="combobox"], [data-account-card]';
 const CELL = `${DATA_TD} whitespace-nowrap`;
 const DATE = `${CELL} ${NUMERIC} text-muted`;
-/**
- * The identity cell stays in view when the table scrolls sideways, so it is
- * opaque: the page's colour, with the row's tint over it under the pointer.
- */
-const STICKY = 'sticky left-0 z-10 shadow-[inset_-1px_0_0_rgb(var(--ui-border))]';
-const STICKY_TINT =
-  'bg-surface group-hover:bg-[linear-gradient(rgb(var(--ui-surface-muted)/0.5),rgb(var(--ui-surface-muted)/0.5))]';
 
 /**
  * A day in the administrator's language, as the words around it are, not the
@@ -390,7 +386,7 @@ function UserRow({
     if (window.getSelection()?.toString()) return;
     onToggle();
   };
-  const sticky = open ? 'bg-surface-muted' : STICKY_TINT;
+  const sticky = open ? 'bg-surface-muted' : PINNED_GROUND;
   return (
     <tr
       onClick={click}
@@ -400,7 +396,7 @@ function UserRow({
     >
       {/* Above the sticky cells of the rows under it, and the console's notices, while its
           account's card is open. */}
-      <td className={`${DATA_TD} ${STICKY} has-[[data-account-card]]:z-30 ${sticky}`}>
+      <td className={`${DATA_TD} ${PINNED} has-[[data-account-card]]:z-30 ${sticky}`}>
         <Identity
           account={account}
           open={open}
@@ -602,14 +598,14 @@ export function UserTable({
   // False for the row a link opened with the page, which is simply there.
   const opened = useOpenedAfterMount(openId);
   return (
-    // `container-type` lets an open row's detail size itself to the visible
+    // `container` lets an open row's detail size itself to the visible
     // width (100cqw) rather than the scrolled table's, so on a phone it can be
     // read and used without panning across every column.
-    <SideScroll localized className={`${TABLE_SCROLL} [container-type:inline-size]`}>
+    <TableScroll localized container label={t('adminAccounts.view.people')}>
       <table className={DATA_TABLE}>
         <thead>
           <tr>
-            <th scope="col" className={`${DATA_TH} ${STICKY} bg-surface pl-10`}>
+            <th scope="col" className={`${DATA_TH} ${PINNED} bg-surface pl-10`}>
               {t('adminAccounts.column.user')}
             </th>
             {COLUMNS.map((column) => (
@@ -663,6 +659,6 @@ export function UserTable({
           })}
         </tbody>
       </table>
-    </SideScroll>
+    </TableScroll>
   );
 }

@@ -11,18 +11,10 @@ import {
 } from '@/lib/api/adminMeasurements';
 import { useOpenedAfterMount } from '@/lib/useOpenedAfterMount';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
-import {
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  Notice,
-  NUMERIC,
-  RemoveIcon,
-  SECTION_HEADING,
-  Status,
-  TABLE_SCROLL,
-} from '../console';
+import { Notice, RemoveIcon, SECTION_HEADING, Status } from '../console';
 import { accessDenied, dateTime, LoadMore, timeTitle } from '../shared';
 import { RowsSkeleton } from './RowsSkeleton';
 import { SampleBreakdown } from './SampleBreakdown';
@@ -225,7 +217,7 @@ export function SamplesPanel({
                   : 'No samples yet. Turn measurement on, then use a sandbox, open a terminal or browse files.'}
               </p>
             ) : (
-              <div className={TABLE_SCROLL}>
+              <TableScroll label="Samples table">
                 <table className={`${DATA_TABLE} min-w-[680px]`}>
                   <thead>
                     <tr>
@@ -260,7 +252,7 @@ export function SamplesPanel({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableScroll>
             )}
             {moreError && <Notice error>{moreError}</Notice>}
             {next && (
@@ -303,7 +295,8 @@ function SampleRow({
 }) {
   const measured = duration(row.duration_us);
   const toggle = () => update({ measurement: open ? null : row.measurement_id });
-  const cell = `${DATA_TD} whitespace-nowrap ${open ? 'border-b-0' : ''}`;
+  const unlined = open ? 'border-b-0' : '';
+  const cell = `${DATA_TD} whitespace-nowrap ${unlined}`;
   // A breakdown the reader opens fades in; one the page's address opened is
   // there with the page.
   const opened = useOpenedAfterMount(open);
@@ -315,7 +308,7 @@ function SampleRow({
         }`}
         onClick={toggle}
       >
-        <th scope="row" className={`${cell.replace('py-2.5', 'py-0')} font-normal`}>
+        <th scope="row" className={`${DATA_TD_BUTTON} whitespace-nowrap font-normal ${unlined}`}>
           {/* The button is the keyboard's way in; its click reaches the row. */}
           <button
             type="button"

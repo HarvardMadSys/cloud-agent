@@ -12,15 +12,13 @@ import {
   type AdminConversationDetail,
 } from '@/lib/api/adminConversations';
 import type { AdminRunFilters } from '@/lib/api/adminRuns';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
 import {
   BackLink,
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
   DETAIL_COLUMN,
   DETAIL_LINK,
   DetailHead,
@@ -29,10 +27,8 @@ import {
   Facts,
   FINE_PRINT,
   Notice,
-  NUMERIC,
   PAGE_STACK,
   Section,
-  TABLE_SCROLL,
 } from '../../console';
 import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
@@ -233,7 +229,7 @@ function TurnsTable({
   linked: boolean;
 }) {
   return (
-    <div className={TABLE_SCROLL}>
+    <TableScroll label="Turns table">
       <table className={`${DATA_TABLE} min-w-[720px]`}>
         <thead>
           <tr>
@@ -288,6 +284,6 @@ function TurnsTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }

@@ -12,6 +12,10 @@ export const accountsEn = {
   'common.unavailable': 'Service temporarily unavailable. Please try again shortly',
   'common.serverError': 'Server error. Please try again in a moment',
   'common.unknownError': 'An unknown error occurred. Please try again',
+  // Beside a table wider than its page.
+  'common.nextColumns': 'Show the next columns',
+  'common.remainingColumns': 'Show the remaining columns',
+  'common.firstColumns': 'Back to the first columns',
 
   'account.login': 'Sign in',
   'signup.stepAccount': 'Account',

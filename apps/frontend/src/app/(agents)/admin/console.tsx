@@ -6,7 +6,7 @@ import { StatusLine } from '@/components/ui/ErrorText';
 import { CopyableId } from './CopyableId';
 import styles from './StatStrip.module.css';
 
-// What the admin pages are drawn with: flat tables on the page itself, a strip
+// What the admin pages are drawn with: flat tables (`components/ui/dataTable.ts`), a strip
 // of headline figures, underlined view tabs and one row of filters. A page
 // takes these in place of a card frame around each block, so every admin page
 // reads the same way.
@@ -28,22 +28,6 @@ export const SECTION_HEADING = 'text-sm font-semibold leading-6 text-foreground'
 
 /** A line of small print under a table or a figure. */
 export const FINE_PRINT = 'text-xs leading-5 text-secondary';
-
-/**
- * The box a wide table scrolls sideways in, so the page never does. It is positioned, so that a
- * label for screen readers in a column out of view is cut with that column.
- */
-export const TABLE_SCROLL = 'relative overflow-x-auto';
-
-/** A table drawn on the page: no frame, a hairline under each row. */
-export const DATA_TABLE = 'w-full border-separate border-spacing-0 text-left text-sm leading-5';
-export const DATA_TH =
-  'h-9 whitespace-nowrap border-b border-border px-3 text-xs font-medium text-secondary';
-export const DATA_TD = 'border-b border-border/60 px-3 py-2.5 align-middle';
-/** A body row: its last one has no hairline, and it tints under the pointer. */
-export const DATA_ROW = 'transition-colors hover:bg-surface-muted/50 [&:last-child>*]:border-b-0';
-/** A column of numbers: right-aligned, with digits of one width. */
-export const NUMERIC = 'text-right tabular-nums';
 
 const DOT_INK = {
   good: 'bg-status-success',

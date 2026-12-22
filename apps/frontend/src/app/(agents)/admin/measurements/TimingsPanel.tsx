@@ -4,18 +4,10 @@ import { useCallback } from 'react';
 
 import { Select } from '@/components/ui/Select';
 import { summarizeProfilingRun, type ProfilingRun } from '@/lib/api/adminMeasurements';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  FILTER_ROW,
-  FINE_PRINT,
-  Notice,
-  NUMERIC,
-  TABLE_SCROLL,
-} from '../console';
+import { FILTER_ROW, FINE_PRINT, Notice } from '../console';
 import { INPUT, number } from '../shared';
 import {
   LISTED_OPERATIONS,
@@ -88,7 +80,7 @@ export function TimingsPanel({
             {rows.length === 0 ? (
               <p className="text-sm text-secondary">No samples stored for this run yet.</p>
             ) : (
-              <div className={TABLE_SCROLL}>
+              <TableScroll label="Timings table">
                 <table className={`${DATA_TABLE} min-w-[680px]`}>
                   <thead>
                     <tr>
@@ -148,7 +140,7 @@ export function TimingsPanel({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableScroll>
             )}
             {rows.some((row) => row.few) && (
               <p className={FINE_PRINT}>

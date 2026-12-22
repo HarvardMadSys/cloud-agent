@@ -1,9 +1,9 @@
 'use client';
 
-// The host table's column headings, shared by the table and its loading
-// placeholder so the two keep the same columns, and the note above the table
-// when a refresh fails.
+// What stands around a server's hosts: the headings of their table, its outline
+// while they are read, and the note above it when a refresh fails.
 
+import { Bone, RowsOutline } from '../outlines';
 import { Time } from '../shared';
 
 /** Said above the table while it shows an older read, with when that read was. */
@@ -22,47 +22,34 @@ export function StaleReadNote({ observedAt }: { observedAt: string | null | unde
   );
 }
 
-export function HostTableHead({ className }: { className: string }) {
+/** The columns' names, for a screen reader: on screen each cell says its own beside its value. */
+export function HostTableHead() {
   return (
-    <thead className={className}>
+    <thead>
       <tr>
-        <th className="px-6 py-3 font-medium">Server</th>
-        <th className="px-3 py-3 font-medium">Status</th>
-        <th className="px-3 py-3 font-medium whitespace-nowrap">Execution slots</th>
-        <th className="px-3 py-3 font-medium">CPU</th>
-        <th className="px-3 py-3 font-medium">Memory</th>
-        <th className="px-3 py-3 font-medium">Storage</th>
-        <th className="px-3 py-3 font-medium whitespace-nowrap">Sandboxes</th>
-        <th className="px-6 py-3 text-right font-medium">Actions</th>
+        <th>Server</th>
+        <th>Status</th>
+        <th>Execution slots</th>
+        <th>CPU</th>
+        <th>Memory</th>
+        <th>Storage</th>
+        <th>Sandboxes</th>
+        <th>Actions</th>
       </tr>
     </thead>
   );
 }
 
-/** Two placeholder rows in the table's own shape, not a spinner over it. */
+/** A host's outline, as `host-controls.module.css` draws one: its name over a row for each fact. */
 export function TableSkeleton() {
   return (
-    <div className="mt-4 overflow-hidden">
-      <table className="min-w-[1120px] w-full text-left text-sm">
-        <HostTableHead className="border-b border-border text-xs text-muted" />
-        <tbody aria-hidden className="divide-y divide-border">
-          {[0, 1].map((row) => (
-            <tr key={row}>
-              <td className="px-6 py-4">
-                <div className="h-4 w-28 animate-pulse rounded bg-surface-muted" />
-              </td>
-              <td className="px-3 py-4">
-                <div className="h-5 w-16 animate-pulse rounded-full bg-surface-muted" />
-              </td>
-              {[0, 1, 2, 3, 4, 5].map((cell) => (
-                <td key={cell} className="px-3 py-4">
-                  <div className="h-4 w-20 animate-pulse rounded bg-surface-muted" />
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="mt-4">
+      <div aria-hidden>
+        <div className="border-b border-border pb-2">
+          <Bone className="my-2.5 h-3 w-28" />
+        </div>
+        <RowsOutline rows={6} row="h-[41px]" />
+      </div>
       <p className="sr-only">Loading servers</p>
     </div>
   );

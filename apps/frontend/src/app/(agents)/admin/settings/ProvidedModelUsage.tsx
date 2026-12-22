@@ -3,6 +3,8 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 
 import { useT } from '@/components/providers/LocaleProvider';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 import {
   getOperatorModelUsage,
   type OperatorModelConnection,
@@ -17,12 +19,13 @@ import { number } from '../shared';
 import { isAccessDenied, providedFailure, utcDay } from './providedModelsForm';
 
 const inputClass = 'ui-input mt-1 block w-full rounded-lg';
-const cell = 'px-3 py-2 align-top';
+// A figure can have a note under it, so a row's cells line up at their first lines.
+const cell = `${DATA_TD} !align-top`;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 function CountCell({ value, note }: { value: number; note?: string }) {
   return (
-    <td className={`${cell} text-right tabular-nums`}>
+    <td className={`${cell} ${NUMERIC}`}>
       {number(value)}
       {note ? ' ' : null}
       {note ? <span className="block text-[12px] leading-4 text-secondary">{note}</span> : null}
@@ -35,12 +38,12 @@ function UsageRow({ row }: { row: OperatorModelUsageRow }) {
   const estimated = row.estimated_requests > 0;
   const written = row.cache_write_tokens > 0;
   return (
-    <tr>
+    <tr className={DATA_ROW}>
       <td className={`${cell} whitespace-nowrap tabular-nums`}>{row.day}</td>
       <td className={`${cell} max-w-64`}>
         <AccountName id={row.account_id} recorded={row.email || null} localized />
       </td>
-      <td className={`${cell} break-all font-mono text-[13px]`}>{row.model}</td>
+      <td className={`${cell} min-w-44 break-all font-mono text-[13px]`}>{row.model}</td>
       <CountCell
         value={row.requests}
         note={
@@ -59,30 +62,28 @@ function UsageRow({ row }: { row: OperatorModelUsageRow }) {
         }
       />
       <CountCell value={row.output_tokens} />
-      <td className={`${cell} whitespace-nowrap text-right tabular-nums`}>
-        {formatUsdCost(row.cost_microusd)}
-      </td>
+      <td className={`${cell} whitespace-nowrap ${NUMERIC}`}>{formatUsdCost(row.cost_microusd)}</td>
     </tr>
   );
 }
 
 function UsageTable({ usage }: { usage: OperatorModelUsage }) {
   const t = useT();
-  const count = `${cell} text-right font-medium`;
+  const count = `${DATA_TH} ${NUMERIC}`;
   return (
     <>
-      <div className="mt-2 overflow-x-auto rounded-lg border border-border">
-        <table className="w-full min-w-[52rem] text-left text-sm">
+      <TableScroll localized label={t('adminModels.usage.table')} className="mt-2">
+        <table className={`${DATA_TABLE} min-w-[52rem]`}>
           <caption className="sr-only">{t('adminModels.usage.title')}</caption>
-          <thead className="border-b border-border bg-surface-muted text-xs text-secondary">
+          <thead>
             <tr>
-              <th scope="col" className={`${cell} font-medium`}>
+              <th scope="col" className={DATA_TH}>
                 {t('adminModels.usage.day')}
               </th>
-              <th scope="col" className={`${cell} font-medium`}>
+              <th scope="col" className={DATA_TH}>
                 {t('adminModels.accounts.account')}
               </th>
-              <th scope="col" className={`${cell} font-medium`}>
+              <th scope="col" className={DATA_TH}>
                 {t('adminModels.accounts.model')}
               </th>
               <th scope="col" className={count}>
@@ -102,13 +103,13 @@ function UsageTable({ usage }: { usage: OperatorModelUsage }) {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border">
+          <tbody>
             {usage.rows.map((row) => (
               <UsageRow key={`${row.day}:${row.account_id}:${row.model}`} row={row} />
             ))}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       {usage.rows.some((row) => row.estimated_requests > 0) ? (
         <p className="mt-2 text-xs leading-5 text-secondary">
           {t('adminModels.usage.estimatedNote')}

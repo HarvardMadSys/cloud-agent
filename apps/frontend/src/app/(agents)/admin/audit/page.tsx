@@ -11,21 +11,13 @@ import type {
 } from '@/lib/api/admin';
 import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import {
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  NUMERIC,
-  PAGE_HEAD,
-  PAGE_STACK,
-  Status,
-  TABLE_SCROLL,
-} from '../console';
+import { PAGE_HEAD, PAGE_STACK, Status } from '../console';
 import { AdminRequired, LoadMore, Time } from '../shared';
-import { SideScroll } from '../SideScroll';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../users/filters';
 import { AuditActor } from './AuditActor';
@@ -202,8 +194,8 @@ function Entries({
 }) {
   const [open, setOpen] = useState<number | null>(null);
   return (
-    // `container-type` lets an open row's details size to the visible width (100cqw).
-    <SideScroll className={`${TABLE_SCROLL} [container-type:inline-size]`}>
+    // `container` lets an open row's details size to the visible width (100cqw).
+    <TableScroll label="Audit log table" container>
       <table className={`${DATA_TABLE} min-w-[760px]`}>
         <thead>
           <tr>
@@ -232,7 +224,7 @@ function Entries({
           />
         ))}
       </table>
-    </SideScroll>
+    </TableScroll>
   );
 }
 
@@ -280,14 +272,15 @@ function AuditRow({
   onToggle: () => void;
 }) {
   // The actor's cell has a link and a card of its own, so it is not part of what opens the row.
-  const cell = `${DATA_TD} ${open ? 'border-b-0' : ''}`;
+  const unlined = open ? 'border-b-0' : '';
+  const cell = `${DATA_TD} ${unlined}`;
   return (
     <tbody className="[&:last-child>tr:last-child>*]:border-b-0">
       <tr className="transition-colors hover:bg-surface-muted/50">
         <th scope="row" className={`${cell} text-left font-normal`}>
           <AuditActor actor={entry} currentUserId={userId} lines className="text-sm text-muted" />
         </th>
-        <td className={cell.replace('py-2.5', 'py-0')}>
+        <td className={`${DATA_TD_BUTTON} ${unlined}`}>
           <button
             type="button"
             aria-expanded={open}

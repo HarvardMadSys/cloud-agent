@@ -606,7 +606,7 @@ function HostsView() {
         ) : (
           <div className="mt-4">
             <table className={`${hostStyles.table} w-full text-left text-sm`}>
-              <HostTableHead className="text-xs text-muted" />
+              <HostTableHead />
               <tbody>
                 {scopedVisible.map(({ name, host, members }) => {
                   if (!host) return null;

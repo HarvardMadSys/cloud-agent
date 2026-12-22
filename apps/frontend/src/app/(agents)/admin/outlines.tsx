@@ -7,8 +7,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { useSkeleton } from '@/lib/useSkeleton';
-
-import { DATA_TABLE, DATA_TD, DATA_TH } from './console';
+import { DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
 
 /** One grey bar. `className` gives its size: `h-3 w-24`. */
 export function Bone({ className }: { className: string }) {

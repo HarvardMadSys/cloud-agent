@@ -4,19 +4,10 @@ import Link from 'next/link';
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
 import type { AdminOverview, AdminOverviewTopUsers } from '@/lib/api/adminOverview';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 
 import { AccountName } from '../accountNames';
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  EMPTY_VALUE,
-  Fact,
-  Facts,
-  FINE_PRINT,
-  NUMERIC,
-} from '../console';
+import { EMPTY_VALUE, Fact, Facts, FINE_PRINT } from '../console';
 import { describeActor, describeAuditEntry, describeWhen, auditOutcome } from '../audit/describe';
 import { State } from '../hosts/ComputeServerList';
 import type { ServerSummary } from '../hosts/serverStatus';

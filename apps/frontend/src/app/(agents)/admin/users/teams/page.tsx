@@ -21,22 +21,13 @@ import {
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import { AccountName } from '../../accountNames';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  FILTER_ROW,
-  NUMERIC,
-  PAGE_HEAD,
-  PAGE_STACK,
-  Status,
-  TABLE_SCROLL,
-} from '../../console';
+import { FILTER_ROW, PAGE_HEAD, PAGE_STACK, Status } from '../../console';
 import { useQueryFilters } from '../filters';
 import { UsersTabs } from '../UsersTabs';
 import { cannotAct, OWNER_HINT, STANDING_LABELS } from './standing';
@@ -217,7 +208,7 @@ function AdminTeams() {
         ) : teams.length === 0 ? (
           !error && <p className="text-sm text-secondary">{nothingFound(state, query)}</p>
         ) : (
-          <div className={TABLE_SCROLL}>
+          <TableScroll label="Teams table">
             <table className={`${DATA_TABLE} min-w-[720px]`}>
               <thead>
                 <tr>
@@ -281,7 +272,7 @@ function AdminTeams() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         )}
 
         {teams !== null && nextBefore !== null && (

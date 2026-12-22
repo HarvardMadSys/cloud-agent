@@ -17,16 +17,10 @@ import { Select } from '@/components/ui/Select';
 
 import type { AgentRunnerHost, HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  FINE_PRINT,
-  SECTION_HEADING,
-  TABLE_SCROLL,
-} from '../console';
+import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import { SettingsSection } from '../SettingsSection';
 
@@ -321,12 +315,7 @@ export function ServerSettingsPanel({
             {section.groups.map((group) => (
               <div key={group.title} className="mt-5 first:mt-0">
                 <h4 className={SUBGROUP_HEADING}>{group.title}</h4>
-                <div
-                  className={`ui-focus-ring mt-1 rounded ${TABLE_SCROLL}`}
-                  tabIndex={0}
-                  role="region"
-                  aria-label={`${group.title} table for ${name}`}
-                >
+                <TableScroll label={`${group.title} table for ${name}`} className="mt-1">
                   <table className={`min-w-[36rem] ${DATA_TABLE}`}>
                     <caption className="sr-only">
                       {group.title} for {name}
@@ -389,7 +378,7 @@ export function ServerSettingsPanel({
                       })}
                     </tbody>
                   </table>
-                </div>
+                </TableScroll>
               </div>
             ))}
           </SettingsSection>

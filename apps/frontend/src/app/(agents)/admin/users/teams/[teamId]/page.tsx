@@ -23,6 +23,8 @@ import {
 } from '@/lib/api/adminTeams';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import { AccountName } from '../../../accountNames';
 import { AdminNavigation } from '../../../AdminNavigation';
@@ -30,10 +32,6 @@ import { describeTeamEvent } from '../describe';
 import { cannotAct, OwnerNotice, OwnerStanding, StandingPill } from '../standing';
 import { ADMIN_PAGE } from '../../../AdminPageHeader';
 import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
   DETAIL_COLUMN,
   DETAIL_LINK,
   Fact,
@@ -42,7 +40,6 @@ import {
   PAGE_STACK,
   Section,
   Status,
-  TABLE_SCROLL,
   BackLink,
   DetailHead,
 } from '../../../console';
@@ -103,7 +100,7 @@ function Members({ team, detail }: { team: AdminTeamSummary; detail: AdminTeamDe
       title={`Members (${active.length})`}
       actions={<ShowInPeople team={team} />}
     >
-      <div className={TABLE_SCROLL}>
+      <TableScroll label="Members table">
         <table className={`${DATA_TABLE} min-w-[560px]`}>
           <thead>
             <tr>
@@ -131,7 +128,7 @@ function Members({ team, detail }: { team: AdminTeamSummary; detail: AdminTeamDe
             ))}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
       {detail.departed_member_count > departed.length && (
         <p className={`pt-2 ${FINE_PRINT}`}>
           Showing the latest {departed.length} of {detail.departed_member_count} people who left or

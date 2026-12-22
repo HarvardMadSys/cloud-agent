@@ -6,11 +6,12 @@ import type { RuntimeUpgradeItem, RuntimeVersions } from '@/lib/api/adminRuntime
 import { Select } from '@/components/ui/Select';
 import type { SelectItem } from '@/components/ui/selectModel';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import DinoProgress from './DinoProgress';
 import { ReviewChangesDialog, type ReviewOutcome } from './ReviewChangesDialog';
 import { useReview } from './ReviewedEditing';
-import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, TABLE_SCROLL } from '../console';
 import { SettingsSection } from '../SettingsSection';
 import type { NamedHost } from '../hosts/HostSettings';
 
@@ -558,7 +559,7 @@ export default function AgentVersions({
             No active servers have reported versions yet.
           </p>
         ) : (
-          <div className={TABLE_SCROLL}>
+          <TableScroll label="Agent versions table">
             <table className={DATA_TABLE}>
               <caption className="sr-only">Agent versions installed on each server</caption>
               <thead>
@@ -597,7 +598,7 @@ export default function AgentVersions({
                 )}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         )}
       </SettingsSection>
       {review.dialog(busy || updateBusy)}

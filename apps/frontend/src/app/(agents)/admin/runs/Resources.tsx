@@ -8,23 +8,12 @@ import type { AgentAttemptTelemetryApi, AttemptResourcesApi } from '@/lib/api/ag
 import { getAdminAttemptResources } from '@/lib/api/adminRuns';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import { countOf } from '../hosts/format';
 import { turnSummaryRows } from './presentTurnResources';
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  EMPTY_VALUE,
-  FINE_PRINT,
-  NUMERIC,
-  Section,
-  SECTION_HEADING,
-  Stat,
-  StatStrip,
-  TABLE_SCROLL,
-} from '../console';
+import { EMPTY_VALUE, FINE_PRINT, Section, SECTION_HEADING, Stat, StatStrip } from '../console';
 import { accessDenied } from '../shared';
 import { CAVEAT, Reading, SECTION_TEXT } from './detail';
 
@@ -196,7 +185,7 @@ function ToolCalls({ tools }: { tools: NonNullable<AttemptResourcesApi['tool_cal
   }
   const figure = `${DATA_TD} ${NUMERIC} whitespace-nowrap`;
   return (
-    <div className={TABLE_SCROLL}>
+    <TableScroll label="Tool calls table">
       <table className={DATA_TABLE}>
         <thead>
           <tr>
@@ -248,7 +237,7 @@ function ToolCalls({ tools }: { tools: NonNullable<AttemptResourcesApi['tool_cal
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 
@@ -279,7 +268,7 @@ function Processes({
     >
       <div className="pb-3">
         {processes.length ? (
-          <div className={TABLE_SCROLL}>
+          <TableScroll label="Processes table">
             <table className={DATA_TABLE}>
               <thead>
                 <tr>
@@ -330,7 +319,7 @@ function Processes({
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         ) : (
           <p className={FINE_PRINT}>No process records available.</p>
         )}

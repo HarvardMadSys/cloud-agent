@@ -15,23 +15,15 @@ import {
   type AdminConversationsPage,
 } from '@/lib/api/adminConversations';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 import { ActivityFilters } from './ActivityFilters';
 import { queryFromSelection, selectionFromQuery, type ActivitySelection } from './filters';
 
 import { useAccounts } from '../accountNames';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  Notice,
-  NUMERIC,
-  PAGE_HEAD,
-  PAGE_STACK,
-  TABLE_SCROLL,
-} from '../console';
+import { Notice, PAGE_HEAD, PAGE_STACK } from '../console';
 import { RowRoom, useRowSteps } from '../rowSteps';
 import { TurnResults } from '../runs/AllRuns';
 import { RunStatus } from '../runs/RunStatus';
@@ -316,12 +308,7 @@ function ConversationsTable({
   useAccounts(page.conversations.map((conversation) => conversation.user_id));
   const now = Date.now();
   return (
-    <div
-      role="region"
-      aria-label="Sessions table"
-      tabIndex={0}
-      className={`ui-focus-ring rounded-sm [container-type:inline-size] ${TABLE_SCROLL}`}
-    >
+    <TableScroll label="Sessions table" container>
       <table className={`${DATA_TABLE} min-w-[640px] table-fixed`}>
         <colgroup>
           <col />
@@ -363,7 +350,7 @@ function ConversationsTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 

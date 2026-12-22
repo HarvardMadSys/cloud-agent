@@ -4,22 +4,12 @@ import { useState, type ReactNode } from 'react';
 
 import { Select } from '@/components/ui/Select';
 import type { ComputeAllocation, ComputeCatalog, ComputeServerSnapshot } from '@/lib/api/compute';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  FILTER_ROW,
-  FINE_PRINT,
-  Meter,
-  NUMERIC,
-  Status,
-  TABLE_SCROLL,
-} from '../console';
+import { FILTER_ROW, FINE_PRINT, Meter, Status } from '../console';
 import { Bone, Outlined, TableOutline } from '../outlines';
 import { timeTitle } from '../shared';
-import { SideScroll } from '../SideScroll';
 import { buttonClass, inputClass, remainingTime } from './compute-ui';
 import type { LoadCell, ServerLoad } from './serverLoad';
 import {
@@ -368,7 +358,7 @@ export default function ComputeServerList({
               : 'Add your first server to run sandboxes.'}
         </p>
       ) : (
-        <SideScroll className={TABLE_SCROLL}>
+        <TableScroll label="Servers table">
           <table aria-label="Server inventory" className={`${DATA_TABLE} min-w-[880px]`}>
             <ServerTableHead />
             <tbody>
@@ -422,7 +412,7 @@ export default function ComputeServerList({
               })}
             </tbody>
           </table>
-        </SideScroll>
+        </TableScroll>
       )}
       <p className={FINE_PRINT}>
         A server’s name opens its details: slot setting, capacity history, per-server sandbox
