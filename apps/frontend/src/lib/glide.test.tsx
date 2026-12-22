@@ -89,8 +89,8 @@ describe('glideAround', () => {
     layOut();
     expect(animated).toEqual([{ id: 'after', from: 'translateY(20px)' }]);
     const copy = document.querySelector('[data-exit-ghost]')!;
-    expect(copy).toHaveAttribute('inert');
-    expect(copy).toHaveAttribute('aria-hidden', 'true');
+    expect(copy.hasAttribute('inert')).toBe(true);
+    expect(copy.getAttribute('aria-hidden')).toBe('true');
     expect(copy.querySelector('[data-block-key="row"]')).not.toBeNull();
   });
 
