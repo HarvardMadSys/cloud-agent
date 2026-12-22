@@ -124,6 +124,8 @@ export const trajectoryEn = {
   'trajectory.outcomeCard.region': 'Run outcome',
   'trajectory.outcomeCard.finalMessage': 'Final message',
   'trajectory.outcomeCard.lastMessage': 'Last message',
+  'trajectory.outcomeCard.showMore': 'Show more',
+  'trajectory.outcomeCard.showLess': 'Show less',
   'trajectory.outcomeCard.openStep': 'Open step ›',
   // An assistant step that wrote no text and only made calls.
   'trajectory.callsOnly.one': 'Called a tool',
@@ -153,6 +155,8 @@ export const trajectoryEn = {
   'trajectory.keys.title': 'Keyboard shortcuts',
   'trajectory.keys.note':
     'These keys work in the Trajectory tab while focus is outside a text field.',
+  'trajectory.keys.off': 'Single-key shortcuts are off, so these keys do nothing.',
+  'trajectory.keys.turnOn': 'Change this in Settings',
   'trajectory.keys.nextStep': 'Next step',
   'trajectory.keys.previousStep': 'Previous step',
   'trajectory.keys.nextRun': 'First step of the next run',

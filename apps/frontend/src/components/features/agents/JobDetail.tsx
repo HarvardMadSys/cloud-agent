@@ -14,6 +14,7 @@ import { useJobCommandActions } from './job-detail/useJobCommandActions';
 import { runRecovery } from './job-detail/runRecovery';
 import { useSignInAgain } from './job-detail/useSignInAgain';
 import { useViewKeys } from './job-detail/singleKeys';
+import { useSingleKeysPreference } from '../settings/singleKeysPreference';
 import { useTerminalWorkspaceReady } from './job-detail/terminalWorkspaceReady';
 import {
   JobActivityPane,
@@ -85,7 +86,8 @@ export function JobDetail({
     setInspector,
     layoutContainerRef,
   } = panels;
-  useViewKeys(panels.setTab);
+  const [singleKeys] = useSingleKeysPreference(userId);
+  useViewKeys(panels.setTab, singleKeys);
   const liveAttempt = useMemo(
     () => (job.attempts.length > 0 ? job.attempts[job.attempts.length - 1].no : 0),
     [job.attempts],
@@ -326,6 +328,7 @@ export function JobDetail({
                 run={run}
                 eventsLoading={eventsLoading}
                 recordedOutputs={recordedOutputs}
+                singleKeys={singleKeys}
                 transcript={
                   <JobTranscript
                     panels={panels}

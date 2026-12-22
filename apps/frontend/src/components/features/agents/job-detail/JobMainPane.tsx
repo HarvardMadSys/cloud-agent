@@ -34,6 +34,7 @@ export function JobMainPane({
   run,
   eventsLoading,
   recordedOutputs,
+  singleKeys,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -50,6 +51,8 @@ export function JobMainPane({
   eventsLoading: boolean;
   /** What each settled run recorded, which the trajectory shows at the run's end. */
   recordedOutputs?: ReadonlyMap<string, RecordedTurnOutputs | null>;
+  /** The account has keys pressed alone on. */
+  singleKeys?: boolean;
 }) {
   const { tab, subagent, setSubagent, inspector, focusJobId, selectStep, openRun } = panels;
   const { trajectoryQuery, setTrajectoryQuery, stepFilter, setStepFilter } = panels;
@@ -85,6 +88,7 @@ export function JobMainPane({
           loading={eventsLoading}
           outputs={recordedOutputs}
           onOpenFile={panels.openRecordedFile}
+          singleKeys={singleKeys}
         />
       </div>
     ) : openSubagent ? (

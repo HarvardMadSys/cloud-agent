@@ -26,9 +26,16 @@ const VIEWS = {
   showContext: 'context',
 } as const satisfies Partial<Record<TrajectoryKeyAction, string>>;
 
-/** `1`, `2` and `3` show the conversation's Chat, Trajectory and Context, from any of them. */
-export function useViewKeys(show: (view: (typeof VIEWS)[keyof typeof VIEWS]) => void): void {
+/**
+ * `1`, `2` and `3` show the conversation's Chat, Trajectory and Context, from
+ * any of them, while the account has single keys on.
+ */
+export function useViewKeys(
+  show: (view: (typeof VIEWS)[keyof typeof VIEWS]) => void,
+  enabled: boolean,
+): void {
   useEffect(() => {
+    if (!enabled) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
       const action = trajectoryKeyAction(event);
       if (action === null || !Object.hasOwn(VIEWS, action)) return;
@@ -38,5 +45,5 @@ export function useViewKeys(show: (view: (typeof VIEWS)[keyof typeof VIEWS]) => 
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [show]);
+  }, [show, enabled]);
 }

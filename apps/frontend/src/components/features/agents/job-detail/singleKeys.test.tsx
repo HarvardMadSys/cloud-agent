@@ -9,8 +9,8 @@ import { useViewKeys } from './singleKeys';
 afterEach(cleanup);
 
 const show = vi.fn();
-function Page() {
-  useViewKeys(show);
+function Page({ on = true }: { on?: boolean }) {
+  useViewKeys(show, on);
   return (
     <>
       <button type="button">Outside</button>
@@ -38,5 +38,12 @@ it('shows a view for 1, 2 and 3, outside fields, dialogs and the workspace', () 
   fireEvent.keyDown(outside, { key: '1', ctrlKey: true });
   fireEvent.keyDown(outside, { key: '1', repeat: true });
   fireEvent.keyDown(outside, { key: '4' });
+  expect(show).not.toHaveBeenCalled();
+});
+
+it('shows none while single keys are off', () => {
+  show.mockClear();
+  render(<Page on={false} />);
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Outside' }), { key: '1' });
   expect(show).not.toHaveBeenCalled();
 });

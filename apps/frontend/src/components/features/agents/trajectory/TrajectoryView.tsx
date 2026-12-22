@@ -29,7 +29,7 @@ import {
   type StepFilter,
 } from './trajectoryNavigation';
 import { useStickyHeight } from './useStickyHeight';
-import { useTrajectoryKeys } from './useTrajectoryKeys';
+import { useTrajectoryKeys, type TrajectoryKeyTargets } from './useTrajectoryKeys';
 import { TrajectoryOverviewCard } from './TrajectoryOverviewCard';
 import { TrajectoryList, type RunResults } from './TrajectoryList';
 import { narrowingOf, usePlanView, useSectionToggles } from './usePlanView';
@@ -87,6 +87,7 @@ export function TrajectoryView({
   loading = false,
   outputs,
   onOpenFile,
+  singleKeys = true,
 }: {
   events: (AgentJobEventApi | AgentThreadEventApi)[];
   steps: TrajectoryStep[];
@@ -119,6 +120,8 @@ export function TrajectoryView({
   /** The outputs each settled run recorded, by job id, and how to open one of its files. */
   outputs?: RunResults['outputs'];
   onOpenFile?: RunResults['onOpenFile'];
+  /** The account has keys pressed alone on. */
+  singleKeys?: boolean;
 }) {
   const t = useT();
   const [mode, setMode] = useState<TimelineMode>('steps');
@@ -249,7 +252,7 @@ export function TrajectoryView({
   }
 
   const toggleFilter = (next: StepFilter) => onFilterChange(filter === next ? null : next);
-  useTrajectoryKeys({
+  const keyTargets: TrajectoryKeyTargets = {
     all: steps,
     listed: visible,
     selectedKey,
@@ -263,7 +266,8 @@ export function TrajectoryView({
     onToggleSections: toggleAll,
     onCopyStep: (step) => void copyText(stepCopyText(step), t('trajectory.stepRecords'), t),
     onHelp: () => setKeysOpen(true),
-  });
+  };
+  useTrajectoryKeys(keyTargets, singleKeys);
 
   function goToEnd() {
     const last = visible.at(-1);
@@ -333,6 +337,7 @@ export function TrajectoryView({
 
         <TrajectoryToolbar
           searchRef={searchRef}
+          singleKeys={singleKeys}
           query={query}
           onQueryChange={onQueryChange}
           filter={filter}
@@ -349,7 +354,11 @@ export function TrajectoryView({
           onShowKeys={() => setKeysOpen(true)}
         />
       </div>
-      <TrajectoryKeysDialog open={keysOpen} onClose={() => setKeysOpen(false)} />
+      <TrajectoryKeysDialog
+        open={keysOpen}
+        singleKeys={singleKeys}
+        onClose={() => setKeysOpen(false)}
+      />
 
       {/* A container, so a list the open inspector narrows gives its durations'
           room to the summaries rather than cutting both short. */}

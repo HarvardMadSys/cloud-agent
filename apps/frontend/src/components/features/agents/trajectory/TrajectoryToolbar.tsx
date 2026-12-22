@@ -17,6 +17,7 @@ const BUTTON =
 
 export function TrajectoryToolbar({
   searchRef,
+  singleKeys,
   query,
   onQueryChange,
   filter,
@@ -34,6 +35,8 @@ export function TrajectoryToolbar({
 }: {
   /** The search field, which `/` focuses. */
   searchRef: RefObject<HTMLInputElement>;
+  /** The account has keys pressed alone on, so `/` and `?` work. */
+  singleKeys: boolean;
   query: string;
   onQueryChange: (value: string) => void;
   filter: StepFilter | null;
@@ -59,7 +62,7 @@ export function TrajectoryToolbar({
         <input
           ref={searchRef}
           type="search"
-          aria-keyshortcuts="/"
+          aria-keyshortcuts={singleKeys ? '/' : undefined}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           placeholder={t('trajectory.search')}
@@ -96,7 +99,7 @@ export function TrajectoryToolbar({
           <DownloadIcon />
           <span className="trajectory-toolbar-word">{t('taskActions.downloadLog')}</span>
         </button>
-        <ShowKeysButton onShowKeys={onShowKeys} />
+        <ShowKeysButton singleKeys={singleKeys} onShowKeys={onShowKeys} />
       </div>
     </div>
   );

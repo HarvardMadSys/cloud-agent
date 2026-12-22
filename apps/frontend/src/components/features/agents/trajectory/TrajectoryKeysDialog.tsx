@@ -3,15 +3,17 @@
 // The Trajectory tab's keys, opened with `?` or the list's `?` button. Escape
 // closes it before any layer under it, as every dialog does.
 
+import Link from 'next/link';
 import { useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useT } from '@/components/providers';
 import { KeyCaps } from '@/components/ui/KeyCaps';
 import { useModalDialog } from '@/components/ui/useModalDialog';
+import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
 import { TRAJECTORY_KEYS, TRAJECTORY_KEY_LABELS } from '@/lib/keyboardShortcuts';
 
-function KeysPanel({ onClose }: { onClose: () => void }) {
+function KeysPanel({ singleKeys, onClose }: { singleKeys: boolean; onClose: () => void }) {
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -35,7 +37,16 @@ function KeysPanel({ onClose }: { onClose: () => void }) {
         <h2 id={titleId} className="text-base font-semibold text-foreground">
           {t('trajectory.keys.title')}
         </h2>
-        <p className="mt-1 text-xs leading-5 text-muted">{t('trajectory.keys.note')}</p>
+        {singleKeys ? (
+          <p className="mt-1 text-xs leading-5 text-muted">{t('trajectory.keys.note')}</p>
+        ) : (
+          <p className="mt-1 text-xs leading-5 text-foreground">
+            {t('trajectory.keys.off')}{' '}
+            <Link href={SETTINGS_PATHS.shortcuts} className="ui-link ui-focus-ring rounded">
+              {t('trajectory.keys.turnOn')}
+            </Link>
+          </p>
+        )}
         <dl className="mt-3 space-y-1 text-sm">
           {TRAJECTORY_KEYS.map(({ action, key }) => (
             <div key={action} className="flex items-center justify-between gap-3">
@@ -68,6 +79,15 @@ function KeysPanel({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function TrajectoryKeysDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  return open ? <KeysPanel onClose={onClose} /> : null;
+export function TrajectoryKeysDialog({
+  open,
+  singleKeys,
+  onClose,
+}: {
+  open: boolean;
+  /** The account has keys pressed alone on; the list says when they are off. */
+  singleKeys: boolean;
+  onClose: () => void;
+}) {
+  return open ? <KeysPanel singleKeys={singleKeys} onClose={onClose} /> : null;
 }

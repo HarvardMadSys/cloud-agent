@@ -94,11 +94,13 @@ function act(action: TrajectoryKeyAction, targets: TrajectoryKeyTargets, focus: 
   return next !== undefined;
 }
 
-export function useTrajectoryKeys(targets: TrajectoryKeyTargets): void {
+/** The Trajectory's keys, while the account has single keys on. */
+export function useTrajectoryKeys(targets: TrajectoryKeyTargets, enabled: boolean): void {
   const latest = useRef(targets);
   latest.current = targets;
 
   useEffect(() => {
+    if (!enabled) return undefined;
     // When `f` was pressed, while the next key may name a filter.
     let prefixAt = Number.NEGATIVE_INFINITY;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -121,5 +123,5 @@ export function useTrajectoryKeys(targets: TrajectoryKeyTargets): void {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [enabled]);
 }
