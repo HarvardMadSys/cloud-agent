@@ -2,6 +2,7 @@ import { type Page } from '@playwright/test';
 import { messageBox, state } from './fixture';
 import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
+import { settled } from './motion';
 
 const connection = `mconn_${'e'.repeat(32)}`;
 const repo = 'an-organization-with-a-long-name/a-repository-name-long-enough-to-truncate';
@@ -224,9 +225,9 @@ test('a panel opened while the box fades in stays under the box, by its chip', a
   await chip.click();
   const settings = page.getByRole('dialog', { name: chipName });
   await expect(settings).toBeVisible();
-  await messageBox(page).evaluate((box) =>
-    Promise.all(box.getAnimations().map((animation) => animation.finished)),
-  );
+  await settled(messageBox(page));
+  // The panel grows from its chip as it opens, for longer than the box still fades.
+  await settled(settings);
   await expect(settings).toBeInViewport({ ratio: 1 });
   const [chipBox, panelBox, composer] = [
     (await chip.boundingBox())!,
