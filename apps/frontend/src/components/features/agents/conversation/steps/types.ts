@@ -78,14 +78,16 @@ export type ChatRow =
 /** A stretch of work Compact draws as one line. */
 export interface WorkStretchBlock {
   kind: 'stretch';
+  /** The same while the run grows, once it has a line. */
   key: string;
   rows: ChatRow[];
-  /** The calls its rows stand for, a subagent's own calls left out. */
+  /** The calls of the rows it opens to. The calls beneath a subagent's row are left out. */
   steps: number;
+  /** The steps that failed, each in a row drawn as failed. */
   failed: number;
   /**
-   * It holds no step, but messages, a subagent's calls or a result no call took. With neither steps
-   * nor notes (a ready setup, reasoning, a past retry) it draws no line.
+   * It holds no step, but messages or a result no call took. With neither steps nor notes (a
+   * ready setup, reasoning, a past retry) it draws no line.
    */
   notes?: boolean;
 }
