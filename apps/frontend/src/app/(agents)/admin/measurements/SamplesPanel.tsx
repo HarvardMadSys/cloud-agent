@@ -40,14 +40,12 @@ const SEVERAL = '\u0000several';
 export function SamplesPanel({
   selection,
   runId,
-  ready,
   update,
   onDenied,
   refreshKey,
 }: {
   selection: MeasurementSelection;
   runId: string | null;
-  ready: boolean;
   update: (patch: Partial<MeasurementSelection>) => void;
   onDenied: () => void;
   refreshKey: number;
@@ -71,7 +69,7 @@ export function SamplesPanel({
     (signal: AbortSignal) => listMeasurements(JSON.parse(filterKey) as MeasurementFilters, signal),
     [filterKey],
   );
-  const { data, error, loading, stale } = useAdminRead(read, refreshKey, onDenied, ready);
+  const { data, error, loading, stale } = useAdminRead(read, refreshKey, onDenied);
 
   const [more, setMore] = useState<{
     rows: MeasurementSummary[];
@@ -213,7 +211,7 @@ export function SamplesPanel({
         </div>
       )}
 
-      {(loading || !ready) && !data ? (
+      {loading && !data ? (
         <RowsSkeleton rows={4} />
       ) : (
         data && (

@@ -147,7 +147,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/measurements/SamplesPanel.tsx"],
-      "rules": { "complexity": ["error", 37] }
+      "rules": { "complexity": ["error", 36] }
     },
     {
       "files": ["src/components/features/agents/goal/GoalBar.tsx"],

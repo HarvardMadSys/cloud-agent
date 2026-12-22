@@ -27,6 +27,9 @@ import type {
 } from '@/lib/api/adminMeasurements';
 import { APIError } from '@/lib/utils/errors';
 
+vi.mock('@/components/providers', () => ({
+  useAuth: () => ({ state: { user: { id: 'admin-1' } } }),
+}));
 vi.mock('next/navigation', async () =>
   (await import('../searchParamsTestFixtures')).navigationMock(),
 );
@@ -64,6 +67,7 @@ import {
 import { host } from './measurementTestFixtures';
 import AdminMeasurementsPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { deferred } from '@/test/deferred';
 import { runnerPool } from '@/test/runnerPool';
 import { inTimeZone } from '@/test/timeZone';
 import { search } from '../searchParamsTestFixtures';
@@ -222,12 +226,17 @@ describe('admin measurements page', () => {
     return (await screen.findByRole('heading', { name: 'Timings' })).closest('section')!;
   }
 
+  /** The samples, which are drawn once it is known which run they are of. */
+  async function drawnSamples(): Promise<HTMLElement> {
+    return (await screen.findByRole('heading', { name: 'Samples' })).closest('section')!;
+  }
+
   function samples(): HTMLElement {
     return screen.getByRole('heading', { name: 'Samples' }).closest('section')!;
   }
 
   async function sampleButton(label: string): Promise<HTMLElement> {
-    return within(samples()).findByRole('button', { name: label });
+    return within(await drawnSamples()).findByRole('button', { name: label });
   }
 
   it('reads the newest run, its timings and its samples, says they are server-side, and counts what the summary left out', async () => {
@@ -282,6 +291,48 @@ describe('admin measurements page', () => {
     await act(async () => answer({ runs: [run({ run_id: 'run-7' })] }));
     await waitFor(() => expect(listMeasurements).toHaveBeenCalledTimes(1));
     expect(vi.mocked(listMeasurements).mock.calls[0][0]).toMatchObject({ run_id: 'run-7' });
+  });
+
+  it('reads the run the list named last beside the list, and shows it once the list names it again', async () => {
+    const first = render(<AdminMeasurementsPage />);
+    await sampleButton('File listing');
+    first.unmount();
+    vi.mocked(listMeasurements).mockClear();
+    vi.mocked(summarizeProfilingRun).mockClear();
+    const list = deferred<Awaited<ReturnType<typeof listProfilingRuns>>>();
+    vi.mocked(listProfilingRuns).mockReturnValue(list.promise);
+
+    render(<AdminMeasurementsPage />);
+    await act(async () => {});
+    expect(vi.mocked(summarizeProfilingRun).mock.calls[0][0]).toBe('run-1');
+    expect(vi.mocked(listMeasurements).mock.calls[0][0]).toMatchObject({ run_id: 'run-1' });
+    // Both have answered, and the list may still name a newer run.
+    expect(screen.queryByRole('heading', { name: 'Samples' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+
+    await act(async () => list.resolve({ runs: [run()] }));
+    expect(within(samples()).getByRole('button', { name: 'File listing' })).toBeVisible();
+    expect(within(await timings()).getByRole('table')).toBeVisible();
+    expect(listMeasurements).toHaveBeenCalledTimes(1);
+    expect(summarizeProfilingRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows nothing it read ahead when a newer run has started', async () => {
+    const first = render(<AdminMeasurementsPage />);
+    await sampleButton('File listing');
+    first.unmount();
+    const list = deferred<Awaited<ReturnType<typeof listProfilingRuns>>>();
+    vi.mocked(listProfilingRuns).mockReturnValue(list.promise);
+    render(<AdminMeasurementsPage />);
+    await act(async () => {});
+
+    vi.mocked(listMeasurements).mockReturnValue(new Promise(() => {}));
+    vi.mocked(summarizeProfilingRun).mockReturnValue(new Promise(() => {}));
+    await act(async () => list.resolve({ runs: [run({ run_id: 'run-2' }), run()] }));
+    expect(vi.mocked(listMeasurements).mock.lastCall?.[0]).toMatchObject({ run_id: 'run-2' });
+    expect(vi.mocked(summarizeProfilingRun).mock.lastCall?.[0]).toBe('run-2');
+    expect(samples()).toBeVisible();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('reads every run for a link that names records, and shows what narrows it', async () => {
@@ -530,7 +581,7 @@ describe('admin measurements page', () => {
     vi.mocked(getMeasurement).mockResolvedValue(detail({ measurement_id: 'msm_9' }));
     search.value = 'measurement=msm_9';
     render(<AdminMeasurementsPage />);
-    expect(await within(samples()).findByText('Sample msm_9')).toBeInTheDocument();
+    expect(await within(await drawnSamples()).findByText('Sample msm_9')).toBeInTheDocument();
     await screen.findByRole('table', { name: 'Where the time went' });
     expect(vi.mocked(getMeasurement).mock.calls[0][0]).toBe('msm_9');
 
@@ -554,7 +605,7 @@ describe('admin measurements page', () => {
       page({ measurements: [], count: 0, empty_reason: 'no stored samples match this selection' }),
     );
     render(<AdminMeasurementsPage />);
-    const empty = await within(samples()).findByText(/No samples yet\./);
+    const empty = await within(await drawnSamples()).findByText(/No samples yet\./);
     expect(empty).toHaveAttribute('title', 'no stored samples match this selection');
     expect(screen.queryByText('0 µs')).not.toBeInTheDocument();
 

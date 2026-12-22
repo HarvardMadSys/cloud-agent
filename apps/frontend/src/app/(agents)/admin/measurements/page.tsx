@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useAuth } from '@/components/providers';
 import { listProfilingRuns } from '@/lib/api/adminMeasurements';
 
 import { AdminNavigation } from '../AdminNavigation';
@@ -11,8 +12,9 @@ import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { FINE_PRINT, PAGE_HEAD, PAGE_STACK } from '../console';
 import { AdminRequired, BUTTON, ErrorNotice } from '../shared';
 import { MeasurementControlPanel } from './MeasurementControlPanel';
+import { keepNewestRun, keptNewestRun } from './newestRun';
 import { SamplesPanel } from './SamplesPanel';
-import { TimingsPanel } from './TimingsPanel';
+import { TimingsOutline, TimingsPanel } from './TimingsPanel';
 import { WriterLoss } from './WriterLoss';
 import { SERVER_SIDE_NOTE } from './present';
 import {
@@ -28,6 +30,30 @@ import { useAdminRead } from './useAdminRead';
 const RUN_LIMIT = 50;
 
 const readRuns = (signal: AbortSignal) => listProfilingRuns({ limit: RUN_LIMIT }, signal);
+
+/**
+ * The list of runs, and the run to read: the one the link names, else the newest. A link that names
+ * records is read across every run, wherever they are. `known` is false until the list has answered
+ * what is newest; `runId` is then the run it named on the last visit, to be read ahead.
+ */
+function useRunToRead(
+  selection: MeasurementSelection,
+  refreshKey: number,
+  onDenied: () => void,
+  enabled: boolean,
+) {
+  const userId = useAuth().state.user?.id;
+  const [expected] = useState(() => keptNewestRun(userId));
+  const runs = useAdminRead(readRuns, refreshKey, onDenied, enabled);
+  const newest = runs.data?.runs[0]?.run_id ?? null;
+  useEffect(() => {
+    if (userId && newest) keepNewestRun(userId, newest);
+  }, [userId, newest]);
+  if (selection.run !== null) return { runs, runId: selection.run, known: true };
+  if (namesRecords(selection)) return { runs, runId: null, known: true };
+  const known = runs.data !== null || runs.error !== null;
+  return { runs, runId: known ? newest : expected, known };
+}
 
 /**
  * The selection is this view's state, written to the address bar with native history, so expanding
@@ -68,15 +94,9 @@ export default function AdminMeasurementsPage() {
     setSelection((current) => ({ ...current, ...patch }));
   }, []);
 
-  const runs = useAdminRead(readRuns, refreshKey, onDenied, !linkError);
+  const { runs, runId, known } = useRunToRead(selection, refreshKey, onDenied, !linkError);
 
   if (denied) return <AdminRequired />;
-
-  // The run the link names, else the newest. A link that names records is read across every run,
-  // wherever they are.
-  const records = namesRecords(selection);
-  const runId = selection.run ?? (records ? null : (runs.data?.runs[0]?.run_id ?? null));
-  const runKnown = selection.run !== null || records || runs.data !== null || runs.error !== null;
 
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
@@ -121,24 +141,29 @@ export default function AdminMeasurementsPage() {
                     : 'The list of runs could not be read, so samples are shown from every run.'}
                 </ErrorNotice>
               )}
-              {runId && (
-                <TimingsPanel
-                  key={runId}
-                  runId={runId}
-                  runs={runs.data?.runs ?? []}
-                  onPick={(run) => update({ run, measurement: null })}
-                  onDenied={onDenied}
-                  refreshKey={refreshKey}
-                />
-              )}
-              <SamplesPanel
-                selection={selection}
-                runId={runId}
-                ready={runKnown}
-                update={update}
-                onDenied={onDenied}
-                refreshKey={refreshKey}
-              />
+              {!known && <TimingsOutline />}
+              {/* Mounted while hidden, the panels read the expected run beside the list. */}
+              <div hidden={!known} className={known ? 'contents' : undefined}>
+                {runId && (
+                  <TimingsPanel
+                    key={runId}
+                    runId={runId}
+                    runs={runs.data?.runs ?? []}
+                    onPick={(run) => update({ run, measurement: null })}
+                    onDenied={onDenied}
+                    refreshKey={refreshKey}
+                  />
+                )}
+                {(known || runId) && (
+                  <SamplesPanel
+                    selection={selection}
+                    runId={runId}
+                    update={update}
+                    onDenied={onDenied}
+                    refreshKey={refreshKey}
+                  />
+                )}
+              </div>
             </>
           )}
         </div>
