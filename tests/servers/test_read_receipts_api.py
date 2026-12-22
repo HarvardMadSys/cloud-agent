@@ -20,7 +20,7 @@ def app(monkeypatch):
     use_session_secret(monkeypatch)
     application = FastAPI()
     application.include_router(catalog.router)
-    install_admin_no_store(application, prefixes=(PATH,))
+    install_admin_no_store(application)
     queries = AsyncMock()
     queries.list_read_receipts.return_value = {
         "receipts": [],

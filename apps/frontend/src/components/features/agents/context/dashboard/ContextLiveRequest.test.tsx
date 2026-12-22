@@ -64,10 +64,8 @@ function view(requests: ContextPointApi[], compactedAfter = false): ThreadContex
   return {
     thread_id: 't',
     generated_at: `2026-10-29T12:00:0${requests.length}Z`,
-    capabilities: [],
     latest: {
       point: latest,
-      window_share: null,
       compacted_after: compactedAfter,
       turn_active: true,
     },
@@ -75,7 +73,6 @@ function view(requests: ContextPointApi[], compactedAfter = false): ThreadContex
     turns: [],
     requests,
     compactions: [],
-    largest_changes: [],
     coverage: { attempts_observed: 1, main_requests: requests.length, subagent_requests: 0 },
     events: [],
     event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
@@ -90,28 +87,23 @@ function composition(eventId: number): RequestCompositionApi {
   const request = point(eventId - 100);
   const tokens = 100 * (request.index + 1);
   return {
-    thread_id: 't',
     request,
     runtime: 'claude-code',
     native: null,
     native_relation: null,
     native_status: 'not_offered',
     reconstructed: {
-      basis: 'stored_events_transcript_order',
-      token_basis: 'chars_cjk_v1',
       categories: [
         { key: 'tool_results', entries: 1, chars: tokens * 4, tokens, truncated_entries: 0 },
       ],
       entries: [],
-      entries_total: 1,
       entries_omitted: 0,
-      estimated_tokens: tokens,
       boundary: null,
       excluded: {
-        compacted: { entries: 0, chars: 0 },
-        superseded_attempts: { entries: 0, chars: 0 },
-        subagent: { entries: 0, chars: 0 },
-        this_request_output: { entries: 0, chars: 0 },
+        compacted: 0,
+        superseded_attempts: 0,
+        subagent: 0,
+        this_request_output: 0,
       },
       copied_turns: 0,
       events_capped: false,

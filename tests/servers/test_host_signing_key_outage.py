@@ -1,9 +1,4 @@
-"""An enrolled host outlives an empty signing key: the real runner client over HTTP.
-
-An administrator clears the key and saves the same one again. The host takes a
-401 as its removal and never asks again, so while the key is empty it is
-answered 503: it keeps beating and claiming, and works again without a restart.
-"""
+"""An enrolled host outlives an empty signing key: the real runner client over HTTP."""
 
 from __future__ import annotations
 

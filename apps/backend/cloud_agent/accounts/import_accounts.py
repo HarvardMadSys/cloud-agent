@@ -1,29 +1,9 @@
 """Copy another service's accounts into this deployment, approved, once.
 
-Used to seed Cloud Agent with FreeInference's existing users: each active
-FreeInference account becomes an approved Agent account that signs in with
-the same email, login name or phone and the same password. Both services
-hash with the same Argon2id parameters, so a copied hash verifies here
-unchanged and nobody is asked to reset anything. Nothing links the two
-accounts afterwards.
-
-The input is one JSON object per line, as the export query in
-``docs/developer/local-accounts.md`` writes it::
-
-    {"email": ..., "email_verified": ..., "login_name": ...,
-     "phone": ..., "phone_verified": ..., "user_name": ..., "password_hash": ...}
-
-Run it as the deployment's operator, with ``AGENT_DATABASE_URL`` set::
-
-    python -m cloud_agent.accounts.import_accounts users.jsonl          # dry run
-    python -m cloud_agent.accounts.import_accounts users.jsonl --apply
-
-A dry run writes nothing and reports what an apply would do. An account any
-of whose identifiers already belongs to someone here is skipped whole and
-left untouched, so a second apply imports nothing twice. Each account is
-created and approved in one audited transaction (``agent.local_account.import``,
-actor ``operator:account-import``); no mail is sent and the Terms are not recorded as
-accepted.
+The input is one JSON object per line, as the export query in ``docs/developer/local-accounts.md``
+writes it. Without ``--apply`` it is a dry run. Copied Argon2id hashes verify here unchanged. An
+account any of whose identifiers already belongs to someone here is skipped whole, so a second run
+imports nothing twice; each is created and approved in one audited transaction, and no mail is sent.
 """
 
 from __future__ import annotations
@@ -52,13 +32,11 @@ if TYPE_CHECKING:
 
     from cloud_agent.ports.accounts import LocalAccountRepository
 
-#: Break-glass in the audit trail, as the bootstrap command is: whoever runs
-#: this holds the deployment's database credential, not an account.
+#: Break-glass in the audit trail: whoever runs this holds the database credential.
 ACTOR = "operator:account-import"
 
-#: The canonical E.164 form a phone sign-in normalizes to, without this
-#: deployment's SMS prefix policy: that limits where codes are sent, not who
-#: may hold an account.
+#: E.164 without this deployment's SMS prefix policy, which limits where codes are sent, not who may
+#: hold an account.
 _E164 = re.compile(r"\+[1-9][0-9]{7,14}")
 _HASH_PREFIX = "$argon2id$"
 _MAX_USER_NAME = 50
@@ -81,7 +59,7 @@ class PreparedAccount:
 
 @dataclass
 class ImportReport:
-    """What a run did, or (dry run) would do. Lines are 1-based input line numbers."""
+    """What a run did, or (dry run) would do; lines are numbered from 1."""
 
     applied: bool
     imported: int = 0
@@ -152,12 +130,8 @@ def _phone(row: dict[str, Any], dropped: Counter[str]) -> ImportedIdentity | Non
 def prepare(line: int, row: dict[str, Any], dropped: Counter[str]) -> PreparedAccount | str:
     """Normalize one input row, or say why no account can be made of it.
 
-    A part that cannot be used here is left out, and counted in ``dropped``,
-    rather than refusing the account: an invalid login name, an unverified
-    phone (a phone is only ever a proven sign-in here), a hash in another
-    format (its holder sets a new password by email), a display name this
-    deployment would not accept. A login name needs the password it signs in
-    with, so one without a usable hash is left out too.
+    A part that cannot be used here is left out, and counted in ``dropped``, rather than refusing
+    the account.
     """
     raw_hash = _text(row, "password_hash")
     password_hash = raw_hash if raw_hash and raw_hash.startswith(_HASH_PREFIX) else None

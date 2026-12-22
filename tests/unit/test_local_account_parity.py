@@ -1,9 +1,4 @@
-"""HybridInference account parity, without a database: rules, policy, codes and providers.
-
-Everything here runs against in-memory stand-ins whose behaviour mirrors the
-Postgres repository's contract; the database tier repeats the storage half
-(``tests/integration/storage/test_local_account_parity_store.py``).
-"""
+"""HybridInference account parity, without a database: rules, policy, codes and providers."""
 
 from __future__ import annotations
 
@@ -21,7 +16,8 @@ from starlette.responses import Response
 
 from cloud_agent.accounts import captcha, config, device_cookie, passwords, policy, tokens
 from cloud_agent.accounts.mail import CREDENTIAL_KINDS, AccountMail, render
-from cloud_agent.accounts.sms_tencent import TencentSms, signed_headers
+from cloud_agent.accounts.sms_tencent import TencentSms
+from cloud_agent.accounts.tencent_cloud import signed_headers
 from cloud_agent.application import accounts as flows_module
 from cloud_agent.application.accounts import (
     AccountDeleted,
@@ -575,6 +571,7 @@ async def test_tencent_signs_exactly_the_body_it_sends(monkeypatch):
         body=request.content,
         secret_id="synthetic-id",
         secret_key="synthetic-key",
+        token="",
         timestamp=timestamp,
     )
     assert request.headers["Authorization"] == expected["Authorization"]

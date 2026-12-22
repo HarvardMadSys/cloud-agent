@@ -141,7 +141,6 @@
     "README.md": 4
   },
   "migration-source": {
-    "apps/backend/cloud_agent/accounts/import_accounts.py": 2,
     "docs/developer/local-accounts.md": 5,
     "tests/integration/storage/test_account_import_store.py": 8
   },

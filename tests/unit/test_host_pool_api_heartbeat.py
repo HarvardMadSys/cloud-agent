@@ -13,10 +13,7 @@ from tests.unit.test_host_pool_api import (  # noqa: F401 - shared pytest fixtur
 
 
 async def test_a_heartbeat_names_its_address_only_as_sandbox_manager_url(client):
-    """A beat that carries ``broker_url`` instead reports no address.
-
-    The address enrollment stored stays.
-    """
+    """A beat that carries ``broker_url`` instead reports no address."""
     async_client, store = client
     credential = await _enroll(async_client, store)
 
@@ -31,12 +28,7 @@ async def test_a_heartbeat_names_its_address_only_as_sandbox_manager_url(client)
 
 
 async def test_a_residency_two_groups_report_is_renewed_once_and_lost_once(residency_client):
-    """A member that two retained groups both report is still one residency.
-
-    The beat is the host's to shape, so the answer is per residency, not per
-    report: a residency that was not extended comes back in ``residencies_lost``
-    once.
-    """
+    """A member that two retained groups both report is still one residency."""
     client, store = residency_client
     credential = await _enroll(client, store)
     store.beat_extends = {("th-1", 1)}  # th-gone is not extended, so it is lost

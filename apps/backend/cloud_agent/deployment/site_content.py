@@ -1,24 +1,14 @@
 """A deployment's own public content: its Terms of Service and the people behind it.
 
-The deployment keeps these as files in its own repository and mounts them
-read-only at :data:`SITE_CONTENT_DIR`, so a change is reviewed there and
-reaches the site with the next deployment. They are neither environment
-variables nor Admin settings: the environment only seeds settings once, and an
-Admin edit would bypass the review the deployment's repository gives them.
+Optional files the deployment's repository reviews and mounts read-only at
 
-Every file is optional::
+:data:`SITE_CONTENT_DIR`: ``site.yaml`` (``source_url`` and ``members``) and
 
-    site.yaml        source_url and members (the Team page)
-    terms.en.txt     Terms of Service, English; blank lines separate paragraphs
-    terms.zh-CN.txt  Terms of Service, Simplified Chinese
+``terms.<locale>.txt``, which replace the Admin Terms settings. An unreadable or invalid
 
-Terms files, when present, replace the Terms settings in Admin, which then show
-read-only. Without them those settings apply as before. Without ``site.yaml``
-the footer hides the Team and source links.
+file is logged and treated as absent, so a mistake hides a page rather than stopping
 
-An unreadable or invalid file is reported in the log and treated as absent, so a
-mistake hides a page rather than stopping sign-in. The deployment's own checks
-should refuse it before it gets here.
+sign-in.
 """
 
 from __future__ import annotations
@@ -256,8 +246,5 @@ def site_content(directory: Path | None = None) -> SiteContent:
 
 
 def terms_text_for(terms: Mapping[str, str]) -> str:
-    """The Terms the settings editor shows in place of the Admin text.
-
-    English, else the first language given.
-    """
+    """The Terms the settings editor shows in place of the Admin text: English, else the first."""
     return terms.get("en") or next(iter(terms.values()), "")

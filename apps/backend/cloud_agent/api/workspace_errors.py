@@ -1,16 +1,4 @@
-"""The sandbox manager's failures, as the bounded owner-facing errors.
-
-`SandboxManagerError` carries the sandbox manager's private vocabulary; these two turn
-it into what an owner may see — one message, one error type, a status chosen
-from a small set — and recognize the shared-only sandbox manager's way of saying a chat
-has no retained workspace yet.
-
-They lived in `api/_workspace_access.py`, and moved here when
-`application/session_fork.py` used them. That flow now hands the host's failure
-back as `ForkHostFailed` and the Fork route maps it here, so only the API
-imports this module; it imports only `api.errors`, FastAPI and the sandbox
-manager client.
-"""
+"""The sandbox manager's failures, as the bounded owner-facing errors."""
 
 from __future__ import annotations
 

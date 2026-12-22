@@ -14,7 +14,7 @@ from cloud_agent.api._body_limits import payload_too_large, read_bounded_body
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.deps import get_owner_directory, get_storage, require_store
-from cloud_agent.api.errors import typed_error
+from cloud_agent.api.errors import error_detail, typed_error
 from cloud_agent.profile.user_avatar import generate_user_avatar
 from cloud_agent.profile.user_profile import (
     MAX_PROFILE_REQUEST_BYTES,
@@ -31,8 +31,7 @@ if TYPE_CHECKING:
     from cloud_agent.ports.user_profile import UserProfileRepository
     from cloud_agent.schemas.user_profile import ProfileView
 
-#: The type of the 422 that refuses the picture, and nothing else. A name the
-#: server refuses is a 422 too, so this is how a client tells the two apart.
+#: The type of the 422 that refuses the picture, and nothing else.
 IMAGE_REFUSED = "invalid_profile_image"
 
 
@@ -42,13 +41,9 @@ class _ProfileRoute(SensitiveRoute):
     def validation_response(self, exc: Exception) -> JSONResponse:
         errors = exc.errors() if isinstance(exc, RequestValidationError) else []
         if {tuple(error["loc"][:2]) for error in errors} == {("body", "image_data_url")}:
-            # A picture over the bound is refused here, before it is sanitized,
-            # and carries the same type as a picture that sanitizing refuses.
             return JSONResponse(
                 status_code=422,
-                content={
-                    "detail": {"error": {"type": IMAGE_REFUSED, "message": PROFILE_IMAGE_CHOICE}}
-                },
+                content={"detail": error_detail(IMAGE_REFUSED, PROFILE_IMAGE_CHOICE)},
             )
         return JSONResponse(
             status_code=422,
@@ -132,8 +127,8 @@ async def save_profile(
             image = await run_in_threadpool(sanitize_profile_image, image)
         except ValueError as exc:
             raise typed_error(422, IMAGE_REFUSED, str(exc)) from None
-    # Resolve the read-only field before writing, so an upstream failure cannot
-    # report a failed save after having committed the owner's draft.
+    # Resolve the read-only field before writing, so an upstream failure cannot report a failed
+    # save after having committed it.
     email = await _email(owners, user["user_id"])
     try:
         saved = await require_store(store).user_profile.save_user_profile(

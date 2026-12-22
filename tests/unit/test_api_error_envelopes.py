@@ -1,8 +1,4 @@
-"""The exact status, body and headers of refusals the API builds in shared helpers.
-
-The web app and the host agent read these bodies. A change to how a module
-builds one must leave each as it is, including the ones that differ in shape.
-"""
+"""The exact status, body and headers of refusals the API builds in shared helpers."""
 
 from __future__ import annotations
 
@@ -34,7 +30,6 @@ from cloud_agent.application.model_sign_in import SignInLimitReached
 from cloud_agent.domain import conversation_refusals as refusals
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
-_NO_JOBS = {"detail": "Agent jobs are not configured for this deployment."}
 _NO_DATABASE = {
     "detail": {
         "error": {
@@ -250,13 +245,13 @@ def _app_without_storage() -> FastAPI:
 @pytest.mark.parametrize(
     ("method", "path", "body", "expected"),
     [
-        ("GET", "/admin/agent/runner-hosts", None, _NO_JOBS),
-        ("GET", "/admin/agent/runtime-upgrades", None, _NO_JOBS),
+        ("GET", "/admin/agent/runner-hosts", None, _NO_DATABASE),
+        ("GET", "/admin/agent/runtime-upgrades", None, _NO_DATABASE),
         (
             "POST",
             "/v1/agent/host/archive-requests",
             {"bucket": "archives", "operations": [{"action": "head_object", "key": "a"}]},
-            _NO_JOBS,
+            _NO_DATABASE,
         ),
         ("GET", "/admin/agent/profiling-control", None, _NO_DATABASE),
         (

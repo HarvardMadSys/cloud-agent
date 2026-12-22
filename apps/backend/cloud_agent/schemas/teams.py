@@ -1,10 +1,6 @@
 """Wire models for teams, members, invitations and join requests.
 
-Requests are strict and closed: an unknown field, a boolean where a revision
-belongs, or a control character in a name is a 422, never a silent coercion.
-Responses carry display data only. A member's email comes from their account at
-read time and is ``None`` when it cannot be read; no response ever carries an
-invitation token except the one that created it.
+No response carries an invitation token except the one that created it.
 """
 
 from __future__ import annotations
@@ -47,7 +43,6 @@ TeamAuditAction = Literal[
     "environment_archived",
 ]
 
-#: Characters a link token can contain: ``secrets.token_urlsafe(32)`` output.
 INVITATION_TOKEN_PATTERN = r"^[A-Za-z0-9_-]{43}$"
 _REQUEST_KEY_PATTERN = r"^[A-Za-z0-9._:-]{1,128}$"
 _USER_ID_MAX_CHARS = 256
@@ -177,11 +172,7 @@ class InvitationResponse(BaseModel):
 
 
 class InvitationCreatedResponse(BaseModel):
-    """The new invitation and its token.
-
-    ``token`` is ``None`` when the request key was already used: the stored
-    hash cannot give the link back, so the client revokes and creates anew.
-    """
+    """The new invitation; ``token`` is ``None`` when the request key was already used."""
 
     invitation: InvitationResponse
     token: str | None
@@ -244,9 +235,6 @@ class TeamAuditEventListResponse(BaseModel):
     next_before: int | None
 
 
-# ── The platform administrator's read-only view ─────────────────────────────
-
-
 class AdminTeamSummary(BaseModel):
     """One team in the administrator's list; deleted teams included."""
 
@@ -255,10 +243,7 @@ class AdminTeamSummary(BaseModel):
     state: TeamState
     owner: TeamPerson
     owner_standing: AccountStanding | None = Field(
-        description=(
-            "Whether the owner's account may use Agent (active) or why not: suspended, "
-            "deleted, access_withdrawn or no_access. Null when the account could not be read."
-        )
+        description="Whether the owner's account may use Agent, or why not; null when unreadable."
     )
     member_count: int
     admin_count: int = Field(description="Active admins, not counting the owner.")
@@ -282,10 +267,7 @@ class AdminTeamMember(TeamPerson):
     role: TeamRole
     state: MembershipState
     standing: AccountStanding | None = Field(
-        description=(
-            "Whether an active member's account may use Agent, as the owner's standing says. "
-            "Null for a member who left or was removed, and when the account could not be read."
-        )
+        description="Whether an active member's account may use Agent; null when gone or unreadable."
     )
     joined_at: datetime
     departed_at: datetime | None

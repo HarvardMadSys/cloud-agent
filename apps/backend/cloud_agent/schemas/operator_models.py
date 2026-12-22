@@ -1,16 +1,7 @@
 """Models the deployment provides, as an administrator sets them up.
 
-A *provided* connection is the deployment's own inference endpoint, offered to
-every admitted owner without any setup of theirs. An administrator gives it a
-name, a Base URL and a key; its models are the ones the provider lists for
-that key, with the prices the listing gives. Its key never leaves the control
-plane. Each request's tokens are recorded, with what they cost at those
-prices; nothing here limits them ("Provided models" in
-``docs/developer/operations.md``). What an owner is offered is
-``schemas.config.ProvidedModelSource``.
-
-Money is in whole millionths of a US dollar (``…_microusd``: 5000000 is $5),
-and a price in those per million tokens (2800000 is $2.80 per million tokens).
+A connection's key never leaves the control plane. Money is in whole millionths of
+a US dollar (``…_microusd``), and a price in those per million tokens.
 """
 
 from __future__ import annotations
@@ -45,17 +36,11 @@ class OperatorModelPrices(BaseModel):
     )
     cache_read_price: int | None = Field(
         None,
-        description=(
-            "The price of input tokens the provider read from its prompt cache. "
-            f"Without one they are recorded at the input price. {_PRICE_UNIT}"
-        ),
+        description=f"Without one, cached reads are recorded at the input price. {_PRICE_UNIT}",
     )
     cache_write_price: int | None = Field(
         None,
-        description=(
-            "The price of input tokens the provider wrote to its prompt cache. "
-            f"Without one they are recorded at the input price. {_PRICE_UNIT}"
-        ),
+        description=f"Without one, cache writes are recorded at the input price. {_PRICE_UNIT}",
     )
 
 
@@ -65,18 +50,12 @@ class OperatorModelConnectionView(BaseModel):
     id: str
     name: str
     base_url: str
-    #: What the provider lists for the key, in its order.
     models: list[str]
     enabled: bool = False
-    #: Each model's prices, from the provider's listing; a model absent here
-    #: was listed with none, and its use is recorded by tokens alone.
+    #: A model absent here was listed without prices, and is recorded by tokens alone.
     prices: dict[str, OperatorModelPrices] = Field(default_factory=dict)
-    #: Each model's verification, in the shape an owner's connection reports
-    #: (``api.model_connections.ModelStatusView``). A model no agent can use is
-    #: listed here and offered to nobody.
+    #: Each model's verification, as ``api.model_connections.ModelStatusView``.
     model_status: list[dict[str, Any]] = Field(default_factory=list)
-    #: What the administrator says about each model that has a note, which
-    #: owners see beside it in the composer's Model menu.
     model_notes: dict[str, ProvidedModelNote] = Field(default_factory=dict)
     #: Since when the provider has refused the stored key; ``None`` is healthy.
     key_refused_at: datetime | None = None
@@ -93,11 +72,8 @@ class OperatorModelNoteInput(BaseModel):
         "",
         max_length=MAX_MODEL_DESCRIPTION_CHARS * 4,
         description=(
-            "A few words about the model, shown under it in the composer's Model menu. "
-            f"The stored note is at most {MAX_MODEL_DESCRIPTION_CHARS} characters after "
-            "whitespace is collapsed to single spaces and trimmed; the "
-            f"{MAX_MODEL_DESCRIPTION_CHARS * 4} in maxLength is only a cap on the raw input. "
-            "Control and format characters are refused. Empty gives it none."
+            f"Shown in the Model menu; at most {MAX_MODEL_DESCRIPTION_CHARS} characters after "
+            "whitespace is collapsed. Empty gives it none."
         ),
     )
     recommended: bool = Field(
@@ -129,8 +105,7 @@ class OperatorModelConnectionList(BaseModel):
     """Every provided connection, and whether any host can run a turn on one."""
 
     connections: list[OperatorModelConnectionView] = Field(default_factory=list)
-    #: Enrolled hosts that reach the model relay. Zero means a turn on a
-    #: provided connection waits until one is configured.
+    #: Enrolled hosts that reach the model relay; at zero, turns on these models wait.
     relay_hosts: int = 0
     #: Whether owner and provided connections are switched on at all.
     feature_enabled: bool = True
@@ -143,18 +118,14 @@ class OperatorModelUsageRow(BaseModel):
     account_id: str
     email: str = ""
     model: str
-    #: Requests the provider served.
     requests: int
-    #: What they cost at the model's prices, in millionths of a US dollar.
     cost_microusd: int = 0
-    #: Every input token, the cached ones included.
+    #: The cached ones included.
     input_tokens: int = 0
-    #: Of ``input_tokens``: read from, and written to, the provider's prompt cache.
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
     output_tokens: int = 0
-    #: Of ``requests``: recorded by estimate, because the answer named no usage
-    #: or was cut short before it could.
+    #: Recorded by estimate, because the answer named no usage or was cut short.
     estimated_requests: int = 0
 
 
@@ -162,16 +133,4 @@ class OperatorModelUsageResponse(BaseModel):
     """Use per day, account and model, newest day first and the dearest first within a day."""
 
     rows: list[OperatorModelUsageRow] = Field(default_factory=list)
-    #: True when more rows matched than are answered.
     truncated: bool = False
-
-
-__all__ = [
-    "OperatorModelConnectionList",
-    "OperatorModelConnectionView",
-    "OperatorModelNoteInput",
-    "OperatorModelNotesUpdate",
-    "OperatorModelPrices",
-    "OperatorModelUsageResponse",
-    "OperatorModelUsageRow",
-]

@@ -833,9 +833,8 @@ It shows no disk usage and no cost.
 The owner's Usage page, the admin Usage page (`/admin/agent/usage`), a run's
 usage line in a conversation's Context tab (`/v1/agent/jobs/{id}/usage`), Token
 stats in the same tab (`/v1/agent/jobs/{id}/thread/stats`) and the admin run
-detail all show the tokens each turn's agent reported about its own model calls
-(`source: "runtime_reported"`; the per-job read's `runtime.source` is
-`"runtime"`). They are not a provider bill, and these pages hold no pricing,
+detail all show the tokens each turn's agent reported about its own model
+calls. They are not a provider bill, and these pages hold no pricing,
 quota or billing. Several accounts using keys of one provider account share that
 account's allowance. The model relay keeps its own record of provided-model use
 ([Provided models](#provided-models)), which the admin Usage page shows beside
@@ -3528,8 +3527,7 @@ describes the boundary.
   The CLI is told `http://127.0.0.1:<port>/<authority><path>`, which keeps the
   provider's host in the URL for CLIs that recognize a provider by it. Claude
   Code on `api.anthropic.com` is not metered, because it decides features such
-  as MCP tool search from the host it is pointed at (`FIRST_PARTY_HOSTS` in
-  `cloud_agent_host/runtimes/base.py`).
+  as MCP tool search from the host it is pointed at.
 - **It never holds up a turn.** If the service cannot start, or does not report
   ready within 10 seconds, the launcher points the CLI at the provider directly
   and says so on the CLI's stderr. A request body over 16 MiB, or one the meter

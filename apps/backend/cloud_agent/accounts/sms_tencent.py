@@ -1,14 +1,6 @@
 """Tencent Cloud SMS delivery of verification codes.
 
-Adapted from HybridInference ``integrations/tencent_cloud/sms.py`` and
-``api.py`` at ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License,
-Copyright (c) 2026 Harvard SEAS): the same TC3-HMAC-SHA256 signing, the same
-``SendSms`` request and the same acceptance check. Its credentials are this
-service's own administrator settings (``accounts.tencent_*``), read on every
-send so a rotation applies at once; nothing reads Gateway configuration.
-
-Only mainland China mobile numbers are accepted, as the approved templates
-are; one request is never retried, since a send is paid.
+Only mainland China mobile numbers are accepted, as the approved templates are.
 """
 
 from __future__ import annotations
@@ -19,7 +11,6 @@ from typing import TYPE_CHECKING
 from cloud_agent.accounts.tencent_cloud import (
     TencentCloudError,
     call_tencent_cloud,
-    signed_headers,
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import integer_setting, text_setting
@@ -41,7 +32,6 @@ class TencentSms:
     """``SendSms`` with the approved code-and-minutes template."""
 
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
-        """Use the default transport, or a test's mock."""
         self._transport = transport
 
     @property
@@ -104,6 +94,3 @@ class TencentSms:
                 extra={"event": "agent_sms_not_accepted", "provider": "tencent"},
             )
         return accepted
-
-
-__all__ = ["TencentCloudError", "TencentSms", "signed_headers"]

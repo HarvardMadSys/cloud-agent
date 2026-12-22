@@ -1,23 +1,4 @@
-"""End-to-end measurement for file and terminal operations.
-
-Where ``test_agent_operation_profiling.py`` defends the collector's own
-contract, this module defends the *root operation* the control plane owns: an
-HTTP request through the real router, a real selection, and a real fragment
-protocol to a sandbox manager stand-in that answers exactly the way the sandbox manager does.
-
-The properties under test are the ones the design promises for this first
-server-side slice:
-
-* profiling off changes nothing a client can see -- not the body, not a header,
-  not an extra call;
-* an unselected operation is not measured and does not spend the experiment's
-  budget;
-* a service-scoped target matches on the facts the route can actually prove;
-* one interaction is one measurement, however many requests it takes;
-* a record names the fragment it owed and did not get rather than looking
-  complete;
-* nothing about measurement can fail the file read or the terminal keystroke.
-"""
+"""End-to-end measurement for file and terminal operations."""
 
 from __future__ import annotations
 
@@ -86,12 +67,7 @@ SANDBOX_ID = "asbx_measured"
 
 @pytest.fixture(autouse=True)
 def _deployment_secrets(monkeypatch):
-    """Provide the signing secrets and the one entitled repository.
-
-    The same environment the agent-jobs route tests run in: the repo allowlist
-    is empty by default by design, so a test that creates a job has to declare
-    the repository it uses.
-    """
+    """Provide the signing secrets and the one entitled repository."""
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "api-test-secret")
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "api-test-sandbox-manager-secret")
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "session-test-secret-32-bytes-minimum!")
@@ -100,12 +76,7 @@ def _deployment_secrets(monkeypatch):
 
 @pytest.fixture(autouse=True)
 async def _running_writer():
-    """Run the write queue for each test, as the application's lifespan does.
-
-    Records are offered to a bounded queue and written off the request path, so
-    a test that asserts on what was stored has to let the queue run -- which is
-    the behaviour under test, not a workaround.
-    """
+    """Run the write queue for each test, as the application's lifespan does."""
     from cloud_agent.measurement import measurement_writer
 
     writer = measurement_writer.MeasurementWriter()
@@ -178,11 +149,7 @@ def _enable(monkeypatch, **overrides: Any) -> dict[str, Any]:
 
 
 def _enable_admin(monkeypatch, **overrides: Any) -> tuple[dict[str, Any], Any]:
-    """Put this process under Admin control with one experiment in force.
-
-    Returns the descriptor and the published snapshot, so a test can publish a
-    Stop the way the control plane's sync loop does.
-    """
+    """Put this process under Admin control with one experiment in force."""
     run: dict[str, Any] = {
         "run_id": "cp-run-1",
         "operations": ["files.list", "files.open", "terminal.open"],
@@ -242,13 +209,7 @@ def test_candidate_operations_survive_the_real_header_parser(monkeypatch):
 
 
 class _RecordingClient:
-    """A sandbox manager that answers a fragment exactly the way the real sandbox manager does.
-
-    It reuses the sandbox manager's own :func:`open_call` and :class:`SandboxManagerCall`, so
-    these tests exercise the wire contract rather than a second implementation
-    of it: the request carries a selection, the route validates it against this
-    process's switch and run, and the answer echoes the call it belongs to.
-    """
+    """A sandbox manager that answers a fragment exactly the way the real sandbox manager does."""
 
     def __init__(
         self,
@@ -460,13 +421,7 @@ async def test_profiling_off_leaves_the_payload_and_the_call_untouched(
 async def test_a_selected_file_read_is_measured_with_its_sandbox_manager_fragment(
     client: AsyncClient, store: FakeStorage, monkeypatch, records, _running_writer
 ):
-    """The record carries the route's stages and the sandbox manager's own durations.
-
-    The control plane roots these operations itself, so it also persists them
-    in-process: routing them through its own endpoint would be an HTTP call
-    from a service to itself, with a second failure mode and a second
-    serialization of a record it already holds.
-    """
+    """The record carries the route's stages and the sandbox manager's own durations."""
     _enable(monkeypatch, target={"sandbox_id": SANDBOX_ID})
     sandbox_manager = _RecordingClient()
     _use_sandbox_manager(monkeypatch, sandbox_manager)
@@ -553,12 +508,7 @@ async def test_the_budget_is_only_spent_by_a_request_that_matches(
 async def test_one_interaction_correlates_its_requests_under_one_id(
     client: AsyncClient, store: FakeStorage, monkeypatch, records
 ):
-    """A terminal open is a list, a create and a stream -- one correlatable id.
-
-    Each request is its own platform operation with its own duration, so each
-    emits its own record; what they share is the id the browser echoes, which
-    is what lets the three be read as one interaction.
-    """
+    """A terminal open is a list, a create and a stream -- one correlatable id."""
     _enable(monkeypatch)
     sandbox_manager = _RecordingClient()
     _use_sandbox_manager(monkeypatch, sandbox_manager)
@@ -623,14 +573,7 @@ async def test_one_interaction_correlates_its_requests_under_one_id(
 async def test_an_open_records_its_create_and_its_attach_in_one_interaction(
     client: AsyncClient, store: FakeStorage, monkeypatch, records, listed_first: bool
 ):
-    """Opening a terminal is a create and an attach in one request: a record for each.
-
-    Each keeps the request kind it had as a request of its own, so a
-    distribution over creates or attaches means what it did. The attach
-    continues the create's interaction, which continues the one the browser
-    echoed, if any. The create's answer rides in the ``session`` event, as
-    it rode in the create's body; the attach's, in the response headers.
-    """
+    """Opening a terminal is a create and an attach in one request: a record for each."""
     _enable(monkeypatch)
     sandbox_manager = _RecordingClient()
     _use_sandbox_manager(monkeypatch, sandbox_manager)
@@ -828,20 +771,7 @@ _PARENT_SCHEMAS = (
 
 
 def _parent_models() -> dict[str, Any]:
-    """Build the response models exactly as the parent commit declared them.
-
-    Copied from that commit verbatim rather than rewritten by hand, so this
-    baseline cannot quietly drift into agreeing with whatever the current code
-    happens to emit. The parent is the commit that had no profiling fields at
-    all, which makes it the contract a switched-off deployment must still
-    honour. The copy is vendored under ``tests/fixtures`` instead of read with
-    ``git show``, because a shallow clone does not have that commit.
-
-    It is the parent of the squash commit that landed the profiling fields
-    (#258), not ``e77e3e6^`` on the feature branch: the three models are
-    byte-identical in both, and only the first stays reachable from ``dev``
-    once that branch is deleted.
-    """
+    """Build the response models exactly as the parent commit declared them."""
     import sys
     import types
 
@@ -878,15 +808,7 @@ def _parent_workspace_shape(payload: dict[str, Any]) -> dict[str, Any]:
 async def test_overlapping_requests_each_get_their_own_measurement(
     client: AsyncClient, store: FakeStorage, monkeypatch, records
 ):
-    """Two requests of one interaction never share a collector.
-
-    The review found the opposite: a browser that fired two requests with the
-    same continuation id got one shared ``Selection``, both calls minted
-    ``c1``, the first ``finish`` closed the record and the second request's
-    answer was dropped -- while the record still claimed to be complete. Here
-    both requests must produce their own record, their own budget slot, their
-    own call id and their own fragment.
-    """
+    """Two requests of one interaction never share a collector."""
     _enable(monkeypatch, max_operations=10)
     sandbox_manager = _RecordingClient()
     _use_sandbox_manager(monkeypatch, sandbox_manager)
@@ -953,15 +875,13 @@ async def test_an_answer_is_recorded_against_the_call_that_made_it(
     job_id = await _ready_job(client, store)
 
     with operation_measurement.operation(
-        operation_measurement.TERMINAL_OPEN,
         root_scope(
-            operation_measurement.TERMINAL_OPEN,
             {
                 "id": job_id,
                 "thread_id": store.jobs[job_id]["thread_id"],
                 "thread_sandbox": {"sandbox_id": SANDBOX_ID, "host": SANDBOX_MANAGER_HOST},
             },
-            service=operation_measurement.ROUTE_TERMINALS,
+            operation_measurement.TERMINAL_OPEN,
         ),
     ) as measure:
         assert measure is not None
@@ -1029,14 +949,7 @@ async def test_a_continuation_whose_host_changed_is_not_measured(
 async def test_a_truncated_fragment_is_reported_to_the_client(
     client: AsyncClient, store: FakeStorage, monkeypatch, records
 ):
-    """The public answer and the record agree that collection was cut short.
-
-    The review found the opposite: ``record_answer`` kept the truncation inside
-    the measurement, but the response builder only passed ``recorded``, so a
-    client was told ``truncated: false`` while the record said the sample was
-    incomplete. A browser or an Admin view that trusted the response would have
-    reported a floor as a duration.
-    """
+    """The public answer and the record agree that collection was cut short."""
     _enable(monkeypatch)
     sandbox_manager = _RecordingClient(truncate=True)
     _use_sandbox_manager(monkeypatch, sandbox_manager)
@@ -1077,15 +990,7 @@ async def test_a_streamed_truncation_reaches_the_client_headers(
 async def test_a_request_that_outlived_its_run_reports_incomplete(
     client: AsyncClient, store: FakeStorage, monkeypatch, records
 ):
-    """The response cannot claim completeness while the record is expiring.
-
-    The boundary the request crosses here is the **experiment's own deadline**,
-    which is the only thing that truncates work already selected. Swapping the
-    deployment's configuration mid-request used to look like the same thing and
-    is not: a selection is bound to the experiment that made it, so a later
-    configuration -- a Disable, or the next experiment -- leaves it alone and
-    this request would now be complete on purpose.
-    """
+    """The response cannot claim completeness while the record is expiring."""
     sandbox_manager = _RecordingClient()
     _use_sandbox_manager(monkeypatch, sandbox_manager)
     job_id = await _ready_job(client, store)
@@ -1129,15 +1034,7 @@ async def test_a_request_that_outlived_its_run_reports_incomplete(
 async def test_a_disable_does_not_truncate_an_in_flight_request(
     client: AsyncClient, store: FakeStorage, monkeypatch, records
 ):
-    """Disabling collection stops selecting; it does not cut a request short.
-
-    Only Admin control changes configuration at runtime, so that is the mode
-    this happens in: the sandbox manager's own copy of the configuration is replaced
-    mid-request, which is exactly what a Disable does. The request keeps its own
-    experiment and its own deadline and finishes complete -- and the sandbox manager,
-    which has just been told to stop selecting, still answers the fragment this
-    request had already started.
-    """
+    """Disabling collection stops selecting; it does not cut a request short."""
     _enable_admin(monkeypatch)
     sandbox_manager = _RecordingClient()
     _use_sandbox_manager(monkeypatch, sandbox_manager)
@@ -1204,14 +1101,7 @@ async def test_a_subdirectory_is_a_listing_and_a_file_is_an_open(
     directories: dict[str, str],
     expected: str | None,
 ):
-    """The request's own result decides the operation, not the path's shape.
-
-    The review found the opposite: both the control plane and the sandbox manager
-    classified by "is the path empty", so expanding ``src`` was filed as
-    ``files.open`` and an experiment that selected only ``files.list`` lost
-    every expansion -- while an experiment that selected only ``files.open``
-    absorbed directory listings into its file-preview distribution.
-    """
+    """The request's own result decides the operation, not the path's shape."""
     _enable(monkeypatch, operations=operations, target={"sandbox_id": SANDBOX_ID})
     sandbox_manager = _RecordingClient(directories=directories)
     _use_sandbox_manager(monkeypatch, sandbox_manager)
@@ -1248,13 +1138,7 @@ async def test_a_subdirectory_is_a_listing_and_a_file_is_an_open(
 async def test_a_slow_read_is_charged_to_the_stage_that_encloses_it(
     client: AsyncClient, store: FakeStorage, monkeypatch, records
 ):
-    """The stage a request is timed as starts before the call, not after it.
-
-    Timed the other way round, a 50 ms read produced a stage of 84 µs with a
-    50 ms sandbox manager child hanging under it and a 1 µs "sandbox_manager_call" beside it --
-    the total was right and the attribution was wrong, which is the one thing
-    this feature exists to answer.
-    """
+    """The stage a request is timed as starts before the call, not after it."""
     _enable(monkeypatch)
     delay_s = 0.05
     sandbox_manager = _RecordingClient(delay_s=delay_s)
@@ -1322,13 +1206,7 @@ async def test_an_evicted_reference_is_not_replaced_by_a_fresh_interaction(
 async def test_a_continuation_whose_host_moved_is_refused_without_a_target(
     client: AsyncClient, store: FakeStorage, monkeypatch, records
 ):
-    """An unfiltered run does not license recording a different machine.
-
-    The interaction was established on one host and one sandbox. A run that
-    does not filter by them still cannot treat a request served by a different
-    machine as a continuation, because the record would attribute this
-    request's time to the machine that served the first one.
-    """
+    """An unfiltered run does not license recording a different machine."""
     _enable(monkeypatch)
     sandbox_manager = _RecordingClient()
     _use_sandbox_manager(monkeypatch, sandbox_manager)
@@ -1354,12 +1232,7 @@ async def test_a_continuation_whose_host_moved_is_refused_without_a_target(
 async def test_a_job_scoped_run_continues_the_interaction_it_started(
     client: AsyncClient, store: FakeStorage, monkeypatch, records
 ):
-    """The chat id lives on the scope, and that is where the check reads it.
-
-    Read from the facts instead, a run scoped by ``job_id`` rejected every
-    legitimate continuation -- then started a fresh interaction, so the two
-    requests of one terminal open could never be correlated.
-    """
+    """The chat id lives on the scope, and that is where the check reads it."""
     sandbox_manager = _RecordingClient()
     _use_sandbox_manager(monkeypatch, sandbox_manager)
     job_id = await _ready_job(client, store)
@@ -1530,12 +1403,7 @@ async def test_response_validation_failure_cannot_be_stored_as_success(
 async def test_a_queue_with_no_room_drops_the_record_and_keeps_answering(
     client: AsyncClient, store: FakeStorage, monkeypatch, _running_writer
 ):
-    """Congestion costs coverage, never the request.
-
-    The write is the diagnostic; the file was read and the terminal answered
-    regardless. A full queue drops and counts, which is what stops a slow
-    database from turning every request into another pending write.
-    """
+    """Congestion costs coverage, never the request."""
     _enable(monkeypatch)
     _use_sandbox_manager(monkeypatch, _RecordingClient())
     job_id = await _ready_job(client, store)

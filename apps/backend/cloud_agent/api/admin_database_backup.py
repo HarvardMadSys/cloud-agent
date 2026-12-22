@@ -1,16 +1,9 @@
-"""Download a full backup of the Agent database from Admin → Database.
+"""Download a full backup of the Agent database from Admin → Database, off until turned on.
 
-Off until an administrator turns on **Allow database backup download** under
-Database tools. Each download runs ``pg_dump`` in its custom format against the
-database ``AGENT_DATABASE_URL`` names and streams the result to the browser, so
-nothing is written to the control plane's disk. The password travels in
-``PGPASSWORD``, never on ``pg_dump``'s command line, and the process gets
-``PATH`` and its own ``PG*`` settings alone, not the control plane's secrets.
-
-The dump holds every account, conversation and setting; saved secrets stay
-encrypted under the settings root key, which this route never returns. One
-backup runs at a time in a process, and each one is audited when it ends, with
-its size and whether ``pg_dump`` finished.
+``pg_dump``'s output is streamed, so nothing is written to the control plane's disk. The
+password travels in ``PGPASSWORD``, never on the command line, and the process gets ``PATH`` and
+its own ``PG*`` settings alone. Saved secrets in the dump stay encrypted under the settings root
+key.
 """
 
 from __future__ import annotations
@@ -56,7 +49,6 @@ TURNED_OFF = (
     "in Admin → Settings → Operations → Database tools."
 )
 
-# Module state, read and set between awaits on the one event loop.
 _running = False
 
 
@@ -86,8 +78,7 @@ def pg_dump_path() -> str | None:
 def dump_connection(dsn: str) -> tuple[str, str | None]:
     """Split *dsn* into a libpq URI without its password, and the password.
 
-    Raises:
-        ValueError: *dsn* is not a PostgreSQL URL. The message names no part of it.
+    A ValueError names no part of it.
     """
     parts = urlsplit(dsn)
     if parts.scheme not in _SCHEMES or not parts.netloc:
@@ -100,8 +91,6 @@ def dump_connection(dsn: str) -> tuple[str, str | None]:
 
 
 def _environment(password: str | None) -> dict[str, str]:
-    # TLS and other connection options travel in the URI's query, as the
-    # service's own connection takes them.
     environment = {
         "PATH": os.environ.get("PATH", os.defpath),
         "PGCONNECT_TIMEOUT": "10",

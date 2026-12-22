@@ -1,18 +1,4 @@
-"""Reasoning levels on an owner's connection come from the provider's own declaration.
-
-Pins the regression this replaced -- every level refused on every connection,
-the composer offering none -- and the rules that replaced it:
-
-- the two documented declarations (Anthropic Models API ``capabilities.effort``,
-  an OpenAI-style listing's ``reasoning.supported_efforts``) read as declared,
-  including the HybridInference gateway's real answers
-  (``tests/fixtures/gateway_model_effort_listing``);
-- missing, refused, malformed or incomplete metadata is *unknown*, distinct
-  from a declared "no levels";
-- each runtime is offered the declared levels of the API its plan finally
-  calls that its pinned CLI can send, in its own order, and nothing else;
-- ``require_usable`` accepts exactly those, with reasons an owner can act on.
-"""
+"""Reasoning levels on an owner's connection come from the provider's own declaration."""
 
 from __future__ import annotations
 
@@ -91,10 +77,8 @@ def test_the_gateways_listings_read_as_declared():
     facts = _gateway_facts()
     reasoner = facts[DEEPSEEK_LIKE]
     assert _status(reasoner["anthropic_messages"]) == ("supported", ["high", "max"], "")
-    assert reasoner["anthropic_messages"]["source"] == "anthropic_models_api"
     for protocol in ("chat_completions", "responses"):
         assert _status(reasoner[protocol]) == ("supported", ["high", "max"], "")
-        assert reasoner[protocol]["source"] == "models_listing_reasoning"
     # Declared "no level": an empty list in one shape, ``supported: false`` in the other.
     assert {f["status"] for f in facts["plain-chat"].values()} == {"unsupported"}
     # The gateway does not know: unknown, never unsupported.
@@ -270,8 +254,8 @@ def _row(protocols: list[str], efforts: dict[str, dict[str, Any]], model: str = 
     }
 
 
-def _all(levels: list[str], source: str = "models_listing_reasoning") -> dict[str, Any]:
-    fact = {"status": "supported", "levels": levels, "source": source, "reason": ""}
+def _all(levels: list[str]) -> dict[str, Any]:
+    fact = {"status": "supported", "levels": levels, "reason": ""}
     return dict.fromkeys(PROTOCOLS, fact)
 
 
@@ -343,7 +327,6 @@ def test_a_configured_gateway_route_offers_its_three_public_levels(protocols):
 def test_a_deepseek_style_listing_speaks_for_chat_completions_only_and_offers_no_none():
     facts = _listed(_EFFORT_ENTRY)
     assert _status(facts["chat_completions"]) == ("supported", ["low", "high", "max"], "")
-    assert facts["chat_completions"]["source"] == "models_listing_effort"
     # Nothing in it describes Responses or Messages; neither is assumed.
     assert _status(facts["responses"]) == ("unknown", [], "not_declared")
     assert _status(facts["anthropic_messages"]) == ("unknown", [], "listing_unavailable")
@@ -364,7 +347,6 @@ def test_a_translated_plan_is_offered_what_its_chat_upstream_declares():
         "anthropic_messages": {
             "status": "supported",
             "levels": ["max"],
-            "source": "anthropic_models_api",
             "reason": "",
         },
     }
@@ -379,17 +361,12 @@ def test_an_unknown_declaration_offers_auto_only_and_says_why():
 
 
 def test_settings_show_each_agent_the_levels_its_composer_offers():
-    """Per agent, as ``/config`` offers them: never the union of every API's levels.
-
-    The union read "none, low, high, max" here, though Claude Code is offered
-    only high and max, and no agent max and none together.
-    """
+    """Per agent, as ``/config`` offers them: never the union of every API's levels."""
     efforts = {
         **_all(["none", "low", "high"]),
         "anthropic_messages": {
             "status": "supported",
             "levels": ["high", "max"],
-            "source": "anthropic_models_api",
             "reason": "",
         },
     }
@@ -418,7 +395,7 @@ def test_settings_show_each_agent_the_levels_its_composer_offers():
         # "Supported" with no level is not a declaration anyone could pick from.
         (_all([]), "opencode", "high", "effort_unknown", []),
         (
-            {p: {"status": "unsupported", "levels": [], "source": "x"} for p in PROTOCOLS},
+            {p: {"status": "unsupported", "levels": [], "reason": ""} for p in PROTOCOLS},
             "opencode",
             "high",
             "effort_unsupported",
@@ -549,7 +526,7 @@ async def test_a_200_that_is_not_a_model_list_reads_nothing_and_keeps_what_was_d
             transport=httpx.MockTransport(answer),
         )
 
-    declared = {"status": "supported", "levels": ["high", "max"], "source": "x", "reason": ""}
+    declared = {"status": "supported", "levels": ["high", "max"], "reason": ""}
     checks = {MAPPED: {"protocols": {}, "efforts": dict.fromkeys(PROTOCOLS, declared)}}
 
     one = await read(openai=_gateway("openai"))
@@ -604,7 +581,7 @@ async def test_a_listing_still_answering_at_the_deadline_leaves_the_others_read(
     assert _status(efforts["chat_completions"]) == ("supported", ["low", "high", "max"], "")
     assert _status(efforts["anthropic_messages"]) == ("unknown", [], "listing_unavailable")
     # So a refresh writes what the listing that answered declared.
-    declared = {"status": "supported", "levels": ["high", "max"], "source": "x", "reason": ""}
+    declared = {"status": "supported", "levels": ["high", "max"], "reason": ""}
     checks = {MAPPED: {"protocols": {}, "efforts": dict.fromkeys(PROTOCOLS, declared)}}
     refreshed = efforts_io.refreshed_efforts(checks, read.facts)
     assert refreshed is not None
@@ -740,7 +717,7 @@ def _read_now(
 
 
 def test_a_refresh_keeps_what_a_listing_it_cannot_read_said_last():
-    high = {"status": "supported", "levels": ["high"], "source": "x", "reason": ""}
+    high = {"status": "supported", "levels": ["high"], "reason": ""}
     checks = {
         MAPPED: {"protocols": {}, "efforts": dict.fromkeys(PROTOCOLS, high)},
         "never-read": {"protocols": {}},
@@ -778,11 +755,11 @@ def test_a_refresh_keeps_what_a_listing_it_cannot_read_said_last():
     [
         # The Anthropic listing's word that it does not list the model: it was
         # read then.
-        ({"status": "unknown", "levels": [], "source": "x", "reason": "not_listed"}, True),
+        ({"status": "unknown", "levels": [], "reason": "not_listed"}, True),
         # It could not be read then either, as at OpenAI's own Base URL, which
         # refuses the Anthropic-style request whatever the key.
         (
-            {"status": "unknown", "levels": [], "source": "x", "reason": "listing_unavailable"},
+            {"status": "unknown", "levels": [], "reason": "listing_unavailable"},
             False,
         ),
         # Saved before levels were read: nothing to keep.

@@ -101,7 +101,6 @@ function commandsPage(): ThreadCommandsApi {
     attempt_no: 1,
     runtime: 'claude-code',
     tool: 'Bash',
-    command_chars: 9,
     command_truncated: false,
     cwd: '/work',
     tool_error: false,
@@ -110,11 +109,9 @@ function commandsPage(): ThreadCommandsApi {
     duration_ms: 1_200,
     duration_basis: 'recorded',
     at: '2026-10-31T09:00:00Z',
-    result_at: '2026-10-31T09:00:01Z',
     output_preview: 'ok',
     output_chars: 2,
     output_truncated: false,
-    parse_basis: 'executable',
   } as const;
   return {
     slow_cutoff_ms: 10_000,
@@ -245,7 +242,6 @@ function operationsPage(): FileOperationsPageApi {
         clipped: false,
       },
     ],
-    has_earlier: false,
     next_cursor: null,
   };
 }

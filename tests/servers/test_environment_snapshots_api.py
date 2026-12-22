@@ -26,7 +26,7 @@ def _app(store) -> FastAPI:
     app.dependency_overrides[get_owner_directory] = lambda: SimpleNamespace(
         agent_access=AsyncMock(return_value={"user_id": "alice", "allowed": True})
     )
-    app.dependency_overrides[environments.verify_claiming_host] = lambda: {
+    app.dependency_overrides[environments.authenticate_host] = lambda: {
         "host": "runner",
         "credential_hash": "hash",
     }

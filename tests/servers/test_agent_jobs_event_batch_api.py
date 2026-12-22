@@ -1,8 +1,4 @@
-"""A runner's batch of events through the worker route.
-
-One fence and one commit for the whole batch, each event stored and bounded as
-a single upload stores it. These cases reuse the route suite's in-memory store.
-"""
+"""A runner's batch of events through the worker route."""
 
 from __future__ import annotations
 
@@ -52,11 +48,7 @@ async def test_worker_batch_stores_events_in_order_and_answers_a_replay_with_the
     replay = await client.post(path, json=batch, headers=auth)
 
     assert first.status_code == replay.status_code == 201
-    assert (
-        first.json()
-        == replay.json()
-        == {"event_ids": [event["id"] for event in store.events], "cancel_requested": False}
-    )
+    assert first.json() == replay.json() == {"cancel_requested": False}
     assert [(event["client_seq"], event["event_type"]) for event in store.events] == [
         (1, "lifecycle"),
         (2, "message"),
@@ -190,11 +182,7 @@ async def test_worker_batch_keeps_the_models_a_subscription_cli_listed(
 async def test_worker_batch_names_the_conversation_after_its_agents_name_for_it(
     client: AsyncClient, store: FakeStorage
 ):
-    """Each name is tidied as a title first, and one with no word left is not offered.
-
-    Whether it is kept, which only a turn's live attempt can do and only over
-    the prompt's title or an earlier agent name, is the store's fence (DB tier).
-    """
+    """Each name is tidied as a title first, and one with no word left is not offered."""
     job_id, auth = await _worker_auth(client)
     named = {"phase": "session_title", "title": '"Rattle language examples."'}
 

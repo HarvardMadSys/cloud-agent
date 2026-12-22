@@ -73,4 +73,4 @@ def close_profiling_sink(timeout: float = 2.0) -> None:
 def forget_measured_interactions() -> None:
     """Forget every file and terminal interaction this control plane measured."""
     with operation_measurement._INTERACTION_LOCK:
-        operation_measurement._INTERACTIONS = None
+        operation_measurement._INTERACTIONS.clear()

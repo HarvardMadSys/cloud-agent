@@ -2,15 +2,10 @@
 
 Adapted from HybridInference ``auth/browser_sessions.py`` at
 ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c) 2026
-Harvard SEAS). One cookie per browser names a browser session holding up to
-:data:`MAX_ACCOUNTS_PER_BROWSER` accounts, each signed in through its own
-session row, and which of them is active. The cookie keeps its name and
-attributes (``__Host-``, ``HttpOnly``, ``SameSite=Lax``, ``Path=/``).
+Harvard SEAS). One cookie per browser names a browser session holding several
+accounts, one of them active.
 
-Every sign-in rotates the cookie's value, so a value planted in the browser
-before it (sign-in fixation) no longer names it. Switching does not: it adds
-no account, and an open stream of the previous account ends at its next
-re-check, when the cookie no longer resolves to that account.
+Every sign-in rotates the cookie's value, against sign-in fixation.
 """
 
 from __future__ import annotations
@@ -37,7 +32,6 @@ if TYPE_CHECKING:
     from cloud_agent.domain.accounts import AccountRecord
     from cloud_agent.ports.accounts import BrowserState
 
-#: How many accounts one browser may hold at once, as HybridInference allows.
 MAX_ACCOUNTS_PER_BROWSER = 5
 
 
@@ -49,7 +43,7 @@ async def current_browser(request: Request) -> BrowserState | None:
     value = presented_local_token(
         request.cookies, bearer_token(request.headers.get("authorization"))
     )
-    if not tokens.looks_like_browser_token(value):
+    if not tokens.looks_like_session_token(value):
         return None
     assert value is not None
     browser = await local_accounts(request).browser_state(tokens.browser_hash(value))
@@ -58,14 +52,7 @@ async def current_browser(request: Request) -> BrowserState | None:
 
 
 async def prepare_sign_in(request: Request, account_id: str | None) -> BrowserState | None:
-    """The browser a sign-in joins, refused before any session exists if it is full.
-
-    ``account_id`` is the account being signed in, when already known: an
-    account signing in again takes its own place, so it never counts.
-
-    Raises:
-        BrowserFull: The browser holds the maximum of other accounts.
-    """
+    """The browser a sign-in joins, refused if it is full of other accounts."""
     browser = await current_browser(request)
     if (
         browser is not None
@@ -77,15 +64,7 @@ async def prepare_sign_in(request: Request, account_id: str | None) -> BrowserSt
 
 
 async def joinable_browser(request: Request, signed_in: SignedIn) -> BrowserState | None:
-    """The browser a sign-in that just succeeded joins, or a refusal that ends its session.
-
-    Checked once the account is known, so an account signing in again on a
-    full browser takes its own place, as in HybridInference; a refusal
-    revokes the session just opened, which nothing else holds.
-
-    Raises:
-        BrowserFull: The browser holds the maximum of other accounts.
-    """
+    """The browser a sign-in that just succeeded joins; a refusal ends its session."""
     try:
         return await prepare_sign_in(request, signed_in.account.id)
     except BrowserFull:
@@ -105,13 +84,8 @@ async def complete_sign_in(
 ) -> None:
     """Add a fresh session to the browser as its active account, and set the cookie.
 
-    A browser that ended meanwhile (its last account signed out in another
-    tab) is replaced by a new one. A browser that filled meanwhile refuses,
-    and the session just opened is revoked. A password sign-in also gives the
-    browser a device-cookie entry for the account.
-
-    Raises:
-        BrowserFull: Another tab filled the browser first.
+    A browser that ended meanwhile is replaced. One that filled meanwhile refuses,
+    and the session just opened is revoked.
     """
     accounts = local_accounts(request)
     new_token = tokens.new_browser_token()
@@ -166,14 +140,3 @@ async def sign_out_of_browser(
     if not remaining:
         expire_local_session_cookies(response)
     return remaining or 0
-
-
-__all__ = [
-    "MAX_ACCOUNTS_PER_BROWSER",
-    "complete_sign_in",
-    "current_browser",
-    "device_identifiers",
-    "joinable_browser",
-    "prepare_sign_in",
-    "sign_out_of_browser",
-]

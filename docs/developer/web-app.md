@@ -1867,7 +1867,7 @@ work areas that English keywords reveal in the owner's latest 50 requests,
 and up to three suggestions point out change requests without success checks,
 failure reports without reproduction steps, and reviews without a stated
 scope. Only the owner's own text counts. `GET /v1/agent/insights` returns
-`{focus_areas, suggestions, avatar}`. Everything is drawn locally as SVG; no
+`{suggestions, avatar}`. Everything is drawn locally as SVG; no
 identifier or request text is embedded, and no image service or model is
 used.
 

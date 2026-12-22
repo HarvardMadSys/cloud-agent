@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from cloud_agent.domain.requests import request_fingerprint
-from cloud_agent.schemas import AgentJobCreate
+from cloud_agent.schemas.jobs import AgentJobCreate
 
 
 def test_omitted_plugins_leave_the_request_fingerprint_as_it_is():

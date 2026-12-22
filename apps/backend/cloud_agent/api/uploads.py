@@ -1,18 +1,7 @@
 """Owner-facing staging for files a task carries into its sandbox.
 
-Uploads are staged before the job exists and named by id in the create request.
-Sending the bytes with the job instead would make ``POST /v1/agent/jobs``
-multipart and change the shape its ``Idempotency-Key`` fingerprints; staging
-also means the transfer happens while the user is still typing rather than
-after they press Run.
-
-**Why JSON and base64 rather than multipart.** Every other surface in this
-service speaks JSON, and there is no binary request or response anywhere in
-``cloud_agent/api``. Multipart would add both a new request style and a new
-runtime dependency (``python-multipart``) for one endpoint. At a 5 MB ceiling
-the encoding costs a third more bytes on the wire and nothing in complexity,
-which is the cheaper trade for a service that is about to be read by people who
-did not write it.
+Base64 in JSON rather than multipart: at a 5 MB ceiling a third more bytes on the wire costs
+less than a second request style and a new dependency.
 """
 
 from __future__ import annotations
@@ -45,16 +34,11 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/v1/agent/uploads", tags=["agent-uploads"])
 
-#: Base64 expands by 4/3, plus padding. Bounded in the schema so an oversized
-#: upload is refused before its base64 is decoded. That does not bound what is
-#: read: FastAPI reads and parses the whole JSON body before validation or the
-#: owner check runs, so the request's own size is limited in front of this
-#: service — the shipped nginx configs allow this route 8 MiB.
+#: Base64 expands by 4/3, plus padding. The request's own size is limited in front of this
+#: service: the shipped nginx configs allow this route 8 MiB.
 _MAX_ENCODED = (MAX_ATTACHMENT_FILE_BYTES // 3 + 1) * 4 + 16
-#: Base64 characters decoded per call, a whole number of quanta. binascii holds
-#: the GIL for a whole call, so one call on a 5 MiB file would stall the event
-#: loop for its entire decode even from a worker thread; between slices the
-#: loop can take the GIL back.
+#: Base64 characters decoded per call, a whole number of quanta. binascii holds the GIL for a
+#: whole call; between slices the event loop can take it back.
 _DECODE_SLICE = 256 * 1024
 
 
@@ -79,10 +63,8 @@ class CreateUpload(BaseModel):
 def _decode_upload(content: str) -> bytes:
     """``base64.b64decode(content, validate=True)``, in slices where that is exact.
 
-    Strict base64 allows padding only in its last two characters. A body of
-    whole quanta with no earlier padding therefore decodes slice by slice to
-    the same bytes, and a slice that is not base64 is refused as the whole
-    would be. Every other body, refusals included, takes the one-call path.
+    Strict base64 allows padding only in its last two characters, so a body of whole quanta with
+    no earlier padding decodes slice by slice to the same bytes.
     """
     size = len(content)
     if (
@@ -141,11 +123,7 @@ async def delete_upload(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _UploadsStorage | None = Depends(get_storage),
 ) -> Response:
-    """Drop a staged upload the owner removed before running.
-
-    Only a staged one: once a turn has accepted a file, the turn owns it, and
-    deleting the conversation is what removes the bytes.
-    """
+    """Drop a staged upload; once a turn has accepted a file, the turn owns it."""
     removed = await require_store(store).attachments.delete_attachment(
         user_id=user["user_id"], attachment_id=attachment_id
     )

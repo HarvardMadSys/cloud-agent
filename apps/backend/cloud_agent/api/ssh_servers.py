@@ -1,9 +1,7 @@
 """Owner routes for SSH servers and each chat's selection of them.
 
-Every response is ``no-store``. No route ever returns a private key: a server
-shows its public key and the one-line command that installs it. A check is the
-platform dialling an address the owner typed, so checks are serialized per
-owner and counted against an hourly limit shared by every replica.
+No route ever returns a private key. A check dials an address the owner typed, so checks are
+serialized per owner and counted against an hourly limit shared by every replica.
 """
 
 from __future__ import annotations
@@ -88,17 +86,10 @@ class _Storage(Protocol):
 def _address(value: str) -> str:
     """A host name as written, or a public IPv4 address.
 
-    An address is checked now, against the ranges the first check refuses:
-    the built-in ones and the deployment's own (``AGENT_EGRESS_PROTECTED_CIDRS``).
-    So one no sandbox can reach (private, loopback, link-local or protected
-    here) is refused when it is saved rather than at that check. An address
-    is four decimal numbers from 0 to 255 with no leading zeros, and anything
-    else whose last label is a number is refused with how to write one: a
-    resolver reads some such names as IPv4 addresses (``127.1``,
-    ``010.0.0.5``, ``0x7f.0.0.1``, ``2130706433``), and the others
-    (``1.2.3.256``, ``example.127``) are no host names either, since no
-    top-level domain is a number. A host name is resolved by that check
-    instead, since what it points to can change.
+    An address is checked now against the built-in ranges and ``AGENT_EGRESS_PROTECTED_CIDRS``;
+    a host name by the check that resolves it. Anything else whose last label is a number is
+    refused: a resolver reads some such names as IPv4 addresses (``127.1``, ``0x7f.0.0.1``,
+    ``2130706433``).
     """
     address = value.strip().lower().rstrip(".")
     if ":" in address:
@@ -560,9 +551,7 @@ async def verify_server(
 ) -> SshServerView:
     """Log in once with the platform's key against the confirmed host key.
 
-    A key rotation in progress is tested instead of the current key and
-    replaces it on success. The fingerprint may name a key from the last scan
-    or the key already pinned, so a rotation needs no new scan.
+    A key rotation in progress is tested instead of the current key and replaces it on success.
     """
     response.headers["Cache-Control"] = "no-store"
     store = require_store(store)
@@ -737,6 +726,3 @@ async def replace_bindings(
         raise typed_error(404, "thread_not_found", "Conversation not found.")
     background.add_task(push_ssh_access, store, thread_ids=[thread_id])
     return SshBindingList(bindings=[SshBindingView.model_validate(row) for row in rows])
-
-
-__all__ = ["router"]

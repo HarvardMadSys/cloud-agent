@@ -1,24 +1,13 @@
 """Deployment-time readiness for the shared-live sandbox protocol.
 
-This is intentionally a command run from a one-off control-plane container,
-not a public HTTP endpoint.  The answer needs both of the control plane's
-trusted views: the host row in Postgres and the ability to dial the sandbox manager with
-the pool credential.  A runner checking either from its own network would be
-answering a different question.
+The deploy runs this from a one-off control-plane container before it replaces the live
+one: every new-chat placement host must have heartbeated at the target commit, and every
+online retained owner must have proved its sandbox manager path. Only the control plane
+can answer, since it needs its host rows and its own dial with the pool credential.
 
-The deploy runs this command *before* replacing the live control-plane
-container. Host and control jobs start in parallel; this runtime check is the
-ordering edge between them. A control plane cannot replace the current API
-until every new-chat placement host has heartbeated at the exact target commit
-and every online retained owner has proved its compatible sandbox manager path. There
-is no alternate executor to enable or fall back to.
-
-A Host this control plane installed (a compute allocation with a deployment
-profile, provisioned and managed or attached over SSH) is not a placement host
-here. Only the new control plane rolls it forward, so waiting for it would
-never end. Claim
-admission keeps it from creating a group until it reports the target commit;
-until then it is checked like any other retained owner.
+A Host this control plane installed is not a placement host here: only the new control
+plane rolls it forward, so waiting for it would never end. Until then it is checked like
+any other retained owner.
 """
 
 from __future__ import annotations
@@ -56,7 +45,7 @@ ENV_DATABASE_URL = "AGENT_DATABASE_URL"
 
 @dataclass(frozen=True)
 class SharedLiveReadiness:
-    """One authoritative readiness verdict, safe to print in deploy logs."""
+    """One readiness verdict, safe to print in deploy logs."""
 
     ready: bool
     detail: str
@@ -122,11 +111,8 @@ def _placement_rows(
 ) -> list[dict[str, Any]]:
     """The hosts that may place a new chat, and the draining host a rollout replaces."""
     if active_host is not None:
-        # New chats stay on the pin. A rollout may still replace a different
-        # enrolled host. That host has to stay draining and idle, and the pin
-        # has to stay online at the same target commit. Treating the name
-        # difference as fatal made every control-plane release fail once
-        # placement moved to another server.
+        # New chats stay on the pin, while a rollout may replace another enrolled host,
+        # which must then stay draining and idle.
         placement = [
             row
             for row in rows
@@ -134,12 +120,7 @@ def _placement_rows(
         ]
         add_draining = draining_host is not None and draining_host != active_host
     else:
-        # With no pin, every online shared-live host may claim one of the new
-        # jobs this rollout enables. Proving only one of them would leave an
-        # older eligible host in the scheduler pool. A host without the target
-        # deployment cannot materialize a new sandbox; replica-local claim
-        # attestation admits it only for an existing group it owns. The
-        # retained-owner probe below still covers that case.
+        # Any online shared-live host may claim a new job, so each must be proved.
         placement = [
             row
             for row in rows
@@ -148,9 +129,8 @@ def _placement_rows(
             and SHARED_SANDBOX_CAPABILITY in row["capabilities"]
             and not _follows_control_plane(row)
         ]
-        # The all-claims deployment fence deliberately takes this host out
-        # of the online scheduler pool. Its explicit name is the narrow
-        # authority to include that one draining row in the barrier.
+        # The deployment fence took this host out of the online pool; its explicit name
+        # is the authority to include that one draining row.
         add_draining = draining_host is not None and all(
             row.get("host") != draining_host for row in placement
         )
@@ -401,10 +381,9 @@ async def shared_live_readiness(
 ) -> SharedLiveReadiness:
     """Require a fresh capability heartbeat and an authoritative sandbox manager dial.
 
-    ``not_before`` is load-bearing.  Merely finding a recent database row can
-    accept the previous runner generation during a rolling deploy.  Requiring
-    a heartbeat after this one-off container started proves the process that is
-    live now can authenticate and write the capability the scheduler reads.
+    A recent row could be the previous runner generation's: only a heartbeat after
+
+    ``not_before`` proves the process live now.
     """
     expected_deployment_sha = expected_deployment_sha.strip()
     if not expected_deployment_sha:
@@ -448,11 +427,8 @@ async def shared_live_readiness(
             False, f"{scope} is not shared-live ready: {'; '.join(rejected)}"
         )
 
-    # A host switch does not move retained Docker writable layers. An online
-    # previous owner may therefore keep serving follow-ups even though it is no
-    # longer eligible to materialize a new chat. It need not carry this target
-    # SHA, but the new control plane must prove a fresh compatible heartbeat
-    # and that it can still authenticate to that sandbox manager.
+    # A host switch does not move retained containers, so an online previous owner keeps
+    # serving follow-ups. It need not run the target commit, but must be reachable.
     probe_rows = _retained_probe_rows(
         placement_rows,
         rows_by_host,
@@ -481,11 +457,8 @@ async def shared_live_readiness(
         )
     placement_host_names = [str(row["host"]) for row in placement_rows]
 
-    # Sandbox Manager probes are network awaits outside the database read. Re-read the
-    # pool before declaring success so a runner that invalidated its marker,
-    # went offline, or changed placement while those probes ran cannot satisfy
-    # the deployment with a stale snapshot. Claim admission independently
-    # enforces the same exact SHA; this closes the deploy-time availability gap.
+    # The probes are network awaits: re-read the pool, so a host that changed while they
+    # ran cannot satisfy the deployment with a stale snapshot.
     changed, current_rows = await _recheck_after_probes(
         store,
         probe_rows,
@@ -519,28 +492,20 @@ async def wait_for_shared_live(
         print(f"[deploy-readiness] ERROR: {ENV_DATABASE_URL} is not configured", file=sys.stderr)
         return False
 
-    # Capture before opening the pool so a heartbeat concurrent with startup
-    # counts.  The database and this container run on the control-plane host;
-    # an aware UTC timestamp avoids local-time ambiguity in the comparison.
+    # Captured before opening the pool, so a heartbeat concurrent with startup counts.
     not_before = datetime.now(UTC)
     deadline = time.monotonic() + timeout_seconds
     from cloud_agent.storage.assembly import Storage
 
     pool = await asyncpg.create_pool(dsn, min_size=1, max_size=1)
-    # The one assembly, so this entry point names no implementation of its
-    # own: it needs the host pool and takes it from the same place the
-    # service does.
     storage = Storage(pool)
     store = storage.host_pool
     last_detail = ""
     try:
         from cloud_agent.settings import initialize_settings, setting_env
 
-        # deploy.sh runs this command with the control-plane service's complete
-        # environment and mounts, before replacing the live API. It must
-        # therefore seed a missing settings row itself: waiting for the new API
-        # to seed it would deadlock activation. Saved values remain
-        # authoritative; the MCP listener still never seeds its partial env.
+        # This runs with the control-plane service's environment, before the new API: it
+        # must seed a missing settings row itself, or activation would deadlock.
         await initialize_settings(storage.settings, seed=True)
         sandbox_manager_token = (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip()
         if not sandbox_manager_token:
@@ -551,15 +516,12 @@ async def wait_for_shared_live(
             return False
         while True:
             try:
-                readiness_kwargs: dict[str, Any] = {}
-                if draining_host is not None:
-                    readiness_kwargs["draining_host"] = draining_host
                 verdict = await shared_live_readiness(
                     store,
                     not_before=not_before,
                     sandbox_manager_token=sandbox_manager_token,
                     expected_deployment_sha=expected_deployment_sha,
-                    **readiness_kwargs,
+                    draining_host=draining_host,
                 )
             except Exception as exc:  # deployment polling must tolerate one transient read
                 verdict = SharedLiveReadiness(

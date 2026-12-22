@@ -17,14 +17,12 @@ from cloud_agent.schemas.messages import (
 AgentSessionState = Literal[
     "running", "queued", "idle", "needs_review", "done", "failed", "cancelled"
 ]
-AgentSessionDeleteBlockReason = Literal["fork_in_progress"]
 
 
 class AgentForkRequest(BaseModel):
     """What a Fork is for; the body may be left out for an ordinary Fork."""
 
-    #: A side chat of the source's conversation: the owner's lists leave it
-    #: out, and archiving or deleting that conversation does the same to it.
+    #: The owner's lists leave a side chat out; archiving or deleting its source does the same to it.
     side_chat: bool = False
 
 
@@ -36,13 +34,12 @@ class AgentSessionResponse(BaseModel):
     archived_at: str | None = None
     job: AgentJobResponse
     can_delete: bool
-    delete_block_reason: AgentSessionDeleteBlockReason | None = None
 
 
 class AgentSessionProjectCount(BaseModel):
     """A project facet after archive, title and state filters, before repo."""
 
-    #: Null is the temporary workspaces: conversations with no repository.
+    #: Null is the temporary workspaces.
     repo: str | None
     count: int
 
@@ -178,14 +175,13 @@ class AgentReadReceiptsResponse(BaseModel):
 class AgentProject(BaseModel):
     """One repo the caller has run tasks in, summarized for the task tree."""
 
-    #: Null groups the caller's temporary workspaces, which have no repository.
+    #: Null groups the temporary workspaces.
     repo: str | None
-    # Conversations, not turns — the sidebar shows one row per conversation.
+    # Conversations, not turns.
     task_count: int
-    # Non-terminal jobs, so a collapsed project can still show live work.
+    # Non-terminal jobs.
     active_count: int
     last_activity_at: str | None = None
-    pinned_count: int = 0
     pinned_at: str | None = None
     # Opaque invalidation token, not a permission or pagination cursor.
     refresh_token: str | None = None
@@ -242,10 +238,8 @@ class AgentThreadPinResponse(BaseModel):
 class AgentThreadForkSource(BaseModel):
     """The conversation a Fork, an Edit & rewind or a side chat was copied from."""
 
-    #: The source's turn the copy was made at; its address opens that conversation.
     job_id: str
     thread_id: str
-    #: The source conversation's title as it is now, not as it was when copied.
     title: str
 
 
@@ -258,27 +252,23 @@ class AgentThreadResponse(BaseModel):
     title: str
     messages: list[AgentThreadMessageResponse]
     jobs: list[AgentJobResponse]
-    #: Latest turn identity does not depend on which history page is shown.
+    #: Independent of which history page is shown.
     current_job_id: str | None = None
-    #: Continue in the requested direction (older by default, newer with after).
+    #: Older by default, newer with ``after``.
     next_cursor: str | None = None
-    #: Reload only the mutable tail; retain already loaded older pages.
+    #: Reloads only the mutable tail.
     sync_cursor: str | None = None
     created_at: str | None = None
     updated_at: str | None = None
     archived_at: str | None = None
-    #: Where this conversation was copied from, while its owner still has the
-    #: source; null for a conversation that is not a copy.
+    #: The conversation this one was copied from, while its owner still has it.
     forked_from: AgentThreadForkSource | None = None
 
 
 class AgentThreadStatsResponse(BaseModel):
     """Aggregate numbers for a thread, derived from its stored events.
 
-    Optional fields are ``null`` when the thread's runtime does not report
-    the underlying measure — never ``0``, which a reader would take as a
-    measured fact. ``timing_source`` and ``tokens_source`` tell a client how
-    much to trust the rest, so the UI can label what it renders.
+    Optional fields are ``null``, never ``0``, where the runtime reports no measure.
     """
 
     thread_id: str
@@ -288,22 +278,17 @@ class AgentThreadStatsResponse(BaseModel):
     wall_seconds: float
     model_seconds: float
     tool_seconds: float
-    #: Mean time from a turn's first attempt starting to its first completed
-    #: output event, sandbox and CLI startup included. Not time to first token,
-    #: which nothing on the platform measures.
+    #: Mean time from a turn's first attempt starting to its first completed output, not a token.
     first_output_seconds: float | None = None
-    #: The runtime's raw input counter. Codex's includes the cache; Claude
-    #: Code's and pi's do not.
+    #: Raw: Codex's includes the cache; Claude Code's and pi's do not.
     input_tokens: int | None = None
     output_tokens: int | None = None
     cache_read_tokens: int | None = None
     #: Codex reports a missing count as ``0``.
     cache_write_tokens: int | None = None
-    #: Input not reported as a cache read or write; ``None`` when it cannot be
-    #: split.
+    #: ``None`` when it cannot be split.
     uncached_input_tokens: int | None = None
-    #: Cache reads over all input; ``None`` when ``uncached_input_tokens`` is.
+    #: Cache reads over all input.
     cache_hit_ratio: float | None = None
     output_tokens_per_second: float | None = None
     tokens_source: str
-    timing_source: str

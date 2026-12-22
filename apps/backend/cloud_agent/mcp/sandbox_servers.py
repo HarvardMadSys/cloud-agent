@@ -90,26 +90,25 @@ TEST_MESSAGE = "This server starts with a chat. Its tools appear here once a cha
 REFUSED_MESSAGE = "This command can no longer run in a chat: pin an exact npx or uvx package."
 
 
-async def checked_in_place(store: Any, row: Mapping[str, Any], *, record: bool) -> tuple[bool, str]:
+async def checked_in_place(store: Any, row: Mapping[str, Any]) -> tuple[bool, str]:
     """Check a sandbox connection's launch and keys as a claim does; whether it passed.
 
-    ``record`` publishes the verdict, fenced to the revisions read.
+    The verdict is published, fenced to the revisions read.
     """
     resolved = await resolve_connection(store, row=row, load_snapshot=False)
     passed = sandbox_mcp_server(resolved.connection, "check") is not None
-    if record:
-        await store.set_mcp_connection_status(
-            connection_id=int(row["id"]),
-            status=(ConnectionStatus.ACTIVE if passed else ConnectionStatus.ERROR).value,
-            error_kind=(
-                ConnectionErrorKind.NONE if passed else ConnectionErrorKind.LAUNCH_FAILED
-            ).value,
-            error_detail=None if passed else REFUSED_MESSAGE,
-            expected_config_revision=int(row["config_revision"]),
-            expected_authorization_epoch=int(row["authorization_epoch"]),
-            expected_credential_version=int(row["credential_version"]),
-            expected_capability_revision=int(row["capability_revision"]),
-        )
+    await store.set_mcp_connection_status(
+        connection_id=int(row["id"]),
+        status=(ConnectionStatus.ACTIVE if passed else ConnectionStatus.ERROR).value,
+        error_kind=(
+            ConnectionErrorKind.NONE if passed else ConnectionErrorKind.LAUNCH_FAILED
+        ).value,
+        error_detail=None if passed else REFUSED_MESSAGE,
+        expected_config_revision=int(row["config_revision"]),
+        expected_authorization_epoch=int(row["authorization_epoch"]),
+        expected_credential_version=int(row["credential_version"]),
+        expected_capability_revision=int(row["capability_revision"]),
+    )
     return passed, TEST_MESSAGE if passed else REFUSED_MESSAGE
 
 

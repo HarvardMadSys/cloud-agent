@@ -1,8 +1,4 @@
-"""The read-mostly catalogue behind the sidebar: sessions, conversations, projects.
-
-Listing, archiving and deleting whole conversations, and the project rollup the
-UI groups them by.
-"""
+"""The read-mostly catalogue behind the sidebar: sessions, conversations, projects."""
 
 from __future__ import annotations
 
@@ -18,7 +14,7 @@ from cloud_agent.application.residency import close_released_residencies
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.schemas import (
+from cloud_agent.schemas.conversations import (
     AgentConversation,
     AgentConversationListResponse,
     AgentNotificationJob,
@@ -45,18 +41,10 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/v1/agent")
 
-#: The moved handlers keep logging under the aggregator's logger name: the
-#: deployment's log pipeline selects on ``cloud_agent.api.routes``, and a
-#: relocation must not move this module's records to a logger nobody watches.
 logger = get_logger("cloud_agent.api.routes")
 
 
 class _CatalogStorage(Protocol):
-    """The capabilities the catalogue reaches for.
-
-    The host pool only locates the sandbox manager that closes a deleted chat's process.
-    """
-
     conversation_commands: ConversationCommands
     conversation_queries: ConversationQueries
     host_pool: HostPoolRepository
@@ -100,7 +88,6 @@ async def list_agent_sessions(
                 archived_at=_iso(session["archived_at"]),
                 job=_job_response(session["job"]),
                 can_delete=session["can_delete"],
-                delete_block_reason=session.get("delete_block_reason"),
             )
             for session in result["sessions"]
         ],
@@ -138,11 +125,7 @@ async def delete_agent_sessions(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _CatalogStorage | None = Depends(get_storage),
 ) -> AgentSessionDeleteResponse:
-    """Permanently hide sessions from their owner, retaining audit data.
-
-    Archived or not, idle or working: the delete cancels each chat's turns and
-    releases its residency, then closes the member processes on their hosts.
-    """
+    """Permanently hide sessions from their owner, retaining audit data."""
     job_store = require_store(store)
     result = await job_store.conversation_commands.delete_sessions(
         thread_ids=body.thread_ids, user_id=user["user_id"]
@@ -286,7 +269,6 @@ async def list_agent_projects(
                 task_count=project["task_count"],
                 active_count=project["active_count"],
                 last_activity_at=_iso(project["last_activity_at"]),
-                pinned_count=project.get("pinned_count", 0),
                 pinned_at=_iso(project.get("pinned_at")),
                 refresh_token=project.get("refresh_token"),
                 membership_token=project.get("membership_token"),

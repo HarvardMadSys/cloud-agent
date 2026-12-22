@@ -1,14 +1,8 @@
 """Text-message delivery of phone verification codes.
 
-Adapted from HybridInference ``utils/sms.py`` and ``utils/delivery.py`` at
-``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c) 2026
-Harvard SEAS). Phone sign-in needs an explicit opt-in
-(``accounts.sms_enabled``) and a configured provider: ``accounts.sms_provider``
-is ``tencent``, the one built in, or ``none``, which disables delivery.
-
-A provider's ``send`` is synchronous and runs on a worker thread. It returns
-whether the provider accepted the message, never raising: provider errors can
-carry credentials or the code, so only a bounded code is ever logged.
+Phone sign-in needs ``accounts.sms_enabled`` and a configured ``accounts.sms_provider``. A
+provider's ``send_code`` is synchronous and runs on a worker thread. Provider errors can carry
+credentials or the code, so only a bounded code is logged.
 """
 
 from __future__ import annotations
@@ -43,6 +37,3 @@ def configured_sender() -> SmsSender | None:
 def sms_enabled(sender: SmsSender | None) -> bool:
     """Whether phone sign-in is switched on and its provider is configured."""
     return boolean_setting("accounts.sms_enabled") and sender is not None and sender.configured
-
-
-__all__ = ["SmsSender", "configured_sender", "sms_enabled"]

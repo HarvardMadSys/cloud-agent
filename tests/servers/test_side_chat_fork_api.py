@@ -1,9 +1,4 @@
-"""A Fork made for a side chat says so, and only then is the child marked (#1691).
-
-The store's own handling of the mark (the owner's lists leave a side chat out,
-and its conversation's archive and delete take it along) is tested on real
-Postgres in ``tests/integration/storage/test_side_chat_threads.py``.
-"""
+"""A Fork made for a side chat says so, and only then is the child marked (#1691)."""
 
 # ruff: noqa: F811
 from __future__ import annotations

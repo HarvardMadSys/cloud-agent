@@ -6,7 +6,7 @@ import pickle
 
 import pytest
 
-from cloud_agent.schemas import WorkerEventRequest
+from cloud_agent.schemas.events import WorkerEventRequest
 from cloud_agent.storage._sql.events import payload_json
 from cloud_agent_host.runtimes import NormalizedEvent
 from cloud_agent_shared import event_payloads

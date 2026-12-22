@@ -1,11 +1,4 @@
-"""Admin operation measurements: authorization, honesty, and cursor mechanics.
-
-The interesting claims of this surface are all about what it refuses to say.
-An empty page is not a page of zero latency; a percentile is not computed over
-whatever rows the caller loaded; a grouping the caller names does not quietly
-lose a dimension that decides comparability. Those are the properties pinned
-here, alongside the guard that keeps the surface administrative.
-"""
+"""Admin operation measurements: authorization, honesty, and cursor mechanics."""
 
 from __future__ import annotations
 
@@ -105,10 +98,7 @@ async def test_the_surface_requires_an_administrator(setup):
 
 
 async def test_reads_are_never_cached(setup):
-    """A cached measurement was read at a time nobody chose.
-
-    The same unfiltered read must not narrow to attempt ``0`` or an empty id.
-    """
+    """A cached measurement was read at a time nobody chose."""
     app, capability = setup
 
     response = await get(app, MEASUREMENTS)
@@ -288,13 +278,7 @@ async def test_a_negative_attempt_id_is_refused(setup):
 
 
 async def test_a_selector_this_surface_does_not_accept_is_refused(setup):
-    """An ignored query parameter is a wider read than the caller asked for.
-
-    FastAPI drops an unknown parameter silently, so a misspelt key would return
-    the whole experiment's page and look exactly like a filter that matched
-    everything. The Admin page refuses the same situation, and the API must not
-    answer a different question than the one it was asked.
-    """
+    """An ignored query parameter is a wider read than the caller asked for."""
     app, capability = setup
 
     response = await get(app, f"{MEASUREMENTS}?attempt=42")

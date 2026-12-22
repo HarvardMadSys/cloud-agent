@@ -1,9 +1,4 @@
-"""Work insights for the home page: suggestions and the avatar's habitat.
-
-These are not memory. Nothing here is stored, given to agents, or controlled by
-the memory switches: each read counts English keywords in the owner's latest
-50 eligible requests and derives the result again.
-"""
+"""Work insights for the home page, derived again on every read; never stored or given to agents."""
 
 from __future__ import annotations
 
@@ -14,8 +9,6 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 
 from cloud_agent.domain.user_text import user_sentences
-
-# Pydantic resolves this annotation when it constructs the public view schema.
 from cloud_agent.profile.user_avatar import (
     UserAvatar,
     generate_user_avatar,
@@ -48,8 +41,7 @@ _REVIEW_REQUEST = re.compile(r"\b(?:review|audit)\b", re.I)
 class WorkSuggestion(BaseModel):
     """An actionable improvement supported by recent requests.
 
-    The text is English. ``count`` is the number its reason gives, so a client
-    can word a suggestion it knows by ``id`` in its reader's language.
+    The text is English; ``count`` lets a client word a suggestion it knows by ``id``.
     """
 
     id: str
@@ -62,7 +54,6 @@ class WorkSuggestion(BaseModel):
 class WorkInsights(BaseModel):
     """What the owner's recent requests show, for the home page and avatar."""
 
-    focus_areas: list[str] = Field(default_factory=list)
     suggestions: list[WorkSuggestion] = Field(default_factory=list)
     avatar: UserAvatar
 
@@ -126,10 +117,7 @@ def _suggestions(requests: Sequence[str]) -> list[WorkSuggestion]:
 
 
 def build_insights(user_id: str, messages: Sequence[str]) -> WorkInsights:
-    """Derive insights from the owner's messages, newest first.
-
-    Only the owner's own lines count: quoted text and code blocks are dropped.
-    """
+    """Derive insights from the owner's own lines, newest message first."""
     requests = []
     focus_counts: Counter[str] = Counter()
     for message in messages[:ACTIVITY_LIMIT]:
@@ -142,7 +130,6 @@ def build_insights(user_id: str, messages: Sequence[str]) -> WorkInsights:
                 focus_counts[area] += 1
     focus_areas = [area for area, _ in focus_counts.most_common(6)]
     return WorkInsights(
-        focus_areas=focus_areas,
         suggestions=_suggestions(requests),
         avatar=generate_user_avatar(user_id, focus_areas=focus_areas),
     )

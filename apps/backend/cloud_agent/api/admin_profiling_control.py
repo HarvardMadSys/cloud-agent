@@ -1,31 +1,16 @@
 """Starting and stopping operation measurement from the Admin page.
 
-This is the write half of the Measurements surface. It sits in the same router
-as the read half and behind the same guard, because it is the same feature: a
-separate public route would be a second authentication path to the same state.
-
-Four rules are visible in the shape of the handlers rather than left to the
-service:
-
-* **The revision the caller saw travels with the request.** Two administrators
-  who both press Start from a page showing revision 12 must not both succeed,
-  and the one who loses is told the number to re-read rather than being handed a
-  generic conflict.
-* **The request id is the caller's.** A Start whose response was lost is retried
-  with the same id and answers with the same experiment and the same expiry. The
-  browser generates it; the server never invents one, because a retry the server
-  named would be a second experiment.
-* **A refusal still returns the truth.** Every 409 carries the current control
-  snapshot, so the page can recover without a second round trip and cannot show
-  a stale status next to a fresh error.
-* **Writes are audited, reads are not.** Starting an experiment and stopping one
-  are the two actions an operator will later have to explain.
+* The revision the caller saw travels with the request, so of two
+  administrators pressing Start from the same page, one loses and is told the
+  number to re-read.
+* The request id is the caller's: a retried Start answers with the same
+  experiment.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
@@ -36,7 +21,7 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
-from cloud_agent.api.errors import typed_error
+from cloud_agent.api.errors import error_detail, typed_error
 from cloud_agent.application.profiling_control import (
     STATUS_UNAVAILABLE,
     STATUS_UNMANAGED,
@@ -44,18 +29,12 @@ from cloud_agent.application.profiling_control import (
     Refusal,
 )
 from cloud_agent.domain.profiling_control import (
-    CONTROL_REFUSED_ALREADY_ACTIVE,
-    CONTROL_REFUSED_ALREADY_FINISHED,
-    CONTROL_REFUSED_CONFLICTING_REQUEST,
     CONTROL_REFUSED_INVALID,
     CONTROL_REFUSED_NOT_ADMIN_MODE,
-    CONTROL_REFUSED_STALE_REVISION,
-    CONTROL_REFUSED_UNKNOWN_RUN,
     ControlCommandResult,
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.profiling.profiling_control_config import (
-    ENV_PROFILING_CONTROL_DEPLOYMENT,
     profiling_control_deployment,
 )
 from cloud_agent_shared.operation_profiling import (
@@ -68,37 +47,14 @@ from cloud_agent_shared.operation_profiling import (
 
 logger = get_logger(__name__)
 
-#: Status code for each refusal the service can produce. A refusal is a result
-#: rather than a failure, and the distinction that matters to a caller is
-#: "re-read and try again" (409) versus "this request was wrong" (422) versus
-#: "this deployment cannot do that at all" (409 with an explanatory type).
-_REFUSAL_STATUS: dict[str, int] = {
-    CONTROL_REFUSED_INVALID: 422,
-    CONTROL_REFUSED_STALE_REVISION: 409,
-    CONTROL_REFUSED_ALREADY_ACTIVE: 409,
-    CONTROL_REFUSED_UNKNOWN_RUN: 409,
-    CONTROL_REFUSED_ALREADY_FINISHED: 409,
-    CONTROL_REFUSED_CONFLICTING_REQUEST: 409,
-    CONTROL_REFUSED_NOT_ADMIN_MODE: 409,
-}
-
 
 class _ControlStorage(Protocol):
-    """The capabilities this module reaches the storage layer for.
-
-    Narrow on purpose, and named here rather than at each call, so a handler
-    that reaches for a fourth capability has to say so in one place -- which is
-    also what makes the audit write below a type error rather than a silent
-    skip if the assembly ever renames it.
-    """
-
     profiling_control: Any
     host_pool: Any
     audit: Any
 
 
 def _no_store(response: Response) -> None:
-    """Control state is read at a time somebody chose, never from a cache."""
     response.headers["Cache-Control"] = "no-store"
 
 
@@ -109,7 +65,6 @@ router = APIRouter(
 
 
 def _service(store: _ControlStorage) -> ProfilingControlService:
-    """Build the control service over the deployment's own namespace."""
     return ProfilingControlService(
         control=store.profiling_control,
         deployment=profiling_control_deployment(),
@@ -120,30 +75,11 @@ def _service(store: _ControlStorage) -> ProfilingControlService:
 async def get_profiling_control(
     store: _ControlStorage | None = Depends(get_storage),
 ) -> dict[str, Any]:
-    """Return the control mode, the current experiment and what has confirmed it.
-
-    ``mode`` is the deployment's answer to "who may control this", and it is
-    what stops the page from offering a switch that would do nothing. The three
-    answers are deliberately different:
-
-    * ``disabled`` -- no control at all, and no collection either.
-    * ``environment`` -- a static descriptor decides; Admin reports that the
-      deployment is configuration-managed and offers no switch, because there is
-      nothing for this API to turn off.
-    * ``admin`` -- the persisted configuration decides, and everything below
-      applies.
-
-    A deployment whose mode is not ``admin`` still gets an answer rather than a
-    404: "you cannot control this here, and here is why" is the useful reply.
-    """
+    """Return the control mode, the current experiment and what has confirmed it."""
     mode = profile_mode()
     now = datetime.now(UTC)
     if mode != MODE_ADMIN:
-        # Not under Admin control, so there is no configuration to read. The
-        # answer still has the same *shape* as a real one -- every key present,
-        # the vocabulary empty -- so the page can render it without a special
-        # case, and it says why in the mode it reports rather than in a field a
-        # reader would have to interpret.
+        # Same shape as a real answer, so the page needs no special case.
         return {
             "deployment": profiling_control_deployment(),
             "mode": mode,
@@ -161,52 +97,25 @@ async def get_profiling_control(
             "operations": {"selectable": {}, "all": []},
             "bounds": {},
         }
-    snapshot = await _service(require_store(store)).control_snapshot(now=now)
-    snapshot["mode"] = mode
-    return snapshot
+    return {**await _service(require_store(store)).control_snapshot(now=now), "mode": mode}
 
 
 @router.post("/profiling-runs", status_code=201)
 async def start_profiling_run(
     request: Request,
     payload: dict[str, Any],
-    response: Response,
     store: _ControlStorage | None = Depends(get_storage),
-    _admin_id: str = Depends(verify_admin_access),
+    admin_id: str = Depends(verify_admin_access),
 ) -> dict[str, Any]:
-    """Create and start one measurement experiment.
-
-    The body is read as a plain mapping rather than a generated model so that a
-    refusal can name the offending field in the same envelope every other
-    refusal uses. Unknown keys are refused rather than ignored: a caller that
-    misspelled ``operations`` would otherwise start an experiment measuring
-    nothing.
-    """
+    """Create and start one measurement experiment."""
     moment = datetime.now(UTC)
-    if profile_mode() != MODE_ADMIN:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "type": CONTROL_REFUSED_NOT_ADMIN_MODE,
-                    "message": _mode_explanation(profile_mode()),
-                    "revision": 0,
-                }
-            },
-        )
+    _require_admin_mode()
     _reject_unknown_keys(
         payload,
-        {
-            "request_id",
-            "expected_revision",
-            "operations",
-            "target",
-            "duration_seconds",
-        },
+        {"request_id", "expected_revision", "operations", "target", "duration_seconds"},
     )
-    capability = require_store(store)
-    service = _service(capability)
-    host_list = await _known_hosts(capability)
+    store = require_store(store)
+    service = _service(store)
     validated = service.validate_start(
         request_id=str(payload.get("request_id") or ""),
         expected_revision=_as_int(payload.get("expected_revision")),
@@ -215,51 +124,21 @@ async def start_profiling_run(
         duration_seconds=None
         if payload.get("duration_seconds") is None
         else _as_int(payload["duration_seconds"]),
-        actor_id=_admin_id,
-        known_hosts=host_list,
+        actor_id=admin_id,
+        known_hosts=await _known_hosts(store),
     )
     if isinstance(validated, Refusal):
-        await log_admin_action(
-            capability,
-            get_client_ip(request),
-            "agent.profiling.start",
-            None,
-            {"outcome": "refused", "reason": validated.reason},
-            success=False,
-            actor_id=_admin_id,
-        )
-        raise _refusal(validated, revision=await _revision(capability))
-    result = await service.start(validated, now=moment)
-    await log_admin_action(
-        capability,
-        get_client_ip(request),
-        "agent.profiling.start",
-        None,
-        {
-            "outcome": result.kind,
-            "run_id": result.run_id,
-            "revision": result.revision,
-            "operations": list(validated.operations),
-            "host": validated.host,
-            "duration_seconds": validated.duration_seconds,
-            **_refusal_reason(result),
-        },
-        # A refused Start changed nothing; the Audit log must not read it as
-        # measurements having been turned on.
-        success=result.accepted,
-        actor_id=_admin_id,
+        return await _settle(request, store, admin_id, "start", validated)
+    return await _settle(
+        request,
+        store,
+        admin_id,
+        "start",
+        await service.start(validated, now=moment),
+        operations=list(validated.operations),
+        host=validated.host,
+        duration_seconds=validated.duration_seconds,
     )
-    if not result.accepted:
-        raise _refusal(
-            Refusal(result.reason, result.detail),
-            revision=result.revision,
-            run_id=result.run_id,
-        )
-    _wake_policy_loop(request)
-    snapshot = await service.control_snapshot(now=datetime.now(UTC))
-    snapshot["mode"] = MODE_ADMIN
-    response.headers["Cache-Control"] = "no-store"
-    return {"control": snapshot, "run_id": result.run_id, "revision": result.revision}
 
 
 @router.post("/profiling-runs/{run_id}/stop")
@@ -267,92 +146,79 @@ async def stop_profiling_run(
     run_id: str,
     request: Request,
     payload: dict[str, Any],
-    response: Response,
     store: _ControlStorage | None = Depends(get_storage),
-    _admin_id: str = Depends(verify_admin_access),
+    admin_id: str = Depends(verify_admin_access),
 ) -> dict[str, Any]:
-    """Stop the named experiment.
-
-    Stopping does not interrupt anything a user is doing: it stops *collecting*.
-    A file read that is already running finishes, a terminal stays attached, and
-    every sample already frozen is delivered. What ends is the addition of new
-    samples, at the latest when the bounded authorization the producers hold
-    lapses.
-    """
+    """Stop the named experiment."""
     moment = datetime.now(UTC)
-    if profile_mode() != MODE_ADMIN:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "error": {
-                    "type": CONTROL_REFUSED_NOT_ADMIN_MODE,
-                    "message": _mode_explanation(profile_mode()),
-                    "revision": 0,
-                }
-            },
-        )
+    _require_admin_mode()
     _reject_unknown_keys(payload, {"request_id", "reason"})
-    capability = require_store(store)
-    service = _service(capability)
+    store = require_store(store)
+    service = _service(store)
     validated = service.validate_stop(
         request_id=str(payload.get("request_id") or ""),
         run_id=run_id,
-        actor_id=_admin_id,
+        actor_id=admin_id,
         reason=str(payload.get("reason") or "stopped"),
     )
-    if isinstance(validated, Refusal):
-        await log_admin_action(
-            capability,
-            get_client_ip(request),
-            "agent.profiling.stop",
-            None,
-            {"outcome": "refused", "reason": validated.reason, "run_id": run_id},
-            success=False,
-            actor_id=_admin_id,
-        )
-        raise _refusal(validated, revision=await _revision(capability))
-    result = await service.stop(validated, now=moment)
-    await log_admin_action(
-        capability,
-        get_client_ip(request),
-        "agent.profiling.stop",
-        None,
-        {
-            "outcome": result.kind,
-            "run_id": run_id,
-            "revision": result.revision,
-            **_refusal_reason(result),
-        },
-        # Stopping an experiment that already ended leaves measurements as
-        # they were; it is not a Stop that took effect.
-        success=result.accepted,
-        actor_id=_admin_id,
+    result = (
+        validated if isinstance(validated, Refusal) else await service.stop(validated, now=moment)
     )
-    if not result.accepted:
+    return await _settle(request, store, admin_id, "stop", result, run_id=run_id)
+
+
+async def _settle(
+    request: Request,
+    store: _ControlStorage,
+    admin_id: str,
+    command: Literal["start", "stop"],
+    result: Refusal | ControlCommandResult,
+    **details: Any,
+) -> dict[str, Any]:
+    """Audit one Start or Stop, then answer it or refuse it."""
+    if isinstance(result, Refusal):
+        accepted = False
+        details = {"outcome": "refused", "reason": result.reason, **details}
+    else:
+        accepted = result.accepted
+        details = {
+            "outcome": result.kind,
+            "run_id": result.run_id,
+            "revision": result.revision,
+            **details,
+            **({} if accepted else {"reason": result.reason}),
+        }
+    # A refused command changed nothing; the Audit log must not read it as done.
+    await log_admin_action(
+        store,
+        get_client_ip(request),
+        "agent.profiling.start" if command == "start" else "agent.profiling.stop",
+        details,
+        success=accepted,
+        actor_id=admin_id,
+    )
+    if isinstance(result, Refusal):
+        control = await store.profiling_control.get_control_state(
+            deployment=profiling_control_deployment()
+        )
+        raise _refusal(result, revision=int(control["revision"]) if control else 0)
+    if not accepted:
         raise _refusal(
-            Refusal(result.reason, result.detail),
-            revision=result.revision,
-            run_id=result.run_id,
+            Refusal(result.reason, result.detail), revision=result.revision, run_id=result.run_id
         )
     _wake_policy_loop(request)
-    snapshot = await service.control_snapshot(now=datetime.now(UTC))
-    snapshot["mode"] = MODE_ADMIN
-    response.headers["Cache-Control"] = "no-store"
-    return {"control": snapshot, "run_id": run_id, "revision": result.revision}
+    return {
+        "control": {
+            **await _service(store).control_snapshot(now=datetime.now(UTC)),
+            "mode": MODE_ADMIN,
+        },
+        "run_id": details["run_id"],
+        "revision": result.revision,
+    }
 
 
 def _wake_policy_loop(request: Request) -> None:
-    """Have this process read the control row now rather than at its next pass.
-
-    Its policy loop reads it at once, and the read it shares among the hosts
-    that ask (:class:`~cloud_agent.application.profiling_control.PolicySnapshots`)
-    is dropped, so the next host to ask reads the change.
-
-    Only this process: other control-plane processes find the change on their
-    own interval, through the same database read (see
-    :meth:`ProfilingPolicyWorker.wake`). A process that runs no loop has
-    nothing to wake.
-    """
+    """Have this process read the control row now; others find it at their next pass."""
     worker = getattr(request.app.state, "profiling_policy_worker", None)
     if worker is not None:
         worker.wake()
@@ -361,60 +227,37 @@ def _wake_policy_loop(request: Request) -> None:
         snapshots.invalidate()
 
 
-def _refusal_reason(result: ControlCommandResult) -> dict[str, str]:
-    """Why a Start or Stop was refused, for its audit row; nothing when it was not."""
-    return {} if result.accepted else {"reason": result.reason}
-
-
-async def _revision(capability: _ControlStorage) -> int:
-    """Return the deployment's current revision, for a refusal to state.
-
-    Read from the control row rather than from the whole snapshot: a refusal
-    only has to carry the number the caller must re-read, and the page needs no
-    further detail to recover from "somebody else moved it".
-    """
-    control = await capability.profiling_control.get_control_state(
-        deployment=profiling_control_deployment()
-    )
-    return int(control["revision"]) if control else 0
-
-
-async def _known_hosts(capability: _ControlStorage) -> list[str] | None:
+async def _known_hosts(store: _ControlStorage) -> list[str] | None:
     """Return the enrolled host names, or ``None`` when they cannot be read.
 
-    ``None`` means "do not validate the host here": a pool that cannot be read
-    must not turn every Start into "unknown host". The database's own state is
-    still authoritative for whether the target exists, and the page's dropdown
-    was built from the same read.
+    ``None`` skips the check: a pool that cannot be read must not turn every
+    Start into "unknown host".
     """
     try:
-        hosts = await capability.host_pool.list_runner_hosts()
+        hosts = await store.host_pool.list_runner_hosts()
     except Exception:  # pragma: no cover - a read that must not block a Start
         logger.warning("agent_profiling_host_list_failed", exc_info=True)
         return None
     return [str(item.get("host")) for item in hosts if item.get("host")]
 
 
-def _mode_explanation(mode: str) -> str:
-    """Return the sentence the page shows for a deployment's control mode."""
-    if mode == MODE_DISABLED:
-        return (
-            "operation profiling is disabled for this deployment; set "
-            f"{ENV_PROFILING_MODE}=admin to enable Admin control"
-        )
-    if mode == MODE_ENVIRONMENT:
-        return (
-            "operation profiling is managed by deployment configuration, so there is "
-            "nothing for the Admin API to start or stop"
-        )
-    return "operation profiling is under Admin control"
+def _require_admin_mode() -> None:
+    """Refuse a command in a deployment the Admin API does not control."""
+    mode = profile_mode()
+    if mode == MODE_ADMIN:
+        return
+    message = (
+        "operation profiling is disabled for this deployment; set "
+        f"{ENV_PROFILING_MODE}=admin to enable Admin control"
+        if mode == MODE_DISABLED
+        else "operation profiling is managed by deployment configuration, so there is "
+        "nothing for the Admin API to start or stop"
+    )
+    raise _refusal(Refusal(CONTROL_REFUSED_NOT_ADMIN_MODE, message), revision=0)
 
 
-def _reject_unknown_keys(payload: Any, allowed: set[str]) -> None:
-    """Refuse a body field this endpoint does not accept."""
-    if not isinstance(payload, dict):
-        raise typed_error(422, CONTROL_REFUSED_INVALID, "the request body must be a JSON object")
-    unknown = sorted(str(key) for key in payload if str(key) not in allowed)
+def _reject_unknown_keys(payload: dict[str, Any], allowed: set[str]) -> None:
+    unknown = sorted(payload.keys() - allowed)
     if unknown:
         raise typed_error(422, CONTROL_REFUSED_INVALID, f"Unsupported request field: {unknown[0]}.")
 
@@ -450,25 +293,13 @@ def _as_host(target: Any) -> str | None:
 
 
 def _refusal(refusal: Refusal, *, revision: int, run_id: str | None = None) -> HTTPException:
-    """Return the HTTP error one refusal becomes."""
-    status = _REFUSAL_STATUS.get(refusal.reason, 409)
+    """Return the HTTP error one refusal becomes; 409 means "re-read and try again"."""
     return HTTPException(
-        status_code=status,
-        detail={
-            "error": {
-                "type": refusal.reason,
-                "message": refusal.detail,
-                "revision": int(revision),
-                **({"run_id": run_id} if run_id else {}),
-            }
-        },
+        status_code=422 if refusal.reason == CONTROL_REFUSED_INVALID else 409,
+        detail=error_detail(
+            refusal.reason,
+            refusal.detail,
+            revision=revision,
+            **{"run_id": run_id} if run_id else {},
+        ),
     )
-
-
-__all__ = [
-    "ENV_PROFILING_CONTROL_DEPLOYMENT",
-    "get_profiling_control",
-    "router",
-    "start_profiling_run",
-    "stop_profiling_run",
-]

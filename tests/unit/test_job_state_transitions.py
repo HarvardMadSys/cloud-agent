@@ -1,12 +1,4 @@
-"""The turn transition table is exactly what the store writes.
-
-``domain/execution.py`` records which changes of ``agent_jobs.state`` the
-store's statements make. This file lists every statement that writes the
-column, with the changes it can make read off its SQL and the checks its
-caller makes first, holds the table to exactly their union, and checks the
-list against the source, as ``test_sandbox_group_transitions.py`` does for
-sandbox groups.
-"""
+"""The turn transition table is exactly what the store writes."""
 
 from __future__ import annotations
 

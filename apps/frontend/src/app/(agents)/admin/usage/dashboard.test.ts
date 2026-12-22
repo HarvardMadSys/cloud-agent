@@ -28,13 +28,11 @@ function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggr
   return {
     run_count: 4,
     totals: {
-      calls: null,
       tokens_in: 40_086,
       tokens_out: 413,
       cache_read: 30_000,
       cache_write: null,
       reasoning: null,
-      spent_usd: null,
     },
     unknown_rows: {
       tokens_in: 0,
@@ -42,9 +40,7 @@ function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggr
       cache_read: 0,
       cache_write: 2,
       reasoning: 4,
-      spent_usd: 4,
     },
-    oldest_queried_at: '2026-09-09T10:01:00Z',
     status_counts: { available: 4, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
     ...overrides,

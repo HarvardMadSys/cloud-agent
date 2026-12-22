@@ -1,16 +1,4 @@
-"""Every ``/admin`` path is behind ``verify_admin_access``, by construction.
-
-The admin routers declare their guard on the router, so a route added to an
-admin surface inherits it — but nothing above the router enforces that a *new*
-admin router declares one at all. This walks the assembled application, not
-the source modules: it sees the routes ``create_app`` actually serves, prefix
-composition included, and fails naming the exact path that would answer
-without the guard.
-
-The owner surface has its own check in ``test_owner_revalidation.py``, which
-walks the same assembled application with this module's ``_flatten``: every
-route, of every method, must revalidate or carry a machine credential.
-"""
+"""Every ``/admin`` path is behind ``verify_admin_access``, by construction."""
 
 from __future__ import annotations
 
@@ -26,12 +14,7 @@ from cloud_agent.api.deps import verify_admin_access
 
 
 def _flatten(routes: list[Any]) -> list[Any]:
-    """Read served paths and dependency trees, including include-time settings.
-
-    Reading ``original_router.routes`` loses prefixes and dependencies supplied
-    by ``include_router``. FastAPI's effective contexts preserve both, even for
-    nested includes and routes omitted from OpenAPI.
-    """
+    """Read served paths and dependency trees, including include-time settings."""
     resolved: list[Any] = []
     for route in routes:
         if isinstance(route, APIRoute):
@@ -76,14 +59,7 @@ def served_app():
 
 
 def test_every_admin_route_authenticates_the_admin_gate(served_app):
-    """A route under ``/admin`` without the gate is a finding, not a style note.
-
-    The walk is not answering an empty question. A refactor that stopped
-    mounting the admin routers, or that changed how ``include_router`` wraps
-    them, would leave it passing over zero routes — the same silence as no
-    test. The surfaces listed are the ones the frontend's admin pages call
-    today; if one moves, the move is a frontend change too, and this names it.
-    """
+    """A route under ``/admin`` without the gate is a finding, not a style note."""
     routes = _admin_routes(served_app)
     paths = {route.path for route in routes}
     assert paths, "the /admin routers are not mounted, or the walk cannot see them"
@@ -136,13 +112,7 @@ def test_admin_routers_guard_future_routes(served_app):
 
 
 async def test_every_admin_refusal_is_kept_out_of_caches(served_app, monkeypatch):
-    """A refusal from any admin route carries ``no-store``, not only a success.
-
-    The routers' own dependency marks the responses they return; FastAPI
-    builds a fresh response for a raised refusal, so that one depends on the
-    application's handlers covering the path. They covered a hand-kept list of
-    prefixes, which every admin router added after it was missing from.
-    """
+    """A refusal from any admin route carries ``no-store``, not only a success."""
     monkeypatch.delenv("ADMIN_TOKEN", raising=False)
     routes = _admin_routes(served_app)
     assert routes

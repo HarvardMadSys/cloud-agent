@@ -1,17 +1,4 @@
-"""Persisting a measurement this process rooted, without calling itself.
-
-The runner delivers its measurements over HTTP, which is right for a producer
-in another process. The control plane roots its own file and terminal requests
-in-process, and routing those through its own endpoint would mean an HTTP call
-from a service to itself: a second failure mode, a second authentication path
-and a second serialization of a record it already holds.
-
-So the checks and the write are one function, and both callers use it. What
-they do *not* share is the failure handling: the endpoint may answer 4xx to the
-producer, while a background write must be silent -- the file was read and the
-terminal answered long before the write was attempted, and neither may be
-failed by a diagnostic that could not be stored.
-"""
+"""Persisting a measurement, for the delivery endpoint and this process's own producers."""
 
 from __future__ import annotations
 
@@ -37,21 +24,14 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: What a persist attempt can report: the repository's own outcomes, plus the
-#: one way this service declines before reaching it -- a record it will not
-#: store. A store that *failed* is deliberately absent: the endpoint lets it
-#: propagate so a producer can be told to try again, and the background caller
-#: catches it, because by then nobody is left to tell.
+#: The repository's outcomes, plus a record this service will not store. A store that failed is not
+#: here: it raises, so a producer can be told to try again.
 PersistenceResult = Literal["stored", "duplicate", "conflict", "run_conflict", "rejected"]
 
 
 @dataclass(frozen=True)
 class PreparedMeasurement:
-    """A validated record, ready for whoever gets to storing it first.
-
-    ``payload`` is the record as it will be sent, kept so the queue can weigh
-    it against its byte bound; ``row`` is what the repository writes.
-    """
+    """A validated record: ``payload`` for the queue's byte bound, ``row`` to store."""
 
     row: dict[str, Any]
     run: dict[str, Any] | None
@@ -65,12 +45,7 @@ def prepare_measurement(
     run: Mapping[str, Any] | None,
     now: Any,
 ) -> tuple[PreparedMeasurement | None, str]:
-    """Validate one record, returning what to store or why it is refused.
-
-    Synchronous and cheap on purpose: a caller on the request path decides
-    whether a record is worth queueing without touching the database, and the
-    write itself happens later, on the bounded queue.
-    """
+    """Validate one record without touching the database: what to store, or why it is refused."""
     try:
         measured = validate_measurement(record, owner=owner)
         validated = validate_run(run) if run is not None else None
@@ -100,23 +75,8 @@ async def persist_measurement(
     run: Mapping[str, Any] | None,
     now: Any,
 ) -> tuple[PersistenceResult, str]:
-    """Validate and store one record, reporting what happened.
-
-    The direct path, for a caller that must know the answer before it replies:
-    the delivery endpoint does, because a producer has to be told whether its
-    record was kept. The control plane's own producers queue instead, so that
-    congestion cannot reach the request that produced the record.
-    """
+    """Validate and store one record, for a caller that must answer its producer."""
     prepared, reason = prepare_measurement(record=record, owner=owner, run=run, now=now)
     if prepared is None:
         return "rejected", reason
     return await store_prepared(capability, prepared), ""
-
-
-__all__ = [
-    "PersistenceResult",
-    "PreparedMeasurement",
-    "persist_measurement",
-    "prepare_measurement",
-    "store_prepared",
-]

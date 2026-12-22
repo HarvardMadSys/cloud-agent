@@ -9,8 +9,8 @@ from fastapi import FastAPI, Request
 from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api import environments, host_profiling, hosts, worker, worker_events
-from cloud_agent.api._body_limits import MAX_HOST_REQUEST_BODY_BYTES
 from cloud_agent.api.deps import get_storage
+from cloud_agent_shared.shared_protocol import HOST_REQUEST_BODY_MAX_BYTES
 
 pytestmark = pytest.mark.asyncio
 
@@ -80,7 +80,7 @@ async def test_a_valid_bounded_resource_report_still_requires_a_worker_credentia
 
 # ── The host ceiling on every other host-facing body ──────────────────
 
-_OVERSIZED = b"oversized-body-sentinel" + b"x" * MAX_HOST_REQUEST_BODY_BYTES
+_OVERSIZED = b"oversized-body-sentinel" + b"x" * HOST_REQUEST_BODY_MAX_BYTES
 
 
 def _host_app():
@@ -130,7 +130,7 @@ async def test_a_chunked_oversized_host_body_stops_reading_at_the_limit():
     async def chunks():
         for index in range(3):
             delivered.append(index)
-            yield b"x" * (MAX_HOST_REQUEST_BODY_BYTES // 2 + 1)
+            yield b"x" * (HOST_REQUEST_BODY_MAX_BYTES // 2 + 1)
 
     async with AsyncClient(
         transport=ASGITransport(app=_host_app()), base_url="http://test"

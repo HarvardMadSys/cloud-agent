@@ -124,14 +124,12 @@ def test_antigravity_offers_the_levels_google_documents_for_each_model(offer) ->
             "antigravity": {
                 "status": "supported",
                 "levels": ["low", "medium", "high", "xhigh"],
-                "source": "subscription_vendor",
             }
         },
         "gemini-4-carbon": {
             "antigravity": {
                 "status": "supported",
                 "levels": ["low", "medium", "high"],
-                "source": "subscription_vendor",
             }
         },
     }

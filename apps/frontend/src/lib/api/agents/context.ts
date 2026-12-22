@@ -211,9 +211,8 @@ export interface ReconstructedCompositionApi {
   entries_omitted: number;
   boundary: {
     turn_no: number;
-    may_preserve_recent: boolean;
   } | null;
-  excluded: Record<string, { entries: number }>;
+  excluded: Record<string, number>;
   copied_turns: number;
   events_capped: boolean;
 }

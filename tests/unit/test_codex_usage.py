@@ -131,7 +131,6 @@ def _summary(events: list, *, attempt_id: int = 1) -> dict:
         "reasoning_tokens": rollup.reasoning_tokens,
     }
     usage = summarize_runtime_job({"runtime": "codex", "usage": [row]}, terminal=True)
-    assert usage.source == "runtime_reported"
     return {
         "status": usage.status,
         **(usage.totals.model_dump() if usage.totals else {}),
@@ -190,14 +189,12 @@ def test_two_turns_on_one_resident_thread_count_each_call_once_with_its_subagent
     assert [params["turnId"] for params in _uncounted(first)] == ["turn-old"]
     assert _summary(first) == {
         "status": "available",
-        "calls": None,
         "tokens_in": 1000 + 300 + 1200,
         "tokens_out": 50 + 40 + 60,
         "cache_read": 800 + 0 + 1000,
         "cache_write": 0,
         # Part of output, never added to it.
         "reasoning": 20 + 10 + 0,
-        "spent_usd": None,
     }
 
     # The thread's total carries the first turn; the second counts only its own call.
@@ -215,13 +212,11 @@ def test_two_turns_on_one_resident_thread_count_each_call_once_with_its_subagent
     assert [params["threadId"] for params in _uncounted(second)] == ["child-t"]
     assert _summary(second, attempt_id=2) == {
         "status": "available",
-        "calls": None,
         "tokens_in": 1500,
         "tokens_out": 70,
         "cache_read": 1400,
         "cache_write": 0,
         "reasoning": 30,
-        "spent_usd": None,
     }
 
 

@@ -1,10 +1,4 @@
-"""Who may call the MCP relay at all.
-
-Every request is authorized against the attempt fence before the relay reads
-anything else: the credential must be a chat's residency MCP credential, and
-the attempt its residency is serving must still be live. These are the
-refusals at the one endpoint every runtime is given.
-"""
+"""Who may call the MCP relay at all."""
 
 from __future__ import annotations
 
@@ -120,11 +114,7 @@ def _rpc(method: str) -> dict[str, Any]:
 
 
 async def test_a_dead_fence_stops_reaching_tools(store, client):
-    """Cancelling a job revokes its tools exactly as it revokes inference.
-
-    The credential the relay answered while the attempt was live is refused
-    once its fence dies.
-    """
+    """Cancelling a job revokes its tools exactly as it revokes inference."""
     live = await client.post(_MCP, json=_rpc("tools/list"), headers=_auth())
     assert live.status_code == 200
     assert "result" in live.json()
@@ -134,13 +124,7 @@ async def test_a_dead_fence_stops_reaching_tools(store, client):
 
 
 async def test_a_stale_lease_generation_stops_buying_tools(store, client):
-    """The fence is read fresh on every call, so revocation is automatic.
-
-    The moment the reaper supersedes the attempt or the owner cancels, the same
-    credential stops working -- there is no key to remember to revoke, which is
-    the whole reason this service holds the fence rather than the gateway. Here
-    the residency still names the attempt under a lease that is no longer live.
-    """
+    """The fence is read fresh on every call, so revocation is automatic."""
     store.residency_turn = {**_FENCE, "lease_generation": 1}
     response = await client.post(_MCP, json=_rpc("tools/list"), headers=_auth())
     assert response.status_code == 401
@@ -162,18 +146,7 @@ async def test_mcp_still_requires_its_own_token(client):
 
 @pytest.mark.parametrize("scope", [SCOPE_FULL, "mcp", "model"])
 async def test_no_worker_token_reaches_the_relay(client, scope):
-    """Only the residency's credential opens the relay, whatever the scope of a worker token.
-
-    The runner's own ``full`` token is refused: reporting events and driving
-    terminal transitions is not a reason to be able to call somebody's tools.
-    So is a correctly signed per-attempt ``mcp`` token, which claims carried
-    until no host read it (#974) and which this relay accepted until then. The
-    relay reads neither any more, so each is a 401, where a ``full`` token used
-    to get a 403 ``insufficient_scope`` from the scope check that went with it.
-    The pre-grant ``model`` scope no longer parses at all (#822): an escaped
-    pre-cutover credential cannot even name itself here. Each token is signed
-    correctly, so the refusal is the scope check rather than a signature failure.
-    """
+    """Only the residency's credential opens the relay, whatever the scope of a worker token."""
     token = mint_worker_token(**_FENCE) if scope == SCOPE_FULL else _signed_worker_token(scope)
     response = await client.post(
         _MCP, json=_rpc("tools/list"), headers={"Authorization": f"Bearer {token}"}
@@ -186,13 +159,7 @@ async def test_no_worker_token_reaches_the_relay(client, scope):
 
 
 async def test_a_gateway_inference_grant_is_not_accepted_here(client):
-    """An ``agr`` grant authorizes models at the gateway and nothing here.
-
-    This service cannot verify one -- it holds none of the gateway's signing
-    material -- so the refusal is structural rather than a policy. Asserted
-    anyway: "it happens not to parse" and "we refuse it" fail differently when
-    somebody later adds a gateway client to this module.
-    """
+    """An ``agr`` grant authorizes models at the gateway and nothing here."""
     response = await client.post(
         _MCP, json=_rpc("tools/list"), headers={"Authorization": "Bearer agr.cGF5bG9hZA.c2ln"}
     )

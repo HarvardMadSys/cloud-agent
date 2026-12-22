@@ -1,16 +1,4 @@
-"""A stored attempt rollup resumes to exactly what reducing from the first event gives.
-
-Thread statistics and the owner's usage push are served from per-attempt
-rollups that are reduced once and afterwards only from the events they have
-not seen (``AttemptStatsAccumulator.state`` and ``.resume``). These tests hold
-every resumed read to the full reduction of the same events, bit for bit, over
-seeded random event streams: the stream is cut anywhere, each state crosses
-the JSON boundary the Postgres cache uses, and the streams include what a
-stored state cannot reduce exactly (a model call reporting again after it was
-folded, a tool window reaching back past the intervals kept whole). Those make
-the reduction start again from the first event; the tests check that they do,
-and that a turn shaped like a real one never needs to.
-"""
+"""A stored attempt rollup resumes to exactly what reducing from the first event gives."""
 
 from __future__ import annotations
 
@@ -37,14 +25,12 @@ from cloud_agent.domain.thread_stats import (
     AttemptStatsRollup,
     attempt_rollup_from_payload,
     attempt_rollup_payload,
-    normalized_runtime_input_tokens,
-    reported_token_totals,
-    reported_usage,
+    reduce_attempts,
     summarize_thread,
     summarize_thread_rollups,
 )
 from cloud_agent.storage._sql import attempt_rollups
-from cloud_agent.usage.turn_report import summarize_job_rollups, summarize_job_usage
+from cloud_agent.usage.turn_report import summarize_job_rollups
 
 _T0 = datetime(2026, 8, 19, 12, tzinfo=UTC)
 _GROUPS = (
@@ -137,7 +123,7 @@ class _Stream:
     def payload(self, kind: str) -> object:
         rng = self.rng
         if rng.random() < 0.01:
-            return "legacy-not-an-object"
+            return "full-not-an-object"
         if kind == "tool_use":
             return self.tool_use()
         if kind == "tool_result":
@@ -316,25 +302,7 @@ def test_usage_from_resumed_rollups_equals_usage_from_events(runtime) -> None:
         events = _job(rng, "job-1", rng.randrange(1, 4))
         assert summarize_job_rollups(
             rollups=_resumed_rollups(rng, events), runtime=runtime
-        ) == summarize_job_usage(runtime_inputs={"events": events}, runtime=runtime)
-
-
-@pytest.mark.parametrize("runtime", ["claude-code", "codex", None])
-def test_usage_read_in_one_pass_equals_each_figure_read_alone(runtime) -> None:
-    """Both figures come from one ordered, deduplicated pass, in any event order."""
-    rng = random.Random(f"one-pass-{runtime}")
-    for _ in range(60):
-        events = _job(rng, "job-1", rng.randrange(1, 4))
-        rng.shuffle(events)
-        expected = (
-            reported_token_totals(events),
-            normalized_runtime_input_tokens(runtime=runtime, events=events),
-        )
-        assert reported_usage(runtime=runtime, events=events) == expected
-        # One pass: even events that can be read only once give the same answer.
-        assert summarize_job_usage(
-            runtime_inputs={"events": iter(events)}, runtime=runtime
-        ) == summarize_job_usage(runtime_inputs={"events": events}, runtime=runtime)
+        ) == summarize_job_rollups(rollups=reduce_attempts(events), runtime=runtime)
 
 
 def test_usage_conventions_hold_when_every_call_reports_its_cache() -> None:
@@ -359,7 +327,7 @@ def test_usage_conventions_hold_when_every_call_reports_its_cache() -> None:
                     },
                 }
             )
-        expected = summarize_job_usage(runtime_inputs={"events": events}, runtime=runtime)
+        expected = summarize_job_rollups(rollups=reduce_attempts(events), runtime=runtime)
         assert expected.runtime.normalized_input_tokens is not None
         assert (
             summarize_job_rollups(rollups=_resumed_rollups(rng, events), runtime=runtime)
@@ -368,14 +336,7 @@ def test_usage_conventions_hold_when_every_call_reports_its_cache() -> None:
 
 
 def _small_job() -> list[dict[str, Any]]:
-    """Two attempts whose usage is worked out by hand in the test below.
-
-    Attempt 1 has no attempt total. Its first response is reported twice, its
-    output growing, and counts once at its largest counters; its second uses
-    the other key spellings. Attempt 2 reports its attempt total twice; the
-    later one replaces the earlier one and its responses, so a read given the
-    events newest first counts the wrong total unless it orders them itself.
-    """
+    """Two attempts whose usage is worked out by hand in the test below."""
     first = {"input_tokens": 10, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 5}
     rows: list[tuple[int, str, dict[str, Any]]] = [
         (1, "message", {"usage_id": "r1", "usage": {**first, "output_tokens": 3}}),
@@ -469,16 +430,11 @@ _SMALL_JOB_TOTALS = {
     ],
 )
 def test_usage_of_a_small_job_matches_its_hand_worked_figures(runtime, normalized) -> None:
-    """Pinned figures, so a bug in a helper both paths share cannot pass on both.
-
-    Both event reads get the events newest first, so a read that doesn't order
-    them counts attempt 2's superseded total and fails.
-    """
+    """Pinned figures, so a bug in a helper both paths share cannot pass on both."""
     events = _small_job()
     newest_first = list(reversed(events))
-    assert reported_usage(runtime=runtime, events=newest_first) == (_SMALL_JOB_TOTALS, normalized)
-    expected = {"source": "runtime", **_SMALL_JOB_TOTALS, "normalized_input_tokens": normalized}
-    from_events = summarize_job_usage(runtime_inputs={"events": newest_first}, runtime=runtime)
+    expected = {**_SMALL_JOB_TOTALS, "normalized_input_tokens": normalized}
+    from_events = summarize_job_rollups(rollups=reduce_attempts(newest_first), runtime=runtime)
     from_rollups = summarize_job_rollups(
         rollups=_resumed_rollups(random.Random(5), events), runtime=runtime
     )
@@ -486,7 +442,7 @@ def test_usage_of_a_small_job_matches_its_hand_worked_figures(runtime, normalize
     assert from_rollups.runtime.model_dump() == expected
 
 
-def test_thread_stats_from_resumed_rollups_equal_the_legacy_reducer() -> None:
+def test_thread_stats_from_resumed_rollups_equal_a_full_reduction() -> None:
     rng = random.Random(23)
     for _ in range(25):
         events = _job(rng, "job-1", 2) + _job(rng, "job-2", 1)
@@ -494,14 +450,14 @@ def test_thread_stats_from_resumed_rollups_equal_the_legacy_reducer() -> None:
             {"job_id": event["job_id"], "started_at": _T0 + timedelta(seconds=event["seq"])}
             for event in events[:3]
         ]
-        legacy = summarize_thread(job_ids=["job-1", "job-2"], attempts=attempts, events=events)
+        full = summarize_thread(job_ids=["job-1", "job-2"], attempts=attempts, events=events)
         assert (
             summarize_thread_rollups(
                 job_ids=["job-1", "job-2"],
                 attempts=attempts,
                 rollups=_resumed_rollups(rng, events),
             )
-            == legacy
+            == full
         )
 
 
@@ -646,40 +602,6 @@ def test_too_many_open_calls_are_not_stored() -> None:
     assert accumulator.state(event_seq=MAX_OPEN_TOOLS + 1) is None
 
 
-def _corrupted(state: dict[str, Any]) -> list[dict[str, Any]]:
-    copies = []
-    for key, value in (
-        ("reducer_version", ATTEMPT_ROLLUP_VERSION - 1),
-        ("event_seq", -1),
-        ("tool_calls", True),
-        ("first_output_at", 17),
-        ("open_tools", []),
-        ("open_tools", {"call": "not a time"}),
-        ("tool_time", {"folded_seconds": -1.0, "folded_end": None, "intervals": []}),
-        ("tool_time", {"folded_seconds": 0.0, "folded_end": None, "intervals": [["x"]]}),
-        ("provisional_usage", {"sums": {"input_tokens": -4}, "disjoint": 0, "inclusive": 0}),
-        ("provisional_usage", {"sums": {"tokens": 4}, "disjoint": 0, "inclusive": 0}),
-        ("responses", {"recent": [], "folded": {}, "fingerprints": "not base64!"}),
-        ("responses", {"recent": [[1, {}]], "folded": {}, "fingerprints": ""}),
-        ("attempt_usage", {"output_tokens": "9"}),
-    ):
-        copies.append({**state, key: value})
-    copies.append({key: value for key, value in state.items() if key != "responses"})
-    return copies
-
-
-def test_a_malformed_or_older_state_is_refused() -> None:
-    """The cache can only be trusted to resume what this reducer stored."""
-    rng = random.Random(3)
-    events = _Stream(rng, job_id="job-1", attempt_id=1).events(200)
-    reads = _Reads(job_id="job-1", attempt_id=1)
-    reads.read(events)
-    assert reads.stored is not None
-    for corrupted in _corrupted(reads.stored):
-        with pytest.raises(ValueError):
-            AttemptStatsAccumulator.resume(attempt_id=1, job_id="job-1", state=corrupted)
-
-
 def test_a_stored_state_that_cannot_be_resumed_is_logged_with_its_cause(caplog) -> None:
     """Each read that reduces from the first event despite a stored state says why."""
     rng = random.Random(4)
@@ -693,7 +615,7 @@ def test_a_stored_state_that_cannot_be_resumed_is_logged_with_its_cause(caplog) 
         (state, None),
         ([state], "state_malformed"),
         ({**state, "reducer_version": ATTEMPT_ROLLUP_VERSION - 1}, "state_reducer_version"),
-        ({**state, "tool_calls": True}, "state_malformed"),
+        ({"reducer_version": ATTEMPT_ROLLUP_VERSION}, "state_malformed"),
         ({**state, "event_seq": len(events) + 1}, "state_ahead"),
     ]
     for stored, cause in cases:

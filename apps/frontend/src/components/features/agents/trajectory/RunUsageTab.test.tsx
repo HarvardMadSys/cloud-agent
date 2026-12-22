@@ -12,7 +12,6 @@ afterEach(cleanup);
 function usage(runtime: Partial<AgentJobUsageApi['runtime']>): AgentJobUsageApi {
   return {
     runtime: {
-      source: 'runtime',
       input_tokens: null,
       output_tokens: 900,
       cache_read_tokens: null,

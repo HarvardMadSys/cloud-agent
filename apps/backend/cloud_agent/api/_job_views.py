@@ -1,14 +1,4 @@
-"""Owner-facing view construction for the agent surface.
-
-Store rows become API models here and nowhere else: the job response, its
-attempt summaries, the per-attempt resource rollup and the event envelope.
-Split out of the aggregator so the job, thread,
-catalog, workspace and config routers share one definition of what a job looks
-like to its owner.
-
-``_EVENT_PAGE_SIZE`` and ``_SAFE_EVENT_TYPE`` travel with the event envelope:
-the aggregator's SSE writer validates event names against the same pattern.
-"""
+"""Owner-facing view construction for the agent surface: store rows become API models here."""
 
 from __future__ import annotations
 
@@ -17,17 +7,14 @@ from typing import TYPE_CHECKING
 
 from cloud_agent.domain.execution import QUEUED, RUNNING, SUCCEEDED
 from cloud_agent.domain.sandbox_group import GroupState
-from cloud_agent.schemas import (
-    BASE_REF_METADATA_KEY,
-    EVENT_TYPE_PATTERN,
+from cloud_agent.goals.models import GoalView
+from cloud_agent.schemas.events import EVENT_TYPE_PATTERN, AgentJobEvent
+from cloud_agent.schemas.jobs import BASE_REF_METADATA_KEY, AgentJobResponse
+from cloud_agent.schemas.mcp import McpBindingSummary
+from cloud_agent.schemas.messages import AgentPendingMessageAttachment, AgentPendingMessageResponse
+from cloud_agent.schemas.resources import (
     AgentAttemptSummary,
-    AgentJobEvent,
-    AgentJobResponse,
-    AgentPendingMessageAttachment,
-    AgentPendingMessageResponse,
     AttemptResources,
-    GoalView,
-    McpBindingSummary,
     ProcessObservation,
     ToolCallResources,
 )
@@ -38,16 +25,14 @@ from cloud_agent_shared.subscriptions import is_subscription_source
 if TYPE_CHECKING:
     from typing import Any
 
-    from cloud_agent.schemas import NativeForkBlocker
+    from cloud_agent.schemas.jobs import NativeForkBlocker
 
 
 _EVENT_PAGE_SIZE = 500
 
 
-# The schema constrains event_type on the way in, but the SSE writer must be
-# safe on its own: rows written before that constraint existed (or by any
-# future non-HTTP writer) must not be able to break out of the ``event:`` field
-# and inject frames into the owner's stream.
+# The SSE writer validates on its own: a stored event type must not be able to
+# break out of the ``event:`` field and inject frames into the owner's stream.
 _SAFE_EVENT_TYPE = re.compile(EVENT_TYPE_PATTERN)
 
 
@@ -67,12 +52,7 @@ def _attempt_duration_ms(telemetry: dict[str, Any] | None) -> int | None:
 
 
 def _attempt_resources(telemetry: dict[str, Any] | None) -> AttemptResources | None:
-    """Shape the resource rollup, or None when no accounting record was reported.
-
-    A row whose counters are all null is still returned: it carries
-    ``coverage`` and is how a reader learns the turn was not measured, which
-    is a different statement from a turn that used nothing.
-    """
+    """Shape the resource rollup, or None when no accounting record was reported."""
     if not telemetry or telemetry.get("sampler_version") is None:
         return None
     return AttemptResources(
@@ -116,24 +96,13 @@ def _goal_view(goal: dict[str, Any] | None) -> GoalView | None:
 
 
 def mid_turn_input_supported(job: dict[str, Any]) -> bool:
-    """Whether a message can be sent into ``job``'s turn while it runs.
-
-    The host that holds the conversation says so, per runtime, in the
-    capabilities it enrolls with. Whether the turn is running *now* is the
-    caller's question; this one is only whether it could ever take one.
-    """
+    """Whether a message can be sent into ``job``'s turn while it runs."""
     sandbox = job.get("thread_sandbox") or {}
     return sandbox.get("mid_turn_input_capable") is True
 
 
 def _native_state(sandbox: dict[str, Any]) -> Any:
-    """The chat's native session state, as its next follow-up will find it.
-
-    A lost group refuses every follow-up of its chats
-    (``application.follow_ups``), even where a member's own row still reads
-    otherwise, as after the group's checkpoint restores ran out. The owner is
-    shown that, rather than a message box that cannot send.
-    """
+    """The chat's native session state; a lost group refuses every follow-up of its chats."""
     if sandbox.get("state") == GroupState.LOST:
         return "lost"
     return sandbox.get("native_state")
@@ -142,12 +111,8 @@ def _native_state(sandbox: dict[str, Any]) -> Any:
 def native_fork_blocker(job: dict[str, Any], sandbox: dict[str, Any]) -> NativeForkBlocker | None:
     """Why ``job`` is not a Fork anchor now, or None when it is one.
 
-    The turn is an anchor only when every check passes, so ``None`` here is
-    exactly ``native_fork_available``. The first check that fails is the
-    reason the owner is shown beside a Fork control they cannot use, so the
-    checks run in the order an owner can act on: a run still going or a Fork
-    in progress ends by itself, a run that did not succeed can be forked from
-    an earlier one, and the rest say what the turn ran on.
+    The first check that fails is the reason shown, so they run in the order an
+    owner can act on.
     """
     if not sandbox:
         return "workspace"
@@ -157,9 +122,7 @@ def native_fork_blocker(job: dict[str, Any], sandbox: dict[str, Any]) -> NativeF
         return "forking"
     if job.get("state") != SUCCEEDED:
         return "not_succeeded"
-    # An agent with no native fork (Grok Build) is never a Fork anchor, and a
-    # turn on its owner's own subscription is none yet
-    # (application.session_fork.refuse_ineligible_anchor).
+    # A turn on its owner's own subscription is no Fork anchor (session_fork).
     if not runtime_forks(str(job.get("runtime") or "")):
         return "runtime"
     if is_subscription_source(job.get("model_connection_id")):
@@ -222,17 +185,11 @@ def _job_response(
         thread_revision=job.get("thread_revision") or 0,
         detail=job["detail"],
         forked_from_job_id=job.get("fork_source_job_id"),
-        # How this turn came to exist, and what it said about the
-        # conversation's goal: a snapshot that editing the objective later
-        # never rewrites.
         turn_source=job.get("turn_source") or "human",
         goal_round=job.get("goal_round"),
         goal_report_parse=job.get("goal_report_parse"),
         goal_report_outcome=job.get("goal_report_outcome"),
         goal_report_detail=job.get("goal_report_reason") or job.get("goal_report_detail"),
-        goal_repair_round=job.get("goal_repair_round"),
-        # The conversation's *live* goal, on every turn of it, the way
-        # ``title`` is.
         goal=_goal_view(job.get("goal")),
         metadata=metadata or None,
         mcp_bindings=[McpBindingSummary(**entry) for entry in (job.get("mcp_bindings") or [])],
@@ -248,7 +205,6 @@ def _job_response(
         context_status=(telemetry or {}).get("context_status"),
         resident_state=sandbox.get("resident_state"),
         sandbox_id=sandbox.get("sandbox_id"),
-        # Every conversation's sandbox group is shared with its Forks.
         workspace_shared=bool(sandbox),
         native_state=_native_state(sandbox),
         fork_anchor_job_id=sandbox.get("fork_anchor_job_id"),

@@ -47,7 +47,6 @@ async def test_insights_are_the_owners_and_never_cached(app):
     assert read.status_code == 200 and anonymous.status_code == 401
     assert read.headers["cache-control"] == "no-store"
     body = read.json()
-    assert body["focus_areas"][:2] == ["Frontend and UI", "Reliability and debugging"]
     assert [item["id"] for item in body["suggestions"]] == [
         "acceptance-checks",
         "verification",

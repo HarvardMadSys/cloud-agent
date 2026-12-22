@@ -1,63 +1,34 @@
 """A request-body ceiling for the surfaces hosts call.
 
-Hosts reach the control plane through their tunnel, not through the public
-edge, so the edge's body limits never apply to them, and the application has
-no body-size middleware of its own. Without one, the size of a host request is
-whatever the host chooses to send, and every byte is buffered before a schema
-gets to say no.
-
-A route class is the narrowest place to add it. It bounds exactly the routers
-that opt in, it reads the stream itself — so a chunked request with no
-``Content-Length`` is cut off at the limit too — and it refuses before FastAPI
-parses JSON, resolves dependencies or authenticates anything.
+Hosts bypass the public edge and its limits. A route class refuses before FastAPI
+parses JSON or authenticates, chunked requests included.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
-from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
+from cloud_agent.api.errors import error_response
 from cloud_agent_shared.shared_protocol import HOST_REQUEST_BODY_MAX_BYTES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
     from fastapi import Request, Response
-
-#: The largest body a host request may carry: the public edge's limit for its
-#: largest route, an upload. Events are bounded to 256 KiB before a runner
-#: sends them. A heartbeat lists every retained group its host holds, about
-#: 2 KB each, and a host fits as many as this allows into each beat, listing
-#: the rest on the beats that follow.
-MAX_HOST_REQUEST_BODY_BYTES = HOST_REQUEST_BODY_MAX_BYTES
+    from fastapi.responses import JSONResponse
 
 _BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
 
 
 def payload_too_large(limit: int, what: str) -> JSONResponse:
     """The fixed 413 answer, which repeats nothing the caller sent."""
-    return JSONResponse(
-        status_code=413,
-        content={
-            "detail": {
-                "error": {
-                    "type": "payload_too_large",
-                    "message": f"{what} is limited to {limit} bytes.",
-                }
-            }
-        },
-        headers={"Cache-Control": "no-store"},
-    )
+    return error_response(413, "payload_too_large", f"{what} is limited to {limit} bytes.")
 
 
 async def read_bounded_body(request: Request, limit: int) -> bytes | None:
-    """Return the whole body, or ``None`` as soon as it passes ``limit`` bytes.
-
-    Stops reading at the chunk that crosses the limit rather than draining the
-    rest, so an oversized upload costs at most ``limit`` bytes of memory.
-    """
+    """The whole body, or ``None`` once it passes ``limit`` bytes, reading no further."""
     chunks: list[bytes] = []
     size = 0
     async for chunk in request.stream():
@@ -69,23 +40,19 @@ async def read_bounded_body(request: Request, limit: int) -> bytes | None:
 
 
 class HostBodyLimitRoute(APIRoute):
-    """Refuse a request body larger than :attr:`max_body_bytes` before parsing."""
-
-    max_body_bytes: ClassVar[int] = MAX_HOST_REQUEST_BODY_BYTES
+    """Refuse a request body larger than ``HOST_REQUEST_BODY_MAX_BYTES`` before parsing."""
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
-        """Wrap routes that take a body; leave the others exactly as they were."""
+        """Wrap routes that take a body."""
         handler = super().get_route_handler()
         if not (self.methods or set()) & _BODY_METHODS:
             return handler
-        limit = self.max_body_bytes
 
         async def bounded_handler(request: Request) -> Response:
-            body = await read_bounded_body(request, limit)
+            body = await read_bounded_body(request, HOST_REQUEST_BODY_MAX_BYTES)
             if body is None:
-                return payload_too_large(limit, "A host request body")
-            # Request.body() reads this same cache; hand FastAPI the bytes
-            # accepted above rather than asking it to consume the stream again.
+                return payload_too_large(HOST_REQUEST_BODY_MAX_BYTES, "A host request body")
+            # Request.body() reads this cache; the stream is already consumed.
             request._body = body
             return await handler(request)
 

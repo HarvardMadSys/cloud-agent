@@ -1,53 +1,27 @@
 """Derive one attempt's context profile from its stored event ledger.
 
-A *context profile* says how large each model request's input was, when the
-CLI compacted its context, and roughly what the stored conversation content
-weighs. Like :mod:`cloud_agent.domain.thread_stats` it adds no measurement of its own:
-it reads rows the platform already writes, so a conversation that ran before
-this module existed has the profile its runtime's events allow.
+It adds no measurement of its own. *Prompt tokens* is a request's whole input
+(uncached + cache read + cache write): the size of the context the model was given
+at that request, never the live occupancy of the CLI's window, which no pinned CLI
+streams. A window is kept only when a CLI reported it, and a compaction is only one
+the CLI reported: a falling request size is not one. Content and prefix sizes are
+estimates from character counts, an undercount where a preview was clipped.
 
-Four kinds of number are kept apart, because they answer different questions:
+What each runtime reports:
 
-- **Request usage** is what the CLI relayed from the provider for one request:
-  uncached input, cache reads, cache writes and output.
-- **Prompt tokens** is that request's whole input (uncached + cache read +
-  cache write). It is the size of the context the model was given at that
-  request. The latest one is the *latest observed* context, never the live
-  occupancy of the CLI's window, which no pinned CLI streams.
-- **Context window** is the capacity a CLI reported for the model. It is kept
-  only when reported; a percentage is never formed from a guess.
-- **Content estimate** is stored conversation text priced at four characters
-  per token (the reference plugin's density). It is an estimate and, where a
-  preview was clipped, an undercount.
-- **Request prefixes** are what the member's request meter measured the
-  attempt's requests sending ahead of the conversation -- the system prompt
-  and the tool schemas -- one per distinct prefix, from ``request_prefix``
-  lifecycle events (``cloud_agent_shared.request_prefix``). Estimates too,
-  from character counts; the platform stores neither text.
-
-A compaction is only ever a compaction the CLI reported. A falling request size
-is not one, and nothing here turns a drop into a compaction.
-
-Each runtime reports these differently; the readers below are per protocol:
-
-- Claude Code: ``usage`` + ``usage_id`` on assistant block events (one response
-  repeats its usage on each block), ``compact_boundary`` lifecycle events, and
-  ``context_windows`` on the result (collected since context insights).
-- Codex: the app-server's ``thread/tokenUsage/updated`` notifications, stored
-  whole as raw events, whose ``last`` is the latest request and which name the
-  model's context window; ``contextCompaction`` items.
-- pi: one ``usage`` event per assistant message, and ``compact_boundary``
-  lifecycle events for completed compactions (collected since context
-  insights).
-- OpenCode and Kilo: ``step-finish`` parts and ``session.compacted`` events in
-  the bridge's stored raw lines.
+- Claude Code: ``usage`` + ``usage_id`` on assistant block events (repeated on each
+  block of a response), ``compact_boundary``, and ``context_windows`` on the result.
+- Codex: ``thread/tokenUsage/updated`` raw events, whose ``last`` is the latest
+  request and which name the window; ``contextCompaction`` items.
+- pi: one ``usage`` event per assistant message, and ``compact_boundary``.
+- OpenCode and Kilo: ``step-finish`` parts and ``session.compacted`` raw events.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime
 from typing import Any, Literal
 
@@ -59,12 +33,10 @@ from cloud_agent.context.context_running import (
 )
 from cloud_agent_shared.text_tokens import ESTIMATE_BASIS, estimate_from_counts
 
-#: Rollups name their reducer; a semantic change bumps it so every stored
-#: profile is rebuilt from the ledger instead of being served stale.
+#: A semantic change bumps this so every stored profile is rebuilt from the ledger.
 CONTEXT_PROFILE_VERSION = 7
-#: Request points one attempt keeps. Past it, the first and last halves are
-#: kept and the number left out is recorded; peaks and counts still see every
-#: request.
+#: Request points one attempt keeps: past it, the first and last halves. Peaks and
+#: counts still see every request.
 MAX_ATTEMPT_POINTS = 2_000
 #: Compactions one attempt keeps in detail. Counted beyond that.
 MAX_ATTEMPT_COMPACTIONS = 200
@@ -98,22 +70,20 @@ CONTENT_CATEGORIES: tuple[ContentCategory, ...] = (
     "injected",
     "skills",
 )
-#: A Claude block's kind, for its streaming time (``block_ms``).
+#: A Claude block's kind, for its streaming time.
 _BLOCK_KIND = {"thinking": "reasoning", "message": "text", "tool_use": "toolarg"}
 #: Lifecycle phases whose stored text the conversation carries forward.
 _CARRIED_PHASES: dict[str, ContentCategory] = {
     "compaction_summary": "compaction_summary",
     "context_injection": "injected",
 }
-#: Claude Code's plan-mode tools: entering and leaving it are context events.
 _PLAN_TOOLS = {"EnterPlanMode": "plan_entered", "ExitPlanMode": "plan_exit_requested"}
 _CONTENT_EVENT: dict[str, ContentCategory] = {
     "message": "assistant",
     "thinking": "reasoning",
     "tool_use": "tool_calls",
     "tool_result": "tool_results",
-    # Messages the owner sent while the turn ran; the turn's own prompt is
-    # the job's, counted from ``task_prompt``.
+    # Sent while the turn ran; the turn's own prompt is the job's ``task_prompt``.
     "user_message": "user_messages",
 }
 CompactionSource = Literal[
@@ -148,7 +118,7 @@ def _iso(value: datetime | str | None) -> str | None:
 
 @dataclass
 class _Request:
-    """One model request, before it is written into the profile."""
+    """One model request, in the order a stored profile's point holds its fields."""
 
     seq: int
     event_id: int | None
@@ -169,21 +139,7 @@ class _Request:
 
     def point(self) -> list[Any]:
         """The compact array a stored profile holds per request."""
-        return [
-            self.seq,
-            self.event_id,
-            self.at,
-            self.prompt,
-            self.cache_read,
-            self.cache_write,
-            self.uncached,
-            self.output,
-            self.window,
-            self.model,
-            self.categories,
-            self.compacted,
-            self.usage_id,
-        ]
+        return [getattr(self, field.name) for field in fields(self)]
 
 
 #: The fields of a stored request point, in order.
@@ -253,7 +209,6 @@ class _Compaction:
 
 
 def _report_fields(report: Any) -> dict[str, Any]:
-    """Read the trigger and sizes from a stored ``compaction`` report."""
     if not isinstance(report, Mapping):
         return {}
     trigger = report.get("trigger")
@@ -265,12 +220,7 @@ def _report_fields(report: Any) -> dict[str, Any]:
 
 
 class ContextProfileAccumulator:
-    """Reduce one attempt's events, added in ledger sequence order.
-
-    Only what can cross a page boundary is retained: the requests and
-    compactions found so far, per-request identities for deduplication, and
-    per-category character counts.
-    """
+    """Reduce one attempt's events, added in ledger sequence order."""
 
     def __init__(self, *, attempt_id: int, job_id: str) -> None:
         self.attempt_id = attempt_id
@@ -294,26 +244,21 @@ class ContextProfileAccumulator:
         #: Recorded content per category: chars, its ASCII and CJK counts, items.
         self._content = {category: [0, 0, 0, 0] for category in CONTENT_CATEGORIES}
         self.truncated = False
-        #: Content before each request, and the attempt's timing.
         self._running = RunningContent()
         self._timing = RunningTiming()
-        #: Streaming time of the main agent's Claude blocks, by kind: ms, blocks.
+        #: Streaming time of the main agent's Claude blocks: ms, blocks.
         self._blocks = {"reasoning": [0, 0], "text": [0, 0], "toolarg": [0, 0]}
         #: The main agent's last call was ``Skill``: injected text is its body.
         self._after_skill = False
-        #: Context events found so far (see ``cloud_agent.context.context_events``).
         self._events: list[dict[str, Any]] = []
         self._events_seen = 0
         #: The CLI's own context snapshots of this attempt, without entries.
         self._snapshots: list[dict[str, Any]] = []
         self._snapshot_window: int | None = None
-        #: What the attempt's requests sent ahead of the conversation, by
-        #: prefix, without the tools' names (those stay on the event).
+        #: Distinct request prefixes, without the tools' names (those stay on the event).
         self._prefixes: list[dict[str, Any]] = []
         self._prefix_fingerprints: set[str] = set()
         self._prefixes_seen = 0
-
-    # -- entry -------------------------------------------------------------
 
     def extend(self, events: Iterable[Mapping[str, Any]]) -> None:
         """Fold a page of events into the attempt."""
@@ -364,8 +309,6 @@ class ContextProfileAccumulator:
         if event_type == "tool_use" and tool in _PLAN_TOOLS:
             self._event(meta, kind="mode", source="claude_plan_tool", mode=_PLAN_TOOLS[tool])
 
-    # -- requests ----------------------------------------------------------
-
     def _record(self, request: _Request, *, subagent: bool, after_output: bool = True) -> None:
         if subagent:
             self.subagent_requests += 1
@@ -402,7 +345,7 @@ class ContextProfileAccumulator:
                 known.output = max(known.output or 0, output)
             return
         prompt, read, write, uncached = parts
-        request = _Request(meta[0], meta[1], meta[2], prompt, read, write, uncached, output)
+        request = _Request(*meta, prompt, read, write, uncached, output)
         if key:
             self._by_usage_id[key] = request
         if isinstance(usage_id, str) and usage_id:
@@ -425,9 +368,7 @@ class ContextProfileAccumulator:
         model = payload.get("model")
         self._record(
             _Request(
-                meta[0],
-                meta[1],
-                meta[2],
+                *meta,
                 prompt,
                 read,
                 write,
@@ -457,8 +398,7 @@ class ContextProfileAccumulator:
             json.dumps(last, sort_keys=True),
         )
         if identity == self._last_codex:
-            # Codex resends the same totals without a new request (for one, on
-            # a rate-limit update); only a changed total is another request.
+            # Codex resends the same totals without a new request (on a rate-limit update).
             return
         self._last_codex = identity
         prompt = _count(last.get("inputTokens"))
@@ -472,9 +412,7 @@ class ContextProfileAccumulator:
         cache_parts = (read or 0) + (write or 0)
         self._record(
             _Request(
-                meta[0],
-                meta[1],
-                meta[2],
+                *meta,
                 prompt,
                 read,
                 write,
@@ -510,11 +448,9 @@ class ContextProfileAccumulator:
         if output is not None and reasoning is not None:
             output += reasoning
         self._record(
-            _Request(meta[0], meta[1], meta[2], prompt, read, write, uncached, output),
+            _Request(*meta, prompt, read, write, uncached, output),
             subagent=False,
         )
-
-    # -- compactions and windows --------------------------------------------
 
     def _compacted(self, compaction: _Compaction) -> None:
         self._compactions.append(compaction)
@@ -574,8 +510,7 @@ class ContextProfileAccumulator:
         elif phase == "request_prefix":
             self._prefix(payload.get("prefix"), meta)
         elif phase == "compact_boundary":
-            # Claude Code's own boundary, and pi's completed compaction (which
-            # says ``completed`` alongside); either is a compaction that happened.
+            # Claude Code's own boundary, or pi's compaction, which says ``completed``.
             completed = payload.get("completed")
             self._compacted(
                 _Compaction(
@@ -646,8 +581,6 @@ class ContextProfileAccumulator:
             }
         )
 
-    # -- raw protocol rows ---------------------------------------------------
-
     def _raw(
         self,
         payload: Mapping[str, Any],
@@ -687,7 +620,6 @@ class ContextProfileAccumulator:
                 return
             self._compaction_items.add(item_id)
             if turn and turn in self._codex_compacted_turns:
-                # The deprecated notification already stood for this one.
                 self._drop_codex_thread_compacted(turn)
             self._compacted(_Compaction(*meta, source="codex_context_compaction", turn_key=turn))
             return
@@ -712,7 +644,7 @@ class ContextProfileAccumulator:
         try:
             line = json.loads(text)
         except ValueError:
-            # Clipped at 4000 characters when stored: not an observation.
+            # Clipped when stored: not an observation.
             self.unparsed_raw += 1
             return
         event = line.get("event") if isinstance(line, Mapping) else None
@@ -737,8 +669,6 @@ class ContextProfileAccumulator:
                 )
             )
             self._opencode_trigger = None
-
-    # -- events --------------------------------------------------------------
 
     def _event(self, meta: tuple[int, int | None, str | None], **fields: Any) -> None:
         """Note one context event, bounded; the rest are counted."""
@@ -791,8 +721,6 @@ class ContextProfileAccumulator:
             self._blocks[kind][0] += value
             self._blocks[kind][1] += 1
 
-    # -- content -------------------------------------------------------------
-
     def _add_content(
         self, category: ContentCategory, payload: Mapping[str, Any], *, chars_key: str = "chars"
     ) -> None:
@@ -806,8 +734,6 @@ class ContextProfileAccumulator:
             known[3] += 1
         if payload.get("truncated") is True:
             self.truncated = True
-
-    # -- result ----------------------------------------------------------------
 
     def finish(self) -> dict[str, Any]:
         """The attempt's stored profile and its sortable summary columns."""
@@ -845,7 +771,7 @@ class ContextProfileAccumulator:
                 },
                 "truncated": self.truncated,
             },
-            # What the next turn starts from (``cloud_agent.context.context_dashboard``).
+            # What the next turn starts from.
             "content_tail": {
                 "categories": dict(zip(POINT_CATEGORIES, self._running.local, strict=True)),
                 "compacted": self._running.compacted,
@@ -867,9 +793,8 @@ class ContextProfileAccumulator:
                 "compactions": len(completed),
                 "compacted_after_latest": compacted_after,
             },
-            # What the provider reported for every request, summed: each
-            # request resends what the conversation kept, so this measures
-            # per-request exposure, never the conversation's size.
+            # Summed over requests, each of which resends what the conversation
+            # kept: per-request exposure, never the conversation's size.
             "totals": {
                 "main": _totals(requests),
                 "subagent": _totals(self._subagent_list),
@@ -896,17 +821,6 @@ class ContextProfileAccumulator:
         return self._snapshot_window if not self.windows else None
 
 
-#: The summed request sizes a profile's ``totals`` holds.
-TOTAL_FIELDS = (
-    "requests",
-    "prompt_tokens",
-    "cache_read_tokens",
-    "cache_write_tokens",
-    "output_tokens",
-    "output_unreported",
-)
-
-
 def _totals(requests: list[_Request]) -> dict[str, int]:
     """Every request's reported sizes summed; an unreported output is counted apart."""
     return {
@@ -927,12 +841,9 @@ def _bounded(requests: list[_Request]) -> tuple[list[_Request], int]:
 
 
 def main_prefix(profile: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
-    """The prefix the conversation's own agent sent in this attempt, when one was measured.
+    """The prefix of the conversation's own agent: the first that offers tools, else the first.
 
-    The first that offers tools: a turn starts with the agent answering its
-    prompt, and what comes before or beside it -- a title or a summary, which
-    offer none -- or after it -- a delegated agent's own prefix -- is not the
-    conversation's. Without any that offers tools, the first.
+    Titles and summaries offer no tools, and a delegated agent's prefix comes later.
     """
     prefixes = [p for p in (profile or {}).get("prefixes") or [] if isinstance(p, Mapping)]
     return next((p for p in prefixes if p.get("tool_count")), prefixes[0] if prefixes else None)

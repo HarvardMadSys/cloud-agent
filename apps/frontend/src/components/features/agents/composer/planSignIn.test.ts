@@ -31,7 +31,6 @@ const KEPT = {
   runtime: 'codex',
   agent: 'Codex',
   account: 'ChatGPT',
-  kept_at: '2026-12-19T10:00:00Z',
 };
 
 beforeEach(() => {

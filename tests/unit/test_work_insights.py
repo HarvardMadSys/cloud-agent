@@ -5,7 +5,7 @@ from __future__ import annotations
 from cloud_agent.insights.work_insights import ACTIVITY_LIMIT, build_insights
 
 
-def test_english_requests_produce_focus_areas_and_suggestions():
+def test_english_requests_produce_suggestions():
     insights = build_insights(
         "alice",
         [
@@ -15,8 +15,6 @@ def test_english_requests_produce_focus_areas_and_suggestions():
             "Review PR 612",
         ],
     )
-    assert insights.focus_areas[0] == "Reliability and debugging"
-    assert "Testing" in insights.focus_areas
     assert [suggestion.id for suggestion in insights.suggestions] == [
         "acceptance-checks",
         "verification",
@@ -48,7 +46,7 @@ def test_each_suggestion_gives_its_count_and_says_one_in_the_singular():
 
 def test_quoted_text_and_code_never_count():
     insights = build_insights("alice", ["> fix the crash\n```\nfix bug test\n```"])
-    assert insights.focus_areas == [] and insights.suggestions == []
+    assert insights.suggestions == []
 
 
 def test_the_avatar_keeps_its_companion_and_reflects_recent_work():

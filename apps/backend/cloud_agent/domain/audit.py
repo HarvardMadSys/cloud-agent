@@ -1,21 +1,9 @@
 """The admin audit trail's vocabulary: who acted, on what, and with what result.
 
-Every action the trail records is declared once, in :data:`ACTIONS`: the filter
-it belongs to, whether it changed something or read someone's data, what it
-acted on, and whether its result arrives later. A writer passes only what it
-knows — the action, its actor, the affected user and the details — and
-:func:`attribute` answers the rest, so a new action is one entry here rather
-than a convention every writer has to repeat. The Audit log's filters, its
-sentences and its outcome all read the same entry.
-
-Who acted is not declared here. ``actor_id`` has one shape for every writer
-(``admin:<account id>``, ``self:<account id>``, ``token:<token id>``,
-``admin-token``, a worker's name), and the database derives the kind from it in
-the generated column ``actor_type``, so every row is classified by one rule,
-whichever control plane wrote it.
-
-Operators read the trail as "Reading a task's recorded events" in
-``docs/developer/operations.md`` describes.
+Every action is declared once, in :data:`ACTIONS`; a writer passes what it knows and
+:func:`attribute` answers the rest. ``actor_id`` has one shape for every writer (``admin:<account
+id>``, ``self:<account id>``, ``token:<token id>``, ``admin-token``, a worker's name), from which
+the database generates ``actor_type``.
 """
 
 from __future__ import annotations
@@ -27,20 +15,13 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from typing import Any
 
-#: Who can act. ``admin`` is an administrator's session, ``named_token`` a
-#: named admin token, which an administrator owns, ``user`` an account acting
-#: on itself and ``anonymous`` a request with no account (sign-up, a password
-#: reset); ``break_glass`` is access that belongs to no account — the shared
-#: ``ADMIN_TOKEN``, first-run setup, the bootstrap command; ``service`` a named
-#: automation; ``system`` the control plane acting on its own policy.
+#: Who can act. ``break_glass`` is access that belongs to no account: the shared ``ADMIN_TOKEN``,
+#: first-run setup, the bootstrap command.
 ActorType = Literal["admin", "named_token", "break_glass", "service", "system", "user", "anonymous"]
 
-#: The actors the Audit log shows unless asked for everything: people, and the
-#: admin tokens they own. A use of break-glass access is always worth a look,
-#: so it is never hidden.
+#: The actors the Audit log shows unless asked for everything.
 PEOPLE: tuple[ActorType, ...] = ("admin", "named_token", "break_glass")
 
-#: The prefix of a named admin token's actor: ``token:<token id>``.
 NAMED_TOKEN_ACTOR = "token:"
 
 AuditCategory = Literal[
@@ -54,13 +35,11 @@ AuditCategory = Literal[
     "admin_access",
 ]
 
-#: ``change`` altered the platform or someone else's account or data;
-#: ``access`` opened someone's data to the actor; ``self_service`` is an
-#: account changing itself.
+#: ``access`` opened someone's data to the actor; ``self_service`` is an account changing itself.
 AuditKind = Literal["change", "access", "self_service"]
 
-#: What the request did. ``requested`` was accepted and runs later; its final
-#: result is :data:`FinalOutcome`. ``refused`` and ``replayed`` changed nothing.
+#: ``requested`` runs later and ends in a :data:`FinalOutcome`; ``refused`` and ``replayed`` changed
+#: nothing.
 Outcome = Literal["applied", "requested", "refused", "failed", "replayed"]
 FinalOutcome = Literal["applied", "failed", "cancelled"]
 
@@ -72,20 +51,9 @@ ALL = "all"
 class AuditAction:
     """One recorded action and how its row is read.
 
-    Attributes:
-        name: The dotted action name stored in the row.
-        category: The Audit log filter that shows it.
-        target_type: What it acts on (``account``, ``host``, ``sandbox`` ...).
-        target_key: The ``details`` key holding the target's id. ``None`` for
-            an account action, whose target is the affected user, or for one
-            with a :attr:`fixed_target`.
-        fixed_target: The target id of an action that always acts on the same
-            thing, such as the application settings.
-        kind: ``change``, ``access`` or ``self_service``.
-        correlation_key: The ``details`` key naming the operation or request
-            whose result arrives later, when there is one.
-        asynchronous: Recorded when accepted rather than when done: its
-            outcome is ``requested`` and the result is reported separately.
+    ``target_key`` and ``correlation_key`` are the ``details`` keys holding the target's id and the
+    later operation's; ``fixed_target`` is the target of an action that always acts on the same
+    thing. An ``asynchronous`` action is recorded when accepted, its outcome ``requested``.
     """
 
     name: str
@@ -139,7 +107,7 @@ def _sandbox(name: str, *, correlated: bool = False) -> AuditAction:
 
 
 _DECLARED: tuple[AuditAction, ...] = (
-    # Administrators deciding about an account (domain.accounts.AdminAction).
+    # Administrators deciding about an account.
     *(
         _account(name)
         for name in (
@@ -181,7 +149,6 @@ _DECLARED: tuple[AuditAction, ...] = (
     AuditAction("agent.local_broadcast.cancel", "accounts", "broadcast", "broadcast_id"),
     AuditAction("agent.local_signup_domain.add", "access_control", "signup_domain", "domain"),
     AuditAction("agent.local_signup_domain.remove", "access_control", "signup_domain", "domain"),
-    # Settings, the deployment's and one server's.
     _setting("agent.settings.update", "application"),
     _setting("agent.host_settings.set", "host_defaults"),
     _setting("agent.sandbox_archive_settings.set", "sandbox_archive"),
@@ -194,7 +161,6 @@ _DECLARED: tuple[AuditAction, ...] = (
     AuditAction("agent.runtime_version.set", "settings", "runtime", "runtime"),
     AuditAction("agent.runtime_version.upgrade", "settings", "runtime", "runtime"),
     _host("set_settings", category="settings"),
-    # Models the deployment provides.
     *(
         _provided(name)
         for name in (
@@ -206,8 +172,7 @@ _DECLARED: tuple[AuditAction, ...] = (
             "delete",
         )
     ),
-    # Servers in the pool.
-    # Placement: no host named means "any available server".
+    # No host named means "any available server".
     AuditAction("agent.runner_host.set_active", "servers", "host", "new_host", fixed_target="any"),
     _host("drain"),
     _host("undrain"),
@@ -234,14 +199,12 @@ _DECLARED: tuple[AuditAction, ...] = (
     _compute("operation.cancel", "compute_operation", "operation_id", correlated=True),
     _compute("operation.resolve", "compute_operation", "operation_id", correlated=True),
     _compute("operation.confirm_absent", "compute_operation", "operation_id", correlated=True),
-    # Sandboxes, across owners.
     _sandbox("archive"),
     _sandbox("restore"),
     _sandbox("stop"),
     _sandbox("delete.requested", correlated=True),
     _sandbox("delete.retry_resumed", correlated=True),
-    # Admin access: named admin tokens, and uses of the shared ADMIN_TOKEN,
-    # one row per source address per hour (domain.admin_tokens).
+    # ``shared_use`` is one row per client per hour (domain.admin_tokens).
     AuditAction("agent.admin_token.create", "admin_access", "admin_token", "token_id"),
     AuditAction("agent.admin_token.revoke", "admin_access", "admin_token", "token_id"),
     AuditAction(
@@ -251,7 +214,6 @@ _DECLARED: tuple[AuditAction, ...] = (
         fixed_target="shared",
         kind="access",
     ),
-    # Measurements.
     AuditAction("agent.profiling.start", "measurements", "measurement", fixed_target="operations"),
     AuditAction("agent.profiling.stop", "measurements", "measurement", fixed_target="operations"),
     # Someone else's data, opened to the actor.
@@ -285,29 +247,20 @@ ACTIONS: dict[str, AuditAction] = {action.name: action for action in _DECLARED}
 if len(ACTIONS) != len(_DECLARED):  # pragma: no cover - a declaration typo
     raise RuntimeError("an audit action is declared twice")
 
-#: The actions the admin Overview lists as recent sensitive events. They take
-#: access away or give it back, delete, change a role, change who may sign up
-#: or how the deployment runs, remove a server, or change a server's lease
-#: policy. Routine work stays on the Audit log only: approving or rejecting an
-#: application (the Overview counts pending ones), notes, broadcasts, sandbox
-#: and measurement controls, and reads of stored data (its "Data access"
-#: filter).
+#: The actions the admin Overview lists as recent sensitive events; routine work stays on the Audit
+#: log only.
 SENSITIVE_ACTIONS: tuple[str, ...] = (
-    # Suspensions and withdrawn access, and their reversal.
     "agent.local_account.suspend",
     "agent.local_account.restore",
     "agent.local_account.revoke",
     "agent.local_account.resume",
-    # Deletions.
     "agent.local_account.delete",
     "agent.local_account.erase",
     "agent.local_login_events.purge",
-    # Roles.
     "agent.local_account.grant_admin",
     "agent.local_account.revoke_admin",
     "agent.local_account.setup_admin",
     "agent.local_account.transfer_team",
-    # Who may sign up.
     "agent.local_signup_domain.add",
     "agent.local_signup_domain.remove",
     # Settings: every action the Audit log files under Settings.
@@ -329,7 +282,6 @@ SENSITIVE_ACTIONS: tuple[str, ...] = (
     "agent.operator_model_connection.enable",
     "agent.operator_model_connection.disable",
     "agent.operator_model_connection.delete",
-    # Servers removed, and the lease policy.
     "agent.runner_host.remove",
     "agent.runner_host.forget",
     "agent.compute.server.remove",
@@ -382,12 +334,7 @@ def _text(value: Any) -> str | None:
 
 
 def outcome_of(action: AuditAction | None, *, success: bool, details: Mapping[str, Any]) -> Outcome:
-    """The outcome a row records.
-
-    A measurement Start or Stop names its own (``refused``, ``replayed``);
-    otherwise a failure is ``failed``, an action whose work runs later is
-    ``requested``, and anything else ``applied``.
-    """
+    """The outcome a row records; a measurement Start or Stop names its own."""
     recorded = details.get("outcome")
     if recorded in ("refused", "replayed"):
         return recorded
@@ -407,8 +354,7 @@ def attribute(
 ) -> Attribution:
     """What the row for ``name`` acted on, its correlation and its outcome.
 
-    An action nobody declared still gets a row: its target reads as
-    ``unknown``, because losing the record would be worse than misfiling it.
+    An action nobody declared still gets a row, its target ``unknown``.
     """
     details = details or {}
     action = audit_action(name)
@@ -430,25 +376,3 @@ def attribute(
         correlation,
         outcome_of(action, success=success, details=details),
     )
-
-
-__all__ = [
-    "ACTIONS",
-    "ALL",
-    "NAMED_TOKEN_ACTOR",
-    "PEOPLE",
-    "SENSITIVE_ACTIONS",
-    "ActorType",
-    "Attribution",
-    "AuditAction",
-    "AuditCategory",
-    "AuditKind",
-    "FinalOutcome",
-    "Outcome",
-    "actions_in",
-    "actor_account_id",
-    "actor_token_id",
-    "attribute",
-    "audit_action",
-    "outcome_of",
-]

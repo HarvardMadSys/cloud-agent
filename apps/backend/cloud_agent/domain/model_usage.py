@@ -1,33 +1,10 @@
 """What a model request used, read from the provider's own answer, or estimated.
 
-Each of the three inference APIs an agent CLI speaks reports the tokens a
-request used in the answer itself: a ``usage`` record in a plain JSON answer,
-and in a stream the last events before it ends. :class:`UsageReader` is fed
-an answer's bytes as they go by and keeps that record, and the size of the
-text the answer produced on the way. It keeps nothing else of the answer: one
-unfinished line of an event stream, or a plain JSON answer up to a bound,
-held only until it has been read.
-
-Pure rules, no I/O. The three shapes:
-
-- **Chat Completions**: ``usage`` on the body, or on a chunk of the stream.
-  ``prompt_tokens`` counts every input token, the cached ones included.
-- **Responses**: ``usage`` on the body, or on the ``response`` of the event
-  that ends the stream. ``input_tokens`` likewise counts cached tokens.
-- **Messages**: ``usage`` on the body; in a stream the input side arrives on
-  ``message_start`` and the output count on ``message_delta``.
-  ``input_tokens`` there is what was *not* served from or written to the
-  cache, and the two cache counts stand beside it.
-
-**Estimates.** An answer that names no usage, or is cut short before it does,
-is charged by estimate, the way an inference gateway bills a stream its
-client closed (hybridInference's ``StreamSession._cancelled_usage``): the
-request's text as input, and the text the answer produced so far as output.
-Text is one token per four bytes, the gateway's own fallback when it has no
-tokenizer; an image, an audio clip or a video is a flat number of tokens,
-never the size of its bytes.
-
-See "Provided models" in ``docs/developer/operations.md``.
+Chat Completions' and Responses' input counts include cached tokens; Messages' ``input_tokens``
+excludes them, and arrives on ``message_start`` with the output on ``message_delta``. An answer that
+names no usage, or is cut short before it does, is charged by estimate as the gateway bills a stream
+its client closed: the request's text as input and the text produced so far as output. See "Provided
+models" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations
@@ -41,16 +18,13 @@ CHAT = "chat"
 RESPONSES = "responses"
 MESSAGES = "messages"
 
-#: The longest event line, and the largest plain JSON answer, kept to be read.
-#: The event that ends a Responses stream carries the whole response; anything
-#: longer than this is passed on unread and its request is charged by estimate.
+#: The longest event line, or plain JSON answer, kept to be read. The event that ends a Responses
+#: stream carries the whole response; anything longer is passed on unread and estimated.
 MAX_READ_BYTES = 8 * 1024 * 1024
 
-#: Bytes of text taken as one token when no count is to be had.
 BYTES_PER_ESTIMATED_TOKEN = 4
-#: What one media block of a request is taken to be in input tokens, as the
-#: gateway estimates them (``serving.utils.tokens``): a flat amount per image,
-#: audio clip and video, whatever the size of its bytes.
+#: What one media block is taken to be in input tokens, whatever its size, as the gateway estimates
+#: them (``serving.utils.tokens``).
 IMAGE_TOKEN_ESTIMATE = 85
 AUDIO_TOKEN_ESTIMATE = 200
 VIDEO_TOKEN_ESTIMATE = 1000
@@ -64,15 +38,13 @@ _MEDIA_BLOCKS = {
     "video": VIDEO_TOKEN_ESTIMATE,
     "input_video": VIDEO_TOKEN_ESTIMATE,
 }
-#: A string at least this long with no whitespace in it is a file in base64,
-#: not text. Outside a media block it is taken to be an image.
+#: A string at least this long with no whitespace is a file in base64, taken to be an image.
 _EMBEDDED_MIN_CHARS = 4096
 
-#: The events that end a Responses stream. Each carries the response, with its usage.
+#: The events that end a Responses stream, each carrying the response's usage.
 _RESPONSE_ENDS = frozenset({"response.completed", "response.incomplete", "response.failed"})
-#: What a Chat Completions delta writes as output text.
+#: What each API writes as output text.
 _CHAT_DELTA_TEXT = ("content", "reasoning_content", "reasoning", "refusal")
-#: What a Messages ``content_block_delta`` writes as output text.
 _MESSAGES_DELTA_TEXT = ("text", "thinking", "partial_json")
 
 
@@ -82,9 +54,8 @@ class TokenUsage:
 
     #: Every input token, the cached ones included.
     prompt: int = 0
-    #: Of ``prompt``: tokens the provider read from its prompt cache.
+    #: Of ``prompt``: tokens read from, and written to, the provider's prompt cache.
     cache_read: int = 0
-    #: Of ``prompt``: tokens the provider wrote to its prompt cache.
     cache_write: int = 0
     #: Output tokens, reasoning included.
     output: int = 0
@@ -93,10 +64,8 @@ class TokenUsage:
 def billable_output(*, prompt: int, completion: int, reasoning: int, total: int | None) -> int:
     """The output tokens to charge for.
 
-    Providers disagree on whether an answer's completion count includes its
-    reasoning tokens. Where the total shows that it does, reasoning is not
-    added a second time; where the total is absent or says otherwise, it is
-    added, which is the dearer reading. The gateway's rule
+    Providers disagree on whether a completion count includes reasoning. Unless the total shows that
+    it does, reasoning is added: the gateway's rule
     (``serving.storage.utils.billable_output_tokens``).
     """
     if reasoning <= 0:
@@ -112,14 +81,9 @@ def estimated_text_tokens(text_bytes: int) -> int:
 
 
 def estimated_prompt_tokens(document: Any) -> int:
-    """The input tokens a request is taken to be, from its decoded JSON body.
+    """The input tokens a request is taken to be, from its decoded JSON body: text and media.
 
-    The text in it, keys and string values alike, and a flat amount for each
-    image, audio clip or video, whether in a block of that type or as a file
-    in base64 elsewhere. Counting a body's raw bytes would take a
-    conversation's screenshots for megabytes of text. An estimate for when the
-    provider's own count is not to be had, not a tokenizer: it knows nothing
-    of a model's vocabulary or of what the provider served from its cache.
+    Counting raw bytes would take a conversation's screenshots for megabytes of text.
     """
     text = media = 0
     pending = [document]
@@ -156,7 +120,6 @@ def _embedded_file(value: str) -> bool:
 
 
 def _count(value: Any) -> int | None:
-    """A token count as a provider wrote it, or ``None`` when it is not one."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -167,7 +130,6 @@ def _count(value: Any) -> int | None:
 
 
 def _first(*values: Any) -> int | None:
-    """The first of ``values`` that is a token count."""
     for value in values:
         count = _count(value)
         if count is not None:
@@ -183,24 +145,19 @@ def _details(usage: dict[str, Any], name: str) -> dict[str, Any]:
 class UsageReader:
     """Find the usage record of one answer as its bytes go by.
 
-    ``api`` is the inference API the request was made on. An answer in a
-    content encoding other than identity is not read: the relay asks every
-    provider for none, and one that compresses anyway is charged by estimate.
-
-    Reading never fails the answer it reads. Whatever an answer holds, the
-    worst that follows is that it names no usage.
+    An answer in a content encoding other than identity is not read. Reading never fails the answer:
+    the worst that follows is that it names no usage.
     """
 
     def __init__(self, api: str, *, content_type: str = "", content_encoding: str = "") -> None:
-        """Start reading an answer with these headers."""
         self._api = api
         self._readable = content_encoding.strip().lower() in ("", "identity")
         self._events = content_type.split(";", 1)[0].strip().lower() == "text/event-stream"
         self._kept = bytearray()
-        #: Inside something too long to keep: the rest of it is let go by.
+        #: Inside something too long to keep.
         self._overflowed = False
         self._counts: dict[str, int] = {}
-        #: Bytes of text the answer produced so far: content, reasoning and tool calls.
+        #: Bytes of text produced so far: content, reasoning and tool calls.
         self._produced = 0
         self._ended = False
         self._body_read = False
@@ -248,26 +205,20 @@ class UsageReader:
     def complete(self) -> bool:
         """Whether the answer was read to its end and named what it used.
 
-        An answer cut short may have named part of it: a Messages stream gives
-        its input on the first event. That part is still what :meth:`usage`
-        answers, and this says it is not the whole.
+        A Messages stream cut short still names its input.
         """
-        if self.usage() is None:
-            return False
-        return self._ended
+        return self.usage() is not None and self._ended
 
     @property
     def produced_tokens(self) -> int:
-        """The output tokens the text this answer produced so far is taken to be."""
+        """The output tokens the text produced so far is taken to be."""
         return estimated_text_tokens(self._produced)
 
     def billed(self, estimated_prompt: int) -> tuple[TokenUsage, bool]:
         """What the request is charged for, and whether that is an estimate.
 
-        What the answer named, when it was read to its end. Otherwise an
-        estimate, as the gateway bills a stream cut off before its end: the
-        input it named, or ``estimated_prompt`` when it named none, and the
-        output it named or the text it produced, whichever is more.
+        An answer cut off before its end is charged the input it named, or ``estimated_prompt``, and
+        the larger of the output it named and the text it produced.
         """
         usage = self.usage()
         if usage is None:
@@ -275,8 +226,6 @@ class UsageReader:
         if self._ended:
             return usage, False
         return replace(usage, output=max(usage.output, self.produced_tokens)), True
-
-    # -- internals -------------------------------------------------------------
 
     def _feed(self, chunk: bytes) -> None:
         if not self._events:
@@ -380,7 +329,7 @@ class UsageReader:
                 self._produce(block.get("text"))
 
     def _read_body(self) -> None:
-        """Read a plain JSON answer, once, when it is asked about."""
+        """Read a plain JSON answer, once."""
         if self._events or self._body_read or not self._readable:
             return
         self._body_read = True
@@ -445,20 +394,3 @@ class UsageReader:
                 ),
             }
         self._counts.update({name: count for name, count in found.items() if count is not None})
-
-
-__all__ = [
-    "AUDIO_TOKEN_ESTIMATE",
-    "BYTES_PER_ESTIMATED_TOKEN",
-    "CHAT",
-    "IMAGE_TOKEN_ESTIMATE",
-    "MAX_READ_BYTES",
-    "MESSAGES",
-    "RESPONSES",
-    "VIDEO_TOKEN_ESTIMATE",
-    "TokenUsage",
-    "UsageReader",
-    "billable_output",
-    "estimated_prompt_tokens",
-    "estimated_text_tokens",
-]

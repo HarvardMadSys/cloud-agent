@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
@@ -35,18 +34,12 @@ from cloud_agent_shared.ssh_access import (
     SshAccess,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 
-# A lease is the only thing that lets the reaper take a job back from a stuck
-# or malicious worker. If the worker could pick the TTL, it could pick one long
-# enough that the lease never expires — and then the capability token bound to
-# that attempt would be neither self-revoking nor cancellable by the owner. The
-# server therefore caps it, and 15 minutes is far above any legitimate gap
-# between heartbeats.
+# Without this cap a worker could pick a lease that never expires, and its token
+# would be neither self-revoking nor cancellable. 15 minutes is far above any
+# legitimate gap between heartbeats.
 MAX_LEASE_TTL_SECONDS = 900.0
 
-#: A worker's terminal explanation is trimmed to this rather than refused.
-#: Refusing it would refuse the finish, and a turn whose finish cannot land
-#: sits on its lease until the reaper takes it — a worse outcome for the owner
-#: than a long message cut short.
+#: Longer details are trimmed, not refused: a refused finish leaves the turn on its lease.
 WORKER_FINISH_DETAIL_MAX_CHARS = 4000
 
 
@@ -58,20 +51,12 @@ class WorkerClaimAttestation(BaseModel):
     runtime_versions: dict[_HostReportKey, _HostReportVersion] = Field(
         default_factory=dict, max_length=64
     )
-    #: Every version this replica's image holds, keyed by runtime id — the menu
-    #: a stored selection is checked against before the claim honours it.
-    #:
-    #: Declared here or it does not exist. The runner has always sent it, and
-    #: `claim_job` has always read it, but a model silently drops what it does
-    #: not name: the field went over the wire, Pydantic discarded it, the claim
-    #: saw an empty menu and fell back to the image default. Every selection an
-    #: admin made was a no-op, and the only sign was one log line.
+    #: Every version this replica's image holds, by runtime id; a stored selection is
+    #: checked against it.
     runtime_versions_available: dict[_HostReportKey, _HostVersionMenu] = Field(
         default_factory=dict, max_length=64
     )
-    #: Versions of in-image protocol helpers that are not Agent CLIs (for
-    #: example the Claude SDK fork bridge). They ride the same attestation so
-    #: the API cannot silently discard evidence used by capability gating.
+    #: Versions of in-image protocol helpers that are not Agent CLIs.
     helper_versions: dict[_HostReportKey, _HostReportVersion] = Field(
         default_factory=dict, max_length=64
     )
@@ -79,24 +64,18 @@ class WorkerClaimAttestation(BaseModel):
     sandbox_archive_settings_applied_revision: StrictInt | None = Field(None, ge=0)
     host_kernel: str | None = Field(None, max_length=256)
     guest_kernel: str | None = Field(None, max_length=256)
-    #: The writable-layer quota, in MiB, a group this claim creates would get;
-    #: 0 is none. ``None`` is a claim that did not report it.
+    #: The writable-layer quota a group this claim creates would get; 0 is none.
     sandbox_disk_limit_mib: StrictInt | None = Field(None, ge=0, le=16777216)
 
 
 class WorkerClaimRequest(BaseModel):
     """Worker request to claim the next queued job."""
 
-    # A stale runner must fail loudly instead of having its request-body host
-    # identity silently discarded. Host identity comes only from the enrolled
-    # credential now; accepting the old field would make a broken rollout look
-    # healthy while the server ignored what the client thought it requested.
+    # Host identity comes only from the enrolled credential; anything else fails loudly.
     model_config = ConfigDict(extra="forbid")
 
     worker_id: str = Field(
-        ...,
-        max_length=WORKER_ID_MAX_CHARS,
-        description="Stable identifier of the claiming worker.",
+        ..., max_length=WORKER_ID_MAX_CHARS, description="Stable identifier of the claiming worker."
     )
     lease_ttl_seconds: float = Field(
         120.0,
@@ -105,16 +84,11 @@ class WorkerClaimRequest(BaseModel):
         description="How long the lease is valid without a heartbeat.",
     )
     attestation: WorkerClaimAttestation | None = Field(
-        None,
-        description=(
-            "Claim-time runtime/image/version/kernel stamp from this exact runner replica. "
-            "Required for every retained/shared claim."
-        ),
+        None, description="What this exact runner replica runs; required for every retained claim."
     )
 
 
-#: The longest an idle host may park a wait. Hosts ask for their poll interval;
-#: this only bounds how long a request can hold a connection open.
+#: The longest an idle host may park a wait.
 MAX_WORK_WAIT_SECONDS = 30.0
 
 
@@ -143,11 +117,7 @@ class WorkerWaitResponse(BaseModel):
     environment: str | None = Field(
         None,
         max_length=64,
-        description=(
-            "The newest environment run announced that no claim has taken, as a "
-            "token; null when none waits. A host asks for an environment run when "
-            "this names one announced after its own last claim that found none."
-        ),
+        description="The newest environment run no claim has taken; null when none waits.",
     )
 
 
@@ -164,10 +134,7 @@ class WorkerSandboxMember(BaseModel):
     resident_state: Literal["stopped", "starting", "live", "restarting", "lost"] = "stopped"
     resident_slot_id: int | None = None
     active_attempt_id: int | None = None
-    admitted_job_id: str | None = None
-    admitted_at: datetime | None = None
     last_settled_job_id: str | None = None
-    forked_from_thread_id: str | None = None
     fork_anchor_job_id: str | None = None
 
 
@@ -193,37 +160,23 @@ class WorkerThreadSandbox(BaseModel):
     disk_limit_mib: int = Field(0, ge=0, le=16777216, strict=True)
     stop_timeout_seconds: int = 10
     state: Literal[
-        "provisioning",
-        "starting",
-        "running",
-        "stopping",
-        "stopped",
-        "lost",
-        "cold",
-        "restoring",
+        "provisioning", "starting", "running", "stopping", "stopped", "lost", "cold", "restoring"
     ]
     context_status: Literal["new", "live", "restored", "lost"]
     activation_generation: int
     process_generation: int
     active_attempt_id: int | None = None
-    admitted_job_id: str | None = None
-    admitted_at: datetime | None = None
     last_settled_job_id: str | None = None
     native_session_id: str | None = None
-    # The group's topology. The runner needs these even though the database
-    # row also carries the container's own lifecycle fields above.
     origin_thread_id: str | None = None
     resident_state: Literal["stopped", "starting", "live", "restarting", "lost"] = "stopped"
     residency_generation: int = 0
     resident_slot_id: int | None = None
     resident_slot_capacity: int = Field(8, ge=2, le=128)
-    group_last_activity_at: datetime | None = None
     group_members: list[WorkerSandboxMember] = Field(default_factory=list)
-    # Starts the control plane has fenced for this group; a checkpoint receipt
-    # carries the value of the run it captured.
+    # Starts the control plane has fenced for this group.
     start_seq: int = Field(0, ge=0)
-    # Present only while a restore-capable host has claimed the group: the
-    # checkpoint to recreate it from instead of creating an empty container.
+    # The checkpoint to recreate a cold group from, instead of an empty container.
     restore: WorkerSandboxRestore | None = None
 
 
@@ -245,38 +198,22 @@ class WorkerAttachmentContentResponse(BaseModel):
 class WorkerClaimResponse(BaseModel):
     """A claimed job plus the capability token scoped to this attempt."""
 
-    #: The frozen ``BoundEnvironment`` as JSON, without the fields this host's
-    #: runner would refuse as unknown (``environment_payload``).
+    #: The frozen ``BoundEnvironment``, without fields the runner refuses (``environment_payload``).
     environment: dict[str, Any] | None = Field(None, repr=False)
-    #: An installation snapshot a new workspace of this binding may start
-    #: from (``EnvironmentSnapshotRef``).
+    #: An installation snapshot (``EnvironmentSnapshotRef``) a new workspace may start from.
     environment_snapshot: dict[str, Any] | None = None
-    #: The sandbox group's whole SSH state, keys included; absent for a group
-    #: whose chats never selected an SSH server.
+    #: The sandbox group's whole SSH state, keys included.
     ssh_access: SshAccess | None = Field(None, repr=False)
-    #: The owner's own model connection this turn runs on, key included. The
-    #: control plane hands a claim out only with one.
+    #: The model connection this turn runs on, key included.
     model_connection: ModelConnectionAccess | None = Field(None, repr=False)
-    #: On a subscription whose sign-in the deployment keeps across its owner's
-    #: chats: what is kept for the owner, the login file included. Absent
-    #: otherwise, and the turn runs on its chat's own sign-in.
+    #: The owner's kept subscription sign-in, login file included, where there is one.
     kept_login: KeptLogin | None = Field(None, repr=False)
 
-    #: Whether the turn's settlement reads the notes its CLI keeps in the
-    #: sandbox and gives them to the control plane: for a chat with a
-    #: repository, unless its owner turned that repository's memory or the
-    #: import off. A host that reads false, or no field from an older control
-    #: plane, leaves the notes alone.
+    #: Whether the turn's settlement imports the notes its CLI keeps in the sandbox.
     native_memory_import: bool = False
-    #: How many uploads this whole conversation holds, not just this turn.
-    #: A host with zero here skips the upload fetch entirely, which is every
-    #: turn of every task that attached nothing. It counts the thread rather
-    #: than the turn because a rebuilt sandbox has to restore all of them.
+    #: Uploads of the whole conversation, which a rebuilt sandbox restores; zero skips the fetch.
     thread_attachment_count: int = 0
-    #: How many this turn itself added. A retained container already holds the
-    #: earlier turns' files — ``/uploads`` is root-owned and read-only, so the
-    #: sandbox cannot have removed them — and re-fetching them every turn would
-    #: move the whole conversation's bytes again for nothing.
+    #: Uploads this turn added; a retained container already holds the earlier ones.
     turn_attachment_count: int = 0
     job_id: str
     thread_id: str
@@ -284,65 +221,37 @@ class WorkerClaimResponse(BaseModel):
     turn_no: int = 1
     attempt_id: int
     attempt_no: int
-    #: Null for a temporary workspace: the host builds an empty one, with no
-    #: clone and no repository credential.
+    #: Null for a temporary workspace: an empty one, with no clone or credential.
     repo: str | None
     base_sha: str | None = None
     task_prompt: str
-    #: What the platform wrapped ``task_prompt`` in, by size and never by text
-    #: (``cloud_agent.application.prompt_injections``); the runner stores it on ``started``.
+    #: What the platform wrapped ``task_prompt`` in, by size and never by text.
     context_injections: list[dict[str, Any]] = Field(default_factory=list)
     setup_script: str | None = None
     plugins: list[SandboxPlugin] = Field(default_factory=list)
     runtime: str
     model: str
     execution_profile: ExecutionProfile = ExecutionProfile.TRUSTED_V1
-    #: Null is Auto: the CLI's own default.
+    #: Null is Auto.
     reasoning_effort: str | None = None
-    #: The CLI version this attempt was stamped with, resolved at claim from
-    #: the thread's pin, the deployment's selection, or the host's default.
-    #:
-    #: The runner puts it on the sandbox's PATH. Undeclared, it was the other
-    #: half of the same bug: the claim resolved a version and wrote it onto the
-    #: attempt, this model dropped it, the runner saw nothing and ran the image
-    #: default — so the row said 2.1.235 while the sandbox ran 2.1.220. A
-    #: silently false record is worse than a refused claim, and nothing in the
-    #: job's own output contradicts it.
-    #:
-    #: Null means the image default.
+    #: The CLI version to put on the sandbox's PATH; null means the image default.
     runtime_version: str | None = Field(None, max_length=128)
     thread_sandbox: WorkerThreadSandbox | None = Field(
         None,
-        description=(
-            "The retained Docker container already owned by this chat group. Null "
-            "only until its first claim reserves one; all claims stay pinned to its host."
-        ),
+        description="The chat group's container; null only until its first claim reserves one.",
     )
     worker_token: str
     clone_token: str | None = Field(
-        None,
-        description=(
-            "Short-lived read-only credential for this one repository, for the runner to "
-            "check it out with. Stays in the runner; never enters the sandbox. Null when "
-            "no GitHub App is configured, which is enough for a public repository."
-        ),
+        None, description="Read-only credential for this one repository. Never enters the sandbox."
     )
     mcp_bindings: list[str] = Field(
         default_factory=list,
-        description=(
-            "Aliases of the MCP connections this job may reach through the control-plane "
-            "relay. The runner passes them to the runtime adapter; it never learns their "
-            "addresses or their credentials."
-        ),
+        description="Aliases of the MCP connections this job may reach through the relay.",
     )
     sandbox_mcp_servers: list[SandboxMcpServer] = Field(
         default_factory=list,
         max_length=MAX_SANDBOX_MCP_SERVERS,
-        description=(
-            "MCP servers the owner chose to run inside the sandbox, next to the agent, "
-            "with their pinned launch. The host admits them to the sandbox's MCP gateway "
-            "for the member that runs this job. They carry no secret."
-        ),
+        description="MCP servers the owner chose to run inside the sandbox. They carry no secret.",
     )
     metadata: dict[str, Any] | None = None
 
@@ -368,17 +277,9 @@ class WorkerTerminalSuspendRequest(BaseModel):
 
 
 class WorkerContinuityRequest(BaseModel):
-    """Which continuity rung this attempt is running on (design §9).
+    """How the native session continued: in its live process, or resumed in a new one."""
 
-    ``hot`` means a matching supervisor-owned resident process accepted this
-    turn. ``warm_native`` means the Docker-owned native session was resumed in
-    a replacement process. The rung remains diagnostic; NEW/LIVE/RESTORED/LOST
-    is the product-facing context contract.
-    """
-
-    # The two rungs the retained topology can actually run on. The schema
-    # CHECK admits exactly these, so accepting more here would only turn a
-    # diagnostic field into a database error.
+    # The schema CHECK admits exactly these.
     mode: Literal["hot", "warm_native"] | None = None
     context_status: Literal["new", "live", "restored", "lost"] | None = None
 
@@ -390,7 +291,6 @@ class WorkerEnvironmentSnapshotReport(BaseModel):
     outcome: Literal[
         "used", "absent", "lockfiles_changed", "image_changed", "unavailable", "invalid"
     ]
-    #: The commit the workspace checked out, which a queued build uses.
     base_sha: str | None = Field(None, pattern=r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 
 
@@ -409,9 +309,7 @@ class WorkerSandboxReserveRequest(BaseModel):
     cpu_limit: str = Field("2", min_length=1, max_length=32)
     disk_limit_mib: int = Field(0, ge=0, le=16777216, strict=True)
     stop_timeout_seconds: int = Field(10, ge=1, le=300)
-    #: The image's claude-session-fork helper version, sent by the runner that
-    #: is about to create the container from it. Native Fork asks it of the
-    #: group rather than of whatever image the host runs by then.
+    #: The image's claude-session-fork helper version, which native Fork asks of the group.
     fork_helper_version: str | None = Field(None, max_length=32)
 
 
@@ -461,7 +359,7 @@ class WorkerSandboxSettleRequest(BaseModel):
     @field_validator("native_session_id")
     @classmethod
     def normalize_native_session_id(cls, value: str | None) -> str | None:
-        """Repeat the host's locator canonicalization at the API trust boundary."""
+        """Repeat the host's canonicalization at the API trust boundary."""
         if value is None:
             return None
         return value.strip() or None
@@ -485,13 +383,7 @@ class WorkerReleaseRequest(BaseModel):
         min_length=1,
         max_length=64,
         pattern=r"^[a-z][a-z0-9_]*$",
-        description=(
-            "Why the turn was never started, in the audit trail's own "
-            "vocabulary — 'launch_failed' when the process that would have run "
-            "it could not be started or exited without taking delivery. This "
-            "is not a way to abandon a turn that is running: the control plane "
-            "refuses the release once the turn has been admitted."
-        ),
+        description="Why the turn never started. An admitted turn's release is refused.",
     )
 
 
@@ -499,46 +391,16 @@ class WorkerFinishRequest(BaseModel):
     """Terminal transition reported by a worker."""
 
     state: str = Field(..., description="succeeded|failed|cancelled")
-    detail: ReportedText | None = Field(
-        None,
-        description=(
-            "Why the turn ended as it did. Kept to the first "
-            f"{WORKER_FINISH_DETAIL_MAX_CHARS} characters; a longer one is trimmed, "
-            "not refused."
-        ),
-    )
-    setup_script: str | None = Field(
-        None,
-        max_length=8000,
-        description=(
-            "Shell run in the sandbox before the agent starts. What it adds "
-            "to a new workspace remains in its retained container. Omitted inherits "
-            "the selected environment; explicit null disables its install script."
-        ),
-    )
-    base_ref: str | None = Field(
-        None,
-        max_length=255,
-        description=(
-            "Branch to work from. Resolved to a commit at creation and stored as "
-            "base_sha, because a branch moves and the conversation works from one "
-            "commit. Jobs that name none start from the repository's default branch."
-        ),
-    )
+    detail: ReportedText | None = Field(None)
     base_sha: str | None = Field(
         None,
         pattern=r"^[0-9a-fA-F]{7,64}$",
-        description=(
-            "The commit the agent actually worked from. Recorded only when the job "
-            "did not already carry one: a job may be submitted without naming a "
-            "commit, and its follow-ups start from this one."
-        ),
+        description="The commit the agent worked from; recorded only if the job carries none.",
     )
 
     @field_validator("detail")
     @classmethod
     def _trim_detail(cls, value: str | None) -> str | None:
-        """Keep the stored explanation bounded without refusing the finish."""
         if value is None or len(value) <= WORKER_FINISH_DETAIL_MAX_CHARS:
             return value
         return value[: WORKER_FINISH_DETAIL_MAX_CHARS - 1] + "\u2026"
@@ -552,29 +414,15 @@ class WorkerAckResponse(BaseModel):
 
 
 class WorkerMeasurementRequest(BaseModel):
-    """One finished measurement, as the producer froze it.
+    """One finished measurement, opaque here: the route validates the record."""
 
-    Deliberately opaque below the envelope: the record is validated against the
-    collector's own bounds and its facts whitelist by the route, because those
-    constants live with the producer that produced it and a schema that
-    restated them would be a second copy free to drift.
-    """
-
-    #: The frozen record, exactly as the producer emitted it.
     record: dict[str, Any]
-    #: The experiment manifest, sent with the first record a producer delivers
-    #: so the catalogue can be created. Omitted afterwards.
+    #: The experiment manifest the record is checked against.
     run: dict[str, Any] | None = None
 
 
 class WorkerMeasurementResponse(BaseModel):
-    """What the control plane did with one measurement.
-
-    ``result`` is an outcome rather than a bare acknowledgement because the
-    producer has to distinguish three things it would otherwise guess at:
-    stored, already stored (a retry that must not count twice), and refused
-    (which is terminal and must not be retried).
-    """
+    """What became of one measurement; a refused one must not be retried."""
 
     result: Literal["stored", "duplicate", "conflict", "run_conflict", "rejected"]
     measurement_id: str | None = None

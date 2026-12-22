@@ -14,12 +14,7 @@ _lock = Lock()
 
 
 def current_insights(user_id: str, messages: list[str]) -> WorkInsights:
-    """Reuse derivation only for exactly the current ordered message contents.
-
-    Reads still check ownership and deleted-thread eligibility before this
-    function. Deleting any contributing thread changes the key, even when
-    the newest message belongs to another thread. No raw message is cached.
-    """
+    """Reuse the derivation for exactly these ordered messages; no raw message is cached."""
     digest = hashlib.sha256(json.dumps(messages, ensure_ascii=False).encode()).digest()
     key = (user_id, digest)
     with _lock:

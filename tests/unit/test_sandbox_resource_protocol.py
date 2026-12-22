@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from cloud_agent.schemas import RetainedSandboxBeat
+from cloud_agent.schemas.hosts import RetainedSandboxBeat
 from cloud_agent_shared.sandbox_resources import SandboxResourceSample
 
 

@@ -1,8 +1,4 @@
-"""Turns no Fork may anchor on: not offered in the job view, and refused if asked for.
-
-Every other rule an anchor meets (settled, succeeded, a shared native session)
-still holds for these turns: what refuses them is what they ran on.
-"""
+"""Turns no Fork may anchor on: not offered in the job view, and refused if asked for."""
 
 from __future__ import annotations
 

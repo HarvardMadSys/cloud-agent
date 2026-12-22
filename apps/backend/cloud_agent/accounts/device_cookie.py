@@ -1,28 +1,12 @@
 """Device cookies: recognize a browser that has signed in to an account before.
 
-Adapted from HybridInference ``utils/device_cookie.py`` at
-``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c) 2026
-Harvard SEAS), itself OWASP's "Slow down online guessing attacks with device
-cookies". After a successful password sign-in the browser is given a signed
-entry naming the account, and a later sign-in (or owner confirmation) to that
-account presenting it is counted in a rate-limit window of its own, apart from
-every other client. Without it, whoever knows an identifier can keep the
-account locked out wherever clients share an address.
+OWASP's "Slow down online guessing attacks with device cookies": a sign-in from a recognized browser
+is counted in a rate-limit window of its own, so whoever knows an identifier cannot keep the account
+locked out from a shared address.
 
-The cookie is stateless. It holds up to :data:`MAX_ENTRIES` entries, newest
-first, one per account signed in on the browser. An entry is a random nonce,
-an expiry and, for each of the account's sign-in identifiers (its email and
-its login name, whichever exist, keyed as the sign-in limiter keys them), the
-HMAC-SHA256 of nonce, expiry and identifier under a key derived from
-``AGENT_LOCAL_SESSION_SECRET`` for this use alone (HybridInference derives it
-from its JWT secret). An entry the backend did not issue, an expired one or
-one for another account is passed over silently, and that attempt is limited
-like any other. The nonce keys the entry's window.
-
-An entry carries no authority beyond that window, since the password is
-checked exactly as always, so nothing revokes one: signing out keeps it, and
-it expires on its own (:data:`LIFETIME_SECONDS`). Changing the local secret
-invalidates every entry.
+An entry is a random nonce, which keys that window, an expiry and the HMAC of both with each of the
+account's identifiers. It carries no other authority, since the password is checked as always, so
+nothing revokes one.
 """
 
 from __future__ import annotations
@@ -48,16 +32,13 @@ if TYPE_CHECKING:
 
     from starlette.responses import Response
 
-#: Entries one cookie keeps: as many accounts as one browser may hold.
+#: As many accounts as one browser may hold.
 MAX_ENTRIES = 5
-#: How long an entry, and the cookie, last after the sign-in that issued them.
 LIFETIME_SECONDS = 180 * 24 * 60 * 60
-#: ``Path=/``: the browser reaches the API under a prefix this service does not
-#: know (``/api``, ``/agents/api``), so a narrower path would never match.
-#: Unlike HybridInference's ``/auth`` path the entry rides on every request;
-#: it carries no authority, and every read of it checks its signature.
+#: The browser reaches the API under a prefix this service does not know, so a narrower path would
+#: never match.
 COOKIE_PATH = "/"
-#: ``__Host-`` wherever the cookie is ``Secure``, as the session cookie.
+#: ``__Host-`` wherever the cookie is ``Secure``.
 COOKIE_NAME = "__Host-cloud_agent_device"
 COOKIE_NAME_INSECURE = "cloud_agent_device"
 
@@ -70,7 +51,7 @@ def cookie_name() -> str:
 _NONCE_BYTES = 16
 _TAG_BYTES = hashlib.sha256().digest_size
 _EXPIRY = struct.Struct(">I")
-# An account signs in with an email address, a login name, or either of both.
+# An email address and a login name.
 _MAX_TAGS = 2
 _HEADER_BYTES = _NONCE_BYTES + _EXPIRY.size
 _MAX_ENTRY_CHARS = -(-(_HEADER_BYTES + _MAX_TAGS * _TAG_BYTES) * 4 // 3)
@@ -142,8 +123,7 @@ def _entries(value: str | None) -> Iterator[_Entry]:
 def recognized_device(cookies: Mapping[str, str], identifier_key: str) -> str | None:
     """The rate-limit key of the request's valid entry for an identifier, if any.
 
-    ``identifier_key`` is the sign-in limiter's key for what the client signs
-    in with (:func:`cloud_agent.application.accounts.identifier_key`).
+    ``identifier_key`` is :func:`cloud_agent.application.accounts.identifier_key`'s.
     """
     value = cookies.get(cookie_name())
     key = _key() if value else None
@@ -159,12 +139,7 @@ def recognized_device(cookies: Mapping[str, str], identifier_key: str) -> str | 
 def remember_device(
     response: Response, identifier_keys: list[str], cookies: Mapping[str, str] | None
 ) -> None:
-    """Set the cookie with a fresh entry for one account ahead of the browser's others.
-
-    Called on every successful password sign-in, so the account's entry is
-    rotated. The request's other unexpired entries follow, newest first, up to
-    :data:`MAX_ENTRIES`. Nothing is set without an identifier or the key.
-    """
+    """Set the cookie with a fresh entry for one account ahead of the browser's others."""
     identifiers = list(dict.fromkeys(i for i in identifier_keys if i))[:_MAX_TAGS]
     key = _key()
     if not identifiers or key is None:
@@ -185,14 +160,3 @@ def remember_device(
         httponly=True,
         samesite="lax",
     )
-
-
-__all__ = [
-    "COOKIE_NAME",
-    "COOKIE_NAME_INSECURE",
-    "COOKIE_PATH",
-    "MAX_ENTRIES",
-    "cookie_name",
-    "recognized_device",
-    "remember_device",
-]

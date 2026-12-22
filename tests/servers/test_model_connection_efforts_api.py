@@ -1,11 +1,4 @@
-"""Reasoning levels on owner connections, through the API: read, refreshed, admitted, inherited.
-
-What a save stores from the provider's listings, the owner's refresh of a saved
-connection (bounded, owner-scoped, guarded like an edit, closing nothing), and
-a level's way through admission, follow-ups, claims and ``/config``. The
-listings themselves are faked (``listings``); how they are read is
-``tests/unit/test_model_efforts.py``.
-"""
+"""Reasoning levels on owner connections, through the API: read, refreshed, admitted, inherited."""
 
 from __future__ import annotations
 
@@ -49,7 +42,6 @@ _DECLARED = {
     protocol: {
         "status": "supported",
         "levels": ["high", "max"],
-        "source": "models_listing_reasoning",
         "reason": "",
     }
     for protocol in PROTOCOLS
@@ -177,7 +169,7 @@ async def test_a_refresh_that_reads_nothing_answers_for_the_connection_as_it_is_
 
 
 #: What a read stores for an API whose listing could not be read.
-_UNREAD = {"status": "unknown", "levels": [], "source": "", "reason": "listing_unavailable"}
+_UNREAD = {"status": "unknown", "levels": [], "reason": "listing_unavailable"}
 
 
 async def test_a_refresh_keeps_the_levels_of_a_listing_it_cannot_read(listings):
@@ -316,9 +308,6 @@ _GATEWAY_MAPPED = {
     protocol: {
         "status": "supported",
         "levels": ["low", "high", "max"],
-        "source": "anthropic_models_api"
-        if protocol == "anthropic_messages"
-        else "models_listing_reasoning",
         "reason": "",
     }
     for protocol in PROTOCOLS
@@ -346,7 +335,6 @@ async def test_a_configured_gateway_connection_offers_auto_low_high_max_and_stor
             "status": "supported",
             "levels": ["low", "high", "max"],
             "reason": "",
-            "source": offers[runtime]["source"],
         }
 
     async with AsyncClient(transport=ASGITransport(app=_turn_app(store)), base_url="http://t") as c:

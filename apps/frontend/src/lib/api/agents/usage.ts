@@ -4,19 +4,16 @@ export type AgentUsageStatus = 'pending' | 'available' | 'partial' | 'unavailabl
 
 /** A metric nothing reported is null, never zero. `reasoning` is part of `tokens_out`. */
 export interface AgentUsageTotalsApi {
-  calls: number | null;
   tokens_in: number | null;
   tokens_out: number | null;
   cache_read: number | null;
   cache_write: number | null;
   reasoning: number | null;
-  spent_usd: string | null;
 }
 
 /** Across the job's retries; a counter that no call reported is null. */
 export interface AgentJobUsageApi {
   runtime: {
-    source: 'runtime';
     input_tokens: number | null;
     output_tokens: number | null;
     cache_read_tokens: number | null;
@@ -26,8 +23,6 @@ export interface AgentJobUsageApi {
     /** Cache-inclusive; null when the agent's counters cannot establish it. */
     normalized_input_tokens?: number | null;
   };
-  /** Ran on a model connection, not on anything this service meters by cost. */
-  external_provider?: boolean;
   /**
    * `personal`: the owner's own connection, also what null reads as. `provided`: the deployment's.
    */

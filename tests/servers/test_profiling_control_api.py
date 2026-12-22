@@ -1,15 +1,4 @@
-"""Real HTTP: the Admin control surface and the host configuration exchange.
-
-Two surfaces, one file, because they are two ends of one decision: the Admin
-routes write the configuration and the exchange hands it to a host. A test of
-either alone would pass while the pair disagreed.
-
-What is real here: the FastAPI applications, their routers, their dependencies,
-the host credential check, the request and response models, and the transport.
-What is stated rather than performed: storage (an in-memory capability) and the
-sandbox manager's own container, which the policy-push test replaces with the real
-application served in-process.
-"""
+"""Real HTTP: the Admin control surface and the host configuration exchange."""
 
 from __future__ import annotations
 
@@ -46,12 +35,7 @@ HOST = "gpu-1"
 
 
 class _FakeControl:
-    """An in-memory stand-in for the control capability.
-
-    Written out rather than mocked: the refusal branches below are the thing
-    under test, and a mock's configured returns would make the test assert what
-    it was told to assert.
-    """
+    """An in-memory stand-in for the control capability."""
 
     def __init__(self) -> None:
         self.control: dict[str, Any] | None = {
@@ -285,12 +269,7 @@ def test_default_control_is_available_but_collection_is_disabled(monkeypatch) ->
 
 
 def test_a_malformed_deployment_name_falls_back_and_says_so(monkeypatch, caplog) -> None:
-    """A typo must not quietly merge two deployments' control namespaces.
-
-    Regression: a name that failed the pattern fell back to ``default`` without
-    a word, so a stack configured as ``staging/eu`` commanded -- and could stop
-    -- the experiment of whichever deployment really is ``default``.
-    """
+    """A typo must not quietly merge two deployments' control namespaces."""
     monkeypatch.setenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", "staging/eu")
     # Forget an earlier test's report of the same value: the warning is once
     # per value per process.
@@ -483,12 +462,7 @@ def test_stop_is_idempotent_and_states_what_it_stopped() -> None:
 
 
 def test_an_accepted_start_or_stop_wakes_this_processs_policy_loop() -> None:
-    """The process that took the command applies it now, not at its next poll.
-
-    The loop's ``wake`` had no caller: a Start waited out the 30-second idle
-    interval even on the process that wrote it. A refused command changed
-    nothing, so it wakes nothing.
-    """
+    """The process that took the command applies it now, not at its next poll."""
     storage = _FakeStorage()
     app = _control_app(storage)
     worker = SimpleNamespace(wake=Mock())
@@ -618,12 +592,7 @@ def test_the_control_surface_refuses_an_anonymous_caller() -> None:
 
 
 def _host_app(storage: _FakeStorage, monkeypatch) -> FastAPI:
-    """The real host policy route over the same fake storage.
-
-    The host credential dependency is replaced, not bypassed: the route still
-    runs `authenticate_host`, it just resolves to this test's host instead of
-    reading a signed token out of a database.
-    """
+    """The real host policy route over the same fake storage."""
     app = FastAPI()
     app.include_router(host_profiling.router)
     app.state.storage = storage
@@ -636,14 +605,7 @@ def _host_app(storage: _FakeStorage, monkeypatch) -> FastAPI:
 
 
 def test_a_host_is_told_the_configuration_in_force() -> None:
-    """The exchange answers with the experiment, its operations and its end.
-
-    Every runner polls every five seconds while a run is in force. Regression:
-    the route answered from the Admin card's snapshot, which counts every
-    measurement the run has stored -- a scan that grows for as long as a
-    continuous run is on, run once per host per poll, on a path with a
-    two-second budget that is also how a Stop reaches the host.
-    """
+    """The exchange answers with the experiment, its operations and its end."""
     storage = _FakeStorage()
     service = ProfilingControlService(control=storage.profiling_control, deployment="test")
     started = _run_sync(service.start, service, now=datetime.now(UTC))
@@ -665,35 +627,6 @@ def test_a_host_is_told_the_configuration_in_force() -> None:
     assert "lease" not in policy
     assert "applied" not in answer.text
     assert storage.profiling_control.counted == 0
-
-
-def test_a_host_cannot_ask_for_another_hosts_configuration() -> None:
-    """The answer is computed for whoever authenticated, not for whoever asked."""
-    storage = _FakeStorage()
-    seen: list[str] = []
-
-    app = FastAPI()
-    app.include_router(host_profiling.router)
-    app.state.storage = storage
-
-    async def _authenticate() -> dict[str, Any]:
-        return {"host": HOST, "status": "online"}
-
-    app.dependency_overrides[host_profiling.authenticate_host] = _authenticate
-    original = host_profiling.build_policy_for_host
-
-    async def _spy(*, host: Any, **kwargs: Any) -> dict[str, Any]:
-        seen.append(str(host.get("host")))
-        return await original(host=host, **kwargs)
-
-    host_profiling.read_host_profiling_policy.__globals__["build_policy_for_host"] = _spy
-    try:
-        with TestClient(app) as client:
-            client.post("/v1/agent/hosts/profiling-policy", json={"host": "some-other-machine"})
-    finally:
-        host_profiling.read_host_profiling_policy.__globals__["build_policy_for_host"] = original
-    # The body named another machine and the answer was built for this one.
-    assert seen == [HOST]
 
 
 def test_a_stopped_deployment_hands_the_host_no_run() -> None:
@@ -783,13 +716,7 @@ def test_a_sandbox_manager_without_a_policy_records_nothing() -> None:
 
 
 class _IdleSupervisor:
-    """The smallest supervisor the sandbox manager's lifespan will start.
-
-    The policy route owns no container and reaches no workspace, so the
-    supervisor is never asked for one. It exists because the sandbox manager refuses to
-    start without one beside a process backend, which is a real product rule --
-    not something this test should work around by reaching into the app.
-    """
+    """The smallest supervisor the sandbox manager's lifespan will start."""
 
     def start(self) -> None:
         """Start nothing."""

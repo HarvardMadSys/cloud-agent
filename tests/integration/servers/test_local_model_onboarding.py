@@ -22,7 +22,7 @@ from tests.support.owners import on_connection
 
 from cloud_agent.api import worker
 from cloud_agent.api.deps import get_agent_app_credentials
-from cloud_agent.api.worker import verify_claiming_host
+from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.application import model_connection_check
 from cloud_agent.bootstrap.identity import attach_owner_directory, bind_identity_source
 from cloud_agent.settings import reset_settings
@@ -131,7 +131,7 @@ async def env(monkeypatch, db):
         host=_HOST, capabilities=[SHARED_SANDBOX_CAPABILITY], sandbox_image_digest=_IMAGE
     )
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
-    app.dependency_overrides[verify_claiming_host] = lambda: {"host": _HOST, "credential_hash": "h"}
+    app.dependency_overrides[authenticate_host] = lambda: {"host": _HOST, "credential_hash": "h"}
     try:
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="https://agents.example"

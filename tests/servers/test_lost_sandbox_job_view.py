@@ -1,11 +1,4 @@
-"""A chat whose sandbox group is lost reads as lost, as its follow-ups find it.
-
-A group's checkpoint restores can run out and leave it ``lost`` while its
-members' own rows still read ``ready``. Every follow-up of such a chat is
-refused (``application.follow_ups``), so the job view says the native session
-is lost too, and the web app offers a new task instead of a message box that
-cannot send.
-"""
+"""A chat whose sandbox group is lost reads as lost, as its follow-ups find it."""
 
 from __future__ import annotations
 

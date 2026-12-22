@@ -22,6 +22,7 @@ from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.api import mcp_authorization, mcp_connections, mcp_invocations
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
+from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.mcp import oauth_authorization
 from cloud_agent.mcp.errors import McpCredentialWriteRejected
 from cloud_agent.mcp.models import CapabilityKind
@@ -418,9 +419,8 @@ class FakeStore(AllCapabilities):
 
 def _client(store: FakeStore, *, user_id: str = _OWNER) -> TestClient:
     app = FastAPI()
-    # Management alone, as ``create_app`` mounts it: the relay's tool routes
-    # are served by the MCP-only listener and nowhere else.
     app.include_router(mcp_connections.router)
+    install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: OneFake(store)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": user_id}
     app.dependency_overrides[mcp_authorization._callback_session_user] = lambda: user_id
@@ -794,6 +794,7 @@ class TestConnectionManagement:
         store = FakeStore()
         connection_id = _seed(store)
         with _client(store, user_id=_OTHER) as client:
+            assert client.get("/v1/agent/mcp/connections").json()["connections"] == []
             assert client.get(f"/v1/agent/mcp/connections/{connection_id}").status_code == 404
             assert client.delete(f"/v1/agent/mcp/connections/{connection_id}").status_code == 404
 
@@ -2300,9 +2301,7 @@ class TestPerServiceTimeouts:
             listed = client.get("/v1/agent/mcp/connections").json()
             assert listed["connections"][0]["request_timeout_s"] == 45
 
-            # Below the floor and above the ceiling are both refused: a five
-            # second bound fails every real server, and a day-long one holds a
-            # job open past any attempt.
+            # Five seconds fails every real server; a day holds a job open past any attempt.
             for value in (1, 3600):
                 refused = client.post(
                     "/v1/agent/mcp/connections",

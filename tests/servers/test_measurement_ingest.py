@@ -1,19 +1,4 @@
-"""What the control plane stores from a producer, and what it refuses.
-
-Two properties are worth more than the rest and neither can be tested from the
-producer side alone:
-
-* a record cannot state who owns it. The payload says what was measured, and
-  the database row the credential authenticated against says whose history it
-  joins -- so a valid token for one job cannot file a sample under another.
-* a retry of one record is one sample, while the same id with different
-  contents is refused rather than overwritten.
-
-The endpoint is allowed to fail, which is the other half of the design: a
-rejected record returns 4xx/5xx to the *producer* and never to the request the
-measurement describes, because that request was answered before delivery was
-ever attempted.
-"""
+"""What the control plane stores from a producer, and what it refuses."""
 
 from __future__ import annotations
 
@@ -34,16 +19,11 @@ from tests.support.jobs import (
 
 from cloud_agent.measurement import measurement_ingest
 from cloud_agent.measurement.measurement_ingest import MeasurementRejected
-from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
+from cloud_agent.tokens import mint_worker_token
 
 
 class _MeasurementStore:
-    """An in-memory stand-in for the measurement capability.
-
-    Records what it was handed so a test can assert on the *row*, not only on
-    the response: the interesting claim is which owner the control plane
-    resolved, and that is not visible in an acknowledgement.
-    """
+    """An in-memory stand-in for the measurement capability."""
 
     def __init__(self) -> None:
         self.rows: list[dict[str, Any]] = []
@@ -78,12 +58,7 @@ def _deployment_secrets(monkeypatch):
 
 
 class _MeasuringStorage(FakeStorage):
-    """The agent-jobs fake, plus the measurement capability.
-
-    The capability name resolves to the fake itself, so the method has to live
-    on it -- a separate object hung off an attribute would never be reached
-    through the assembly's capability lookup.
-    """
+    """The agent-jobs fake, plus the measurement capability."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -109,11 +84,7 @@ class _MeasuringStorage(FakeStorage):
         )
 
     async def get_attempt(self, *, job_id: str, attempt_id: int) -> dict[str, Any] | None:
-        """Return the attempt this job ran, as the history query would.
-
-        A test states which attempts exist; a token naming one that does not is
-        exactly the case this lookup is here to refuse.
-        """
+        """Return the attempt this job ran, as the history query would."""
         del job_id  # the fake holds one job's attempts; the real query scopes it
         return self.attempts.get(attempt_id)
 
@@ -175,10 +146,7 @@ def _manifest(**overrides: Any) -> dict[str, Any]:
 def _token_for(job: dict[str, Any], attempt_id: int = 1, generation: int = 1) -> str:
     """Mint the runner's own full-scope capability token for one attempt."""
     return mint_worker_token(
-        job_id=str(job["id"]),
-        attempt_id=attempt_id,
-        lease_generation=generation,
-        scope=SCOPE_FULL,
+        job_id=str(job["id"]), attempt_id=attempt_id, lease_generation=generation
     )
 
 
@@ -198,12 +166,7 @@ async def _claimed_job(client: AsyncClient, store: FakeStorage) -> dict[str, Any
 async def test_a_measurement_is_stored_under_the_row_it_authenticated_against(
     client: AsyncClient, store: FakeStorage
 ):
-    """Ownership comes from the database, not from the payload.
-
-    Attribution comes from the attempt that ran it: the chat's sandbox has
-    since moved to another host, and reading the job's *current* sandbox would
-    file this attempt's startup against a machine that never ran it.
-    """
+    """Ownership comes from the database, not from the payload."""
     job = await _claimed_job(client, store)
     store.attempts[1]["host_id"] = "host-that-ran-it"
     store.jobs[job["id"]]["thread_sandbox"] = {
@@ -231,14 +194,7 @@ async def test_a_measurement_is_stored_under_the_row_it_authenticated_against(
 
 
 async def test_a_payload_cannot_claim_a_different_owner(client: AsyncClient, store: FakeStorage):
-    """A record naming its own owner is refused, not believed and not corrected.
-
-    The producer states what it measured; only the row its credential resolved
-    says whose history the sample joins. A record that carries those fields is
-    not one this deployment stores, so it is refused rather than silently
-    rewritten -- which would leave the producer believing its own values had
-    been kept.
-    """
+    """A record naming its own owner is refused, not believed and not corrected."""
     job = await _claimed_job(client, store)
     other = store.jobs[await _create_job(client)]
 
@@ -401,11 +357,7 @@ def test_a_malformed_run_manifest_is_refused(changes: dict[str, Any]):
 
 
 def test_a_stored_record_keeps_no_more_than_the_whitelist_allows():
-    """Validation strips before hashing, so the hash describes what is stored.
-
-    An unrecognised fact name is dropped, which is the direction that fails
-    closed: facts are kept by whitelist, not by denylist.
-    """
+    """Validation strips before hashing, so the hash describes what is stored."""
     stored = measurement_ingest.validate_measurement(
         _record(
             facts={
@@ -447,12 +399,7 @@ def test_a_stored_record_keeps_no_more_than_the_whitelist_allows():
     ],
 )
 def test_a_grouping_field_is_read_from_facts(facts: dict[str, Any], field: str, expected: str):
-    """The four startup paths must not all collapse into one null group.
-
-    The collector states these only as facts about the operation, and a reader
-    that looked at the top level filed every startup path as null and every
-    terminal request as the same empty string.
-    """
+    """The four startup paths must not all collapse into one null group."""
     if field == "request_kind":
         record = _record(
             operation="terminal.open",
@@ -712,12 +659,7 @@ async def test_a_measurement_lands_after_its_attempt_has_just_ended(
 async def test_a_token_for_an_attempt_long_over_files_nothing(
     client: AsyncClient, store: FakeStorage, ended: dict[str, Any]
 ):
-    """A worker token carries no expiry, so the window has to end somewhere.
-
-    Accepting a record for any attempt the token ever named let a token from a
-    finished or superseded attempt — or one a removed host still held — keep
-    inserting measurement rows for as long as it was kept.
-    """
+    """A worker token carries no expiry, so the window has to end somewhere."""
     job = await _claimed_job(client, store)
     store.attempts[1].update(ended)
 
@@ -751,13 +693,7 @@ async def test_a_record_for_another_run_is_refused_by_the_route(
 async def test_a_named_producer_cannot_exempt_itself_from_the_manifest(
     client: AsyncClient, store: FakeStorage
 ):
-    """The internal-caller exemption is decided by the path, not the payload.
-
-    A record's ``producer`` is a field the sender chose. Trusting it would let
-    any holder of a worker token skip the scope, the selected-operation and the
-    deadline checks together by writing one word into the payload -- or file a
-    well-formed control-plane record, with a manifest selecting it, as its own.
-    """
+    """The internal-caller exemption is decided by the path, not the payload."""
     job = await _claimed_job(client, store)
     control_plane_file_record = _record(
         operation="files.list",

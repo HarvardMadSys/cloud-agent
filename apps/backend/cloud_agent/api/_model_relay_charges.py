@@ -1,20 +1,9 @@
 """Use the model relay could not record when its answer ended: written later.
 
-A served request's tokens and cost are added to its owner's use today as its
-answer ends (``record_operator_request``). When that write fails, dropping it
-would leave the usage table short of what the deployment's key was used for.
-As the gateway keeps a cost it has not written yet (hybridInference's
-``serving.spend_ledger``), the relay keeps it here and writes it again, a
-little later each time and then every few minutes, until the write lands. One
-that has not landed when the process stops is reported with its amount.
-
 Only a write that certainly did not land is tried again. One whose outcome is
-unknown (the connection broke after the statement was sent) may have been
-counted already. It is reported instead: counting it twice would record one
-request twice.
-
-Per process: a process that stops makes one last try for each record it still
-holds, and reports what is left.
+unknown may have been counted already, so it is reported instead of counted
+twice. Per process: one that stops makes a last try for each record it holds
+and reports what is left.
 """
 
 from __future__ import annotations
@@ -35,8 +24,7 @@ if TYPE_CHECKING:
 
 logger = get_logger("cloud_agent.model_relay")
 
-#: How long to wait before each further try, in seconds; the last is repeated
-#: until the write lands, as the gateway's ledger keeps trying.
+#: Seconds before each further try; the last is repeated until the write lands.
 RETRY_DELAYS = (1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0)
 
 
@@ -101,7 +89,7 @@ class PendingCharges:
     """Records not written yet, each written again until it lands."""
 
     def __init__(self, *, delays: Sequence[float] = RETRY_DELAYS) -> None:
-        """Wait ``delays`` before each further try; after the last, it again before every try."""
+        """Wait ``delays`` before each further try; the last repeats."""
         self._delays = tuple(delays) or (0.0,)
         self._tasks: set[asyncio.Task[None]] = set()
         self._closing = False
@@ -176,6 +164,3 @@ class PendingCharges:
             return False
         report("agent_model_relay_charged_late", charge)
         return True
-
-
-__all__ = ["RETRY_DELAYS", "Charge", "PendingCharges", "report", "write_charge"]

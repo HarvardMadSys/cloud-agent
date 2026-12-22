@@ -1,12 +1,4 @@
-"""Re-checking one saved model of an owner's connection, through the API (#1685).
-
-A provider that rate limits a key minted moments before its first save leaves
-a model's APIs ``failed`` with ``rate_limited``, which keeps it from every
-agent that needs them. The owner's re-check verifies that one model again
-with the saved key at the saved Base URL: bounded and owner-scoped like a
-refresh, guarded like an edit, and never taking a check that could not
-finish for a verdict on the API. The provider is faked (``provider``, ``listings``).
-"""
+"""Re-checking one saved model of an owner's connection, through the API (#1685)."""
 
 from __future__ import annotations
 

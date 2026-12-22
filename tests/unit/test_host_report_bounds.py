@@ -12,16 +12,17 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from cloud_agent.schemas import (
+from cloud_agent.schemas._host_reports import (
     HOST_CAPABILITY_MAX_CHARS,
     HOST_LABEL_VALUE_MAX_CHARS,
     HOST_LABELS_MAX_ITEMS,
     HOST_REPORT_VERSION_MAX_CHARS,
     HOST_VERSION_MENU_MAX_ITEMS,
-    WORKER_FINISH_DETAIL_MAX_CHARS,
     WORKER_ID_MAX_CHARS,
-    HostHeartbeatRequest,
-    HostRegisterRequest,
+)
+from cloud_agent.schemas.hosts import HostHeartbeatRequest, HostRegisterRequest
+from cloud_agent.schemas.workers import (
+    WORKER_FINISH_DETAIL_MAX_CHARS,
     WorkerClaimAttestation,
     WorkerClaimRequest,
     WorkerFinishRequest,

@@ -1,8 +1,4 @@
-"""What the settings pages tell an administrator about each setting.
-
-A setting's description is a one-line summary in plain words; the rest is in
-the guide section its ``guide`` names, which the page links to as "Learn more".
-"""
+"""What the settings pages tell an administrator about each setting."""
 
 from __future__ import annotations
 
@@ -47,11 +43,7 @@ def _lines(page: Path) -> list[str]:
 
 
 def _anchors(page: Path) -> list[str]:
-    """The anchors of a page's headings, made as MyST makes them for the site.
-
-    Headings in code fences are not headings. Inline code and emphasis marks
-    are not part of the text an anchor is made from.
-    """
+    """The anchors of a page's headings, made as MyST makes them for the site."""
     anchors: list[str] = []
     fenced = False
     for line in _lines(page):
@@ -67,11 +59,7 @@ def _anchors(page: Path) -> list[str]:
 
 
 def _summary(setting) -> str:
-    """The description less the vendor's terms a subscription switch quotes.
-
-    The design record has each such switch quote its vendor's terms, so that
-    an administrator reads them where the switch is.
-    """
+    """The description less the vendor's terms a subscription switch quotes."""
     description = setting.description
     for terms in subscriptions._TERMS.values():
         description = description.replace(terms, "")

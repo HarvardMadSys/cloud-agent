@@ -7,10 +7,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.cursors import encode_cursor
 from cloud_agent.schemas.notification_state import (
     NotificationStateCursor,
     decode_notification_cursor,
-    encode_cursor,
     notification_scope,
 )
 from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL

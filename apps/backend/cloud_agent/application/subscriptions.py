@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
-from cloud_agent.domain.model_efforts import EFFORT_SUPPORTED, SOURCE_SUBSCRIPTION_VENDOR
+from cloud_agent.domain.model_efforts import EFFORT_SUPPORTED
 from cloud_agent.domain.subscriptions import (
     SUBSCRIPTION_SETTINGS,
     SubscriptionOffer,
@@ -122,7 +122,6 @@ def _model_efforts(
             offer.runtime: {
                 "status": EFFORT_SUPPORTED,
                 "levels": list(levels),
-                "source": SOURCE_SUBSCRIPTION_VENDOR,
             }
         }
         for model in models

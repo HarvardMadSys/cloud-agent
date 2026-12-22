@@ -2,7 +2,7 @@
 
 import pytest
 
-from cloud_agent.schemas import WorkerSandboxSettleRequest
+from cloud_agent.schemas.workers import WorkerSandboxSettleRequest
 
 
 @pytest.mark.parametrize(

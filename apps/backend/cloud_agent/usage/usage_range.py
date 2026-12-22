@@ -1,19 +1,8 @@
 """The time ranges an owner's Usage page offers, and the buckets they are drawn in.
 
-Every range is in UTC calendar days, the convention the Usage pages share,
-and every read of one owner's history — model usage, container use, context
-insights — resolves its range here, so the three describe the same interval:
-
-- ``today``: from the current UTC day's midnight to now.
-- ``7d`` and ``30d``: the last 7 or 30 UTC days, today included, to now.
-- ``all``: from the UTC day of the owner's earliest retained record (their
-  first run or their first container, whichever came first) to now. Nothing
-  narrows it: an owner whose history is too large for one bounded read is read
-  in bounded batches instead (see :mod:`cloud_agent.usage.usage_batches`).
-
-A range's bars are buckets chosen here, so the browser never merges or sums
-them: days for up to :data:`MAX_DAY_BUCKETS`, ISO weeks (Monday, UTC) for up
-to :data:`MAX_WEEK_BUCKETS`, and calendar months beyond.
+Ranges are whole UTC calendar days up to now. ``all`` starts at the day of the owner's
+earliest retained record and is never narrowed. The bars are chosen here, so the browser
+never merges or sums them.
 """
 
 from __future__ import annotations
@@ -27,26 +16,22 @@ RangePreset = Literal["today", "7d", "30d", "all"]
 BucketSize = Literal["day", "week", "month"]
 
 _PRESET_DAYS: dict[str, int] = {"today": 1, "7d": 7, "30d": 30}
-#: A quarter of days still draws as one bar per day.
+#: The most bars drawn per day; then per ISO week, then per month.
 MAX_DAY_BUCKETS = 92
-#: Three years of weeks; longer histories are drawn by month.
 MAX_WEEK_BUCKETS = 156
 
 Bucket = tuple[datetime, datetime]
 
 
 class UsageRange(BaseModel):
-    """The interval one read covers, stated so a reader can label it."""
+    """The interval one read covers."""
 
     model_config = ConfigDict(extra="forbid")
 
     preset: RangePreset
     since: datetime
     until: datetime
-    day_timezone: Literal["UTC"] = "UTC"
     bucket: BucketSize
-    #: For ``all``: the earliest retained record the range starts from; None
-    #: when the owner has none and the range is today alone.
     first_record_at: datetime | None = None
 
 

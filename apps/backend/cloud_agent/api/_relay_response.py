@@ -1,13 +1,8 @@
 """An upstream answer streamed back by a relay, and closed however that ends.
 
-The model and GitHub relays each stream a provider's or GitHub's answer back
-while holding what the request was given: its place in the relay's limits, the
-upstream connection, and sometimes a client of its own. Starlette stops pulling
-a body when its caller leaves, a send fails, its task is cancelled or the
-upstream stream raises, and runs a response's background task only when
-nothing was raised. So what was held is given back here, in a ``finally``,
-rather than in a background task: otherwise an answer broken off mid-body
-would keep its place until the garbage collector found it.
+Starlette stops pulling a body when its caller leaves, a send fails, its task is cancelled or
+the upstream raises, and runs a background task only when nothing was raised. So what the
+request held is given back in a ``finally``.
 """
 
 from __future__ import annotations
@@ -43,6 +38,3 @@ class RelayedAnswer(StreamingResponse):
             await super().__call__(scope, receive, send)
         finally:
             await self._on_end()
-
-
-__all__ = ["RelayedAnswer"]

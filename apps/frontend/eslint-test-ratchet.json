@@ -11,7 +11,7 @@
     },
     {
       "files": ["src/components/features/agents/JobDetail.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 3951 }] }
+      "rules": { "max-lines": ["error", { "max": 3950 }] }
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.test.tsx"],

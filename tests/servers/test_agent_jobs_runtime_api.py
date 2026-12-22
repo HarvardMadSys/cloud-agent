@@ -1,8 +1,4 @@
-"""Runtime accounting, sessions, and replay behavior for the job router.
-
-These cases reuse the route suite's in-memory store while keeping operational
-telemetry and session lifecycle independently schedulable.
-"""
+"""Runtime accounting, sessions, and replay behavior for the job router."""
 
 from __future__ import annotations
 
@@ -92,12 +88,7 @@ async def test_the_owner_sees_what_their_turn_consumed(client: AsyncClient, stor
 async def test_shared_member_accounting_refuses_container_attribution(
     client: AsyncClient,
 ):
-    """The semantic version is a server-enforced promise, not runner trust.
-
-    Fork siblings can overlap in one container.  Accepting either an aggregate
-    delta or a periodic tool sample under ``shared-member-v1`` would silently
-    charge one chat for the other's work.
-    """
+    """The semantic version is a server-enforced promise, not runner trust."""
     job_id = await _create_job(client)
     claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
@@ -197,13 +188,7 @@ async def test_resource_sequences_and_process_references_are_consistent(
 async def test_per_call_rows_survive_the_wire_in_both_directions(
     client: AsyncClient, store: FakeStorage
 ):
-    """Posted by the runner, read by the owner, over the real request models.
-
-    Written against the wire rather than the store because that is where this
-    kind of field is lost: a model missing the attribute accepts the post,
-    answers 200, and drops it silently — which no test that hands a dict to
-    the store can see.
-    """
+    """Posted by the runner, read by the owner, over the real request models."""
     job_id = await _create_job(client)
     claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
@@ -448,12 +433,7 @@ async def test_a_superseded_attempt_cannot_file_a_turn_resource_snapshot(
 async def test_an_oversized_turn_resource_snapshot_is_refused_before_parsing(
     client: AsyncClient, store: FakeStorage
 ):
-    """The 16 KiB cap is on the bytes that crossed the wire, not on the model.
-
-    The body carries a valid snapshot plus one long unknown field, so a server
-    that validated first and bounded second would answer 422 or 200 here. The
-    only correct answer is 413: the contract bounds the payload itself.
-    """
+    """The 16 KiB cap is on the bytes that crossed the wire, not on the model."""
     job_id = await _create_job(client)
     claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
@@ -472,11 +452,7 @@ async def test_an_oversized_turn_resource_snapshot_is_refused_before_parsing(
 async def test_a_turn_resource_response_never_echoes_body_identity(
     client: AsyncClient, store: FakeStorage
 ):
-    """Identity comes from the signed claims, so the body cannot name anything.
-
-    A body that tries to select another attempt must be stored against the
-    caller's own fenced attempt and answered with no identity at all.
-    """
+    """Identity comes from the signed claims, so the body cannot name anything."""
     job_id = await _create_job(client)
     claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
@@ -497,12 +473,7 @@ async def test_a_turn_resource_response_never_echoes_body_identity(
 async def test_an_unmeasured_turn_reports_nothing_rather_than_zero(
     client: AsyncClient, store: FakeStorage
 ):
-    """The distinction the whole feature rests on.
-
-    A turn nobody measured has no resources object at all. Reading zeros here
-    would be indistinguishable from a turn that genuinely consumed nothing —
-    and the reader would have no way to tell which they were looking at.
-    """
+    """The distinction the whole feature rests on."""
     job_id = await _create_job(client)
 
     job = (await client.get(f"/v1/agent/jobs/{job_id}")).json()
@@ -753,7 +724,6 @@ async def test_session_listing_exposes_stable_titles_facets_and_archive_state(
                     "archived_at": job["archived_at"],
                     "job": job,
                     "can_delete": False,
-                    "delete_block_reason": "fork_in_progress",
                 }
             ],
             "total": 51,
@@ -778,7 +748,7 @@ async def test_session_listing_exposes_stable_titles_facets_and_archive_state(
     body = response.json()
     assert body["sessions"][0]["title"] == "Stable conversation title"
     assert body["sessions"][0]["archived_at"] == body["sessions"][0]["job"]["archived_at"]
-    assert body["sessions"][0]["delete_block_reason"] == "fork_in_progress"
+    assert body["sessions"][0]["can_delete"] is False
     assert body["total"] == 51 and body["next_cursor"] == "opaque-next-page"
     assert body["projects"] == [{"repo": "owner/name", "count": 51}]
     listing.assert_awaited_once_with(
@@ -1238,13 +1208,7 @@ async def test_a_reused_key_under_different_content_is_a_409(
 async def test_a_follow_up_resend_after_archiving_returns_the_first_turn(
     client: AsyncClient, store: FakeStorage
 ):
-    """The replay wins over a check that changed after the first send.
-
-    The first send succeeded and its response was lost; the session was then
-    archived. A retry under the same key and content is that same submission,
-    so it must return the turn the first send made rather than the 409 the
-    archive would give a genuinely new turn.
-    """
+    """The replay wins over a check that changed after the first send."""
     parent_id = await _create_job(client)
     store.jobs[parent_id]["state"] = "succeeded"
     body = {"prompt": "and then"}
@@ -1266,12 +1230,7 @@ async def test_a_follow_up_resend_after_archiving_returns_the_first_turn(
 async def test_a_create_resend_after_a_connection_disconnects_returns_the_first_job(
     client: AsyncClient, store: FakeStorage
 ):
-    """A tool the first send was allowed to use is not re-authorised on a resend.
-
-    Answering the resend first must not turn the mutable checks off. A
-    different key is a different submission: the disconnected connection that
-    a replay may ignore still refuses a job that has not been created.
-    """
+    """A tool the first send was allowed to use is not re-authorised on a resend."""
     row = store.connect_mcp(user_id=_OWNER)
     body = _job_body(mcp_bindings=[_binding(row["id"])])
     headers = {"Idempotency-Key": "submit-1"}
@@ -1395,12 +1354,7 @@ async def test_a_turn_that_never_started_goes_back_to_the_queue(store: FakeStora
 
 @pytest.mark.asyncio
 async def test_a_turn_that_started_cannot_be_returned(store: FakeStorage):
-    """The refusal is the store's, not the caller's account of what happened.
-
-    Replaying an admitted prompt executes a user's instruction a second time.
-    A host that is wrong about what its child did must not be able to cause
-    that, so the check lives where the evidence is.
-    """
+    """The refusal is the store's, not the caller's account of what happened."""
     app = _build_app(store)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:

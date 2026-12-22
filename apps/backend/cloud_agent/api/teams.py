@@ -1,18 +1,8 @@
 """Teams: membership, single-use invitations, join requests and the owner's audit.
 
-Every route requires the signed-in owner session and the account's current
-``agent.use``. Who may act on a team is then decided by the store, inside the
-transaction that acts: a non-member, or a team that no longer exists, is 404 so
-team ids cannot be probed; a member asking for an owner-only change is 403; a
-state that forbids the change is 409 with a stable error type.
-
-Nothing here is reachable from a sandbox: these routes live on the main
-listener only, and a worker capability token is refused by the owner
-dependency before any of them runs.
-
-Responses are never cached. An invitation token appears in exactly one
-response — the one that created it — and malformed requests are refused
-without echoing their input, so a mistyped link never lands in an error body.
+Who may act is decided by the store, inside the transaction that acts: a non-member is
+404, so team ids cannot be probed. An invitation token appears only in the response that
+created it, and a malformed request is refused without echoing its input.
 """
 
 from __future__ import annotations
@@ -25,6 +15,7 @@ from fastapi.responses import JSONResponse
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.deps import get_owner_directory, get_storage, require_store
+from cloud_agent.api.errors import error_detail
 from cloud_agent.application import teams as flows
 from cloud_agent.application.owner_access import AgentAccessUnavailable
 from cloud_agent.domain.teams import (
@@ -35,7 +26,7 @@ from cloud_agent.domain.teams import (
     TeamForbidden,
     TeamNotFound,
 )
-from cloud_agent.schemas import (
+from cloud_agent.schemas.teams import (
     ClaimInvitationRequest,
     CreateInvitationRequest,
     CreateTeamRequest,
@@ -72,7 +63,7 @@ _STATUS: dict[type[TeamError], int] = {
 def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse(
         status_code=status,
-        content={"error": {"type": code, "message": message}},
+        content=error_detail(code, message),
     )
 
 
@@ -117,9 +108,6 @@ def _team(team: TeamRecord) -> TeamResponse:
         member_count=team.member_count,
         created_at=team.created_at,
     )
-
-
-# ── Teams ─────────────────────────────────────────────────────────────
 
 
 @router.post("/teams", response_model=TeamResponse, status_code=201)
@@ -179,9 +167,6 @@ async def delete_team(
     """Delete the team and close its outstanding invitations; owner only."""
     await _teams(store).delete_team(user["user_id"], team_id, expected_revision=expected_revision)
     return Response(status_code=204)
-
-
-# ── Members ───────────────────────────────────────────────────────────
 
 
 @router.get("/teams/{team_id}/members", response_model=TeamMemberListResponse)
@@ -260,9 +245,6 @@ async def transfer_ownership(
     return _team(team)
 
 
-# ── Invitations ───────────────────────────────────────────────────────
-
-
 @router.post(
     "/teams/{team_id}/invitations", response_model=InvitationCreatedResponse, status_code=201
 )
@@ -310,19 +292,12 @@ async def claim_invitation(
     store: _TeamStorage | None = Depends(get_storage),
     owners: LocalOwnerDirectory = Depends(get_owner_directory),
 ) -> OwnJoinRequestResponse:
-    """Ask to join with a link; the owner or an admin still has to approve.
-
-    Holding the link grants nothing by itself. Claiming makes it this
-    account's: another account presenting it afterwards is refused.
-    """
+    """Ask to join with a link; the owner or an admin still has to approve."""
     request = await _teams(store).claim_invitation(
         user["user_id"], token_hash=flows.hash_invitation_token(body.token)
     )
     (response,) = await flows.own_request_responses(owners, [request])
     return response
-
-
-# ── Join requests ─────────────────────────────────────────────────────
 
 
 @router.get("/team-join-requests", response_model=OwnJoinRequestListResponse)
@@ -363,9 +338,6 @@ async def decide_join_request(
     return await flows.decide_join_request(
         _teams(store), owners, user["user_id"], team_id, request_id, approve=body.approve
     )
-
-
-# ── Audit ─────────────────────────────────────────────────────────────
 
 
 @router.get("/teams/{team_id}/audit-events", response_model=TeamAuditEventListResponse)

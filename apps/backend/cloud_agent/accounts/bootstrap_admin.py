@@ -1,32 +1,13 @@
-"""Grant the first local administrator, with the deployment's own database credential.
+"""Grant the first administrator, or create an account without SMTP, from the command line.
 
-There is no public bootstrap endpoint and no "first account to sign up is the
-administrator": whoever can run this holds ``AGENT_DATABASE_URL`` and the
-local session secret, which is the deployment's authority, not an account's.
+Whoever can run this holds ``AGENT_DATABASE_URL`` and the local session secret, which is the
+deployment's authority; there is no public bootstrap endpoint. ``--account-id <id>`` grants
+administration to a verified account (``--approve`` approves it first), ``--find-email`` prints an
+id, and ``--create-email`` or ``--create-login-name`` creates a verified, approved administrator
+(``--member``: not an administrator).
 
-The account must already exist and have verified its email. Find its id with
-``--find-email``, then grant::
-
-    python -m cloud_agent.accounts.bootstrap_admin --find-email admin@example.org
-    python -m cloud_agent.accounts.bootstrap_admin --account-id <id> --approve
-
-``--approve`` also approves the account's Agent application in its own
-audited step, because administration is granted only to an approved account
-and the first administrator has nobody to approve them. Without it, an
-unapproved account is refused. Both steps are the same audited, versioned
-actions the administration API applies, recorded with the actor
-``deployment-bootstrap``.
-
-**Creating accounts without SMTP.** As HybridInference's
-``ops/admin/create_admin.py``, the operator can create an account directly,
-verified, approved and (unless ``--member``) an administrator, signing in by
-email or by login name::
-
-    python -m cloud_agent.accounts.bootstrap_admin --create-login-name ops < password.txt
-    python -m cloud_agent.accounts.bootstrap_admin --create-email a@lab.edu --member
-
-The password is read from standard input (or prompted for on a terminal),
-never from the command line, where every process on the host could read it.
+The password is read from standard input or a prompt, never from the command line, where every
+process on the host could read it.
 """
 
 from __future__ import annotations
@@ -50,12 +31,7 @@ class BootstrapRefused(RuntimeError):
 async def grant_first_admin(
     accounts: LocalAccountRepository, account_id: str, *, approve: bool
 ) -> list[str]:
-    """Approve (if asked) and grant administration; the actions applied, in order.
-
-    Raises:
-        BootstrapRefused: Unknown, unverified or suspended account, or not
-            approved without ``approve``.
-    """
+    """Approve (if asked) and grant administration; the actions applied, in order."""
     record = await accounts.get_account(account_id)
     if record is None:
         raise BootstrapRefused("No local account has that id.")
@@ -94,7 +70,6 @@ async def grant_first_admin(
 
 
 def _read_password() -> str:
-    """The new account's password from a terminal prompt or standard input."""
     import getpass
 
     if sys.stdin.isatty():
@@ -113,11 +88,7 @@ async def create_account(
     password: str,
     admin: bool,
 ) -> str:
-    """Create a verified, approved account (an administrator unless ``admin`` is false).
-
-    Raises:
-        BootstrapRefused: A weak password, an invalid or taken identifier.
-    """
+    """Create a verified, approved account (an administrator unless ``admin`` is false)."""
     from cloud_agent.accounts import tokens
     from cloud_agent.accounts.passwords import hash_password
     from cloud_agent.application.accounts import (

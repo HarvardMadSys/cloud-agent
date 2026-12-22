@@ -21,13 +21,7 @@ def _failure(failure: str | int) -> tuple[str, int | None]:
 
 
 class _Listings:
-    """Stands in for ``read_effort_facts``: records each read, answers per model.
-
-    Unless a test says otherwise, the provider's listings declare nothing.
-    ``failures`` is what the OpenAI-style and the Anthropic listing failed
-    with: the HTTP status it answered, a category for a failure without one
-    (``unreachable``), or empty for one that was read.
-    """
+    """Stands in for ``read_effort_facts``: records each read, answers per model."""
 
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []

@@ -22,7 +22,6 @@ async def site_config(response: Response) -> dict[str, object]:
             "docsUrl": text_setting("site.docs_url"),
             "contactUrl": text_setting("site.contact_url"),
         },
-        # From the deployment's site files, not Admin: see `site_content`.
         "content": {
             "sourceUrl": content.source_url,
             "team": [member.public() for member in content.team],

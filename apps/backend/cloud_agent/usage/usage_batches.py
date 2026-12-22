@@ -1,18 +1,10 @@
 """Sum model usage over any range in bounded batches: one owner's, or every owner's.
 
-The admin Usage aggregation refuses a selection over its run and attempt
-budgets, which protected the database by making long ranges impossible. An
-owner's ``all`` range must cover everything they have, and the admin
-Overview's top token users must cover a busy week, so both are read in
-batches instead (:meth:`AdminUsageQueries.batched_selection`): each batch is
-held to the same budgets, all of them come from one snapshot, and each is
-reduced and merged before the next is read, so memory stays bounded by one
-batch. The merge is exact (:func:`cloud_agent.usage.admin_usage.merge_aggregates`):
-the result is the aggregate a single unbounded selection would have returned.
-
-Two more bounds protect the service: a read that needs more than one batch
+A range over the admin aggregation's run and attempt budgets is read in batches from
+one snapshot, each reduced and merged before the next is read, so memory stays bounded
+and the result equals one unbounded selection's. A read that needs more than one batch
 waits for one of :data:`MULTI_BATCH_SLOTS`, and every read stops at
-:data:`OWNER_USAGE_DEADLINE_S` with an error rather than a partial sum.
+:data:`OWNER_USAGE_DEADLINE_S` with an error, never a partial sum.
 """
 
 from __future__ import annotations
@@ -48,8 +40,7 @@ if TYPE_CHECKING:
 
 #: The longest one batched usage read may take, all batches included.
 OWNER_USAGE_DEADLINE_S = 60.0
-#: Multi-batch reads running at once in this process. A read that fits one
-#: batch never waits for a slot.
+#: Multi-batch reads running at once in this process.
 MULTI_BATCH_SLOTS = 2
 _SLOTS = asyncio.Semaphore(MULTI_BATCH_SLOTS)
 
@@ -124,7 +115,7 @@ def _reduce_by_user(
 
 
 def _empty() -> AdminUsageAggregate:
-    return AdminUsageAggregate(run_count=0, attempt_count=0)
+    return AdminUsageAggregate(run_count=0)
 
 
 @contextlib.asynccontextmanager
@@ -151,11 +142,7 @@ async def _reduced_batches(
     max_runs: int,
     deadline_s: float,
 ) -> AsyncIterator[tuple[Any, ...]]:
-    """Each bounded batch of a selection, reduced on a worker thread.
-
-    A read that needs a second batch waits for a slot first, and the whole
-    read stops at the deadline.
-    """
+    """Each bounded batch of a selection, reduced on a worker thread."""
     deadline = time.monotonic() + deadline_s
     batches = 0
     async with contextlib.AsyncExitStack() as slot:
@@ -169,7 +156,6 @@ async def _reduced_batches(
             deadline=deadline,
         ):
             if batches == 1:
-                # A second batch makes this a long read: it now shares a slot.
                 await slot.enter_async_context(_slot(deadline))
             batches += 1
             yield await asyncio.to_thread(reduce, cohort, rows)
@@ -188,11 +174,12 @@ async def owner_usage(
 ) -> BatchedUsage:
     """The owner's usage of runs created in ``[since, until)``, bucketed by ``size``.
 
-    Pass ``thread_ids`` to sum only those conversations, with a per-thread
-    aggregate for each.
+    With ``thread_ids``, only those conversations', and an aggregate for each.
 
-    Raises:
+    || Raises:
+
         UsageQueryTooLarge: If one minimal batch exceeds a budget.
+
         UsageQueryUnavailable: If a statement fails or the deadline passes.
     """
     summary, per_bucket, per_model, per_thread = _Merger(), _Merger(), _Merger(), _Merger()
@@ -238,13 +225,10 @@ async def top_users(
 ) -> TopUsers:
     """Every owner's runs created in ``[since, until)``, and the ``top`` owners by tokens.
 
-    The numbers are the Usage page's for the same window: the summary its
-    ``summary``, and the groups the first ``top`` of its ``by_user``. A window
-    with more runs than one Usage read takes is summed batch by batch, never
-    refused for its size.
+    || Raises:
 
-    Raises:
         UsageQueryTooLarge: If one minimal batch exceeds a budget.
+
         UsageQueryUnavailable: If a statement fails or the deadline passes.
     """
     summary, per_user = _Merger(), _Merger()

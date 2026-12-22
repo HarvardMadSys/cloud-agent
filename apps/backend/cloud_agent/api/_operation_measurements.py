@@ -1,10 +1,4 @@
-"""Shared HTTP helpers for opt-in file and terminal measurements.
-
-The owner routes root these measurements in the control-plane process.  This
-module keeps their timing, response metadata, and bounded persistence plumbing
-beside the workspace surface without putting those concerns back into the
-top-level route aggregator.
-"""
+"""Shared HTTP helpers for opt-in file and terminal measurements."""
 
 from __future__ import annotations
 
@@ -18,7 +12,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement import measurement_writer
 from cloud_agent.measurement.measurement_ingest import Owner
 from cloud_agent.measurement.measurement_persistence import prepare_measurement, store_prepared
-from cloud_agent.schemas import AgentOperationProfilingFragment
+from cloud_agent.schemas.workspace import AgentOperationProfilingFragment
 from cloud_agent_shared.operation_profiling import manifest_for_measurement
 
 if TYPE_CHECKING:
@@ -33,9 +27,6 @@ logger = get_logger(__name__)
 
 _T = TypeVar("_T")
 
-#: The local stage enclosing one workspace read.  The result later classifies
-#: the operation as a directory listing or file open, but the clock starts
-#: before that result exists.
 FILE_READ_STAGE = "read"
 
 
@@ -76,9 +67,7 @@ def offer_measurement(
             writer.counts.rejected += 1
             writer.counts.note(f"rejected:{reason[:60]}")
             return
-        # Lazy on purpose: a process with profiling disabled owns no writer
-        # tasks.  The descriptor is process-static, so the first selected
-        # request is the first time workers can be useful.
+        # Lazy: a process with profiling disabled owns no writer tasks.
         writer.start()
         writer.offer(
             persist=lambda: store_prepared(capability, prepared),
@@ -176,14 +165,3 @@ async def measured_call(
     if record and isinstance(response, dict):
         measure.record_answer(stage, call_id, response)
     return response
-
-
-__all__ = [
-    "FILE_READ_STAGE",
-    "measured_body",
-    "measured_call",
-    "measured_response",
-    "profiling_answer_headers",
-    "record_measurement",
-    "render_fragment",
-]

@@ -1,15 +1,4 @@
-"""Setting up models in one click, where the provider makes the owner's account itself.
-
-The provider's account URL is an ``httpx.MockTransport`` behind the real
-request; the repository is the in-memory stand-in every connection test uses,
-and model verification is their fake. What is pinned: the provider is sent the
-application secret, this deployment's host and a random handle, and nothing
-that says who the owner is; the same owner is always the same handle; only one
-setup of an owner runs at a time, and its claim is given back however it ends;
-everything that can be refused without a key is refused before one is asked
-for; and the trip's routes and this one each refuse where the other is what is
-configured.
-"""
+"""Setting up models in one click, where the provider makes the owner's account itself."""
 
 from __future__ import annotations
 

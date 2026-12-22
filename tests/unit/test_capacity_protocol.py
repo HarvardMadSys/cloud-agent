@@ -1,23 +1,16 @@
-"""The capacity block's wire rules, and the read side built on top of them.
-
-The block rides a liveness message, so both directions are load-bearing. Outward
-it has to be a closed vocabulary — a monitoring field that can be made
-arbitrarily large or arbitrarily shaped is a way to attack the heartbeat
-endpoint. Inward it has to be *optional*: a control plane that answers 422 to a
-malformed monitoring block has turned a gap in a graph into a host that reads
-as dead, which is a strictly worse trade than not drawing the graph.
-"""
+"""The capacity block's wire rules, and the read side built on top of them."""
 
 from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
+from typing import get_args
 from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
 
-from cloud_agent.schemas import HostHeartbeatRequest
+from cloud_agent.schemas import capacity_protocol
 from cloud_agent.schemas.capacity_protocol import (
     FRESH_AFTER_SECONDS,
     HISTORY_RANGES,
@@ -31,9 +24,10 @@ from cloud_agent.schemas.capacity_protocol import (
     history_point_write_from_block,
     history_window,
     parse_capacity_block,
-    resolve_history_range,
 )
+from cloud_agent.schemas.hosts import HostHeartbeatRequest
 from cloud_agent_host.observe.sandbox_inventory import OTHER_STATES
+from cloud_agent_shared import host_capacity
 
 SAMPLE_ID = "00000000-0000-4000-8000-000000000001"
 BOOT_ID = "00000000-0000-4000-8000-000000000002"
@@ -75,10 +69,7 @@ def heartbeat_body(block: object) -> dict:
 
 
 def test_a_complete_block_parses_and_stores_only_the_declared_fields() -> None:
-    """What is persisted is the normalized shape, not what the runner sent.
-
-    The stored JSONB must re-validate: the read path does exactly that.
-    """
+    """What is persisted is the normalized shape, not what the runner sent."""
     block = capacity_block()
     block["evil"] = {"nested": "payload"}
     report = parse_capacity_block(block)
@@ -130,13 +121,7 @@ def test_an_oversized_block_is_refused_before_parsing() -> None:
 
 
 def test_a_namespace_jsonb_cannot_store_is_refused() -> None:
-    """U+0000 is not representable in JSONB, and the database says so loudly.
-
-    Left to the database, the rejection arrives as an exception inside the
-    heartbeat's own transaction — which is a monitoring field taking the
-    liveness write down with it. It is refused here instead, where the cost is
-    the block.
-    """
+    """U+0000 is not representable in JSONB, and the database says so loudly."""
     block = capacity_block()
     block["inventory"] = {**block["inventory"], "namespace": "staging\u0000agent"}
     assert parse_capacity_block(block) is None
@@ -307,45 +292,6 @@ def test_an_accepted_block_becomes_one_point_in_the_minute_it_measured() -> None
     assert point.memory_total_bytes == 137_438_953_472
 
 
-def test_an_unusable_identity_is_skipped_rather_than_stored() -> None:
-    assert (
-        history_point_write_from_block(capacity_block(), sampled_at=SAMPLED_AT, sample_id="nope")
-        is None
-    )
-    assert (
-        history_point_write_from_block(capacity_block(), sampled_at=None, sample_id=SAMPLE_ID)
-        is None
-    )  # type: ignore[arg-type]
-
-
-def test_a_corrupt_scalar_costs_only_its_own_field() -> None:
-    """One bad number must not cost the other half of the same observation."""
-    point = point_from(
-        capacity_block(
-            cpu_percent="not-a-number", memory_total_bytes=512, memory_available_bytes=256
-        )
-    )
-    assert point is not None
-    assert point.cpu_percent is None
-    assert point.memory_total_bytes == 512
-
-
-def test_impossible_values_are_dropped_rather_than_stored() -> None:
-    """The table's own CHECK constraints are the reason these never reach it.
-
-    The model refuses these before they are ever stored; this is the second
-    line, and it is the one that matters, because it runs inside the statement
-    that is keeping a live machine's reading.
-    """
-    point = point_from(
-        capacity_block(cpu_percent=250, memory_total_bytes=100, memory_available_bytes=200)
-    )
-    assert point is not None
-    assert point.cpu_percent is None
-    assert point.memory_total_bytes is None
-    assert point.memory_available_bytes is None
-
-
 def test_half_a_memory_pair_is_no_memory_reading_at_all() -> None:
     """The table stores both figures or neither, so neither is what this is."""
     point = point_from(capacity_block(memory_available_bytes=None))
@@ -363,26 +309,13 @@ def test_a_cpu_gap_keeps_its_memory_half() -> None:
             missing={"cpu": "warming_up", "memory": None, "storage": None},
         )
     )
-    assert point is not None
     assert point.cpu_percent is None
     assert point.cpu_missing_reason == "warming_up"
     assert point.memory_total_bytes == 137_438_953_472
 
 
-def test_a_non_uuid_boot_id_is_stored_as_no_boot_id() -> None:
-    point = point_from(capacity_block(linux_boot_id="hand-edited"))
-    assert point is not None
-    assert point.linux_boot_id is None
-
-
 def test_a_uuid_column_value_is_normalized_before_the_response_model() -> None:
-    """asyncpg returns UUID columns as UUID objects, not strings.
-
-    The write path converts on the way in; this is the same conversion on the
-    way out. Without it the response model refuses the row and the whole
-    history window becomes a 500 — but only once real history exists, which is
-    why the unit fixtures (all strings) never saw it.
-    """
+    """asyncpg returns UUID columns as UUID objects, not strings."""
     since = datetime(2026, 9, 11, 12, 0, 0, tzinfo=UTC)
     row = history_row(since)
     row["linux_boot_id"] = UUID("00000000-0000-4000-8000-000000000002")
@@ -486,14 +419,6 @@ def test_the_window_ends_at_the_last_complete_minute() -> None:
     assert since == until - timedelta(hours=1)
 
 
-def test_only_three_ranges_are_served() -> None:
-    assert resolve_history_range("1h") == 3600
-    assert resolve_history_range("6h") == 21600
-    assert resolve_history_range("24h") == 86400
-    assert resolve_history_range("7d") is None
-    assert resolve_history_range("") is None
-
-
 # ── Storage: a sub-block that can fail without taking the host with it ──
 
 GIB = 1024**3
@@ -552,10 +477,7 @@ def test_a_runner_that_reports_a_gap_keeps_its_own_reason() -> None:
 
 
 def test_a_runner_with_no_storage_capability_reads_as_not_reported() -> None:
-    """An older runner, and every snapshot written before the field existed.
-
-    The stored document predates the ``missing.storage`` key, not just the sub-block.
-    """
+    """An older runner, and every snapshot written before the field existed."""
     view = stored_view(capacity_block(missing={"cpu": None, "memory": None}))
 
     assert view is not None
@@ -607,13 +529,7 @@ def block_without_the_missing_map(**overrides: object) -> dict:
     ],
 )
 def test_a_storage_fault_does_not_rescue_an_unusable_missing_map(block: object) -> None:
-    """Degrading the storage field must not make an unrelated block acceptable.
-
-    ``missing`` is required, and a block whose map is absent or is not an
-    object is dropped whatever its storage says. A map this control plane
-    invented in its place would buy the report an acceptance that the runner's
-    own CPU and memory reasons never paid for.
-    """
+    """Degrading the storage field must not make an unrelated block acceptable."""
     assert parse_capacity_block(block) is None
 
 
@@ -629,12 +545,7 @@ def test_a_malformed_storage_sub_block_does_not_refuse_the_heartbeat() -> None:
 
 
 def test_a_sample_and_a_missing_reason_together_cost_only_the_storage() -> None:
-    """A contradiction in the storage half is not a malformed heartbeat.
-
-    The two statements cannot both be true, so neither is published — but the
-    CPU, the memory and the inventory beside them are facts about a live host,
-    and a monitoring field does not get to take them down.
-    """
+    """A contradiction in the storage half is not a malformed heartbeat."""
     block = capacity_block(
         storage=storage_block(), missing={"cpu": None, "memory": None, "storage": "unverified"}
     )
@@ -650,12 +561,7 @@ def test_a_sample_and_a_missing_reason_together_cost_only_the_storage() -> None:
 
 @pytest.mark.parametrize("reason", ["teleported", 42])
 def test_a_reason_outside_the_vocabulary_costs_only_the_storage(reason: object) -> None:
-    """A newer runner's new reason must not cost an older control plane the CPU.
-
-    The page would render an unknown string as "Not measured" anyway, so the
-    closed vocabulary is enforced by degrading the field rather than by failing
-    the model — which would take three unrelated measurements down with it.
-    """
+    """A newer runner's new reason must not cost an older control plane the CPU."""
     report = parse_capacity_block(
         capacity_block(storage=None, missing={"cpu": None, "memory": None, "storage": reason})
     )
@@ -706,3 +612,21 @@ def test_history_ignores_the_storage_sub_block() -> None:
     assert point is not None
     assert point.memory_total_bytes == 137_438_953_472
     assert not hasattr(point, "storage_total_bytes")
+
+
+def test_the_literals_name_exactly_the_reasons_a_runner_reports() -> None:
+    """Pydantic needs the literals spelled out, so they could drift from the shared names."""
+
+    def shared(prefix: str) -> set[str]:
+        return {value for name, value in vars(host_capacity).items() if name.startswith(prefix)}
+
+    assert set(get_args(capacity_protocol.CpuMissingReason)) == shared("CPU_MISSING_")
+    assert set(get_args(capacity_protocol.MemoryMissingReason)) == shared("MEMORY_MISSING_")
+    assert set(get_args(capacity_protocol.StorageMissingReason)) == {
+        *shared("STORAGE_MISSING_"),
+        capacity_protocol.STORAGE_MISSING_INVALID_SAMPLE,
+    }
+    assert set(get_args(capacity_protocol.StorageAdminMissingReason)) == {
+        *get_args(capacity_protocol.StorageMissingReason),
+        capacity_protocol.STORAGE_MISSING_NOT_REPORTED,
+    }

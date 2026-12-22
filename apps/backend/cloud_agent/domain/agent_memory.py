@@ -20,9 +20,7 @@ class MemoryTask:
 class NativeMemory:
     """A memory made from a note an agent's CLI keeps in its sandbox, to import."""
 
-    #: The runtime whose CLI keeps the note.
     runtime: str
-    #: The note's file name, which a changed version of the note keeps.
     name: str
     #: The memory, already a valid one (``normalize_memory``).
     content: str

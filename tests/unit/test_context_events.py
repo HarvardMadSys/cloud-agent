@@ -1,9 +1,4 @@
-"""Context events and recorded composition: only what a record shows.
-
-Profiles are built from the stored event shapes the projection in
-``storage/_sql/context.py`` hands the reducer; the events and the composition
-are then read back the way the Context view and the insights read them.
-"""
+"""Context events and recorded composition: only what a record shows."""
 
 from __future__ import annotations
 
@@ -300,15 +295,6 @@ def test_compose_sums_rows_and_never_derives_a_remainder():
             "platform_tokens": 30,
             "assistant": 100,
             "tool_results": 400,
-            "main_requests": 3,
-            "main_prompt_tokens": 9_000,
-            "main_cache_read_tokens": 8_000,
-            "main_cache_write_tokens": 0,
-            "main_output_tokens": 50,
-            "main_output_unreported": 0,
-            "subagent_requests": 1,
-            "subagent_prompt_tokens": 700,
-            "subagent_output_tokens": 3,
         },
         {
             "thread_id": "b",
@@ -316,8 +302,6 @@ def test_compose_sums_rows_and_never_derives_a_remainder():
             "turns_profiled": 0,
             "turns_truncated": 0,
             "prompt_tokens": 5,
-            # A conversation with no profile yet has no reported sums.
-            "main_requests": None,
         },
     ]
     composition = compose(rows)
@@ -330,14 +314,5 @@ def test_compose_sums_rows_and_never_derives_a_remainder():
     ]
     assert recorded.total_tokens == 545
     assert (recorded.turns, recorded.turns_profiled, recorded.turns_truncated) == (3, 2, 1)
-    assert recorded.basis == "chars_cjk_v1"
-    # The provider's numbers are summed apart and never mixed into the estimate.
-    provider = composition.provider
-    assert (provider.requests, provider.prompt_tokens, provider.cache_read_tokens) == (
-        3,
-        9_000,
-        8_000,
-    )
-    assert provider.subagent_prompt_tokens == 700
     assert {share.key for share in recorded.categories} <= set(RECORDED_CATEGORIES)
     assert "system_prompt" not in RECORDED_CATEGORIES

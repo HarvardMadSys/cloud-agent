@@ -1,10 +1,4 @@
-"""The archive-request route over HTTP: who gets a signed request, and who is refused.
-
-The route is served as :mod:`tests.support.archive_requests` sets it up: a
-store answering the host credential and the entitlement questions as each test
-sets them, and the real signer, whose requests are sent to
-:class:`tests.support.fake_s3.FakeS3`, which checks the signature as S3 does.
-"""
+"""The archive-request route over HTTP: who gets a signed request, and who is refused."""
 
 from __future__ import annotations
 

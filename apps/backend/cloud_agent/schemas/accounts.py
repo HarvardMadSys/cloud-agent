@@ -1,8 +1,4 @@
-"""Wire models for local accounts, the waiting list and their administration.
-
-Request models forbid unknown fields: a body cannot carry a status, an admin
-flag or a version the route did not ask for.
-"""
+"""Wire models for local accounts, the waiting list and their administration."""
 
 from __future__ import annotations
 
@@ -21,16 +17,14 @@ from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 
-#: Longer than any address RFC 5321 allows; the validator decides the rest.
+#: Longer than any address RFC 5321 allows, and than an emailed token; the password
+#: bound limits hashing work.
 _EMAIL_MAX_CHARS = 320
-#: Bounds hashing work before the policy runs.
 _PASSWORD_MAX_CHARS = 1024
-#: An emailed token is 43 characters; anything far longer is not one.
 _TOKEN_MAX_CHARS = 128
-#: A phone number as typed, before it is normalized.
 _PHONE_MAX_CHARS = 32
 _CODE_PATTERN = r"^[0-9]{6}$"
-#: HybridInference's display name: 2-50 characters once trimmed.
+#: 2-50 characters once trimmed.
 _USER_NAME = r"^\S(.{0,48}\S)?$"
 
 
@@ -43,7 +37,6 @@ class PhoneAuthConfig(BaseModel):
 
     enabled: bool
     default_country_code: str = ""
-    allowed_prefixes: list[str] = Field(default_factory=list)
 
 
 class SignInProviderOffer(BaseModel):
@@ -56,9 +49,7 @@ class AuthConfigResponse(BaseModel):
     """Whether this deployment offers sign-up, and its sign-in provider. Public; no secret."""
 
     signup_enabled: bool
-    #: The provider the sign-in page offers, as in ``AuthOptionsResponse``. It is
-    #: here too so the web server can render the sign-in page with it, instead of
-    #: the page growing a line once the browser reads the options (#1679).
+    #: Here too so the web server can render the sign-in page with it.
     sign_in_provider: SignInProviderOffer | None = None
 
 
@@ -70,25 +61,19 @@ class AuthOptionsResponse(BaseModel):
     phone_signup_enabled: bool = False
     #: Whether account mail can be sent: password reset and email binding need it.
     email_delivery: bool = False
-    #: Whether verification mail shows a six-digit code, which
-    #: ``/v1/auth/verify-email/code`` takes in place of the link.
+    #: Whether verification mail also shows a six-digit code.
     email_code: bool = False
     require_email_verification: bool = True
     phone: PhoneAuthConfig = Field(default_factory=lambda: PhoneAuthConfig(enabled=False))
     turnstile_site_key: str = ""
     terms_url: str = ""
     terms_text: str = ""
-    #: The deployment's own Terms files by locale. When given, they replace
-    #: ``terms_url`` and the Admin text, which are then both empty.
+    #: The deployment's own Terms files by locale, which replace the two fields above.
     terms_by_locale: dict[str, str] = Field(default_factory=dict)
-    #: True while the first administrator has not been created.
     setup_required: bool = False
     max_accounts_per_browser: int = 5
-    #: The identity provider people may sign in with (``/v1/auth/provider``),
-    #: when one is configured; ``None`` otherwise.
     sign_in_provider: SignInProviderOffer | None = None
-    #: Sign-up through that provider: one is offered and sign-up is open. It
-    #: mails nothing, so unlike email sign-up it needs no mail transport.
+    #: Unlike email sign-up, this needs no mail transport.
     provider_signup_enabled: bool = False
 
 
@@ -119,9 +104,8 @@ class EmailRequest(_Request):
 class TokenRequest(_Request):
     """Follow a verification or address-binding link.
 
-    ``password`` is the account's, asked for when the browser neither signed
-    the account up nor is signed in to it: the link proves the mailbox, the
-    password that its follower is the account's own.
+    ``password`` is asked for when the browser neither signed the account up nor is
+    signed in to it: the link proves only the mailbox.
     """
 
     token: str = Field(min_length=1, max_length=_TOKEN_MAX_CHARS)
@@ -129,12 +113,7 @@ class TokenRequest(_Request):
 
 
 class EmailCodeRequest(_Request):
-    """Verify an address with the code its verification mail showed.
-
-    ``password`` is asked for as with a link (:class:`TokenRequest`): the code
-    proves the mailbox, the password that whoever typed it is the account's
-    own.
-    """
+    """Verify an address with the code its mail showed; ``password`` as in :class:`TokenRequest`."""
 
     email: str = Field(min_length=1, max_length=_EMAIL_MAX_CHARS)
     code: str = Field(pattern=_CODE_PATTERN)
@@ -181,12 +160,7 @@ class PhoneVerifyRequest(_Request):
 
 
 class BindPhoneRequest(PhoneVerifyRequest):
-    """Bind a number with the ``bind`` code sent to it, confirmed with the password.
-
-    The account has no number yet, so no code to it can confirm the change: an
-    account without a password confirms it by a recent sign-in with the
-    identity provider instead.
-    """
+    """Bind a number, confirmed with the password or, without one, a recent provider sign-in."""
 
     password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
 
@@ -281,7 +255,7 @@ class AccountIdentity(BaseModel):
     """How an account signs in. ``label`` is its email, else login name, else phone."""
 
     locale: str | None = None
-    #: When ``locale`` was chosen, so a browser's newer choice can be carried in.
+    #: So a browser's newer choice can be carried in.
     locale_chosen_at: datetime | None = None
     email: str | None
     email_verified: bool
@@ -291,7 +265,7 @@ class AccountIdentity(BaseModel):
     identity_verified: bool
     user_name: str | None
     label: str
-    #: Linked to the deployment's identity provider, so it signs in with it.
+    #: It signs in with the deployment's identity provider.
     provider_linked: bool = False
 
 
@@ -309,7 +283,6 @@ class BrowserAccountEntry(BaseModel):
 class BrowserAccountsResponse(BaseModel):
     """The accounts signed in on this browser."""
 
-    active_account_id: str | None
     accounts: list[BrowserAccountEntry]
     max_accounts: int
 
@@ -336,20 +309,13 @@ class OkResponse(BaseModel):
 
 
 class ResetPasswordResponse(OkResponse):
-    """The new password is set; ``reclaimed`` when it took an unproven address back.
-
-    Present only then, so an ordinary reset answers exactly ``{ok: true}``.
-    """
+    """The new password is set; ``reclaimed`` when it took an unproven address back."""
 
     reclaimed: Literal[True] | None = None
 
 
 class WaitlistEntry(BaseModel):
-    """An account's Agent application and its review.
-
-    ``version`` is the account's one edit version, the value an
-    administrator's ``expected_version`` must match.
-    """
+    """An account's Agent application and review; ``version`` is its one edit version."""
 
     status: Literal["not_applied", "pending", "approved", "rejected", "revoked"]
     purpose: str
@@ -396,12 +362,10 @@ RunningTurnsMode = Literal["default", "unlimited", "limited"]
 class AccountRunningTurns(BaseModel):
     """How many turns the account may run at once, and who says so."""
 
-    #: ``default``: the deployment's cap applies. ``unlimited`` and
-    #: ``limited`` are the account's own and replace it.
+    #: ``default`` is the deployment's cap; the other two replace it.
     mode: RunningTurnsMode
-    #: The account's own cap; ``None`` unless ``mode`` is ``limited``.
     limit: int | None
-    #: The deployment's cap; ``None`` when it sets no limit.
+    #: ``None`` when the deployment sets no limit.
     default_limit: int | None
 
 
@@ -422,16 +386,11 @@ class AccountEntry(BaseModel):
     deleted_at: datetime | None = None
     erased_at: datetime | None = None
     reviewed_by: str | None = None
-    #: Named by the administration list only; ``None`` where it was not read.
+    #: ``None`` where it was not read.
     teams: list[AccountTeam] | None = None
-    #: When the account last signed in, started a turn (not a goal's automatic
-    #: round) or made a change the audit log records. Read by the
-    #: administration list and the one-account read only; ``None`` elsewhere,
-    #: and for an account that has done none of the three.
+    #: The last sign-in, turn the owner started or audited change; ``None`` where not read.
     last_active_at: datetime | None = None
-    #: The other accounts with this name, for an application waiting for
-    #: review. Read by the administration list and the one-account read only;
-    #: ``None`` elsewhere, and when no other account has the name.
+    #: Other accounts with a waiting application's name; ``None`` where not read.
     same_name: SameNameAccounts | None = None
     running_turns: AccountRunningTurns
 
@@ -498,36 +457,22 @@ class LoginEventsResponse(BaseModel):
 
 
 class ConnectedCredential(BaseModel):
-    """One thing an account connected that holds a credential; never the credential.
-
-    ``kind`` says what it is: a model API key (``model_key``), a vendor sign-in
-    kept for the account's chats (``kept_sign_in``), a GitHub or GitLab
-    connection, an MCP connection (``mcp``) or an SSH server's platform key
-    (``ssh_server``).
-    """
+    """One thing an account connected that holds a credential; never the credential."""
 
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["model_key", "kept_sign_in", "github", "gitlab", "mcp", "ssh_server"]
     id: str
-    #: What the account calls it, or the agent of a kept sign-in, or the
-    #: GitHub or GitLab user it connected as.
+    #: What the account calls it, or who or what it signed in as.
     name: str
-    #: Where it is used: a model key's Base URL, a kept sign-in's vendor
-    #: account, a GitLab profile, an MCP server's URL (none for one that runs
-    #: in the sandbox) or an SSH server's ``user@address:port``.
+    #: Where it is used: a Base URL, a vendor account, a server URL or an SSH address.
     provider: str | None = None
-    #: What tells it apart without being it: an MCP key's hint (``ab****yz``),
-    #: the account an MCP OAuth sign-in signed in as, or an SSH key's
-    #: ``SHA256:`` fingerprint. Nothing records one for a model key.
+    #: What tells it apart without being it, such as a key hint or a fingerprint.
     identifier: str | None = None
-    #: False for a model key or MCP connection its owner turned off, and for a
-    #: kept sign-in whose agent the deployment no longer keeps sign-ins for.
+    #: False when its owner, or the deployment, turned it off.
     enabled: bool = True
-    #: When it was added; for a kept sign-in, when its current copy was stored.
     added_at: datetime | None = None
-    #: The newest turn started on a model key, or on the agent's subscription
-    #: for a kept sign-in; ``None`` where nothing records use.
+    #: ``None`` where nothing records use.
     last_used_at: datetime | None = None
 
 
@@ -538,51 +483,24 @@ class ConnectedCredentialsResponse(BaseModel):
 
 
 class AccountImpactResponse(BaseModel):
-    """What withdrawing access, suspending, closing or erasing the account would reach, now.
-
-    Read before the administrator confirms; nothing is changed or locked. The
-    first group is what ending its access stops, the second what erasure
-    checks before it runs and what it settles.
-    """
+    """What ending the account's access, or erasing it, would reach now; it changes nothing."""
 
     running_turns: int = Field(description="Turns running now; ending access asks them to stop.")
     queued_turns: int = Field(description="Turns waiting to start; ending access cancels them.")
-    waiting_messages: int = Field(
-        description="Messages waiting in a conversation's queue; ending access pauses the queue."
-    )
+    waiting_messages: int = Field(description="Messages waiting in a conversation's queue.")
     active_goals: int = Field(description="Active goals; ending access pauses them.")
-    live_sandboxes: int = Field(
-        description="Running sandboxes whose every chat is the account's; ending access closes "
-        "their agents and terminals and keeps their files."
-    )
+    live_sandboxes: int = Field(description="Running sandboxes whose every chat is its own.")
     resident_chats: int = Field(description="Chats whose agent process is still held in a sandbox.")
-    environment_runs: int = Field(
-        description="Environment tests and prebuilds queued or running; ending access cancels them."
-    )
-    environment_actions: int = Field(
-        description="Environment actions running; ending access stops them, and erasure waits "
-        "for them to stop."
-    )
-    sessions: int = Field(
-        description="Live sign-ins; suspending or closing the account ends them, withdrawing "
-        "access does not."
-    )
+    environment_runs: int = Field(description="Environment tests and prebuilds queued or running.")
+    environment_actions: int = Field(description="Environment actions running.")
+    sessions: int = Field(description="Live sign-ins, which withdrawing access does not end.")
     teams_alone: int = Field(description="Active teams it owns with no other active member.")
     teams_shared: int = Field(description="Active teams it owns that other members use.")
     sandboxes: int = Field(description="Its sandboxes not yet deleted; erasure waits for them.")
-    unsettled_environment_runs: int = Field(
-        description="Environment runs a host has yet to clean up; erasure waits for them."
-    )
-    retained_archives: int = Field(
-        description="Sandbox deletion archives that stay in object storage after erasure."
-    )
-    team_environments: int = Field(
-        description="Team environments it made, which stay with their teams after erasure."
-    )
-    termination_open: bool = Field(
-        description="Its work is still being stopped after an earlier action; erasure, approval "
-        "and reopening wait for it."
-    )
+    unsettled_environment_runs: int = Field(description="Runs a host has yet to clean up.")
+    retained_archives: int = Field(description="Archives that stay in storage after erasure.")
+    team_environments: int = Field(description="Team environments it made, which erasure keeps.")
+    termination_open: bool = Field(description="An earlier action is still stopping its work.")
 
 
 class ProviderLinksResponse(BaseModel):
@@ -623,7 +541,7 @@ class SignupDomainRequest(_Request):
     domain: str = Field(min_length=1, max_length=256)
 
 
-#: A deleted account receives no mail, so it is no audience.
+#: A deleted account receives no mail.
 AudienceState = Literal["active", "suspended"]
 AdmissionState = Literal["not_applied", "pending", "approved", "rejected", "revoked"]
 
@@ -654,11 +572,7 @@ class CreateBroadcastRequest(BroadcastPreviewRequest):
     """Send now, or at ``scheduled_at``."""
 
     scheduled_at: UtcDatetime | None = Field(
-        default=None,
-        description=(
-            "When to send. Leave it out to send within the next pass. A time without an "
-            "offset is read as UTC."
-        ),
+        default=None, description="Omitted sends within the next pass. Without an offset, UTC."
     )
 
 
@@ -748,11 +662,7 @@ class LocaleRequest(_Request):
     locale: Literal["en", "zh-CN"]
     chosen_at: UtcDatetime | None = Field(
         default=None,
-        description=(
-            "When the language was chosen, for a choice made signed out: the latest choice "
-            "wins. Leave it out for now; a later time counts as now. A time without an "
-            "offset is read as UTC."
-        ),
+        description="For a choice made signed out: the latest wins. Without an offset, UTC.",
     )
 
 
@@ -767,74 +677,3 @@ class EraseAccountRequest(_Request):
     """Permanently erase a deleted account: its id typed out again."""
 
     confirm: str = Field(min_length=1, max_length=64)
-
-
-__all__ = [
-    "AccountActionRequest",
-    "AccountEntry",
-    "AccountIdentity",
-    "AccountImpactResponse",
-    "AccountNotesRequest",
-    "AccountTeam",
-    "AdminAccountsResponse",
-    "AuthConfigResponse",
-    "AuthOptionsResponse",
-    "BindEmailRequest",
-    "BindEmailResponse",
-    "BindPhoneRequest",
-    "BroadcastDetailResponse",
-    "BroadcastEntry",
-    "BroadcastPreviewRequest",
-    "BroadcastPreviewResponse",
-    "BroadcastRecipientEntry",
-    "BroadcastsResponse",
-    "BrowserAccountEntry",
-    "BrowserAccountsResponse",
-    "ChangePasswordRequest",
-    "ConnectedCredential",
-    "ConnectedCredentialsResponse",
-    "CreateBroadcastRequest",
-    "DeleteAccountRequest",
-    "EmailCodeRequest",
-    "EmailRequest",
-    "EraseAccountRequest",
-    "EraseAccountResponse",
-    "LocaleRequest",
-    "LocaleResponse",
-    "LoginEventEntry",
-    "LoginEventsResponse",
-    "LoginRequest",
-    "OkResponse",
-    "OwnedTeamEntry",
-    "OwnedTeamMember",
-    "OwnedTeamsResponse",
-    "PhoneAuthConfig",
-    "PhoneCodeRequest",
-    "PhoneCodeResponse",
-    "PhoneSignupRequest",
-    "PhoneVerifyRequest",
-    "ProviderFinishRequest",
-    "ProviderLinkRequest",
-    "ProviderLinksResponse",
-    "ProviderRedirectResponse",
-    "ProviderStartRequest",
-    "PurgedResponse",
-    "RemovePhoneRequest",
-    "ResetPasswordRequest",
-    "ResetPasswordResponse",
-    "SameNameAccount",
-    "SameNameAccounts",
-    "SetupAdminRequest",
-    "SignInProviderOffer",
-    "SignupDomainEntry",
-    "SignupDomainRequest",
-    "SignupDomainsResponse",
-    "SignupRequest",
-    "SignupResponse",
-    "SwitchAccountRequest",
-    "TokenRequest",
-    "TransferTeamRequest",
-    "UnlinkProviderRequest",
-    "WaitlistEntry",
-    "WaitlistSubmitRequest",
-]

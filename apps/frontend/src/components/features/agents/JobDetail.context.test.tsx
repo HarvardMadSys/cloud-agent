@@ -202,7 +202,6 @@ it('another conversation never shows the previous one’s context', async () => 
 it('shows the run’s reported tokens in Context, named by its run, and not under its answer', async () => {
   vi.mocked(getAgentJobUsage).mockResolvedValue({
     runtime: {
-      source: 'runtime',
       input_tokens: 48_900,
       normalized_input_tokens: 48_900,
       output_tokens: 474,

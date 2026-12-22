@@ -1,16 +1,8 @@
 """The one endpoint a newly allocated compute node calls: register its SSH host keys.
 
-The control plane must know a node's host key before its first SSH connection,
-and a node that replaces an expiring one automatically has nobody to verify it
-by hand. So the node's boot script reports its keys here, over HTTPS it checks
-by certificate, with a token it received through the provider when it was
-created (see ``deploy/cloudlab/cloud-agent-node.py``).
-
-Like Host enrollment, this is unauthenticated except for that token, and the
-token is the point: it is one-time, expires, is stored only as a hash, and opens
-exactly one thing — recording one set of public keys for one allocation. It
-cannot claim work, enroll a Host or take over a Host name; those happen later,
-over the SSH session these keys authenticate.
+Unauthenticated except for a one-time, expiring token the node received through the provider,
+stored only as a hash. It records one set of public keys for one allocation and opens nothing
+else.
 """
 
 from __future__ import annotations

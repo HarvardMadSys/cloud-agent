@@ -1,11 +1,8 @@
 """Serve the operator's pgAdmin behind the current Agent admin permission.
 
-The upstream is the deployment's own pgAdmin service, never a caller-selected
-URL: Admin Settings choose among the services the deployment names and can
-disable access, but cannot aim the proxy anywhere else. pgAdmin keeps its own
-login and CSRF protection; neither an Agent credential nor an asserted user
-header crosses the proxy. Each request uses a separate upstream cookie jar so
-administrators cannot inherit one another's pgAdmin sessions.
+The upstream is always a pgAdmin service the deployment names, never a caller-selected URL.
+pgAdmin keeps its own login and CSRF protection; neither an Agent credential nor an asserted
+user header crosses the proxy.
 """
 
 from __future__ import annotations
@@ -53,13 +50,9 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 _SESSION_COOKIE = "pga4_session"
 _COOKIES = {_SESSION_COOKIE, "remember_token"}
 
-#: Added to every proxied response, whatever pgAdmin sends. pgAdmin is served
-#: on the Agent's own origin and keeps its own (permissive) policy for its
-#: inline scripts, so a script policy here would break it; these directives
-#: are enforced alongside that one and break nothing pgAdmin does. No other
-#: site may frame pgAdmin's SQL editor, and nothing it serves is sniffed into
-#: a script or rendered as a plugin. :func:`_isolation` adds the second policy
-#: that keeps pgAdmin's requests under its own path.
+#: Added to every proxied response. pgAdmin shares the Agent's own origin and needs inline
+#: scripts, so these directives, enforced beside its own policy, leave scripts alone;
+#: :func:`_isolation` adds the policy that keeps its requests under its own path.
 _SECURITY_HEADERS = (
     (b"content-security-policy", b"frame-ancestors 'self'; object-src 'none'; base-uri 'self'"),
     (b"x-frame-options", b"SAMEORIGIN"),
@@ -118,8 +111,7 @@ class DatabaseTools(BaseModel):
     available: bool
     url: str | None = None
     setup_required: bool = False
-    #: The Private pgAdmin URL to save again: setup has been done with the
-    #: deployment's own pgAdmin, and the setting it saved was cleared since.
+    #: The Private pgAdmin URL to save again: setup was done, and its setting cleared since.
     restore_url: str | None = None
 
 
@@ -158,23 +150,16 @@ def setup_root() -> Path | None:
 
 
 def _service(url: httpx.URL) -> tuple[str, str, int | None]:
-    """Name the service a URL reaches by scheme, host and effective port.
-
-    A trailing slash, letter case or a spelled-out default port does not make
-    an address another service.
-    """
+    """Name the service a URL reaches by scheme, host and effective port."""
     return url.scheme, url.host, url.port or _DEFAULT_PORTS.get(url.scheme)
 
 
 def deployment_pgadmin_services() -> set[tuple[str, str, int | None]]:
     """Return the pgAdmin services the deployment itself names.
 
-    The Private pgAdmin URL is an admin-editable setting, and the proxy sends
-    any method, path and body to it and returns the answer. Unbounded, that is
-    a forward proxy from the control plane's network to a cloud metadata
-    endpoint or any other private service it can reach. The environment is
-    read directly, never through saved settings, because only the operator
-    sets it.
+    The Private pgAdmin URL is an admin-editable setting; unbounded, the proxy would forward
+    from the control plane's network to any private service it can reach. The environment is
+    read directly, never through saved settings, because only the operator sets it.
     """
     services = set()
     for value in (BUNDLED_PGADMIN_URL, *map(os.environ.get, _DEPLOYMENT_PGADMIN_ENV)):
@@ -187,12 +172,7 @@ def deployment_pgadmin_services() -> set[tuple[str, str, int | None]]:
 
 
 def pgadmin_config(*, bootstrap: bool = False) -> PgAdminConfig | None:
-    """Refuse malformed configuration without returning its contents.
-
-    Raises:
-        HTTPException: 503 when an address is malformed, or when the saved
-            upstream is not a pgAdmin service the deployment names.
-    """
+    """The saved (or bootstrap) pgAdmin addresses; 503, without their contents, when unusable."""
     upstream = (
         (
             os.environ.get("AGENT_PGADMIN_BOOTSTRAP_URL")
@@ -330,9 +310,8 @@ def _without_dot_segments(path: str) -> str:
 def _elsewhere(target: SplitResult, config: PgAdminConfig) -> bool:
     """Whether a browser can read ``target`` only as another host's address.
 
-    Only a plainly spelled host counts. A browser decodes an escaped host, maps
-    an international one and reads a number as an IPv4 address, so a host
-    spelled any other way could be this one, and is treated as this one.
+    A browser decodes an escaped host, maps an international one and reads a number as an IPv4
+    address, so a host not plainly spelled is treated as this one.
     """
     host = target.hostname or ""
     ours = {urlsplit(config.public_url).hostname, config.upstream.host}
@@ -342,24 +321,19 @@ def _elsewhere(target: SplitResult, config: PgAdminConfig) -> bool:
 def _location(location: str, config: PgAdminConfig, requested: str) -> str:
     """Keep a redirect to this origin under the pgAdmin path.
 
-    After a redirect, CSP checks the next address's scheme, host and port but
-    not its path, so the policy of :func:`_isolation` holds only while every
-    redirect stays under the pgAdmin path. The address is read as the browser
-    reads it: resolved against ``requested``, the address the browser asked
-    for, and without dot segments. pgAdmin's own address from its root, which
-    ``X-Script-Name`` did not prefix, gains the prefix. Any other address
-    outside the path, or one a browser or a proxy could read another way (with
-    a backslash, or an escaped dot or separator), becomes pgAdmin's root. An
-    address on another host passes unchanged: CSP refuses it by its host.
+    After a redirect, CSP checks the next address's scheme, host and port but not its path, so
+    the policy of :func:`_isolation` holds only while every redirect stays under the pgAdmin
+    path. The address is read as the browser reads it: resolved against ``requested`` and
+    without dot segments. One outside the path, or that a browser or a proxy could read another
+    way, becomes pgAdmin's root. An address on another host passes unchanged: CSP refuses it by
+    its host.
     """
     root = f"{config.public_path}/"
     if "\\" in location:
-        # A browser reads it as a slash; Python's parser does not.
         return root
     try:
         written, target = urlsplit(location), urlsplit(urljoin(requested, location))
     except ValueError:
-        # Such as an unclosed IPv6 bracket, which no browser follows either.
         return root
     if _elsewhere(target, config):
         return location
@@ -382,13 +356,10 @@ def _location(location: str, config: PgAdminConfig, requested: str) -> str:
 def _isolation(config: PgAdminConfig) -> list[tuple[bytes, bytes]]:
     """Confine pgAdmin's pages to the pgAdmin path of the origin they share.
 
-    pgAdmin is served on the Agent's own origin, where the administrator's
-    session cookie authorizes every admin route, so a script running in a
-    pgAdmin page could call them. This policy is enforced alongside pgAdmin's
-    own: its fetches, form posts, frames and workers stay under the pgAdmin
-    path, and COOP denies it a handle on a page it opens that does not send
-    the same COOP, as the Agent's other pages do not. It narrows that reach;
-    only a separate origin removes it.
+    The administrator's session cookie authorizes every admin route of this origin, so a script
+    in a pgAdmin page could call them. This policy keeps pgAdmin's fetches, form posts, frames
+    and workers under its path, and COOP denies it a handle on a page it opens. It narrows that
+    reach; only a separate origin removes it.
     """
     host = config.host
     if host.isascii() and not host.startswith("["):
@@ -413,9 +384,8 @@ def _isolation(config: PgAdminConfig) -> list[tuple[bytes, bytes]]:
 def _refusal(status_code: int, detail: str) -> JSONResponse:
     """Answer for pgAdmin without becoming a page that could borrow the session.
 
-    The proxy's own answers are served under the pgAdmin path, where a pgAdmin
-    page may frame them. Sandboxed, such a document has an opaque origin and
-    offers that page no same-origin window to make requests from.
+    A pgAdmin page may frame the proxy's own answers; sandboxed, such a document has an opaque
+    origin and offers that page no same-origin window to make requests from.
     """
     return JSONResponse(
         {"detail": detail},
@@ -425,11 +395,7 @@ def _refusal(status_code: int, detail: str) -> JSONResponse:
 
 
 def _restore_url(root: Path | None) -> str | None:
-    """The deployment's own pgAdmin, once set up, while no setting names it.
-
-    Setup saves the Private pgAdmin URL; clearing it afterwards leaves a
-    running pgAdmin that the page would otherwise call never enabled.
-    """
+    """The deployment's own pgAdmin, once set up, while no setting names it."""
     if root is None or not (root / "email").exists():
         return None
     try:
@@ -484,8 +450,6 @@ async def setup_pgadmin(
     if bootstrap is None or root is None:
         raise HTTPException(status_code=503, detail="pgAdmin setup is not configured.")
     config = pgadmin_config()
-    # Compared as services: the setting saved below drops a trailing slash
-    # the bootstrap address may carry, and is still the same pgAdmin.
     if config is not None and _service(config.upstream) != _service(bootstrap.upstream):
         raise HTTPException(
             status_code=409, detail="A different pgAdmin service is configured in Admin Settings."
@@ -497,9 +461,8 @@ async def setup_pgadmin(
         raise HTTPException(status_code=403, detail="Open pgAdmin setup from the admin dashboard.")
     if await pgadmin_available(bootstrap):
         raise HTTPException(status_code=409, detail="pgAdmin has already been set up.")
-    # Saved before the volume is written, so a database failure leaves nothing
-    # half done. If the write then fails, the saved connection names the same
-    # service as the bootstrap address and the retry proceeds.
+    # Saved before the volume is written, so a database failure leaves nothing half done and a
+    # failed write can be retried.
     if config is None:
         storage = require_store(store)
         changes = settings.encode_changes(
@@ -571,15 +534,13 @@ async def pgadmin_proxy(
     if config is None:
         return _refusal(503, "pgAdmin is not configured.")
     if any(segment in {".", ".."} for segment in re.split(r"[/\\]", path)):
-        # A browser resolves dot segments before it sends a request, and the
-        # shipped edges refuse one hidden by an escape, so this one came another
-        # way. The upstream URL would resolve it into another pgAdmin page.
+        # A browser resolves dot segments before it sends a request, so this one came another
+        # way; the upstream URL would resolve it into another pgAdmin page.
         return _refusal(404, "pgAdmin has no page at this address.")
     try:
         # copy_with retains the configured host even for a path beginning with //.
         url = config.upstream.copy_with(path=f"/{path}", query=request.url.query.encode())
     except httpx.InvalidURL:
-        # A control character, for one, cannot be sent upstream at all.
         return _refusal(404, "pgAdmin has no page at this address.")
     client = pgadmin_client()
     try:
@@ -611,7 +572,6 @@ async def pgadmin_proxy(
     excluded = _HOP_HEADERS | {
         value.strip().lower() for value in upstream.headers.get("connection", "").split(",")
     }
-    # The address the browser asked for, which a relative redirect resolves against.
     requested = f"{config.public_url}/{quote(path)}?{request.url.query}"
     headers = []
     for name, value in upstream.headers.multi_items():
@@ -630,9 +590,8 @@ async def pgadmin_proxy(
         *_SECURITY_HEADERS,
         *_isolation(config),
     ]
-    # The launch link opens the root, but a browser can enter pgAdmin at any
-    # URL. A request with no pgAdmin session cookie is the first of a new
-    # pgAdmin session wherever it lands, so that is recorded as well.
+    # A request with no pgAdmin session cookie starts a new session wherever it lands, so it is
+    # recorded as well as opening the root.
     new_session = _SESSION_COOKIE not in request.cookies
     if new_session or (not path and request.method == "GET"):
         await log_admin_action(

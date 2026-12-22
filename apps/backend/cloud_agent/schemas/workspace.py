@@ -25,38 +25,23 @@ class AgentWorkspaceEntry(BaseModel):
 class AgentOperationProfilingFragment(BaseModel):
     """Which selected measurement produced this response, and how complete it is.
 
-    Present only while an experiment has selected this operation. A client that
-    does not know the field sees no change, and a client that does can carry
-    ``interaction_id`` into the next request of the same interaction and report
-    its own endpoint separately -- the browser's clock is never compared with
-    the server's, the two are correlated through that id.
-
-    Two completeness questions are kept apart on purpose. The ``fragment_*``
-    pair describes the downstream call this reply came from; ``collection_complete``
-    describes this whole local record. A reader must not have to infer either
-    from the other, and a fragment can be answered and still be a floor.
+    Present only while an experiment has selected this operation. The client carries
+    ``interaction_id`` into the next request; clocks are never compared directly.
     """
 
-    #: One logical interaction. Every request of it shares this id.
+    #: Shared by every request of one logical interaction.
     interaction_id: str = Field(..., min_length=1, max_length=64)
-    #: This request's own record id. Never reused across requests.
+    #: This request's own record id.
     measurement_id: str = Field(..., min_length=1, max_length=64)
-    #: The downstream call this reply answers, when one answered.
+    #: The downstream call this reply answers.
     call_id: str | None = Field(None, min_length=1, max_length=64)
-    #: The operation the request was filed under, once its result was known.
     operation: str = Field("", max_length=128)
-    #: Which local request this was, so a distribution does not mix a listing
-    #: with a file preview or a terminal attach.
+    #: Which local request this was.
     request_kind: str = Field("", max_length=128)
-    #: Whether the sandbox manager finished collecting for that call. Distinct from
-    #: having timed something: a stage that legitimately did no timed work --
-    #: a reuse, an empty directory -- answers without stages and is complete.
     fragment_recorded: bool = False
-    #: Whether that collection was cut short by a deadline. An empty stage list
-    #: means "collected and nothing to time" only when this is false.
+    #: Whether the sandbox manager's collection was cut short by a deadline.
     fragment_truncated: bool = False
-    #: Whether this local record closed every boundary, owed no unanswered
-    #: fragment and lost no span. A failed operation can still be complete.
+    #: Whether this local record closed every boundary and lost no span.
     collection_complete: bool = False
 
 
@@ -87,7 +72,7 @@ class AgentWorkspaceImage(BaseModel):
 
     path: str
     size: int
-    #: When it was last written, as a Unix time.
+    #: Unix time.
     modified_at: float
 
 
@@ -95,7 +80,7 @@ class AgentWorkspaceImagesResponse(BaseModel):
     """The artifacts directory's images since a time, newest first."""
 
     images: list[AgentWorkspaceImage]
-    #: Whether more images, or more entries to look through, were left out.
+    #: Whether some were left out.
     truncated: bool = False
 
 
@@ -116,11 +101,7 @@ class AgentTerminalSessionCreateRequest(BaseModel):
     cols: int = Field(80, ge=20, le=500)
     sign_in: bool = Field(
         False,
-        description=(
-            "Run the chat's agent CLI's own login command as the chat's agent, instead of a "
-            "shell, for a chat on its owner's own subscription. The login is stored where "
-            "that agent keeps its state in the sandbox; nothing else receives it."
-        ),
+        description="Run the agent CLI's own login command instead of a shell, on a subscription chat.",
     )
 
 
@@ -161,22 +142,12 @@ class AgentTerminalSessionResponse(BaseModel):
     last_seq: int = Field(..., ge=0)
 
 
-# Deliberately no profiling field here. This model is the terminal *item*
-# inside a list as well as the reply to a create, and it is reused by
-# routes that are not instrumented (input, resize, delete). A field on it
-# would put ``profiling: null`` on every nested item and on those replies,
-# changing the contract for requests that were never measured. The measured
-# routes add their block to the serialized body instead.
+# No profiling field: this model is also a nested list item and the reply of unmeasured
+# routes. The measured routes add their block to the serialized body.
 
 
 class AgentKeptSignInResponse(BaseModel):
-    """Whether the sign-in just made in a chat's Terminal is now kept for the owner's other chats.
-
-    ``false`` when the deployment keeps no sign-in to the chat's agent, the
-    chat holds no new sign-in (the login failed, or a turn's end gave it
-    first), or it could not be stored. The chat's next turn's end still
-    gives a new sign-in it holds.
-    """
+    """Whether the sign-in just made in a chat's Terminal is now kept for the owner's chats."""
 
     kept: bool
 
@@ -185,13 +156,10 @@ class AgentTerminalSessionListResponse(BaseModel):
     """Interactive terminal sessions retained by one live workspace."""
 
     terminals: list[AgentTerminalSessionResponse] = Field(default_factory=list)
-    #: The owning sandbox manager's per-workspace terminal limit, which the
-    #: browser enforces before asking for another terminal.
+    #: The owning sandbox manager's per-workspace terminal limit.
     max_sessions: int
-    #: The most input bytes the owning sandbox manager accepts in one request.
     max_input_bytes: int
-    #: Present only on a measured list request; the instrumented handler adds
-    #: it after serializing, so an unmeasured reply has no key at all.
+    #: Added after serializing, on a measured list request only.
     profiling: AgentOperationProfilingFragment | None = None
 
 

@@ -1,83 +1,57 @@
 """What a stored attempt rollup keeps so that its reduction can resume.
 
-An attempt's thread-stats rollup is reduced from its events in ledger order
-(:class:`cloud_agent.domain.thread_stats.AttemptStatsAccumulator`). The ledger
-only appends to an attempt: each event takes the next sequence while it holds
-the attempt's lock, so a read sees a prefix of the attempt's events, and no
-event a read has seen ever changes. A reduction stored with the sequence it
-reached therefore resumes at the next event and ends where reducing from the
-first event ends.
+An attempt's events are append-only and read in sequence order, so a reduction stored with the
+sequence it reached resumes at the next event and ends where a full one would. Two parts grow with
+the turn, and a stored state keeps only the newest of each whole:
 
-Most of what the reduction holds is a few counters and timestamps. Two parts
-grow with the turn, and a stored state keeps only the newest of each whole:
+- **Tool windows.** The oldest merged intervals are folded into a running sum. A window that reaches
+back into them cannot be placed exactly.
 
-- **Tool windows.** The tool time is the union of the completed windows, added
-  up interval by interval in start order (``_union_seconds``). The union is
-  kept merged, and its oldest intervals are folded into the running sum: the
-  same additions in the same order. A window that reaches back into the
-  folded part cannot be placed exactly; that takes a clock that went back, or
-  a call left open while more than :data:`MAX_TOOL_INTERVALS` others finished.
-- **Model calls.** A call's usage is the largest count each of its records
-  reported, so a later record of a call can still raise it. The most recently
-  reported calls keep their counts by response id; an older call is added to
-  the folded totals and remembered by a 32-bit fingerprint of its id. A
-  record whose id matches a fingerprint (the call reported again, or another
-  id shares the fingerprint) cannot be counted exactly.
+- **Model calls.** The largest count each of a call's records reported counts. Older calls are
+folded into totals and remembered by a 32-bit fingerprint of their id; a record that matches one
+cannot be counted exactly.
 
-Both cases raise :class:`RollupRebuildRequired`, and the caller reduces the
-attempt again from its first event. Either way the result is the full
-reduction's.
+Both cases raise :class:`RollupRebuildRequired`, and the caller reduces the attempt again from its
+first event.
 """
 
 from __future__ import annotations
 
 import base64
-import binascii
 import struct
 import zlib
 from bisect import bisect_left, bisect_right
-from collections.abc import Mapping, Sequence
 from datetime import datetime
-from math import isfinite
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-#: The key each token counter is stored under once normalized: the first
-#: spelling of its group in :mod:`cloud_agent.domain.thread_stats`.
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+#: The key each token counter is stored under once normalized.
 INPUT_KEY = "input_tokens"
 OUTPUT_KEY = "output_tokens"
 CACHE_READ_KEY = "cache_read_input_tokens"
 CACHE_WRITE_KEY = "cache_creation_input_tokens"
 REASONING_KEY = "reasoning_output_tokens"
 _CANONICAL_ORDER = (INPUT_KEY, OUTPUT_KEY, CACHE_READ_KEY, CACHE_WRITE_KEY, REASONING_KEY)
-_CANONICAL_KEYS = frozenset(_CANONICAL_ORDER)
 
-#: Model calls a stored state keeps by response id. A call's records (its
-#: blocks, then the output updates after them) arrive together, and parallel
-#: subagents interleave only a few calls.
+#: Model calls a stored state keeps by response id; parallel subagents interleave only a few.
 RECENT_RESPONSES = 32
-#: Merged tool intervals a stored state keeps whole, newest last.
+#: Merged tool intervals a stored state keeps whole.
 RECENT_TOOL_INTERVALS = 16
-#: The most it keeps whole so that a call still open can close into them. A
-#: call open across more is reduced again from the first event when it closes,
-#: and one that never closes (the turn ended without its result) costs a state
-#: no more than these.
+#: The most it keeps whole so that a call still open can close into them.
 MAX_TOOL_INTERVALS = 256
 #: More open tool calls than this and a reduction is not stored for resuming.
 MAX_OPEN_TOOLS = 1_024
 
 
-#: The causes :class:`RollupRebuildRequired` names: a tool window reaching back
-#: into the folded tool time, and a model call reporting under an id whose
-#: fingerprint a folded call holds (that call again, or another sharing it).
+#: The causes :class:`RollupRebuildRequired` names.
 TOOL_WINDOW_FOLDED = "tool_window_folded"
 RESPONSE_FOLDED = "response_folded"
 
 
 class RollupRebuildRequired(Exception):
-    """A resumed reduction met an event its stored state cannot reduce exactly.
-
-    ``cause`` says which part of the state could not take it.
-    """
+    """A resumed reduction met an event its stored state cannot reduce exactly."""
 
     def __init__(self, cause: str) -> None:
         super().__init__(cause)
@@ -85,17 +59,13 @@ class RollupRebuildRequired(Exception):
 
 
 def encode_time(value: datetime | None) -> str | None:
-    """A timestamp as a state stores it: ISO 8601, exact to the microsecond."""
+    """A timestamp as a state stores it."""
     return value.isoformat() if value is not None else None
 
 
-def decode_time(value: object) -> datetime | None:
-    """The timestamp :func:`encode_time` stored; malformed values raise ``ValueError``."""
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise ValueError("invalid stored timestamp")
-    return datetime.fromisoformat(value)
+def decode_time(value: str | None) -> datetime | None:
+    """The timestamp :func:`encode_time` stored."""
+    return None if value is None else datetime.fromisoformat(value)
 
 
 def _interval_start(interval: tuple[datetime, datetime]) -> datetime:
@@ -107,11 +77,9 @@ def _interval_end(interval: tuple[datetime, datetime]) -> datetime:
 
 
 class ToolTime:
-    """The union of an attempt's completed tool windows.
+    """The union of an attempt's completed tool windows: sorted, disjoint ``intervals``.
 
-    ``intervals`` are sorted and disjoint; two that touch are one, as
-    ``_union_seconds`` joins them. Whatever a stored state folded is in
-    ``folded_seconds``, and ends at ``folded_end``.
+    What a stored state folded is in ``folded_seconds``, and ends at ``folded_end``.
     """
 
     def __init__(
@@ -133,8 +101,7 @@ class ToolTime:
         if not intervals or start > intervals[-1][1]:
             intervals.append((start, end))
             return
-        # The intervals the window overlaps or touches: those ending at or after
-        # its start and starting at or before its end.
+        # The intervals the window overlaps or touches.
         first = bisect_left(intervals, start, key=_interval_end)
         after = bisect_right(intervals, end, key=_interval_start)
         if first < after:
@@ -152,9 +119,8 @@ class ToolTime:
     def stored(self, *, open_since: datetime | None) -> dict[str, Any]:
         """This union as a state stores it, all but its newest intervals folded.
 
-        The intervals ending at or after ``open_since``, the start of the
-        oldest call still open, stay whole while they can: that call's window
-        will reach them when it closes.
+        Intervals ending at or after ``open_since``, the start of the oldest open call, stay whole
+        while they can: that call's window will reach them when it closes.
         """
         intervals = self.intervals
         keep = max(0, len(intervals) - RECENT_TOOL_INTERVALS)
@@ -173,48 +139,24 @@ class ToolTime:
         }
 
     @classmethod
-    def from_stored(cls, data: object) -> ToolTime:
-        """The union :meth:`stored` kept; malformed data raises ``ValueError``."""
-        if not isinstance(data, Mapping):
-            raise ValueError("invalid stored tool time")
-        folded_seconds = data.get("folded_seconds")
-        if (
-            isinstance(folded_seconds, bool)
-            or not isinstance(folded_seconds, (int, float))
-            or not isfinite(folded_seconds)
-            or folded_seconds < 0
-        ):
-            raise ValueError("invalid stored tool seconds")
-        stored_intervals = data.get("intervals")
-        if not isinstance(stored_intervals, list):
-            raise ValueError("invalid stored tool intervals")
-        intervals: list[tuple[datetime, datetime]] = []
-        boundary = decode_time(data.get("folded_end"))
-        for interval in stored_intervals:
-            if not isinstance(interval, list) or len(interval) != 2:
-                raise ValueError("invalid stored tool interval")
-            start, end = decode_time(interval[0]), decode_time(interval[1])
-            if start is None or end is None or end < start:
-                raise ValueError("invalid stored tool interval")
-            if boundary is not None and start <= boundary:
-                raise ValueError("stored tool intervals overlap")
-            intervals.append((start, end))
-            boundary = end
+    def from_stored(cls, data: Mapping[str, Any]) -> ToolTime:
+        """The union :meth:`stored` kept."""
         return cls(
-            folded_seconds=float(folded_seconds),
-            folded_end=decode_time(data.get("folded_end")),
-            intervals=intervals,
+            folded_seconds=data["folded_seconds"],
+            folded_end=decode_time(data["folded_end"]),
+            intervals=[
+                (datetime.fromisoformat(start), datetime.fromisoformat(end))
+                for start, end in data["intervals"]
+            ],
         )
 
 
 class UsageTally:
-    """Distinct usage records added up, as the totals and the input conventions read them.
+    """Distinct usage records added up.
 
-    ``sums`` holds each counter some record reported. ``disjoint`` adds input,
-    cache reads and cache writes while every record carries all three (how
-    Claude and pi report input); ``inclusive`` adds input while every record
-    carries it (how Codex does). Each is ``None`` from the first record that
-    lacks one of them.
+    ``disjoint`` adds input, cache reads and cache writes while every record carries all three (how
+    Claude and pi report input); ``inclusive`` adds input while every record carries it (how Codex
+    does). Each is ``None`` from the first record that lacks one of them.
     """
 
     def __init__(
@@ -293,23 +235,16 @@ class UsageTally:
         return {"sums": self.sums, "disjoint": self.disjoint, "inclusive": self.inclusive}
 
     @classmethod
-    def from_stored(cls, data: object) -> UsageTally:
-        """The tally :meth:`stored` kept; malformed data raises ``ValueError``."""
-        if not isinstance(data, Mapping):
-            raise ValueError("invalid stored usage tally")
-        return cls(
-            sums=decode_usage(data.get("sums")),
-            disjoint=_optional_count(data.get("disjoint")),
-            inclusive=_optional_count(data.get("inclusive")),
-        )
+    def from_stored(cls, data: Mapping[str, Any]) -> UsageTally:
+        """The tally :meth:`stored` kept."""
+        return cls(sums=dict(data["sums"]), disjoint=data["disjoint"], inclusive=data["inclusive"])
 
 
 class ResponseUsage:
     """Each model call's usage by response id: the largest count each counter reached.
 
-    ``recent`` is in the order the calls last reported, oldest first. Calls a
-    stored state folded are in ``folded`` and, by the fingerprint of their id,
-    in the sorted ``fingerprints``.
+    ``recent`` is in the order the calls last reported. Calls a stored state folded are in
+    ``folded`` and, by the fingerprint of their id, in the sorted ``fingerprints``.
     """
 
     def __init__(
@@ -356,43 +291,20 @@ class ResponseUsage:
         }
 
     @classmethod
-    def from_stored(cls, data: object) -> ResponseUsage:
-        """The calls :meth:`stored` kept; malformed data raises ``ValueError``."""
-        if not isinstance(data, Mapping):
-            raise ValueError("invalid stored responses")
-        stored_recent = data.get("recent")
-        if not isinstance(stored_recent, list):
-            raise ValueError("invalid stored responses")
-        recent: dict[str, dict[str, int]] = {}
-        for entry in stored_recent:
-            if not isinstance(entry, list) or len(entry) != 2:
-                raise ValueError("invalid stored response")
-            name, usage = entry
-            if not isinstance(name, str) or not name or name in recent:
-                raise ValueError("invalid stored response id")
-            recent[name] = decode_usage(usage)
-        encoded = data.get("fingerprints")
-        if not isinstance(encoded, str):
-            raise ValueError("invalid stored fingerprints")
-        try:
-            raw = base64.b64decode(encoded, validate=True)
-        except binascii.Error as exc:
-            raise ValueError("invalid stored fingerprints") from exc
-        if len(raw) % 4:
-            raise ValueError("invalid stored fingerprints")
+    def from_stored(cls, data: Mapping[str, Any]) -> ResponseUsage:
+        """The calls :meth:`stored` kept."""
+        raw = base64.b64decode(data["fingerprints"])
         return cls(
-            recent=recent,
-            folded=UsageTally.from_stored(data.get("folded")),
-            # Sorted again, so that a lookup can bisect whatever was stored.
-            fingerprints=sorted(struct.unpack(f">{len(raw) // 4}I", raw)),
+            recent={name: dict(usage) for name, usage in data["recent"]},
+            folded=UsageTally.from_stored(data["folded"]),
+            fingerprints=list(struct.unpack(f">{len(raw) // 4}I", raw)),
         )
 
 
 def fingerprint(response_id: str) -> int:
     """A folded model call's 32-bit fingerprint, the same in every process.
 
-    A checksum is enough: two ids that share one only make a resumed read start
-    over from the first event, never miscount.
+    Two ids that share one only make a resumed read start over, never miscount.
     """
     return zlib.crc32(response_id.encode("utf-8", "surrogatepass"))
 
@@ -400,26 +312,3 @@ def fingerprint(response_id: str) -> int:
 def _holds(fingerprints: list[int], value: int) -> bool:
     index = bisect_left(fingerprints, value)
     return index < len(fingerprints) and fingerprints[index] == value
-
-
-def decode_usage(data: object) -> dict[str, int]:
-    """Normalized counters as a state stores them; malformed data raises ``ValueError``."""
-    if not isinstance(data, Mapping):
-        raise ValueError("invalid stored usage")
-    usage: dict[str, int] = {}
-    for key, value in data.items():
-        if key not in _CANONICAL_KEYS:
-            raise ValueError("invalid stored usage counter")
-        count = _optional_count(value)
-        if count is None:
-            raise ValueError("invalid stored usage count")
-        usage[key] = count
-    return usage
-
-
-def _optional_count(value: object) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError("invalid stored count")
-    return value

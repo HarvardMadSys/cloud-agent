@@ -1,51 +1,25 @@
 """The control plane's generic MCP surface: connections, discovery and decisions.
 
-This is where a person adds a server, proves the platform can reach it, sees
-what it offers, and approves what a session may use. It is mounted on the
-control plane only. The relay's listener deliberately does not contain it,
-because a sandbox must not be able to add a connection or approve a call --
-reachability is a stronger control than a scope check on each route.
-
-This module's router serves the whole surface. The connection routes are
-here; browser sign-in is in ``mcp_authorization``, the decisions on held calls
-in ``mcp_invocations`` and a session's selections in ``mcp_thread_bindings``,
-whose routes it copies in. What a connection may be saved as is checked in
-``cloud_agent.application.mcp_connection_inputs``.
-
-**Two rules run through every handler.**
-
-Secrets are write-only. A request may carry a token; no response ever contains
-one. That is enforced by there being no field for it: the response models below
-carry a masked hint and a boolean, so a future edit cannot leak a credential by
-adding a field to a dictionary.
-
-Every state change is conditional on a version the caller read. Editing a
-connection, writing a credential and deciding a call all take the revision they
-were made against and fail with a conflict when it has moved. A UI that raced
-another tab gets a clear error rather than silently overwriting a decision
-somebody else made.
+Mounted on the control plane only: a sandbox must not be able to add a connection or approve a
+call, so the relay's listener does not contain it. Secrets are write-only: no response model has
+a field for one. Every state change takes the revision it was made against and fails with a
+conflict when it has moved.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-# The owner guard lives beside the other agent routes. Imported rather than
-# reimplemented, and deliberately one-directional: this module depends on
-# ``_owner_auth`` and never the reverse, so there is no cycle to reason about.
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.api.errors import as_http_exception
 from cloud_agent.api.mcp_authorization import router as authorization_router
 from cloud_agent.api.mcp_connections_shared import (
     _SNAPSHOT_SURFACES,
-    ENV_MCP_PUBLIC_BASE_URL,
     _bad_request,
     _capability_payload,
     _capability_view,
@@ -58,15 +32,10 @@ from cloud_agent.api.mcp_connections_shared import (
 )
 from cloud_agent.api.mcp_invocations import router as invocations_router
 from cloud_agent.api.mcp_thread_bindings import (
-    BindingRequest,
-    BindingResponse,
-    BindingsResponse,
-    ReplaceBindingsRequest,
     router as thread_bindings_router,
 )
 from cloud_agent.application import mcp_connection_inputs as inputs
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
-from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import config_import, sandbox_servers as sandbox
 from cloud_agent.mcp.errors import McpCredentialWriteRejected
@@ -100,8 +69,7 @@ def _templates() -> list[dict[str, Any]]:
     return [*templates, *(dict(template) for template in sandbox.TEMPLATES)]
 
 
-#: Which template simplifications this deployment offers. Templates are a
-#: convenience, never a gate: a server with no template is added the same way.
+#: Templates are a convenience, never a gate: a server with no template is added the same way.
 _TEMPLATES: tuple[dict[str, Any], ...] = (
     {
         "name": "github",
@@ -180,18 +148,8 @@ _TEMPLATES: tuple[dict[str, Any], ...] = (
 )
 
 
-# --------------------------------------------------------------------------
-# Request and response models
-# --------------------------------------------------------------------------
-
-
 class ConnectionView(BaseModel):
-    """One connection, as its owner sees it.
-
-    No field here can hold a secret. ``has_credential`` and ``secret_hint`` are
-    the whole disclosure: enough to tell a configured connection from an
-    unconfigured one, and not enough to use either.
-    """
+    """One connection, as its owner sees it; no field here can hold a secret."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -245,14 +203,13 @@ class CreateConnectionRequest(BaseModel):
     launch: dict[str, Any] | None = None
     auth_kind: str = AuthKind.NONE.value
     template: str | None = None
-    #: Seconds one call to this server may take. Omitted means the relay's
-    #: default, which is what every connection had before this was a choice.
+    #: Seconds one call to this server may take; omitted means the relay's default.
     request_timeout_s: float | None = Field(default=None, ge=5, le=900)
-    #: The static credential, when the auth kind is ``static``. Write-only.
+    #: The static credential. Write-only.
     secret: str | None = None
     header_name: str | None = None
     header_scheme: str | None = None
-    #: Secrets a stdio launch spec references by name.
+    #: Secrets a stdio launch spec references by name. Write-only.
     env_secrets: dict[str, str] = Field(default_factory=dict)
     account_label: str | None = None
 
@@ -265,23 +222,15 @@ class ImportRequest(BaseModel):
     text: str = Field(min_length=1)
     format_hint: str | None = None
     save: bool = False
-    #: Per-draft locations, keyed by the draft's label, as its preview placed
-    #: it. Only one location fits a draft's shape; any other is refused.
+    #: Per-draft locations, keyed by the draft's label.
     locations: dict[str, str] = Field(default_factory=dict)
     env_secrets: dict[str, str] = Field(default_factory=dict)
-    #: Missing values belong to a server, even when several use the same key.
+    #: Keyed by server, even when several use the same name.
     server_secrets: dict[str, dict[str, str]] = Field(default_factory=dict)
 
 
 class ImportPreview(BaseModel):
-    """What a paste turned into, and what was created if it was saved.
-
-    ``drafts`` is always the preview: what the configuration *would* create,
-    with commands as argument vectors and secrets masked. ``saved`` holds the
-    connections an explicit save produced. They are separate fields because
-    they are different shapes, and reusing one field for both is how a client
-    ends up guessing which of two documents it is holding.
-    """
+    """What a paste turned into, and the connections an explicit save created."""
 
     drafts: list[dict[str, Any]] = Field(default_factory=list)
     saved: list[ConnectionView] = Field(default_factory=list)
@@ -301,8 +250,8 @@ class UpdateConnectionRequest(BaseModel):
     auth_kind: str | None = None
     account_label: str | None = None
     request_timeout_s: float | None = Field(default=None, ge=5, le=900)
-    #: New values for a stdio launch's ``secret://NAME`` keys. Write-only; one
-    #: left out or blank keeps its stored value (``launch.edited_secret_env``).
+    #: New values for a stdio launch's ``secret://NAME`` keys. Write-only; one left out or blank
+    #: keeps its stored value.
     env_secrets: dict[str, str] = Field(default_factory=dict)
 
 
@@ -322,8 +271,7 @@ class SecretRequest(BaseModel):
     secret: str = Field(min_length=1)
     header_name: str | None = None
     header_scheme: str | None = None
-    #: Whether this replaces the identity behind the credential. A replacement
-    #: invalidates every approval made against the old one.
+    #: A replacement invalidates every approval made against the old identity.
     replaces_identity: bool = True
 
 
@@ -341,11 +289,6 @@ class TestResult(BaseModel):
     prompt_count: int = 0
     support: dict[str, Any] = Field(default_factory=dict)
     capabilities: list[dict[str, Any]] = Field(default_factory=list)
-
-
-# --------------------------------------------------------------------------
-# Presentation
-# --------------------------------------------------------------------------
 
 
 async def _view(store: _McpConnectionsStorage, row: Mapping[str, Any]) -> ConnectionView:
@@ -368,12 +311,9 @@ async def _view(store: _McpConnectionsStorage, row: Mapping[str, Any]) -> Connec
         error_kind=connection.error_kind.value,
         error_detail=connection.error_detail,
         account_label=row.get("account_label"),
-        # The credential the server is sent. A stored OAuth client secret is
-        # not one: until a sign-in completes there is nothing to send.
+        # A stored OAuth client secret is not one: until a sign-in completes there is nothing to
+        # send.
         has_credential=bool(row.get("access_token_ciphertext")),
-        # The stored hint is already two characters and two more; rendering it
-        # here rather than masking again keeps it recognisable without ever
-        # having held the whole value.
         secret_hint=inputs.render_secret_hint(settings.get("hint")),
         expires_at=row.get("expires_at"),
         config_revision=connection.config_revision,
@@ -392,11 +332,6 @@ async def _view(store: _McpConnectionsStorage, row: Mapping[str, Any]) -> Connec
     )
 
 
-# --------------------------------------------------------------------------
-# Connections
-# --------------------------------------------------------------------------
-
-
 @router.get("/catalog")
 async def list_catalog(
     request: Request,
@@ -411,6 +346,16 @@ async def list_catalog(
     if catalog is None:
         return {"entries": [], "total": 0, "next_offset": None, "synced_at": None, "stale": True}
     return catalog.search(search, offset, limit, recommended=recommended)
+
+
+async def _owned_connection(
+    store: _McpConnectionsStorage, connection_id: int, user: Mapping[str, Any]
+) -> dict[str, Any]:
+    """This user's connection, or 404."""
+    row = await store.mcp.get_mcp_connection(connection_id=connection_id, user_id=user["user_id"])
+    if row is None:
+        raise _not_found("no such MCP connection")
+    return row
 
 
 @router.get("/connections", response_model=ConnectionsResponse)
@@ -433,40 +378,32 @@ async def create_connection(
 ) -> ConnectionView:
     """Add a connection, validating its address and credentials before saving."""
     job_store = _require_store(store)
-    with _answered():
-        transport = inputs.parse_transport(body.transport)
-        location = inputs.parse_location(body.location)
-        url, launch_spec = inputs.validate_target(
-            transport=transport, location=location, url=body.url, launch=body.launch
-        )
-        auth_kind, auth_config = inputs.build_auth(
-            body.auth_kind, body.header_name, body.header_scheme
-        )
+    transport = inputs.parse_transport(body.transport)
+    location = inputs.parse_location(body.location)
+    url, launch_spec = inputs.validate_target(
+        transport=transport, location=location, url=body.url, launch=body.launch
+    )
+    auth_kind, auth_config = inputs.build_auth(body.auth_kind, body.header_name, body.header_scheme)
     if refusal := sandbox.refusal(location, auth_kind):
         raise _bad_request(refusal)
     template = body.template if body.template else None
     if template is not None and template not in {
         t["name"] for t in (*_TEMPLATES, *sandbox.TEMPLATES)
     }:
-        # An unknown template is refused rather than stored as free text: the
-        # column means "which preset this came from", and a value that names
-        # nothing makes the provenance unreadable.
         raise _bad_request(f"unknown template: {template!r}")
 
-    # Encrypt before the insert. A missing key used to commit the row and then
-    # return 503, and the next attempt inserted another credential-less row.
-    with _answered():
-        access_token_ciphertext, auth_config_patch = inputs.optional_static_credential(
-            secret=body.secret,
-            header_name=body.header_name,
-            header_scheme=body.header_scheme,
-            fallback_header=str(auth_config.get("header_name") or "Authorization"),
-        )
-        sealed_launch_spec = (
-            inputs.sealed_launch_spec(launch_spec, body.env_secrets, location=location)
-            if body.env_secrets
-            else None
-        )
+    # Encrypt before the insert, so a missing key leaves no credential-less row.
+    access_token_ciphertext, auth_config_patch = inputs.optional_static_credential(
+        secret=body.secret,
+        header_name=body.header_name,
+        header_scheme=body.header_scheme,
+        fallback_header=str(auth_config.get("header_name") or "Authorization"),
+    )
+    sealed_launch_spec = (
+        inputs.sealed_launch_spec(launch_spec, body.env_secrets, location=location)
+        if body.env_secrets
+        else None
+    )
 
     try:
         row = await job_store.mcp.create_mcp_connection(
@@ -504,21 +441,14 @@ async def import_connections(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _McpConnectionsStorage | None = Depends(get_storage),
 ) -> ImportPreview:
-    """Parse a pasted MCP configuration, and save it only when asked.
-
-    Pasting shows what the configuration *would* create -- including the
-    command it would run and the secrets it carries -- because the alternative
-    is a user discovering afterwards that importing a colleague's snippet
-    started a program on their machine.
-    """
+    """Parse a pasted MCP configuration, and save it only when asked."""
     job_store = _require_store(store)
     try:
         result = config_import.parse_import(body.text, format_hint=body.format_hint)
     except config_import.ImportError_ as exc:
         raise _bad_request(str(exc)) from exc
     result = await pin_import(result)  # a bare package name, at its current release
-    with _answered():
-        result = inputs.without_short_keys(result, body.locations)
+    result = inputs.without_short_keys(result, body.locations)
 
     preview = [draft.summary() for draft in result.drafts]
     if not body.save:
@@ -528,19 +458,17 @@ async def import_connections(
             dialect=result.dialect,
         )
 
-    # Prepare every draft, including encryption, before any insert. A later
-    # missing key or rejected credential must not leave the earlier drafts saved.
-    with _answered():
-        prepared = [
-            inputs.prepare_import_draft(
-                draft,
-                user_id=user["user_id"],
-                locations=body.locations,
-                env_secrets=body.env_secrets,
-                server_secrets=body.server_secrets,
-            )
-            for draft in result.drafts
-        ]
+    # Prepare every draft, encryption included, before any insert, so a failure saves none.
+    prepared = [
+        inputs.prepare_import_draft(
+            draft,
+            user_id=user["user_id"],
+            locations=body.locations,
+            env_secrets=body.env_secrets,
+            server_secrets=body.server_secrets,
+        )
+        for draft in result.drafts
+    ]
     try:
         rows = await job_store.mcp.create_mcp_connections(connections=prepared)
     except McpCredentialWriteRejected as exc:
@@ -567,11 +495,7 @@ async def get_connection(
 ) -> ConnectionView:
     """One connection, with what discovery last found."""
     job_store = _require_store(store)
-    row = await job_store.mcp.get_mcp_connection(
-        connection_id=connection_id, user_id=user["user_id"]
-    )
-    if row is None:
-        raise _not_found("no such MCP connection")
+    row = await _owned_connection(job_store, connection_id, user)
     return await _view(job_store, row)
 
 
@@ -582,41 +506,33 @@ async def update_connection(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _McpConnectionsStorage | None = Depends(get_storage),
 ) -> ConnectionView:
-    """Edit a connection. A target change invalidates approvals made against it.
+    """Edit a connection.
 
-    A new address or authentication kind also drops the stored credential, so
-    the connection has to be signed in to (or given its secret) again.
+    A target change invalidates its approvals and drops the stored credential.
     """
     job_store = _require_store(store)
-    existing = await job_store.mcp.get_mcp_connection(
-        connection_id=connection_id, user_id=user["user_id"]
-    )
-    if existing is None:
-        raise _not_found("no such MCP connection")
+    existing = await _owned_connection(job_store, connection_id, user)
 
     transport = Transport(str(existing["transport"]))
     location = ExecutionLocation(str(existing["location"]))
     url = body.url
     if url is not None:
-        with _answered():
-            url, _unused = inputs.validate_target(
-                transport=transport,
-                location=location,
-                url=url,
-                launch=None,
-            )
+        url, _unused = inputs.validate_target(
+            transport=transport,
+            location=location,
+            url=url,
+            launch=None,
+        )
     launch_spec = None
     if body.launch is not None or body.env_secrets:
         if location is ExecutionLocation.REMOTE:
             raise _bad_request("a remote connection has no process to launch")
-        with _answered():
-            launch_spec = inputs.edited_launch_spec(
-                existing, body.launch, body.env_secrets, transport=transport, location=location
-            )
+        launch_spec = inputs.edited_launch_spec(
+            existing, body.launch, body.env_secrets, transport=transport, location=location
+        )
     auth_kind = body.auth_kind
     if auth_kind is not None:
-        with _answered():
-            auth_kind = inputs.parse_auth_kind(auth_kind).value
+        auth_kind = inputs.parse_auth_kind(auth_kind).value
         if refusal := sandbox.refusal(location, auth_kind):
             raise _bad_request(refusal)
 
@@ -663,12 +579,7 @@ async def delete_connection(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _McpConnectionsStorage | None = Depends(get_storage),
 ) -> Response:
-    """Disconnect a connection, keeping a tombstone and clearing its secret.
-
-    Running jobs are not cancelled. Their next tool call resolves the owner's
-    bindings per call rather than at job start, so the disconnect takes effect
-    immediately without anything having to hunt down live jobs.
-    """
+    """Disconnect a connection, keeping a tombstone and clearing its secret."""
     job_store = _require_store(store)
     removed = await job_store.mcp.disconnect_mcp_connection(
         connection_id=connection_id, user_id=user["user_id"]
@@ -691,15 +602,11 @@ async def set_connection_secret(
 ) -> ConnectionView:
     """Set or replace a static credential."""
     job_store = _require_store(store)
-    row = await job_store.mcp.get_mcp_connection(
-        connection_id=connection_id, user_id=user["user_id"]
-    )
-    if row is None:
-        raise _not_found("no such MCP connection")
+    row = await _owned_connection(job_store, connection_id, user)
     if str(row["auth_kind"]) != AuthKind.STATIC.value:
         raise _bad_request("this connection does not use a static credential")
-    written = await _store_static_secret(
-        job_store,
+    written = await inputs.store_static_secret(
+        job_store.mcp,
         row=row,
         secret=body.secret,
         header_name=body.header_name,
@@ -715,66 +622,18 @@ async def set_connection_secret(
     return await _view(job_store, refreshed or row)
 
 
-# --------------------------------------------------------------------------
-# Diagnosis and discovery
-# --------------------------------------------------------------------------
-
-
 @router.post("/connections/{connection_id}/test", response_model=TestResult)
 async def test_connection(
     connection_id: int,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _McpConnectionsStorage | None = Depends(get_storage),
 ) -> TestResult:
-    """Handshake, authenticate and read what the server offers. Nothing else.
-
-    No business tool is called, and the result is recorded on the connection so
-    the Integrations page can say what is wrong without the user pressing
-    anything twice.
-    """
-    return await _diagnose(connection_id=connection_id, user=user, store=store, record=True)
-
-
-@router.get("/connections/{connection_id}/capabilities", response_model=list[dict[str, Any]])
-async def get_capabilities(
-    connection_id: int,
-    user: dict[str, Any] = Depends(require_agent_owner),
-    store: _McpConnectionsStorage | None = Depends(get_storage),
-) -> list[dict[str, Any]]:
-    """The stored snapshot: tools, resources, templates and prompts."""
+    """Handshake, authenticate and read what the server offers, without calling any tool."""
     job_store = _require_store(store)
-    row = await job_store.mcp.get_mcp_connection(
-        connection_id=connection_id, user_id=user["user_id"]
-    )
-    if row is None:
-        raise _not_found("no such MCP connection")
-    snapshot = await job_store.mcp.get_mcp_capabilities(connection_id=connection_id)
-    if snapshot is None:
-        return []
-    rendered: list[dict[str, Any]] = []
-    for key, kind in _SNAPSHOT_SURFACES:
-        rendered.extend(_capability_view(item, kind) for item in snapshot.get(key) or [])
-    return rendered
-
-
-async def _diagnose(
-    *,
-    connection_id: int,
-    user: Mapping[str, Any],
-    store: _McpConnectionsStorage | None,
-    record: bool,
-) -> TestResult:
-    """Run one staged diagnostic and optionally record its outcome."""
-    job_store = _require_store(store)
-    loaded_row = await job_store.mcp.get_mcp_connection(
-        connection_id=connection_id, user_id=user["user_id"]
-    )
-    if loaded_row is None:
-        raise _not_found("no such MCP connection")
-    if loaded_row.get("location") == ExecutionLocation.SANDBOX.value:
-        ok, message = await sandbox.checked_in_place(job_store.mcp, loaded_row, record=record)
+    row = await _owned_connection(job_store, connection_id, user)
+    if row.get("location") == ExecutionLocation.SANDBOX.value:
+        ok, message = await sandbox.checked_in_place(job_store.mcp, row)
         return TestResult(ok=ok, error_kind="none" if ok else "launch_failed", message=message)
-    row = loaded_row
 
     async def record_status(
         status: str,
@@ -784,7 +643,7 @@ async def _diagnose(
         capability_revision: int | None = None,
     ) -> None:
         """Publish a diagnosis only while its connection and catalogue still match."""
-        if record and not await job_store.mcp.set_mcp_connection_status(
+        if not await job_store.mcp.set_mcp_connection_status(
             connection_id=connection_id,
             status=status,
             error_kind=error_kind,
@@ -866,56 +725,25 @@ async def _diagnose(
     )
 
 
-# --------------------------------------------------------------------------
-# Domain refusals
-# --------------------------------------------------------------------------
+@router.get("/connections/{connection_id}/capabilities", response_model=list[dict[str, Any]])
+async def get_capabilities(
+    connection_id: int,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _McpConnectionsStorage | None = Depends(get_storage),
+) -> list[dict[str, Any]]:
+    """The stored snapshot: tools, resources, templates and prompts."""
+    job_store = _require_store(store)
+    await _owned_connection(job_store, connection_id, user)
+    snapshot = await job_store.mcp.get_mcp_capabilities(connection_id=connection_id)
+    if snapshot is None:
+        return []
+    rendered: list[dict[str, Any]] = []
+    for key, kind in _SNAPSHOT_SURFACES:
+        rendered.extend(_capability_view(item, kind) for item in snapshot.get(key) or [])
+    return rendered
 
 
-@contextmanager
-def _answered() -> Iterator[None]:
-    """Answer a connection check's domain refusal as the ``HTTPException`` it maps to."""
-    try:
-        yield
-    except (Refused, Unavailable) as exc:
-        raise as_http_exception(exc) from exc
-
-
-async def _store_static_secret(
-    store: _McpConnectionsStorage,
-    *,
-    row: Mapping[str, Any],
-    secret: str,
-    header_name: str | None,
-    header_scheme: str | None,
-    replaces_identity: bool,
-    expected_epoch: int | None = None,
-) -> bool:
-    """Encrypt and store one static credential."""
-    with _answered():
-        return await inputs.store_static_secret(
-            store.mcp,
-            row=row,
-            secret=secret,
-            header_name=header_name,
-            header_scheme=header_scheme,
-            replaces_identity=replaces_identity,
-            expected_epoch=expected_epoch,
-        )
-
-
-__all__ = [
-    "ENV_MCP_PUBLIC_BASE_URL",
-    "BindingRequest",
-    "BindingResponse",
-    "BindingsResponse",
-    "ReplaceBindingsRequest",
-    "router",
-]
-
-# Copy already-prefixed routes into the compatibility router, in the order they
-# were declared when every route lived here. This keeps the public router flat,
-# so an application that includes it can bind dependency overrides exactly as
-# it did then.
+# Copied in rather than included, so the public router stays flat.
 router.routes.extend(authorization_router.routes)
 router.routes.extend(invocations_router.routes)
 router.routes.extend(thread_bindings_router.routes)

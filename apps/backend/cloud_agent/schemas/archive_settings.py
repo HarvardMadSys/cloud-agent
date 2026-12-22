@@ -36,11 +36,7 @@ if TYPE_CHECKING:
 
 
 class SandboxArchiveSettingsResponse(BaseModel):
-    """The revisioned archive policy stored for every sandbox host.
-
-    The secret access key is write-only. ``aws_secret_access_key_configured``
-    tells the editor whether a blank secret keeps the stored one.
-    """
+    """The revisioned archive policy stored for every sandbox host; the secret is write-only."""
 
     enabled: bool = False
     s3_uri: str = Field(
@@ -59,21 +55,15 @@ class SandboxArchiveSettingsResponse(BaseModel):
     updated_at: datetime | None = None
     checkpoints_enabled: bool = Field(
         False,
-        description=(
-            "Whether clean stops also store a restorable checkpoint (the container's "
-            "changes over its image). On by default whenever archives are enabled; "
-            "always off while they are disabled."
-        ),
+        description="Whether clean stops also store a restorable checkpoint; needs archives enabled.",
     )
 
 
 class HostSandboxArchiveSettings(SandboxArchiveSettingsResponse):
-    """Heartbeat copy: the policy without its access key.
+    """Heartbeat copy: the policy without its access key, which no host holds.
 
-    A host holds no S3 credential; the control plane signs each of its
-    archive requests. ``access_key_auth`` says that the policy has a key,
-    which spares it the KMS key and bucket owner a workload identity needs.
-    The admin configured flag is not part of this payload.
+    ``access_key_auth`` says that it has one, sparing it the KMS key and bucket owner
+    a workload identity needs.
     """
 
     access_key_auth: bool = False
@@ -125,11 +115,8 @@ class SetSandboxArchiveSettingsRequest(BaseModel):
         None,
         max_length=128,
         description=(
-            "s3://<bucket>/cloud-agent/sandbox. Omit it to keep the stored destination. "
-            "The bucket is set once: checkpoints and environment snapshots are read back "
-            "by object version from the bucket the policy names, so a change is refused "
-            "(409, archive_bucket_locked) while the bucket holds one that may still be read "
-            "back or deleted. Moving a deployment to another bucket is not supported."
+            "s3://<bucket>/cloud-agent/sandbox; omitted keeps it. The bucket is set once: a "
+            "change is refused (409, archive_bucket_locked) while it holds anything still read."
         ),
     )
     region: str = Field("", max_length=128)
@@ -142,14 +129,11 @@ class SetSandboxArchiveSettingsRequest(BaseModel):
         DEFAULT_MULTIPART_THRESHOLD_BYTES, ge=1, le=MAX_SINGLE_UPLOAD_BYTES
     )
     multipart_part_bytes: StrictInt = Field(
-        DEFAULT_MULTIPART_PART_BYTES,
-        ge=MIN_MULTIPART_PART_BYTES,
-        le=MAX_MULTIPART_PART_BYTES,
+        DEFAULT_MULTIPART_PART_BYTES, ge=MIN_MULTIPART_PART_BYTES, le=MAX_MULTIPART_PART_BYTES
     )
     revision: StrictInt = Field(..., ge=0, description="Revision returned by the last GET.")
     checkpoints_enabled: StrictBool = Field(
-        True,
-        description="Clear to skip checkpoints while archives stay enabled.",
+        True, description="Clear to skip checkpoints while archives stay enabled."
     )
 
     @model_validator(mode="before")
@@ -169,8 +153,7 @@ class SetSandboxArchiveSettingsRequest(BaseModel):
 
     @model_validator(mode="after")
     def _safe_archive_policy(self) -> SetSandboxArchiveSettingsRequest:
-        # A blank secret can mean "keep the stored secret" when the access key
-        # id is unchanged. The route merges that secret and validates again.
+        # A blank secret can mean "keep the stored one"; the route merges it and validates again.
         if self.aws_access_key_id and not self.aws_secret_access_key:
             return self
         try:

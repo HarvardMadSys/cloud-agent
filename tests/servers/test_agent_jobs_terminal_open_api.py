@@ -1,15 +1,4 @@
-"""Opening a terminal in one round trip: its create and its stream, in one request.
-
-``POST /jobs/{id}/terminals/open`` answers SSE. Its first event, ``session``,
-is exactly the body ``POST /jobs/{id}/terminals`` answers, and the PTY's own
-stream follows as ``GET .../terminals/{terminal_id}/stream`` relays it. The
-create and the attach both finish before anything is sent, so a refusal or a
-failure of either is the ordinary error response those routes answer, and the
-route refuses whatever either of them refuses: the owner and their admission,
-the repository, the workspace and its readiness, and the team's environment
-(AGENTS.md §7 "Team environments"). These cases reuse the route suite's
-in-memory store.
-"""
+"""Opening a terminal in one round trip: its create and its stream, in one request."""
 
 from __future__ import annotations
 
@@ -49,7 +38,7 @@ from cloud_agent.api import workspace as agent_workspace
 from cloud_agent.api.errors import typed_error
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
-from cloud_agent.schemas import AgentTerminalSessionCreateRequest
+from cloud_agent.schemas.workspace import AgentTerminalSessionCreateRequest
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 
 if TYPE_CHECKING:
@@ -78,12 +67,7 @@ async def _open(client: AsyncClient, job_id: str, body: dict[str, Any] | None = 
 async def test_open_answers_the_create_body_and_then_the_terminals_own_stream(
     store: FakeStorage, monkeypatch
 ):
-    """One request, one authorization, two sandbox manager calls, nothing changed on the wire.
-
-    The ``session`` event's data is byte for byte what a create answers, and
-    what follows it is byte for byte what the sandbox manager streamed. The
-    workspace is fenced once, where a create and then an attach fenced it twice.
-    """
+    """One request, one authorization, two sandbox manager calls, nothing changed on the wire."""
     sandbox_manager = _TerminalSessionSandboxManager()
     _use(monkeypatch, sandbox_manager)
     async with _client(store) as client:
@@ -175,13 +159,7 @@ class _AttachFails(_TerminalSessionSandboxManager):
 async def test_a_failed_attach_is_the_error_an_attach_answers_and_the_terminal_stays_listed(
     store: FakeStorage, monkeypatch
 ):
-    """The one asymmetric case: created, then its stream could not be opened.
-
-    Nothing was sent, so the answer is the attach's own error, not a stream
-    that breaks. The terminal is not killed: it is in the listing, as one
-    whose attach failed after its create always was, and the answer names
-    it, so the client shows that terminal rather than guess which.
-    """
+    """The one asymmetric case: created, then its stream could not be opened."""
     sandbox_manager = _AttachFails()
     _use(monkeypatch, sandbox_manager)
     async with _client(store) as client:
@@ -265,11 +243,7 @@ async def _no_sandbox_manager(store: FakeStorage, job_id: str, monkeypatch) -> N
 async def test_opening_refuses_what_a_create_and_an_attach_refuse(
     store: FakeStorage, monkeypatch, refuse, status: int, refused_as: str | None
 ):
-    """Each refusal is the one a create and an attach answer, before any sandbox manager call.
-
-    A chat that never started a workspace is refused alongside every other
-    workspace request, in ``test_workspace_never_started.py``.
-    """
+    """Each refusal is the one a create and an attach answer, before any sandbox manager call."""
     sandbox_manager = _TerminalSessionSandboxManager()
     _use(monkeypatch, sandbox_manager)
     async with _client(store) as client:
@@ -400,12 +374,7 @@ async def test_an_opened_terminal_runs_with_the_chats_environment_as_a_created_o
 async def test_a_terminal_opened_as_its_owners_access_ended_is_killed_and_never_streamed(
     store: FakeStorage, monkeypatch
 ):
-    """The create's fence still holds: a revocation that lands during the create.
-
-    The request was admitted before the owner's access ended, so the fence
-    reads the account again once the PTY exists: it reopens the owner's
-    cleanup, kills the PTY and refuses. The attach is never made.
-    """
+    """The create's fence still holds: a revocation that lands during the create."""
     reopened: list[str] = []
 
     async def reopen_termination(user_id: str) -> None:

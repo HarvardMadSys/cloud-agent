@@ -1,9 +1,4 @@
-"""A native Fork the retaining host fails is answered like any sandbox manager failure.
-
-The Fork flow hands the host's failure back as ``ForkHostFailed`` rather than
-as an HTTP answer, and the route maps it: these pin that the owner still sees
-the bounded status and the ``workspace_unavailable`` type.
-"""
+"""A native Fork the retaining host fails is answered like any sandbox manager failure."""
 
 from __future__ import annotations
 

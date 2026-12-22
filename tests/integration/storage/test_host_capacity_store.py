@@ -519,7 +519,7 @@ async def test_the_history_endpoint_maps_real_database_rows(db, store):
     assert await _record_point(db, store, "runner-a") is True
 
     response = await admin_hosts.get_agent_runner_host_capacity_history(
-        host="runner-a", window="1h", _admin_id="admin", store=store
+        host="runner-a", window="1h", store=store
     )
 
     assert response.host == "runner-a"

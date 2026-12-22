@@ -1,51 +1,11 @@
 """Owner routes for their own model connections.
 
-A connection is the owner's own inference endpoint: a name, a Base URL, an
-API key and up to sixteen model ids. Which APIs each model is reached on is
-found by verifying it, and verification happens before anything is saved:
-creating a connection, and an edit that changes its key or Base URL or adds
-models, verifies the models it would list inside the same request and writes
-nothing unless every one has an agent that can use it
-(``application.model_connection_save``). There is no unverified connection
-and no manual declaration of APIs. The key is write-only: it is encrypted
-before it is stored, no owner route answers it, and a validation failure
-answers which field was wrong without echoing what was sent. No route here
-sends a saved key to any Base URL but the one it was saved with: an edit to
-another Base URL, like a listing at one, must bring the key itself. Every
-response is ``no-store``.
-
-A verification calls the owner's provider with their key: at most three native
-checks of two requests per model, each model reserving one of the owner's
-hourly checks atomically across replicas before any call. Changing the key or
-Base URL replaces every model's verification; that, disabling or deleting a
-connection closes every member process still running on its old state. A field
-sent with its stored value changes nothing, and a rename, removing models,
-enabling or disabling makes no provider call.
-
-Which reasoning levels each model takes is read from the provider's own model
-listings (``application.model_connection_efforts``): inside every verifying
-save, and on the owner's ``refresh-efforts`` for a saved connection, which
-spends one hourly check, makes at most two listing requests and no inference,
-changes nothing else and closes no process.
-
-A model whose check could not finish -- the provider rate limited it, did not
-answer in time, failed or broke off its stream -- is not left that way for good: the owner's
-``recheck`` verifies that one saved model again with the saved key, for one
-hourly check, and an API it still cannot finish keeps what it had
-(``model_connection_save.recheck_model``). It closes no process.
-
-Listing a provider's model ids (``discover-models``) is a convenience for
-filling in the form, before or after a connection exists. It writes nothing,
-spends one hourly check, and says nothing about whether a listed model works:
-an id the owner picks is verified like any other when the form is saved.
-
-What the sign-in provider keeps for this deployment (``kept-models``) is
-offered the same way: models its listing shows a connection's saved key with
-the deployment's secret and not without it, that none of the owner's
-connections lists yet (``application.kept_models``). Reading it writes
-nothing, runs no model and spends no hourly check. The owner adds one with
-``POST /{connection_id}/models``, an edit that verifies that one model like
-any added model.
+Verification happens before anything is saved, inside the same request, so there is no
+unverified connection. The key is write-only: encrypted before it is stored, answered by no
+route, never echoed by a validation failure, and sent to no Base URL but the one it was saved
+with. Each check of a model, or listing, reserves one of the owner's hourly checks atomically
+across replicas before any provider call. A change of key or Base URL, disabling and deleting
+close every member process still running on the old state.
 """
 
 from __future__ import annotations
@@ -61,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_json_response
 from cloud_agent.api.deps import get_storage, require_store
-from cloud_agent.api.errors import typed_error
+from cloud_agent.api.errors import error_detail, typed_error
 from cloud_agent.application.kept_models import kept_model_offers
 from cloud_agent.application.model_connection_check import (
     CHECK_MESSAGES,
@@ -121,13 +81,10 @@ class _ConnectionRoute(SensitiveRoute):
         return JSONResponse(
             status_code=403,
             content={
-                "detail": {
-                    "error": {
-                        "type": "model_connection_access_ended",
-                        "message": "Agent access ended while the connection was being saved. "
-                        "Nothing was saved.",
-                    }
-                }
+                "detail": error_detail(
+                    "model_connection_access_ended",
+                    "Agent access ended while the connection was being saved. Nothing was saved.",
+                )
             },
         )
 
@@ -141,13 +98,11 @@ class _ConnectionRoute(SensitiveRoute):
             for error in errors[:10]
         ]
         return encodable_json_response(
-            {
-                "error": {
-                    "type": "invalid_model_connection",
-                    "message": fields[0]["message"] if fields else "Check the connection fields.",
-                    "fields": fields,
-                }
-            },
+            error_detail(
+                "invalid_model_connection",
+                (fields[0]["message"] if fields else "Check the connection fields."),
+                fields=fields,
+            ),
             status_code=422,
         )
 
@@ -212,11 +167,7 @@ class ModelConnectionCreate(_Fields):
 
 
 class ModelConnectionUpdate(_Fields):
-    """Change some fields; an omitted field keeps its value. ``api_key`` rotates the key.
-
-    A new key or Base URL, or an added model, is verified before it is saved.
-    A new Base URL needs ``api_key`` too: a saved key never goes to another Base URL.
-    """
+    """Change some fields; an omitted one keeps its value. A new Base URL needs ``api_key``."""
 
     name: str | None = Field(None, max_length=200)
     base_url: str | None = Field(None, max_length=1024)
@@ -237,9 +188,8 @@ class ProtocolResultView(BaseModel):
 class EffortFactView(BaseModel):
     """What the provider's listings declared about one API's reasoning levels for a model.
 
-    ``supported`` with its ``levels``; ``unsupported``; or ``unknown`` with a
-    ``reason`` (``not_read``: never read, ``listing_unavailable``,
-    ``not_listed``, ``not_declared``). Unknown offers Auto only.
+    ``reason`` says why it is ``unknown``: ``not_read``, ``listing_unavailable``, ``not_listed``
+    or ``not_declared``.
     """
 
     status: Literal["supported", "unsupported", "unknown"]
@@ -260,10 +210,8 @@ class AgentPathView(BaseModel):
 class ModelStatusView(BaseModel):
     """One listed model as its owner sees it.
 
-    ``status`` is ``ready``, ``failed``, ``unsupported`` or (a backstop that a
-    saved model never shows) ``unverified``; ``runtimes`` are the agents a task
-    may run it with now, exactly what the execution gates accept. ``paths``
-    and ``protocols`` are read-only diagnostics.
+    ``runtimes`` are the agents a task may run it with now, exactly what the execution gates
+    accept.
     """
 
     model: str
@@ -273,20 +221,13 @@ class ModelStatusView(BaseModel):
     runtimes: list[str]
     paths: list[AgentPathView] = Field(default_factory=list)
     protocols: dict[str, ProtocolResultView] = Field(default_factory=dict)
-    #: Each agent a verified model has no path for, with the APIs whose checks
-    #: it needed (its own, then the upstream the helper translates it onto):
-    #: their ``protocols`` results say why.
+    #: Each agent a verified model has no path for, with the APIs whose checks it needed.
     unavailable: dict[str, list[str]] = Field(default_factory=dict)
     checked_at: str | None = None
-    #: Per API, what the provider declared about reasoning levels.
     efforts: dict[str, EffortFactView] = Field(default_factory=dict)
-    #: When the listings were last asked. A fact a refresh kept because its
-    #: listing could not be read is older (``refreshed_efforts``).
+    #: When the listings were last asked; a fact a refresh kept is older.
     efforts_checked_at: str | None = None
-    #: Per agent in ``runtimes``, the levels a turn may run at besides Auto:
-    #: ``efforts`` of the API that agent's turn calls, narrowed to what its CLI
-    #: can send. The composer offers exactly these (``model_efforts`` in
-    #: ``/config``).
+    #: Per agent in ``runtimes``, the levels a turn may run at besides Auto.
     agent_efforts: dict[str, ModelEffortOffer] = Field(default_factory=dict)
 
 
@@ -312,29 +253,21 @@ class ModelConnectionView(BaseModel):
     base_url: str
     models: list[str]
     enabled: bool
-    #: Always true for a live connection; the key itself is never answered.
     has_api_key: bool
-    #: Every agent at least one listed model can run with now.
     runtimes: list[str]
     model_status: list[ModelStatusView]
     created_at: str
     updated_at: str
-    #: Whether turns on it go through the model relay with the deployment's
-    #: secret: its Base URL is on the sign-in provider's origin while the
-    #: secret is set. Only such a connection, enabled, is offered the models
-    #: the provider keeps for this deployment (``kept-models``), so every
-    #: answer that changes a connection says whether it now may be.
+    #: Whether turns on it go through the model relay with the deployment's secret; only then
+    #: may ``kept-models`` be offered.
     relayed: bool = False
 
 
 class RefreshedConnectionView(ModelConnectionView):
     """A connection as a refresh of its reasoning levels left it.
 
-    ``kept_previous_efforts`` is true when a model listing the provider
-    answered at an earlier read could not be read this time, so what it said
-    then was kept for its APIs: the levels it declared, or that it declared
-    none or did not list the model. False when every listing was read, or
-    when the one that failed could not be read before either.
+    ``kept_previous_efforts`` is true when a listing read before could not be read this time, so
+    what it said then was kept.
     """
 
     kept_previous_efforts: bool = False
@@ -344,17 +277,13 @@ class ModelConnectionList(BaseModel):
     """The owner's connections, and whether this deployment can store keys at all."""
 
     configured: bool
-    #: Whether the deployment has turned connections on. Off, existing ones
-    #: are listed and can be disabled or deleted, but not added or re-enabled.
+    #: Off, existing connections can be disabled or deleted, but not added or re-enabled.
     enabled: bool = True
-    #: How many models one owner may verify (or discover) per hour.
     checks_per_hour: int = CHECKS_PER_HOUR
-    #: How many models one connection may list.
     max_models: int = MAX_MODELS
     connections: list[ModelConnectionView]
-    #: The model provider the owner can create or link an account at for a key,
-    #: saved as a new connection (``/v1/agent/model-sign-in``); absent when the
-    #: deployment offers none or a connection already uses that provider.
+    #: The model provider the owner can create or link an account at for a key; absent when the
+    #: deployment offers none or a connection already uses it.
     sign_in: ModelSignInOffer | None = None
 
 
@@ -370,7 +299,6 @@ class KeptModelOfferView(BaseModel):
     connection_id: str
     connection_name: str
     models: list[str]
-    #: How many more models the connection can list now.
     room: int
 
 
@@ -400,10 +328,8 @@ class RecheckModelRequest(AddModelRequest):
 class DiscoverModelsRequest(_Fields):
     """Where to list model ids, with which key: the form's, before anything is saved.
 
-    Exactly one of ``api_key`` (the key the owner just entered) and
-    ``connection_id`` (the owner's saved connection, whose stored key is used
-    only while ``base_url`` is still that connection's Base URL). A key that
-    was entered is never replaced by a stored one.
+    Exactly one of ``api_key`` and ``connection_id``, whose stored key is used only for its own
+    Base URL.
     """
 
     base_url: str = Field(..., max_length=1024)
@@ -476,11 +402,7 @@ def _taken(name: str) -> HTTPException:
 async def _model_taken(
     store: _Storage, user_id: str, models: list[str], *, other_than: str = ""
 ) -> None:
-    """Refuse a model another of the owner's connections lists, before spending a check.
-
-    Each model id is on one of the owner's connections at most, so the
-    composer never lists one name twice.
-    """
+    """Refuse a model another of the owner's connections lists, before spending a check."""
     rows = await store.model_connections.list_model_connections(user_id=user_id)
     taken = taken_model(models, rows, other_than=other_than)
     if taken is None:
@@ -488,13 +410,11 @@ async def _model_taken(
     model, name = taken
     raise HTTPException(
         409,
-        {
-            "error": {
-                "type": "model_connection_model_taken",
-                "message": f"{model} is already on your connection {name}.",
-                "taken": {"model": model, "connection": name},
-            }
-        },
+        error_detail(
+            "model_connection_model_taken",
+            f"{model} is already on your connection {name}.",
+            taken={"model": model, "connection": name},
+        ),
     )
 
 
@@ -564,15 +484,11 @@ async def _verified(
     except VerificationRefused as refused:
         raise HTTPException(
             422,
-            {
-                "error": {
-                    "type": "model_connection_verification_failed",
-                    "message": "A model could not be verified for any agent. Nothing was saved.",
-                    "models": [
-                        ModelStatusView(**status).model_dump() for status in refused.statuses
-                    ],
-                }
-            },
+            error_detail(
+                "model_connection_verification_failed",
+                "A model could not be verified for any agent. Nothing was saved.",
+                models=[ModelStatusView(**status).model_dump() for status in refused.statuses],
+            ),
         ) from None
 
 
@@ -588,11 +504,7 @@ async def create_connection(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _Storage | None = Depends(get_storage),
 ) -> ModelConnectionView:
-    """Verify every model, then add the connection; nothing is stored if one fails.
-
-    The key is encrypted only after verification succeeds, so a refused
-    create leaves no connection and no key behind.
-    """
+    """Verify every model, then add the connection; nothing is stored if one fails."""
     _require_enabled()
     store = require_store(store)
     cipher = _cipher()
@@ -628,16 +540,9 @@ async def update_connection(
 ) -> ModelConnectionView:
     """Edit, rotate the key of, enable or disable a connection.
 
-    A new key or Base URL verifies every model the connection would list, and
-    added models are verified; the edit is committed only if all pass and the
-    connection did not change meanwhile (409), so a failure leaves the
-    previous configuration, key, results and running processes as they were.
-    A new Base URL needs ``api_key`` in the same request, the saved key or
-    another: the saved key never goes to an endpoint it was not saved with,
-    so without one the edit is refused before any check or provider call
-    (422 ``model_connection_key_required``). A field sent with the value it
-    already has is not a change: a rename keeps the credential, every running
-    process and every model's verification.
+    Committed only if every model to verify passes and the connection did not change meanwhile
+    (409). A new Base URL needs ``api_key`` in the same request (422
+    ``model_connection_key_required``).
     """
     store = require_store(store)
     user_id = user["user_id"]
@@ -651,9 +556,7 @@ async def update_connection(
         new_key=new_key,
     )
     if "base_url" in plan.changes and body.api_key is None:
-        # An edited Base URL is a different endpoint: the saved key never goes
-        # there, not even to verify it (as in ``_saved_key_for``). Refused
-        # before any check is reserved or any provider is called.
+        # The saved key never goes to another endpoint. Refused before any check is reserved.
         raise typed_error(
             422,
             "model_connection_key_required",
@@ -663,8 +566,8 @@ async def update_connection(
         added = [model for model in plan.changes["models"] if model not in row["models"]]
         await _model_taken(store, user_id, added, other_than=connection_id)
     if plan.verify or plan.changes.get("enabled") is True:
-        # Turning the feature off stops anything that would make a connection
-        # usable again; disabling, deleting, renaming and removing models still work.
+        # Off, nothing may make a connection usable again; disabling, deleting, renaming and
+        # removing models still work.
         _require_enabled()
     updated = (
         await _commit_verified(store, user_id, row, plan)
@@ -749,10 +652,7 @@ async def delete_connection(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _Storage | None = Depends(get_storage),
 ) -> Response:
-    """Delete a connection: its key is erased and its running processes are closed.
-
-    Turns that name it are refused as deleted from now on, never moved elsewhere.
-    """
+    """Delete a connection: its key is erased and its running processes are closed."""
     store = require_store(store)
     await _live(store, user["user_id"], connection_id)
     await store.model_connections.delete_model_connection(
@@ -772,11 +672,9 @@ def _key(row: dict[str, Any]) -> str:
 
 
 async def _listing(store: _Storage, user_id: str, *, base_url: str, api_key: str) -> list[str]:
-    """The provider's model ids at ``base_url`` with ``api_key``; nothing is written.
+    """The provider's model ids at ``base_url`` with ``api_key``, for one hourly check.
 
-    One of the owner's hourly checks is reserved, atomically across replicas,
-    before the provider is called. Only a failure's category is answered,
-    never what the provider sent.
+    Only a failure's category is answered, never what the provider sent.
     """
     reserved = await store.model_connections.reserve_model_connection_checks(
         user_id=user_id, count=1, limit=CHECKS_PER_HOUR, seconds=3600
@@ -803,7 +701,6 @@ async def _saved_key_for(store: _Storage, user_id: str, connection_id: str, base
     """The owner's stored key, only for the exact Base URL it is saved with."""
     row = await _live(store, user_id, connection_id)
     if base_url != row["base_url"]:
-        # An edited Base URL is a different endpoint: the saved key never goes there.
         raise typed_error(
             422,
             "model_connection_key_required",
@@ -820,13 +717,8 @@ async def discover_for_form(
 ) -> DiscoveredModels:
     """List the provider's model ids for the add or edit form, saving nothing.
 
-    With ``api_key``, the listing uses exactly that key at ``base_url``. With
-    ``connection_id``, it uses the owner's saved key, and only when
-    ``base_url`` is the one saved with it (422 ``model_connection_key_required``
-    otherwise). Same bounds as verification: public IPv4 HTTPS, pinned, no
-    redirects, a bounded read, at most two requests and one hourly check. The
-    listing implies nothing about whether a model works; a picked id is
-    verified when the form is saved.
+    With ``connection_id``, the saved key is used only for the Base URL saved with it (422
+    ``model_connection_key_required`` otherwise).
     """
     _require_enabled()
     store = require_store(store)
@@ -853,13 +745,8 @@ async def kept_models(
 ) -> KeptModelOffers:
     """The models the sign-in provider keeps for this deployment that the owner could add.
 
-    For the owner's live, enabled connections on the provider's origin while
-    the deployment's secret is set: each model the provider lists for the
-    saved key with the secret and not without it, and that none of the
-    owner's connections lists (``application.kept_models``). Writes nothing,
-    runs no model and spends no hourly check; each connection's provider is
-    read at most once in a while, and a provider that cannot be read offers
-    nothing. Adding one is ``POST /{connection_id}/models``.
+    Writes nothing, runs no model and spends no hourly check; a provider that cannot be read
+    offers nothing.
     """
     rows = await require_store(store).model_connections.list_model_connections(
         user_id=user["user_id"]
@@ -889,12 +776,7 @@ async def add_model(
 ) -> ModelConnectionView:
     """Add one model to the connection's list: an edit that verifies it with the saved key.
 
-    What an offered model's Add button sends (``kept-models``). It is the edit
-    that sends the list with this model added, made against the list as it is
-    now, so it never undoes a change made meanwhile. A model already listed
-    changes nothing and calls no provider. Otherwise the model is verified at
-    the connection's saved Base URL with its saved key, which spends one
-    hourly check, and added only if an agent can use it; a list already full
+    Made against the list as it is now, so it never undoes a change made meanwhile. A full list
     is refused before any check (422 ``model_connection_full``).
     """
     store = require_store(store)
@@ -917,17 +799,13 @@ async def add_model(
 
 
 #: What a verified commit compares besides the connection being live
-#: (``commit_verified_update``): a new key or Base URL and a disable raise a
-#: revision; a model edit raises none, so the list and its facts count too.
+#: (``commit_verified_update``); a model edit raises no revision, so the list and its facts
+#: count too.
 _GUARDED_COLUMNS = ("credential_revision", "config_revision", "models", "model_checks")
 
 
 async def _require_unchanged(store: _Storage, user_id: str, row: dict[str, Any]) -> None:
-    """Refuse as a guarded commit would once the connection moved on from ``row``.
-
-    404 once it is deleted, 409 once it changed: an answer about ``row`` would
-    speak of a key, models or a connection that are no longer this one's.
-    """
+    """Refuse as a guarded commit would once the connection moved on from ``row``: 404 or 409."""
     live = await _live(store, user_id, row["id"])
     if any(live[column] != row[column] for column in _GUARDED_COLUMNS):
         raise _changed()
@@ -936,9 +814,8 @@ async def _require_unchanged(store: _Storage, user_id: str, row: dict[str, Any])
 def _nothing_read(read: EffortRead, stored: dict[str, dict[str, Any]]) -> HTTPException:
     """Why a refresh that could read neither listing wrote nothing, and what helps.
 
-    ``stored`` is the check entries the refresh read for, which say which
-    listing answered this key here before. "Try again later" only when a
-    listing failed in a way that may pass: each retry spends an hourly check.
+    "Try again later" only when a listing failed in a way that may pass: each retry spends an
+    hourly check.
     """
     if read.key_refused(stored):
         return typed_error(
@@ -969,27 +846,11 @@ async def refresh_efforts(
 ) -> RefreshedConnectionView:
     """Read again which reasoning levels the provider declares for this connection's models.
 
-    For a connection saved before these were read, or after the provider
-    changed what it declares. With the saved key at the saved Base URL: one of
-    the owner's hourly checks, at most two listing requests, no inference.
-    Only the effort facts of models verified at the connection's current state
-    are written, and only while it is still that state (409 otherwise). A
-    listing that cannot be read changes nothing it describes: its APIs keep
-    the facts last read, and ``kept_previous_efforts`` says so when that
-    listing was read before. When neither listing can be read, nothing is
-    written and the check is spent. A connection deleted or changed meanwhile
-    answers 404 or 409, as for a write. Otherwise it answers 422:
-    ``model_connection_key_refused`` when the provider refused the key, from
-    both listings (401 or 403) or with a 401 from one that answered it before,
-    which a new key fixes and a retry does not;
-    ``model_connection_listing_unusable`` when each listing failed in a way a
-    retry repeats (no listing, a refusal, a redirect, an address that cannot
-    be used, a rejected request, an answer too large);
-    and ``model_connection_listing_unavailable`` when one failed in a way
-    that may pass (a timeout, a 5xx, a rate limit, an unexpected status, or
-    an answer that is not a model list, as some gateways send a passing error
-    with a 200), which a later retry may cure. Nothing else changes and no running process
-    is closed: a turn re-checks its level when it is claimed.
+    One hourly check, at most two listing requests, no inference. A listing that cannot be read
+    keeps the facts last read; when neither can be, nothing is written and the answer is 422:
+    ``model_connection_key_refused``, ``model_connection_listing_unusable`` (a retry repeats it)
+    or ``model_connection_listing_unavailable`` (a later retry may cure it). 404 or 409 when the
+    connection was deleted or changed meanwhile.
     """
     _require_enabled()
     store = require_store(store)
@@ -1049,22 +910,12 @@ async def recheck(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _Storage | None = Depends(get_storage),
 ) -> ModelConnectionView:
-    """Verify one saved model again, with the saved key at the saved Base URL.
+    """Verify one saved model, whose check could not finish, again for one hourly check.
 
-    For a model whose check could not finish when it was saved: the provider
-    rate limited it, did not answer in time, failed (5xx) or broke off its
-    stream, which says nothing about the API and keeps it from the agents
-    that need it. It
-    spends one of the owner's hourly checks (429 past them) and runs the
-    model's three native checks and the two listings, as a save does for one
-    model, within a save's deadline (504). An API whose check still cannot
-    finish keeps the outcome it had; any other result replaces it, so a
-    re-check can also find that an API stopped working. The model's facts are
-    written only while the connection is still as it was read (404 once
-    deleted, 409 once changed) and only when an agent can still use the model
-    (422 ``model_connection_verification_failed`` with its status otherwise,
-    and nothing written). No other model's facts change, nothing else is
-    written and no process is closed: a later turn is planned on the new facts.
+    An API whose check still cannot finish keeps the outcome it had; any other result replaces
+    it. Written only when an agent can still use the model (422
+    ``model_connection_verification_failed`` otherwise); 404 or 409 when the connection was
+    deleted or changed meanwhile.
     """
     _require_enabled()
     store = require_store(store)
@@ -1094,16 +945,11 @@ async def recheck(
         await _require_unchanged(store, user_id, row)
         raise HTTPException(
             422,
-            {
-                "error": {
-                    "type": "model_connection_verification_failed",
-                    "message": "The model could not be verified for any agent. "
-                    "Nothing was changed.",
-                    "models": [
-                        ModelStatusView(**status).model_dump() for status in refused.statuses
-                    ],
-                }
-            },
+            error_detail(
+                "model_connection_verification_failed",
+                "The model could not be verified for any agent. Nothing was changed.",
+                models=[ModelStatusView(**status).model_dump() for status in refused.statuses],
+            ),
         ) from None
     updated = await store.model_connections.commit_verified_update(
         user_id=user_id, connection_id=row["id"], expected=row, changes={}, model_checks=checks

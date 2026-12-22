@@ -240,7 +240,7 @@ function Operations({
           </span>
         ) : null}
         {moreError ? <span>{t('files.moreError')}</span> : null}
-        {last?.has_earlier && last.next_cursor ? (
+        {last?.next_cursor ? (
           <button
             type="button"
             onClick={() => void loadMore()}

@@ -1,8 +1,4 @@
-"""One request's composition: what was carried, what was not, and why.
-
-Profiles are built by the real reducer from stored event shapes; event rows
-are shaped like the composition read's projection.
-"""
+"""One request's composition: what was carried, what was not, and why."""
 
 from __future__ import annotations
 
@@ -10,7 +6,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from cloud_agent.context.context_profile import ContextProfileAccumulator
-from cloud_agent.context.context_request import assemble_request, locate_request
+from cloud_agent.context.context_request import (
+    RequestComposition,
+    assemble_request,
+    locate_request,
+)
 from cloud_agent.context.context_running import POINT_CATEGORIES
 from cloud_agent.context.context_view import request_points
 from cloud_agent_shared.text_tokens import estimate_from_counts, split_counts
@@ -80,18 +80,17 @@ def _prompt(job_id: str, turn_no: int, text: str) -> dict:
 
 
 def _compose(
-    jobs, attempts, event_id, *, events, prompts, usage_id=None, superseded=None, snapshot=None
+    jobs, attempts, event_id, *, events, prompts, usage_id=None, superseded=0, snapshot=None
 ):
     point = request_points(jobs=jobs, attempts=attempts).find(event_id)
     assert point is not None
     located = locate_request(point=point, jobs=jobs, attempts=attempts)
     return located, assemble_request(
-        thread_id="th",
         located=located,
         usage_id=usage_id,
         prompts=[p for p in prompts if p["job_id"] in located.carried_jobs],
         events=[e for e in events if e["attempt_id"] in located.carried_attempts],
-        superseded=superseded or {"entries": 0, "chars": 0},
+        superseded=superseded,
         snapshot=snapshot,
         events_capped=False,
     )
@@ -181,18 +180,17 @@ def test_a_request_after_a_compaction_carries_only_what_followed_it():
         events=[e for e in events if not (e["attempt_id"] == 3 and e["seq"] >= 7)],
         prompts=prompts,
         usage_id="m4",
-        superseded={"entries": 1, "chars": 4},
+        superseded=1,
     )
     rebuilt = composition.reconstructed
     categories = {c.key: c for c in rebuilt.categories}
     # Turn 1 and turn 2's prompt went in before the compaction.
-    assert rebuilt.excluded["compacted"].entries == 6  # 2 prompts + 4 turn-1 events
+    assert rebuilt.excluded["compacted"] == 6  # 2 prompts + 4 turn-1 events
     assert rebuilt.boundary is not None and rebuilt.boundary.turn_no == 2
-    assert rebuilt.boundary.may_preserve_recent is True
     assert categories["compaction_summary"].entries == 1
     assert categories["tool_results"].entries == 1
-    assert rebuilt.excluded["subagent"].entries == 1
-    assert rebuilt.excluded["superseded_attempts"].entries == 1
+    assert rebuilt.excluded["subagent"] == 1
+    assert rebuilt.excluded["superseded_attempts"] == 1
     labels = {(e.category, e.label) for e in rebuilt.entries}
     assert ("tool_results", "Bash") in labels and ("tool_calls", "Bash") in labels
     chinese = next(e for e in rebuilt.entries if e.category == "tool_results")
@@ -214,13 +212,13 @@ def test_an_earlier_request_carries_the_retried_turn_once_and_says_snapshot_came
         events=[e for e in events if e["attempt_id"] != 2 or e["seq"] < 1],
         prompts=prompts,
         usage_id="m1",
-        superseded={"entries": 1, "chars": 4},
+        superseded=1,
     )
     rebuilt = composition.reconstructed
     assert [e.label for e in rebuilt.entries] == ["prompt"]
     assert rebuilt.entries[0].tokens == estimate_from_counts(*split_counts("修复 bug"))
     assert located.carried_jobs == ["j1"] and 1 not in located.carried_attempts
-    assert rebuilt.excluded["superseded_attempts"].entries == 1
+    assert rebuilt.excluded["superseded_attempts"] == 1
     assert composition.native_status == "not_collected"
 
 
@@ -258,7 +256,7 @@ def test_claude_offers_names_from_its_start_up_line_and_no_sizes():
     )
     native = composition.native
     assert native is not None and composition.native_status == "ok"
-    assert native["token_basis"] == "names_only" and native["total_tokens"] is None
+    assert native["token_basis"] == "names_only"
     categories = {c["key"]: c for c in native["categories"]}
     assert categories["tool_definitions"] == {
         "key": "tool_definitions",
@@ -274,13 +272,12 @@ def test_claude_offers_names_from_its_start_up_line_and_no_sizes():
         "category": "mcp_tools",
         "label": "mcp__github__search_code",
         "tokens": None,
-        "token_basis": "names_only",
         "source": "github",
     }
     assert native["mcp_servers"] == [{"name": "github", "status": "connected"}]
     relation = composition.native_relation
     assert relation is not None
-    assert (relation.event_id, relation.requests_before, relation.compacted_since) == (29, 0, True)
+    assert (relation.requests_before, relation.compacted_since) == (0, True)
 
 
 def test_no_read_is_made_of_pi_and_a_bridge_read_belongs_to_the_turns_first_request():
@@ -358,7 +355,7 @@ def test_pi_request_drops_its_own_reply_matched_by_response_id():
         jobs, attempts, 12, events=events, prompts=[_prompt("j1", 1, "hi")], usage_id="r2"
     )
     rebuilt = composition.reconstructed
-    assert rebuilt.excluded["this_request_output"].entries == 1
+    assert rebuilt.excluded["this_request_output"] == 1
     assert [e.category for e in rebuilt.entries] == ["user_messages"]
 
 
@@ -402,7 +399,7 @@ def test_codex_output_between_reports_is_the_requests_own_but_tool_results_are_i
     rebuilt = composition.reconstructed
     categories = {c.key: c.entries for c in rebuilt.categories}
     assert categories == {"user_messages": 1, "assistant": 1, "tool_results": 1}
-    assert rebuilt.excluded["this_request_output"].entries == 1
+    assert rebuilt.excluded["this_request_output"] == 1
     assert composition.native_status == "not_offered"
 
 
@@ -423,6 +420,10 @@ def test_copied_fork_turns_are_counted_not_reconstructed_and_clipped_previews_ar
 
 def _tokens(text: str) -> int:
     return estimate_from_counts(*split_counts(text))
+
+
+def _rebuilt_tokens(composition: RequestComposition) -> int:
+    return sum(category.tokens for category in composition.reconstructed.categories)
 
 
 def _started(event_id: int, *wrappers: tuple[str, int]) -> tuple[int, str, dict[str, Any]]:
@@ -471,9 +472,7 @@ def test_a_request_has_one_ledger_in_the_view_and_in_its_composition():
     assert vector["user"] == _tokens(own)
     assert composition.reconstructed.copied_turns == 1
     assert vector["inject"] == platform["inject"] and vector["skill"] == platform["skill"]
-    assert sum(point.categories) == (
-        composition.reconstructed.estimated_tokens + sum(platform.values())
-    )
+    assert sum(point.categories) == _rebuilt_tokens(composition) + sum(platform.values())
 
 
 def test_a_compaction_drops_the_platform_wrapping_it_came_after():
@@ -505,4 +504,4 @@ def test_a_compaction_drops_the_platform_wrapping_it_came_after():
     assert point is not None and point.categories is not None
     vector = dict(zip(POINT_CATEGORIES, point.categories, strict=True))
     assert vector["inject"] == 0 and vector["user"] == 0
-    assert sum(point.categories) == composition.reconstructed.estimated_tokens
+    assert sum(point.categories) == _rebuilt_tokens(composition)

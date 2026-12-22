@@ -1,25 +1,10 @@
 """Whether a provider refuses a provided connection's key, asked with nothing a sandbox sent.
 
-The model relay answers a provider's 401 as a 502, so that no member's CLI
-reads it as its own credential being wrong, and remembers a refused key for
-the administrator (``api.model_relay._settle``). But a 401 answers the whole
-request, and the sandbox wrote most of it: its body, its beta headers. A
-gateway may refuse a model a key may not use, or a beta that changes how it
-authenticates, with a 401 as readily as a key it no longer accepts. Nothing a
-sandbox sends may have the deployment's key marked refused, which would send
-its administrator to replace a key that works.
-
-So the relay asks the provider itself, with a request no sandbox had a part
-in: the model listing the connection's models were read from, asked the ways a
-connection check asks it (``listing_requests``), through the same pinned
-client and endpoint guard as every relayed request. Only the status of each
-answer is read.
-
-A sandbox can provoke 401s, so each one asking again would make every such
-request two or more calls to the provider with the deployment's key, each
-holding its place in the relay's limits while it waits. :class:`KeyChecks`
-asks once at a time per connection and key, and keeps the answer for
-:data:`KEY_CHECK_TTL_S`.
+A provider's 401 answers the whole request, and the sandbox wrote most of it, so
+a 401 alone must not mark the deployment's key refused: that would send its
+administrator to replace a key that works. The relay asks the provider itself,
+for the model listing, and reads only the status. A sandbox can provoke 401s, so
+:class:`KeyChecks` asks once at a time per key and keeps the answer.
 """
 
 from __future__ import annotations
@@ -42,9 +27,7 @@ if TYPE_CHECKING:
 
 #: How long the provider has to answer the listing, every way it is asked.
 KEY_CHECK_TIMEOUT_S = 20.0
-#: How long one check's answer stands for its connection and key: a burst of
-#: 401s asks the provider once, and a key it starts or stops refusing is asked
-#: about again within a minute.
+#: How long one check's answer stands for its connection and key.
 KEY_CHECK_TTL_S = 60.0
 
 
@@ -57,10 +40,7 @@ async def key_refused(
 ) -> bool | None:
     """Whether the provider at ``base_url`` refuses ``api_key`` itself; ``None`` if unknown.
 
-    ``True`` when a way of asking for the listing was refused with 401 and
-    none was answered; ``False`` as soon as one is answered; ``None`` when
-    the provider could not be reached in time, or answered every way with
-    something else.
+    ``True`` when a way of asking was refused with 401 and none was answered.
     """
     refused: bool | None = None
     try:
@@ -96,9 +76,8 @@ class KeyChecks:
     async def refused(self, key: str, check: Callable[[], Awaitable[bool | None]]) -> bool | None:
         """``check``'s answer for ``key``: kept, being asked already, or asked now.
 
-        A caller that leaves while the check is asked leaves it running for
-        the others waiting on it. A check is shared only on the loop it runs
-        on: one left behind by a loop that has stopped is not waited for.
+        A check is shared only on the loop it runs on: one left behind by a loop
+        that has stopped is not waited for.
         """
         kept = self._answers.get(key)
         if kept is not None and self._clock() - kept[0] < self._ttl_s:
@@ -123,11 +102,7 @@ class KeyChecks:
 
 
 def check_key(connection_id: str, base_url: str, api_key: str) -> str:
-    """What a check's answer is kept under: the connection, where it points, and its key.
-
-    A key or Base URL saved since is asked about anew. Only the key's digest
-    is kept.
-    """
+    """What a check's answer is kept under: the connection, where it points, and its key."""
     digest = hashlib.sha256(api_key.encode()).hexdigest()
     return f"{connection_id}\x00{base_url}\x00{digest}"
 
@@ -139,13 +114,3 @@ def key_checks(state: State) -> KeyChecks:
         checks = KeyChecks()
         state.model_relay_key_checks = checks
     return checks
-
-
-__all__ = [
-    "KEY_CHECK_TIMEOUT_S",
-    "KEY_CHECK_TTL_S",
-    "KeyChecks",
-    "check_key",
-    "key_checks",
-    "key_refused",
-]

@@ -1,33 +1,23 @@
 """Cross-task usage aggregation over what each turn's agent reported.
 
-One run is one ``agent_jobs`` turn and every execution attempt it made. A
-selection is by job creation time, a day bucket is a UTC creation day, and every
-number is the agent's own report, reduced per turn by
-:mod:`cloud_agent.usage.runtime_usage`. A turn that reported nothing stays missing:
-this module never converts it into zeroes. Cost and model calls belong to the
-owner's provider and are never known here.
-
-The admin response also carries what the model relay recorded for the
-deployment's provided models (:class:`AdminUsageProvidedCost`). That is the
-relay's own record at listed prices, read beside the selection, never a cost
-derived from the agents' reports.
+A selection is by job creation time and a day bucket is a UTC creation day. A turn
+that reported nothing stays missing, never zero. The provided models' cost
+(:class:`AdminUsageProvidedCost`) is the model relay's own record at listed prices,
+never derived from the agents' reports.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal, localcontext
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from cloud_agent.usage.runtime_usage import RuntimeJobUsage, summarize_runtime_job
-from cloud_agent.usage.sums import (
-    DERIVED_AMOUNT_CHARS,
-    USAGE_METRICS,
-    UsageSums,
-    UsageUnknownRows,
-)
+from cloud_agent.usage.runtime_usage import summarize_runtime_job
+from cloud_agent.usage.sums import USAGE_METRICS, UsageSums, UsageUnknownRows
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 #: Longest selectable window, in whole days.
 MAX_USAGE_WINDOW_DAYS = 90
@@ -37,16 +27,12 @@ DEFAULT_USAGE_WINDOW_DAYS = 7
 MAX_USAGE_RUNS = 10_000
 #: Attempts in one selection, before the query is refused.
 MAX_USAGE_ATTEMPTS = 50_000
-#: Serialized bytes of the HTTP JSON one selection may return. Checked on the
-#: real serialized response, because no per-row budget bounds a sum of wide
-#: counters. A measured worst case with 4,000-digit counters in every metric
-#: over 89 day buckets returned 429 KiB, so reaching 1 MiB needs counters no
-#: real report carries; the bound is here so that input still fails rather
-#: than arriving.
+#: Bytes of the serialized response one selection may return: no per-row budget
+#: bounds a sum of wide counters. The measured worst case was 429 KiB.
 MAX_USAGE_RESPONSE_BYTES = 1024 * 1024
 #: Groups shown per breakdown before the remainder is combined.
 BREAKDOWN_TOP_GROUPS = 20
-#: The grouped model of a job whose configured model is empty or missing.
+#: The grouped key of a job whose configured model (or owner) is empty or missing.
 UNKNOWN_MODEL_GROUP = None
 
 UsageStatus = Literal["pending", "available", "partial", "unavailable"]
@@ -57,7 +43,6 @@ BreakdownDimension = Literal["user_id", "model"]
 DayBucket = tuple[datetime, datetime]
 
 
-#: Every state one job's usage can end in, each counted exactly once.
 _STATUS_ORDER: tuple[UsageStatus, ...] = (
     "available",
     "partial",
@@ -66,29 +51,18 @@ _STATUS_ORDER: tuple[UsageStatus, ...] = (
 )
 
 
-class AdminUsageTotals(UsageSums):
-    """Known metric sums for one selection, group or day; unknowns stay null."""
-
-
 class AdminUsageAggregate(BaseModel):
     """Counts, sums and coverage for one cohort of runs and its executions."""
 
     model_config = ConfigDict(extra="forbid")
 
     run_count: int = Field(ge=0)
-    attempt_count: int = Field(ge=0)
-    totals: AdminUsageTotals | None = None
+    totals: UsageSums | None = None
     unknown_rows: UsageUnknownRows | None = None
-    estimated_calls: int = Field(default=0, ge=0)
-    oldest_queried_at: datetime | None = None
-    #: Runs whose agent reported any usage.
-    runs_with_snapshot: int = Field(default=0, ge=0)
-    missing_attempts: int = Field(default=0, ge=0)
     status_counts: dict[UsageStatus, int] = Field(
         default_factory=lambda: dict.fromkeys(_STATUS_ORDER, 0)
     )
     active_runs: int = Field(default=0, ge=0)
-    refreshing_runs: int = Field(default=0, ge=0)
 
 
 class AdminUsageGroup(BaseModel):
@@ -111,11 +85,9 @@ class AdminUsageBreakdown(BaseModel):
 
 
 class AdminUsageDay(BaseModel):
-    """One UTC creation day that intersects the selected window.
+    """One UTC creation day, clipped to the selected window.
 
-    ``since`` and ``until`` are the intersection with the selection, not an
-    interval in which the usage happened: a run created just before ``until``
-    counts here in full.
+    A run counts here in full by its creation time, whenever its usage happened.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -124,24 +96,6 @@ class AdminUsageDay(BaseModel):
     since: datetime
     until: datetime
     usage: AdminUsageAggregate
-
-
-class AdminUsageSelection(BaseModel):
-    """The exact cohort and basis behind every number in the response."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    # Overlapping selections recount a run created in both, because the basis is
-    # creation time and each run contributes its full cached usage.
-    since: datetime
-    until: datetime
-    time_basis: Literal["job_created_at"] = "job_created_at"
-    day_timezone: Literal["UTC"] = "UTC"
-    model_basis: Literal["job_configured_model"] = "job_configured_model"
-    user_id: str | None = None
-    model: str | None = None
-    runtime: str | None = None
-    repo: str | None = None
 
 
 class AdminUsageAccount(BaseModel):
@@ -154,12 +108,7 @@ class AdminUsageAccount(BaseModel):
 
 
 class AdminUsagePreviousCost(BaseModel):
-    """The provided models' cost over as many whole UTC days, ending the day before.
-
-    The comparison for :class:`AdminUsageProvidedCost`. The window before a
-    window that starts mid-day ends in the day this one starts in, so its UTC
-    days would count that day on both sides.
-    """
+    """The provided models' cost over as many whole UTC days, ending the day before."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -172,12 +121,11 @@ class AdminUsagePreviousCost(BaseModel):
 class AdminUsageProvidedCost(BaseModel):
     """What the deployment's provided models cost, as the model relay recorded it.
 
-    The relay records each request a provided connection served, per account,
-    model and UTC day, with its tokens at the model's listed prices then. So
-    this covers whole UTC days, from the one the window starts in to the one
-    it ends in, and only the account and model filters narrow it. It is
-    arithmetic on listed prices, not the provider's bill. A turn on an owner's
-    own connection is billed by that owner's provider and is not in it.
+    Whole UTC days, narrowed only by the account and model filters: each request's tokens at
+
+    the model's listed prices then, not the provider's bill. A turn on an owner's own
+
+    connection is billed by that owner's provider and is not in it.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -203,19 +151,13 @@ class AdminUsageResponse(BaseModel):
 
     # The breakdowns partition the same runs as ``summary``. Adding the user and
     # model breakdowns together would double count every run.
-    schema_version: Literal[2] = 2
-    source: Literal["runtime_reported"] = "runtime_reported"
-    finalized: Literal[False] = False
-    selection: AdminUsageSelection
-    generated_at: datetime
     summary: AdminUsageAggregate
     days: list[AdminUsageDay]
     by_user: AdminUsageBreakdown
     by_model: AdminUsageBreakdown
     #: Each account ``by_user`` ranks; an owner with no local account is absent.
     accounts: dict[str, AdminUsageAccount] = Field(default_factory=dict)
-    #: Null while the selection is narrowed by agent or repository, which the
-    #: relay does not record.
+    #: Null while narrowed by agent or repository, which the relay does not record.
     provided_cost: AdminUsageProvidedCost | None = None
 
 
@@ -227,20 +169,12 @@ def resolve_usage_window(
 ) -> tuple[datetime, datetime]:
     """Complete and bound a creation-time selection, in UTC.
 
-    Args:
-        since: Inclusive lower bound; pass ``None`` to default to seven days
-            before ``until``.
-        until: Exclusive upper bound; pass ``None`` to default to the current
-            time.
-        now: The single clock reading used when ``until`` is omitted.
+    ``until`` defaults to ``now`` and ``since`` to seven days before it.
 
-    Returns:
-        The pair of UTC instants to select ``agent_jobs.created_at`` by. A
-        boundary carrying any offset is converted, so an equivalent local time
-        selects the same jobs.
+    || Raises:
 
-    Raises:
         ValueError: If the window is empty, longer than the allowed span, or
+
             reaches past the calendar's edges in UTC.
     """
     until = until or now or datetime.now(UTC)
@@ -270,16 +204,12 @@ def days_before(*, first_day: date, last_day: date) -> tuple[date, date]:
 
 
 def _day_start(value: datetime) -> datetime:
-    """Return the UTC midnight of the creation day, whatever the offset given."""
+    """The UTC midnight of the creation day, whatever the offset given."""
     return value.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 def day_buckets(*, since: datetime, until: datetime) -> list[DayBucket]:
-    """Return every UTC creation day intersecting ``[since, until)``.
-
-    A boundary in the middle of a day still contributes that whole day, so the
-    returned windows overlap neither each other nor the selection outside it.
-    """
+    """Every UTC creation day intersecting ``[since, until)``, clipped to it."""
     first = _day_start(since)
     last = _day_start(until - timedelta(microseconds=1))
     buckets: list[DayBucket] = []
@@ -298,114 +228,60 @@ def day_key(created_at: datetime) -> str:
     return created_at.astimezone(UTC).date().isoformat()
 
 
-def _unknown_rows(rows: list[UsageUnknownRows]) -> UsageUnknownRows | None:
-    if not rows:
+def _sum_known(parts: list[UsageSums]) -> UsageSums | None:
+    """Add known values only, leaving each unknown metric unknown."""
+    if not parts:
         return None
-    return UsageUnknownRows(
-        **{name: sum(getattr(row, name) for row in rows) for name in USAGE_METRICS}
+    known = {
+        name: [value for part in parts if (value := getattr(part, name)) is not None]
+        for name in USAGE_METRICS
+    }
+    return UsageSums.model_validate(
+        {name: sum(values) if values else None for name, values in known.items()}
     )
 
 
-def _sum_totals(totals: list[UsageSums]) -> AdminUsageTotals | None:
-    """Add known values only, leaving each unknown metric unknown.
-
-    Every amount here is an exact decimal string whose width is already bounded
-    by the per-job sum, and adding exact decimals cannot round, so the sum of a
-    cohort is exact. Only the string length is checked, as a contract guard.
-    """
-    if not totals:
-        return None
-    calls = [total.calls for total in totals if total.calls is not None]
-    summed: dict[str, Any] = {"calls": sum(calls) if calls else None}
-    for name in USAGE_METRICS:
-        known = [value for value in (getattr(total, name) for total in totals) if value is not None]
-        if name != "spent_usd":
-            summed[name] = sum(known) if known else None
-            continue
-        if not known:
-            summed[name] = None
-            continue
-        with localcontext() as context:
-            # Adding exact decimals keeps every digit, but the default context
-            # would round a total wider than the per-job bound.
-            context.prec = 2 * DERIVED_AMOUNT_CHARS
-            amount = format(sum((Decimal(value) for value in known), Decimal(0)), "f")
-        if len(amount) > DERIVED_AMOUNT_CHARS:
-            raise ValueError("a cohort amount exceeds the derived totals contract")
-        summed[name] = amount
-    return AdminUsageTotals(**summed)
+def merge_aggregates(parts: list[AdminUsageAggregate]) -> AdminUsageAggregate:
+    """Combine aggregates of disjoint cohorts into the aggregate of their union, exactly."""
+    merged = AdminUsageAggregate(run_count=0)
+    for part in parts:
+        merged.run_count += part.run_count
+        merged.active_runs += part.active_runs
+        for status, count in part.status_counts.items():
+            merged.status_counts[status] += count
+    merged.totals = _sum_known([part.totals for part in parts if part.totals is not None])
+    unknown = [part.unknown_rows for part in parts if part.unknown_rows is not None]
+    if unknown:
+        merged.unknown_rows = UsageUnknownRows.model_validate(
+            {name: sum(getattr(row, name) for row in unknown) for name in USAGE_METRICS}
+        )
+    return merged
 
 
-#: One job, ready to be added to any number of cohorts. Its usage is reduced
-#: exactly once per job and the four reductions reuse the result.
-Prepared = tuple[dict[str, Any], RuntimeJobUsage, bool]
-
-
-class _Cohort:
-    """One aggregate under construction.
-
-    The per-job amounts are collected first and added once, at the end. Adding
-    them as each job arrives would re-sum the whole cohort for every job, which
-    turns a selection into quadratic decimal work.
-    """
-
-    def __init__(self) -> None:
-        self.usage = AdminUsageAggregate(run_count=0, attempt_count=0)
-        self._totals: list[UsageSums] = []
-        self._unknown: list[UsageUnknownRows] = []
-
-    def add(self, summary: RuntimeJobUsage, *, active: bool) -> None:
-        """Account for one job exactly once in this cohort."""
-        usage = self.usage
-        usage.run_count += 1
-        usage.attempt_count += len(summary.attempts)
-        usage.estimated_calls += summary.estimated_calls
-        usage.missing_attempts += summary.missing_attempts
-        usage.status_counts[summary.status] = usage.status_counts.get(summary.status, 0) + 1
-        usage.refreshing_runs += int(summary.refreshing)
-        usage.active_runs += int(active)
-        if summary.totals is None:
-            # Nothing reported: this job contributes coverage, never zero.
-            return
-        usage.runs_with_snapshot += 1
-        if summary.queried_at is not None:
-            oldest = usage.oldest_queried_at
-            usage.oldest_queried_at = (
-                summary.queried_at if oldest is None else min(oldest, summary.queried_at)
-            )
-        self._totals.append(summary.totals)
-        if summary.unknown_rows is not None:
-            self._unknown.append(summary.unknown_rows)
-
-    def finish(self) -> AdminUsageAggregate:
-        """Sum the collected amounts exactly once."""
-        self.usage.totals = _sum_totals(self._totals)
-        self.usage.unknown_rows = _unknown_rows(self._unknown)
-        return self.usage
+#: One job and its usage, reduced once and added to any number of cohorts.
+Prepared = tuple[dict[str, Any], AdminUsageAggregate]
 
 
 def prepare_jobs(rows: list[dict[str, Any]], *, terminal_states: tuple[str, ...]) -> list[Prepared]:
     """Reduce each job's usage once, for reuse by every reduction."""
-    return [
-        (
-            row,
-            summarize_runtime_job(row, terminal=row.get("state") in terminal_states),
-            row.get("state") not in terminal_states,
+    prepared: list[Prepared] = []
+    for row in rows:
+        terminal = row.get("state") in terminal_states
+        reported = summarize_runtime_job(row, terminal=terminal)
+        usage = AdminUsageAggregate(
+            run_count=1,
+            active_runs=int(not terminal),
+            totals=reported.totals,
+            unknown_rows=reported.unknown_rows,
         )
-        for row in rows
-    ]
+        usage.status_counts[reported.status] = 1
+        prepared.append((row, usage))
+    return prepared
 
 
 def aggregate_prepared(prepared: list[Prepared]) -> AdminUsageAggregate:
     """Account for jobs whose usage this request already reduced."""
-    return _aggregate(prepared)
-
-
-def _aggregate(prepared: list[Prepared]) -> AdminUsageAggregate:
-    cohort = _Cohort()
-    for _, summary, active in prepared:
-        cohort.add(summary, active=active)
-    return cohort.finish()
+    return merge_aggregates([usage for _, usage in prepared])
 
 
 def _key_order(key: str | None) -> tuple[int, bytes]:
@@ -420,11 +296,7 @@ def _volume_order(usage: AdminUsageAggregate) -> int:
 
 
 def _ranked(groups: dict[str | None, AdminUsageAggregate]) -> list[AdminUsageGroup]:
-    """Sort groups by reported tokens descending; a group with none ranks last.
-
-    A group whose agents reported nothing stays in the result so its runs and
-    coverage are visible, and it is never described as unused.
-    """
+    """Sort groups by reported tokens descending; a group with none ranks last."""
     ranked = sorted(
         groups.items(),
         key=lambda item: (
@@ -436,109 +308,45 @@ def _ranked(groups: dict[str | None, AdminUsageAggregate]) -> list[AdminUsageGro
     return [AdminUsageGroup(key=key, usage=usage) for key, usage in ranked]
 
 
-def breakdown(
-    prepared: list[Prepared],
-    *,
-    dimension: BreakdownDimension,
-    top: int = BREAKDOWN_TOP_GROUPS,
+def ranked_breakdown(
+    groups: dict[str | None, AdminUsageAggregate], *, top: int = BREAKDOWN_TOP_GROUPS
 ) -> AdminUsageBreakdown:
-    """Group a cohort by one stored job field and rank the groups by reported tokens.
-
-    The remainder is aggregated from its own jobs rather than by subtracting the
-    shown groups from the summary, so a group with no reported usage still
-    contributes its coverage and statuses. A group whose key is missing or empty
-    is kept as one explicit unknown group instead of being guessed at.
-    """
-    cohorts: dict[str | None, list[Prepared]] = {}
-    for entry in prepared:
-        cohorts.setdefault(entry[0].get(dimension) or UNKNOWN_MODEL_GROUP, []).append(entry)
-    groups = {key: _aggregate(group) for key, group in cohorts.items()}
+    """The ``top`` groups by reported tokens, and the rest merged into one."""
     ranked = _ranked(groups)
-    rest = ranked[top:]
-    remainder: list[Prepared] = []
-    for group in rest:
-        remainder.extend(cohorts[group.key])
+    rest = [group.usage for group in ranked[top:]]
     return AdminUsageBreakdown(
         group_count=len(groups),
         groups=ranked[:top],
-        other=AdminUsageGroup(key=None, usage=_aggregate(remainder)) if rest else None,
+        other=AdminUsageGroup(key=None, usage=merge_aggregates(rest)) if rest else None,
+    )
+
+
+def grouped_aggregates(
+    prepared: list[Prepared], key: Callable[[dict[str, Any]], Any]
+) -> dict[Any, AdminUsageAggregate]:
+    """Aggregate prepared jobs per ``key(row)``."""
+    cohorts: dict[Any, list[AdminUsageAggregate]] = {}
+    for row, usage in prepared:
+        cohorts.setdefault(key(row), []).append(usage)
+    return {name: merge_aggregates(group) for name, group in cohorts.items()}
+
+
+def breakdown(prepared: list[Prepared], *, dimension: BreakdownDimension) -> AdminUsageBreakdown:
+    """Group a cohort by one stored job field; a missing or empty key is one unknown group."""
+    return ranked_breakdown(
+        grouped_aggregates(prepared, lambda row: row.get(dimension) or UNKNOWN_MODEL_GROUP)
     )
 
 
 def days_breakdown(prepared: list[Prepared], *, buckets: list[DayBucket]) -> list[AdminUsageDay]:
     """Bucket a cohort by UTC creation day, keeping empty days visible."""
-    by_day: dict[str, list[Prepared]] = {start.date().isoformat(): [] for start, _ in buckets}
-    for entry in prepared:
-        created = entry[0].get("created_at")
-        if created is None:
-            continue
-        by_day.setdefault(day_key(created), []).append(entry)
+    by_day = grouped_aggregates(prepared, lambda row: day_key(row["created_at"]))
     return [
         AdminUsageDay(
             date=day_key(start),
             since=start,
             until=end,
-            usage=_aggregate(by_day[day_key(start)]),
+            usage=by_day.get(day_key(start)) or AdminUsageAggregate(run_count=0),
         )
         for start, end in buckets
     ]
-
-
-def merge_aggregates(parts: list[AdminUsageAggregate]) -> AdminUsageAggregate:
-    """Combine aggregates of disjoint cohorts into the aggregate of their union.
-
-    Exactly what aggregating the union's jobs at once returns: counts and
-    statuses add, known amounts add as exact decimals while an unknown metric
-    stays unknown, and the oldest report is the oldest of all. A batched read
-    uses this to sum a history no single bounded selection can hold.
-    """
-    merged = AdminUsageAggregate(run_count=0, attempt_count=0)
-    totals: list[UsageSums] = []
-    unknown: list[UsageUnknownRows] = []
-    for part in parts:
-        merged.run_count += part.run_count
-        merged.attempt_count += part.attempt_count
-        merged.estimated_calls += part.estimated_calls
-        merged.runs_with_snapshot += part.runs_with_snapshot
-        merged.missing_attempts += part.missing_attempts
-        merged.active_runs += part.active_runs
-        merged.refreshing_runs += part.refreshing_runs
-        for status, count in part.status_counts.items():
-            merged.status_counts[status] = merged.status_counts.get(status, 0) + count
-        if part.oldest_queried_at is not None:
-            oldest = merged.oldest_queried_at
-            merged.oldest_queried_at = (
-                part.oldest_queried_at if oldest is None else min(oldest, part.oldest_queried_at)
-            )
-        if part.totals is not None:
-            totals.append(part.totals)
-        if part.unknown_rows is not None:
-            unknown.append(part.unknown_rows)
-    merged.totals = _sum_totals(totals)
-    merged.unknown_rows = _unknown_rows(unknown)
-    return merged
-
-
-def ranked_breakdown(
-    groups: dict[str | None, AdminUsageAggregate], *, top: int = BREAKDOWN_TOP_GROUPS
-) -> AdminUsageBreakdown:
-    """Rank already-aggregated groups the way :func:`breakdown` ranks jobs."""
-    ranked = _ranked(groups)
-    rest = ranked[top:]
-    return AdminUsageBreakdown(
-        group_count=len(groups),
-        groups=ranked[:top],
-        other=(
-            AdminUsageGroup(key=None, usage=merge_aggregates([group.usage for group in rest]))
-            if rest
-            else None
-        ),
-    )
-
-
-def grouped_aggregates(prepared: list[Prepared], key: Any) -> dict[Any, AdminUsageAggregate]:
-    """Aggregate prepared jobs per ``key(row)``."""
-    cohorts: dict[Any, list[Prepared]] = {}
-    for entry in prepared:
-        cohorts.setdefault(key(entry[0]), []).append(entry)
-    return {name: _aggregate(group) for name, group in cohorts.items()}

@@ -13,25 +13,10 @@ from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 SANDBOX_TRAJECTORY_MEMBER_LIMIT = 128
 RESOURCE_STALE_SECONDS = 90.0
 SandboxState = Literal[
-    "provisioning",
-    "starting",
-    "running",
-    "stopping",
-    "stopped",
-    "lost",
-    "cold",
-    "restoring",
+    "provisioning", "starting", "running", "stopping", "stopped", "lost", "cold", "restoring"
 ]
 SandboxStateFilter = Literal[
-    "all",
-    "provisioning",
-    "starting",
-    "running",
-    "stopping",
-    "stopped",
-    "lost",
-    "cold",
-    "restoring",
+    "all", "provisioning", "starting", "running", "stopping", "stopped", "lost", "cold", "restoring"
 ]
 
 
@@ -74,11 +59,7 @@ class AdminSandboxResourceUsage(BaseModel):
 
 
 def resource_usage_view(
-    snapshot: Any,
-    *,
-    sampled_at: datetime | None,
-    received_at: datetime | None,
-    now: datetime,
+    snapshot: Any, *, sampled_at: datetime | None, received_at: datetime | None, now: datetime
 ) -> AdminSandboxResourceUsage | None:
     """Revalidate optional persisted counters and retain the original sampling age."""
     sample = parse_sandbox_resource_sample(snapshot)
@@ -144,14 +125,12 @@ class AdminSandbox(BaseModel):
     idle_deadline: datetime | None = None
     updated_at: datetime
     host_last_heartbeat_at: datetime | None = None
-    #: The status of the host this sandbox names; ``None`` once no host of that
-    #: name is registered. A ``cold`` sandbox can be deleted without its host
-    #: once that host is ``disabled``, unregistered or silent for 30 minutes.
+    #: ``None`` once no host of that name is registered. A ``cold`` sandbox can be deleted
+    #: without its host once that is ``disabled``, unregistered or silent for 30 minutes.
     host_status: str | None = None
-    #: The host's physical server name as the Servers page shows it, else its
-    #: host ID. ``None`` only in an inventory snapshot taken before it was sent.
+    #: As the Servers page shows it, else the host ID.
     physical_host: str | None = Field(None, max_length=256)
-    #: The kind of this sandbox's newest incident within 24 hours, listed only.
+    #: The kind of its newest incident within 24 hours, in lists only.
     last_incident: str | None = Field(None, max_length=64)
     last_incident_at: datetime | None = None
 
@@ -265,9 +244,7 @@ class AdminSandboxStopRequest(BaseModel):
 class AdminSandboxDeleteRequest(BaseModel):
     """The exact sandbox and activity the administrator reviewed for deletion.
 
-    ``container_id`` may be ``None`` only for a ``cold`` sandbox, which lives in
-    its checkpoint and may have no container at all; every other deletion
-    names the exact container its host removes.
+    ``container_id`` may be ``None`` only for a ``cold`` sandbox.
     """
 
     model_config = ConfigDict(extra="forbid")

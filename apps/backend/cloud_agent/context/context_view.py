@@ -1,23 +1,17 @@
 """One conversation's context, assembled from its attempts' stored profiles.
 
-:mod:`cloud_agent.context.context_profile` reduces each attempt; this module puts a
-conversation's attempts in order and answers the questions the Context view
-asks: how large the context was at each request, how it grew between turns,
-when the CLI compacted it, which changes were largest, and what the stored
-content is estimated to weigh. Every number keeps its kind (see the profile
-module): nothing here calls the latest request the live context, forms a
-percentage without a reported window, or calls a drop a compaction.
+Every number keeps its kind: nothing here calls the latest request the live context or a drop a
+compaction.
 """
 
 from __future__ import annotations
 
-import heapq
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime  # noqa: TC003 — Pydantic resolves the model annotations.
-from itertools import pairwise, repeat
+from itertools import repeat
 from operator import itemgetter
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -39,48 +33,12 @@ from cloud_agent.context.context_profile import (
 )
 from cloud_agent.context.context_running import POINT_CATEGORIES
 
-#: Request points one conversation's view returns. A longer conversation keeps
-#: its latest points and says how many earlier ones it left out; its peak,
-#: totals and turn rows still cover every request.
+#: Request points one view returns, the latest; peak, totals and turns still cover every request.
 MAX_VIEW_POINTS = 5_000
-#: Largest changes listed in each direction.
-LARGEST_CHANGES = 5
-
-Support = Literal["reported", "partly_reported", "not_reported"]
 #: Job states in which the latest turn may still add requests.
 _ACTIVE_JOB_STATES = frozenset({"queued", "waiting", "running"})
 #: Where a stored request point keeps what the walk reads without building it.
-#: Only a current profile is walked, and its reducer writes every field.
-_SEQ, _EVENT_ID, _PROMPT, _WINDOW = (
-    POINT_FIELDS.index(name) for name in ("seq", "event_id", "prompt_tokens", "context_window")
-)
-
-
-class RuntimeContextCapability(BaseModel):
-    """What one runtime's stored events can say about context, and how often they did."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    runtime: str
-    turns: int = Field(ge=0)
-    #: Per-request input and output as the CLI relayed them from the provider.
-    request_usage: Support
-    #: Whether the CLI marks a delegated agent's requests as its own.
-    subagent_split: Literal["reported", "not_applicable", "not_reported"]
-    compaction_events: Support
-    #: The CLI's own before/after sizes for a compaction.
-    compaction_sizes: Support
-    context_window: Support
-    #: Turns whose stored events reported a context window for the main model.
-    window_reported_turns: int = Field(ge=0)
-    #: The CLI's own account of what a request carries, read without holding
-    #: the conversation: OpenCode's and Kilo's server listing at a turn's start
-    #: (from this release on), Claude Code's tool and MCP names, nothing else.
-    native_composition: Literal["reported", "partly_reported", "names_only", "not_reported"]
-    #: Turns with such an account.
-    snapshot_turns: int = Field(default=0, ge=0)
-    #: No pinned CLI streams its live window occupancy.
-    live_occupancy: Literal["not_collected"] = "not_collected"
+_SEQ, _EVENT_ID, _PROMPT = map(POINT_FIELDS.index, ("seq", "event_id", "prompt_tokens"))
 
 
 class ContextPoint(BaseModel):
@@ -106,14 +64,11 @@ class ContextPoint(BaseModel):
     delta_tokens: int | None = None
     #: A reported compaction lies between the previous request and this one.
     after_compaction: bool = False
-    #: Recorded content before this request by ``category_keys`` (estimate);
-    #: None when its attempt's profile kept none.
+    #: Recorded content before this request by ``category_keys`` (estimate).
     categories: list[int] | None = None
-    #: Event-derived step time: this request's usage event to the next one's in
-    #: the same attempt (or the attempt's last event), as the platform received them.
+    #: This request's usage event to the next one's in the same attempt (or its last event).
     step_ms: int | None = None
-    #: The provider's id for this response where the CLI reported it (Claude
-    #: Code): the key a recorded request's timing would join on.
+    #: The provider's id for this response where the CLI reported it (Claude Code).
     usage_id: str | None = None
 
 
@@ -123,39 +78,20 @@ class LatestContext(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     point: ContextPoint
-    #: Share of the reported window; None without one.
-    window_share: float | None = None
-    #: A compaction the CLI reported after this request: the observation is older.
+    #: The CLI reported a compaction after this request: the observation is older.
     compacted_after: bool
-    #: The conversation's latest turn is still running.
     turn_active: bool
 
 
 class ContextTurn(BaseModel):
-    """One turn: the requests its attempts made and how the context moved."""
+    """One turn: its state and how many requests its attempts made."""
 
     model_config = ConfigDict(extra="forbid")
 
     job_id: str
     turn_no: int
-    created_at: datetime | None = None
-    runtime: str | None = None
-    model: str | None = None
     state: str | None = None
-    #: A Fork's copy of its source's turn: its requests belong to the source.
-    copied: bool = False
-    attempts: int = Field(ge=0)
-    requests: int = Field(ge=0)
-    subagent_requests: int = Field(ge=0)
-    first_prompt_tokens: int | None = None
-    last_prompt_tokens: int | None = None
-    peak_prompt_tokens: int | None = None
-    #: Last request of this turn minus last request of the previous observed turn.
-    change_tokens: int | None = None
-    compactions: int = Field(ge=0)
-    context_window: int | None = None
-    #: First request index of this turn in ``requests``; None when it has none there.
-    first_index: int | None = None
+    requests: int = Field(default=0, ge=0)
 
 
 class ContextCompaction(BaseModel):
@@ -171,7 +107,7 @@ class ContextCompaction(BaseModel):
     at: datetime | None = None
     source: str
     trigger: str | None = None
-    #: The CLI's own sizes; None when it did not say.
+    #: The CLI's own sizes.
     pre_tokens: int | None = None
     post_tokens: int | None = None
     #: None when the stored record cannot say whether it finished.
@@ -181,36 +117,14 @@ class ContextCompaction(BaseModel):
     observed_after: int | None = None
 
 
-class ContextChange(BaseModel):
-    """One of the largest request-to-request changes."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    direction: Literal["growth", "drop"]
-    delta_tokens: int
-    from_index: int = Field(ge=0)
-    to_index: int = Field(ge=0)
-    #: A reported compaction lies between the two requests. A drop without one
-    #: is listed as a drop and nothing more.
-    compaction_between: bool
-
-
 class ContextCoverage(BaseModel):
-    """How much of the conversation the numbers above stand on."""
+    """How much of the conversation was observed."""
 
     model_config = ConfigDict(extra="forbid")
 
-    turns: int = Field(ge=0)
-    attempts: int = Field(ge=0)
-    attempts_observed: int = Field(ge=0)
-    main_requests: int = Field(ge=0)
-    subagent_requests: int = Field(ge=0)
-    compactions: int = Field(ge=0)
-    compactions_unknown_outcome: int = Field(ge=0)
-    #: Request points left out to keep the response bounded (earliest first).
-    points_omitted: int = Field(ge=0)
-    #: Stored raw lines that should have carried an observation but were clipped.
-    unparsed_raw: int = Field(ge=0)
+    attempts_observed: int = Field(default=0, ge=0)
+    main_requests: int = Field(default=0, ge=0)
+    subagent_requests: int = Field(default=0, ge=0)
 
 
 class ThreadContextView(BaseModel):
@@ -220,97 +134,19 @@ class ThreadContextView(BaseModel):
 
     thread_id: str
     generated_at: datetime
-    capabilities: list[RuntimeContextCapability]
     latest: LatestContext | None = None
     peak: ContextPoint | None = None
     turns: list[ContextTurn]
     requests: list[ContextPoint]
     compactions: list[ContextCompaction]
-    largest_changes: list[ContextChange]
     coverage: ContextCoverage
-    #: Injections, compactions, prunes, model switches and mode changes, in
-    #: conversation order (``cloud_agent.context.context_events``), with every kind's
-    #: count, what was left out of the list, and what each runtime can show.
     #: The order of every point's ``categories``.
     category_keys: list[str] = Field(default_factory=lambda: list(POINT_CATEGORIES))
-    #: The conversation's tokens: recorded content and provider actuals apart.
     tokens: SessionTokens | None = None
     events: list[ContextEvent] = Field(default_factory=list)
     event_counts: dict[str, int] = Field(default_factory=dict)
     events_omitted: int = Field(default=0, ge=0)
     event_capabilities: list[EventCapability] = Field(default_factory=list)
-
-
-#: What each pinned runtime's stored events can carry, checked against the
-#: protocol of the pinned version.
-#: ``partly`` marks a fact collected only since context insights shipped.
-_RUNTIME_SUPPORT: dict[str, dict[str, str]] = {
-    "claude-code": {
-        "request_usage": "reported",
-        "subagent_split": "reported",
-        "compaction_events": "reported",
-        "compaction_sizes": "partly_reported",
-        "context_window": "partly_reported",
-        # Its start-up line names the tools and MCP servers; sizes need a
-        # question answered with token-counting calls, which is not asked.
-        "native_composition": "names_only",
-    },
-    "codex": {
-        "request_usage": "reported",
-        "subagent_split": "reported",
-        "compaction_events": "reported",
-        "compaction_sizes": "not_reported",
-        "context_window": "reported",
-        "native_composition": "not_reported",
-    },
-    "pi": {
-        "request_usage": "reported",
-        "subagent_split": "not_applicable",
-        "compaction_events": "reported",
-        "compaction_sizes": "partly_reported",
-        "context_window": "partly_reported",
-        # Answered only over the conversation's own RPC channel: not asked.
-        "native_composition": "not_reported",
-    },
-    "opencode": {
-        "request_usage": "reported",
-        "subagent_split": "not_applicable",
-        "compaction_events": "reported",
-        "compaction_sizes": "not_reported",
-        "context_window": "not_reported",
-        "native_composition": "partly_reported",
-    },
-    "kilo": {
-        "request_usage": "reported",
-        "subagent_split": "not_applicable",
-        "compaction_events": "reported",
-        "compaction_sizes": "not_reported",
-        "context_window": "not_reported",
-        "native_composition": "partly_reported",
-    },
-}
-_UNKNOWN_RUNTIME = {
-    "request_usage": "not_reported",
-    "subagent_split": "not_reported",
-    "compaction_events": "not_reported",
-    "compaction_sizes": "not_reported",
-    "context_window": "not_reported",
-    "native_composition": "not_reported",
-}
-
-
-def runtime_capability(
-    runtime: str, *, turns: int, window_turns: int, snapshot_turns: int = 0
-) -> RuntimeContextCapability:
-    """The fixed capability of a runtime, with how many turns reported each fact."""
-    support = _RUNTIME_SUPPORT.get(runtime, _UNKNOWN_RUNTIME)
-    return RuntimeContextCapability(
-        runtime=runtime,
-        turns=turns,
-        window_reported_turns=window_turns,
-        snapshot_turns=snapshot_turns,
-        **support,  # type: ignore[arg-type]
-    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,29 +156,22 @@ class _Owner:
     job_id: str
     turn_no: int
     attempt_id: int
-    #: Recorded content before the attempt's first request (``CategoryCarry.attempt_base``).
     base: list[int]
 
 
 class RequestPoints:
     """A conversation's model requests in view order, kept as stored until one is read.
 
-    The view's turns, peak, compactions and largest changes cover every
-    request, but the view lists only the latest ``MAX_VIEW_POINTS``, and DNA
-    and a request's composition read only those. So each request stays its
-    profile's stored row, and a :class:`ContextPoint` is built only for one
-    that is read: building one per request took most of a long
-    conversation's poll.
+    The walk's aggregates cover every request but few are listed, and building a
+    :class:`ContextPoint` for each took most of a long conversation's poll.
     """
 
     def __init__(self) -> None:
         self.rows: list[Sequence[Any]] = []
         self.owners: list[_Owner] = []
-        #: Each request's size: all the walk's aggregates read.
         self.prompts: list[int] = []
-        #: Requests with a reported compaction between them and the one before.
+        #: Requests with a reported compaction right before them.
         self.after_compaction: set[int] = set()
-        #: Each attempt's last event (ms), for its last request's step time.
         self.attempt_ends: dict[int, int] = {}
 
     def __len__(self) -> int:
@@ -361,7 +190,6 @@ class RequestPoints:
     def points(self, start: int, stop: int) -> list[ContextPoint]:
         """Requests ``start`` to ``stop - 1`` as points, with their step times."""
         built = [self._point(index) for index in range(start, stop)]
-        # The last one's step may end at the request after it.
         after = [self._point(stop)] if built and stop < len(self.rows) else []
         for index, step in step_durations([*built, *after], self.attempt_ends).items():
             if index < stop:
@@ -404,19 +232,7 @@ class _Assembly:
         self.points = RequestPoints()
         self.compactions: list[ContextCompaction] = []
         self.turns: list[ContextTurn] = []
-        self.coverage = ContextCoverage(
-            turns=len(jobs),
-            attempts=0,
-            attempts_observed=0,
-            main_requests=0,
-            subagent_requests=0,
-            compactions=0,
-            compactions_unknown_outcome=0,
-            points_omitted=0,
-            unparsed_raw=0,
-        )
-        self.window_turns: dict[str, int] = {}
-        self.snapshot_turns: dict[str, int] = {}
+        self.coverage = ContextCoverage()
         self.last_compaction_index = -1
         self._pending_compaction = False
         self._awaiting_after: list[ContextCompaction] = []
@@ -426,49 +242,18 @@ class _Assembly:
         turn = ContextTurn(
             job_id=str(job["job_id"]),
             turn_no=int(job.get("turn_no") or 1),
-            created_at=job.get("created_at"),
-            runtime=job.get("runtime"),
-            model=job.get("model"),
             state=job.get("state"),
-            copied=bool(job.get("copied")),
-            attempts=len(attempts),
-            requests=0,
-            subagent_requests=0,
-            compactions=0,
         )
         self.carry.start_job(job)
         first = len(self.points)
         for attempt in attempts:
             self._add_attempt(turn, attempt)
         self.carry.end_job(attempts[-1] if attempts else None)
-        self._settle(turn, first)
-        if turn.context_window is not None and turn.runtime:
-            self.window_turns[turn.runtime] = self.window_turns.get(turn.runtime, 0) + 1
-        if turn.runtime and any(_has_snapshot(attempt) for attempt in attempts):
-            self.snapshot_turns[turn.runtime] = self.snapshot_turns.get(turn.runtime, 0) + 1
-        previous = next((t for t in reversed(self.turns) if t.last_prompt_tokens is not None), None)
-        if previous is not None and turn.last_prompt_tokens is not None:
-            turn.change_tokens = turn.last_prompt_tokens - (previous.last_prompt_tokens or 0)
+        turn.requests = len(self.points) - first
+        self.coverage.main_requests += turn.requests
         self.turns.append(turn)
 
-    def _settle(self, turn: ContextTurn, first: int) -> None:
-        """The turn's requests, the points from ``first`` on: their count and sizes."""
-        sizes = self.points.prompts[first:]
-        if not sizes:
-            return
-        self.coverage.main_requests += len(sizes)
-        turn.first_index = first
-        turn.requests = len(sizes)
-        turn.first_prompt_tokens = sizes[0]
-        turn.last_prompt_tokens = sizes[-1]
-        turn.peak_prompt_tokens = max(sizes)
-        rows = reversed(self.points.rows[first:])
-        window = next(filter(None, map(itemgetter(_WINDOW), rows)), None)
-        if window is not None:
-            turn.context_window = window
-
     def _add_attempt(self, turn: ContextTurn, attempt: Mapping[str, Any]) -> None:
-        self.coverage.attempts += 1
         profile = attempt.get("profile")
         if not isinstance(profile, Mapping) or not profile_is_current(profile):
             return
@@ -476,11 +261,7 @@ class _Assembly:
         summary = profile.get("summary") or {}
         if summary.get("main_requests") or profile.get("compactions"):
             self.coverage.attempts_observed += 1
-        self.coverage.points_omitted += int(profile.get("requests_omitted") or 0)
-        self.coverage.unparsed_raw += int(profile.get("unparsed_raw") or 0)
-        subagent = int(profile.get("subagent_requests") or 0)
-        turn.subagent_requests += subagent
-        self.coverage.subagent_requests += subagent
+        self.coverage.subagent_requests += int(profile.get("subagent_requests") or 0)
         compactions = sorted(profile.get("compactions") or [], key=lambda c: int(c.get("seq") or 0))
         owner = _Owner(turn.job_id, turn.turn_no, attempt_id, self.carry.attempt_base(profile))
         span = (profile.get("timing") or {}).get("span")
@@ -547,42 +328,8 @@ class _Assembly:
         )
         self.compactions.append(compaction)
         self._awaiting_after.append(compaction)
-        self.coverage.compactions += 1
-        if completed is None:
-            self.coverage.compactions_unknown_outcome += 1
-        turn.compactions += 1
         self._pending_compaction = True
         self.last_compaction_index = len(prompts)
-
-
-def _has_snapshot(attempt: Mapping[str, Any]) -> bool:
-    profile = attempt.get("profile")
-    if not isinstance(profile, Mapping) or not profile_is_current(profile):
-        return False
-    return any(
-        isinstance(snapshot, Mapping) and snapshot.get("status") == "ok"
-        for snapshot in profile.get("snapshots") or []
-    )
-
-
-def _largest_changes(points: RequestPoints) -> list[ContextChange]:
-    """The largest growths and drops from one request to the next, from the sizes alone."""
-    # ``deltas[i]`` is the change into request ``i + 1``. Taking the largest
-    # and smallest of all is the same as sorting each direction stably.
-    deltas = [after - before for before, after in pairwise(points.prompts)]
-    order = range(len(deltas))
-    growth = heapq.nlargest(LARGEST_CHANGES, order, key=deltas.__getitem__)
-    drops = heapq.nsmallest(LARGEST_CHANGES, order, key=deltas.__getitem__)
-    return [
-        ContextChange(
-            direction="growth" if deltas[i] > 0 else "drop",
-            delta_tokens=deltas[i],
-            from_index=i,
-            to_index=i + 1,
-            compaction_between=i + 1 in points.after_compaction,
-        )
-        for i in [*(i for i in growth if deltas[i] > 0), *(i for i in drops if deltas[i] < 0)]
-    ]
 
 
 def _by_job(attempts: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
@@ -604,11 +351,7 @@ def _walk(
 def request_points(
     *, jobs: Sequence[Mapping[str, Any]], attempts: Sequence[Mapping[str, Any]]
 ) -> RequestPoints:
-    """The conversation's requests as the view walks them, without assembling the view.
-
-    For a read of a few requests the view lists (DNA bands, a request's
-    composition): the view's order, indexes and cut, for the cost of the walk.
-    """
+    """The conversation's requests as the view walks them, without assembling the view."""
     return _walk(jobs, _by_job(attempts)).points
 
 
@@ -625,12 +368,7 @@ def assemble_thread_context(
     jobs: Sequence[Mapping[str, Any]],
     attempts: Sequence[Mapping[str, Any]],
 ) -> ThreadContextView:
-    """Build the Context view from a conversation's jobs and attempt profiles.
-
-    ``jobs`` are in turn order with ``job_id``, ``turn_no``, ``created_at``,
-    ``runtime``, ``model``, ``state`` and ``prompt_chars``; ``attempts`` carry
-    ``attempt_id``, ``job_id`` and their stored ``profile``, in attempt order.
-    """
+    """Build the Context view from a conversation's jobs, in turn order, and attempt profiles."""
     by_job = _by_job(attempts)
     assembly = _walk(jobs, by_job)
     points = assembly.points
@@ -638,44 +376,28 @@ def assemble_thread_context(
     latest = None
     if len(points):
         latest_point = _named(points, listed, len(points) - 1)
-        window = latest_point.context_window
         last_job = jobs[-1] if jobs else {}
         latest = LatestContext(
             point=latest_point,
-            window_share=latest_point.prompt_tokens / window if window else None,
             compacted_after=assembly.last_compaction_index > latest_point.index,
             turn_active=str(last_job.get("state") or "") in _ACTIVE_JOB_STATES,
         )
     peak = points.peak
-    runtimes: dict[str, int] = {}
-    for job in jobs:
-        runtime = str(job.get("runtime") or "unknown")
-        runtimes[runtime] = runtimes.get(runtime, 0) + 1
     events, event_counts, events_omitted = assemble_context_events(jobs=jobs, by_job=by_job)
-    coverage = assembly.coverage
-    coverage.points_omitted += points.first_listed
     return ThreadContextView(
         thread_id=thread_id,
         generated_at=generated_at,
-        capabilities=[
-            runtime_capability(
-                name,
-                turns=count,
-                window_turns=assembly.window_turns.get(name, 0),
-                snapshot_turns=assembly.snapshot_turns.get(name, 0),
-            )
-            for name, count in runtimes.items()
-        ],
         latest=latest,
         peak=_named(points, listed, peak) if peak is not None else None,
         turns=assembly.turns,
         requests=listed,
         compactions=assembly.compactions,
-        largest_changes=_largest_changes(points),
-        coverage=coverage,
+        coverage=assembly.coverage,
         events=events,
         event_counts=event_counts,
         events_omitted=events_omitted,
-        event_capabilities=event_capabilities(list(runtimes)),
+        event_capabilities=event_capabilities(
+            list(dict.fromkeys(str(job.get("runtime") or "unknown") for job in jobs))
+        ),
         tokens=session_tokens(jobs, by_job),
     )

@@ -1,20 +1,8 @@
 """A bounded, counted write queue between a request and the diagnostics table.
 
-The control plane roots file and terminal measurements in-process, so the
-write happens in the same service that answers the user. Left unbounded, a
-database that is slow turns every request into another pending write, and the
-diagnostics that exist to observe the service become the reason it stops
-answering -- the design's requirement is that control-plane congestion never
-slows the business path.
+A record is *offered*, never awaited, so a slow database cannot slow the business path.
 
-So a record is *offered*, never awaited: the caller puts it on a queue bounded
-by both a count and a total payload size, and the writes happen on a small
-fixed pool of workers. When there is no room, or the pool is saturated, the
-record is dropped and counted rather than queued -- a bounded loss an operator
-can see beats an unbounded one they cannot.
-
-Nothing here raises at a caller. Every failure is a count and a log line,
-because the file was read and the terminal answered long before this runs.
+With no room it is dropped and counted. Nothing here raises at a caller.
 """
 
 from __future__ import annotations
@@ -33,38 +21,25 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: How many records may wait. The design reuses the existing default of 256
-#: for the delivery queues, and this is the control plane's half of it.
+#: How many records may wait.
 MAX_QUEUED_MEASUREMENTS = 256
 
-#: Total payload the queue may hold, in bytes. 4 MiB is the design's per
-#: destination bound: a count alone lets a few 64 KiB records hold far more
-#: than that, and a size alone lets thousands of tiny ones.
+#: Total payload the queue may hold: a count alone lets a few 64 KiB records hold far more.
 MAX_QUEUED_BYTES = 4 * 1024 * 1024
 
-#: How many writes may be in flight at once. Small on purpose: this is
-#: diagnostic traffic sharing a connection pool with business queries, so it
-#: must not be able to take the pool.
+#: Writes in flight at once: small, so diagnostics cannot take the shared connection pool.
 MAX_CONCURRENT_WRITES = 2
 
-#: How long one write may take before it is abandoned and counted. A write
-#: that outlives this is holding a pooled connection the business path wants.
+#: How long one write may hold a pooled connection before it is abandoned and counted.
 WRITE_TIMEOUT_S = 10.0
 
-#: How long a shutdown may spend finishing what is already queued. Bounded
-#: because a stop must not be held hostage by a destination that is not
-#: answering; what is left is counted as dropped, not silently forgotten.
+#: How long a shutdown may spend on what is queued; the rest is counted as dropped.
 SHUTDOWN_DRAIN_S = 2.0
 
 
 @dataclass
 class WriteCounts:
-    """What the queue has done, so an operator can see the loss.
-
-    Deliberately not a promise of zero loss: a process that dies still loses
-    whatever it was holding, and the design says so. These are the losses this
-    process could observe and count.
-    """
+    """The outcomes this process could observe; one that dies loses what it was holding."""
 
     stored: int = 0
     duplicate: int = 0
@@ -74,8 +49,6 @@ class WriteCounts:
     dropped_timeout: int = 0
     dropped_shutdown: int = 0
     failed: int = 0
-    #: Names of the reasons seen, and how often, so a log line can say *why*
-    #: without carrying the record itself.
     reasons: dict[str, int] = field(default_factory=dict)
 
     def note(self, name: str) -> None:
@@ -106,11 +79,7 @@ class _Pending:
 
 
 def record_size(payload: Mapping[str, Any]) -> int:
-    """Return the bytes one queued record will cost the destination.
-
-    Serialized rather than estimated from the number of fields: the bound is
-    about what would be sent, and only the encoded form says that.
-    """
+    """The bytes one queued record will cost the destination, as it would be sent."""
     try:
         return len(json.dumps(payload, separators=(",", ":"), default=str).encode())
     except (TypeError, ValueError):
@@ -143,28 +112,19 @@ class MeasurementWriter:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._workers: list[asyncio.Task[None]] = []
 
-    # ── Offering ──────────────────────────────────────────────────────
-
     def offer(self, *, persist: Any, payload: Mapping[str, Any]) -> bool:
-        """Queue one write, or count it as dropped when there is no room.
-
-        Returns whether it was accepted. Never blocks and never raises: the
-        caller is a request that has already been answered, or is about to be.
-        """
+        """Queue one write, or count it as dropped when there is no room; never blocks or raises."""
         size = record_size(payload)
         with self._lock:
             if not self._running:
-                # Between shutdown and the next start there is nowhere for this
-                # to go, and counting it is more honest than pretending.
                 self.counts.dropped_shutdown += 1
                 self.counts.note("writer_stopped")
                 return False
             accepted = len(self._pending) + self._in_flight
             accepted_bytes = self._bytes + self._in_flight_bytes
             if accepted >= self._max_count or accepted_bytes + size > self._max_bytes:
-                # Which bound was hit is the useful part: a full count means
-                # the destination is behind, a full byte budget means the
-                # records are large.
+                # A full count means the destination is behind, a full byte budget that records are
+                # large.
                 reason = "queue_count" if accepted >= self._max_count else "queue_bytes"
                 self.counts.dropped_full += 1
                 self.counts.note(reason)
@@ -176,7 +136,7 @@ class MeasurementWriter:
 
     @property
     def pending(self) -> int:
-        """How many records are waiting, for tests and the admin surface."""
+        """How many records are waiting."""
         with self._lock:
             return len(self._pending)
 
@@ -198,8 +158,6 @@ class MeasurementWriter:
         with self._lock:
             return self._running
 
-    # ── Lifetime ──────────────────────────────────────────────────────
-
     def start(self) -> None:
         """Start the worker pool on the running loop. Idempotent."""
         loop = asyncio.get_running_loop()
@@ -210,7 +168,7 @@ class MeasurementWriter:
         self._loop = loop
         self._wake = asyncio.Event()
         self._workers = [
-            loop.create_task(self._work(index), name=f"measurement-writer-{index}")
+            loop.create_task(self._work(), name=f"measurement-writer-{index}")
             for index in range(self._max_concurrent)
         ]
 
@@ -243,9 +201,8 @@ class MeasurementWriter:
         self._wake = None
         return self.counts
 
-    async def _work(self, index: int) -> None:
+    async def _work(self) -> None:
         """Take one record at a time and write it, counting every outcome."""
-        del index
         while True:
             item = self._take()
             if item is None:
@@ -253,15 +210,13 @@ class MeasurementWriter:
                 if wake is None:
                     return
                 wake.clear()
-                # Cleared before the wait, so a record offered between the
-                # take and the wait still wakes this worker.
+                # Cleared before the wait, so a record offered since the take still wakes this
+                # worker.
                 with self._lock:
                     if self._pending:
                         continue
-                try:
+                with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(wake.wait(), timeout=1.0)
-                except TimeoutError:
-                    continue
                 continue
             try:
                 await self._write(item)
@@ -282,8 +237,8 @@ class MeasurementWriter:
     def _complete(self, item: _Pending) -> None:
         """Release one worker-held record after success, failure, or cancellation."""
         with self._lock:
-            self._in_flight = max(0, self._in_flight - 1)
-            self._in_flight_bytes = max(0, self._in_flight_bytes - item.size)
+            self._in_flight -= 1
+            self._in_flight_bytes -= item.size
 
     async def _write(self, item: _Pending) -> None:
         """Run one persist call under the write timeout, counting its result."""
@@ -299,8 +254,6 @@ class MeasurementWriter:
                     "timeout_s": self._timeout_s,
                 },
             )
-        except asyncio.CancelledError:
-            raise
         except Exception as exc:
             self.counts.failed += 1
             self.counts.note(type(exc).__name__)
@@ -337,8 +290,6 @@ def _signal(writer: MeasurementWriter) -> None:
         loop.call_soon_threadsafe(wake.set)
 
 
-#: The process-wide queue. One destination, so one queue: the design bounds
-#: each destination separately, and this process writes to one table.
 _writer: MeasurementWriter | None = None
 _writer_lock = threading.Lock()
 
@@ -357,17 +308,3 @@ def reset_writer(writer_: MeasurementWriter | None = None) -> None:
     global _writer
     with _writer_lock:
         _writer = writer_
-
-
-__all__ = [
-    "MAX_CONCURRENT_WRITES",
-    "MAX_QUEUED_BYTES",
-    "MAX_QUEUED_MEASUREMENTS",
-    "SHUTDOWN_DRAIN_S",
-    "WRITE_TIMEOUT_S",
-    "MeasurementWriter",
-    "WriteCounts",
-    "record_size",
-    "reset_writer",
-    "writer",
-]

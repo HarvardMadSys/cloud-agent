@@ -180,12 +180,9 @@ async def test_a_chats_copy_is_stored_encrypted_in_a_domain_of_its_own(deploymen
 async def test_an_owner_sees_only_the_agents_whose_sign_in_is_still_kept(deployment) -> None:
     deployment(_offered())
     logins = _Logins()
-    logins.rows = [
-        {"runtime": "codex", "updated_at": _WHEN},
-        {"runtime": "grok", "updated_at": _WHEN},
-    ]
+    logins.rows = [{"runtime": "codex"}, {"runtime": "grok"}]
     assert await owner_kept_logins(_Store(logins), user_id="owner") == [
-        {"runtime": "codex", "agent": "Codex", "account": "ChatGPT", "kept_at": _WHEN}
+        {"runtime": "codex", "agent": "Codex", "account": "ChatGPT"}
     ]
 
 
@@ -352,7 +349,7 @@ def test_a_deployment_that_keeps_nothing_answers_not_kept(worker) -> None:
 def test_an_owner_lists_and_forgets_kept_sign_ins_but_never_reads_one(deployment) -> None:
     deployment(_offered())
     logins = _Logins()
-    logins.rows = [{"runtime": "codex", "updated_at": _WHEN}]
+    logins.rows = [{"runtime": "codex"}]
     with _client(_Store(logins)) as client:
         listed = client.get("/v1/agent/subscription-logins")
         assert listed.json() == {
@@ -361,7 +358,6 @@ def test_an_owner_lists_and_forgets_kept_sign_ins_but_never_reads_one(deployment
                     "runtime": "codex",
                     "agent": "Codex",
                     "account": "ChatGPT",
-                    "kept_at": "2026-12-09T12:00:00Z",
                 }
             ]
         }

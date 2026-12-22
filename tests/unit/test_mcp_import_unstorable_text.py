@@ -16,6 +16,7 @@ from cloud_agent.api import mcp_connections
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._parameters import refuse_unstorable_parameters
 from cloud_agent.api.deps import get_storage
+from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.app import install_admin_no_store
 from cloud_agent.mcp import config_import
 
@@ -198,6 +199,7 @@ def _client(store: FakeStore) -> TestClient:
     app = FastAPI(dependencies=[Depends(refuse_unstorable_parameters)])
     install_admin_no_store(app)
     app.include_router(mcp_connections.router)
+    install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: OneFake(store)
     app.dependency_overrides[require_agent_owner] = lambda: {"user_id": _OWNER}
     # An error the route does not answer reaches the person as a 500.

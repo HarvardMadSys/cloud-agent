@@ -1,14 +1,4 @@
-"""Owners' model connections, from the settings routes to the turn that runs on one.
-
-The repository is an in-memory stand-in with the port's semantics. The routes
-are exercised through ASGI: what is stored (ciphertext, never the key), what
-is shown (never the key, nor what a bad request sent), which owner can see
-what (only their own), and what a change does to processes still running on
-the old state. The turn half -- admission, follow-ups, waiting messages,
-claims and residencies -- runs on the owner's connection for a
-turn on a connection, and refuses when the connection
-cannot serve it.
-"""
+"""Owners' model connections, from the settings routes to the turn that runs on one."""
 
 from __future__ import annotations
 
@@ -1503,7 +1493,7 @@ async def test_config_offers_the_owners_connections_and_their_last_use_without_t
             # and told why -- unknown, not unsupported.
             "model_efforts": {
                 "gpt-4.1": {
-                    runtime: {"status": "unknown", "levels": [], "reason": "not_read", "source": ""}
+                    runtime: {"status": "unknown", "levels": [], "reason": "not_read"}
                     for runtime in ("claude-code", "codex", "kilo", "opencode", "pi")
                 }
             },

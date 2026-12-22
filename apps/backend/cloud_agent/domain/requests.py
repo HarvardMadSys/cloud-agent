@@ -1,9 +1,4 @@
-"""Idempotency for a submitted request, as a pure function.
-
-A client resending a create or follow-up after a lost response carries the same
-``Idempotency-Key``. The fingerprint is how the store tells that resend apart
-from the same key reused for different content.
-"""
+"""Idempotency for a submitted request."""
 
 from __future__ import annotations
 
@@ -21,17 +16,9 @@ def _omitted(key: str, value: Any) -> bool:
 
 
 def request_fingerprint(kind: str, payload: dict[str, Any]) -> str:
-    """Hash what a submission asked for, so a replayed key must ask the same thing.
+    """Hash what a submission asked for, so a replayed ``Idempotency-Key`` must ask the same thing.
 
-    A client resending a create or follow-up after a lost response carries the
-    same ``Idempotency-Key``; the fingerprint is how the store tells that
-    resend apart from the same key reused for different content. ``kind``
-    keeps a create and a follow-up from ever fingerprinting alike.
-
-    Callers hash ``model_dump()``, which names every declared field. A
-    top-level field the request leaves out asks for nothing, so it is left out
-    of the hash: what a request hashes to is what it sets, whatever optional
-    fields its model declares besides.
+    ``kind`` keeps a create and a follow-up apart. Fields the request leaves out are not hashed.
     """
     payload = {key: value for key, value in payload.items() if not _omitted(key, value)}
     canonical = json.dumps(

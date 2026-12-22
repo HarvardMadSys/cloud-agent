@@ -1,14 +1,4 @@
-"""Creating the deployment's GitHub App from the dashboard, from the start route to the save.
-
-GitHub is stood in for at both ends: its App-creation page is only the URL and
-manifest the start route answers, and the manifest conversion is an
-``httpx.MockTransport`` behind the real exchange. The OAuth states are the
-in-memory stand-in the model sign-in tests use, and the settings repository
-merges the real encoded changes. What is pinned: the manifest names this
-deployment's own callbacks and asks for no webhook; the state is bound to the
-administrator and works once; nothing is saved before GitHub converts the
-code; every credential is saved in one write, and none is answered.
-"""
+"""Creating the deployment's GitHub App from the dashboard, from the start route to the save."""
 
 from __future__ import annotations
 
@@ -152,14 +142,7 @@ async def _start(store: _Store, admin: str = "admin-1", **body: Any) -> dict[str
 
 
 async def test_the_manifest_names_this_deployment_and_asks_for_no_webhook():
-    """The App asks for these permissions and none over workflow files.
-
-    Without ``workflows``, GitHub refuses a push that creates or changes a workflow.
-    An owner's user token holds only what both the App and the owner may do. A
-    workflow pushed from a sandbox would run with the repository's secrets and
-    a write token, and could do with it what the GitHub relay refuses. Reruns
-    and cancels of existing runs need ``actions``, which stays.
-    """
+    """The App asks for these permissions and none over workflow files."""
     started = await _start(_Store())
 
     assert started["page"] == "https://github.com/settings/apps/new"

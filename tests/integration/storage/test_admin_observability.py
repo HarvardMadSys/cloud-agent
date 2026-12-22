@@ -18,8 +18,9 @@ from cloud_agent.api import admin_runs
 from cloud_agent.api._job_views import _attempt_resources
 from cloud_agent.api.deps import get_storage
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
+from cloud_agent.domain.thread_stats import reduce_attempts
 from cloud_agent.schemas.admin_observability import RunCursor, RunFilters
-from cloud_agent.usage.turn_report import summarize_job_usage
+from cloud_agent.usage.turn_report import summarize_job_rollups
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -437,8 +438,12 @@ async def test_numeric_projection_matches_owner_accounting_for_blocks_and_attemp
     queries = ledger_store.admin_runs
     admin_inputs = await queries.usage_inputs(job["id"])
     owner_inputs = await job_usage_inputs(ledger_db, job_id=job["id"])
-    admin = summarize_job_usage(runtime_inputs=admin_inputs, runtime="claude-code")
-    owner = summarize_job_usage(runtime_inputs=owner_inputs, runtime="claude-code")
+    admin = summarize_job_rollups(
+        rollups=reduce_attempts(admin_inputs["events"]), runtime="claude-code"
+    )
+    owner = summarize_job_rollups(
+        rollups=reduce_attempts(owner_inputs["events"]), runtime="claude-code"
+    )
     assert admin == owner
     assert admin.runtime.input_tokens == 40
     assert admin.runtime.output_tokens == 8

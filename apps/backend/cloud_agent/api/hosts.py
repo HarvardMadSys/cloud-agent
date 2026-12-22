@@ -1,16 +1,7 @@
 """The two endpoints a host agent calls about itself: register and heartbeat.
 
-**Why enrollment exists at all.** A host must be something the platform issued
-a credential to, so revoking it has meaning and a heartbeat/claim is evidence
-rather than a request-body assertion. The credential opens those surfaces for
-exactly one host and carries the machine identity, so a compromised host cannot
-claim as its neighbour. There is no pool-wide claim credential.
-
-Registration is unauthenticated *except* for the enrollment token, and that is
-the point: a machine being set up has no credential yet. The token is
-one-time, short-lived, hashed at rest, and **names the host it may register**,
-so the window it opens is one machine, under one name, once, for fifteen
-minutes.
+Registration is unauthenticated except for the enrollment token, which is one-time,
+short-lived, hashed at rest and names the host it may register.
 """
 
 from __future__ import annotations
@@ -27,8 +18,10 @@ from cloud_agent.api.deps import (
     bearer_token,
     credentials_unverifiable,
     get_storage,
+    require_store,
 )
 from cloud_agent.api.errors import typed_error
+from cloud_agent.application.residency import residency_ttl_s
 from cloud_agent.application.runtime_upgrades import configured_registry_url
 from cloud_agent.application.sandbox_incidents import record_heartbeat_incidents
 from cloud_agent.domain.host_pool import (
@@ -42,12 +35,12 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     probe_sandbox_manager,
     validate_sandbox_manager_url,
 )
-from cloud_agent.schemas import (
+from cloud_agent.schemas.archive_settings import HostSandboxArchiveSettings
+from cloud_agent.schemas.hosts import (
     HostHeartbeatRequest,
     HostHeartbeatResponse,
     HostRegisterRequest,
     HostRegisterResponse,
-    HostSandboxArchiveSettings,
     ResidencyBeat,
     RetainedSandboxBeat,
     RetainedSandboxStop,
@@ -71,20 +64,13 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: Names this control-plane process in every heartbeat answer. A host that sees
-#: it change makes its next beat full, carrying every checkpoint receipt again:
-#: a restart is when the database behind the answers may have been restored or
-#: failed over, so no receipt a host leaves out rests on an earlier process's
-#: word for longer than one beat.
+#: Names this control-plane process. A host that sees it change sends a full beat: its
+#: database may have been restored or failed over.
 CONTROL_PLANE_INSTANCE = secrets.token_hex(8)
 
 
 class _HostsStorage(Protocol):
-    """The capabilities this module's handlers reach the store for.
-
-    Named here so that reaching for one more is a deliberate edit to
-    this list rather than a call that happens to type-check.
-    """
+    """The capabilities this module's handlers reach the store for."""
 
     host_pool: HostPoolRepository
     residency: ResidencyRepository
@@ -92,27 +78,11 @@ class _HostsStorage(Protocol):
     sandbox_incidents: SandboxIncidentRepository
 
 
-# Host traffic arrives through the tunnel, past the edge's body limits.
 router = APIRouter(prefix="/v1/agent/host", tags=["agent-hosts"], route_class=HostBodyLimitRoute)
 
 
-def _require_store(store: _HostsStorage | None) -> _HostsStorage:
-    """Return the store or 503 — agent jobs are an optional deployment part."""
-    if store is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Agent jobs are not configured for this deployment.",
-        )
-    return store
-
-
 def _unauthorized(message: str) -> HTTPException:
-    """The single refusal every host-credential failure produces.
-
-    One message for an unknown host, a revoked credential, a superseded one and
-    a disabled row, because distinguishing them tells an attacker which of
-    those they achieved.
-    """
+    """The single refusal every host-credential failure produces."""
     return typed_error(401, "unauthorized", message)
 
 
@@ -122,13 +92,10 @@ async def authenticate_host(
 ) -> dict[str, Any]:
     """Resolve the host behind a host credential, or refuse.
 
-    Two checks, and both are needed. The signature proves this service minted
-    the token — but a token this service minted last month for a machine that
-    has since been revoked is still perfectly signed, so the hash comparison
-    against the live row is what revocation actually acts on. Fails closed on
-    every branch; without a signing key, with a 503.
+    The signature proves this service minted the token; the hash comparison against the
+    live row is what revocation acts on.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     token = bearer_token(authorization)
     if not token:
         raise _unauthorized("Missing host credential.")
@@ -137,31 +104,22 @@ async def authenticate_host(
     except InvalidHostToken as exc:
         raise _unauthorized(f"Invalid host credential: {exc}") from exc
     except SigningKeyMissing as exc:
-        # The credential may be good, so this is not a 401: a host takes one as
-        # its removal and stops claiming until its runner is restarted. It
-        # keeps beating through a 503, and works again once the key is back.
+        # Not a 401, which a host takes as its removal: it keeps beating through a 503.
         raise credentials_unverifiable("host", retry_after=HOST_KEY_RETRY_AFTER_SECONDS) from exc
     host = await job_store.host_pool.authenticate_host(
         host=claims["host"], credential_hash=hash_secret(token)
     )
     if host is None:
         raise _unauthorized("This host credential is no longer valid.")
-    # The digest rides along in the authentication context and nowhere else.
-    # The capacity half of a heartbeat re-checks it inside the statement that
-    # writes, which is what refuses a delayed request from a credential that
-    # has since been replaced by a re-enrollment of the same name; it is never
-    # logged, never stored in a snapshot and never returned to a caller.
+    # A heartbeat's capacity write re-checks the digest, against a concurrent re-enrollment.
     return {**host, "credential_hash": hash_secret(token)}
 
 
 def _checked_sandbox_manager_url(url: str | None) -> str | None:
     """Refuse a sandbox manager address this deployment will not send its token to.
 
-    The control plane sends the pool's shared sandbox-manager token to
-    whatever address a host reports, so accepting one is handing over a
-    credential good for every sandbox manager in the pool. Refused with a 400 rather
-    than dropped: a host whose address was silently ignored looks enrolled and
-    then never serves a workspace.
+    The token is good for every sandbox manager in the pool. A 400 rather than dropped: the
+    host would look enrolled and never serve a workspace.
     """
     try:
         return validate_sandbox_manager_url(url)
@@ -176,32 +134,13 @@ async def register_host(
 ) -> HostRegisterResponse:
     """Spend a one-time enrollment token and receive a host credential.
 
-    The token is consumed before the credential is stored, and both happen
-    before the response is written — so a machine that crashes mid-registration
-    has burnt its token and needs a new one. That is the right way round: the
-    alternative leaves a token that looks unused but may have already produced
-    a credential that works.
-
-    The host starts at ``enrolling`` and claims nothing until it heartbeats.
-    A machine that registers and never comes up therefore never receives work,
-    which is the difference between a pool entry and a promise.
-
-    ``name`` is checked against the name the token was issued for, inside the
-    same statement that spends it. Registration upserts, so a name already held
-    by a live host loses its credential and drops back to ``enrolling``; before
-    the binding, one typo here evicted a working machine from the pool. A
-    mismatch does not consume the token, so a typo is retried rather than
-    re-issued.
+    The host claims nothing until it heartbeats. A name other than the token's does not
+    consume it, so a typo is retried.
     """
-    job_store = _require_store(store)
-    # Validate every retryable, machine-supplied configuration field before
-    # spending the one-time token. A refused sandbox manager address is a 400 the
-    # operator can correct; consuming the token first turns that typo into a
-    # second privileged admin operation for no security benefit.
+    job_store = require_store(store)
+    # Everything retryable is validated before the one-time token is spent.
     sandbox_manager_url = _checked_sandbox_manager_url(body.sandbox_manager_url)
-    # Minted before the token is spent, since the key can be cleared at any
-    # moment. Only a stored hash makes it valid: below, a token that cannot be
-    # spent drops it unseen.
+    # Also before: the key can be cleared at any moment. Only a stored hash makes it valid.
     try:
         credential = mint_host_token(host=body.name)
     except SigningKeyMissing as exc:
@@ -210,9 +149,7 @@ async def register_host(
     if not await job_store.host_pool.consume_enroll_token(
         token_hash=enrollment_token_hash, host=body.name
     ):
-        # One answer for expired, already-spent, never-issued and issued-for-
-        # another-host: they are the same fact from the presenter's side — this
-        # token is not usable here — and separating them says which happened.
+        # One answer for expired, spent, never issued and issued for another host.
         raise typed_error(
             401,
             "unauthorized",
@@ -251,9 +188,7 @@ async def register_host(
         host=host["host"],
         credential=credential,
         status=host["status"],
-        # Forced: enrolment is the one moment an operator is watching, and the
-        # answer costs one request. Everything downstream of a wrong address
-        # here is a job failing minutes later with `503` as its only clue.
+        # Forced: enrolment is the one moment an operator is watching.
         sandbox_manager_error=await _probed_sandbox_manager_error(
             host["host"], body.sandbox_manager_url, force=True
         ),
@@ -268,19 +203,12 @@ async def heartbeat_host(
 ) -> HostHeartbeatResponse:
     """Report liveness, and whatever about this machine has changed.
 
-    Promotes ``enrolling`` and ``offline`` hosts to ``online``: a machine that
-    comes back from a partition needs no operator to put it back to work.
-    Deliberately does **not** promote a ``draining`` one — a heartbeat says "I
-    am here", not "I should be taking work" — and a ``disabled`` host cannot
-    get this far, because its credential no longer authenticates.
+    Promotes ``enrolling`` and ``offline`` hosts to ``online``, never a ``draining`` one.
     """
-    job_store = _require_store(store)
+    job_store = require_store(store)
     updated = await job_store.host_pool.record_host_heartbeat(
         host=host["host"],
-        credential_hash=host.get("credential_hash"),
-        # An unusable block was already dropped by the request model, so this
-        # is either a validated observation or nothing at all. The store
-        # decides whether it is new enough to keep.
+        credential_hash=host["credential_hash"],
         capacity=None if body.capacity is None else body.capacity.model_dump(mode="json"),
         capacity_sample_age_ms=None if body.capacity is None else body.capacity.sample_age_ms,
         physical_host=body.physical_host,
@@ -293,36 +221,21 @@ async def heartbeat_host(
         sandbox_image_digest=body.sandbox_image_digest,
         runtime_versions=body.runtime_versions,
         runtime_versions_available=body.runtime_versions_available,
-        # Reduced to known settings and finite numbers before they are stored:
-        # a host can be newer than this control plane, and JSON's Infinity is
-        # not a number Postgres will keep.
+        # Only known settings and finite numbers: JSON's Infinity is not one Postgres keeps.
         settings_applied=reported_values(body.settings_applied),
         settings_local=reported_values(body.settings_local),
-        sandbox_archive_settings_applied_revision=(body.sandbox_archive_settings_applied_revision),
-        # Every beat states it, null included: a host that stopped confirming
-        # the policy must not keep a confirmation it no longer makes.
+        # Every beat states it, null included: a host that stopped confirming the policy must
+        # not keep a confirmation it no longer makes.
+        sandbox_archive_settings_applied_revision=body.sandbox_archive_settings_applied_revision,
         runtime_downloads=body.runtime_downloads,
         config_reports=body.config_reports,
     )
     if updated is None:
-        # The row vanished, or its credential changed, between authentication
-        # and the write — a forget, a removal or a re-enrollment landing
-        # mid-request. Refusing is right: this credential now names nothing,
-        # and the residencies below must not be extended on its word.
+        # A forget, a removal or a re-enrollment landed mid-request, so nothing below may be
+        # extended on this credential's word.
         raise _unauthorized("This host credential is no longer valid.")
-    # A live retained member's residency rides the host heartbeat (design §7),
-    # generation-scoped so a beat from a taken-over residency extends nothing:
-    # it comes back in residencies_lost, with its generation echoed so a stale
-    # answer cannot kill a successor, and the host tears that member down.
-    lost: list[ResidencyBeat] = []
-    # Docker is the lifecycle authority for retained chat containers; the
-    # database is the scheduling/fencing authority.  Heartbeats join those
-    # views without treating absence as deletion. In particular, a sandbox manager's
-    # settled idle sweep can stop Docker after the worker token that settled
-    # the turn has expired, so host authentication is the durable path for
-    # recording that STOPPED transition. Stopped containers stay listed until
-    # their chats are deleted, and an observation that changes nothing writes
-    # nothing (``reconcile_thread_sandbox_observations``).
+    # Docker is the lifecycle authority for retained containers, the database the scheduling
+    # and fencing one; absence is never deletion.
     retained_rows = body.retained_sandboxes or []
     await job_store.sandbox.reconcile_thread_sandbox_observations(
         host=updated["host"],
@@ -333,8 +246,7 @@ async def heartbeat_host(
         job_store.sandbox_incidents, updated["host"], retained_rows
     )
     await _release_stopped_residencies(job_store, updated["host"], retained_rows)
-    # Starting/restarting is a bounded launch window. Renew only a process that
-    # has proved itself LIVE.
+    # A starting process has not proved itself live yet.
     live = [
         (member.thread_id, member.residency_generation)
         for retained in retained_rows
@@ -342,17 +254,12 @@ async def heartbeat_host(
         for member in retained.members
         if member.residency_generation > 0 and member.resident_state == "live"
     ]
-    for beat in await _extend_residencies(
+    lost = await _extend_residencies(
         job_store, updated["host"], live, ttl_seconds=residency_ttl_s()
-    ):
-        if beat not in lost:
-            lost.append(beat)
+    )
     retained_stops = await _due_retained_stops(job_store, updated["host"], retained_rows)
-    # The answer is made of the policy the beat's own write read, under the
-    # same lock, rather than of four more reads of it. A part of it that did
-    # not decode is None and is read again here, now that the beat's own work
-    # is done and any agent update it completes has switched: that read fails
-    # the answer with its error, as it did before the beat read the policy.
+    # The policy the beat's own write read, under the same lock. A part that did not decode is
+    # read again here, which fails the answer only after the beat's own work is done.
     policy = updated["runner_policy"]
     runtime_downloads = await _runtime_downloads(job_store, updated["host"], policy)
     host_settings = policy["host_settings"]
@@ -366,26 +273,15 @@ async def heartbeat_host(
         status=updated["status"],
         slots_total=updated["slots_total"],
         slots_used=updated["slots_used"],
-        # The operator's requested limit rides the answer to the beat that
-        # carried the host's current one: the host adopts it, and the next beat
-        # reports it back as the limit it is now serving.
         slots_desired=updated.get("slots_desired"),
-        # The whole set every time: this server's values over global values
-        # and built-in defaults, so clearing an override never revives its .env.
         settings=merge_admin_values(host_settings, updated.get("settings_desired")),
         sandbox_archive_settings=HostSandboxArchiveSettings.model_validate(archive),
         runtime_downloads=runtime_downloads,
-        # The saved registry, so every host downloads from the one the
-        # Settings page lists versions from (runtime_upgrades.registry_url).
         runtime_registry_url=configured_registry_url(),
         residencies_lost=lost,
         retained_sandboxes_stop=retained_stops,
         heartbeat_interval_seconds=HEARTBEAT_INTERVAL_S,
-        # Rate-limited inside the probe. Heartbeats are this host's liveness
-        # signal and must not come to depend on a second service answering, but
-        # probing only at enrolment would never catch a credential that was
-        # already wrong when the host enrolled — which is how the first remote
-        # host was misconfigured, and it stayed invisible for a day.
+        # Rate-limited inside the probe, since a beat must not depend on a second service.
         sandbox_manager_error=await _probed_sandbox_manager_error(
             updated["host"], body.sandbox_manager_url
         ),
@@ -395,11 +291,7 @@ async def heartbeat_host(
     )
 
 
-from cloud_agent.application.residency import residency_ttl_s
-
-
 def _sandbox_observation(retained: RetainedSandboxBeat) -> dict[str, Any]:
-    """What the store reconciles of one reported group, the host aside."""
     observation: dict[str, Any] = {
         "thread_id": retained.thread_id,
         "sandbox_id": retained.sandbox_id,
@@ -424,14 +316,9 @@ async def _extend_residencies(
     *,
     ttl_seconds: float,
 ) -> list[ResidencyBeat]:
-    """Extend these ``(thread_id, generation)`` residencies together; return those lost.
+    """Extend these residencies together; return those lost, with the generation they had.
 
-    One transaction for all of them, which raises rather than answer a
-    database failure as "not extended". A lost one echoes its
-    generation back (review finding 5): a beat carrying gen N can be answered
-    after the host re-established gen N+1, and a thread-id-only loss would let
-    the stale answer kill the successor. The host drops only on an exact
-    generation match.
+    The generation keeps a stale answer from killing a successor.
     """
     if not residencies:
         return []
@@ -440,7 +327,8 @@ async def _extend_residencies(
     )
     return [
         ResidencyBeat(thread_id=thread_id, generation=generation)
-        for thread_id, generation in residencies
+        # Two groups of a beat may report the same residency.
+        for thread_id, generation in dict.fromkeys(residencies)
         if (thread_id, generation) not in extended
     ]
 
@@ -448,13 +336,9 @@ async def _extend_residencies(
 async def _release_stopped_residencies(
     store: _HostsStorage, host: str, retained_rows: list[RetainedSandboxBeat]
 ) -> None:
-    """Release the residencies of members with no process to use them.
+    """Release the residencies of stopped groups and members, instead of renewing them forever.
 
-    A stopped group has no process that can legitimately use a residency
-    credential, nor a stopped or lost member of a running one. Release it
-    instead of renewing it forever; the database fences this against
-    concurrent starts. Most were released on an earlier beat, so one read
-    finds the generations still open, and only those are offered.
+    The database fences this against concurrent starts. One read finds those still open.
     """
     quiescent = [
         (retained, member)
@@ -486,10 +370,7 @@ async def _release_stopped_residencies(
 async def _due_retained_stops(
     store: _HostsStorage, host: str, retained_rows: list[RetainedSandboxBeat]
 ) -> list[RetainedSandboxStop]:
-    """The exact stop fence of every running group whose stop the database says is due.
-
-    One statement checks every running group the beat lists.
-    """
+    """The stop fence of every running group whose stop the database says is due."""
     running = [retained for retained in retained_rows if retained.running]
     answers = await store.sandbox.due_thread_sandbox_stops(
         host=host,
@@ -506,10 +387,7 @@ async def _due_retained_stops(
     stops: list[RetainedSandboxStop] = []
     for retained, due in zip(running, answers, strict=True):
         if due is not None:
-            # Fence the stop to the activation this beat reported idle. The
-            # sandbox manager refuses any other activation, so a database
-            # placeholder made every control-plane stop of a used chat stale;
-            # a newer activation still refuses this one.
+            # Fenced to the activation this beat reported idle; a newer one refuses the stop.
             stops.append(
                 RetainedSandboxStop.model_validate(
                     {**due, "activation_generation": retained.activation_generation}
@@ -521,13 +399,9 @@ async def _due_retained_stops(
 async def _runtime_downloads(
     store: _HostsStorage, host: str, policy: dict[str, Any]
 ) -> list[dict[str, str]]:
-    """What the answer tells the host to hold, once any update this beat completes switches.
+    """The agent versions the host should hold, after any update this beat completes.
 
-    This beat may carry the last report an agent update was waiting for, so
-    the switch is tried whenever one may be waiting, including when the beat's
-    read of the updates did not decode. The targets are read again after a
-    switch, since hosts now hold what it made current, and when the beat's
-    read of them did not decode, which then fails the answer.
+    The targets are read again after a switch, or when the beat's read did not decode.
     """
     targets = policy["runtime_download_targets"]
     switched = (
@@ -541,10 +415,7 @@ async def _runtime_downloads(
 
 
 async def _switch_ready_runtime_upgrades(store: _HostsStorage, host: str) -> list[str]:
-    """Switch new chats to each update every online host holds; return the runtimes switched.
-
-    Bookkeeping, so a failure here costs the host nothing but a later switch.
-    """
+    """Switch new chats to each update every online host holds; a failure costs only a delay."""
     try:
         switched = await store.host_pool.activate_ready_runtime_upgrades()
     except Exception:
@@ -567,15 +438,9 @@ async def _record_checkpoints(
 ) -> list[str]:
     """Record the new checkpoint receipts a beat carries; return those held from this host.
 
-    A host repeats a group's latest receipt until an answer names it held, and
-    on every full beat. Recording is idempotent and fenced to this host's
-    current generation, but it takes the compute fence and the group's lock to
-    find that out, so one read first sets aside every receipt already
-    recorded. A receipt is held only when it is recorded from this same host,
-    so the answer tells a host nothing of another's receipts. A receipt a beat
-    leaves out is not read: not as gone, nor as changed. A bookkeeping failure
-    must not cost the host its liveness beat, and a receipt that could not be
-    looked up or recorded is not held, so the host sends it again.
+    Recording takes the compute fence and the group's lock, so one read first sets aside
+    those already recorded. A receipt that could not be recorded is not held, so the host
+    sends it again; a failure must not cost the host its liveness beat.
     """
     receipts = [
         (retained, retained.checkpoint)
@@ -589,7 +454,7 @@ async def _record_checkpoints(
             checkpoint_ids=[checkpoint.checkpoint_id for _, checkpoint in receipts]
         )
     except Exception:
-        # Each is then offered as before: recording one twice changes nothing.
+        # Each is then offered again: recording one twice changes nothing.
         logger.warning(
             "sandbox checkpoint receipts could not be looked up",
             extra={"event": "sandbox_checkpoint_lookup_failed", "host": host},
@@ -627,18 +492,8 @@ async def _probed_sandbox_manager_error(
 ) -> str | None:
     """Probe the reported sandbox manager, log a failure, and tell the host it failed.
 
-    Two audiences, because they notice different things. The log is where an
-    operator looks after something is already wrong, and it gets the full
-    reason. The response is what the runner prints on the machine being
-    deployed — which `sandbox_host.sh up` tails, so a misconfigured deploy says
-    so while somebody is still watching it. It gets only
-    :func:`~cloud_agent.sandbox_manager.sandbox_manager_routing.probe_error_for_host`: the host chose
-    the address being dialled, so the dial's own error would tell it what this
-    control plane can reach.
-
-    Never raises and never refuses the registration. A sandbox manager that is slow to
-    start is normal — compose brings it up beside the runner — and a control
-    plane that rejected a host for it would turn a warning into an outage.
+    The host chose the address, so it gets only a fixed reason: the dial's own error would
+    tell it what this control plane can reach. Never refuses the host.
     """
     error = await probe_sandbox_manager(host, sandbox_manager_url, force=force)
     if error is not None:

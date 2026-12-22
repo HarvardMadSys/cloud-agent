@@ -1,7 +1,4 @@
-"""The account system's deployment settings.
-
-Cloud Agent has one account system, in its own database.
-"""
+"""The account system's deployment settings."""
 
 from __future__ import annotations
 
@@ -14,24 +11,21 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from cloud_agent.settings import setting_env
 
-#: Signs nothing and is shared with nothing: every session, email token and
-#: abuse-counter key is a keyed hash under a purpose-specific key derived from
-#: it.
+#: The root of every session, email token and abuse-counter key; it signs nothing itself.
 ENV_LOCAL_SESSION_SECRET = "AGENT_LOCAL_SESSION_SECRET"
 
-#: The web app's public origin and base path. Mail links are built from this
-#: alone, never from a request's ``Host`` or forwarding headers.
+#: The web app's public address. Mail links are built from this alone, never from a request's
+#: ``Host`` or forwarding headers.
 ENV_WEB_BASE_URL = "AGENT_WEB_BASE_URL"
 
 MIN_SECRET_BYTES = 32
 
-#: The session cookie. ``__Host-`` binds it to this host over HTTPS.
+#: ``__Host-`` binds the session cookie to this host over HTTPS; the plain name is for development,
+#: where the cookie is not Secure.
 LOCAL_SESSION_COOKIE = "__Host-cloud_agent_local_session"
-#: The plain-HTTP development name, used only where the cookie is not Secure.
 LOCAL_SESSION_COOKIE_INSECURE = "cloud_agent_local_session"
 
-#: ``0``, ``false`` or ``no`` drops ``Secure`` from the session and device
-#: cookies, for plain-HTTP development only.
+#: ``0``, ``false`` or ``no`` drops ``Secure``, for plain-HTTP development only.
 ENV_SESSION_COOKIE_SECURE = "AGENT_SESSION_COOKIE_SECURE"
 
 
@@ -51,13 +45,10 @@ def local_session_ttl_s() -> int:
 #: How long an emailed link stays usable.
 VERIFY_EMAIL_TTL_S = 24 * 60 * 60
 RESET_PASSWORD_TTL_S = 60 * 60
-#: Checks a verification mail's code allows, right or wrong, before it matches
-#: nothing more. Its link still works.
+#: Checks a verification mail's code allows, right or wrong; its link still works after.
 EMAIL_CODE_MAX_ATTEMPTS = 5
-#: Wrong codes an account may enter over its whole life, across every mail.
-#: Past this, no code verifies the account's address: only its link does.
-#: A resend supersedes the code and the daily limit reopens, so without it a
-#: wrong code could be retried ten a day for as long as the account lasts.
+#: Wrong codes an account may enter over its whole life; past this only the link verifies. Without
+#: it, resends would let a wrong code be retried for as long as the account lasts.
 EMAIL_CODE_MAX_FAILURES = 20
 
 
@@ -86,20 +77,12 @@ def _derived(secret: bytes, purpose: str) -> bytes:
 
 
 def derived_key(purpose: str) -> bytes:
-    """A 256-bit key for one purpose, derived from the local session secret.
-
-    Raises:
-        LocalAuthNotConfigured: The secret is missing, short or reused.
-    """
+    """A 256-bit key for one purpose, derived from the local session secret."""
     return _derived(_local_secret(), purpose)
 
 
 def check_local_configuration() -> None:
-    """Refuse to start without the account system's secret.
-
-    Raises:
-        LocalAuthNotConfigured: Something the account system needs is unusable.
-    """
+    """Refuse to start without the account system's secret."""
     _local_secret()
 
 
@@ -111,12 +94,7 @@ def signup_flag_enabled() -> bool:
 
 
 def mail_web_base_url(*, allow_http: bool) -> str:
-    """The configured web base for emailed links, without a trailing slash.
-
-    Raises:
-        LocalAuthNotConfigured: Unset, relative, carrying a query or fragment,
-            or plain HTTP where the session cookie is Secure.
-    """
+    """The configured web base for emailed links, without a trailing slash."""
     raw = (setting_env(ENV_WEB_BASE_URL) or "").strip().rstrip("/")
     try:
         parts = urlsplit(raw)
@@ -137,23 +115,3 @@ def mail_web_base_url(*, allow_http: bool) -> str:
             f"{' or '.join(schemes)} web address to send account email"
         )
     return raw
-
-
-__all__ = [
-    "EMAIL_CODE_MAX_ATTEMPTS",
-    "EMAIL_CODE_MAX_FAILURES",
-    "ENV_LOCAL_SESSION_SECRET",
-    "ENV_SESSION_COOKIE_SECURE",
-    "ENV_WEB_BASE_URL",
-    "LOCAL_SESSION_COOKIE",
-    "LOCAL_SESSION_COOKIE_INSECURE",
-    "RESET_PASSWORD_TTL_S",
-    "VERIFY_EMAIL_TTL_S",
-    "LocalAuthNotConfigured",
-    "check_local_configuration",
-    "derived_key",
-    "local_session_ttl_s",
-    "mail_web_base_url",
-    "session_cookie_is_secure",
-    "signup_flag_enabled",
-]

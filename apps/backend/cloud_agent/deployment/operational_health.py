@@ -1,11 +1,9 @@
-"""Detect a stranded queue during ordinary operation as well as deployment.
+"""Detect a stranded queue during ordinary operation, and alert the operator's webhook.
 
-Alerts go to the operator's webhook, which is a URL an administrator types
-and the control plane then POSTs to. It is held to the policy every other
-address a person chooses is held to (``cloud_agent.mcp.net_policy``): each
-address its host resolves to must be public, never loopback, a private or
-link-local network, the metadata service or a block the deployment protects.
-That is checked when the URL is saved and again before every delivery, whose
+The webhook is an address a person chose, so each address its host resolves to must be
+
+public. That is checked when the URL is saved and before every delivery, whose
+
 connection is pinned to the addresses just checked and follows no redirect.
 """
 
@@ -45,9 +43,7 @@ class WebhookRefused(ValueError):
 async def guard_webhook(url: str) -> NormalizedEndpoint:
     """The webhook as it will be dialled, once every address of its host passed the policy.
 
-    The addresses are pinned for the request that follows in this task, so a
-    second lookup cannot answer with another. Plain HTTP stays allowed, as the
-    setting allows it; only the address is held to the policy.
+    The addresses are pinned for the request that follows in this task.
     """
     try:
         async with asyncio.timeout(WEBHOOK_TIMEOUT_S):
@@ -58,9 +54,8 @@ async def guard_webhook(url: str) -> NormalizedEndpoint:
         raise WebhookRefused("the webhook's host was not resolved in time") from None
 
 
-#: The deployment cannot hand any turn to a host: its sandbox manager
-#: credential or its host and worker signing key is empty. Every claim is
-#: refused (503) until it is saved.
+#: The deployment cannot hand any turn to a host: its sandbox manager credential or its host and
+#: worker signing key is empty, and every claim is refused.
 EXECUTION_UNCONFIGURED = "execution_unconfigured"
 
 
@@ -86,18 +81,11 @@ def _unconfigured_fix(configuration: dict[str, int]) -> str:
 
 
 def execution_configuration() -> dict[str, int]:
-    """Counts that say whether this control plane can hand turns to hosts at all.
+    """What keeps this control plane from handing turns to hosts at all; empty when nothing does.
 
-    Empty when it can. The claim endpoint and every call to a host's sandbox
-    manager read the credential through the saved settings, so an empty saved
-    value stops execution even when ``AGENT_SANDBOX_MANAGER_TOKEN`` is in the
-    environment. That is how a staging deployment ran no turn for 57 hours
-    with nothing but ``queue_not_starting`` to show for it (#1532), so the
-    environment's value is reported too: it is the one to save.
+    Only the saved settings count, so an empty saved value stops execution even when the
 
-    The key that signs host and worker credentials is reported the same way.
-    Without it no host or running turn can be authenticated, and each request
-    is only refused, so this is where an operator learns why.
+    environment has one (#1532). The environment's is reported too: it is the one to save.
     """
     missing: dict[str, int] = {}
     if not (setting_env(ENV_SANDBOX_MANAGER_TOKEN) or "").strip():
@@ -118,7 +106,6 @@ def queue_alarm(snapshot: dict[str, int]) -> str:
     if snapshot.get("sandbox_manager_credential_missing") or snapshot.get(
         "control_signing_key_missing"
     ):
-        # Before the queue's own alarms: no host could take a turn anyway.
         return EXECUTION_UNCONFIGURED
     if snapshot["unavailable"]:
         return "queued_without_host"
@@ -127,13 +114,10 @@ def queue_alarm(snapshot: dict[str, int]) -> str:
     return ""
 
 
-#: How long one look at the queue answers every reader in this process. The
-#: look takes the runner policy's lock, as the monitor's does, so readers who
-#: open a waiting turn at the same time share it rather than each taking it.
+#: How long one look at the queue answers every reader: it takes the runner policy's lock.
 QUEUE_STATUS_TTL_S = 15.0
 
-#: The alarms a waiting turn's owner is told about. They name what the
-#: deployment lacks, never its counts, hosts or settings' values.
+#: The alarms a waiting turn's owner is told about.
 OWNER_VISIBLE_ALARMS = frozenset(
     {EXECUTION_UNCONFIGURED, "queued_without_host", "queue_not_starting"}
 )
@@ -143,10 +127,9 @@ OWNER_VISIBLE_ALARMS = frozenset(
 class QueueStatus:
     """One look at whether queued turns can start, and why not."""
 
-    #: ``queue_alarm``'s answer, or ``queue_health_unavailable``; ``""`` when
-    #: nothing is stalled.
+    #: ``queue_alarm``'s answer or ``queue_health_unavailable``; ``""`` when nothing is stalled.
     alarm: str
-    #: The counts it was decided from; empty when they could not be read.
+    #: Empty when it could not be read.
     queue: dict[str, int]
     checked_at: datetime
 
@@ -154,9 +137,7 @@ class QueueStatus:
 class QueueStatusReader:
     """The queue's status as the monitor decides it, read at most once per TTL.
 
-    Unlike the monitor, one look decides: a reader asks because a turn is
-    waiting now, and the next look is ``QUEUE_STATUS_TTL_S`` away. A failed
-    read is ``queue_health_unavailable``, which no owner is shown.
+    One look decides: a reader asks because a turn is waiting now.
     """
 
     def __init__(self, *, ttl_seconds: float = QUEUE_STATUS_TTL_S) -> None:
@@ -174,20 +155,21 @@ class QueueStatusReader:
             return self._status
 
 
+async def _queue_health(store: HostPoolRepository) -> dict[str, int]:
+    async with asyncio.timeout(15):
+        return await store.queue_health(
+            expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
+            queue_alert_after_s=number_setting("queue_alert_after_s"),
+            max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
+            running_turn_exceptions=running_turn_exceptions_may_exist(),
+        )
+
+
 async def _look(store: HostPoolRepository | None) -> QueueStatus:
     configuration = execution_configuration()
-    snapshot: dict[str, int] = {}
-    alarm = ""
     try:
-        if store is not None:
-            async with asyncio.timeout(15):
-                snapshot = await store.queue_health(
-                    expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
-                    queue_alert_after_s=number_setting("queue_alert_after_s"),
-                    max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
-                    running_turn_exceptions=running_turn_exceptions_may_exist(),
-                )
-        snapshot = {**snapshot, **configuration}
+        counts = await _queue_health(store) if store is not None else {}
+        snapshot = {**counts, **configuration}
         alarm = queue_alarm({"queued": 0, "unavailable": 0, "running": 0, **snapshot})
     except Exception:
         logger.warning("queue_status_read_failed", exc_info=True)
@@ -239,10 +221,9 @@ async def monitor_queue(
 ) -> None:
     """Report persistent failures, recovery and a bounded reminder.
 
-    Two consecutive observations suppress one transient database failure.
-    Delivery failure retries on the next pass and cannot stop the monitor or
-    any request/reaper. A destination is configuration, not a feature gate:
-    structured failure/recovery events are always emitted.
+    Two consecutive observations suppress one transient database failure. A failed delivery
+
+    retries on the next pass and cannot stop the monitor; the events are always logged.
     """
     previous = ""
     observed = ""
@@ -256,14 +237,7 @@ async def monitor_queue(
         )
         snapshot: dict[str, int] = {}
         try:
-            async with asyncio.timeout(15):
-                snapshot = await store.queue_health(
-                    expected_deployment_sha=os.environ.get("AGENT_DEPLOYMENT_SHA", ""),
-                    queue_alert_after_s=number_setting("queue_alert_after_s"),
-                    max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
-                    running_turn_exceptions=running_turn_exceptions_may_exist(),
-                )
-            snapshot = {**snapshot, **execution_configuration()}
+            snapshot = {**await _queue_health(store), **execution_configuration()}
             event = queue_alarm(snapshot)
         except Exception:
             event = "queue_health_unavailable"
@@ -285,8 +259,7 @@ async def monitor_queue(
         try:
             await deliver_alert(notification, snapshot)
         except Exception as exc:
-            # Webhook URLs often contain credentials; never log the exception
-            # message or traceback from the HTTP client.
+            # Webhook URLs often contain credentials: never log the client's message or traceback.
             logger.warning("operational alert delivery failed (%s)", type(exc).__name__)
             continue
         previous = event
@@ -294,11 +267,7 @@ async def monitor_queue(
 
 
 def _report_unconfigured_execution() -> None:
-    """Say at once, when the monitor starts, that no turn can start.
-
-    The alert itself waits for two passes of the monitor, as every alert does;
-    an operator watching a deployment start should not have to.
-    """
+    """Say at once, when the monitor starts, that no turn can start; the alert waits two passes."""
     configuration = execution_configuration()
     if configuration:
         logger.error(

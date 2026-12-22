@@ -1,15 +1,7 @@
 """Group recorded operations into files, then filter, sort and page them.
 
-Grouping is by the normalized path string, so two spellings of one recorded
-path (``./a.py`` and ``a.py`` under a recorded cwd) are one file, while two
-different roots that end the same way stay apart. Every number on a row is
-summed from operations that record it: a successful operation's counts, a
-known delta; an unknown delta increments the row's unknown counter instead of
-being read as zero.
-
-Ordering is total: each sort has a numeric key and the path as its tie-break,
-so the same data always yields the same page, and a cursor names exactly the
-row it stopped on.
+Files are grouped by the normalized path string. A row counts only what its operations
+record: a missing delta raises its unknown counter instead of reading as zero.
 """
 
 from __future__ import annotations
@@ -17,7 +9,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from cloud_agent.file_activity.cursor import encode_cursor
+from cloud_agent.domain.cursors import encode_cursor
 from cloud_agent.file_activity.models import (
     FILTERS,
     FileActivityCoverage,
@@ -37,216 +29,90 @@ from cloud_agent.file_activity.normalize import file_labels
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-
-def _epoch(value: datetime | None) -> int:
-    if value is None:
-        return 0
-    return int(value.timestamp() * 1000)
-
-
-#: The column each non-successful status increments. A skipped or cancelled
-#: call has none: it neither failed nor changed the file.
-_STATUS_FIELD = {"failed": "failed", "pending": "pending", "not_recorded": "not_recorded"}
+#: The column a successful operation of each kind counts in.
+_KIND_COLUMN: dict[OperationKind, str] = {
+    "read": "reads",
+    "write": "writes",
+    "edit": "writes",
+    "search": "searches",
+    "image": "images",
+}
+_FILTER_COLUMN: dict[FilterKey, str] = {
+    "read": "reads",
+    "written": "writes",
+    "searched": "searches",
+    "images": "images",
+}
+#: The outcomes with a column of their own; a skipped or cancelled call neither failed
+#: nor changed the file.
+_COUNTED_STATUSES = frozenset({"failed", "pending", "not_recorded"})
+_EARLIEST = datetime.min.replace(tzinfo=UTC)
 
 
 def _matches(row: FileActivityRow, filter_key: FilterKey) -> bool:
-    if filter_key == "read":
-        return row.reads > 0
-    if filter_key == "written":
-        return row.writes > 0
-    if filter_key == "searched":
-        return row.searches > 0
-    if filter_key == "images":
-        return row.images > 0
-    return True
-
-
-def _sort_number(row: FileActivityRow, sort: SortKey) -> int:
-    if sort == "active":
-        return row.operations
-    if sort == "lines":
-        return row.added + row.removed
-    if sort == "latest":
-        return _epoch(row.last_at)
-    return 0
+    return filter_key == "all" or getattr(row, _FILTER_COLUMN[filter_key]) > 0
 
 
 def order_key(row: FileActivityRow, sort: SortKey) -> tuple[int, str, str]:
-    """The total order one sort defines: number descending, then text, then path.
-
-    The path is always the final component, so two rows that tie on the sort's
-    own key still have one fixed order.
-    """
-    number = _sort_number(row, sort)
+    """The total order one sort defines: number descending, then text, then path."""
     if sort == "name":
         return (0, row.name.casefold(), row.path)
-    if sort == "path":
-        return (0, row.path, row.path)
+    if sort == "active":
+        number = row.operations
+    elif sort == "lines":
+        number = row.added + row.removed
+    elif sort == "latest":
+        number = int(row.last_at.timestamp() * 1000) if row.last_at else 0
+    else:
+        number = 0
     return (-number, "", row.path)
 
 
-def _after_cursor(row: FileActivityRow, cursor: FileActivityCursor | None, sort: SortKey) -> bool:
-    """Whether ``row`` sorts strictly after the row a cursor names."""
-    if cursor is None:
-        return True
-    return order_key(row, sort) > (cursor.sort_number, cursor.key, cursor.path)
+def _bump(row: FileActivityRow, column: str, by: int = 1) -> None:
+    setattr(row, column, getattr(row, column) + by)
 
 
-def _cursor_for(row: FileActivityRow, sort: SortKey, scope: str) -> FileActivityCursor:
-    number, text, path = order_key(row, sort)
-    return FileActivityCursor(
-        scope=scope,
-        sort_number=number,
-        key=text,
-        path=path,
-        last_at=row.last_at,
-    )
-
-
-def _coverage(
-    operations: Sequence[FileOperation],
-    *,
-    turns: int,
-    attempts: int,
-    events_scanned: int,
-    capped: bool,
-) -> FileActivityCoverage:
-    times = [operation.at for operation in operations if operation.at is not None]
-    return FileActivityCoverage(
-        turns=turns,
-        attempts=attempts,
-        events_scanned=events_scanned,
-        events_capped=capped,
-        window_first_at=min(times) if times else None,
-        window_last_at=max(times) if times else None,
-    )
-
-
-class _Row:
-    """One file's running totals, before it becomes a wire row."""
-
-    __slots__ = (
-        "added",
-        "added_unknown",
-        "attempt_set",
-        "attempts",
-        "events",
-        "failed",
-        "first_at",
-        "images",
-        "last_at",
-        "not_recorded",
-        "operations",
-        "path",
-        "pending",
-        "reads",
-        "removed",
-        "removed_unknown",
-        "searches",
-        "subagent",
-        "writes",
-    )
-
-    def __init__(self, path: str) -> None:
-        self.path = path
-        self.reads = self.writes = self.searches = self.images = 0
-        self.failed = self.pending = self.not_recorded = 0
-        self.added = self.removed = 0
-        self.added_unknown = self.removed_unknown = 0
-        self.operations = self.subagent = self.events = 0
-        self.attempts = 0
-        self.attempt_set: set[int] = set()
-        self.first_at: datetime | None = None
-        self.last_at: datetime | None = None
-
-    def add(self, operation: FileOperation) -> None:
-        """Fold one operation in, counting only what it proves."""
-        self.operations += 1
-        self.events += 1 if operation.result_event_id is None else 2
-        self.attempt_set.add(operation.attempt_id)
-        self.attempts = len(self.attempt_set)
-        if operation.subagent:
-            self.subagent += 1
-        self._times(operation.at)
-        if operation.status != "succeeded":
-            field = _STATUS_FIELD.get(operation.status)
-            if field is not None:
-                setattr(self, field, getattr(self, field) + 1)
-            return
-        self._kind_count(operation.kind)
-        if operation.kind in {"write", "edit"}:
-            self._deltas(operation)
-
-    def _times(self, at: datetime | None) -> None:
-        """Widen the recorded window with one operation's time."""
-        if at is None:
-            return
-        if self.first_at is None or at < self.first_at:
-            self.first_at = at
-        if self.last_at is None or at > self.last_at:
-            self.last_at = at
-
-    def _kind_count(self, kind: OperationKind) -> None:
-        """Count a successful operation under its kind's own column."""
-        column = {"read": "reads", "search": "searches", "image": "images"}.get(kind, "writes")
-        setattr(self, column, getattr(self, column) + 1)
-
-    def _deltas(self, operation: FileOperation) -> None:
-        """Add the lines the operation proves; a missing side is unknown."""
-        if operation.added is None:
-            self.added_unknown += 1
-        else:
-            self.added += operation.added
-        if operation.removed is None:
-            self.removed_unknown += 1
-        else:
-            self.removed += operation.removed
-
-    def row(self) -> FileActivityRow:
-        label, file_kind = file_labels(self.path)
-        return FileActivityRow(
-            path=self.path,
-            name=self.path.rsplit("/", 1)[-1] or self.path,
-            type_label=label,
-            file_kind=file_kind,
-            reads=self.reads,
-            writes=self.writes,
-            searches=self.searches,
-            images=self.images,
-            failed=self.failed,
-            pending=self.pending,
-            not_recorded=self.not_recorded,
-            added=self.added,
-            removed=self.removed,
-            added_unknown_ops=self.added_unknown,
-            removed_unknown_ops=self.removed_unknown,
-            operations=self.operations,
-            events=self.events,
-            subagent_operations=self.subagent,
-            attempts=len(self.attempt_set),
-            first_at=self.first_at,
-            last_at=self.last_at,
-        )
+def _add(row: FileActivityRow, operation: FileOperation) -> None:
+    """Fold one operation in, counting only what it proves."""
+    row.operations += 1
+    if operation.at is not None and (row.last_at is None or operation.at > row.last_at):
+        row.last_at = operation.at
+    if operation.status in _COUNTED_STATUSES:
+        _bump(row, operation.status)
+    if operation.status != "succeeded":
+        return
+    _bump(row, _KIND_COLUMN[operation.kind])
+    if operation.kind in {"write", "edit"}:
+        for side, lines in (("added", operation.added), ("removed", operation.removed)):
+            if lines is None:
+                _bump(row, f"{side}_unknown_ops")
+            else:
+                _bump(row, side, lines)
 
 
 def group_files(operations: Sequence[FileOperation]) -> list[FileActivityRow]:
-    """One row per distinct normalized path, with nothing invented for the rest."""
-    rows: dict[str, _Row] = {}
+    """One row per distinct normalized path."""
+    rows: dict[str, FileActivityRow] = {}
     for operation in operations:
-        if operation.path is None:
+        path = operation.path
+        if path is None:
             continue
-        rows.setdefault(operation.path, _Row(operation.path)).add(operation)
-    return [state.row() for state in rows.values()]
-
-
-def _search_matches(row: FileActivityRow, q: str) -> bool:
-    return not q or q.casefold() in row.path.casefold()
+        if path not in rows:
+            label, file_kind = file_labels(path)
+            rows[path] = FileActivityRow(
+                path=path,
+                name=path.rsplit("/", 1)[-1] or path,
+                type_label=label,
+                file_kind=file_kind,
+            )
+        _add(rows[path], operation)
+    return list(rows.values())
 
 
 def search_files(rows: Sequence[FileActivityRow], q: str) -> list[FileActivityRow]:
     """Rows whose path contains the search, case-insensitively."""
     needle = q.strip().casefold()
-    return [row for row in rows if _search_matches(row, needle)]
+    return [row for row in rows if needle in row.path.casefold()]
 
 
 def filter_counts(rows: Sequence[FileActivityRow]) -> dict[str, int]:
@@ -257,36 +123,17 @@ def filter_counts(rows: Sequence[FileActivityRow]) -> dict[str, int]:
 def totals_for(
     rows: Sequence[FileActivityRow], operations: Sequence[FileOperation]
 ) -> FileActivityTotals:
-    """What the current search's files hold, plus what could not be attributed.
-
-    An operation with no usable path is counted in its status totals and in
-    ``unknown_path_operations``: it happened, and hiding its outcome would
-    understate failures exactly where the record is weakest.
-    """
-    unattributed = [op for op in operations if op.path is None]
-    unknown_path = sum(1 for op in unattributed if op.kind != "search")
-    unknown_search = sum(1 for op in unattributed if op.kind == "search")
+    """What the current search's files hold, plus what could not be attributed."""
+    unattributed = [operation for operation in operations if operation.path is None]
+    searches = sum(1 for operation in unattributed if operation.kind == "search")
     return FileActivityTotals(
         files=len(rows),
-        # Every scanned operation, including one no file could be named for.
-        operations=sum(row.operations for row in rows) + len(unattributed),
-        reads=sum(row.reads for row in rows),
-        writes=sum(row.writes for row in rows),
-        searches=sum(row.searches for row in rows),
-        images=sum(row.images for row in rows),
         added=sum(row.added for row in rows),
         removed=sum(row.removed for row in rows),
         added_unknown_files=sum(1 for row in rows if row.added_unknown_ops),
         removed_unknown_files=sum(1 for row in rows if row.removed_unknown_ops),
-        failed=sum(row.failed for row in rows)
-        + sum(1 for op in unattributed if op.status == "failed"),
-        pending=sum(row.pending for row in rows)
-        + sum(1 for op in unattributed if op.status == "pending"),
-        not_recorded=sum(row.not_recorded for row in rows)
-        + sum(1 for op in unattributed if op.status == "not_recorded"),
-        unknown_path_operations=unknown_path,
-        search_unknown_scope=unknown_search,
-        subagent_operations=sum(row.subagent_operations for row in rows),
+        unknown_path_operations=len(unattributed) - searches,
+        search_unknown_scope=searches,
     )
 
 
@@ -297,107 +144,60 @@ def sort_rows(rows: Sequence[FileActivityRow], sort: SortKey) -> list[FileActivi
 
 def build_view(
     *,
-    thread_id: str,
     operations: Sequence[FileOperation],
-    turns: int,
-    attempts: int,
-    events_scanned: int,
-    capped: bool,
+    coverage: FileActivityCoverage,
     sort: SortKey,
     filter_key: FilterKey,
     q: str,
     cursor: FileActivityCursor | None,
     limit: int,
     scope: str,
-    now: datetime | None = None,
 ) -> FileActivityView:
-    """One page of the conversation's File Activity, with honest bounds.
-
-    Totals and filter counts are computed over every scanned operation, not
-    over the page; the page itself names the row it ended on so the next one
-    continues without repeating or skipping a file.
-    """
-    rows = group_files(operations)
-    searched = search_files(rows, q)
-    counts = filter_counts(searched)
-    matching = [row for row in searched if _matches(row, filter_key)]
-    ordered = sort_rows(matching, sort)
-    remaining = [row for row in ordered if _after_cursor(row, cursor, sort)]
+    """One page of files; totals and filter counts cover every scanned operation."""
+    searched = search_files(group_files(operations), q)
+    remaining = sort_rows([row for row in searched if _matches(row, filter_key)], sort)
+    if cursor is not None:
+        after = (cursor.sort_number, cursor.key, cursor.path)
+        remaining = [row for row in remaining if order_key(row, sort) > after]
     page = remaining[:limit]
-    has_more = len(remaining) > len(page)
+    next_cursor = None
+    if len(remaining) > len(page):
+        number, key, path = order_key(page[-1], sort)
+        next_cursor = encode_cursor(
+            FileActivityCursor(scope=scope, sort_number=number, key=key, path=path)
+        )
     return FileActivityView(
-        thread_id=thread_id,
-        generated_at=now or datetime.now(UTC),
-        sort=sort,
-        filter=filter_key,
-        q=q,
+        generated_at=datetime.now(UTC),
         totals=totals_for(searched, operations),
-        filter_counts=counts,
-        coverage=_coverage(
-            operations,
-            turns=turns,
-            attempts=attempts,
-            events_scanned=events_scanned,
-            capped=capped,
-        ),
+        filter_counts=filter_counts(searched),
+        coverage=coverage,
         files=page,
-        has_more=has_more,
-        next_cursor=encode_cursor(_cursor_for(page[-1], sort, scope))
-        if has_more and page
-        else None,
+        next_cursor=next_cursor,
     )
 
 
-def operation_order(operation: FileOperation) -> tuple[datetime, int]:
-    """Oldest first within a file, by the recorded time then the event id."""
-    return (operation.at or datetime.min.replace(tzinfo=UTC), operation.event_id)
-
-
-def _after_operation(operation: FileOperation, cursor: OperationsCursor | None) -> bool:
-    """Whether ``operation`` comes strictly before the cursor's position.
-
-    The expansion reads newest first, so a page continues with what is older
-    than the row it ended on.
-    """
-    if cursor is None:
-        return True
-    at = operation.at or datetime.min.replace(tzinfo=UTC)
-    marker = cursor.at or datetime.min.replace(tzinfo=UTC)
-    return (at, operation.event_id) < (marker, cursor.event_id)
+def _position(row: FileOperation | OperationsCursor) -> tuple[datetime, int]:
+    return (row.at or _EARLIEST, row.event_id)
 
 
 def build_operations_page(
     *,
-    thread_id: str,
     path: str,
     operations: Sequence[FileOperation],
     cursor: OperationsCursor | None,
     limit: int,
     scope: str,
 ) -> FileOperationsPage:
-    """One file's operations, newest first, paged by time then event id.
-
-    A repeated call with the same id is already one operation; two calls that
-    name the same file are two, so retries and re-reads stay visible.
-    """
-    matching = sorted(
-        (operation for operation in operations if operation.path == path),
-        key=operation_order,
-        reverse=True,
-    )
-    remaining = [operation for operation in matching if _after_operation(operation, cursor)]
+    """One file's operations, newest first, paged by time then event id."""
+    matching = [operation for operation in operations if operation.path == path]
+    remaining = sorted(matching, key=_position, reverse=True)
+    if cursor is not None:
+        remaining = [row for row in remaining if _position(row) < _position(cursor)]
     page = remaining[:limit]
-    has_earlier = len(remaining) > len(page)
-    last = page[-1] if page else None
-    return FileOperationsPage(
-        thread_id=thread_id,
-        path=path,
-        total=len(matching),
-        operations=page,
-        has_earlier=has_earlier,
-        next_cursor=encode_cursor(
-            OperationsCursor(scope=scope, path=path, at=last.at, event_id=last.event_id)
+    next_cursor = None
+    if len(remaining) > len(page):
+        last = page[-1]
+        next_cursor = encode_cursor(
+            OperationsCursor(scope=scope, at=last.at, event_id=last.event_id)
         )
-        if has_earlier and last is not None
-        else None,
-    )
+    return FileOperationsPage(total=len(matching), operations=page, next_cursor=next_cursor)

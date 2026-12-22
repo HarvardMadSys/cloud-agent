@@ -27,12 +27,7 @@ class AgentThreadMessageResponse(BaseModel):
     job_id: str
     created_at: str | None = None
     mid_turn: bool = Field(
-        False,
-        description=(
-            "A user message sent into this job's turn while it ran, rather than "
-            "the prompt that started it. It is ordered among the turn's replies "
-            "at the point it was sent; a turn has one prompt and any number of these."
-        ),
+        False, description="A user message sent into this job's turn while it ran, not its prompt."
     )
 
 
@@ -41,12 +36,7 @@ QueuePausedReason = Literal["stopped", "failed", "archived"]
 
 
 class AgentThreadMessageCreate(BaseModel):
-    """A message for a conversation: the next turn now, or queued behind the running one.
-
-    A follow-up without ``runtime`` or ``goal``. The harness is the thread's and
-    cannot change, and a goal has its own routes; a request that still sends
-    either is refused rather than having the field quietly dropped.
-    """
+    """A message for a conversation: the next turn now, or queued behind the running one."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -54,40 +44,28 @@ class AgentThreadMessageCreate(BaseModel):
     skill_ids: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(
         None,
         max_length=16,
-        description="Omitted inherits the previous turn's skill snapshots; [] clears the selection.",
+        description="Omitted inherits the previous turn's skill snapshots; [] clears them.",
     )
     attachment_ids: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(
         None,
         max_length=50,
-        description=(
-            "Uploads for this message's turn. While the message waits they are pinned "
-            "to it, so they are neither swept nor deletable from the composer."
-        ),
+        description="Uploads for this message's turn, pinned to it while it waits.",
     )
     model: str | None = Field(None, description="Optional model override for this turn.")
     model_connection_id: str | None = Field(
         None,
         pattern=MODEL_CONNECTION_ID_PATTERN,
-        description=(
-            "The source of `model`: the owner's connection. Sent only with `model`, "
-            "and required with it; an omitted model inherits the previous turn's model "
-            "and its source together."
-        ),
+        description="The source of `model`, sent only with it. Both omitted inherits both.",
     )
     reasoning_effort: str | None = Field(
         None,
         max_length=32,
-        description=(
-            "Optional reasoning-effort override for this turn. Omitted inherits the "
-            f"previous turn's; the literal {RESET_REASONING_EFFORT!r} resets to Auto."
-        ),
+        description=f"Omitted inherits the previous turn's; {RESET_REASONING_EFFORT!r} resets to Auto.",
     )
     require_idle: bool = Field(
         False,
         strict=True,
-        description=(
-            "Accept only when every chat sharing the workspace is idle with an empty queue."
-        ),
+        description="Accept only when every chat sharing the workspace is idle with an empty queue.",
     )
     expected_latest_job_id: str | None = Field(
         None,
@@ -119,8 +97,7 @@ class AgentThreadMessageCreate(BaseModel):
 class AgentPendingMessageUpdate(BaseModel):
     """An edit to a waiting message, made against the revision the caller read.
 
-    Only the fields sent change. ``state`` is how an editor holds the message
-    while it is rewritten (``held``) and lets it go again (``queued``).
+    Only the fields sent change. ``held`` keeps the message while it is rewritten.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -132,18 +109,13 @@ class AgentPendingMessageUpdate(BaseModel):
         None, max_length=50
     )
     model: str | None = None
-    #: The source of ``model``, sent with it.
     model_connection_id: str | None = Field(None, pattern=MODEL_CONNECTION_ID_PATTERN)
     reasoning_effort: str | None = Field(None, max_length=32)
     state: Literal["held", "queued"] | None = None
 
     @model_validator(mode="after")
     def validate_source(self) -> AgentPendingMessageUpdate:
-        """A source is only ever changed together with the model it serves.
-
-        A connection with no model, or an empty one, is refused rather than
-        read as "inherit": that would quietly drop the owner's source.
-        """
+        """Refuse a source without its model, rather than read it as "inherit"."""
         if "model_connection_id" in self.model_fields_set and (
             "model" not in self.model_fields_set
             or (self.model_connection_id is not None and not self.model)
@@ -182,10 +154,10 @@ class AgentPendingMessageResponse(BaseModel):
 
     id: str
     thread_id: str
-    #: The order it will be sent in. Assigned once; editing never moves it.
+    #: Sending order; editing never moves it.
     position: int
     state: PendingMessageState
-    #: What the next edit or delete must name, so a stale tab loses cleanly.
+    #: What the next edit or delete must name.
     revision: int
     prompt: str
     skill_ids: list[int] | None = None
@@ -194,18 +166,14 @@ class AgentPendingMessageResponse(BaseModel):
     model: str | None = None
     model_connection_id: str | None = None
     reasoning_effort: str | None = None
-    #: Why the platform held this message instead of sending it, if it did.
+    #: Why the platform held this message, if it did.
     last_error: str | None = None
     created_at: str | None = None
     updated_at: str | None = None
 
 
 class AgentThreadQueueResponse(BaseModel):
-    """A conversation's queue, and its newest turn, without the transcript.
-
-    What a page polls while messages wait: small enough to ask for often, and
-    enough to notice the moment one of them became the next turn.
-    """
+    """A conversation's queue and newest turn, which a page polls while messages wait."""
 
     thread_id: str
     pending_messages: list[AgentPendingMessageResponse] = Field(default_factory=list)
@@ -213,7 +181,6 @@ class AgentThreadQueueResponse(BaseModel):
     latest_job_id: str | None = None
     latest_turn_no: int | None = None
     latest_job_state: str | None = None
-    #: Whether a waiting message can be sent into the newest turn while it runs.
     mid_turn_input_supported: bool = False
 
 
@@ -241,8 +208,7 @@ class AgentQuestion(BaseModel):
     multiple: bool = False
     options: list[AgentQuestionOption] = Field(default_factory=list)
     allow_custom: bool = True
-    #: ``plan_approval`` renders the question as the plan's Markdown and offers
-    #: feedback; plain questions carry no kind.
+    #: ``plan_approval`` renders the question as Markdown and offers feedback.
     kind: Literal["plan_approval"] | None = None
 
 
@@ -288,17 +254,11 @@ class AgentQuestionAnswerResponse(BaseModel):
 class AgentThreadMessageResult(BaseModel):
     """What a queue action left behind.
 
-    ``job`` is the turn this request started, if it started one: the message
-    just sent when nothing was running, or an older waiting message that went
-    first. ``pending`` is the message this request wrote or changed, while it is
-    still waiting.
+    ``job`` is the turn it started, if any; ``pending`` is its message, while it waits.
     """
 
     pending: AgentPendingMessageResponse | None = None
     job: AgentJobResponse | None = None
     queue_paused_reason: QueuePausedReason | None = None
-    #: Send-now only: why the live turn cannot have it. It still waits, and
-    #: goes when the turn ends. Without one, the message is ``sending``: the
-    #: turn has it for the model's next step, and the transcript shows it once
-    #: the turn took it.
+    #: Send-now only: why the live turn cannot have it, so it goes when the turn ends.
     not_delivered_reason: str | None = None

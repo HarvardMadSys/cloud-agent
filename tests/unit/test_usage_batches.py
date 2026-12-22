@@ -12,8 +12,10 @@ from cloud_agent.ports.admin_queries import UsageQueryUnavailable
 from cloud_agent.usage.admin_usage import (
     aggregate_prepared,
     breakdown,
+    grouped_aggregates,
     merge_aggregates,
     prepare_jobs,
+    ranked_breakdown,
 )
 from cloud_agent.usage.usage_batches import owner_usage, top_users
 from cloud_agent.usage.usage_range import (
@@ -149,7 +151,7 @@ async def test_top_users_rank_every_owner_as_the_single_read_does():
     assert ranked.batches == len(queries.batch_sizes) > 10
     prepared = prepare_jobs(jobs, terminal_states=TERMINAL)
     assert ranked.summary.model_dump() == aggregate_prepared(prepared).model_dump()
-    reference = breakdown(prepared, dimension="user_id", top=5)
+    reference = ranked_breakdown(grouped_aggregates(prepared, lambda row: row["user_id"]), top=5)
     assert ranked.by_user.model_dump() == reference.model_dump()
     assert ranked.by_user.group_count == 8 and ranked.by_user.other is not None
 

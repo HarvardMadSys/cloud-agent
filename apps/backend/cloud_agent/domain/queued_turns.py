@@ -11,14 +11,11 @@ MAX_QUEUED_TURNS_SETTING = "turns.max_queued_per_user"
 class QueuedTurnLimitReached(Refused):
     """The owner already has as many ``queued`` turns as the deployment allows.
 
-    Raised inside the transaction that would have written one more, before that
-    turn is written. An owner's own request answers it as the refusal it is.
-    Work that nobody is waiting on, a waiting message or a goal's next round,
-    waits for a turn to start instead.
+    Raised inside the transaction that would have written one more. Work nobody waits on (a waiting
+    message, a goal's next round) waits for a turn to start instead.
     """
 
     def __init__(self, limit: int) -> None:
-        """Say what the limit is and what makes room."""
         turns = "turn" if limit == 1 else "turns"
         super().__init__(
             "limited",
@@ -27,6 +24,3 @@ class QueuedTurnLimitReached(Refused):
             "Try again after one starts, or stop one that is waiting.",
         )
         self.limit = limit
-
-
-__all__ = ["MAX_QUEUED_TURNS_SETTING", "QueuedTurnLimitReached"]

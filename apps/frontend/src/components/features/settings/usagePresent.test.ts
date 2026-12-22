@@ -32,16 +32,13 @@ function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggr
   return {
     run_count: 2,
     totals: {
-      calls: 4,
       tokens_in: 1000,
       tokens_out: 250,
       cache_read: 0,
       cache_write: 0,
       reasoning: null,
-      spent_usd: '1.2345',
     },
     unknown_rows: null,
-    oldest_queried_at: null,
     status_counts: { available: 2, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
     ...overrides,
@@ -134,7 +131,6 @@ describe('cache hit rate', () => {
         cache_read: 0,
         cache_write: 0,
         reasoning: 0,
-        spent_usd: 0,
         ...unknown,
       };
     }
@@ -186,7 +182,6 @@ describe('reasoning', () => {
         cache_read: 0,
         cache_write: 0,
         reasoning: unreported,
-        spent_usd: 0,
       };
     }
     return usage;
@@ -291,7 +286,6 @@ describe('ranges and buckets', () => {
       preset: '7d' as const,
       since: '2026-10-09T00:00:00Z',
       until: '2026-10-15T12:00:00Z',
-      day_timezone: 'UTC' as const,
       bucket: 'day' as const,
       first_record_at: null,
     };

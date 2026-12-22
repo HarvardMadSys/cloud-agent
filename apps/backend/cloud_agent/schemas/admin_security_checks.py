@@ -1,9 +1,7 @@
 """The admin Overview's security checklist: each check's status and the facts behind it.
 
-Every fact is a switch, a count, a time or a name. No check carries a secret
-or says more about one than whether it is set, except ``weak_credentials``,
-which names a credential shorter than the minimum length, never its value
-or its length.
+No check carries a secret or says more about one than whether it is set, except
+``weak_credentials``, which names those shorter than the minimum length.
 """
 
 from __future__ import annotations
@@ -13,8 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-#: ``passed``: nothing to do. ``warning``: worth a look, and may be intended.
-#: ``failed``: a risk to fix.
+#: ``warning``: worth a look, and may be intended. ``failed``: a risk to fix.
 SecurityCheckStatus = Literal["passed", "warning", "failed"]
 
 
@@ -28,16 +25,10 @@ class SignupSecurityCheck(BaseModel):
         description="``accounts.approval_policy``: who is approved without an administrator."
     )
     signup_domains: int = Field(
-        description=(
-            "How many domains the signup domain list holds. Under ``domains`` an empty list "
-            "approves every verified account."
-        )
+        description="Under ``domains``, an empty list approves every verified account."
     )
     provider_approves: bool = Field(
-        description=(
-            "The sign-in provider is offered and approves the accounts it creates at once "
-            "(``sign_in_provider.approve_new_accounts``)."
-        )
+        description="The offered sign-in provider approves the accounts it creates at once."
     )
 
 
@@ -51,10 +42,7 @@ class CaptchaSecurityCheck(BaseModel):
         description="A Turnstile secret key is saved, so sign-up and phone codes check a captcha."
     )
     site_key_set: bool = Field(
-        description=(
-            "A Turnstile site key is saved, so the forms can show the captcha. Together with "
-            "``configured`` it says which of the two keys is missing."
-        )
+        description="A Turnstile site key is saved; with ``configured``, says which key is missing."
     )
 
 
@@ -104,15 +92,3 @@ class AdminSecurityChecks(BaseModel):
 
     generated_at: datetime
     checks: list[SecurityCheck]
-
-
-__all__ = [
-    "AdminSecurityChecks",
-    "AdminTokenSecurityCheck",
-    "CaptchaSecurityCheck",
-    "SecurityCheck",
-    "SecurityCheckStatus",
-    "SettingSecurityCheck",
-    "SignupSecurityCheck",
-    "WeakCredentialsSecurityCheck",
-]
