@@ -201,11 +201,11 @@ export function SubagentPane({
       <PaneResizer pane={pane} label={t('subagentPane.resize')} controls={SUBAGENT_PANE_ID} />
       <aside
         id={SUBAGENT_PANE_ID}
+        data-side-pane="subagents"
         role="region"
         aria-label={t('subagentPane.region')}
         style={{ '--job-subagent-width': `${pane.width}px` } as CSSProperties}
-        // Opacity only: the pane is sized by its resizer and laid out beside Chat.
-        className="ui-enter flex h-full min-h-0 w-[var(--job-subagent-width)] min-w-0 shrink-0 flex-col overflow-hidden bg-gray-50 dark:bg-gray-950"
+        className="flex h-full min-h-0 w-[var(--job-subagent-width)] min-w-0 shrink-0 flex-col overflow-hidden bg-gray-50 dark:bg-gray-950"
       >
         <header className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-4 py-2.5 dark:border-white/10">
           <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">

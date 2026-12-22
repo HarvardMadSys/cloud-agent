@@ -14,7 +14,7 @@ import {
 import type { StoredEvent } from '../trajectory/trajectorySteps';
 import { WorkspaceEnvironment } from '../environment/WorkspaceEnvironment';
 import { chatSignIn } from '../composer/providedModels';
-import { PaneResizer } from '../PaneResizer';
+import { PANE_SEAM_PX, PaneResizer } from '../PaneResizer';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
 import type { AgentJob } from '../types';
 import { useInspectorSteps, type ForkLineage } from '../fork/useForkLineage';
@@ -310,6 +310,7 @@ function WorkspacePane({
       <aside
         ref={pane}
         id="job-workspace-pane"
+        data-side-pane="workspace"
         {...sheetRole(sheet)}
         aria-label={t('workspace.region')}
         hidden={!open}
@@ -326,9 +327,8 @@ function WorkspacePane({
           else onClose();
         }}
         style={{ '--job-workspace-width': `${width}px` } as CSSProperties}
-        // An entrance plays each time the pane is shown. A column beside the conversation only
-        // fades: it is resized and measured, which a transform would get in the way of.
-        className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden bg-white dark:bg-gray-900 lg:ui-enter max-lg:ui-sheet-enter ${
+        // `PaneMotion` draws it opening and closing.
+        className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden bg-white dark:bg-gray-900 ${
           // Above the page's header, sidebar and conversation; below its dialogs, menus and
           // notices, which may open from inside. A sheet takes the default width: the dragged one
           // is sized against the conversation.
@@ -368,6 +368,7 @@ function InspectorPane({
       <aside
         ref={pane}
         id="job-inspector-pane"
+        data-side-pane="inspector"
         {...sheetRole(sheet)}
         aria-label={label}
         hidden={!open}
@@ -375,7 +376,7 @@ function InspectorPane({
         style={{ '--job-inspector-width': `${width}px` } as CSSProperties}
         className={`${
           open ? 'flex' : 'hidden'
-        } h-full min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-white outline-none dark:border-white/10 dark:bg-gray-900 lg:ui-enter max-lg:ui-sheet-enter lg:w-[var(--job-inspector-width)] lg:shrink-0 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(25rem,calc(100vw-3rem))] max-lg:shadow-2xl max-sm:w-full`}
+        } h-full min-h-0 min-w-0 flex-col overflow-hidden border-l border-gray-200 bg-white outline-none dark:border-white/10 dark:bg-gray-900 lg:w-[var(--job-inspector-width)] lg:shrink-0 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:w-[min(25rem,calc(100vw-3rem))] max-lg:shadow-2xl max-sm:w-full`}
       >
         {children}
       </aside>
@@ -464,6 +465,15 @@ export function JobDetailSidePanels({
           label={t('workspace.resize')}
           controls="job-workspace-pane"
           className="hidden lg:block"
+        />
+      ) : null}
+      {/* In full screen the pane keeps its place in the row, so the
+          conversation behind it is not laid out again on the way in and out. */}
+      {workspaceFullScreen ? (
+        <div
+          aria-hidden="true"
+          style={{ width: workspacePane.width + PANE_SEAM_PX }}
+          className="hidden shrink-0 bg-white dark:bg-gray-900 lg:block"
         />
       ) : null}
 
