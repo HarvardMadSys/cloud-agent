@@ -231,3 +231,85 @@ test('the Models page asks for everything at once, and shows the last lists at o
   await answer('kept-models');
   await answer('config');
 });
+
+test('what is pressed on the last lists waits for the new ones, and focus survives them', async ({
+  page,
+}) => {
+  const connection = (id: string, name: string, models: string[], updated_at = 'first') =>
+    connectionView({
+      id,
+      name,
+      base_url: `https://${id.slice(6)}.example/v1`,
+      model_status: models.map(chatOnly),
+      updated_at,
+    });
+  let list = [
+    connection('mconn_one', 'One', ['m1', 'm2']),
+    connection('mconn_two', 'Two', ['n1']),
+    connection('mconn_three', 'Three', ['o1']),
+  ];
+  let ready = Promise.resolve();
+  const sent: { method: string; id: string; body: unknown }[] = [];
+  await page.route('**/api/v1/agent/model-connections', async (route) => {
+    await ready;
+    await route.fulfill({ json: connectionList(list) });
+  });
+  await page.route('**/api/v1/agent/model-connections/mconn_*', async (route) => {
+    const request = route.request();
+    const id = request.url().split('/').pop()!;
+    sent.push({ method: request.method(), id, body: request.postDataJSON() });
+    if (request.method() === 'DELETE') return route.fulfill({ status: 204 });
+    const saved = { ...list.find((item) => item.id === id)!, ...request.postDataJSON() };
+    return route.fulfill({ json: { ...saved, updated_at: 'saved' } });
+  });
+  const menu = page.getByRole('navigation', { name: 'Settings' });
+  const card = (name: string) => page.getByRole('article', { name, exact: true });
+  /** Leaves and comes back, with the list unanswered until the function returned is called. */
+  const revisit = async (shown: string) => {
+    await menu.getByRole('link', { name: 'Keyboard shortcuts' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Keyboard shortcuts' })).toBeVisible();
+    let answer!: () => void;
+    ready = new Promise((open) => (answer = open));
+    await menu.getByRole('link', { name: 'Models' }).click();
+    await expect(card(shown)).toBeVisible();
+    return answer;
+  };
+  await page.goto('/settings/models');
+  await expect(card('One')).toBeVisible();
+
+  // Another device adds a model to the connection being edited here.
+  let answer = await revisit('One');
+  await card('One').getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Model IDs', { exact: true }).fill('mine');
+  await page.getByRole('button', { name: 'Remove m2' }).click();
+  list = [connection('mconn_one', 'One', ['m1', 'm2', 'theirs'], 'second'), ...list.slice(1)];
+  answer();
+  await expect(page.getByRole('list', { name: 'Models to save' })).toContainText('theirs');
+  await page.getByRole('button', { name: 'Verify and save' }).click();
+  await expect
+    .poll(() => sent)
+    .toEqual([{ method: 'PATCH', id: 'mconn_one', body: { models: ['m1', 'theirs', 'mine'] } }]);
+  await expect(card('One').getByRole('button', { name: 'Edit' })).toBeFocused();
+
+  // And deletes one whose deletion is being confirmed here, already pressed or not.
+  for (const [name, next, pressed] of [
+    ['Two', 'Three', true],
+    ['Three', 'One', false],
+  ] as const) {
+    sent.length = 0;
+    answer = await revisit(name);
+    await card(name)
+      .getByRole('button', { name: `More actions for ${name}` })
+      .click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    const confirm = card(name).getByRole('button', { name: 'Confirm' });
+    if (pressed) await confirm.click();
+    else await confirm.focus();
+    list = list.filter((item) => item.name !== name);
+    answer();
+    await expect(card(name)).toHaveCount(0);
+    await expect(page.getByText(`${name} has been deleted.`)).toBeVisible();
+    await expect(card(next).getByRole('button', { name: 'Edit' })).toBeFocused();
+    expect(sent).toEqual([]);
+  }
+});

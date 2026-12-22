@@ -26,6 +26,7 @@ import {
   modelListSource,
   needsVerification,
   newConnection,
+  rebased,
   withModel,
   type ConnectionField,
   type ConnectionFields,
@@ -95,7 +96,11 @@ async function submit(
   // Closing an unchanged editor must not replay its old snapshot over an update that completed
   // while it was open.
   if (!Object.keys(changes).length) return undefined;
-  return operate(connection.id, () => updateModelConnection(connection.id, changes));
+  return operate(
+    connection.id,
+    () => updateModelConnection(connection.id, changes),
+    connection.updated_at,
+  );
 }
 
 /** A labelled input with its field-level problem, if any. */
@@ -131,7 +136,7 @@ function Field({
  * Add or edit a connection. **Verify and save** verifies before anything is stored; a refusal
  * keeps every input, with each model's result on its chip. A save in flight cannot be cancelled:
  * the server may still commit it. The saved key is never sent to another Base URL, so changing the
- * URL needs a key typed here.
+ * URL needs a key typed here. A newer `connection` changes the fields the owner left alone.
  */
 export function ModelConnectionForm({
   connection,
@@ -159,6 +164,15 @@ export function ModelConnectionForm({
   const [problems, setProblems] = useState<Problems>({});
   const [results, setResults] = useState<Record<string, ModelStatus>>({});
   const mounted = useMountedRef();
+  const [base, setBase] = useState(connection);
+  if (connection && base && connection.updated_at !== base.updated_at) {
+    const next = rebased({ name, base_url: url, models, key }, base, connection);
+    setBase(connection);
+    setName(next.name);
+    setUrl(next.base_url);
+    setModels(next.models);
+    setKey(next.key);
+  }
 
   const fields: ConnectionFields = {
     name: name.trim(),
@@ -204,7 +218,8 @@ export function ModelConnectionForm({
     } catch (cause) {
       if (!mounted.current) return;
       const refused = refusedModels(cause) ?? [];
-      setModels(fields.models);
+      // On the list as it is now: a newer version may have come meanwhile.
+      setModels((current) => withModel(current, draft));
       setDraft('');
       setResults(Object.fromEntries(refused.map((status) => [status.model, status])));
       setProblems(serverProblems(cause));

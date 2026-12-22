@@ -29,6 +29,7 @@ import {
 import { setAsideModels, useNewModelsLanding } from './newModels';
 import { useConnectionList, type ConnectionList } from './useConnectionList';
 import { useKeptModels } from './useKeptModels';
+import { useLostCard } from './useLostCard';
 import '@/lib/i18n/dictionaries/modelConnections';
 
 const SECTION_ID = 'settings-connections';
@@ -145,7 +146,7 @@ function ListState({
  * form opens once the list is read.
  */
 function Connections({
-  list: { data, setData, failed, reread, operate },
+  list: { data, setData, failed, reread, operate, current },
   offers,
   actionSlot,
   adding,
@@ -159,13 +160,15 @@ function Connections({
   onAdding: (pressed: boolean) => void;
 }) {
   const t = useT();
-  const [editing, setEditing] = useState<ModelConnection | 'new' | null>(null);
+  /** The connection in the form, by id: the form is given the version now listed. */
+  const [editing, setEditing] = useState<string | null>(null);
+  const edited = data?.connections.find((item) => item.id === editing);
   // Closing the form returns focus to the control that opened it, on its card as redrawn.
   const addButton = useRef<HTMLButtonElement>(null);
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
   const opener = useRef<{ edited?: string } | null>(null);
   const closeForm = () => {
-    opener.current = { edited: editing === 'new' ? undefined : editing?.id };
+    opener.current = { edited: edited?.id };
     setEditing(null);
   };
   useEffect(() => {
@@ -197,6 +200,14 @@ function Connections({
       .find(Boolean);
     (target ?? addButton.current)?.focus();
   }, [refocus]);
+  const lost = useLostCard(data?.connections, editing, setRefocus);
+  const { gone } = lost;
+  useEffect(() => {
+    if (!gone?.edited) return;
+    // Focus that was in the form goes to Add connection; anywhere else, it stays.
+    if (document.activeElement === document.body) opener.current = {};
+    setEditing(null);
+  }, [gone]);
   // Kept here because a card is redrawn for each version of its connection.
   const [refreshed, setRefreshed] = useState<Record<string, Refreshed | null>>({});
   const [opened, setOpened] = useState<Record<string, Record<string, boolean>>>({});
@@ -250,14 +261,19 @@ function Connections({
         failed={failed}
         loading={!data && !failed}
         unavailable={Boolean(data) && !available}
-        onRetry={reread}
+        onRetry={() => reread()}
       />
-      <ModelSignInCard list={data} editing={editing !== null} onChanged={reread} />
+      <ModelSignInCard
+        list={data}
+        editing={editing !== null}
+        current={current}
+        onChanged={() => reread()}
+      />
       <DisclosingSlot>
-        {editing && data ? (
+        {data && (editing === 'new' || edited) ? (
           <ModelConnectionForm
-            key={editing === 'new' ? 'new' : editing.id}
-            connection={editing === 'new' ? undefined : editing}
+            key={editing}
+            connection={edited}
             maxModels={data.max_models}
             operate={operate}
             onSaved={(connection) => {
@@ -268,12 +284,17 @@ function Connections({
           />
         ) : null}
       </DisclosingSlot>
+      {gone ? (
+        <p role="status" className="mt-3 text-[13px] leading-5 text-secondary">
+          {t('connections.gone', { name: gone.name })}
+        </p>
+      ) : null}
       {data?.connections.length === 0 && !editing ? (
         <SettingsGroup>
           <SettingsRow description={t('connections.empty')} />
         </SettingsGroup>
       ) : null}
-      <div ref={cards}>
+      <div ref={cards} onFocus={lost.onFocus} onBlur={lost.onBlur}>
         {data?.connections.map((connection, index, all) => (
           <ModelConnectionCard
             key={`${connection.id}:${connection.updated_at}`}
@@ -294,11 +315,12 @@ function Connections({
               if (button) editButtons.current.set(connection.id, button);
               else editButtons.current.delete(connection.id);
             }}
-            onEdit={() => setEditing(connection)}
+            onEdit={() => setEditing(connection.id)}
             onChange={(changed) => saved(changed)}
             onRefreshed={(note) => noteRefreshed(connection.id, note)}
             onRefocus={(...controls) => setRefocus(cardFocus(connection.id, ...controls))}
             onDelete={() => {
+              lost.onBlur();
               // The next card's first action, else the one before's, else Add connection.
               const neighbour = all[index + 1] ?? all[index - 1];
               setRefocus(neighbour ? cardFocus(neighbour.id) : []);
@@ -309,7 +331,7 @@ function Connections({
                   connections: current.connections.filter((item) => item.id !== connection.id),
                 };
               });
-              if (editing !== 'new' && editing?.id === connection.id) setEditing(null);
+              if (editing === connection.id) setEditing(null);
             }}
           />
         ))}

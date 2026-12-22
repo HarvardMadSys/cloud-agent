@@ -362,7 +362,11 @@ export function ModelConnectionCard({
   });
 
   return (
-    <article className="mt-9 min-w-0 first:mt-5" aria-label={connection.name}>
+    <article
+      className="mt-9 min-w-0 first:mt-5"
+      aria-label={connection.name}
+      data-connection={connection.id}
+    >
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className="min-w-0 flex-[1_1_14rem]">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">

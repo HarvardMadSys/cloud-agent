@@ -23,10 +23,13 @@ import { SettingsGroup, SettingsRow } from './layout';
  */
 export function ModelSignInButton({
   offer,
+  current,
   onChanged,
   className = 'ui-button ui-button-primary min-h-11',
 }: {
   offer: ModelSignInOffer;
+  /** Where the offer may be out of date: the list as it is now, waited for before a press acts. */
+  current?: () => Promise<ModelConnectionList | null>;
   onChanged?: () => void;
   className?: string;
 }) {
@@ -34,9 +37,24 @@ export function ModelSignInButton({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Message | null>(null);
 
-  async function go() {
+  /** Acts on the offer if it still stands; where it does not, the page takes it away. */
+  async function press() {
     setBusy(true);
     setError(null);
+    try {
+      if (current && !(await current())?.sign_in) {
+        setBusy(false);
+        return;
+      }
+    } catch (cause) {
+      setBusy(false);
+      setError(failure(cause, 'modelSignIn.startFailed'));
+      return;
+    }
+    await (offer.creates_account ? setUp() : go());
+  }
+
+  async function go() {
     const returnTo = `${window.location.pathname}${window.location.search}`;
     try {
       const trip = departure(await startModelSignIn());
@@ -50,8 +68,6 @@ export function ModelSignInButton({
   }
 
   async function setUp() {
-    setBusy(true);
-    setError(null);
     try {
       await createModelAccount();
     } catch (cause) {
@@ -77,7 +93,7 @@ export function ModelSignInButton({
         aria-disabled={busy}
         aria-busy={busy}
         onClick={() => {
-          if (!busy) void (offer.creates_account ? setUp() : go());
+          if (!busy) void press();
         }}
       >
         {label}
@@ -95,10 +111,12 @@ export function ModelSignInButton({
 export function ModelSignInCard({
   list,
   editing,
+  current,
   onChanged,
 }: {
   list: ModelConnectionList | null;
   editing: boolean;
+  current?: () => Promise<ModelConnectionList | null>;
   onChanged?: () => void;
 }) {
   const t = useT();
@@ -115,6 +133,7 @@ export function ModelSignInCard({
       >
         <ModelSignInButton
           offer={offer}
+          current={current}
           onChanged={onChanged}
           className="ui-button ui-button-primary min-h-8 [@media(pointer:coarse)]:min-h-11"
         />

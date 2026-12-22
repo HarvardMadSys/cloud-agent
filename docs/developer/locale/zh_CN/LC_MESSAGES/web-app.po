@@ -3818,6 +3818,30 @@ msgstr ""
 "模型页面同时请求 `/v1/agent/config`、所有者的连接和可添加的模型，三者互不等待。读到连接之后，只有在某个已启用的连接是 "
 "`relayed` 时，它才会再次请求可添加的模型；每个关于连接的应答都会带上这一项，所以一次保存让某个连接符合条件后，页面立刻就会请求。下一次打开页面时，会立即显示上次读到的连接和可添加的模型，同时在后台重新读取。两者都按已登录的账号保存在这个标签页的内存中，直到任一标签页中有连接发生变化（[`lastModelAnswers.ts`](../../apps/frontend/src/components/features/settings/lastModelAnswers.ts)）。为所有者的任务保留的登录，要等它上方的连接有了确定的长度之后，或四秒之后才显示，这样后到的应答不会把它往下推。"
 
+#: ../developer/web-app.md:1649
+msgid ""
+"Another device may have changed a connection since, and the server does "
+"not refuse an edit made to an old version, so a change pressed on the "
+"last connections waits until they are read again. It is not sent for a "
+"connection that is gone. An open form follows a newer version in the "
+"fields its owner left alone, keeps models added or removed on either "
+"side, and closes when its connection is gone; the page says so and gives "
+"focus to what is next. After a change whose end is not known, the "
+"connections are not kept for the next visit "
+"([`useConnectionList.ts`](../../apps/frontend/src/components/features/settings/useConnectionList.ts))."
+msgstr ""
+"在此期间，另一台设备可能已经修改过某个连接，而服务端不会拒绝基于旧版本的编辑，所以在上次的连接列表上按下的更改，要等列表重新读取后才发送；如果连接已经不在，就不发送。打开的表单中，所有者没有动过的字段会跟随新版本，任何一方添加或移除的模型都会保留其结果；连接已不在时，表单会关闭，页面会说明这一点，并把焦点移到下一个位置。如果某次更改的结果无法确定，这份连接列表就不会留给下一次打开（[`useConnectionList.ts`](../../apps/frontend/src/components/features/settings/useConnectionList.ts)）。"
+
+#: ../developer/web-app.md:1659
+msgid ""
+"**Settings → Usage** draws each section once the lists above it are read,"
+" in the same way. A link to a section that is not drawn yet, such as the "
+"one `/context` gives to Context insights, reaches it when it is, unless "
+"the reader has scrolled or moved the focus since "
+"([`BelowRead.tsx`](../../apps/frontend/src/components/features/settings/BelowRead.tsx))."
+msgstr ""
+"**设置 → 用量** 也是这样：每个部分要等它上方的列表读完才显示。如果链接指向尚未显示的部分，例如 `/context` 中指向上下文洞察的链接，页面会在该部分显示时滚动到那里，除非读者在此之前已经滚动页面或移动了焦点（[`BelowRead.tsx`](../../apps/frontend/src/components/features/settings/BelowRead.tsx)）。"
+
 #: ../developer/web-app.md:1666
 msgid ""
 "[`new-models.spec.ts`](../../apps/frontend/e2e/new-models.spec.ts) checks"

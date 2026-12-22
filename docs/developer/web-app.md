@@ -1825,6 +1825,21 @@ The sign-ins kept for the owner's tasks are drawn once the connections above
 them have their length, or after four seconds, so an answer does not push them
 down.
 
+Another device may have changed a connection since, and the server does not
+refuse an edit made to an old version, so a change pressed on the last
+connections waits until they are read again. It is not sent for a connection
+that is gone. An open form follows a newer version in the fields its owner left
+alone, keeps models added or removed on either side, and closes when its
+connection is gone; the page says so and gives focus to what is next. After a
+change whose end is not known, the connections are not kept for the next visit
+([`useConnectionList.ts`](../../apps/frontend/src/components/features/settings/useConnectionList.ts)).
+
+**Settings → Usage** draws each section once the lists above it are read, in the
+same way. A link to a section that is not drawn yet, such as the one `/context`
+gives to Context insights, reaches it when it is, unless the reader has scrolled
+or moved the focus since
+([`BelowRead.tsx`](../../apps/frontend/src/components/features/settings/BelowRead.tsx)).
+
 [`new-models.spec.ts`](../../apps/frontend/e2e/new-models.spec.ts) checks the
 chip's dot, the new models' layout and keyboard use in the panel at 884 x 685
 and 404 x 685, the landing in Settings, and a card's More menu and Details in

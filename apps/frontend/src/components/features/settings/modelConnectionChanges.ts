@@ -105,6 +105,30 @@ export function connectionChanges(
   return changes;
 }
 
+/**
+ * The fields of an edit begun at `from`, on the newer `to`: what the owner left alone follows it,
+ * and models added or removed on either side stay so. A key typed for a Base URL that is no longer
+ * the one shown is dropped, so it never goes to an address it was not typed for.
+ */
+export function rebased(
+  fields: ConnectionFields,
+  from: ModelConnection,
+  to: ModelConnection,
+): ConnectionFields {
+  const moved = sameBaseUrl(fields.base_url, from.base_url) && to.base_url !== from.base_url;
+  const removed = from.models.filter((model) => !fields.models.includes(model));
+  const added = fields.models.filter((model) => !from.models.includes(model));
+  return {
+    name: fields.name === from.name ? to.name : fields.name,
+    base_url: moved ? to.base_url : fields.base_url,
+    models: added.reduce(
+      withModel,
+      to.models.filter((model) => !removed.includes(model)),
+    ),
+    key: moved ? '' : fields.key,
+  };
+}
+
 /** Whether saving calls the provider: a new connection, key or Base URL, or an added model. */
 export function needsVerification(
   connection: ModelConnection | undefined,

@@ -8,8 +8,15 @@ interface OperationTicket {
   epoch: number;
 }
 
-/** Runs one operation on a connection; `undefined` when another overlapped. */
-export type Operate = <T>(id: string, action: () => Promise<T>) => Promise<T | undefined>;
+/**
+ * Runs one operation on a connection; `undefined` when another overlapped. `from` is the version
+ * (`updated_at`) the change was made to, where it depends on one: a newer one refuses it.
+ */
+export type Operate = <T>(
+  id: string,
+  action: () => Promise<T>,
+  from?: string,
+) => Promise<T | undefined>;
 
 export type Settlement =
   /** Nothing else touched the connection meanwhile: apply the answer. */

@@ -129,6 +129,24 @@ test('the chart switcher is one row on a phone and scrolls to the measure chosen
   await expect(memory).toBeInViewport({ ratio: 1 });
 });
 
+/** Each read waits until the test lets it answer. */
+async function holdUsage(page: Page, account = BUSY_ACCOUNT) {
+  const sent = new Set<UsageRead>();
+  const gates = new Map<UsageRead, () => void>();
+  const answers = new Map(
+    (Object.keys(FILLS) as UsageRead[]).map((read) => [
+      read,
+      new Promise<void>((open) => gates.set(read, open)),
+    ]),
+  );
+  await page.unrouteAll();
+  await routeOwnerUsage(page, account, (read) => {
+    sent.add(read);
+    return answers.get(read)!;
+  });
+  return { sent, answer: (read: UsageRead) => gates.get(read)!() };
+}
+
 /** The tile each answer fills. */
 const FILLS: Record<UsageRead, [string, string]> = {
   containers: ['Containers', 'Total'],
@@ -170,16 +188,7 @@ for (const { width, height } of [
       test(`an account ${who}, ${width}px, ${order[0]} first: nothing drawn moves as answers land`, async ({
         page,
       }) => {
-        const sent = new Set<UsageRead>();
-        const gates = new Map<UsageRead, () => void>();
-        const answers = new Map(
-          order.map((read) => [read, new Promise<void>((open) => gates.set(read, open))]),
-        );
-        await page.unrouteAll();
-        await routeOwnerUsage(page, account, (read) => {
-          sent.add(read);
-          return answers.get(read)!;
-        });
+        const reads = await holdUsage(page, account);
         await page.addInitScript(() => {
           const shifts: number[] = [];
           Object.assign(window, { shifts });
@@ -191,12 +200,12 @@ for (const { width, height } of [
         await page.setViewportSize({ width, height });
         await page.goto('/settings/usage');
         await expect(page.getByRole('heading', { name: 'Containers' })).toBeVisible();
-        await expect.poll(() => sent.size).toBe(4);
+        await expect.poll(() => reads.sent.size).toBe(4);
         await expect(page.getByText('You have no containers yet.')).toHaveCount(0);
 
         let before = await places(page);
         for (const read of order) {
-          gates.get(read)!();
+          reads.answer(read);
           const [section, label] = FILLS[read];
           await expect(
             page
@@ -223,3 +232,83 @@ for (const { width, height } of [
     }
   }
 }
+
+const insights = (page: Page) => page.getByRole('heading', { name: 'Context insights' });
+
+/** From the link in `/context`, with nothing of the page answered yet. */
+async function followContextLink(page: Page) {
+  await page.goto('/');
+  const box = page.getByRole('textbox', { name: 'What shall we build?' });
+  await box.fill('/context');
+  await box.press('Enter');
+  await page.getByRole('link', { name: 'Open Context insights' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Usage' })).toBeVisible();
+  await expect(insights(page)).toBeHidden();
+}
+
+test.describe('the link to Context insights', () => {
+  test.use({ viewport: { width: 1084, height: 685 } });
+
+  test('reaches it when the lists above it have answered', async ({ page }) => {
+    const reads = await holdUsage(page);
+    await followContextLink(page);
+    for (const read of ['containers', 'tokens', 'resources'] as const) {
+      await expect(insights(page)).toBeHidden();
+      reads.answer(read);
+    }
+    await expect(insights(page)).toBeInViewport();
+  });
+
+  test('reaches it when they fail', async ({ page }) => {
+    await holdUsage(page);
+    for (const read of ['containers', 'tokens', 'resources'])
+      await page.route(`**/v1/agent/usage/${read}*`, (route) =>
+        route.fulfill({ status: 400, json: { error: { code: 'refused', message: 'No.' } } }),
+      );
+    await page.goto('/settings/usage#settings-context-insights');
+    await expect(page.getByRole('main').getByRole('alert')).toHaveCount(3);
+    await expect(insights(page)).toBeInViewport();
+  });
+
+  for (const anchoring of ['auto', 'none']) {
+    test(`reaches it when they are slow, and stays as they answer (overflow-anchor: ${anchoring})`, async ({
+      page,
+    }) => {
+      const reads = await holdUsage(page);
+      await followContextLink(page);
+      // Not every browser keeps what is in view in its place.
+      await page.addStyleTag({ content: `main { overflow-anchor: ${anchoring} }` });
+      await expect(insights(page)).toBeInViewport({ timeout: 6000 });
+      for (const read of ['containers', 'tokens', 'resources'] as const) reads.answer(read);
+      const containers = page.getByRole('region', { name: 'Containers' });
+      await expect(containers.getByRole('listitem')).toHaveCount(6);
+      await expect(history(page).locator('table').first()).toBeAttached();
+      await expect(insights(page)).toBeInViewport();
+    });
+  }
+
+  for (const did of ['scrolled', 'moved the focus']) {
+    test(`leaves a reader who has ${did} meanwhile where they are`, async ({ page }) => {
+      await page.setViewportSize({ width: 1084, height: 420 });
+      const reads = await holdUsage(page);
+      await followContextLink(page);
+      const scrolled = () => page.evaluate(() => document.querySelector('main')!.scrollTop);
+      if (did === 'scrolled') {
+        await page.mouse.move(600, 300);
+        await page.mouse.wheel(0, 40);
+        await expect.poll(scrolled).toBe(40);
+      } else {
+        const link = page
+          .getByRole('navigation', { name: 'Settings' })
+          .getByRole('link', { name: 'Models' });
+        await link.focus();
+        await expect(link).toBeFocused();
+      }
+      const before = await scrolled();
+      for (const read of ['containers', 'tokens', 'resources'] as const) reads.answer(read);
+      await expect(insights(page)).toBeVisible();
+      await expect(insights(page)).not.toBeInViewport();
+      expect(await scrolled()).toBe(before);
+    });
+  }
+});

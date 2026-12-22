@@ -46,6 +46,7 @@ export const modelConnectionsEn = english({
   'connections.limited': 'Too many verifications in the last hour. Nothing was saved; try later.',
   'connections.changed':
     'The connection changed while this was being saved. Nothing was saved; try again.',
+  'connections.gone': '{name} has been deleted.',
   'connections.nameTaken': 'You already have a connection with this name.',
   'connections.enabled': 'Enabled',
   'connections.disabled': 'Disabled',
