@@ -34,7 +34,9 @@ from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api._sensitive_routes import no_store, no_store_exception
 from cloud_agent.api._workspace_access import _workspace_id, _workspace_not_ready
 from cloud_agent.api.deps import (
+    HOST_KEY_RETRY_AFTER_SECONDS,
     bearer_token,
+    credentials_unverifiable,
     get_agent_app_credentials,
     get_owner_directory,
     get_source_control,
@@ -101,6 +103,7 @@ from cloud_agent.tokens import (
     SCOPE_FULL,
     InvalidAgentToken,
     InvalidHostToken,
+    SigningKeyMissing,
     looks_like_host_token,
     mint_residency_mcp_token,
     parse_host_token,
@@ -225,9 +228,13 @@ async def verify_claiming_host(
     if presented and store is not None and looks_like_host_token(presented):
         try:
             claims = parse_host_token(presented)
-        except (InvalidHostToken, ValueError):
-            # ValueError is the unset-``AGENT_CONTROL_TOKEN_SECRET`` case.
+        except InvalidHostToken:
             claims = None
+        except SigningKeyMissing as exc:
+            # As a heartbeat is answered (``hosts.authenticate_host``).
+            raise credentials_unverifiable(
+                "host", retry_after=HOST_KEY_RETRY_AFTER_SECONDS
+            ) from exc
         if claims is not None:
             credential_hash = hash_secret(presented)
             host = await store.host_pool.authenticate_host(
@@ -254,6 +261,11 @@ def _worker_claims(authorization: str | None, job_id: str) -> dict[str, Any]:
         claims = parse_worker_token(token)
     except InvalidAgentToken as exc:
         raise typed_error(401, "unauthorized", f"Invalid worker token: {exc}") from exc
+    except SigningKeyMissing as exc:
+        # The token may be good. A runner takes a 401 as final and ends its
+        # turn. After a 503 it retries its lease renewal for as long as the
+        # lease lasts, and an event upload for 60 seconds.
+        raise credentials_unverifiable("worker") from exc
     if claims.get("scope") != SCOPE_FULL:
         # Anything that is not the runner's full-scope control token. None
         # parses today: the old ``model`` scope (#822) and the per-attempt

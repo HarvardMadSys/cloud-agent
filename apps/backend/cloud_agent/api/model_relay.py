@@ -144,7 +144,7 @@ from cloud_agent.domain.operator_models import (
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.transports import pinned_transport
 from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
-from cloud_agent.tokens import InvalidAgentToken, parse_residency_model_token
+from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_model_token
 from cloud_agent_shared.shared_protocol import is_residency_model_credential
 
 if TYPE_CHECKING:
@@ -691,6 +691,14 @@ async def _admit(
     except InvalidAgentToken:
         raise _Refused(
             401, "invalid_credential", "This credential is not one this relay issued."
+        ) from None
+    except SigningKeyMissing:
+        # Not a 401, which a CLI reports as a bad API key and does not retry.
+        raise _Refused(
+            503,
+            "relay_unavailable",
+            "The model relay cannot verify credentials at the moment. Try again shortly.",
+            retry_after=RETRY_AFTER_S,
         ) from None
     if store is None:
         raise _Refused(503, "relay_unavailable", "The model relay has no database configured.")

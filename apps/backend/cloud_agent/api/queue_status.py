@@ -62,7 +62,9 @@ class AdminQueueStatus(BaseModel):
             "`queued` (turns waiting past the alert age), `unavailable` (of "
             "those, turns no serving host may take), `running`, and when the "
             "sandbox manager credential is empty `sandbox_manager_credential_missing` "
-            "and `sandbox_manager_credential_in_environment`."
+            "and `sandbox_manager_credential_in_environment`; when the host and "
+            "worker signing key is, `control_signing_key_missing` and "
+            "`control_signing_key_in_environment`."
         )
     )
     checked_at: datetime

@@ -740,6 +740,14 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
         "only when the saved value is empty, to report that an environment value exists "
         "which the saved setting hides (#1532); the value itself is never used"
     ),
+    (
+        "apps/backend/cloud_agent/deployment/operational_health.py",
+        "execution_configuration",
+        "AGENT_CONTROL_TOKEN_SECRET",
+    ): (
+        "only when the saved value is empty, to report that an environment value exists "
+        "which the saved setting hides; the value itself is never used"
+    ),
     **{
         ("apps/backend/cloud_agent/logging_utils.py", "configure_process_logging", name): (
             "process logging starts before the first snapshot; apply_settings replaces it "
