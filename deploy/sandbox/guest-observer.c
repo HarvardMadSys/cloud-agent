@@ -32,8 +32,7 @@
 #include "guest-observer.h"
 #include "tool-mark.h"
 
-/* The driver that asks for member windows is a different helper from the
- * tool marker, and only it may open or sample a window. */
+/* Only this helper, not the tool marker, may open or sample a window. */
 #define WINDOW_HELPER_PATH FI_WINDOW_DRIVER
 
 #define OBSERVER_ROOT "/run/freeinference-observer"
@@ -42,33 +41,27 @@
 #define OBSERVER_BINARY_PATH "/usr/local/libexec/freeinference-guest-observer"
 #define BPF_OBJECT_PATH "/usr/local/libexec/freeinference-guest-observer.bpf.o"
 #define MAX_JOURNAL_BYTES (64ULL * 1024ULL * 1024ULL)
-/* Tool marks come through a socket and a helper every member can use, so they
- * may fill the journal only this far; the rest is kept for the kernel's
- * process records. A flood of optional marks must never be what makes a
- * sibling's process census drop events. The host replaces an idle journal at
- * this same size (GUEST_OBSERVER_ROTATE_BYTES), so one that marks have filled
- * is replaced at the next idle turn rather than left refusing marks. */
+/* Tool marks come from a helper every member can use, so they may fill the
+ * journal only this far: a flood of them must never drop the kernel's process
+ * records. The host replaces an idle journal at this same size
+ * (GUEST_OBSERVER_ROTATE_BYTES). */
 #define MAX_TOOL_MARK_JOURNAL_BYTES (48ULL * 1024ULL * 1024ULL)
 #define MAX_LINKS 8
 #define MAX_TOOL_MARKS_PER_POLL 1024
 #define SELF_TEST_TIMEOUT_MS 2000
 #define SELF_TEST_UID 65534U
 
-/* One census cycle may touch this many tasks before it declares itself
- * truncated. The bound exists so a fork storm makes the cycle say so instead
- * of running long enough to delay the agent it is measuring. */
+/* Past this many tasks a census says it is truncated, so a fork storm cannot
+ * make it delay the agent it measures. */
 #define MAX_WINDOW_TASKS 4096U
-/* A cycle reads a bounded prefix of each proc file and opens it O_NONBLOCK.
- * A proc read that would block is reported as an unread counter rather than
- * waited on: this loop shares the observer's only thread with the eBPF drain,
- * so one wedged read would stall every lifecycle event behind it. */
+/* Bounded, O_NONBLOCK reads: this loop shares the observer's only thread with
+ * the eBPF drain, so one wedged proc read would stall every event. */
 #define WINDOW_STATUS_BYTES 4096U
 #define WINDOW_IO_BYTES 1024U
 #define WINDOW_SCHEDSTAT_BYTES 256U
 #define UPROC_CHUNK_BYTES 8192U
 #define MAX_WINDOW_ADDRESS_SPACES 4096U
-/* One record is bounded, so a fork storm makes the cycle report itself
- * truncated instead of writing a line no reader could parse. */
+/* A longer record would be a line no reader could parse. */
 #define MAX_WINDOW_LINE_BYTES 262144U
 #define MAX_DENTRIES_PER_TASK 8192U
 
@@ -86,23 +79,20 @@ struct self_test_state {
     bool malformed;
     bool exec_mismatch;
     bool uid_mismatch;
-    /* The records must carry the counters every Linux kernel has, with
-     * values a child that exec'd and returned cannot have: a zero peak RSS
-     * or a zero scheduler runtime means a BTF relocation silently read the
-     * wrong thing, and a single-threaded child's exit must empty its group. */
+    /* A child that exec'd and returned cannot have a zero peak RSS or runtime,
+     * so a zero means a BTF relocation read the wrong thing. Its exit must also
+     * empty its group. */
     bool counters_missing;
     uint8_t counters;
 };
 
 static volatile sig_atomic_t exiting;
 
-/* Guest page size, so maxrss leaves this process in bytes rather than in a
- * unit the host would have to guess. */
+/* Guest page size, so maxrss leaves this process in bytes. */
 static uint64_t page_bytes = 4096;
 
-/* One member window this guest is measuring right now. A member's own turn is
- * serialized by its turn lock and fork siblings have their own UIDs, so a
- * handful of concurrent entries is the expected shape rather than one. */
+/* One member window this guest is measuring. A turn lock serializes each
+ * member's turns, so a handful at once is the expected shape. */
 struct member_window {
     bool open;
     uint32_t uid;
@@ -119,19 +109,15 @@ struct observer {
     uint64_t journal_bytes;
     uint64_t journal_dev;
     uint64_t journal_ino;
-    /* Process loss determines whether the eBPF census is complete. Malformed
-     * or backpressured optional tool marks must not let an untrusted sender
-     * relabel an otherwise complete process census as kernel-event loss. */
+    /* Decides whether the eBPF census is complete. Optional tool marks are kept
+     * apart, so an untrusted sender cannot make it look incomplete. */
     uint64_t journal_dropped;
     uint64_t tool_mark_dropped;
     uint64_t window_dropped;
     struct member_window windows[FI_WINDOW_MAX_OPEN];
 };
 
-/* One task as the census read it. Kept outside the journal so a cycle can be
- * reduced before anything is written: the window total is what the host
- * needs, and a per-task record would be a per-second dump of every PID in the
- * guest. */
+/* One task as the census read it. */
 struct window_task {
     uint64_t cpu_ns;
     uint64_t read_bytes;
@@ -186,15 +172,9 @@ static int write_all(int fd, const char *data, size_t length)
     return 0;
 }
 
-/* Format into a fixed buffer, rejecting rather than silently shortening.
- *
- * Every path and record this helper builds is bounded on purpose, so a
- * conversion that does not fit is a bug in the bound and not a value to be
- * abbreviated: a truncated path names a different file and a truncated record
- * cannot be parsed back. Returning the length keeps the call sites explicit,
- * and -Wformat-truncation stays quiet because the failure is handled here
- * rather than left to chance.
- */
+/* Format into a fixed buffer. A conversion that does not fit is refused, never
+ * shortened: a truncated path names another file, and a truncated record cannot
+ * be parsed. */
 static int format_into(char *output, size_t capacity, const char *format, ...)
 {
     va_list args;
@@ -237,9 +217,8 @@ static size_t json_escape(char *output, size_t capacity, const char *input, size
             output[used++] = short_escape[0];
             output[used++] = short_escape[1];
         } else if (byte < 0x20 || byte >= 0x7f) {
-            /* Linux names are byte strings, not guaranteed UTF-8.  Escaping
-             * every non-ASCII byte keeps one hostile filename from making a
-             * valid lifecycle event disappear during JSON decoding. */
+            /* Linux names are bytes, not UTF-8. Escaping every non-ASCII byte
+             * keeps a hostile filename from making its event undecodable. */
             if (used + 6 >= capacity)
                 break;
             output[used++] = '\\';
@@ -284,9 +263,9 @@ static int self_test_event(void *context, void *payload, size_t payload_size)
         state->malformed = true;
         return 0;
     }
-    /* Thread lifecycle is intentionally outside the process census. The PID
-     * returned by fork is namespaced while task_struct.pid is guest-global,
-     * so the uniquely named fork event is the bridge between those views. */
+    /* Threads are outside the process census. fork returns a namespaced PID
+     * while task_struct.pid is guest-global, so the uniquely named fork event
+     * is the bridge. */
     if (event->pid == 0 || event->pid != event->tgid)
         return 0;
     if (state->target_pid == 0) {
@@ -316,8 +295,8 @@ static int self_test_event(void *context, void *payload, size_t payload_size)
         flag = SELF_TEST_EXIT;
         break;
     case FI_PROCESS_DONE:
-        /* The child runs for well under a millisecond. Tick-based CPU time
-         * would read zero here; the scheduler runtime must not. */
+        /* The child runs well under a millisecond, so tick-based CPU time would
+         * read zero. */
         state->counters |= event->counters;
         if ((event->counters & FI_COUNTER_CPU) == 0 || event->cpu_ns == 0)
             state->counters_missing = true;
@@ -349,13 +328,8 @@ static int monotonic_ms(uint64_t *value)
     return 0;
 }
 
-/* The guest's monotonic clock in nanoseconds.
- *
- * The records this helper writes share one time base, and it is this one:
- * the kernel stamps its lifecycle events from the same clock, so a census and
- * an exit can be ordered against each other and against the window's own
- * boundaries. Reading the BPF helper's clock here would work too, but this is
- * the loader's userspace clock and needs no kernel-side declaration. */
+/* The monotonic clock, the one the kernel stamps its events from, so a census
+ * and an exit can be ordered. */
 static int monotonic_ns(uint64_t *value)
 {
     struct timespec now;
@@ -387,9 +361,7 @@ static int exercise_lifecycle_events(int ring_map_fd, struct ring_buffer **ring_
         perror("name guest observer self-test child");
         return -1;
     }
-    /* Prove the UID filter agents rely on, not merely a privileged root
-     * event path. The BPF object and links are already loaded; closing their
-     * fds during cleanup does not require retaining privilege. */
+    /* Prove the UID filter agents rely on, not only root's event path. */
     if (setgroups(0, NULL) < 0 || setgid((gid_t)SELF_TEST_UID) < 0 ||
         setuid((uid_t)SELF_TEST_UID) < 0) {
         perror("drop guest observer self-test privilege");
@@ -456,9 +428,7 @@ static int exercise_lifecycle_events(int ring_map_fd, struct ring_buffer **ring_
                     "buffer\n");
         return -1;
     }
-    /* Storage and syscall I/O accounting are kernel configuration, not a
-     * lifecycle guarantee; missing ones arrive as unavailable, so say so
-     * here where an operator reads the preflight output. */
+    /* Depends on kernel configuration, so only say it is missing. */
     if ((state.counters & FI_COUNTER_IO) == 0)
         fprintf(stderr, "guest kernel exposes no per-task storage I/O accounting\n");
     if ((state.counters & FI_COUNTER_XACCT) == 0)
@@ -496,10 +466,8 @@ static int journal_event(void *context, void *payload, size_t payload_size)
     }
     json_escape(comm, sizeof(comm), event->comm, sizeof(event->comm));
     json_escape(filename, sizeof(filename), event->filename, sizeof(event->filename));
-    /* Exit and done records carry what the task consumed. Each counter is
-     * written only when the kernel exposed it; the host treats an absent key
-     * as unavailable, which is the honest reading of a kernel built without
-     * that accounting, and different from a process that used nothing. */
+    /* Written only when the kernel exposed the counter: absent means
+     * unavailable, not zero. */
     if (event->kind == FI_PROCESS_EXIT || event->kind == FI_PROCESS_DONE) {
         size_t used = 0;
         int written;
@@ -593,9 +561,8 @@ static bool tool_mark_id_valid(const char tool_use_id[FI_TOOL_MARK_ID_BYTES])
     return true;
 }
 
-/* A measurement identifier reaches the journal, so it is restricted to a
- * charset that cannot break out of the JSON string or the line: the host
- * generates it as a UUID, and anything else is refused rather than escaped. */
+/* Reaches the journal, so refuse anything that could break out of the JSON
+ * string. The host sends a UUID. */
 static bool measurement_id_valid(const char *measurement_id)
 {
     size_t length = strnlen(measurement_id, FI_WINDOW_MEASUREMENT_ID_BYTES);
@@ -659,40 +626,16 @@ static int journal_tool_mark(struct observer *observer,
     return 0;
 }
 
-/*
- * Member execution windows.
+/* Member execution windows: per member UID, for as long as one turn runs. The
+ * exit records above cover threads born and dead between two samples; the
+ * census below reads the tasks still running.
  *
- * A member window is measured from the guest, per member UID, for exactly as
- * long as the platform says one turn is running. Two sources are combined and
- * neither replaces the other:
- *
- *   - the eBPF exit records above, which are the only way a thread that was
- *     born and died between two samples can be measured at all; and
- *   - the live census below, which reads every task the member still has
- *     running, so a long-lived agent process is counted while it works
- *     instead of only when it eventually dies.
- *
- * Both deliberately read the scheduler's own accumulated runtime: the census
- * takes field 0 of /proc/<tid>/schedstat, the exit record takes
- * se.sum_exec_runtime at TASK_DEAD. Those are the same number in the same
- * unit. Substituting tick-accounted utime/stime for the live side would make
- * the two halves of one window incomparable.
- *
- * The census reads proc files rather than walking tasks in BPF. It adds no
- * kernel capability to the image and keeps the eBPF program - and therefore
- * the byte layout the host already parses - untouched. What it must prove at
- * preflight is that the keys exist and that reading them as guest root
- * actually works, which is a property of the guest kernel rather than of this
- * code.
- */
+ * Both read the scheduler's own runtime (field 0 of /proc/<tid>/schedstat, and
+ * se.sum_exec_runtime at TASK_DEAD). Tick-accounted utime/stime for the live
+ * side would make the two halves incomparable. */
 
-/* Read a decimal field of a proc file into a bounded buffer.
- *
- * The file is opened O_NONBLOCK so a task that is exiting cannot park this
- * loop in an uninterruptible read, and read with pread so one attempt sees a
- * consistent position. An empty or short body is reported as unread: the
- * caller must never mistake a truncated read for a zero counter.
- */
+/* Read the start of a proc file. O_NONBLOCK, so an exiting task cannot park
+ * this loop. An empty body is unread, never a zero counter. */
 static ssize_t read_bounded(const char *path, char *buffer, size_t capacity)
 {
     size_t used = 0;
@@ -771,16 +714,9 @@ static bool field_u64(const char *line, unsigned int index, uint64_t *value)
     return field_at(line, index, value);
 }
 
-/* The task's start time, which is what makes its identity stable.
- *
- * The second field of /proc/<tid>/stat is the command name wrapped in
- * parentheses, and a command name may contain spaces and parentheses. Counting
- * whitespace-separated fields from the beginning of the line therefore reads a
- * different column for a process called ``node worker`` than for one called
- * ``node``, which would hand the wrong start time to the identity key and let a
- * reused TID inherit a dead thread's baseline. The kernel guarantees the last
- * ')' on the line closes that field, so counting starts after it.
- */
+/* The task's start time, which makes its identity stable. The second field of
+ * /proc/<tid>/stat is a command name that may contain spaces and parentheses,
+ * so count from the last ')', which closes it. */
 static bool task_starttime_ticks(const char *stat_line, uint64_t *value)
 {
     const char *open = strchr(stat_line, '(');
@@ -816,13 +752,7 @@ static bool labelled_u64(const char *body, const char *label, uint64_t *value)
     return false;
 }
 
-/* A thread's own counters.
- *
- * schedstat is the scheduler's total for that task, in nanoseconds, and is
- * the same quantity the exit record carries. /proc/<tid>/io is the kernel's
- * task I/O accounting. Both are per task, not per group, which is what makes
- * a thread-level baseline meaningful at all.
- */
+/* A thread's own counters, per task and not per group. */
 static void read_task_counters(uint32_t tid, struct window_task *task)
 {
     char path[64];
@@ -844,9 +774,7 @@ static void read_task_counters(uint32_t tid, struct window_task *task)
             }
         }
     }
-    /* The task-local entry, reached through the task's own subdirectory.
-     * ``/proc/<tid>/io`` would hand back the whole thread group's counters, so
-     * summing it once per thread would charge one write to every sibling. */
+    /* /proc/<tid>/io would return the whole group's counters, once per thread. */
     snprintf(path, sizeof(path), "/proc/%u/task/%u/io", tid, tid);
     if (read_bounded(path, body, sizeof(body)) > 0) {
         uint64_t read_bytes = 0;
@@ -861,14 +789,8 @@ static void read_task_counters(uint32_t tid, struct window_task *task)
     }
 }
 
-/* Whether this task's scheduler counter is still there to be read.
- *
- * Asked only after a counter read came back empty, to separate the two reasons
- * it can: the task exited while the census was walking it, or this kernel does
- * not expose the counter at all. The first is not a hole in the cycle -- the
- * task's exit record accounts for it -- and the second is, so they must not
- * both mark the cycle short.
- */
+/* Asked after an empty counter read: a task that has exited is covered by its
+ * exit record, but a kernel without the counter leaves a hole in the cycle. */
 static bool task_counters_present(uint32_t tid)
 {
     char path[64];
@@ -877,13 +799,8 @@ static bool task_counters_present(uint32_t tid)
     return access(path, F_OK) == 0;
 }
 
-/* The thread group and start time of one task.
- *
- * Tgid is what makes PSS summing correct: every thread of a group shares one
- * address space, so a group is read once no matter how many threads it has.
- * starttime_ticks is the task's own start time, which is what stops a
- * recycled TID from inheriting the counters of a thread that has gone.
- */
+/* Tgid, so each address space is summed once; start time, so a recycled TID
+ * does not inherit a dead thread's counters. */
 static bool read_task_identity(uint32_t tid, struct window_task *task)
 {
     char path[64];
@@ -897,10 +814,8 @@ static bool read_task_identity(uint32_t tid, struct window_task *task)
         return false;
     if (!labelled_u64(body, "Tgid:", &tgid) || !labelled_u64(body, "Uid:", &uid))
         return false;
-    /* Field 22 of stat, counted from one, is the task's start time in clock
-     * ticks. It is read from the same task as the counters above, so a task
-     * that exits mid-census fails one of the two reads rather than pairing
-     * one task's identity with another's counters. */
+    /* Read from the same task as the counters, so one that exits mid-census
+     * fails a read instead of pairing two tasks. */
     snprintf(path, sizeof(path), "/proc/%u/stat", tid);
     if (read_bounded(path, body, sizeof(body)) <= 0)
         return false;
@@ -914,14 +829,9 @@ static bool read_task_identity(uint32_t tid, struct window_task *task)
     return true;
 }
 
-/* Sum a process's proportional resident set from smaps_rollup.
- *
- * PSS is read rather than RSS because shared pages are charged in proportion
- * to their users instead of in full to each of them. The summary lines come
- * first in the file, so a bounded chunk is enough; a process whose summary
- * does not fit the chunk is reported as unread rather than as a small number,
- * and the cycle it belongs to stops being complete.
- */
+/* A process's proportional resident set, from smaps_rollup: shared pages are
+ * split between their users. Its summary comes first; one that does not fit the
+ * chunk is unread, not small. */
 struct pss_scan {
     uint64_t pss_bytes;
     bool found;
@@ -1015,16 +925,10 @@ static bool read_self_schedstat(uint64_t *cpu_ns)
     return field_u64(line, 0, cpu_ns);
 }
 
-/* Does this guest actually support a member execution window?
- *
- * The three questions are separate because their answers are: a kernel can
- * expose the scheduler's per-task runtime and still refuse smaps_rollup, and
- * the platform has to report that rather than quietly fall back to RSS. Each
- * probe reads its own task, so a failure means the key or the permission is
- * missing rather than that some member happened to be idle. The CPU probe
- * burns a little work between two reads because a counter that never moves
- * proves nothing about which field was read.
- */
+/* What this guest can measure, as separate answers: a kernel can expose
+ * per-task runtime and still refuse smaps_rollup. Each probe reads its own
+ * task, and burns some CPU between two reads, because a counter that never
+ * moves proves nothing. */
 static uint8_t probe_window_capability(void)
 {
     uint64_t before = 0;
@@ -1077,12 +981,8 @@ static struct member_window *open_window(struct observer *observer,
     return NULL;
 }
 
-/* One member's live tasks, with PSS summed once per address space.
- *
- * Every read failure is counted rather than hidden: ``unread`` is what tells
- * the host that this cycle is not a complete one and therefore may not set
- * the peak.
- */
+/* One member's live tasks. A failed read is counted in `unread`, which tells
+ * the host that this cycle may not set the peak. */
 struct window_census {
     struct window_task *tasks;
     size_t tasks_capacity;
@@ -1128,14 +1028,9 @@ static void census_task_dir(struct window_census *census, uint32_t tgid)
         if (!read_task_identity((uint32_t)tid, task))
             continue;
         read_task_counters((uint32_t)tid, task);
-        /* A task that left between the identity read and the counter read is
-         * not a gap in this cycle: its own exit record is the kernel's final
-         * accounting for it, which is more precise than a census reading would
-         * have been. Keeping it here as a task with no counters would instead
-         * mark the whole cycle short, and one tool child finishing mid-scan
-         * would then cost the window its baseline for that second. A counter
-         * that is missing while the task is still there is a real capability
-         * gap and is still reported as one. */
+        /* A task that left between the two reads is no gap: its exit record is
+         * the final accounting. A counter missing while the task is still there
+         * is. */
         if ((task->counters & FI_WINDOW_CPU) == 0 && !task_counters_present(task->tid))
             continue;
         census->tasks_count += 1;
@@ -1165,13 +1060,8 @@ static void census_address_space(struct window_census *census, uint32_t tgid)
     }
 }
 
-/* Census every live task of one member UID.
- *
- * The thread groups are collected first so each address space is read once:
- * summing PSS per thread would charge a multi-threaded process for the same
- * mapping many times over, which is the double count this function exists to
- * prevent.
- */
+/* Census every live task of one member UID. Thread groups come first, so each
+ * address space is read once. */
 static int run_census(struct observer *observer,
                       uint32_t uid,
                       struct window_census *census,
@@ -1217,10 +1107,7 @@ static int run_census(struct observer *observer,
             continue;
         if (!parse_u64(entry->d_name, &pid) || pid > UINT32_MAX)
             continue;
-        /* The path is built from the number that was just parsed, not from
-         * the directory entry text, so a name of any length is irrelevant
-         * here. A PID is at most ten digits and the longest suffix is
-         * "/status", which the buffer has room for by construction. */
+        /* Built from the parsed number, so it always fits. */
         snprintf(path, sizeof(path), "/proc/%u/status", (uint32_t)pid);
         if (read_bounded(path, body, sizeof(body)) <= 0)
             continue;
@@ -1243,9 +1130,7 @@ static int run_census(struct observer *observer,
     sample->address_spaces = census->address_spaces;
     sample->pss_bytes = census->pss_bytes;
     sample->pss_failed = census->pss_failed;
-    /* The task array outlives this call: the caller journals one entry per
-     * task so the host can attribute live growth to an instance instead of
-     * to whichever child happened to arrive between two cycles. */
+    /* The caller frees the task array, after journalling one entry per task. */
     free(groups);
     return result;
 }
@@ -1257,16 +1142,9 @@ static void free_census(struct window_census *census)
     census->tasks_count = 0;
 }
 
-/* Write one census cycle.
- *
- * The record carries one compact entry per live task, not only the member's
- * totals. It has to: a total that moves can be moved by a new task starting
- * as easily as by work happening, so a host that saw only totals could not
- * tell a member's own growth from a child's arrival, and would end up
- * charging the same child again when its exit was settled. The entry is the
- * four fields that make an instance identifiable and the three counters the
- * window is about -- no command names, no paths, no per-thread history.
- */
+/* One census cycle, with an entry per live task: from totals alone the host
+ * could not tell a member's growth from a child's arrival, and would charge
+ * that child again at its exit. */
 static int journal_window_sample(struct observer *observer,
                                  uint32_t uid,
                                  const char *measurement_id,
@@ -1286,9 +1164,7 @@ static int journal_window_sample(struct observer *observer,
     size_t used;
     int length;
 
-    /* A record with no timestamp cannot be ordered against the window's
-     * boundaries, so the cycle is refused rather than stamped with a zero
-     * that would read as "at the beginning of the boot". */
+    /* Without a timestamp the cycle cannot be ordered against the window. */
     if (monotonic_ns(&mono_ns) < 0)
         return -1;
     observer->event_seq += 1;
@@ -1322,13 +1198,9 @@ static int journal_window_sample(struct observer *observer,
     for (size_t index = 0; index < task_count; ++index) {
         const struct window_task *task = &tasks[index];
 
-        /* Per-task I/O is deliberately not carried. The platform reports
-         * storage I/O as unmeasured until a deployment proves this filesystem
-         * charges a member's writes back to the member, so shipping the bytes
-         * would be payload nothing may act on -- and a figure that looks
-         * measurable but is contractually refused is worse than absent. The
-         * member totals below still carry the cycle's counters, so I/O can be
-         * turned on without changing this record's shape. */
+        /* No per-task I/O: the platform reports storage I/O as unmeasured until
+         * a deployment proves this filesystem charges writes to the member. The
+         * totals below carry the cycle's counters. */
         length = snprintf(line + used,
                           sizeof(line) - used,
                           "%s{\"tid\":%u,\"tgid\":%u,\"uid\":%u,"
@@ -1357,23 +1229,12 @@ static int journal_window_sample(struct observer *observer,
     return 0;
 }
 
-/* Which per-cycle facts this census established.
+/* Which per-cycle facts this census established. A function of its own so
+ * tests/unit/guest_window_counters.py can call it.
  *
- * Its own function because these are the bits every later decision rests on,
- * and because a rule stated in one expression inside a hundred-line function
- * is a rule no test can reach. ``tests/unit/guest_window_counters.py`` calls
- * exactly this code.
- *
- * FI_WINDOW_READING_COMPLETE is what the host gates its per-instance ranges
- * on, so it is about the counter the platform actually reports. It used to
- * require the task I/O counters as well, which tied the CPU measurement to a
- * counter this platform declines to publish: a kernel built without task I/O
- * accounting, or one process whose io file could not be read, left every cycle
- * short and the window measured no CPU at all. An empty member also counts as
- * complete -- a turn that finished its work and went quiet is a measured zero,
- * which is the one case where a total of zero is a measurement rather than an
- * absence, and requiring a live task here made that state unreachable.
- */
+ * FI_WINDOW_READING_COMPLETE is about CPU alone: requiring task I/O would leave
+ * every cycle short on a kernel without that accounting. An empty member is a
+ * measured zero, so it is complete. */
 static uint8_t window_counter_bits(const struct window_census *census,
                                    bool cpu_complete,
                                    bool io_complete)
@@ -1395,13 +1256,7 @@ static uint8_t window_counter_bits(const struct window_census *census,
     return counters;
 }
 
-/* Reduce a census into the one window record the host reads.
- *
- * The per-task sums are computed here and only here. Writing one record per
- * task per second would turn a quiet machine into a journal of every PID in
- * the guest, which is both a privacy question and the exact thing that makes
- * a sampler too expensive to leave on.
- */
+/* Reduce a census into the one window record the host reads. */
 static int emit_window_sample(struct observer *observer,
                               struct member_window *window,
                               uint64_t sample_seq)
@@ -1419,13 +1274,8 @@ static int emit_window_sample(struct observer *observer,
     status = run_census(observer, window->uid, &census, &sample);
     if (status != FI_WINDOW_OK)
         return status;
-    /* The per-task figures are summed here, from the one array the identity
-     * and counter reads both wrote to, so a task that exited between those
-     * two reads contributes neither rather than one of them. CPU and storage
-     * I/O are reported only when every task in the cycle yielded them: a sum
-     * over a subset is a floor, and offering it as the window's total would
-     * be the overclaim this whole shape exists to prevent. An empty member is
-     * a genuine zero, which is why it takes the other branch. */
+    /* CPU and storage I/O are reported only when every task yielded them: a sum
+     * over some is a floor, not the total. An empty member is a genuine zero. */
     for (size_t index = 0; index < census.tasks_count; ++index) {
         const struct window_task *task = &census.tasks[index];
 
@@ -1492,9 +1342,8 @@ static int open_window_socket(void)
     if (bind(fd, (const struct sockaddr *)&address,
              offsetof(struct sockaddr_un, sun_path) + sizeof(FI_WINDOW_SOCKET)) < 0)
         goto error;
-    /* The socket lives in a root-only directory, so only root can reach it;
-     * the credential check below is what decides whether the sender is the
-     * reviewed driver rather than something else running as root. */
+    /* Only root can reach it; the credential check below decides whether the
+     * sender is the reviewed driver. */
     if (chmod(FI_WINDOW_SOCKET, 0600) < 0)
         goto error;
     return fd;
@@ -1514,7 +1363,6 @@ static uint32_t handle_window_request(struct observer *observer,
     if (request->version != FI_WINDOW_REQUEST_VERSION)
         return FI_WINDOW_ERR_REQUEST;
     if (request->kind == FI_WINDOW_PROBE) {
-        /* Probe reports what the guest can read without opening a window. */
         struct window_census census = {0};
         struct fi_window_sample sample = {0};
         int status = run_census(observer, request->uid, &census, &sample);
@@ -1522,9 +1370,7 @@ static uint32_t handle_window_request(struct observer *observer,
 
         if (status != FI_WINDOW_OK)
             return (uint32_t)status;
-        /* A successful census leaves its task array to the caller, here as
-         * in every cycle: this loader is long-lived, and a probe that kept
-         * it would grow the guest for as long as probes arrive. */
+        /* The caller owns the task array; this loader is long-lived. */
         free_census(&census);
         return pss_complete ? FI_WINDOW_OK : FI_WINDOW_ERR_INCOMPLETE;
     }
@@ -1540,8 +1386,7 @@ static uint32_t handle_window_request(struct observer *observer,
             if (window == NULL)
                 return FI_WINDOW_ERR_LIMIT;
         } else if (window->uid != request->uid) {
-            /* One measurement belongs to one member UID. Rebinding it would
-             * bill a different member's work to the earlier member's turn. */
+            /* Rebinding would bill one member's work to another's turn. */
             return FI_WINDOW_ERR_IDENTITY;
         }
         return (uint32_t)emit_window_sample(observer, window, 0);
@@ -1843,10 +1688,7 @@ int main(int argc, char **argv)
         if (exercise_lifecycle_events(ring_map_fd, &ring) < 0)
             goto cleanup;
         /* The preflight reads the first line to identify the helper and the
-         * second to learn what this guest can actually measure. The member
-         * window is a separate capability from the lifecycle events: kernels
-         * differ on per-task runtime and on smaps_rollup, and a host must not
-         * advertise a metric this guest will only ever return as missing. */
+         * second for what this guest can measure. */
         capability = probe_window_capability();
         printf("freeinference-guest-observer-v%d\n", FI_OBSERVER_VERSION);
         printf("{\"window\":{\"cpu\":%s,\"storage_io\":%s,\"pss\":%s,"
@@ -1921,9 +1763,8 @@ int main(int argc, char **argv)
         }
         if ((waiters[1].revents & POLLIN) != 0)
             drain_tool_marks(&observer);
-        /* The window census runs on the same thread as the ring drain, so it
-         * is bounded in both tasks and bytes: one wedged proc read must not
-         * hold back the lifecycle events that are the observer's main job. */
+        /* Bounded in tasks and bytes, since it shares the thread with the ring
+         * drain. */
         if ((waiters[2].revents & POLLIN) != 0)
             drain_window_requests(&observer);
         if ((waiters[0].revents & POLLIN) != 0) {

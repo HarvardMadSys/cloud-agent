@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, override
 
+from cloud_agent.ports.mcp import McpConnectionRepository
 from cloud_agent.storage.repositories.mcp._common import McpRepositoryBase
 
 
-class TransportSessionsMixin(McpRepositoryBase):
+class TransportSessionsMixin(McpRepositoryBase, McpConnectionRepository):
     """Open, close and reap transport sessions."""
 
+    @override
     async def open_mcp_transport_session(
         self,
         *,
@@ -24,7 +26,6 @@ class TransportSessionsMixin(McpRepositoryBase):
         config_revision: int,
         authorization_epoch: int,
     ) -> None:
-        """Record one opened session under its opaque handle."""
         async with self._pool.acquire() as conn:
             await conn.execute(
                 """
@@ -53,8 +54,8 @@ class TransportSessionsMixin(McpRepositoryBase):
                 authorization_epoch,
             )
 
+    @override
     async def close_mcp_transport_session(self, *, handle: str) -> bool:
-        """Forget one session. ``False`` when it was already gone."""
         async with self._pool.acquire() as conn:
             deleted = await conn.fetchval(
                 "DELETE FROM agent_mcp_transport_sessions WHERE handle = $1 RETURNING handle",
@@ -62,17 +63,10 @@ class TransportSessionsMixin(McpRepositoryBase):
             )
         return deleted is not None
 
+    @override
     async def reap_mcp_transport_sessions(
         self, *, connection_id: int, member: str, keep_handle: str
     ) -> list[dict[str, Any]]:
-        """Delete every other session this member holds on this connection.
-
-        The design's "explicitly rebuild the protocol session when the owner is
-        superseded" is this: a takeover produces a new key, and the old session
-        -- a socket the platform will never drive again -- is closed and its
-        record removed rather than left for the reaper to find. Returned rather
-        than counted so the caller can close the transports it still holds.
-        """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """

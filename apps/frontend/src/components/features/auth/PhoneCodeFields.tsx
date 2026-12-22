@@ -1,11 +1,7 @@
 'use client';
-// A number and the six-digit code sent to it, adapted from HybridInference
-// components/auth/PhoneAuthForm.tsx and OwnerPhoneCode.tsx. Asking for a code
-// answers the same for every number; the button waits out the cooldown the
-// API returns. Where the deployment configured Turnstile, every code is asked
-// for with a fresh token: this form renders its own challenge, unless the page
-// shares one (sign-up), and either way the spent token is replaced after each
-// request.
+// A number and the six-digit code sent to it; the button waits out the cooldown the API returns.
+// With Turnstile configured, every code needs a fresh token, from this form's own challenge unless
+// the page shares one.
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { sendPhoneCode, type PhonePurpose } from '@/lib/api/accounts';

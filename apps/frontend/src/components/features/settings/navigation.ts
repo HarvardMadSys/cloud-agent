@@ -13,30 +13,21 @@ export const SETTINGS_PATHS = {
   help: '/settings/getting-started',
 } as const;
 
-/** The anchor of the owner's own connections section on the Models page. */
 export const MODEL_CONNECTIONS_ANCHOR = '#settings-connections';
 
-/**
- * Where a link that means "set up your own connection" goes. The anchor opens
- * the section, which is folded where the deployment provides models.
- */
+/** Where a link that means "set up your own connection" goes; the anchor also opens the section. */
 export const MODEL_CONNECTIONS_HREF = `${SETTINGS_PATHS.models}${MODEL_CONNECTIONS_ANCHOR}`;
 
 /**
- * The anchor of the new models on the Models page: it opens the connections
- * section, and once the offers are read the page scrolls to the first
- * connection's offered models (`useNewModelsLanding`).
+ * Opens the connections section and scrolls to the first offered models (`useNewModelsLanding`).
  */
 export const NEW_MODELS_ANCHOR = '#settings-new-models';
 
-/** Where the composer's new-models line sends the owner to add them in Settings. */
 export const NEW_MODELS_HREF = `${SETTINGS_PATHS.models}${NEW_MODELS_ANCHOR}`;
 
 /**
- * What such a link says to a Models page that is already drawn. Followed
- * there, it changes the fragment and nothing else: the page does not remount,
- * and the router's `pushState` fires no `hashchange`, so the address alone
- * would leave a folded section folded.
+ * Tells an already drawn Models page to open the section: the router's `pushState` fires no
+ * `hashchange` and remounts nothing.
  */
 export const MODEL_CONNECTIONS_REQUESTED = 'settings.model-connections.requested';
 

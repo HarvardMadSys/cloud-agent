@@ -24,16 +24,15 @@ describe('admin usage client', () => {
       },
       controller.signal,
     );
-    const path = fetch.mock.calls[0][1];
+    const path = fetch.mock.calls[0][0];
     const url = new URL(path, 'https://agent.example');
     expect(url.pathname).toBe('/admin/agent/usage');
     expect(url.searchParams.get('since')).toBe('2026-09-03T00:00:00.000Z');
     expect(url.searchParams.get('until')).toBe('2026-09-10T00:00:00.000Z');
     expect(url.searchParams.get('user_id')).toBe('person&admin');
     expect(url.searchParams.get('repo')).toBe('org/repo');
-    // An absent filter is omitted rather than sent as an empty selector.
     expect(url.searchParams.has('model')).toBe(false);
     expect(url.searchParams.has('runtime')).toBe(false);
-    expect(fetch.mock.calls[0][2]).toEqual({ signal: controller.signal, cache: 'no-store' });
+    expect(fetch.mock.calls[0][1]).toEqual({ signal: controller.signal, cache: 'no-store' });
   });
 });

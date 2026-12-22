@@ -1,17 +1,9 @@
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
-
-// The sidebar's icon buttons were 24, 28, 32 and 36 px, and the Search
-// tooltip wrote its shortcut as "(Ctrl + K)". Only a browser lays the buttons
-// out and draws the tooltip, so both are checked here.
 
 test.use({ viewport: { width: 1084, height: 685 } });
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test('the sidebar’s icon buttons are one size, and Search shows its shortcut in a keycap', async ({
   page,
@@ -41,11 +33,9 @@ test('the sidebar’s icon buttons are one size, and Search shows its shortcut i
   await expect(tip).toBeVisible();
   await expect(tip.locator('kbd')).toHaveText('Ctrl+K');
   await expect(tip).toHaveText('Search and filter tasks Ctrl+K');
-  // The name is read once; the keys come from aria-keyshortcuts.
   await expect(search).toHaveAccessibleDescription('');
   await expect(search).toHaveAttribute('aria-keyshortcuts', 'Control+K');
 
-  // View options is beside the search field the button opens, at the same size.
   await expect(sidebar.getByRole('button', { name: 'View options', exact: true })).toHaveCount(0);
   await search.click();
   const view = sidebar.getByRole('button', { name: 'View options', exact: true });

@@ -5,23 +5,14 @@ description: >-
   `unlisted` choice. Outputs are runs-on label arrays as
   JSON, for `fromJSON()`.
 
-# Self-hosted is preferred: the persistent pools keep warm builders and caches.
-# GitHub cannot express "this label or that one" in `runs-on`, so a job that
-# asked for a pool with no online runner queued for 24 hours and was cancelled
-# (2026-11-27 to 11-30, when no runner carried `chameleon` or
-# `image-verify-arm64`). This asks first.
-#
-# Listing runners needs the Administration (read) permission, which the
-# workflow token cannot be granted, so `token` is a separate secret. When the
-# API refuses it, every pool falls back to hosted. Without it, nothing can be
-# listed, so each pool takes its `unlisted` choice: the general pool uses the
-# `chameleon` runners (the organization keeps that pool up; without the token
-# 19 of 22 CI jobs went hosted), and the ARM64 pool, which has no runners now,
-# stays hosted. The cost of the general default is that its jobs queue when
-# every `chameleon` runner is down; setting the token restores the fallback.
-#
-# "Online" is the test, not "idle": a busy self-hosted pool is still preferred,
-# because its jobs finish faster than a cold hosted VM would start them.
+# The persistent pools keep warm builders and caches, so they are preferred,
+# busy or not. `runs-on` cannot say "this label or that one", and a job that
+# asks for a pool with no online runner queues for 24 hours, so ask first.
+# Listing runners needs the Administration (read) permission, which the workflow
+# token cannot have, so `token` is a separate secret. When the API refuses it,
+# every pool falls back to hosted. Without it each pool takes its `unlisted`
+# choice: `chameleon` for the general pool, whose jobs then queue when it is
+# down, and hosted for ARM64, which has no runners now.
 
 inputs:
   token:
@@ -46,8 +37,8 @@ runs:
       env:
         POOLS_TOKEN: ${{ inputs.token }}
       with:
-        # The workflow token when no secret is given: it cannot list runners,
-        # and the script never calls the API with it.
+        # The workflow token satisfies the input; the script never calls the API
+        # with it.
         github-token: ${{ inputs.token || github.token }}
         script: |
           const pools = {

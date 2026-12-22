@@ -1,5 +1,3 @@
-// The waits before a stream reconnects: random in the upper half of a ceiling,
-// after any floor the server set with `Retry-After`.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { APIError } from '@/lib/utils/errors';
@@ -18,7 +16,6 @@ describe('reconnectDelay', () => {
     expect(waits.every((wait) => Number.isInteger(wait) && wait >= 5_500 && wait <= 6_000)).toBe(
       true,
     );
-    // Uniform over the range, so tabs that drew together land far apart.
     expect(Math.min(...waits)).toBeLessThan(5_600);
     expect(Math.max(...waits)).toBeGreaterThan(5_900);
   });

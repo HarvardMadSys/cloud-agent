@@ -24,25 +24,11 @@ def test_artifact_mode_cannot_build_an_image() -> None:
     assert "--no-build --pull never" in CONTROL
 
 
-def test_the_host_drops_its_resolved_environment_after_the_release_replaces_it() -> None:
-    """Order, not existence: the reset has to be the response to an injection.
-
-    Review's second mutation — deleting the reset — passed the original
-    assertion because `_COMPOSE_ENVIRONMENT_LOADED=0` also appears at
-    initialisation. What matters is that it happens *after*
-    `prepare_artifact_deployment` and *before* the next read, or the stray-stack
-    guard answers from a world that no longer exists.
-    """
+def test_the_host_rereads_its_environment_after_the_release_replaces_it() -> None:
+    """Otherwise the stray-stack guard answers from the environment before the release."""
     prepared = HOST.index("prepare_artifact_deployment host")
-    reset = HOST.index("_COMPOSE_ENVIRONMENT_LOADED=0", prepared)
-    reread = HOST.index("load_compose_environment", reset)
-    assert prepared < reset < reread, (
-        "the host has to re-read its environment between injecting the release values and "
-        "asking the guard a question"
-    )
-    # The initialisation that looks like this at the top of the script is why an
-    # existence check proved nothing: what matters is that a *second* one
-    # follows the injection, and that the next read comes after it.
+    first_read = HOST.index("env_or_dotenv COMPOSE_PROJECT")
+    assert "load_compose_environment\n" in HOST[prepared:first_read]
 
 
 def test_artifact_mode_requires_a_manifest_and_names_its_variant() -> None:

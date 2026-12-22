@@ -28,7 +28,6 @@ describe('invitation token hand-off', () => {
     expect(window.localStorage.length).toBe(0);
     expect(readInvitationToken(1_000 + INVITATION_STASH_MAX_AGE_MS)).toBe(TOKEN);
     expect(readInvitationToken(1_001 + INVITATION_STASH_MAX_AGE_MS)).toBeNull();
-    // An expired entry is removed, not just ignored.
     expect(readInvitationToken(1_000)).toBeNull();
   });
 

@@ -6,7 +6,6 @@
 #   make lint UV_RUN="uv run --active"
 UV_RUN ?= uv run
 PYTHON_VERSION ?= 3.12
-# Match CI's execution mode; use PYTEST_WORKERS=0 for a serial debugging run.
 PYTEST_WORKERS ?= 4
 
 RESET := \033[0m
@@ -65,11 +64,9 @@ test-all:  ## Run all tests except external (includes db-dependent)
 
 check: format lint typecheck test  ## Format, lint, type-check, and test — the gate every task must pass
 
-# Warnings are errors, and --keep-going reports every one instead of stopping
-# at the first. conf.py builds each translation into docs/build/html/<code>/
-# from this one invocation, so this produces the whole published tree;
-# DOCS_LANGUAGES="en:English" builds English alone. CI's Docs Build job runs
-# docs-verify, which starts with this target.
+# Warnings are errors, and --keep-going reports all of them. conf.py builds
+# every translation from this one invocation; DOCS_LANGUAGES="en:English" builds
+# English alone.
 docs:  ## Build the developer documentation (every language) into docs/build/html
 	$(UV_RUN) sphinx-build -b html -W --keep-going docs/developer docs/build/html
 	@echo "$(GREEN)OK Docs built: docs/build/html/index.html$(RESET)"
@@ -90,9 +87,8 @@ docs-lang:  ## Build one translated language into docs/build/html-$(DOCS_LANG)
 		docs/developer docs/build/html-$(DOCS_LANG)
 	@echo "$(GREEN)OK Docs built: docs/build/html-$(DOCS_LANG)/index.html$(RESET)"
 
-# A translation never fails loudly: Sphinx falls back to English for any string
-# it cannot translate, so a stale catalog builds clean under -W and reads as
-# English. The checker is what notices.
+# Sphinx silently falls back to English for a string it cannot translate, so
+# only the checker notices a stale catalog.
 docs-verify: docs docs-gettext  ## Build the site and check every translation still applies
 	$(UV_RUN) python scripts/check_docs_translations.py docs/build/html docs/developer/locale \
 		--gettext-dir docs/gettext

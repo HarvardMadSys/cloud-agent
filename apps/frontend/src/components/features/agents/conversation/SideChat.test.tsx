@@ -92,7 +92,6 @@ const anchor = jobRow({
   revision: 1,
   thread_revision: 1,
   current_attempt_id: null,
-  metadata: null,
   detail: null,
 });
 const copied: AgentJobApi = {
@@ -121,12 +120,7 @@ const sideTab: SideChatTab = { id: 'side-chat-1', number: 1 };
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(uploadAttachment).mockImplementation(async (file, path) => ({
-    id: 42,
-    path: path ?? file.name,
-    size_bytes: file.size,
-    content_type: file.type,
-  }));
+  vi.mocked(uploadAttachment).mockImplementation(async () => ({ id: 42 }));
   vi.mocked(deleteAttachment).mockResolvedValue(undefined);
   vi.mocked(listThreadQuestions).mockResolvedValue({
     questions: [],
@@ -206,7 +200,7 @@ beforeEach(() => {
         ? { ...job, state: 'cancelled', conversation_state: 'failed', native_state: 'lost' }
         : job,
     );
-    return { id, state: 'cancelled', cancel_requested: true };
+    return { id };
   });
 });
 afterEach(() => {
@@ -278,7 +272,7 @@ describe('Side Chat', () => {
     });
     expect(submitThreadMessage).not.toHaveBeenCalled();
     await act(async () => {
-      resolveUpload({ id: 42, path: file.name, size_bytes: file.size, content_type: file.type });
+      resolveUpload({ id: 42 });
     });
     expect(screen.getByRole('button', { name: 'Send side chat message' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
@@ -435,7 +429,7 @@ describe('Side Chat', () => {
         attempt_id: 12,
         questions: [],
       });
-      return { accepted: true, reason: null };
+      return { accepted: true };
     });
     render(<SideChat {...props()} />);
     await send();

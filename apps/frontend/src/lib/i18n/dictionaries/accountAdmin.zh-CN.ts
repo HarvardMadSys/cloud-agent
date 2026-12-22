@@ -1,6 +1,3 @@
-// The Chinese for `./accountAdmin.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { accountAdminEn } from './accountAdmin';
 
 export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {

@@ -12,13 +12,9 @@
   position: relative;
 }
 
-/* The window faces the visitor. It is drawn with no perspective above it:
-   Chromium once painted a window flat but hit-tested it as if in perspective,
-   so a click on its tabs landed on the conversation. */
+/* No perspective above it: Chromium once hit-tested a flat-painted window as if in perspective, so
+   a click on its tabs landed on the conversation. */
 .rig {
-  --rx: 0deg;
-  --ry: 0deg;
-  --rz: 0deg;
   --mx: 0deg;
   --my: 0deg;
   --ex: 0deg;
@@ -26,8 +22,7 @@
   position: relative;
   width: 100%;
   transform-style: preserve-3d;
-  transform: translateY(var(--ty)) rotateX(calc(var(--rx) + var(--my) + var(--ex)))
-    rotateY(calc(var(--ry) + var(--mx))) rotateZ(var(--rz));
+  transform: translateY(var(--ty)) rotateX(calc(var(--my) + var(--ex))) rotateY(var(--mx));
 }
 
 .shadow {
@@ -545,7 +540,6 @@
   margin-bottom: 12px;
 }
 
-/* The tilted card the app draws behind a portrait. */
 .portrait::before {
   position: absolute;
   inset: -3px;
@@ -556,7 +550,6 @@
   transform: rotate(-6deg);
 }
 
-/* The habitat takes the colour of the leading work area: testing. */
 .portraitTile {
   position: absolute;
   inset: 0;
@@ -682,7 +675,7 @@
 
 /* ---------- the conversation ---------- */
 
-/* Moved up by `useFollowLatest` so the newest line stays in view. */
+/* Moved up by `useFollowLatest`. */
 .thread {
   position: relative;
   display: flex;
@@ -716,7 +709,6 @@
   transform: none;
 }
 
-/* Under the tool calls while the agent is at work; gone, with its room, once it is done. */
 .worked {
   display: inline-flex;
   height: 20px;
@@ -763,14 +755,12 @@
   font-size: 12px;
 }
 
-/* A rewritten prompt's section labels. */
 .message b,
 .typed b {
   font-weight: 600;
 }
 
-/* A call takes its place in the list when it starts, so what the agent is
-   doing now is always the last line. */
+/* A call takes its place only when it starts, so the newest is always the last line. */
 .step {
   display: none;
   max-width: 100%;
@@ -784,7 +774,6 @@
   animation: rise 0.35s var(--ease-out) both;
 }
 
-/* One tool call: its icon, the tool, what it was called on, and what came back. */
 .stepChip {
   display: inline-flex;
   max-width: 100%;
@@ -854,7 +843,6 @@
   animation: rise 0.25s ease both;
 }
 
-/* What a tool call was given: the rule a memory_save keeps. */
 .stepNote {
   margin-left: 8px;
   padding: 3px 9px;
@@ -938,7 +926,6 @@
   font-weight: 500;
 }
 
-/* The agent's turn after it is asked for a pull request: at work, then done. */
 .opened {
   display: grid;
   font-size: 12.5px;
@@ -1108,7 +1095,6 @@
     color 0.2s ease;
 }
 
-/* A choice in the bar: what is chosen, and the mark that it opens a list. */
 .pill {
   display: inline-flex;
   min-width: 0;
@@ -1422,7 +1408,6 @@ button.tab:hover {
   color: rgb(var(--ui-foreground));
 }
 
-/* No files yet, no count: the tab is its name alone. */
 .tabCount[data-on='false'] {
   display: none;
 }
@@ -1473,7 +1458,7 @@ button.tab:hover {
   opacity: 1;
 }
 
-/* Inside the window's clipped edges, where an outer ring would be cut off. */
+/* An outer ring would be cut off by the window's clipped edges. */
 .panes > .pane:focus-visible {
   outline-offset: -2px;
 }
@@ -1528,7 +1513,6 @@ button.tab:hover {
   color: #8a8a8a;
 }
 
-/* The Git view: the repository and its branch, the view's own tabs, then the files. */
 .gitHead {
   display: flex;
   flex: none;
@@ -1896,8 +1880,6 @@ button.tab:hover {
 
 /* ---------- the controls under the window ---------- */
 
-/* The features the examples show, as one segmented control: choosing one plays
-   its example. */
 .features {
   display: inline-flex;
   flex-shrink: 0;
@@ -1933,7 +1915,6 @@ button.tab:hover {
   font-weight: 500;
 }
 
-/* A step is a line and its name. The line is the step's share of the task. */
 .flowStep {
   display: flex;
   min-width: 0;

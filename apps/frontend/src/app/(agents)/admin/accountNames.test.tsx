@@ -59,7 +59,6 @@ describe('AccountName (#1719)', () => {
         <AccountName id="01GONE" />
       </>,
     );
-    // The id shows until the name is known; an `admin:` actor without its prefix.
     expect(screen.getAllByText('01ALICE')).toHaveLength(2);
     await waitFor(() =>
       expect(screen.getAllByRole('link', { name: 'alice@example.edu' })).toHaveLength(2),
@@ -69,7 +68,6 @@ describe('AccountName (#1719)', () => {
     const [link] = screen.getAllByRole('link', { name: 'alice@example.edu' });
     expect(link).toHaveAttribute('href', '/admin/users/01ALICE');
     expect(link).not.toHaveAttribute('title');
-    // An id with no account keeps showing the id, which opens its card.
     expect(screen.getByRole('button', { name: '01GONE' })).toBeInTheDocument();
   });
 
@@ -117,7 +115,6 @@ describe('the identity element', () => {
     expect(named).toHaveAttribute('href', '/admin/users/01NAMED');
     expect(screen.getByRole('link', { name: 'grace' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '+1 555 0100' })).toBeInTheDocument();
-    // Nothing to name it by: Unnamed user, and the end of its id, never the start.
     expect(screen.getByRole('link', { name: 'Unnamed user …5G8W9Y' })).toHaveAttribute(
       'href',
       `/admin/users/${ADA}`,
@@ -190,23 +187,19 @@ describe('the identity element', () => {
     const name = screen.getByRole('button', { name: 'Ada …5G8W9Y' });
 
     fireEvent.focus(name);
-    // Enter and Space on a focused button are its click.
     fireEvent.click(name);
 
     expect(screen.getByRole('group', { name: 'About Ada' })).toBeInTheDocument();
     expect(name).toHaveAttribute('aria-expanded', 'true');
-    // The next click closes it.
     fireEvent.click(name);
     expect(screen.queryByRole('group')).not.toBeInTheDocument();
   });
 });
 
-/** An account the page has read, so the name needs no lookup and renders at once. */
 function listed(...accounts: AccountEntry[]) {
   act(() => rememberAccounts(accounts));
 }
 
-/** The element around a name, which the pointer enters and leaves. */
 function element(name: string): HTMLElement {
   return screen.getByRole('link', { name }).parentElement as HTMLElement;
 }
@@ -240,7 +233,6 @@ describe('the card and the pointer', () => {
     wait(1);
     expect(screen.getByRole('group', { name: 'About ada@example.edu' })).toHaveTextContent(ADA);
 
-    // The pointer has a moment to reach the card before it closes.
     fireEvent.pointerLeave(name, { pointerType: 'mouse' });
     wait(CLOSE_DELAY_MS - 1);
     expect(screen.getByRole('group')).toBeInTheDocument();
@@ -303,7 +295,6 @@ describe('the card and the pointer', () => {
 
     expect(screen.queryByRole('group')).not.toBeInTheDocument();
     expect(search).toHaveFocus();
-    // The key closed the card and nothing else.
     expect(page).not.toHaveBeenCalled();
     fireEvent.keyDown(search, { key: 'Escape' });
     expect(page).toHaveBeenCalledTimes(1);
@@ -320,7 +311,6 @@ describe('the card and the pointer', () => {
     fireEvent.pointerDown(name, { pointerType: 'mouse' });
     fireEvent.focus(name);
     fireEvent.click(name);
-    // Nor does the pointer leaving close a card a click holds open.
     fireEvent.pointerLeave(name.parentElement as HTMLElement, { pointerType: 'mouse' });
     wait(CLOSE_DELAY_MS);
 
@@ -384,7 +374,6 @@ describe('the card on touch', () => {
 
     expect(screen.getByRole('group', { name: 'About ada@example.edu' })).toHaveTextContent(ADA);
     expect(initial).toHaveAttribute('aria-expanded', 'true');
-    // A second tap closes it, and so does a tap anywhere else.
     fireEvent.click(initial);
     expect(screen.queryByRole('group')).not.toBeInTheDocument();
     fireEvent.click(initial);

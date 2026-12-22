@@ -8,14 +8,13 @@ interface NewTaskDraft {
   task: string;
   repo: string;
   /**
-   * The mode the owner switched to. Missing when they did not, and the
-   * composer follows their default model's source.
+   * The mode the owner switched to; without one the composer follows their default model's source.
    */
   mode?: ComposerMode;
   runtime: string;
   /**
-   * The model the owner picked in this composer, or empty. Never the model
-   * shown: one the server filled in is resolved again on the next visit.
+   * The model the owner picked, or empty. Never one the server filled in: that is resolved again on
+   * the next visit.
    */
   chosenModel: string;
   /** The connection `chosenModel` was picked from, or empty: a pick that cannot run. */
@@ -26,7 +25,7 @@ interface NewTaskDraft {
 }
 
 /** What a task that can take no more messages hands the New task that continues it. */
-export interface CarriedTask {
+interface CarriedTask {
   repo: string;
   runtime: string;
   chosenModel: string;
@@ -36,12 +35,10 @@ export interface CarriedTask {
 }
 
 /**
- * Put a task's repository, branch, agent, model and reasoning level in New
- * task's saved draft, for the next visit to open with. The owner's unsent
- * text and plugins stay; the mode follows the carried model's source.
+ * Put a task's settings in New task's saved draft, for the next visit to open with. The owner's
+ * unsent text and plugins stay.
  */
 export function carryIntoNewTask(userId: string, carried: CarriedTask): void {
-  // `TaskComposer`'s own draft, which it reads with `readNewTaskDraft`.
   updateStoredComposerDraft(userId, 'new-task', (saved) => {
     const kept = readNewTaskDraft(saved);
     return JSON.stringify({ task: kept?.task ?? '', plugins: kept?.plugins ?? [], ...carried });

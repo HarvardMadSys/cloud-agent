@@ -53,7 +53,6 @@ from cloud_agent_shared.operation_profiling import (
     ControlState,
     ProfilingRun,
     budget_state,
-    install_policy_provider,
     parse_run,
     policy_store,
     profile_mode,
@@ -97,22 +96,6 @@ def _instance_id() -> str:
     except OSError:  # pragma: no cover - hostname lookup is effectively local
         host = "unknown-host"
     return f"runner:{host}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
-
-
-class PolicyProvider:
-    """Serves the collector from this process's policy store.
-
-    Installed once, at startup. The store is what actually holds the state; this
-    exists so the collector has one seam it reads through rather than importing
-    the host agent's transport.
-    """
-
-    def snapshot(self) -> ControlState:
-        """Return the configuration this process last applied."""
-        published = policy_store().published()
-        if published is None:
-            return ControlState(mode=MODE_ADMIN)
-        return published.state
 
 
 class ProfilingPolicySync:
@@ -166,17 +149,6 @@ class ProfilingPolicySync:
         self._client = keepalive_client(timeout=REQUEST_TIMEOUT_S)
 
     # -- lifecycle ---------------------------------------------------------
-
-    def install(self) -> None:
-        """Make this process's collector read through the policy store.
-
-        Called before the loop starts, so there is no window in which the
-        collector is live but ungoverned. Until the first answer arrives the
-        store holds nothing, which reads as "not collecting" -- the safe
-        direction, and the one that makes a restart a Stop rather than a
-        continuation.
-        """
-        install_policy_provider(PolicyProvider())
 
     def start(self) -> None:
         """Start the background loop."""
@@ -310,10 +282,9 @@ class ProfilingPolicySync:
             run=parsed,
             stop_reason="" if parsed is not None else "stopped",
         )
-        published = policy_store().publish(offered, run=parsed)
-        applied = published.state
+        applied = policy_store().publish(offered)
         refused = applied is not offered
-        run_id = published.run.run_id if published.run is not None else None
+        run_id = applied.run.run_id if applied.run is not None else None
         with self._lock:
             previous_run = self._applied_run_id
             previous_revision = self._applied_revision
@@ -443,6 +414,5 @@ __all__ = [
     "JITTER_FRACTION",
     "REQUEST_TIMEOUT_S",
     "SANDBOX_MANAGER_PUSH_ATTEMPTS",
-    "PolicyProvider",
     "ProfilingPolicySync",
 ]

@@ -7,7 +7,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime  # noqa: TC003 -- public dataclass type introspection
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any
 
 from .clock import clock
 from .schema import (
@@ -33,13 +33,7 @@ class AdmissionInstance:
 
 @dataclass(frozen=True)
 class RunManifest:
-    """The canonical immutable identity of one profiling experiment.
-
-    The object owns the normalized vocabulary shared by local selection,
-    handoffs, records, and catalogue registration. Its nested values are
-    immutable too: callers cannot mutate a target or admission after a
-    measurement has retained the manifest.
-    """
+    """The immutable identity of one profiling experiment, its nested values included."""
 
     run_id: str
     operations: frozenset[str]
@@ -99,17 +93,9 @@ class RunManifest:
 
 @dataclass(frozen=True)
 class ProfilingRun:
-    """A manifest plus the process-local deadline that enforces it.
+    """A manifest plus the monotonic deadline that enforces its expiry in this process.
 
-    ``deadline_mono`` is derived from ``manifest.expires_at`` when the descriptor is
-    first read, so a process restart or a wall-clock jump cannot extend a run.
-
-    The manifest's absolute expiry is the configured instant itself, and it is a different
-    value from ``deadline_mono`` in every way that matters downstream: it is
-    what the experiment *is*, so a stored manifest is identified by it, while
-    the monotonic deadline is what this process enforces locally. A consumer
-    handed the monotonic form and asked to re-derive a wall clock would be
-    reconstructing the configuration from a measurement of it.
+    Derived once, so a wall-clock jump cannot extend a run.
     """
 
     manifest: RunManifest
@@ -135,52 +121,19 @@ class ProfilingRun:
         """Return whether the run has no time or sample limit."""
         return self.manifest.continuous
 
-    @property
-    def target(self) -> Mapping[str, str]:
-        """Return the immutable target mapping."""
-        return self.manifest.target
-
-    @property
-    def config_version(self) -> int:
-        """Return the immutable manifest version."""
-        return self.manifest.config_version
-
-    @property
-    def admission_instances(self) -> tuple[AdmissionInstance, ...]:
-        """Return the immutable admission instances."""
-        return self.manifest.admission_instances
-
-    @property
-    def source(self) -> str:
-        """Return the control source that rooted the run."""
-        return self.manifest.source
-
 
 @dataclass(frozen=True)
 class ControlState:
     """The collection configuration a control source is currently stating.
 
-    ``config_version`` is the only ordering this feature has, and it is the
-    order a *configuration* moved in: Start, Stop and the next Start each
-    advance it, and a snapshot carrying a lower version than the one already
-    applied is refused rather than applied. That is the whole of the
-    anti-rollback rule -- a delayed or reordered answer from the control plane
-    must not put a stopped experiment back into force.
-
-    It is deliberately not the run's own ``config_version`` (that one says which
-    immutable manifest this is) and not a lease counter: there is no lease here.
-    A host that cannot reach the control plane keeps the last configuration it
-    was given and stops selecting when that experiment's own ``expires_at``
-    passes. A process whose own read of the control source fails -- the control
-    plane's loop, or an installed provider that raises -- withdraws the run
-    instead, through :meth:`RuntimePolicyStore.suspend`.
+    ``config_version`` orders configurations (each Start and Stop advances it),
+    unlike the run's own ``config_version``, which names its manifest.
     """
 
     mode: str = MODE_DISABLED
     config_version: int = 0
     run: ProfilingRun | None = None
-    #: Why there is no run, when there is none. Purely informational: it is what
-    #: the page shows, never something the collector branches on.
+    #: Why there is no run; shown on the Admin page, never branched on.
     stop_reason: str = ""
 
 
@@ -195,8 +148,7 @@ class _SpanRecord:
     parent_span_id: str | None = None
     duration_us: int | None = None
     outcome: str = "ok"
-    #: The run's deadline landed inside this interval, so its duration is a
-    #: floor rather than the time the work really took.
+    #: The run's deadline landed inside this interval, so its duration is a floor.
     truncated: bool = False
     attributes: dict[str, Any] = field(default_factory=dict)
 
@@ -225,92 +177,52 @@ class Measurement:
     """Mutable timing state for one selected root operation."""
 
     operation: str
-    #: The exact immutable experiment snapshot that selected this measurement.
-    #: It is retained once, rather than unpacked into parallel ``run_*`` fields.
     run_manifest: RunManifest
     measurement_id: str
     started_mono_ns: int
-    #: The experiment's own monotonic deadline, and the only thing that ends
-    #: this measurement. There is no lease: a Stop stops *selecting* new
-    #: operations, and an operation that already started runs to its own
-    #: boundary and is delivered. What bounds a node that never hears the Stop
-    #: is this instant, derived from the run's configured expiry.
     deadline_mono: float
-    #: The configuration version this measurement was selected under. It travels
-    #: with the selection so a child or a sandbox manager can check that the selection it
-    #: was handed belongs to the configuration they hold, and so a record says
-    #: which version of the switch produced it.
     control_revision: int = 0
-    #: Producer that rooted this operation: the runner for an attempt startup,
-    #: the control plane for a file or terminal request. It names the record's
-    #: owner and the source of its local milestones. Declared among the
-    #: defaulted fields because :func:`start_operation` sets it by keyword.
+    #: Producer that rooted this operation and owns its record.
     producer: str = DEFAULT_PRODUCER
     producer_instance_id: str = PRODUCER_INSTANCE_ID
     clock_domain_id: str = CLOCK_DOMAIN_ID
-    #: How far these boundaries reach. Empty means the root never stated it,
-    #: and the record then claims no coverage rather than assuming the widest.
+    #: How far these boundaries reach; empty claims no coverage.
     coverage_scope: str = ""
     facts: dict[str, Any] = field(default_factory=dict)
     spans: list[_SpanRecord] = field(default_factory=list)
     marks: list[tuple[str, int]] = field(default_factory=list)
     ordinals: dict[str, int] = field(default_factory=dict)
     stack: list[str] = field(default_factory=list)
-    #: Span ids come from a counter, not from the number of closed spans: a
-    #: nested span closes first, so counting appends handed two live spans the
-    #: same id and made a child its own parent.
+    #: Span ids come from a counter: a nested span closes first, so counting closed spans repeats
+    #: ids.
     span_counter: int = 0
     dropped_spans: int = 0
-    #: Offset of the closing boundary. Without it the stage that was running
-    #: when the measurement ended had no duration at all -- which is precisely
-    #: the stage a slow startup is sitting in.
+    #: Offset of the closing boundary, which gives the last stage its duration.
     ended_offset_us: int | None = None
-    #: Whether the authoritative target check ran. A scoped run refuses to
-    #: report a measurement that never proved it matched.
+    #: Whether the authoritative target check ran.
     bound: bool = False
-    #: Sub-stage durations reported by another producer, keyed by the local
-    #: stage they belong to. They carry no offset because a different process
-    #: has a different monotonic clock domain; only durations travel.
+    #: Sub-stage durations another producer reported, by local stage; no offsets cross clock
+    #: domains.
     remote_stages: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
-    #: Producers that sent durations this record accepted. Not the same as
-    #: having answered a call: durations attach to a stage, so a producer whose
-    #: timings landed on a stage no mark produced contributed nothing to the
-    #: timeline even though it collected.
+    #: Producers whose durations reached the timeline.
     contributors: set[str] = field(default_factory=set)
-    #: Producers that answered for a call on this record, whether or not their
-    #: durations reached the timeline.
+    #: Producers that answered a call on this record, timings or not.
     answered_by: set[str] = field(default_factory=set)
-    #: (producer, call id, local stage) fragments this path asked for. Keyed by
-    #: call rather than by stage so a retry is a second fragment that must be
-    #: accounted for, and so an unanswered call cannot be hidden by a later one
-    #: to the same stage.
+    #: (producer, call id, local stage) fragments this path asked for; a retry is a second one.
     expected_fragments: set[tuple[str, str, str]] = field(default_factory=set)
-    #: (producer, call id) answers this path received. An answer says the
-    #: producer finished collecting for that call -- which is not the same as
-    #: having timed something: a legitimately skipped stage answers with no
-    #: stages at all, and that is a complete fragment, not a missing one.
+    #: (producer, call id) answers received, one with no stages included.
     answered_fragments: set[tuple[str, str]] = field(default_factory=set)
-    #: Mints the call ids that make retries distinct fragments.
     call_counter: int = 0
-    #: Set when any interval in this record ended at a deadline rather than
-    #: when its work finished -- locally or in another process.
+    #: An interval in this record ended at a deadline, here or in another process.
     truncated: bool = False
-    #: (producer, call id) fragments that answered but were cut short by their
-    #: own deadline, so the record can name what it is missing rather than
-    #: only being short.
+    #: (producer, call id) fragments that answered but were cut short.
     truncated_fragments: set[tuple[str, str]] = field(default_factory=set)
-    #: Set once the run's deadline passed with collecting still open.
+    #: The run's deadline passed with collecting still open.
     expired: bool = False
-    #: Set by :func:`finalize` when the end boundary and completeness are
-    #: frozen. After this, no report about the measurement re-reads the clock.
+    #: Set by :func:`finalize`; no later report re-reads the clock.
     frozen: bool = False
-    #: The outcome frozen with the boundary, so ``finish`` cannot change it.
     frozen_outcome: str = ""
-    #: The completeness frozen with the boundary, so a response and the record
-    #: it describes cannot disagree.
     frozen_complete: bool = False
-    #: The immutable payload built from the frozen boundary. Log, JSONL, HTTP
-    #: delivery, and in-process storage all reuse these exact values.
     frozen_payload: dict[str, Any] | None = None
     frozen_failure_stage: str | None = None
     #: The budget slot is held from selection and returned by `discard`.
@@ -323,18 +235,12 @@ class Measurement:
         """Return the retained manifest's run id."""
         return self.run_manifest.run_id
 
-    def offset_us(self, mono_ns: int | None = None) -> int:
+    def offset_us(self) -> int:
         """Return microseconds since this measurement started."""
-        now = clock().monotonic_ns() if mono_ns is None else mono_ns
-        return (now - self.started_mono_ns) // 1000
+        return (clock().monotonic_ns() - self.started_mono_ns) // 1000
 
     def past_deadline(self) -> bool:
-        """Return whether the experiment has ended while this measurement is open.
-
-        A measurement that outlives its run is closed at the deadline rather
-        than at the moment somebody noticed, so a partial record never reports
-        time the experiment was not collecting for.
-        """
+        """Return whether the experiment has ended while this measurement is open."""
         if clock().monotonic() > self.deadline_mono:
             self.expired = True
             return True
@@ -345,21 +251,5 @@ class Measurement:
         return int(self.deadline_mono * 1_000_000) - self.started_mono_ns // 1000
 
 
-class _NullSpan:
-    """Shared no-op context manager, so the off path allocates nothing."""
-
-    __slots__ = ()
-
-    def __enter__(self) -> None:
-        """Enter a span that records nothing."""
-        return None
-
-    def __exit__(self, *exc_info: object) -> Literal[False]:
-        """Leave without suppressing the exception."""
-        return False
-
-
-_NULL_SPAN = _NullSpan()
-
-
-_EMPTY_SPAN: AbstractContextManager[None] = nullcontext()
+#: Shared, so the off path allocates nothing.
+_NULL_SPAN: AbstractContextManager[None] = nullcontext()

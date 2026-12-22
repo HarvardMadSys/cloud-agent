@@ -11,10 +11,10 @@ describe('the account a tab shows', () => {
   it('names the pinned account on every request and nothing when none is pinned', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}'));
     vi.stubGlobal('fetch', fetchMock);
-    await fetchWithAuth('/api', '/v1/x', { headers: { 'Content-Type': 'application/json' } });
+    await fetchWithAuth('/v1/x', { headers: { 'Content-Type': 'application/json' } });
     expect(fetchMock.mock.calls[0][1].headers).toEqual({ 'Content-Type': 'application/json' });
     pinAccount('acct-1');
-    await fetchWithAuth('/api', '/v1/x', { headers: { 'Content-Type': 'application/json' } });
+    await fetchWithAuth('/v1/x', { headers: { 'Content-Type': 'application/json' } });
     const headers = new Headers(fetchMock.mock.calls[1][1].headers);
     expect(headers.get('X-Agent-Account')).toBe('acct-1');
     expect(headers.get('Content-Type')).toBe('application/json');
@@ -28,7 +28,7 @@ describe('the account a tab shows', () => {
     const heard = vi.fn();
     window.addEventListener(ACCOUNT_SWITCHED_EVENT, heard);
     pinAccount('acct-1');
-    const response = await fetchWithAuth('/api', '/v1/x');
+    const response = await fetchWithAuth('/v1/x');
     window.removeEventListener(ACCOUNT_SWITCHED_EVENT, heard);
     expect(response.status).toBe(409);
     expect(heard).toHaveBeenCalledTimes(1);

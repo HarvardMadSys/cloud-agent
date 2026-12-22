@@ -1,8 +1,6 @@
 """An in-memory stand-in for the storage layer the agent-jobs API tests run on.
 
-Moved out of ``tests/servers/test_agent_jobs_api.py`` (#809), so the route
-tests that share it import support code rather than another test module. The
-store's own concurrency semantics are pinned by the ``dbtest`` suite.
+The store's concurrency semantics are pinned by the ``dbtest`` suite.
 """
 
 from __future__ import annotations
@@ -74,10 +72,8 @@ def _goal_row(
 class FakeGoalWakeups:
     """The durable scheduling queue, as the owner-facing writes touch it.
 
-    Consumption has its own unit tests (``tests/unit/test_goal_controller.py``)
-    with a store that models the lease and the decision; here the queue only has
-    to record what an accepted write owes, so that a route test can assert the
-    obligation was written in the same breath as the goal.
+    It only records what an accepted write owes; consumption has its own tests
+    (``tests/unit/test_goal_controller.py``).
     """
 
     def __init__(self, store: FakeStorage) -> None:
@@ -139,13 +135,7 @@ class FakeGoalWakeups:
 
 
 class FakeGoals:
-    """The conversation goal, as the owner routes reach for it.
-
-    Stateful and rule-faithful on purpose: what these routes *are* is the rules
-    about identity, revision and state that the Postgres repository applies, so
-    a fake that returned a fixed row would make every case pass and prove
-    nothing. The rules below are the repository's, restated for one process.
-    """
+    """The conversation goal, with the Postgres repository's rules restated for one process."""
 
     def __init__(self, store: FakeStorage) -> None:
         self._store = store
@@ -170,8 +160,8 @@ class FakeGoals:
     async def get_thread_goal_state(self, *, user_id: str, thread_id: str) -> dict[str, Any] | None:
         """The goal and its control version, or ``None`` for a foreign thread.
 
-        The revision is answered even with no goal, because it is what the next
-        write's ``expected_revision`` is compared against.
+        The revision is answered even with no goal: the next write compares
+        against it.
         """
         if not self._owned(thread_id, user_id):
             return None
@@ -208,9 +198,8 @@ class FakeGoals:
         if expected_revision is not None and expected_revision != revision:
             raise GoalConflict("This goal changed since you read it. Reload and try again.")
         objective_changed = current is None or current["objective"] != goal.objective
-        # A goal that had finished is authorized again, even in identical words:
-        # the last authorization was spent, so reusing its identity would let an
-        # old report look current.
+        # A finished goal is authorized again, even in identical words, or an
+        # old report would look current.
         reauthorized = current is not None and current["state"] == "complete"
         restart = objective_changed or current is None or current["state"] != "paused"
         minted = objective_changed or reauthorized
@@ -224,18 +213,15 @@ class FakeGoals:
             ),
             "completion_basis": None,
             "completed_by_job_id": None,
-            # Every accepted write moves the control version, even one that
-            # only changed the cap.
             "revision": revision + 1,
-            # The real store's tri-state: a request that says nothing about the
-            # bound leaves the goal's own alone, and only an explicit ``null``
-            # lifts it. Reading the field directly would clear it every time.
+            # As the store: omitted leaves the bound alone, an explicit ``null``
+            # lifts it.
             "max_rounds": (
                 goal.max_rounds
                 if goal.states_max_rounds or current is None
                 else current["max_rounds"]
             ),
-            # Rounds belong to the identity, so a minted one starts from zero.
+            # Rounds belong to the identity.
             "rounds_used": 0 if minted else current["rounds_used"],
             "created_at": (current or {}).get("created_at"),
             "updated_at": None,
@@ -287,9 +273,7 @@ class FakeGoals:
         current = self._goal(thread_id)
         if current is None or current["revision"] != revision or current["state"] != "paused":
             return None
-        # The real store's rule, modelled here because the API test has to be
-        # able to observe it: a bound the goal has already reached is released
-        # by the owner's own resume, and a bound it has not reached is kept.
+        # As the store: the owner's resume releases a bound already reached.
         bound = current.get("max_rounds")
         spent = bound is not None and int(current.get("rounds_used") or 0) >= bound
         written = {
@@ -325,8 +309,7 @@ class FakeGoals:
         if self._goal(thread_id) is None:
             return False
         del self._store.thread_goals[thread_id]
-        # The version keeps moving: the next write compares against the revision
-        # clear left behind, not the one before it.
+        # Clearing moves the version too.
         self._store.goal_revisions[thread_id] = self._store.goal_revisions.get(thread_id, 0) + 1
         self._cancel_queued_rounds(thread_id)
         self._store.goal_wakeups.invalidate(thread_id, "goal cleared")
@@ -353,16 +336,14 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.messages: list[dict[str, Any]] = []
         self.archived_threads: dict[str, datetime] = {}
         self.pinned_threads: dict[str, datetime] = {}
-        #: The conversation-level goal, exactly as ``agent_threads`` holds it,
-        #: and the control version that outlives a cleared one.
+        #: The goal as ``agent_threads`` holds it, and the control version that
+        #: outlives a cleared one.
         self.thread_goals: dict[str, dict[str, Any]] = {}
         self.goal_revisions: dict[str, int] = {}
-        #: Which owner each conversation belongs to, the way
-        #: ``agent_threads.user_id`` scopes every goal read and write.
+        #: Which owner each conversation belongs to.
         self.thread_owners: dict[str, str] = {}
-        #: How many messages a person has sent each conversation, as
-        #: ``agent_threads.user_input_seq`` counts them. Every turn is stamped
-        #: with it as it is written; only a person's turn moves it.
+        #: ``agent_threads.user_input_seq``: messages a person sent. Every turn
+        #: is stamped with it; only a person's turn moves it.
         self.thread_input_seqs: dict[str, int] = {}
         self.goal_wakeups = FakeGoalWakeups(self)
         self.goals = FakeGoals(self)
@@ -382,12 +363,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self.mcp_connections: dict[int, dict[str, Any]] = {}
         self.mcp_capabilities: dict[int, dict[str, Any]] = {}
         self.mcp_bindings: dict[str, list[dict[str, Any]]] = {}
-        #: The owner's pinned default model, keyed by owner. There is no
-        #: last-used half here: it is derived from ``self.jobs``, exactly as the
-        #: repository derives it from the newest turn.
         self.session_forks: dict[str, dict[str, Any]] = {}
-        #: The owner's waiting messages, and each thread's two queue facts, the
-        #: way ``agent_pending_messages`` and ``agent_threads`` hold them.
+        #: The owner's waiting messages, and each thread's two queue facts.
         self.pending: dict[str, dict[str, Any]] = {}
         self.queue_paused: dict[str, str] = {}
         self.queue_settled: dict[str, str] = {}
@@ -399,11 +376,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         self._next_event_id = 1
         self._next_job = 1
 
-    # -- MCP connections --
-    #
-    # Keyed by immutable connection id, which is what a binding names. Labels
-    # are display only: two connections to the same service are told apart by
-    # id, and nothing here resolves by name.
+    # -- MCP connections, keyed by immutable id; labels are display only --
 
     async def list_mcp_connections(
         self, *, user_id: str, include_deleted: bool = False
@@ -465,13 +438,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         error_detail: str | None = None,
         deleted_at: datetime | None = None,
     ) -> dict[str, Any]:
-        """Seed one connection and its discovery result, as the flows will.
-
-        A discovery result is seeded with the row because resolution reads the
-        two together: a connection with no snapshot offers nothing, and a case
-        about *which* tools a job may use would otherwise pass for the wrong
-        reason.
-        """
+        """Seed one connection with its discovery result, without which it offers nothing."""
         connection_id = self._next_connection
         self._next_connection += 1
         row: dict[str, Any] = {
@@ -570,13 +537,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         }
 
     async def list_repo_grants(self, *, user_id: str) -> list[dict[str, Any]]:
-        """No GitHub App installations in these tests, which is the usual state.
-
-        The aggregate integrations endpoint reads them, so the fake has to
-        answer: the cases here are about MCP connections, and an absent method
-        would fail them for a reason that has nothing to do with what they
-        check.
-        """
+        """No GitHub App installations; the aggregate integrations endpoint asks."""
         del user_id
         return []
 
@@ -584,15 +545,14 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     async def create_job(self, **kwargs: Any) -> dict[str, Any]:
         kwargs.pop("attachments", None)
         kwargs.pop("max_queued_turns_per_user", None)
-        # Admission writes every turn with its connection; a fixture written
-        # straight to the store is the same kind of turn.
+        # Admission writes every turn with its connection.
         kwargs.setdefault("model_connection_id", CONNECTION_ID)
         job_id = f"ajob_{self._next_job:04d}"
         self._next_job += 1
         thread_id = f"athr_{job_id}"
         bindings = kwargs.pop("mcp_bindings", None) or []
-        # ``goal`` is the conversation's, not the turn's: it is written below
-        # and read back per request, exactly as ``JOB_SELECT`` reports it.
+        # The conversation's, not the turn's: written below, read back per
+        # request.
         goal = kwargs.pop("goal", None)
         self.thread_owners[thread_id] = str(kwargs["user_id"])
         job = {
@@ -614,9 +574,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "updated_at": None,
             **kwargs,
         }
-        # The selection is written once, on the thread, and read per request --
-        # the same shape ``agent_mcp_thread_bindings`` has, so a case about a
-        # later turn exercises the same lookup the route uses.
+        # Written once, on the thread, and read per request, as
+        # ``agent_mcp_thread_bindings`` is.
         self.mcp_bindings[thread_id] = sorted(
             (self._thread_binding(thread_id, binding) for binding in bindings),
             key=lambda binding: (binding["alias"], binding["connection_id"]),
@@ -629,8 +588,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         if goal is not None:
             self.goals.create_with_job(thread_id, goal)
         job["goal"] = self.thread_goals.get(thread_id)
-        # As the store counts: the task of a conversation created with a goal is
-        # its first message, and the first turn is stamped with the count.
+        # As the store: a goal's task is the conversation's first message.
         self.thread_input_seqs[thread_id] = 1 if goal is not None else 0
         job["input_seq_at_create"] = self.thread_input_seqs[thread_id]
         self.jobs[job_id] = job
@@ -649,12 +607,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     async def replayed_submission(
         self, *, user_id: str, client_request_id: str, fingerprint: str | None
     ) -> dict[str, Any] | None:
-        """The job this owner's key already made, or ``None``; a conflict is raised.
-
-        The routes ask this before their mutable checks, so a fake that did
-        not answer it would send every resend down an ``AttributeError``
-        instead of the replay the test is about.
-        """
+        """The job this owner's key already made, or ``None``; a conflict is raised."""
         for job in self.jobs.values():
             if job.get("user_id") != user_id:
                 continue
@@ -683,12 +636,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     ) -> dict[str, Any] | None:
         """A person's next turn, as the store's ``insert_follow_up`` appends it.
 
-        Not a storage method. The store calls that function inside the
-        transaction that decided to append the turn, the queue's settlement or
-        an idle-only message, and this fake's ``settle_queue`` and
-        ``submit_message`` call this the same way. The turn is a person's and
-        keeps the conversation's runtime; an automatic round is
-        :meth:`create_goal_round`'s.
+        Not a storage method: ``settle_queue`` and ``submit_message`` call it,
+        as the store does inside their transactions. It keeps the conversation's
+        runtime.
         """
         del attachments  # staged uploads have their own suite; this fake stages none
         requested = self.jobs.get(parent_job_id)
@@ -697,10 +647,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         if yield_to_queued and await self.goals.has_pending_turn(
             thread_id=str(requested["thread_id"])
         ):
-            # Mirrors the store again, and it has to be asked here rather than
-            # by the caller: the real one asks it under the thread lock, and a
-            # fake that answered from a caller-side read would pass while the
-            # window it exists to close stayed open.
+            # Asked here, as the store asks it under the thread lock.
             raise TurnAlreadyWaiting
         parent = max(
             (job for job in self.jobs.values() if job["thread_id"] == requested["thread_id"]),
@@ -718,9 +665,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         )
         thread_id = str(parent["thread_id"])
         self.thread_input_seqs[thread_id] = self.thread_input_seqs.get(thread_id, 0) + 1
-        # Mirrors the store: a model is named with its source (null being the
-        # Gateway), and an omitted model keeps the parent's model and source
-        # together, so a follow-up never changes source without being told.
+        # As the store: a model is named with its source, and an omitted one
+        # keeps the parent's model and source together.
         source = model_connection_id if model else parent.get("model_connection_id")
         job = {
             **parent,
@@ -732,8 +678,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "skills": skills if skills is not None else parent.get("skills"),
             "model": model or parent["model"],
             "model_connection_id": source,
-            # Mirrors the store: inherit when omitted, and only the explicit
-            # reset clears an effort the thread already carries.
+            # As the store: inherit when omitted; only the explicit reset clears
+            # it.
             "reasoning_effort": (
                 None
                 if reset_reasoning_effort
@@ -745,28 +691,22 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "current_attempt_id": None,
             "published_pr_url": None,
             "detail": None,
-            # A person's turn, whatever its parent was: it carries the
-            # conversation's goal identity and no round of its own.
+            # It carries the conversation's goal identity and no round of its
+            # own.
             "turn_source": "human",
             "goal_id": (self.thread_goals.get(thread_id) or {}).get("goal_id"),
             "goal_round": None,
             "goal_round_kind": None,
             "round_goal_revision": None,
-            # A fresh turn has its own report columns, whatever its parent
-            # ended on.
             "goal_report_parse": None,
             "goal_report_outcome": None,
             "goal_report_detail": None,
-            # Stamped with the count this message moved the conversation to.
             "input_seq_at_create": self.thread_input_seqs[thread_id],
             "created_at": None,
             "updated_at": None,
             "pinned_at": self.pinned_threads.get(parent["thread_id"]),
-            # The live goal, under the job's keys, the way every join read
-            # reports it.
             "goal": self.thread_goals.get(str(parent["thread_id"])),
-            # The child is its own submission, so it carries its own key
-            # rather than inheriting the parent's.
+            # Its own key, never the parent's.
             "client_request_id": client_request_id,
             "client_request_fingerprint": client_request_fingerprint,
         }
@@ -797,13 +737,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     ) -> dict[str, Any] | None:
         """One automatic round, as the store's ``create_goal_round`` appends it.
 
-        The only write of a ``goal`` turn. Like the store's, it continues the
-        newest turn with that turn's runtime, model, effort, skills and
-        metadata, and is stamped with the conversation's input count without
-        moving it. A key the
-        conversation already used appends nothing, which is how a replayed
-        decision finds the round it made. The controller's ``conn`` and
-        ``wakeup_id`` are not modelled: nothing consumes this fake's wakeups.
+        The only write of a ``goal`` turn. It continues the newest turn's
+        settings and does not move the input count; a key already used appends
+        nothing. ``conn`` and ``wakeup_id`` are not modelled.
         """
         turns = self._thread_turns(thread_id)
         if not turns:
@@ -856,11 +792,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         )
         return self._read(job)
 
-    # -- Pending messages --
-    #
-    # The queue the message route writes. A message that is sent becomes a turn
-    # through ``insert_follow_up`` above, as the store's settlement sends one,
-    # so the cases about a turn's fields keep asserting on the same fake.
+    # -- Pending messages, sent through ``insert_follow_up`` above --
 
     def _thread_turns(self, thread_id: str) -> list[dict[str, Any]]:
         return sorted(
@@ -1353,11 +1285,10 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         }
 
     def _fork_source(self, jobs: list[dict[str, Any]], user_id: str) -> dict[str, Any]:
-        """As the real read: the conversation the newest copied turn names, if the owner has it.
+        """The conversation the newest copied turn names, if the owner has it.
 
-        This store keeps no thread rows: a deleted job stands for its deleted
-        conversation, as in `get_thread_for_job`, and the title is the source
-        conversation's, from its first turn, as that read names a thread.
+        This store keeps no thread rows, so a deleted job stands for its deleted
+        conversation.
         """
         copies = [job for job in jobs if job.get("fork_source_job_id")]
         source = self.jobs.get(copies[-1]["fork_source_job_id"]) if copies else None
@@ -1386,9 +1317,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         job_ids = [item["id"] for item in thread_jobs]
         attempts = [{"job_id": item["id"], "started_at": None} for item in thread_jobs]
         events = [event for event in self.events if event["job_id"] in set(job_ids)]
-        # This stand-in stamps no clocks (``append_event`` stores
-        # ``created_at: None``), so timings are zero; the reducer's arithmetic
-        # is pinned by ``tests/unit/test_thread_stats.py``.
+        # No clocks here, so timings are zero
+        # (``tests/unit/test_thread_stats.py``).
         return {
             "thread_id": thread_id,
             "stats": summarize_thread(job_ids=job_ids, attempts=attempts, events=events),
@@ -1405,9 +1335,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             **self._read(job),
             "pinned_at": self.pinned_threads.get(job["thread_id"]),
             "archived_at": self.archived_threads.get(job["thread_id"]),
-            # The live goal, under the job's keys — the shape ``JOB_SELECT``
-            # gives every read, which is where the claim and the response
-            # builder both look for it.
+            # The live goal, under the job's keys, as ``JOB_SELECT`` reports it.
             "goal": self.thread_goals.get(str(job["thread_id"])),
         }
 
@@ -1505,8 +1433,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         job_id = self.attempt_jobs.get(attempt_id)
         if job_id is None:
             return False
-        # Upsert, never append: a rollup describes a closed window, so a
-        # retried post is the same window said twice.
+        # Upsert: a retried post describes the same closed window.
         self.turn_telemetry[job_id] = {
             **self.turn_telemetry.get(job_id, {}),
             **rollup,
@@ -1526,11 +1453,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     ) -> str:
         """Apply the store's ordering rules to one cumulative snapshot.
 
-        Deliberately a real reimplementation of the ordering rather than a
-        dict assignment: the HTTP mapping for ``duplicate`` and ``conflict``
-        is only meaningful if the fake can produce them the way the SQL does.
-        The database clock, the row lock and the JSONB round trip are what the
-        ``dbtest`` suite covers; this covers the contract above the store.
+        Reimplemented so the HTTP mapping of ``duplicate`` and ``conflict`` can
+        be tested.
         """
         if not self._fenced(attempt_id, lease_generation):
             return "lease_lost"
@@ -1766,8 +1690,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     def _fenced(self, attempt_id: int, lease_generation: int) -> bool:
         return self.live_fence == (attempt_id, lease_generation)
 
-    # Every executable job belongs to one enrolled host, including this
-    # in-memory route fixture.
+    # Every executable job belongs to one enrolled host.
     async def host_for_attempt(self, *, attempt_id: int) -> dict[str, Any] | None:
         return {"host": "runner-test", "sandbox_manager_url": "http://sandbox_manager.test:8092"}
 
@@ -1800,9 +1723,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         if not queued:
             return None
         job = queued[0]
-        # Only a work round spends the budget, and only the first attempt at
-        # one: the store charges the round when it is claimed, not when it is
-        # queued, so a round that was cancelled never spends anything.
+        # As the store: charged when claimed, not when queued, and only for a
+        # round's first attempt.
         goal = self.thread_goals.get(str(job["thread_id"]))
         if (
             goal is not None
@@ -1847,9 +1769,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             for stored in self.events:
                 if stored["attempt_id"] == attempt_id and stored.get("client_seq") == event_seq:
                     return stored["id"]
-        # By the attempt the claim recorded where there is a record of it. A
-        # test that arranges an attempt by hand has none, and falls back to the
-        # job naming it — which is what the store's own foreign key means.
+        # By the attempt the claim recorded; a test that arranges one by hand
+        # has none, so fall back to the job.
         recorded = self.attempt_jobs.get(attempt_id)
         job = (
             self.jobs[recorded]
@@ -1904,7 +1825,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             )
             assert event_id is not None
             stored.append(event_id)
-        # And the job's Stop flag, which the store reads in the same transaction.
+        # The job's Stop flag, which the store reads in the same transaction.
         job = self.jobs[next(event["job_id"] for event in self.events if event["id"] == stored[0])]
         return AppendedEvents(stored, cancel_requested=job["cancel_requested"])
 
@@ -1926,21 +1847,17 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         if job["state"] not in from_states:
             return False
         job["state"] = to_state
-        # The store writes this in the same transaction as the outcome, so a
-        # terminal turn always carries the answer it ended on. There is no tool
-        # half any more: the report is the turn's own final message.
+        # As the store, with the outcome: the report is the turn's final
+        # message.
         if goal_envelope is not None:
             job["goal_report_parse"] = goal_envelope.parse_result
             job["goal_report_outcome"] = goal_envelope.outcome
-            # The model's sentence and the parser's refusal reason are two
-            # columns, the way ``transition`` writes them.
             job["goal_report_reason"] = goal_envelope.reason
             job["goal_report_detail"] = goal_envelope.detail
         if to_state in {"succeeded", "failed", "cancelled"}:
             job["terminal_resume_pending"] = False
         job["detail"] = detail
-        # Mirrors the store's COALESCE: a worker may fill in a base the job
-        # lacked, never overwrite one the owner pinned.
+        # As the store: fill in a missing base, never overwrite a pinned one.
         if base_sha and not job.get("base_sha"):
             job["base_sha"] = base_sha
         return True
@@ -1957,8 +1874,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         job = self.jobs.get(job_id)
         if job is None or job.get("current_attempt_id") != attempt_id:
             return False
-        # Mirrors the store's own guard: a turn whose prompt reached the CLI is
-        # not releasable, because replaying it runs the instruction twice.
+        # As the store: a turn whose prompt reached the CLI is not releasable.
         if job.get("admitted"):
             return False
         self.released.append((job_id, attempt_id, reason))

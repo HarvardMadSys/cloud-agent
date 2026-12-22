@@ -1,13 +1,4 @@
-"""What the acceptance asserts about a deployment, without needing a daemon.
-
-The acceptance itself needs Docker, a registry and ninety seconds; these are the
-decisions inside it that can be wrong quietly. A synthetic environment missing a
-variable the stack requires fails with an interpolation error that says nothing
-about the release. A stage list read as a set passes a deployment that ran the
-identity check before the migration. And a stop at the *wrong* place reads
-exactly like the expected stop at the host fence, which is the one failure this
-whole job exists to distinguish.
-"""
+"""What the acceptance asserts about a deployment, without needing a daemon."""
 
 from __future__ import annotations
 
@@ -68,8 +59,7 @@ def test_the_environment_is_a_new_root_deployment_the_stack_accepts() -> None:
     missing = sorted(ac.required_variables(COMPOSE) - set(environment))
     assert not missing, f"the stack would refuse to interpolate: {missing}"
 
-    # A bare `postgresql://`: asyncpg refuses a SQLAlchemy-shaped scheme, and
-    # Alembic rewrites this same value.
+    # asyncpg refuses a SQLAlchemy-shaped scheme.
     password = environment["AGENT_POSTGRES_PASSWORD"]
     assert environment["AGENT_DATABASE_URL"] == (
         f"postgresql://cloudagent:{password}@postgres:5432/cloudagent"
@@ -92,17 +82,7 @@ def test_the_release_s_own_variables_are_never_in_the_deployment_s_env() -> None
 def test_two_acceptances_on_one_machine_share_no_port_or_network() -> None:
     """The stack's network is named, not project-scoped, so two stacks collide.
 
-    `${AGENT_NETWORK_NAME:-cloud-agent}` is deliberate — the gateway's console
-    resolves `web` and `control-plane` by name — but it means a second stack on
-    one machine joins the first's bridge and attaches a container under the
-    same `postgres` alias. Docker's DNS round-robins between them, so a
-    connection reaches whichever it likes: the second and third live
-    acceptances failed with `password authentication failed` against staging's
-    database, which had never been given the password they held.
-
-    The password is what they do share. Random bought nothing here and cost a
-    run to find that out: the database is reachable only from the stack's own
-    network, holds synthetic data, and is removed with the project.
+    Docker's DNS would alternate between two containers aliased `postgres`.
     """
     first = ac.synthetic_environment(COMPOSE, "root", "run-one")
     second = ac.synthetic_environment(COMPOSE, "root", "run-two")
@@ -156,15 +136,7 @@ def _offered(monkeypatch: pytest.MonkeyPatch, ports: list[int], held: set[int]) 
 
 
 def test_free_port_skips_a_port_it_has_already_handed_out(monkeypatch) -> None:
-    """The kernel offers the port straight back once the probe socket closes.
-
-    This is the 2026-09-15 CI failure made reproducible. Six calls returned
-    58361, 60585, 50619, 33503, 33503, 45119; the duplicate failed
-    `test_two_acceptances_on_one_machine_share_no_port_or_network` above, on a commit
-    that changed nothing in this file. Asking the kernel to repeat itself is not
-    something a test can do, so the repetition is supplied — and the assertion
-    above is left exactly as it was, because it was right.
-    """
+    """The kernel can offer the port straight back once the probe socket closes."""
     _offered(monkeypatch, [33503, 33503, 45119], held=set())
 
     assert [ac.free_port(), ac.free_port()] == [33503, 45119]
@@ -394,14 +366,7 @@ def test_the_real_recipe_unpacks_as_one(tmp_path: Path) -> None:
 
 
 def test_the_deploy_script_is_handed_an_absolute_manifest(tmp_path: Path, monkeypatch) -> None:
-    """`deploy.sh` cds into the deployment root before it reads anything.
-
-    A relative path is therefore resolved against a directory the caller never
-    saw. The first live run of this acceptance died on `release manifest does
-    not exist: release/release.json`, a file that was right there in the
-    workspace — and the recipe's helper does absolutize the value, but only
-    after the existence check it had already failed.
-    """
+    """`deploy.sh` cds into the deployment root before it reads anything."""
     manifest = tmp_path / "release" / "release.json"
     manifest.parent.mkdir()
     manifest.write_text("{}")
@@ -450,13 +415,7 @@ def test_the_deploy_never_inherits_a_commit_or_a_source_checkout(
 
 
 def test_a_missing_stage_reports_the_whole_log() -> None:
-    """The tail is where a deploy ends; the cause is usually further up.
-
-    The second live acceptance failed with `password authentication failed`
-    after the migration had connected with the same setting — and the four
-    thousand characters this used to print began *after* the migration's own
-    output.
-    """
+    """The tail is where a deploy ends; the cause is usually further up."""
     noise = "\n".join(f"line {index}" for index in range(600))
     with pytest.raises(ac.AcceptanceFailure) as failure:
         ac.check_stages(result(noise + "\n" + good_log().replace("pulling release images", "x")))
@@ -556,11 +515,7 @@ def test_teardown_removes_the_network_this_run_created(monkeypatch) -> None:
 def test_the_web_bring_up_carries_the_commit_the_env_file_must_not(monkeypatch) -> None:
     """`AGENT_DEPLOYMENT_SHA` is the release's to supply, not the deployment's.
 
-    It is absent from the `.env` on purpose — a host that could name the commit
-    it serves would make the exact-SHA readiness fence compare a value against
-    itself — so the deploy script exports it from the manifest. A command issued
-    by the acceptance has to do the same, and Compose interpolates the whole
-    file before choosing a service, so even `up web` fails without it.
+    Compose interpolates the whole file, so even `up web` needs it.
     """
     captured: dict[str, str] = {}
 

@@ -1,10 +1,8 @@
 """Embed the reviewed Host build inputs with their control-plane release.
 
-This is a source-root archive for SSH bootstrap, not the artifact deployment
-recipe. Only the three backend Python packages and explicitly listed Host build
-assets are included. Deployment state, credentials, caches and symlinks never
-become an image layer. The builder needs only Python's standard library, so it
-also runs in a clean Docker build stage without Git or project dependencies.
+A source archive for SSH bootstrap, not the artifact recipe. Holds only the
+backend packages and the Host build assets listed here, and needs only the
+standard library, so it runs in a clean Docker build stage.
 """
 
 from __future__ import annotations
@@ -20,9 +18,8 @@ import sys
 import tarfile
 from pathlib import Path
 
-# Repository execution has three containing directories. Docker copies this
-# standalone script to /builder and passes --root; parent chains also work at
-# that shallower path without failing before the explicit root can be parsed.
+# `.parent` chains, because Docker copies this script to /builder, where
+# `parents[2]` would fail.
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 FORMAT_VERSION = 1
 MAX_SOURCE_BYTES = 64 * 1024 * 1024

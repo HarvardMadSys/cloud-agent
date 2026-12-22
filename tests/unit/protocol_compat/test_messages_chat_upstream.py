@@ -1,9 +1,9 @@
-"""Regression tests carried over from HarvardMadSys/hybridInference.
+"""Regression tests carried over from HarvardMadSys/hybridInference (MIT).
 
-Source: ``tests/unit/adapters/test_anthropic_translator.py`` at commit df40a9a82a6d5a39a9ffbdfebde3650f94cb5146 (MIT;
-see ``apps/backend/cloud_agent_shared/protocol_compat/NOTICE.md``). Only the
-import paths changed, the tests of ``extract_anthropic_usage_from_sse`` (Gateway billing, not vendored) were removed, and overlapping tests were merged. They guard the vendored kernel against drift
-during the refactors this repository's complexity limits required.
+Source: ``tests/unit/adapters/test_anthropic_translator.py`` at commit
+df40a9a82a6d5a39a9ffbdfebde3650f94cb5146; see
+``apps/backend/cloud_agent_shared/protocol_compat/NOTICE.md``. They guard the
+vendored kernel, trimmed to what this repository uses, against drift.
 """
 
 from __future__ import annotations
@@ -23,10 +23,7 @@ from cloud_agent_shared.protocol_compat.messages_chat import (
 def test_request_text_only_single_turn():
     """Known params are carried over; `thinking` and null sampling fields are not.
 
-    A client that serializes unset fields sends them as null, as on the chat
-    surface. Passed on as None, they made the adapter's clamp raise TypeError
-    before any upstream call, and that failure was charged to the endpoint's
-    breaker.
+    A client that serializes unset fields sends them as null.
     """
     body = {
         "model": "glm-4.7",
@@ -41,7 +38,7 @@ def test_request_text_only_single_turn():
     messages, params = anthropic_request_to_openai(body)
     assert messages == [{"role": "user", "content": "Hello"}]
     assert params["max_tokens"] == 100
-    assert params["user"] == "u-abc"
+    assert "user" not in params
     assert "thinking" not in params
     assert not {"temperature", "top_p", "stop"} & set(params)
 
@@ -237,8 +234,7 @@ def test_request_tool_use_and_tool_result_round_trip():
     assert tool_msg["role"] == "tool"
     assert tool_msg["tool_call_id"] == "toolu_01"
     assert tool_msg["content"] == "72F sunny"
-    # C9: tool messages must precede the same turn's user text so
-    # tool/assistant adjacency holds.
+    # Tool messages must precede the same turn's user text.
     assert messages[3] == {
         "role": "user",
         "content": "<system-reminder>be brief</system-reminder>",
@@ -273,8 +269,7 @@ def test_request_tool_use_json_object_string_recovered():
 
 
 def test_request_tool_use_malformed_string_falls_back_to_empty_object():
-    # Regression: one DeepSeek-V4/SGLang stream emitted this exact malformed
-    # fragment, and Claude Code echoed it into every later request in the session.
+    # A real stream emitted this malformed fragment, and Claude Code echoed it.
     arguments = _translated_tool_arguments('{}""')
     assert _json.loads(arguments) == {}
 
@@ -639,23 +634,12 @@ def test_stream_empty_response():
     assert names[-1] == "message_stop"
 
 
-# ---------------------------------------------------------------------------
-# Anthropic-native SSE usage extraction
-# ---------------------------------------------------------------------------
-
-
 def test_stream_text_then_tool_then_text_emits_correct_block_ordering():
-    """Text -> tool -> text interleaving must close tool block before opening second text block.
-
-    Anthropic SSE requires exactly one content block open at a time and
-    content_block_stop events emitted in the order blocks were opened.
-    """
+    """Text -> tool -> text: exactly one content block is open at a time."""
     t = OpenAIToAnthropicStreamTranslator(model="m")
     parts = [
         _openai_chunk({"role": "assistant"}),
-        # First text segment.
         _openai_chunk({"content": "Let me check."}),
-        # Tool call opens — text block must be closed first.
         _openai_chunk(
             {
                 "tool_calls": [
@@ -668,7 +652,6 @@ def test_stream_text_then_tool_then_text_emits_correct_block_ordering():
                 ]
             }
         ),
-        # Second text segment after tool — tool block must be closed first.
         _openai_chunk({"content": "Done!"}),
         _openai_chunk({}, finish_reason="stop"),
     ]
@@ -679,9 +662,7 @@ def test_stream_text_then_tool_then_text_emits_correct_block_ordering():
     events = _events([out])
 
     names = [e[0] for e in events]
-    # Must start with message_start.
     assert names[0] == "message_start"
-    # Must end with message_stop.
     assert names[-1] == "message_stop"
 
     # Extract indices for starts to verify ordering.
@@ -726,9 +707,7 @@ def test_stream_text_then_tool_then_text_emits_correct_block_ordering():
 def test_request_tool_result_image_block_is_kept_not_replaced():
     """C10, Cloud Agent: an image in a tool_result is carried, never a placeholder.
 
-    The upstream kernel replaced it with ``[image]``; the image is kept as a
-    part, which ``tool_images`` moves out of the tool message (see
-    ``test_compat_gate``).
+    ``tool_images`` moves it out of the tool message (``test_compat_gate``).
     """
     body = {
         "model": "m",
@@ -899,12 +878,9 @@ def test_stream_interleaved_thinking_after_text_closes_text_block():
     assert open_blocks == 0
 
 
-def test_stream_message_start_seeds_input_estimate_then_corrects_in_delta():
-    """message_start carries the input estimate; message_delta carries the exact count.
-
-    C2: the terminal message_delta carries input_tokens, not just output_tokens.
-    """
-    t = OpenAIToAnthropicStreamTranslator(model="m", input_tokens_estimate=25)
+def test_stream_reports_input_usage_in_the_final_delta():
+    """The terminal message_delta carries input_tokens, not just output_tokens."""
+    t = OpenAIToAnthropicStreamTranslator(model="m")
     out = b""
     for c in (
         _openai_chunk({"role": "assistant"}),
@@ -917,7 +893,7 @@ def test_stream_message_start_seeds_input_estimate_then_corrects_in_delta():
     out += b"".join(t.finalize())
     events = _events([out])
     msg_start = next(e for e in events if e[0] == "message_start")
-    assert msg_start[1]["message"]["usage"]["input_tokens"] == 25
+    assert msg_start[1]["message"]["usage"]["input_tokens"] == 0
     msg_delta = next(e for e in events if e[0] == "message_delta")
     assert msg_delta[1]["usage"]["input_tokens"] == 31
     assert msg_delta[1]["usage"]["output_tokens"] == 2
@@ -1057,11 +1033,7 @@ def _reminder(text: str) -> str:
 def test_an_inline_system_message_joins_the_user_turn_it_follows():
     """Clients send `role: "system"` inside `messages`, and upstreams reject it.
 
-    Claude Code 2.1.220 sends its agent-type listing that way, in addition to
-    the top-level `system` field. Passing it through in place puts a system
-    message after a user message; strict upstreams answer "System message must
-    be at the beginning" and the whole request fails. Captured from a real
-    request that broke every agent job at its first model call.
+    Claude Code 2.1.220 sends its agent-type listing that way.
     """
     body = {
         "system": [{"type": "text", "text": "You are Claude Code."}],
@@ -1095,11 +1067,8 @@ def test_an_inline_system_message_needs_no_top_level_one():
 def test_per_turn_system_notices_keep_the_prompt_append_only():
     """Each turn's prompt must extend the previous one, or the prefix cache misses.
 
-    A Claude Code session can end every turn's `messages` with a system notice
-    (a remaining token budget, an environment update). Hoisting each into the
-    system prompt inserted it just ahead of the first message, so consecutive
-    turns diverged there: a 212k-token turn read 20k tokens from the upstream's
-    prefix cache and re-prefilled the other 192k, on every turn.
+    Hoisting a per-turn notice into the system prompt re-prefilled 192k of 212k
+    tokens on every turn.
     """
 
     def notice(tokens_left: int) -> dict:
@@ -1139,12 +1108,7 @@ def test_per_turn_system_notices_keep_the_prompt_append_only():
 
 
 def test_a_notice_between_a_tool_call_and_its_result_lands_behind_the_result():
-    """`tool_result` blocks must open the message that answers a `tool_use`.
-
-    Anthropic rejects a user message whose text precedes its tool results, and
-    the translation must emit the `tool` message straight after the assistant's
-    `tool_calls`; the reminder goes after the results, ahead of the text.
-    """
+    """`tool_result` blocks must open the message that answers a `tool_use`."""
     body = {
         "messages": [
             {"role": "user", "content": "run it"},
@@ -1190,12 +1154,7 @@ def test_a_notice_with_no_user_turn_beside_it_becomes_one():
 
 
 def test_a_non_dict_entry_is_no_turn_for_a_system_message_to_follow():
-    """The translator skips a non-dict entry, so placement must not count it either.
-
-    A leading system message joins the system prompt: ahead of the first turn
-    there is no conversation for it to be moved past. One after an assistant
-    turn opens the next user turn.
-    """
+    """The translator skips a non-dict entry, so placement must not count it either."""
     body = {
         "system": "You are Claude Code.",
         "messages": [
@@ -1220,12 +1179,7 @@ def test_a_non_dict_entry_is_no_turn_for_a_system_message_to_follow():
 
 
 def test_a_folded_notice_keeps_the_client_cache_breakpoint():
-    """Claude Code marks its last block for caching, and that block is the notice.
-
-    A native Anthropic upstream caches up to the marked block, so dropping the
-    marker, or leaving it in the system prompt, caches none of the conversation.
-    The client's own body is not modified on the way.
-    """
+    """Claude Code marks its last block for caching, and that block is the notice."""
     marked = {"type": "text", "text": "Be terse.", "cache_control": {"type": "ephemeral"}}
     body = {
         "system": [{"type": "text", "text": "You are Claude Code."}],
@@ -1248,11 +1202,7 @@ def test_a_folded_notice_keeps_the_client_cache_breakpoint():
 
 
 def test_request_string_content_block_is_treated_as_text():
-    """`content: ["hi"]` is not the documented shape, but clients send it.
-
-    Every block went through `block.get("type")`, so a plain string raised
-    AttributeError and 500'd a request whose intent is unambiguous.
-    """
+    """`content: ["hi"]` is not the documented shape, but clients send it."""
     body = {
         "model": "glm-4.7",
         "max_tokens": 100,
@@ -1292,8 +1242,8 @@ def test_stream_translator_survives_an_unreadable_usage_chunk():
     out += b"".join(t.feed(b"data: [DONE]\n\n"))
     out += b"".join(t.finalize())
 
-    assert t.usage["input_tokens"] == 0
-    assert t.usage["output_tokens"] == 7
+    assert t._usage["input_tokens"] == 0
+    assert t._usage["output_tokens"] == 7
     assert b"message_stop" in out
 
 
@@ -1302,4 +1252,4 @@ def test_stream_translator_keeps_the_output_count_when_a_chunk_reports_none():
     b"".join(t.feed(_openai_chunk({"content": "hi"}, usage={"completion_tokens": 4})))
     b"".join(t.feed(_openai_chunk({}, usage={"prompt_tokens": 2, "completion_tokens": None})))
 
-    assert t.usage["output_tokens"] == 4
+    assert t._usage["output_tokens"] == 4

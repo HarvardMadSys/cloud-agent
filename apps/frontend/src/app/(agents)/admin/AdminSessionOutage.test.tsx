@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// What an admin page shows when the session cannot be read, behind the real
-// session gate: a service it cannot reach is tried again by itself, with the
-// admin sections still on screen, and a refused session asks for sign-in.
+// What an admin page shows when the session cannot be read, behind the real session gate.
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -50,7 +48,6 @@ function renderAdminPage(statusUrl = '') {
 }
 
 const sections = () => screen.getByRole('navigation', { name: 'Admin sections' });
-/** Let the timers run `ms` and the reads they start settle. */
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 beforeEach(() => {
@@ -86,7 +83,6 @@ describe('a service the console cannot reach', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Tried again 1 time.');
     expect(screen.getByText(/^Trying again in 4 s\./)).toBeVisible();
 
-    // The next read waits for its answer with the sections still on screen.
     let answer!: (me: typeof ADMIN) => void;
     readSession.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     await pass(RETRY_DELAYS_S[1] * 1000);

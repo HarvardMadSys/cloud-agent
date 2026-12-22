@@ -8,8 +8,7 @@ const CLICK_WINDOW_MS = 400;
 const MOVE_TOLERANCE_PX = 10;
 
 /**
- * Where a row shows More at all times: in the narrow drawer and on a touch
- * screen. The same conditions as the row's `max-md:` and
+ * Where a row shows More at all times: the same conditions as its `max-md:` and
  * `[@media(pointer:coarse)]:` classes.
  */
 const COMPACT_ROWS = 'not all and (min-width: 768px), (pointer: coarse)';
@@ -18,17 +17,9 @@ function compactRows(): boolean {
 }
 
 /**
- * A long press on a sidebar row with a finger or a pen opens the row's menu,
- * the touch counterpart of the More a mouse finds on hover. It is armed only
- * where the row shows More at all times (`compactRows`): on a wide screen
- * with a fine pointer, a touch or pen press behaves as it always did, and More
- * shows on hover and keyboard focus.
- *
- * The press replaces the browser's own long-press menu for the link (Android
- * reports it as `contextmenu`), and lifting the finger neither opens the
- * conversation nor takes focus out of the menu. A mouse is left alone, so a
- * right-click keeps the browser's menu. Scrolling cancels the press: the
- * browser takes the pointer and sends `pointercancel`.
+ * A long press on a sidebar row with a finger or a pen opens the row's menu, where the row shows
+ * More at all times. It replaces the browser's own long-press menu for the link (Android reports it
+ * as `contextmenu`). A mouse keeps the browser's menu.
  */
 export function useRowLongPress(onLongPress: () => void) {
   const latest = useRef(onLongPress);
@@ -51,8 +42,8 @@ export function useRowLongPress(onLongPress: () => void) {
   }
   function end() {
     cancel();
-    // The click of a lifted finger comes at once, or never. Forget the press
-    // soon after, so a later click with no pointerdown before it is a click.
+    // The click of a lifted finger comes at once, or never; a later click with no pointerdown
+    // before it is a click.
     window.clearTimeout(release.current);
     if (fired.current) {
       release.current = window.setTimeout(() => {
@@ -87,8 +78,8 @@ export function useRowLongPress(onLongPress: () => void) {
       },
       onPointerUp: end,
       onPointerCancel: end,
-      // The mouse events a browser makes from a lifted finger would focus the
-      // link, and focus leaving the menu closes it; a click would follow.
+      // The mouse events a browser makes from a lifted finger would focus the link, and focus
+      // leaving the menu closes it.
       onTouchEnd(event: TouchEvent<HTMLElement>) {
         if (fired.current) event.preventDefault();
       },
@@ -99,10 +90,9 @@ export function useRowLongPress(onLongPress: () => void) {
       },
     },
     /**
-     * Cancel the click that ends a long press, once, and say whether this was
-     * it. It goes nowhere and reaches nothing above the row, so the phone's
-     * drawer, which closes on a click on a link, stays open. A click from the
-     * keyboard (`detail` 0) is never one.
+     * Cancel the click that ends a long press, once, and say whether this was it. It reaches
+     * nothing above the row, so the phone's drawer stays open. A click from the keyboard (`detail`
+     * 0) is never one.
      */
     claimClick(event: MouseEvent<HTMLElement>): boolean {
       const ends = fired.current && event.detail !== 0;

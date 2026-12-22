@@ -6,12 +6,12 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
-import { connectionList } from '@/test/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
+import { press } from '@/test/heldRequest';
+import { connectionList, modelConnection } from '@/test/modelConnections';
 
-// A connection's Save, and the field Enter was pressed in, keep focus while the
-// connection is saved and after the save is refused: a browser takes focus from
-// a disabled control, so they are read-only or aria-disabled meanwhile.
+// A browser takes focus from a disabled control, so Save and the fields are read-only or
+// aria-disabled while the connection is saved.
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
@@ -22,20 +22,8 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   discoverModels: vi.fn(),
 }));
 
-const connection: api.ModelConnection = {
-  id: `mconn_${'f'.repeat(32)}`,
-  name: 'My provider',
-  base_url: 'https://provider.example/v1',
-  models: ['m1'],
-  enabled: true,
-  has_api_key: true,
-  runtimes: ['codex'],
-  model_status: [],
-  created_at: '2026-10-28T00:00:00Z',
-  updated_at: '2026-10-28T00:00:00Z',
-};
+const connection = modelConnection({ id: `mconn_${'f'.repeat(32)}` });
 
-/** A save held open until the test refuses it, as a name taken would be. */
 function heldSave() {
   let refuse!: () => void;
   vi.mocked(api.updateModelConnection).mockImplementation(
@@ -71,8 +59,7 @@ it('keeps focus on Save while the connection is saved, ignores a second press, a
   const refuse = heldSave();
   await renameTo('Taken name');
   const save = screen.getByRole('button', { name: 'Save' });
-  save.focus();
-  fireEvent.click(save);
+  press(save);
   expect(save).toHaveTextContent('Working…');
   expect(save).toHaveAttribute('aria-disabled', 'true');
   expect(save).toBeEnabled();
@@ -90,13 +77,11 @@ it('keeps focus in the field Enter was pressed in, which stays read-only until t
   const refuse = heldSave();
   const field = await renameTo('Taken name');
   field.focus();
-  // What Enter in a text field does: submit the form it belongs to.
   fireEvent.submit(field.closest('form')!);
   expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
   expect(field).toBeEnabled();
   expect(field).toHaveAttribute('readonly');
   expect(field).toHaveFocus();
-  // Nothing in the form can change while it is saved.
   expect(screen.getByLabelText('Base URL')).toHaveAttribute('readonly');
   expect(screen.getByLabelText('API key')).toHaveAttribute('readonly');
   expect(screen.getByLabelText('Model IDs')).toBeDisabled();

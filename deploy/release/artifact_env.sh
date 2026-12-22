@@ -47,8 +47,8 @@ prepare_artifact_deployment() {
     render_arguments+=(--variant "$variant")
   fi
 
-  # Only release-owned values are passed on argv. The resolved environment also
-  # contains credentials, which must never become process arguments or logs.
+  # Only release-owned values go on argv: the resolved environment also holds
+  # credentials, which must never reach process arguments or logs.
   while IFS= read -r line; do
     key="${line%%=*}"
     case "$key" in
@@ -83,8 +83,8 @@ prepare_artifact_deployment() {
       source_compose="$ARTIFACT_RECIPE_ROOT/deploy/control-plane/docker-compose.yml"
       AGENT_EDGE_CONFIG_FILE="$ARTIFACT_RECIPE_ROOT/deploy/control-plane/edge.nginx.conf"
       export AGENT_EDGE_CONFIG_FILE
-      # Generated Compose lives in DEPLOY_ROOT; the bundled definitions live
-      # in the selected recipe. Preserve an operator-owned override.
+      # Generated Compose files live in DEPLOY_ROOT, the bundled definitions in
+      # the recipe. An operator's own override wins.
       AGENT_PGADMIN_SERVERS_FILE="$(artifact_env_value AGENT_PGADMIN_SERVERS_FILE)"
       AGENT_PGADMIN_SERVERS_FILE="${AGENT_PGADMIN_SERVERS_FILE:-$ARTIFACT_RECIPE_ROOT/deploy/control-plane/pgadmin-servers.json}"
       export AGENT_PGADMIN_SERVERS_FILE

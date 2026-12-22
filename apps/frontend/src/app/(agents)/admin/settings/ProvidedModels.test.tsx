@@ -22,7 +22,6 @@ import {
   refusedModel,
 } from './providedModelsTestFixtures';
 
-// The calls are mocked; the limits, the error helpers and the vocabulary are the real ones.
 vi.mock('@/lib/api/adminOperatorModels', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminOperatorModels')>()),
   listOperatorModelConnections: vi.fn(),
@@ -45,14 +44,12 @@ function type(label: string | RegExp, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
 
-/** Fill the new-connection form: a name, a Base URL and a key are all it asks for. */
 function fillNew() {
   type('Name', 'House models');
   type('Base URL', 'https://api.example.com/v1');
   type('API key', 'sk-deployment-key');
 }
 
-/** A request the test settles by hand, to look at the page while it is pending. */
 function pending<T>() {
   let resolve!: (value: T) => void;
   let reject!: (cause: unknown) => void;
@@ -89,9 +86,7 @@ describe('the list of provided connections', () => {
     expect(screen.queryByText(/switched off on this deployment/)).not.toBeInTheDocument();
     expect(house).toHaveTextContent('https://api.example.com/v1');
     expect(within(house).getByText('Enabled')).toBeInTheDocument();
-    // Each model's verification reads as on an owner's connection.
     expect(within(house).getAllByText('Works with Claude Code, Codex')).toHaveLength(2);
-    // Prices are the provider's listing, in dollars per million tokens.
     expect(
       within(house).getByText(
         'Per million tokens: input $2.80, output $11.20 · cached input $0.28',
@@ -106,7 +101,6 @@ describe('the list of provided connections', () => {
     expect(house).not.toHaveTextContent(/budget|Default for new users|in flight/i);
     const spare = await card('Spare');
     expect(within(spare).getByText('Disabled')).toBeInTheDocument();
-    // The key is write-only: nothing on the page shows or hints at one.
     expect(section()).not.toHaveTextContent(/sk-/);
   });
 
@@ -232,11 +226,9 @@ describe('adding a provided connection', () => {
     const form = screen.getByRole('form', { name: 'New provided connection' });
     expect(within(form).getByLabelText('API key')).toHaveAttribute('type', 'password');
     expect(within(form).getByRole('button', { name: 'Verify and save' })).toBeDisabled();
-    // Nothing else: no model IDs, no default, no budget, no header, no concurrency.
     expect(within(form).queryByLabelText('Model IDs')).toBeNull();
     expect(within(form).queryByRole('checkbox')).toBeNull();
     expect(within(form).getAllByRole('textbox')).toHaveLength(2);
-    // Said before anything is sent: the key's models are read, and it is saved disabled.
     expect(form).toHaveTextContent(/reads the models the provider lists for this key/);
     expect(form).toHaveTextContent(/The connection is saved disabled/);
     expect(form).toHaveTextContent(/may bill/);
@@ -244,7 +236,7 @@ describe('adding a provided connection', () => {
     fillNew();
     fireEvent.click(within(form).getByRole('button', { name: 'Verify and save' }));
 
-    // The save can take minutes: the form says so and cannot be sent twice or cancelled.
+    // The save can take minutes: the form cannot be sent twice or cancelled.
     expect(
       await within(form).findByText(/Reading the provider’s models for this key/),
     ).toBeInTheDocument();
@@ -307,11 +299,9 @@ describe('adding a provided connection', () => {
     const form = screen.getByRole('form', { name: 'New provided connection' });
     expect(within(form).getByText('house-fast')).toBeInTheDocument();
     expect(within(form).getAllByText('No agent could use this model.')).toHaveLength(2);
-    // Every input is kept for another try.
     expect(screen.getByLabelText('Name')).toHaveValue('House models');
     expect(screen.getByLabelText('API key')).toHaveValue('sk-deployment-key');
     expect(screen.queryByRole('article')).not.toBeInTheDocument();
-    // Editing anything clears results that described the form as it was.
     type('Name', 'House models 2');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(within(form).queryByText('house-fast')).toBeNull();
@@ -383,7 +373,6 @@ describe('editing a provided connection', () => {
       'placeholder',
       'Leave blank to keep the saved key',
     );
-    // A rename calls no provider: it saves at once.
     type('Name', 'Renamed');
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
@@ -418,7 +407,6 @@ describe('editing a provided connection', () => {
     const key = within(form).getByLabelText('API key');
     expect(key).not.toBeRequired();
     type('Base URL', 'https://other.example.com/v1');
-    // The saved key is sent only to the Base URL it was saved with.
     expect(key).toBeRequired();
     expect(key).not.toHaveAttribute('placeholder');
     expect(key).toHaveAccessibleDescription(/The Base URL changed, so enter the API key again/);
@@ -539,7 +527,6 @@ describe('enabling, disabling and deleting', () => {
     expect(within(house).queryByRole('group', { name: 'Confirm' })).not.toBeInTheDocument();
 
     fireEvent.click(within(house).getByRole('button', { name: 'Disable' }));
-    // The red button names what it does to which connection.
     const disable = within(within(house).getByRole('group', { name: 'Confirm' })).getByRole(
       'button',
       { name: 'Disable House models' },
@@ -589,11 +576,7 @@ describe('enabling, disabling and deleting', () => {
   });
 });
 
-// A change of language re-renders the section from what it holds. Reading the
-// list again sent a second request, and left an error in the old language
-// until that request answered.
 describe('through a change of language', () => {
-  // Chinese loads on demand, and these tests read it synchronously.
   beforeAll(async () => {
     await loadDictionary('zh-CN');
   });

@@ -1,66 +1,45 @@
 #!/usr/bin/python3 -I
 """The sandbox's MCP gateway: user-selected stdio MCP servers, next to the agent.
 
-A user can choose to run an MCP server *in the sandbox* (location ``sandbox``)
-instead of behind the platform relay: it then sees the task's ``localhost``,
-its files and the sandbox's browser. The trusted host decides which servers a
-member may use; this program runs them and presents them to the member's agent
-CLI as one Streamable HTTP MCP server, ``sandbox``, the way the relay presents
-the remote ones as ``session``.
+A server a user runs *in the sandbox* sees the task's ``localhost``, its files
+and the sandbox's browser. The trusted host decides which servers a member may
+use; this program runs them and presents them to the member's agent CLI as one
+Streamable HTTP MCP server, ``sandbox``.
 
-Three identities, so that a server, which is code the user chose but nobody
-reviewed, can affect only its own member:
+A server is code nobody reviewed, so three identities, none of them a member's,
+keep it to its own member:
 
 - **The admission** says which servers a member's slot may use. The host writes
-  it as root (``admit``), into a root-owned directory; nothing below can change
-  it. It names the SHA-256 of the member's MCP credential, the token the
-  member's CLI already sends to the relay, so one header reaches both servers;
-  the credential itself is never written here.
+  it as root (``admit``), into a root-owned directory. It holds the SHA-256 of
+  the member's MCP credential, never the credential. One written before the
+  container last started is ignored.
 - **The gateway** (``agent-mcp``, uid 10003) serves the fixed address
-  ``http://127.0.0.1:47801/mcp``, so Codex's root-owned allowlist names it
-  once. It runs no server. For each request it finds the admission that
-  matches the bearer token and forwards the call to that slot's runner.
-- **A slot's runner** (``agent-mcp-<slot>``, uid 12001 + slot) runs that
-  slot's admitted servers as stdio children and nothing else, and answers only
-  the gateway, as the kernel reports the peer (``SO_PEERCRED``). A server can
-  reach its own runner and its sibling servers, which are its member's; it
-  cannot write an admission, signal the gateway or reach another slot.
+  ``http://127.0.0.1:47801/mcp``, which Codex's root-owned allowlist names. It
+  runs no server: it forwards each call to the runner of the slot whose
+  admission matches the bearer token.
+- **A slot's runner** (``agent-mcp-<slot>``, uid 12001 + slot) runs that slot's
+  servers as stdio children, and answers only the gateway (``SO_PEERCRED``). A
+  server can reach its own runner and siblings; it cannot write an admission,
+  signal the gateway or reach another slot.
 
-None of them is a member's UID, so no member's turn-end reap stops them. The
-host starts the runner and the gateway, which are idempotent, after writing an
-admission. An admission written before the container last started is ignored:
-whoever held its token is gone with that container.
+A member's process could listen on the fixed address first and receive each
+CLI's token. So ``service start`` refuses while another user listens where a
+connection to it would arrive, and confirms the gateway's own listener; the host
+tells a CLI of ``sandbox`` only after that.
 
-The address is fixed, and a member's process can listen on it before the
-gateway first does, and so receive each member CLI's token. ``service start``
-therefore refuses while another user listens where a connection to the address
-would arrive, and confirms the gateway's own listener after it starts; the host
-tells a member's CLI of ``sandbox`` only after that start succeeded.
-
-Tools are presented as ``<alias>__<tool>``, as the relay names them. Only tools
-are forwarded; the runner offers the servers no client capabilities (roots,
-sampling, elicitation), so they never ask the agent anything. A server starts
-when it is admitted, so the CLI's first tool list does not wait for an
-install; it stops when it has served no call for the idle timeout and has none
-running, or when its admission is withdrawn.
+Tools are presented as ``<alias>__<tool>``, as the relay names them. Servers are
+offered no client capabilities, so they never ask the agent anything. One starts
+when it is admitted, so the first tool list does not wait for an install, and
+stops when idle or when its admission is withdrawn.
 
 A server's arguments and environment may name ``${CLOUD_AGENT_BROWSER_CDP}``,
-replaced at start with the sandbox browser's CDP URL (``cloud-agent-browser
-start``, which also starts the runner's download courier). They may also use
-credentials: an ``env`` value ``secret://NAME`` and a ``${NAME}`` anywhere are
-filled from the values the host gave this slot's runner alone, in a file only
-the runner's user can read (``runner start`` reads them on stdin). Neither the
-admission nor the gateway ever holds one.
+replaced at start with the sandbox browser's CDP URL. An ``env`` value
+``secret://NAME`` and a ``${NAME}`` anywhere are filled from the values the host
+gave this slot's runner alone (``runner start`` reads them on stdin). Neither
+the admission nor the gateway ever holds one.
 
-The gateway reports the tools each server lists to the admission's
-``report_url`` (the relay), as its ``cloud_agent/sandbox_tools`` method and
-with the bearer token the member's CLI sent, so the owner's settings can show
-them; only when a list changes.
-
-Installs run with npm's ``ignore-scripts`` on. The host has already refused a
-package without an exact version.
-
-It runs isolated (``-I``), like the other helpers in this image, and uses the
+Installs run with npm's ``ignore-scripts`` on; the host has already refused a
+package without an exact version. It runs isolated (``-I``) and uses the
 standard library only.
 """
 
@@ -104,8 +83,7 @@ MAX_SERVERS = 16
 MAX_REQUEST_BYTES = 8 * 1024 * 1024
 MAX_MESSAGE_BYTES = 64 * 1024 * 1024
 MAX_HEAD_BYTES = 16 * 1024
-#: The relay method a tool report is (cloud_agent.mcp.sandbox_tools), and how
-#: much of its reply is read.
+#: The relay method a tool report is, and how much of its reply is read.
 REPORT_METHOD = "cloud_agent/sandbox_tools"
 MAX_REPORT_REPLY = 64 * 1024
 #: A server that has served no call for this long, and runs none, is stopped.
@@ -117,14 +95,11 @@ CALL_TIMEOUT_S = 1500.0
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 BROWSER_PLACEHOLDER = "${CLOUD_AGENT_BROWSER_CDP}"
 BROWSER_LAUNCHER = "/usr/local/bin/cloud-agent-browser"
-#: How long ``cloud-agent-browser start`` may take. More than a start that
-#: fails keeps a client (READY_TIMEOUT_S and two STOP_TIMEOUT_S there: the
-#: start's own stop, and one under way when the client asked), so the
-#: browser's own reason reaches the agent instead of this timeout.
+#: More than a start that fails can take (READY_TIMEOUT_S and two STOP_TIMEOUT_S
+#: there), so the browser's own reason reaches the agent.
 BROWSER_START_TIMEOUT_S = 90.0
-#: The commands a sandbox server may start with, as the host's launch policy
-#: allows them (cloud_agent.mcp.launch). Checked again here: nothing else
-#: runs, whatever an admission says.
+#: As the host's launch policy allows (cloud_agent.mcp.launch), and checked
+#: again here, whatever an admission says.
 ALLOWED_COMMANDS = frozenset({"npx", "uvx"})
 #: As the relay's alias pattern (cloud_agent_shared.sandbox_mcp.ALIAS_PATTERN).
 _ALIAS = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
@@ -149,11 +124,9 @@ INCIDENT_JOURNAL_BYTES = 256 * 1024
 def append_incident(path: str, kind: str, **fields: Any) -> None:
     """Append one incident for the host to collect; never raises.
 
-    The host reads a slot's journal as the ``agent`` group, from the last
-    ``(journal, seq)`` it holds (``cloud_agent_host.sandbox_incidents``). A
-    line carries no content: no stderr, no argument, no environment, since a
-    server's output may hold its keys. The file is replaced whole, so a reader
-    never sees half a line.
+    The host (``cloud_agent_host.sandbox_incidents``) reads it as the ``agent``
+    group. A line carries no content, since a server's output may hold its keys.
+    Replaced whole, so no reader sees half a line.
     """
     try:
         try:
@@ -414,9 +387,8 @@ def token_digest(token: str) -> str:
 class Admissions:
     """Every slot's admission, reread from disk when a file changes.
 
-    An admission counts only when its owner is the admission owner (root, as
-    the host writes it) and no one else can write it, and when it was written
-    after this container started.
+    One counts only when root owns it, no one else can write it, and it was
+    written after this container started.
     """
 
     def __init__(self, paths: Paths) -> None:
@@ -545,9 +517,7 @@ def server_argv_env(
 ) -> tuple[list[str], dict[str, str]]:
     """The process a spec starts, with the browser's URL and its secrets filled in.
 
-    ``secret://NAME`` as a whole ``env`` value, and ``${NAME}`` anywhere, take
-    the value the host gave this slot for ``NAME``; one it gave none for is
-    left empty, as a shell would leave it.
+    A name the host gave no value for is left empty.
     """
     secrets = secrets or {}
     values = [spec.command, *spec.args, *(value for _, value in spec.env)]
@@ -590,8 +560,7 @@ class Backend:
         self.spec = spec
         self.secrets = dict(secrets or {})
         #: The digest of the credential of the member this server was started
-        #: for, fixed for its life: a slot's admission can pass to another
-        #: member, or be revoked, before the runner retires this server.
+        #: for: a slot's admission can pass to another member first.
         self.member = member
         self.slot = slot
         self.paths = paths
@@ -683,10 +652,8 @@ class Backend:
     def _failed(self, phase: str, exit_code: int | None, member: str | None = None) -> None:
         """Journal a failure nobody asked for: a start that did not finish, or an exit.
 
-        It names the member it happened to by the digest of the credential the
-        server was started for, never the slot's admission now: a slot is
-        reused, so neither the runner when it writes this nor the host when it
-        reads it may work out whose failure it was from who holds the slot.
+        It names the member by the credential the server was started for, never
+        by the slot's admission now, because slots are reused.
         """
         append_incident(
             self.paths.runner_incidents(self.slot),
@@ -731,10 +698,8 @@ class Backend:
                 if not future.done():
                     future.set_exception(GatewayError(f"{self.spec.alias}: the server exited"))
             self.pending.clear()
-        # Every stop the runner asks for (idle, withdrawn, replaced, shutting
-        # down) clears ``process`` and cancels this reader first. A reader that
-        # reached the end of a started server's output with ``process`` still
-        # set saw the server exit on its own.
+        # Every stop the runner asks for clears ``process`` and cancels this
+        # reader first, so here the server exited on its own.
         started = self.started
         if (
             self.process is process
@@ -799,8 +764,7 @@ class Backend:
         return self.tools
 
     async def call_tool(self, name: str, arguments: Any) -> Any:
-        # Counted from before the start: a call must not find its server
-        # retired while it waits for it, nor while it runs.
+        # Counted from before the start, so the server is not retired meanwhile.
         self.active += 1
         try:
             await self.ensure()
@@ -886,9 +850,7 @@ class Runner:
     def key(self, spec: ServerSpec, member: str | None = None) -> tuple[str, str]:
         """A server, by what starts it and for whom: its spec, secret values and member.
 
-        A slot that passes to another member gets servers of its own, and the
-        previous member's are withdrawn ones, which :meth:`retire` stops: no
-        server outlives its member's admission to serve the next one.
+        So no server outlives its member's admission to serve the next one.
         """
         given = json.dumps(self.secrets().get(spec.alias, {}), sort_keys=True)
         who = self.member() if member is None else member
@@ -973,8 +935,8 @@ class Runner:
     def retire(self) -> None:
         """Stop servers idle past the timeout with no call running, and withdrawn ones.
 
-        A server whose secret values changed is a withdrawn one: its successor
-        starts with the new values. With no admission left, the values go too.
+        A server whose secret values changed is a withdrawn one. With no
+        admission left, the values go too.
         """
         specs = self.specs()
         if not specs:
@@ -1007,8 +969,7 @@ class Runner:
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         try:
-            # The gateway only. A server, a member or another slot's runner
-            # can reach this socket's directory, not this runner's servers.
+            # The gateway only: others can reach this socket's directory.
             if peer_uid(writer) != GATEWAY_UID:
                 return
             line = await reader.readline()
@@ -1154,10 +1115,9 @@ class Gateway:
     def report(self, admission: Admission, token: str, by_server: dict[str, Any]) -> None:
         """Send the servers' tool lists to the relay once they change; never wait for it.
 
-        The relay authenticates the member's own credential, the one this
-        request carried, and stores each list for the connection the alias is
-        bound to, so the owner's settings show the tools. A failed report is
-        tried again at the next listing.
+        So the owner's settings show the tools. Sent with the member's own
+        credential, the one this request carried, and tried again at the next
+        listing.
         """
         if not admission.report_url or not token or not isinstance(by_server, dict):
             return
@@ -1196,8 +1156,7 @@ class Gateway:
         if request.method == "DELETE":
             return HttpResponse("200 OK")
         if request.method != "POST":
-            # No server-initiated stream: the tool list does not change while
-            # a CLI holds it, because a changed admission restarts the CLI.
+            # No server-initiated stream: a changed admission restarts the CLI.
             return HttpResponse("405 Method Not Allowed", headers={"Allow": "POST, DELETE"})
         try:
             message = json.loads(request.body)
@@ -1292,13 +1251,11 @@ class Gateway:
         for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             loop.add_signal_handler(signum, self.stopping.set)
         try:
-            # Without SO_REUSEADDR: a socket another user bound to this address
-            # first makes the bind fail, even one that never listens and so
-            # shows in no socket table, which could otherwise take a CLI's
-            # connection by opening it from its own end at the same moment. A
-            # start soon after an earlier gateway closed connections can fail
-            # the same way while they wait out TIME_WAIT; that launch goes
-            # without its sandbox servers, and a later one starts the gateway.
+            # Without SO_REUSEADDR: a socket another user bound here first makes
+            # the bind fail, even one that never listens and could take a CLI's
+            # connection by a simultaneous open. A start soon after an earlier
+            # gateway can fail the same way during TIME_WAIT; a later launch
+            # starts it.
             server = await asyncio.start_server(
                 self._serve_connection, HOST, PORT, limit=MAX_HEAD_BYTES, reuse_address=False
             )
@@ -1485,12 +1442,11 @@ def _locked(lock_path: str):
     return fd
 
 
-#: The kernel's tables of this network namespace's TCP sockets, by address
-#: family, and the state a listening socket is in.
+#: The kernel's tables of this network namespace's TCP sockets.
 SOCKET_TABLES = ((socketlib.AF_INET, "/proc/net/tcp"), (socketlib.AF_INET6, "/proc/net/tcp6"))
 _LISTEN = "0A"
-#: The bound addresses where a connection to HOST may arrive: HOST itself and
-#: every wildcard, IPv4-mapped forms included. The tables do not say whether an
+#: The bound addresses where a connection to HOST may arrive. The tables do not
+#: say whether an IPv6 wildcard takes IPv4 as well, so it counts.
 #: IPv6 wildcard takes IPv4 as well, so it counts.
 _TAKES_HOST = frozenset({HOST, "0.0.0.0", "::", f"::ffff:{HOST}", "::ffff:0.0.0.0"})
 
@@ -1538,11 +1494,9 @@ def port_holders(
 def require_gateway_holds_port(*, started: bool) -> None:
     """Refuse the gateway's address while another user listens on it.
 
-    Whoever holds it receives each member CLI's request, and with it the
-    member's MCP credential. Once the gateway listens on HOST, the kernel lets
-    no other socket take a connection to it, so ``started`` confirms that
-    listener is the gateway's: an IPv6-only wildcard can still be bound
-    beside it, and takes none.
+    Whoever holds it receives each member's MCP credential. Once the gateway
+    listens on HOST no other socket can take a connection to it, which
+    ``started`` confirms.
     """
     holders = port_holders(PORT)
     if started:
@@ -1585,10 +1539,9 @@ def service_start(paths: Paths) -> dict[str, Any]:
 def runner_start(paths: Paths, slot: int, *, idle_s: float, secrets: Any = None) -> dict[str, Any]:
     """Start a slot's runner unless it runs, with its servers' secret values.
 
-    Idempotent; as that slot's runner user. ``secrets`` (as :func:`parse_secrets`
-    reads them) replace the slot's: written 0600 in the runner's own directory,
-    which no other user can read, and picked up by a running runner, which
-    restarts only the servers whose values changed.
+    Idempotent; as that slot's runner user. ``secrets`` replace the slot's, 0600
+    in the runner's own directory; a running runner restarts only the servers
+    whose values changed.
     """
     if os.getuid() != RUNNER_UID_BASE + slot:
         raise GatewayError(f"slot {slot}'s runner runs as uid {RUNNER_UID_BASE + slot}")
@@ -1610,11 +1563,7 @@ def runner_start(paths: Paths, slot: int, *, idle_s: float, secrets: Any = None)
 
 
 def admit(paths: Paths, slot: int, document: Any) -> Admission:
-    """Replace one slot's admission, as its owner; no servers removes it.
-
-    Only the admission owner (root, through the host's exec) writes here.
-    The runner and the gateway read it, and can do nothing else to it.
-    """
+    """Replace one slot's admission, as its owner; no servers removes it."""
     if os.getuid() != ADMISSION_OWNER_UID:
         raise GatewayError(f"admissions are written as uid {ADMISSION_OWNER_UID}")
     admission = parse_admission(slot, document)

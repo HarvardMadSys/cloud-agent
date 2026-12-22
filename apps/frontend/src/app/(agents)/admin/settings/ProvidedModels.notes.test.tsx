@@ -14,9 +14,6 @@ import {
   refusal,
 } from './providedModelsTestFixtures';
 
-// What accounts read about each provided model in the composer's Model menu:
-// a few words the administrator writes, and a Recommended tag.
-
 vi.mock('@/lib/api/adminOperatorModels', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminOperatorModels')>()),
   listOperatorModelConnections: vi.fn(),
@@ -28,7 +25,6 @@ vi.mock('@/lib/api/adminOperatorModels', async (importOriginal) => ({
   setOperatorModelNotes: vi.fn(),
 }));
 
-/** The notes form of the House models card, opened. */
 async function openNotes() {
   render(<ProvidedModelsSettings />);
   const house = await screen.findByRole('article', { name: 'House models' });
@@ -79,7 +75,6 @@ describe('describing provided models for accounts', () => {
     });
     expect(within(form).getByLabelText('Recommend house-fast')).toBeChecked();
 
-    // Clearing a note sends the model without one.
     vi.mocked(api.setOperatorModelNotes).mockResolvedValue(
       providedConnection({
         model_notes: { 'house-fast': { description: 'Fast', recommended: true } },

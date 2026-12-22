@@ -22,8 +22,7 @@ from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_RUNTIME_PINS
 
 REPO = Path(__file__).resolve().parents[3]
 COMMIT = "a" * 40
-# Packaged images already carry their reviewed default pins. Test processes may
-# run under a launcher with its own CLI version; that is not host configuration.
+# A launcher's own CLI version is not host configuration.
 _RUNTIME_DEFAULT_VARIABLES = {
     "CLAUDE_CODE_VERSION",
     "CODEX_VERSION",
@@ -321,8 +320,8 @@ def test_packaged_deployers_run_without_source_and_preserve_state(tmp_path: Path
             == subprocess.check_output(["hostname", "-f"], text=True).strip()
         )
         assert activation["deployed_at"] == deployed_at
-        # The generated Compose file runs outside the extracted recipe
-        # directory, and still resolves the recipe's pgAdmin files.
+        # The generated Compose file runs outside the recipe directory, and
+        # still resolves the recipe's pgAdmin files.
         for variable, name in (
             ("pgadmin_servers", "pgadmin-servers.json"),
             ("pgadmin_entrypoint", "pgadmin-entrypoint.py"),
@@ -576,24 +575,12 @@ def test_manifest_validation_and_rendering_use_the_same_bytes(tmp_path: Path):
 
 
 # ------------------------------------------------------------------ phases
-#
-# The release design sequences a deployment across two machines: both sides
-# prepare, the control plane then prepares its database, the runner host then
-# publishes its generation, and only then does
-# the control plane switch public services. A deployer could not express that
-# while each side had one entry point that did all of it (#270).
-#
-# What these pin is the property that makes the phases worth having: `prepare`
-# replaces nothing, and the things that replace something are all in `activate`.
+# `prepare` replaces nothing; whatever replaces something is in `activate`
+# (#270).
 
 
 def replaces_something(call: dict) -> bool:
-    """Would this Docker invocation disturb a container that is serving?
-
-    `up -d --wait postgres` and the readiness `run --rm` are in neither camp by
-    name, so the check is narrow on purpose: a `stop`, or an `up` that is not
-    the durable dependency the database phase brings up by itself.
-    """
+    """Would this Docker invocation disturb a container that is serving?"""
     arguments = call["args"]
     if "stop" in arguments or "down" in arguments:
         return True
@@ -606,9 +593,7 @@ def replaces_something(call: dict) -> bool:
 def test_each_phase_does_its_part_and_together_they_do_what_one_invocation_does(
     tmp_path: Path, stack: str
 ):
-    """`prepare` replaces nothing, the database phase migrates and stops there,
-    and the split has to be a split, not a rewrite: running the phases in order
-    has to end where the single entry point ends."""
+    """Running the phases in order ends where the single entry point ends."""
     script, env = deployment(tmp_path, stack)
     state = Path(env["DEPLOY_ROOT"])
 
@@ -619,15 +604,13 @@ def test_each_phase_does_its_part_and_together_they_do_what_one_invocation_does(
     assert any(c["args"][:1] == ["pull"] or c["args"][-1:] == ["pull"] for c in calls), (
         "preparing is where the images arrive"
     )
-    # The generation this host advertises, and the record of what is deployed,
-    # are both untouched: nothing has been replaced, so nothing may claim to be.
+    # Nothing was replaced, so nothing may claim to be.
     assert (state / ".deployed-sha").read_text().strip() == "previous-generation"
     assert (state / ".shared-live-ready").read_text().strip() == "previous-generation"
 
     if stack == "control-plane":
-        # The phase the design puts between the two hosts' preparation and the
-        # host's replacement. A warm machine (the ordinary rolling deploy) keeps
-        # the old API and relay serving, so it bootstraps nothing.
+        # A warm machine keeps the old API and relay serving, so it bootstraps
+        # nothing.
         result, calls = run(script, env, "--phase", "prepare-database", COMMIT)
 
         assert result.returncode == 0, result.stdout + result.stderr
@@ -646,10 +629,8 @@ def test_each_phase_does_its_part_and_together_they_do_what_one_invocation_does(
     assert (state / ".deployed-sha").read_text().strip() == COMMIT
     if stack == "host":
         assert (state / ".shared-live-ready").read_text().strip() == COMMIT
-        # `up` resolved the physical host and the runner host in the middle of
-        # the rollout. Split into two processes, activation would have started
-        # the runners with no name for their machine, and the admin inventory
-        # identifies a server by exactly that.
+        # A separate activation must resolve the host's names itself: the admin
+        # inventory identifies a server by them.
         replacement = next(
             call for call in calls if "up" in call["args"] and "--remove-orphans" in call["args"]
         )
@@ -669,14 +650,7 @@ def test_an_unknown_phase_is_refused_before_anything_runs(tmp_path: Path, stack:
 
 
 def test_a_cold_machine_has_its_listeners_before_the_host_activates(tmp_path: Path):
-    """The deadlock the phase split introduced, and the design's constraint 6.
-
-    With the host activating before the control plane, a cold machine had its
-    database prepared, its runners replaced, and then waited for an API and an
-    MCP relay that only a later phase would have started. Starting a service
-    that is not running replaces nothing, which is what lets the bootstrap live
-    in the database phase where the host can reach it.
-    """
+    """The host's readiness needs an API and a relay, so the database phase starts them."""
     script, env = deployment(tmp_path, "control-plane")
     env["TEST_RUNNING"] = "0"
 
@@ -707,12 +681,9 @@ def test_a_successful_activation_stops_adopting_them(tmp_path: Path):
 
 
 def test_retrying_a_failed_activation_restores_what_its_cleanup_stopped(tmp_path: Path):
-    """The retry path the phases make reachable, and the one review found dead.
+    """A failed fence stops the listeners it started, so a retry starts them again first.
 
-    A failed fence leaves the trap stopping the listeners this deployment
-    started. Going straight back to the fence then waits for a heartbeat newer
-    than the check, with no API running to accept one: the transient failure is
-    gone and the retry still times out.
+    The fence waits for a heartbeat, which needs an API.
     """
     script, env = deployment(tmp_path, "control-plane")
     env["TEST_RUNNING"] = "0"
@@ -745,8 +716,7 @@ def test_retrying_a_failed_activation_restores_what_its_cleanup_stopped(tmp_path
 def test_repeating_the_database_phase_keeps_this_deployments_bootstrap_record(
     tmp_path: Path,
 ):
-    """Finding them running is not a reason to forget them: they may be running
-    *because* an earlier run of this same phase started them."""
+    """An earlier run of this same phase may be why they are running."""
     script, env = deployment(tmp_path, "control-plane")
     env["TEST_RUNNING"] = "0"
     first, _ = run(script, env, "--phase", "prepare-database", COMMIT)
@@ -770,8 +740,7 @@ def test_repeating_the_database_phase_keeps_this_deployments_bootstrap_record(
 
 
 def test_a_warm_machine_keeps_serving_through_a_failed_and_abandoned_rollout(tmp_path: Path):
-    """A failure must not stop an API this deployment found already serving, and
-    undoing a rollout must not take down the one it failed to replace."""
+    """A failed or abandoned rollout must not stop an API it found already serving."""
     script, env = deployment(tmp_path, "control-plane")
     prepared, _ = run(script, env, "--phase", "prepare-database", COMMIT)
     assert prepared.returncode == 0, prepared.stdout + prepared.stderr
@@ -790,9 +759,7 @@ def test_a_warm_machine_keeps_serving_through_a_failed_and_abandoned_rollout(tmp
 
 
 def test_abandoning_stops_what_this_deployment_started_and_nothing_else(tmp_path: Path):
-    """The case a deployer has and this script did not: the *other* machine
-    failed, so there is no activation to run, and the only code that cleaned
-    these up lived inside the activation."""
+    """For a deployer whose other machine failed, so no activation runs."""
     script, env = deployment(tmp_path, "control-plane")
     env["TEST_RUNNING"] = "0"
     prepared, _ = run(script, env, "--phase", "prepare-database", COMMIT)
@@ -807,9 +774,8 @@ def test_abandoning_stops_what_this_deployment_started_and_nothing_else(tmp_path
     assert not any("--remove-orphans" in c["args"] for c in calls), "it deploys nothing"
     assert (Path(env["DEPLOY_ROOT"]) / ".deployed-sha").read_text().strip() == "previous-generation"
 
-    # A cleanup a workflow runs on failure will sometimes run with nothing to
-    # do, and that is not a failure of its own. The recorded boundary appends
-    # across invocations; this assertion is about the second one alone.
+    # Abandoning with nothing to do is not a failure. The log appends across
+    # invocations, so start it afresh.
     Path(env["TEST_COMMAND_LOG"]).unlink()
     second, calls = run(script, env, "--phase", "abandon", COMMIT)
 

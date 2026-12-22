@@ -1,12 +1,4 @@
-"""Every artifact has a start check, and the check knows where it runs.
-
-The table in `deploy/release/smoke.py` is the one place that says what "this
-artifact starts" means, which also makes it the one place that can quietly lose
-an artifact: a role missing from it is a role whose images are published without
-having been run, and the manifest would still look complete. These tests hold it
-against the release contract and against the sandbox image's own labels, and
-check the identity assertions without a Docker daemon.
-"""
+"""Every artifact has a start check, and the check knows where it runs."""
 
 from __future__ import annotations
 
@@ -43,13 +35,7 @@ def test_every_catalog_cell_has_an_independently_registered_smoke_case() -> None
 
 @pytest.mark.parametrize("role", sorted(smoke.ROLES))
 def test_each_check_runs_on_the_architecture_the_artifact_deploys_to(role: str) -> None:
-    """A start on the wrong architecture proves the wrong image.
-
-    This is the same rule the build matrix follows, stated once more where the
-    start happens: the control plane and the console are deployed on ARM64, the
-    host artifacts on x86_64, and starting one where it will never run says
-    nothing about where it will.
-    """
+    """A start on the wrong architecture proves the wrong image."""
     platforms = rm.EXPECTED_PLATFORMS[role]
     assert len(platforms) == 1, f"{role} is expected on {platforms}"
     assert smoke.ROLES[role].arch == platforms[0], (
@@ -58,12 +44,7 @@ def test_each_check_runs_on_the_architecture_the_artifact_deploys_to(role: str) 
 
 
 def test_every_runtime_the_sandbox_labels_is_verified() -> None:
-    """No runtime may be labelled into a release without a command that proves it.
-
-    The manifest publishes these labels as `runtime_catalog` and the host stamps
-    attempts from them, so a label nobody checks is a version a release claims
-    and never verifies.
-    """
+    """No runtime may be labelled into a release without a command that proves it."""
     labelled = set(
         re.findall(
             rf"{re.escape(rm.RUNTIME_LABEL_PREFIX)}([a-z0-9-]+){re.escape(rm.RUNTIME_LABEL_SUFFIX)}=",
@@ -130,9 +111,7 @@ def test_a_wrong_identity_is_refused(
 ) -> None:
     """An image that cannot name itself is refused before it is ever started.
 
-    `unknown` is the default the Dockerfiles carry, so it is the shape a missing
-    build argument takes — and a release full of `unknown` revisions is one no
-    resolver accepts, discovered there rather than here.
+    `unknown` is what the Dockerfiles write without a build argument.
     """
     monkeypatch.setattr(smoke, "image_labels", lambda image: labels)
     with pytest.raises(smoke.SmokeFailure):
@@ -166,16 +145,8 @@ def test_the_control_check_migrates_the_pinned_postgres_and_removes_the_network_
 ) -> None:
     """The stack's pinned Postgres, and every container stopped before the network goes.
 
-    The check used to start `postgres:16-alpine`, which migrated whatever minor
-    version that tag meant on the day of the run.
-
-    Order is invisible in the happy path and wrong in the first draft.
-    Removing a network that still has endpoints attached fails, and the failure
-    is ignored because there is nothing useful to do about it — so the wrong
-    order leaves the network on the runner rather than failing anything. The
-    first version returned from inside the network context, which removed the
-    network first; this records the order the real function produces with
-    in-memory doubles, so the next reordering fails here instead of on a host.
+    Removing a network with endpoints attached fails silently and leaves it on
+    the runner.
     """
     events: list[str] = []
     started: dict[str, str] = {}

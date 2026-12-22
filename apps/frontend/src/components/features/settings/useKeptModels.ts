@@ -7,10 +7,8 @@ import { MODEL_CONNECTIONS_CHANGED } from '../agents/composer/modelConnectionEve
 const NONE: KeptModelOffer[] = [];
 
 /**
- * What the deployment's sign-in provider keeps for this service that the
- * owner's connections could add: read while `active`, and again whenever the
- * owner's connections change, in this tab or another. An offer is a
- * convenience, so a read that fails changes nothing and says nothing.
+ * What the deployment's sign-in provider offers the owner's connections: read while `active`, and
+ * again whenever those change in any tab. A failed read is silent.
  */
 export function useKeptModels(active: boolean): KeptModelOffer[] {
   const [offers, setOffers] = useState<KeptModelOffer[]>(NONE);
@@ -36,9 +34,7 @@ export function useKeptModels(active: boolean): KeptModelOffer[] {
       .then((value) => {
         if (!controller.signal.aborted) setOffers(value);
       })
-      .catch(() => {
-        // Nothing to offer is not worth a message.
-      });
+      .catch(() => {});
     return () => controller.abort();
   }, [active, version]);
 

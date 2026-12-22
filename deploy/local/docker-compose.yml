@@ -2,20 +2,15 @@ services:
   control-plane:
     environment:
       AGENT_DEFAULT_EXECUTION_PROFILE: trusted-v1
-      # The production compose has an optional host-file mount for a GitHub
-      # App key. Local development configures no App and replaces that target
-      # with an unused Docker volume, keeping this topology free of host data
-      # mappings.
+      # The production file mounts a GitHub App key from the host. Local
+      # development has no App, so an unused volume takes that target.
       AGENT_GITHUB_APP_PRIVATE_KEY_PATH: ""
     volumes:
       - local-empty-github-key:/etc/cloud-agent/github-app.pem:ro
 
-  # One same-origin browser entrypoint: web, API, SSE, and terminal
-  # WebSockets all cross this edge. Only loopback is published.
-  # Keep this name distinct from the optional profiled `edge` service in the
-  # production control-plane file. Compose merges same-named services before
-  # applying profiles; reusing `edge` here would inherit that profile, bind
-  # mount, image and extra port and leave the default local stack unreachable.
+  # One same-origin browser entrypoint, published on loopback only. Not named
+  # `edge`: Compose would merge it with the production file's profiled service
+  # of that name, and the default stack would be unreachable.
   local-edge:
     build:
       context: ../..
@@ -30,8 +25,8 @@ services:
         condition: service_started
     networks: [control-plane]
 
-  # A tiny read-only repository served over the private Docker network. The
-  # trusted runner clones this; it is never exposed to the browser or sandbox.
+  # A tiny read-only repository the runner clones, over the private Docker
+  # network.
   local-repo:
     build:
       context: ../..
@@ -39,11 +34,9 @@ services:
     restart: unless-stopped
     networks: [control-plane]
 
-  # Re-open the generated one-time host token on each local stack start. The
-  # lasting credential lives in the Docker volume below, so a normal restart
-  # does not spend it again. These are generated local values, never production
-  # credentials. Its psql comes from the image the `postgres` service runs, the
-  # pinned one in deploy/control-plane/docker-compose.yml.
+  # Re-opens the generated one-time host token on each start. The lasting
+  # credential is in the volume below. Its psql comes from the pinned image of
+  # the `postgres` service.
   local-bootstrap:
     image: postgres:16.16-alpine@sha256:0adbf25a9e96d38823bb813f3ac0ed41fadb665c88f1df7fe6dbfb060cbdc106
     restart: "no"
@@ -93,19 +86,15 @@ services:
       AGENT_DEPLOYMENT_SHA: ${AGENT_DEPLOYMENT_SHA:?derived by deploy/local/dev.sh}
       AGENT_SHARED_LIVE_READY_FILE: /var/lib/freeinference/agent-host/shared-live-ready
       AGENT_UPLOAD_RECEIPT_DIR: /var/lib/freeinference/upload-receipts
-      # The same one network as production: a guarded bridge per group, public
-      # IPv4 on TCP 80/443, this resolver, and the MCP relay below. A second
-      # local stack on the same Docker engine needs its own pool; the host
-      # rules refuse the later of two that overlap.
+      # As in production. A second local stack on the same Docker engine needs
+      # its own pool: the host rules refuse the later of two that overlap.
       AGENT_RELAY_NETWORK: ${LOCAL_RELAY_NETWORK:-freeinference-local-agent-relays}
       AGENT_EGRESS_CHAT_NETWORK_POOL: ${LOCAL_CHAT_NETWORK_POOL:-10.240.0.0/16}
       AGENT_EGRESS_DNS_SERVER: ${LOCAL_EGRESS_DNS_SERVER:?detected by deploy/local/dev.sh}
       AGENT_EGRESS_PROTECTED_CIDRS: ${LOCAL_EGRESS_PROTECTED_CIDRS:-}
-      # The runner, the sandbox manager and the control plane are separate processes and
-      # each reads the profiling settings itself. Without these the local
-      # stack would measure only the control plane's own file and terminal
-      # requests: a startup record would arrive with no container or CLI
-      # sub-stages, and the four startup paths could not be compared at all.
+      # The runner, the sandbox manager and the control plane each read these;
+      # without them here only the control plane's own requests would be
+      # measured.
       AGENT_OPERATION_PROFILING_RUN: ${AGENT_OPERATION_PROFILING_RUN:-}
       AGENT_OPERATION_PROFILING_SINK: ${AGENT_OPERATION_PROFILING_SINK:-}
       AGENT_OPERATION_PROFILING_MODE: ${AGENT_OPERATION_PROFILING_MODE:-}
@@ -118,9 +107,7 @@ services:
         condition: service_started
     networks: [control-plane]
 
-  # As on a host: the sandbox manager's archive requests, signed for the
-  # runner's credential. It reads the runner's state volume, read-only, at a
-  # path of its own.
+  # As on a host, with the runner's state volume read-only at a path of its own.
   archive-relay:
     build:
       context: ../..
@@ -173,9 +160,7 @@ services:
         condition: service_started
     networks: [control-plane]
 
-  # Build target only. Explicitly built by dev.sh before the services start;
-  # the profile prevents a pointless long-running container for an image whose
-  # consumers are spawned through the Docker socket.
+  # Build target only: the profile keeps it from running as a container.
   sandbox-image:
     profiles: [image]
     image: ${LOCAL_SANDBOX_IMAGE:?derived by deploy/local/dev.sh}
@@ -183,12 +168,9 @@ services:
       context: ../..
       dockerfile: deploy/sandbox/Dockerfile.agent-sandbox
 
-  # The fixed relay on the discovery network. Group lifecycle attaches this
-  # endpoint to each sandbox group's own bridge.
-  #
-  # So this container, unlike production's, is on a sandbox's own network, and
-  # serves no metrics: the plain application, without the second port that
-  # production's command opens. The rest is that command unchanged.
+  # The relay on the discovery network, which group lifecycle attaches to each
+  # group's bridge. Unlike production's it is on a sandbox's own network, so it
+  # serves no metrics port.
   mcp-relay:
     command:
       - uvicorn
@@ -206,8 +188,7 @@ services:
 networks:
   agent-relays:
     name: ${LOCAL_RELAY_NETWORK:-freeinference-local-agent-relays}
-    # Discovery only: the relay, never a sandbox. It needs no route, and
-    # the runner refuses to start if it has one.
+    # Discovery only. The runner refuses to start if it has a route.
     internal: true
 
 volumes:

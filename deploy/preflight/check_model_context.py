@@ -1,10 +1,7 @@
 """Opt-in Flash recall check against the model endpoint a deployment uses.
 
-Only synthetic messages are sent. This checks model behavior, complementing
-(but not replacing) the pinned native CLI and retained-container regressions.
-A nonzero exit means a response/recall/thinking-output check failed. Results
-report recall and thinking separately: neither missing thinking output nor a
-model's missing-history claim alone proves session data was lost.
+Only synthetic messages are sent. It checks model behavior: a failure does not
+prove that session data was lost.
 """
 
 from __future__ import annotations
@@ -87,9 +84,8 @@ def recall_payload(case: str) -> tuple[dict, str | dict[str, str]]:
             json.loads(ClaudeCodeRuntime.user_message_line(QUESTION))["message"],
             {"role": "assistant", "content": "你之前只说了 hi,还没有布置具体任务。"},
         ]
-    # After a repeated question, recalling that question itself is a valid
-    # answer to "what did I just ask?". Ask explicitly for the first message
-    # when checking that the greeting survived additional conversation turns.
+    # After a repeated question, recalling that question is a valid answer to
+    # "what did I just ask?", so ask for the first message.
     question = "请原样引用我在这个对话中的第一条用户消息。" if case == "repeat" else QUESTION
     messages.append(json.loads(ClaudeCodeRuntime.user_message_line(question))["message"])
     return {
@@ -106,12 +102,11 @@ def recall_payload(case: str) -> tuple[dict, str | dict[str, str]]:
 def validate_answer(answer: str, expected: str | dict[str, str]) -> None:
     """Conservative acceptance: recall the fixture and reject known reset claims.
 
-    This is a regression check for the reported failure, not a general-purpose
-    semantic judge. A quoted denial can also fail; inspect the printed answer.
+    A quoted denial can also fail; inspect the printed answer.
     """
     if isinstance(expected, dict):
-        # Accept a JSON code fence, but not keyword matches in an incorrect
-        # explanation. Each role's fact and both old/new values must be right.
+        # A JSON code fence is fine; keyword matches in a wrong explanation are
+        # not.
         text = answer.strip()
         fenced = re.fullmatch(r"```(?:json)?\s*\n(.*?)\n```", text, re.DOTALL)
         if fenced:

@@ -1,16 +1,8 @@
-"""A tokenizer-free estimate of how many tokens a text takes.
+"""A tokenizer-free estimate of how many tokens a text takes, always labelled as one.
 
-No tokenizer of the providers the platform serves ships with this project,
-and their vocabularies differ, so an exact count is not available here. This
-estimate is used only where a CLI did not report its own count, and every
-number it produces is labelled an estimate.
-
-The rule is the reference plugin's four characters per token, refined for the
-text it misjudges most: CJK characters, which BPE vocabularies such as
-cl100k and o200k encode at roughly one token per character (often more for
-rare characters), and other non-ASCII text, which takes about one token per
-two characters. Code is ASCII and stays at four characters per token, which
-undercounts dense code (punctuation-heavy lines encode closer to three).
+Four characters per token, but one per CJK character and one per two characters
+of other non-ASCII text, as BPE vocabularies such as cl100k and o200k roughly
+encode them. Dense code encodes closer to three, so it is undercounted.
 """
 
 from __future__ import annotations
@@ -27,8 +19,8 @@ ESTIMATE_BASIS = "chars_cjk_v1"
 def split_counts(text: str) -> tuple[int, int, int]:
     """(ASCII characters, CJK characters, other characters) of ``text``."""
     cjk = len(_CJK.findall(text))
-    # U+0000-U+007F, counted without a match object per character: a request
-    # meter counts every tool schema a CLI sends.
+    # Counted without a match object per character: a meter counts every tool
+    # schema a CLI sends.
     ascii_chars = len(text.encode("ascii", "ignore"))
     return ascii_chars, cjk, max(0, len(text) - ascii_chars - cjk)
 

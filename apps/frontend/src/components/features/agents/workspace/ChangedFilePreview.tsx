@@ -12,16 +12,14 @@ import { diffDisplay } from './diffDisplay';
 import { FileView, PaneMessage, type MarkdownView } from './WorkspaceFileView';
 import { ErrorText, StatusLine } from '@/components/ui/ErrorText';
 
-// A changed file as the workspace holds it now, shown the way the Files tab
-// shows it: a document, code or a picture, rather than the lines a diff adds
-// and removes. The Changes panel of a conversation without a repository leads
-// with it, since nothing there is reviewed as a pull request.
+// A changed file as the workspace holds it now, shown the way the Files tab shows it. The Changes
+// panel of a conversation without a repository leads with it, since nothing there is reviewed as a
+// pull request.
 
 type Read = { path: string; node: AgentJobFilesApi } | { path: string; error: string };
 
 const ignoreLink = () => {};
 
-/** What the workspace answered for the file, read while the panel shows it. */
 function useChangedFile(jobId: string, path: string, enabled: boolean, version: string) {
   const [read, setRead] = useState<Read | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -44,7 +42,6 @@ function useChangedFile(jobId: string, path: string, enabled: boolean, version: 
   return { read: read?.path === path ? read : null, retry: () => setAttempt((n) => n + 1) };
 }
 
-/** Copy a file's contents, saying how it went until another file is shown. */
 function useCopyContents(path: string) {
   const t = useT();
   const [copying, setCopying] = useState(false);
@@ -66,7 +63,6 @@ function useCopyContents(path: string) {
   return { copying, notice: notice?.path === path ? notice : null, copy };
 }
 
-/** What stands in for the file while there is none to show. */
 function PreviewMessage({
   deleted,
   read,
@@ -119,14 +115,10 @@ function PreviewMessage({
 }
 
 /**
- * How tall the preview's box is. The Changes panel stacks one preview per
- * file and draws each only as its place comes near the view, so until the
- * read answers, the box keeps the space the file held before it was drawn:
- * shrunk to the loading line, it would bring the files after it near the
- * view, and each of them would start its own read. Then text is as tall as
- * it runs, up to the box's limit; a picture, or the message that stands in
- * for one, takes its size from the box; a message in place of the file is as
- * tall as its words.
+ * The Changes panel draws each preview only as its place comes near the view, so until the read
+ * answers the box keeps its space: shrunk to the loading line, it would bring the next files near
+ * and start their reads too. Text is then as tall as it runs, up to the limit, and a picture takes
+ * its size from the box.
  */
 function boxHeight(loading: boolean, shown: AgentJobFileApi | null): string {
   if (loading) return 'h-[min(28rem,60vh)]';
@@ -144,17 +136,14 @@ export function ChangedFilePreview({
 }: {
   jobId: string;
   file: AgentDiffFile;
-  /** Whether the panel is shown: the workspace is read only then. */
   active: boolean;
   /** Changes whenever the workspace may hold another version of the file. */
   version: string;
-  /** A relative link in a document names another file of the workspace. */
   onOpenFile?: (path: string) => void;
-  /** Offered beside Retry when the file cannot be read: show the change as a diff. */
   onShowDiff?: () => void;
 }) {
   const t = useT();
-  // The workspace has nothing at a path the diff deletes; no read would find it.
+  // The workspace has nothing at a path the diff deletes.
   const deleted = diffDisplay(file).facts.some((fact) => fact.kind === 'deleted');
   const { read, retry } = useChangedFile(jobId, file.path, active && !deleted, version);
   const { copying, notice, copy } = useCopyContents(file.path);

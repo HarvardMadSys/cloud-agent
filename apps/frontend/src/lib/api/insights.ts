@@ -1,5 +1,4 @@
-import { config } from '@/config/env';
-import { fetchWithAuth, jsonOrThrow } from './client';
+import { getJson } from './request';
 
 /** In English; `count` is the number its reason gives. */
 export interface WorkSuggestion {
@@ -10,17 +9,11 @@ export interface WorkSuggestion {
   count: number;
 }
 
-/** Derived from the owner's latest requests on every read; not memory. */
 export interface WorkInsights {
-  focus_areas: string[];
   suggestions: WorkSuggestion[];
-  avatar: { data_url: string; style: 'illustrated' };
+  avatar: { data_url: string };
 }
 
 export async function getInsights(signal?: AbortSignal): Promise<WorkInsights> {
-  const response = await fetchWithAuth(config.apiBase, '/v1/agent/insights', {
-    signal,
-    cache: 'no-store',
-  });
-  return jsonOrThrow<WorkInsights>(response);
+  return getJson('/v1/agent/insights', signal);
 }

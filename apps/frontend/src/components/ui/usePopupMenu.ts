@@ -12,17 +12,9 @@ function items(menu: HTMLElement | null): HTMLElement[] {
 }
 
 /**
- * The keyboard and dismissal contract every popup menu shares:
- *
- * - opens on a menu button's ArrowDown/ArrowUp, focusing the first/last row;
- * - arrows, Home and End move through enabled rows and wrap;
- * - Escape closes only this menu (captured before page-level Escape handlers)
- *   and restores focus to its trigger;
- * - Tab closes it and resumes the page's tab order from the trigger;
- * - a pointer or focus outside closes it without taking focus back.
- *
- * Placement is the same anchored popover every selection popup uses, so a
- * menu never leaves the viewport and follows its trigger while open.
+ * The keyboard, dismissal and placement contract every popup menu shares. Escape closes only this
+ * menu and refocuses its trigger; Tab closes it and resumes the tab order from the trigger; a
+ * press or focus outside closes it without taking focus back.
  */
 export function usePopupMenu({
   open,
@@ -31,7 +23,6 @@ export function usePopupMenu({
   menuRef,
   placement,
   initialFocus = 'first',
-  onEscape,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -39,13 +30,11 @@ export function usePopupMenu({
   menuRef: RefObject<HTMLElement | null>;
   placement?: AnchoredPopoverOptions;
   initialFocus?: 'first' | 'last' | 'selected';
-  /** Runs before closing, for a surface with more than one layer. */
-  onEscape?: () => boolean;
 }) {
   const style = useAnchoredPopover(open, triggerRef, menuRef, placement);
   const placed = style.visibility !== 'hidden';
-  const listeners = useRef({ onOpenChange, onEscape, triggerRef });
-  listeners.current = { onOpenChange, onEscape, triggerRef };
+  const listeners = useRef({ onOpenChange, triggerRef });
+  listeners.current = { onOpenChange, triggerRef };
   const opened = useRef(false);
   const initial = useRef<'first' | 'last' | 'selected'>(initialFocus);
 
@@ -55,9 +44,7 @@ export function usePopupMenu({
       initial.current = initialFocus;
       return;
     }
-    // The panel starts invisible until placement runs. A browser cannot focus
-    // a hidden row, so wait for the placed style; placement itself can change
-    // with the content's measured height.
+    // A browser cannot focus a hidden row, so wait for the placed style.
     if (!placed || opened.current) return;
     opened.current = true;
     const rows = items(menuRef.current);
@@ -93,15 +80,7 @@ export function usePopupMenu({
     };
   }, [open, menuRef, triggerRef]);
 
-  // Escape belongs to the top menu, and never reaches the page's own shortcut.
-  useTopLayerEscape(
-    open,
-    () => {
-      if (listeners.current.onEscape?.()) return false;
-      listeners.current.onOpenChange(false);
-    },
-    triggerRef,
-  );
+  useTopLayerEscape(open, () => listeners.current.onOpenChange(false), triggerRef);
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -130,11 +109,7 @@ export function usePopupMenu({
     rows[next]?.focus();
   }
 
-  /**
-   * The trigger half of the contract: a menu button opens with ArrowDown on
-   * its first row and ArrowUp on its last. It is a stable handler, and it
-   * leaves every other key to the trigger's own behavior.
-   */
+  /** A menu button opens with ArrowDown on its first row and ArrowUp on its last. */
   function triggerKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;

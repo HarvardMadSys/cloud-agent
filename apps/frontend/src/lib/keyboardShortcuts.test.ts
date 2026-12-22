@@ -70,7 +70,6 @@ describe('the primary modifier', () => {
 describe('app shortcuts', () => {
   it('leave Control+K and Control+B to text fields on a Mac', () => {
     onPlatform('MacIntel');
-    // Kill to the end of the line, and back one character.
     expect(
       matchesShortcut(press({ key: 'k', ctrlKey: true }), DEFAULT_KEYBOARD_SHORTCUTS.search),
     ).toBe(false);

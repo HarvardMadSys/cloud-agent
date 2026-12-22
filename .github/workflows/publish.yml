@@ -1,55 +1,25 @@
 name: Publish
 
-# One green push to dev becomes one release: six images pushed by digest,
-# the deployment recipe archived, and one manifest naming all of it, published
-# as a GitHub release whose tag is the commit. Nothing here deploys. The
-# distribution that deploys pins the sha256 of the manifest's bytes
-# (deploy/release/README.md) and goes and looks at the registry itself.
-#
-# Three ways in, and all end at the same two checks: the commit is on dev, and
-# CI concluded success for that exact commit.
-#
-# - `push` to dev is the routine path. It starts building and deploy-testing
-#   the release at once, alongside CI, and publishes only once that commit's
-#   own CI has passed (the `ci` job); a commit whose CI fails or is cancelled is
-#   built but never published. Waiting for CI before building cost every
-#   release the two minutes the images and the acceptance take.
-# - `workflow_run` is CI finishing green on a dev push. It publishes a commit
-#   whose CI passed only on a re-run, or after the push stopped waiting for it;
-#   for any other it finds the release the push already published, and does
-#   nothing.
-# - `workflow_dispatch` names a commit by hand, one whose own push run passed:
-#   for a commit both paths above failed to publish.
-#
-# A pull request cannot reach this file: there is no `pull_request` trigger, and
-# a `push` runs dev's own copy for a commit on dev. A `workflow_run` executes
-# the copy on the default branch, which is dev: the copy at dev's head when the
-# CI run finishes, which may be newer than the commit it publishes. Both are
-# merged code, never a pull request's copy, which keeps the publishing
-# credentials out of the path that runs unreviewed code. A `workflow_dispatch`
-# executes the copy on the ref it is dispatched from, so dispatch from dev. The
-# steps below vet the commit, not the file running them, and no job binds these
-# credentials to a protected environment: an edited copy on another branch,
-# dispatched by someone with write access, runs with them. Keeping that out is
-# repository configuration (who may push and dispatch, and environment rules
-# for the Docker Hub secrets), which this file cannot enforce.
-#
-# Every job runs on a GitHub-hosted VM, never on the self-hosted pools CI
-# prefers. Each one holds a publishing credential (the registry token, the
-# OIDC token that signs the sandbox's provenance, the token that writes the
-# release) or decides what a later job publishes: the commit, the images, the
-# manifest, CI's verdict. The self-hosted machines also run other
-# repositories' jobs, outlive every job and keep a tool cache, and their runner
-# accounts are in the `docker` group, which amounts to root on the machine:
-# whatever one job leaves there runs in a later one, with that job's
-# credentials. An attestation shows which workflow signed, not that the
-# machine it ran on was clean. A hosted VM is made for one job and deleted
-# after it. For the same reason no job restores the Actions cache, which CI's
-# jobs on those machines can write.
-#
-# Publishing is idempotent per commit. A release that already exists is left
-# exactly as it is: a manifest that could be overwritten is one whose sha256 a
-# distribution cannot rely on.
+# One green push to dev becomes one release: the images pushed by digest, the
+# deployment recipe, and one manifest naming all of it, as a GitHub release
+# whose tag is the commit. Nothing here deploys.
+# - `push` to dev starts building at once, alongside CI, and publishes only once
+# that commit's own CI has passed (the `ci` job).
+# - `workflow_run` publishes a commit whose CI passed on a re-run, or after the
+# push stopped waiting for it.
+# - `workflow_dispatch` names a commit by hand whose own push run passed.
+# Dispatch it from dev.
+# No pull request reaches this file, which keeps the publishing credentials out
+# of the path that runs unreviewed code. A dispatch runs the copy on its ref,
+# though, so an edited copy on another branch, dispatched by someone with write
+# access, runs with them; only repository configuration can prevent that.
+# Every job runs on a GitHub-hosted VM. Each holds a publishing credential or
+# decides what a later job publishes, and the self-hosted machines run other
+# repositories' jobs with root through the `docker` group and outlive each one.
+# For the same reason no job restores the Actions cache, which CI's jobs on
+# those machines can write.
+# An existing release is never changed: a distribution pins its manifest's
+# sha256.
 
 on:
   push:
@@ -74,24 +44,17 @@ concurrency:
 env:
   PYTHON_VERSION: "3.12"
   UV_VERSION: "0.9.7"
-  # Where the images go. Which package an image lives in is storage layout —
-  # a deployment addresses artifacts by digest and reads the role from the
-  # image's own label — so this is a decision about GHCR access control, not
-  # part of the manifest contract. The sandbox is a package of its own because
-  # it bundles third-party Agent CLIs, whose redistribution is a separate
-  # question from this repository's own code, and GHCR visibility is per
-  # package. See deploy/release/README.md, "Registry layout".
+  # The sandbox has a package of its own, because it bundles third-party Agent
+  # CLIs and GHCR visibility is per package. Deployments address artifacts by
+  # digest (deploy/release/README.md, "Registry layout").
   IMAGE_REPOSITORY: ghcr.io/harvardmadsys/cloud-agent
   SANDBOX_REPOSITORY: ghcr.io/harvardmadsys/cloud-agent-sandbox
 
 jobs:
-  # ------------------------------------------------------------------ commit
   commit:
     name: Vet the commit
-    # All three triggers end here. A push is to dev, and its CI is checked by the
-    # `ci` job before anything is published. For `workflow_run` the event itself
-    # says what finished: CI, on a push, to dev, in this repository, green. A
-    # dispatch names a commit, and the steps below prove the same facts about it.
+    # For `workflow_run` the event itself says that CI passed on a dev push. A
+    # push is checked by the `ci` job, a dispatch by the steps below.
     if: >-
       ${{ github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && github.ref == 'refs/heads/dev') ||
@@ -99,11 +62,8 @@ jobs:
       github.event.workflow_run.head_branch == 'dev' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.conclusion == 'success') }}
-    # Hosted, like every job here. It reads git history and the API, and the
-    # image builds below wait on it.
     runs-on: [ubuntu-24.04]
-    # `actions: read` is what lets a job ask the API whether CI passed. The
-    # default token grants nothing but what is listed.
+    # `actions: read` lets a job ask the API whether CI passed.
     permissions:
       contents: read
       actions: read
@@ -112,9 +72,7 @@ jobs:
       tag: ${{ steps.target.outputs.tag }}
       existing: ${{ steps.existing.outputs.existing }}
     steps:
-      # dev, whatever branch the dispatch form was left on: the check below is
-      # against dev's history. A `workflow_run` job is filed under the default
-      # branch, which is dev as well.
+      # The ancestry check below is against dev, whatever branch was dispatched.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: dev
@@ -129,10 +87,8 @@ jobs:
         run: |
           set -euo pipefail
           requested="${INPUT_SHA:-${RUN_SHA:-${GITHUB_SHA}}}"
-          # A release is a dev commit and nothing else. The tag names the full
-          # commit, every image's revision label is compared against it, and
-          # the ancestry check is what stops a dispatch on a feature branch —
-          # or on main, which lags — from publishing something dev never had.
+          # Stops a dispatch on a feature branch, or on main, from publishing
+          # something dev never had.
           if ! sha="$(git rev-parse --verify --quiet "${requested}^{commit}")"; then
             echo "::error title=Publish::${requested} is not a commit on dev"
             exit 1
@@ -145,15 +101,10 @@ jobs:
           echo "tag=agent-${sha}" >> "${GITHUB_OUTPUT}"
           echo "publishing ${sha}"
 
-      # For a `workflow_run` this restates what the event said; for a dispatch
-      # it is the only thing standing between "a commit on dev" and "a commit
-      # CI passed". Asked for the exact commit on a push, not for the latest
-      # green run of something called CI: a dev run still waiting behind
-      # another is replaced by the next push's, so a commit on dev may never
-      # have finished its own run — and that commit is not releasable, the
-      # next one is.
+      # For the exact commit, not the latest green run: a waiting dev run is
+      # replaced by the next push's, so a commit on dev may never have finished
+      # its own.
       - name: Require the commit's own CI to be green
-        # A push's CI is still running; the `ci` job waits for its verdict.
         if: github.event_name != 'push'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -176,10 +127,7 @@ jobs:
             }
             core.info(`CI is green for ${sha}: ${runs.data.workflow_runs[0].html_url}`);
 
-      # A release is immutable once it exists. Re-running this workflow for a
-      # published commit — a re-run of CI, a dispatch by hand — must produce
-      # nothing, not a second set of images and a rewritten manifest whose
-      # sha256 no longer matches what a distribution pinned.
+      # Re-running this for a published commit must produce nothing.
       - name: Refuse to overwrite a published release
         id: existing
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -204,27 +152,17 @@ jobs:
               core.info(`${tag} does not exist yet`);
             }
 
-  # --------------------------------------------------------------- artifacts
-  # One cell per artifact, on the architecture it is deployed to: the cells CI
-  # verifies, built and started the same way, and `test_publish_workflow.py`
-  # fails if they ever differ in anything but the runner. CI may build them on
-  # the self-hosted pools; here each one runs on the hosted VM the catalog's
-  # `publish_runner_labels` name, `ubuntu-24.04` or `ubuntu-24.04-arm`, and the
-  # catalog refuses any other runner (see the header). Each cell pushes by
-  # digest, pulls that digest back, and only then starts it — so the smoke is
-  # applied to the bytes the registry holds, and the pull is the first proof
-  # that they can be pulled at all.
+  # --- artifacts ---
+  # The cells CI verifies, differing only in the runner
+  # (`test_publish_workflow.py`). Each pushes by digest, pulls that digest back
+  # and only then starts it, so the smoke covers the bytes the registry holds.
   artifacts:
     name: Publish ${{ matrix.artifact.name }} (${{ matrix.artifact.arch }})
     needs: commit
     if: needs.commit.outputs.existing == ''
     runs-on: ${{ fromJSON(matrix.artifact.runner) }}
-    # `id-token` and `attestations` are the sandbox cell's, for the step that
-    # signs its build provenance: the first lets the job ask GitHub for an
-    # OIDC token, which Sigstore exchanges for a certificate naming this
-    # workflow, this repository and this commit; the second stores the signed
-    # statement with the repository's attestations. Permissions are per job,
-    # not per cell, so the other cells hold both and use neither.
+    # `id-token` and `attestations` are for the sandbox cell, which signs its
+    # build provenance; permissions are per job, not per cell.
     permissions:
       contents: read
       packages: write
@@ -234,8 +172,8 @@ jobs:
       fail-fast: false
       matrix:
         artifact:
-          # One web image, for the root mount: a mount prefix is resolved while
-          # the bundle is compiled, so the cell carries its build arguments.
+          # One web image, for the root mount, which is compiled into the
+          # bundle.
           # BEGIN GENERATED ARTIFACT MATRIX
           - name: control
             arch: arm64
@@ -271,76 +209,49 @@ jobs:
             build_args: ""
           # END GENERATED ARTIFACT MATRIX
     steps:
-      # Nothing after the checkout fetches or pushes, so it keeps no token for
-      # the steps that follow, which run the smoke and its dependencies.
+      # Nothing later fetches or pushes, so no token stays for the steps below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.commit.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 
-      # Named per run, artifact included: the smoke labels the containers it
-      # starts with this suffix, and the cleanup below removes them by it.
+      # The cleanup below removes containers by this label.
       - name: Name this cell's artifacts
         run: |
           suffix="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.artifact.name }}"
           echo "IMAGE_TAG=${{ matrix.artifact.name }}:publish-${suffix}" >> "${GITHUB_ENV}"
           echo "SUFFIX=${suffix}" >> "${GITHUB_ENV}"
           echo "SHA=${{ needs.commit.outputs.sha }}" >> "${GITHUB_ENV}"
-          # The sandbox has a package of its own; see the env block at the top.
           if [ "${{ matrix.artifact.name }}" = "sandbox" ]; then
             echo "PUBLISH_REPOSITORY=${SANDBOX_REPOSITORY}" >> "${GITHUB_ENV}"
           else
             echo "PUBLISH_REPOSITORY=${IMAGE_REPOSITORY}" >> "${GITHUB_ENV}"
           fi
-          # Credentials of this job's own. docker/login-action's post step logs
-          # *out* at the end of its job, from ~/.docker/config.json, and the
-          # self-hosted runners this workflow once used shared one $HOME. On
-          # its first live run (2026-09-11) web-root's logout at 14:44:16
-          # removed the credentials control was tagging with three seconds
-          # later, and the sandbox push arrived after the runner cell had
-          # logged the shared file out: three cells failed with anonymous 401s
-          # and a "denied" while the token was perfectly valid. A config
-          # directory per job keeps a logout to the job that logged in, on any
-          # runner. Buildx state is unaffected; it lives in BUILDX_CONFIG.
+          # Credentials of this job's own: docker/login-action's post step logs
+          # out of ~/.docker/config.json, which would strip a concurrent cell's
+          # credentials wherever jobs share one $HOME.
           mkdir -p "${RUNNER_TEMP}/docker-config"
           echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "${GITHUB_ENV}"
 
-      # Layers earlier releases built, under a tag in this cell's own package.
-      # Before it, every release rebuilt every layer cold, and no build is
-      # byte-reproducible: three releases on 2026-10-14 whose sandbox inputs
-      # were identical each pushed 1.4GB of new sandbox layers, the cell spent
-      # 169s building and pushing them, and staging spent 30s pulling them
-      # again. A layer whose inputs did not change now keeps its digest, so the
-      # registry already holds it and a host that runs the previous release
-      # already has it.
-      #
-      # Only this job writes the cache: it alone has `packages: write`. CI and
-      # pull requests neither read nor write it, and a fork's token is
-      # read-only. Someone with write access could write it from an edited
-      # workflow, but they can already dispatch an edited copy of this file
-      # with these credentials (see the header), so that boundary is unchanged.
-      # Cache mounts are not exported, and the builder is still fresh.
-      #
-      # A new name every ISO week. A cached `apt-get install` keeps the
-      # packages it fetched, so the first release of each week builds cold and
-      # no reused layer is more than a week old.
+      # Layers earlier releases built. No build is byte-reproducible, so a cold
+      # one pushes new layers every time (1.4GB for an unchanged sandbox), which
+      # hosts then pull again.
+      # Only this job can write the cache (`packages: write`). A new name every
+      # ISO week, because a cached `apt-get install` keeps its old packages.
       - name: Name the release cache
         run: |
           echo "RELEASE_CACHE=${PUBLISH_REPOSITORY}:buildcache-${{ matrix.artifact.name }}-$(date -u +%G-w%V)" >> "${GITHUB_ENV}"
 
-      # Authenticated base-image pulls: the anonymous allowance is per IP, and
-      # a runner's address is shared with others. Before the builder step,
-      # because creating a builder pulls `moby/buildkit` from Docker Hub too.
+      # The anonymous allowance is per IP, which a runner shares. Before the
+      # builder step, which pulls `moby/buildkit`.
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # The job's own token, scoped by the `packages: write` above. A package
-      # first pushed this way is created private and linked to this
-      # repository; making it visible is a decision, not a side effect.
+      # A package first pushed this way is created private.
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -348,16 +259,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # A builder of this job's own, configured under RUNNER_TEMP and removed
-      # when the job ends. Never one another job made, such as CI's per-runner
-      # `ci-<runner>` builder, whose layer cache and cache mounts outlive the
-      # jobs that wrote them. A release is built only from the vetted tree and
-      # the registries; the one layer state it reuses is the release cache
-      # named below, which it reads from the registry.
-      #
-      # The name carries the runner as well as the run, attempt and cell:
-      # buildx names the buildkitd container after the builder alone, and the
-      # sweep below tells an orphan from this job's container by that name.
+      # A builder of this job's own, never one another job made: a release is
+      # built only from the vetted tree, the registries and the release cache.
+      # The name carries the runner, run, attempt and cell for the sweep below.
       - name: Make this job's own builder
         run: |
           set -euo pipefail
@@ -373,11 +277,10 @@ jobs:
           export BUILDX_CONFIG="${buildx_config}"
           echo "BUILDX_CONFIG=${buildx_config}" >> "${GITHUB_ENV}"
           echo "BUILDER=${builder}" >> "${GITHUB_ENV}"
-          # A job killed before its final step leaves its buildkitd behind. A
-          # runner executes one job at a time, so another container under this
-          # runner's prefix is such an orphan, never a live build. The rest of
-          # the name must be <run>-<attempt>-<cell>, so a runner whose name
-          # merely extends this one's is not mistaken for it.
+          # A runner executes one job at a time, so another container under its
+          # prefix is an orphan. The rest of the name must be
+          # <run>-<attempt>-<cell>, in case another runner's name extends this
+          # one's.
           stale_prefix="buildx_buildkit_${builder_prefix}"
           while IFS= read -r container; do
             [ "${container}" = "buildx_buildkit_${builder}0" ] && continue
@@ -393,17 +296,13 @@ jobs:
           docker buildx inspect "${builder}" --bootstrap >/dev/null
           echo "builder ${builder} ready in ${buildx_config}"
 
-      # Pushed by digest and nothing else: no tag is written here, so no tag
-      # can be moved out from under a deployment. `SOURCE_COMMIT` is what every
-      # Dockerfile writes into `org.opencontainers.image.revision`, and the
-      # smoke below asserts it arrived — a release whose images cannot name
-      # their commit is refused by every resolver.
+      # By digest only, so no tag can be moved under a deployment. Every
+      # Dockerfile writes `SOURCE_COMMIT` into its revision label, which every
+      # resolver checks.
       - name: Build ${{ matrix.artifact.name }} and push it by digest
         id: push
-        # A build can fail for reasons of its own; one more attempt is cheaper
-        # than a red cell. Nothing after the retry is allowed to fail quietly.
-        # A cache that fails to export costs the next release time, not this
-        # one, so the export ignores its own errors.
+        # Retried once below. A failed cache export only costs the next release
+        # time, so it is ignored.
         continue-on-error: true
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -449,10 +348,7 @@ jobs:
           echo "IMAGE_REF=${PUBLISH_REPOSITORY}@${digest}" >> "${GITHUB_ENV}"
           echo "pushed ${PUBLISH_REPOSITORY}@${digest}"
 
-      # The smoke runs on what the registry holds, not on what the builder
-      # had. Pulling the digest back is also the first proof that it can be
-      # pulled at all — a push that succeeded into a package nobody can read
-      # from would otherwise be found by the first deployment.
+      # The first proof that the push can be pulled at all.
       - name: Pull the pushed digest back
         run: |
           set -euo pipefail
@@ -463,18 +359,14 @@ jobs:
         run: |
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
-      # The uv CI pins, not whichever release setup-uv would fetch today: the
-      # steps below run it with this job's credentials. Nothing comes from the
-      # Actions cache, which CI's jobs on the self-hosted pools can write (see
-      # the header).
+      # The uv CI pins, since it runs with this job's credentials.
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: false
 
-      # The same script, and the same checks, as CI runs on a pull request —
-      # applied here to the bytes that are being published.
+      # The checks CI runs on a pull request.
       - name: Start it, and assert what only starting shows
         run: |
           set -euo pipefail
@@ -484,11 +376,8 @@ jobs:
             --suffix "${SUFFIX}" \
             --revision "${SHA}"
 
-      # What the publish job assembles the manifest from: the digest, and the
-      # labels of the image that carries it — read from the pulled digest, so
-      # the manifest describes the image that was published rather than the
-      # arguments the build was given. A file rather than a job output, because
-      # six cells of one matrix share one output namespace.
+      # The digest, and the labels read from the pulled image. A file, because a
+      # matrix's cells share one output namespace.
       - name: Record what this cell published
         run: |
           set -euo pipefail
@@ -502,24 +391,16 @@ jobs:
             --source-commit "${SHA}" \
             --output "cells/${{ matrix.artifact.name }}.json"
 
-      # What a Host checks before it runs this sandbox. The `sandbox-<sha>` tag
-      # below says which image a commit published, but anyone who can write to
-      # the package can move it. A Sigstore signature cannot be moved: its
-      # certificate names the workflow file and ref that ran, this repository,
-      # and the commit the run was started for. The control plane refuses a
-      # sandbox digest unless such a statement names it for the commit being
-      # deployed (cloud_agent/providers/compute/sandbox_provenance.py), and
-      # hands the Host the digest, never the tag.
-      #
-      # Only dev's own copy of this file, and only when the run's commit is
-      # the one these bytes were built from: the certificate names the commit
-      # the run was started for, which for a `workflow_run` is the head of the
-      # default branch, dev, and for a dispatch the head of the branch it ran
-      # on.
-      # A release published without an attestation has no sandbox a Host will
-      # pull; its Hosts are refused rather than given the tag, and the next
-      # push to dev publishes one they will. Before the tag, so a tag written
-      # by a routine push names an image already attested.
+      # What a Host checks before it runs this sandbox. Anyone who can write to
+      # the package can move the `sandbox-<sha>` tag, but not a Sigstore
+      # signature, whose certificate names this workflow file, its ref and the
+      # commit the run was started for. The control plane refuses a sandbox
+      # digest without such a statement
+      # (cloud_agent/providers/compute/sandbox_provenance.py).
+      # Only from dev's copy of this file, and only when the run's commit is the
+      # one built: a `workflow_run`'s certificate names dev's head. Hosts refuse
+      # a release published without it. Before the tag, so a routine push's tag
+      # names an attested image.
       - name: Attest the sandbox's build provenance
         if: >-
           ${{ matrix.artifact.name == 'sandbox' &&
@@ -530,12 +411,7 @@ jobs:
           subject-name: ${{ env.PUBLISH_REPOSITORY }}
           subject-digest: ${{ env.IMAGE_DIGEST }}
 
-      # A tag for people. Nothing trusts it — the manifest names the digest,
-      # and the control plane, which finds a commit's sandbox by its
-      # `sandbox-<sha>` tag, keeps the digest only if the attestation above
-      # names it — but `docker pull …/cloud-agent:control-<sha>` is how a
-      # person looks at what a release contains, and an untagged manifest is a
-      # version the registry's UI can only show as a hash. Written after the
+      # For people: the manifest and the attestation name the digest. After the
       # smoke, so a tag exists only for an image that started.
       - name: Tag the digest for humans
         run: docker buildx imagetools create --tag "${PUBLISH_REPOSITORY}:${{ matrix.artifact.name }}-${SHA}" "${IMAGE_REF}"
@@ -548,11 +424,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # Containers first — an image with a container still referencing it is
-      # not removed even with -f. Scoped by this cell's label, and not forced,
-      # so that wherever the cell runs it removes nothing another run is using:
-      # a forced removal untags an image another run may still be starting
-      # containers from.
+      # Containers first, because an image in use is not removed. By this cell's
+      # label and not forced, so nothing another run is using goes.
       - name: Drop this run's containers and image
         if: always()
         run: |
@@ -561,8 +434,8 @@ jobs:
           docker image rm "${IMAGE_TAG}" >/dev/null 2>&1 || true
           docker image rm "${IMAGE_REF}" >/dev/null 2>&1 || true
 
-      # The builder goes with the job, its cache and state volume included, so
-      # nothing this build left behind reaches another one.
+      # With its cache and state volume, so nothing this build left reaches
+      # another.
       - name: Drop this job's builder
         if: always()
         run: |
@@ -570,23 +443,12 @@ jobs:
             docker buildx rm "${BUILDER}" >/dev/null 2>&1 || true
           fi
 
-  # -------------------------------------------------------------- acceptance
-  # A release is published only if it deploys. This job assembles the candidate
-  # manifest and recipe — the same two commands `publish` used to run — and then
-  # installs them the way a distribution will: the real deploy script, out of the
-  # extracted recipe, in artifact mode, pulling this run's own digests from the
-  # registry. `deploy/release/acceptance.py` says what that proves and, just as
-  # deliberately, where it stops: the host readiness fence has no execution host
-  # to satisfy it here, so the deploy is expected to reach it and refuse.
-  #
-  # The documents it generates are what `publish` attaches. Generating them once
-  # is the point: a manifest checked here and rewritten there would be two
-  # documents with one sha256 between them, and the one a distribution pins would
-  # be the one nobody deployed.
-  #
-  # ARM64 because the control and web images are: this job starts them. A
-  # hosted ARM64 VM, like the arm64 cells, because the documents it writes are
-  # the ones `publish` attaches (see the header).
+  # --- acceptance ---
+  # A release is published only if it deploys: this assembles the candidate
+  # manifest and recipe and installs them with the real deploy script
+  # (deploy/release/acceptance.py). `publish` attaches these same documents, so
+  # the one a distribution pins is the one that was deployed. ARM64, because the
+  # control and web images are.
   acceptance:
     name: Deploy the release before publishing it
     needs: [commit, artifacts]
@@ -607,20 +469,17 @@ jobs:
           set -euo pipefail
           echo "PROJECT=acceptance-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "${GITHUB_ENV}"
           echo "WORKDIR=${RUNNER_TEMP}/acceptance-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "${GITHUB_ENV}"
-          # Credentials of this job's own; see the same step in the cells above.
+          # Credentials of this job's own, as in the cells above.
           mkdir -p "${RUNNER_TEMP}/docker-config"
           echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "${GITHUB_ENV}"
 
-      # The stack's own Postgres and nginx come from Docker Hub, and the
-      # anonymous allowance is per IP, shared with others.
+      # For the stack's own Postgres and nginx.
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # Read-only: this job pulls the digests the cells pushed. It has no
-      # business writing to a package, and `packages: read` above says so.
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -632,16 +491,13 @@ jobs:
         run: |
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
-      # The uv CI checks the lock with: `--locked` then judges it the same way
-      # here, rather than by whichever release setup-uv would fetch today.
-      # Nothing from the Actions cache (see the header).
+      # The uv CI pins.
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: false
 
-      # `--locked`, as in CI: a stale uv.lock fails instead of being re-resolved.
       - name: Sync dependencies
         run: uv sync --locked
 
@@ -669,10 +525,8 @@ jobs:
             --source-commit "${SHA}" \
             --output release/inputs.json
 
-      # The recipe URL is the release asset's, known before the release exists
-      # because GitHub's download URLs are a function of tag and file name. The
-      # run URL is this run: the manifest points at the process that produced it
-      # rather than at whoever handed it over.
+      # The release asset's URL follows from tag and file name, so it is known
+      # before the release exists.
       - name: Write the manifest
         env:
           TAG: ${{ needs.commit.outputs.tag }}
@@ -685,8 +539,6 @@ jobs:
             --publisher-run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" \
             --output release/release.json
 
-      # The root web image, the only one built: the app is served at the root
-      # of its own hostname.
       - name: Deploy it, and check what came up
         run: |
           set -euo pipefail
@@ -697,8 +549,6 @@ jobs:
             --workdir "${WORKDIR}" \
             --project "${PROJECT}"
 
-      # These exact bytes are what the release carries. `publish` attaches them
-      # rather than generating a second copy.
       - name: Hand the documents to the publish job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -709,9 +559,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # The acceptance removes its own stack; this is the backstop for the paths
-      # where it never got that far, so that no Postgres volume outlives the
-      # attempt that made it.
+      # A backstop, so that no Postgres volume outlives this attempt.
       - name: Drop this acceptance's stack
         if: always()
         run: |
@@ -724,20 +572,13 @@ jobs:
           done
           rm -rf "${WORKDIR}" || true
 
-  # ---------------------------------------------------------------------- ci
-  # A push started building alongside its own CI; this is where the release
-  # waits for CI's verdict on that exact commit. It starts only once the
-  # acceptance is done, so it holds a runner for the end of CI and not all of
-  # it. For `workflow_run` and a dispatch CI already passed, and it answers at
-  # once. A run CI did not pass -- failed, or replaced by the next push before
-  # it started -- is never published: `green` stays false and `publish` is
-  # skipped. CI passing on a re-run later reaches this file again through
+  # --- ci ---
+  # Where a push waits for CI's verdict on its exact commit, after the
+  # acceptance so it holds a runner only briefly. Without one, `green` stays
+  # false and `publish` is skipped; a later green re-run comes back through
   # `workflow_run`.
-  #
-  # A push's CI run may first wait for the whole run ahead of it (ci.yml's
-  # concurrency), so the wait covers two runs at CI's largest job limit. A
-  # commit that outlasts it is published by `workflow_run` once CI passes, and
-  # that attests the sandbox only while the commit is still dev's head.
+  # CI's run may first wait for the whole run ahead of it, so this covers two
+  # runs at CI's largest job limit.
   ci:
     name: Wait for the commit's own CI
     needs: [commit, acceptance]
@@ -759,8 +600,7 @@ jobs:
             const sha = process.env.SHA;
             const deadline = Date.now() + 115 * 60 * 1000;
             for (;;) {
-              // The newest run CI started for this commit on a push. A re-run
-              // is another attempt of the same run, and reports its last one.
+              // A re-run is another attempt of the same run.
               const { data } = await github.rest.actions.listWorkflowRuns({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
@@ -787,10 +627,8 @@ jobs:
               await new Promise((resolve) => setTimeout(resolve, 10000));
             }
 
-  # ----------------------------------------------------------------- publish
-  # Runs only when every cell succeeded and CI passed this commit — `needs`
-  # skips it otherwise, and it has no `if: always()` to bring it back. A
-  # release with five images is not a smaller release; it is one that leaves a
+  # --- publish ---
+  # Only when every cell succeeded and CI passed: `needs` skips it otherwise.
   # machine half updated.
   publish:
     name: Publish the release
@@ -800,9 +638,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      # The release is made through the API, with github-script's own token,
-      # and nothing here pushes: the checkout keeps no `contents: write` token
-      # for `uv sync` and the notes step to find.
+      # The release is made through the API, so no `contents: write` token stays
+      # for the steps below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.commit.outputs.sha }}
@@ -813,7 +650,7 @@ jobs:
         run: |
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
-      # Pinned, and nothing from the Actions cache (see the header).
+      # The uv CI pins.
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -823,10 +660,7 @@ jobs:
       - name: Sync dependencies
         run: uv sync --locked
 
-      # The documents the acceptance generated and then deployed. Not rebuilt
-      # here: a manifest checked in one job and rewritten in the next is two
-      # documents with one sha256 between them, and the one a distribution pins
-      # would be the one nobody deployed.
+      # Not rebuilt here: these are the documents that were deployed.
       - name: Collect the documents the acceptance deployed
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -846,10 +680,7 @@ jobs:
             --manifest-sha256 "${MANIFEST_SHA256}" \
             --output release/notes.md
 
-      # A draft first, and visible only once both assets are on it: a release
-      # whose manifest names a recipe that is not there yet is a document with
-      # a correct-looking hash and nothing behind it. If anything fails after
-      # the draft is created, the draft is deleted rather than left half-made.
+      # A draft until both assets are on it, and deleted if anything fails.
       - name: Publish the release
         id: release
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

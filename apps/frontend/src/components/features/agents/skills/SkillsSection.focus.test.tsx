@@ -1,15 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/skills';
 import { getAgentConfig } from '@/lib/api/agents';
 import { APIError } from '@/lib/utils/errors';
 import { agentConfig } from '@/test/connectionConfig';
 import { SkillsSection } from './SkillsSection';
-
-// The control pressed keeps focus while its change is saved and after: it is
-// marked aria-disabled meanwhile, not disabled, and a second press does nothing.
+import { expectWaiting, held, press } from '@/test/heldRequest';
 
 vi.mock('@/lib/api/skills', () => ({
   listSkills: vi.fn(),
@@ -33,31 +31,13 @@ const skill: api.SkillApi = {
   revision: 1,
   default_enabled: false,
   created_at: '2026-09-17T00:00:00Z',
-  updated_at: '2026-09-17T00:00:00Z',
 };
-
-/** A request the test answers when it chooses. */
-function held<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
 
 const refusal = () => new APIError('conflict', 'This skill changed. Reload and try again.', 409);
 
-/** Focus, press, and check what pressing it while it works does. */
 function pressWhileBusy(control: HTMLElement, request: unknown) {
-  control.focus();
-  fireEvent.click(control);
-  expect(control).toHaveAttribute('aria-disabled', 'true');
-  expect(control).toBeEnabled();
-  expect(control).toHaveFocus();
-  fireEvent.click(control);
-  expect(request).toHaveBeenCalledTimes(1);
+  press(control);
+  expectWaiting(control, request);
 }
 
 beforeEach(() => {
@@ -77,7 +57,7 @@ describe('the skill pressed keeps focus', () => {
     render(<SkillsSection />);
     const toggle = await screen.findByRole('switch', { name: 'Auto-use Code review in new tasks' });
     pressWhileBusy(toggle, api.updateSkill);
-    await act(async () => answer.resolve({ ...skill, revision: 2, default_enabled: true }));
+    await answer.answer({ ...skill, revision: 2, default_enabled: true });
     expect(toggle).toBeChecked();
     expect(toggle).not.toHaveAttribute('aria-disabled');
     expect(toggle).toHaveFocus();
@@ -91,7 +71,7 @@ describe('the skill pressed keeps focus', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Code review' }));
     const choice = await dialog.findByRole('checkbox', { name: /Use by default in new tasks/ });
     pressWhileBusy(choice, api.updateSkill);
-    await act(async () => answer.resolve({ ...skill, revision: 2, default_enabled: true }));
+    await answer.answer({ ...skill, revision: 2, default_enabled: true });
     expect(choice).toBeChecked();
     expect(choice).not.toHaveAttribute('aria-disabled');
     expect(choice).toHaveFocus();
@@ -107,7 +87,7 @@ describe('the skill pressed keeps focus', () => {
     const confirm = dialog.getByRole('button', { name: 'Confirm removal' });
     pressWhileBusy(confirm, api.deleteSkill);
     expect(confirm).toHaveTextContent('Removing…');
-    await act(async () => answer.reject(refusal()));
+    await answer.refuse(refusal());
     expect(await dialog.findByRole('alert')).toHaveTextContent('This skill changed');
     expect(confirm).toHaveTextContent('Confirm removal');
     expect(confirm).toHaveAttribute('aria-disabled', 'false');
@@ -129,12 +109,11 @@ describe('the skill pressed keeps focus', () => {
     });
     const save = dialog.getByRole('button', { name: 'Create skill' });
     pressWhileBusy(save, api.createSkill);
-    await act(async () => answer.reject(refusal()));
+    await answer.refuse(refusal());
     expect(await dialog.findByRole('alert')).toBeVisible();
     expect(save).toHaveAttribute('aria-disabled', 'false');
     expect(save).toHaveFocus();
 
-    // Enter in the name submits the form: the field stays focused, read-only.
     const again = held<api.SkillApi>();
     vi.mocked(api.createSkill).mockReturnValue(again.promise);
     name.focus();
@@ -143,7 +122,7 @@ describe('the skill pressed keeps focus', () => {
     expect(name).toBeEnabled();
     expect(name).toHaveAttribute('readonly');
     expect(name).toHaveFocus();
-    await act(async () => again.reject(refusal()));
+    await again.refuse(refusal());
     expect(name).not.toHaveAttribute('readonly');
     expect(name).toHaveFocus();
   });
@@ -161,17 +140,15 @@ describe('the skill pressed keeps focus', () => {
     const preview = dialog.getByRole('button', { name: 'Preview skill' });
     pressWhileBusy(preview, api.previewSkillImport);
     expect(preview).toHaveTextContent('Reading…');
-    await act(async () =>
-      answer.resolve({
-        name: 'review',
-        description: 'Review changes',
-        instructions: 'Read the diff.',
-        source: 'github',
-        source_url: 'https://github.com/example/skills/tree/main/review',
-        source_revision: 'abcdef0123456789',
-        content_digest: 'digest',
-      }),
-    );
+    await answer.answer({
+      name: 'review',
+      description: 'Review changes',
+      instructions: 'Read the diff.',
+      source: 'github',
+      source_url: 'https://github.com/example/skills/tree/main/review',
+      source_revision: 'abcdef0123456789',
+      content_digest: 'digest',
+    });
     expect(preview).toHaveTextContent('Import skill');
     expect(preview).toHaveAttribute('aria-disabled', 'false');
     expect(preview).toHaveFocus();

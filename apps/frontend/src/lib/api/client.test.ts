@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
 
-// `client.ts` is the one file the move rewrote rather than copied, so it arrives
-// with no inherited coverage. These cases pin the two things the rewrite changed:
-// the credential is the cookie and nothing else, and a 401 is terminal.
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import {
@@ -14,6 +10,8 @@ import {
   resetRateLimitHold,
   safeFetch,
 } from './client';
+
+vi.mock('@/config/env', () => ({ agentApiBase: 'https://api.example.org' }));
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -31,7 +29,7 @@ describe('fetchWithAuth', () => {
   });
 
   it('sends the session cookie and no bearer token', async () => {
-    await fetchWithAuth('https://api.example.org', '/v1/agent/jobs');
+    await fetchWithAuth('/v1/agent/jobs');
 
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0];
@@ -41,7 +39,7 @@ describe('fetchWithAuth', () => {
   });
 
   it('keeps credentials on a caller that supplied its own headers', async () => {
-    await fetchWithAuth('', '/v1/agent/jobs', {
+    await fetchWithAuth('/v1/agent/jobs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
     });
@@ -56,12 +54,10 @@ describe('fetchWithAuth', () => {
     const expired = vi.fn();
     window.addEventListener(AUTH_EXPIRED_EVENT, expired);
 
-    const resp = await fetchWithAuth('', '/v1/agent/jobs');
+    const resp = await fetchWithAuth('/v1/agent/jobs');
 
     expect(resp.status).toBe(401);
     expect(expired).toHaveBeenCalledOnce();
-    // The source client refreshed and replayed here. There is no refresh token
-    // in this service, so a second attempt would only delay the redirect.
     expect(fetchMock).toHaveBeenCalledOnce();
     window.removeEventListener(AUTH_EXPIRED_EVENT, expired);
   });
@@ -71,7 +67,7 @@ describe('fetchWithAuth', () => {
     const expired = vi.fn();
     window.addEventListener(AUTH_EXPIRED_EVENT, expired);
 
-    await fetchWithAuth('', '/v1/agent/jobs');
+    await fetchWithAuth('/v1/agent/jobs');
 
     expect(expired).not.toHaveBeenCalled();
     window.removeEventListener(AUTH_EXPIRED_EVENT, expired);
@@ -99,7 +95,7 @@ describe('fetchWithAuth on a 429', () => {
       .mockResolvedValueOnce(limited())
       .mockResolvedValue(new Response('{"ok":true}', { status: 200 }));
 
-    const read = fetchWithAuth('', '/v1/agent/jobs/j1');
+    const read = fetchWithAuth('/v1/agent/jobs/j1');
     await vi.advanceTimersByTimeAsync(400);
     // Not at once: the limit has not cleared yet.
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -114,7 +110,7 @@ describe('fetchWithAuth on a 429', () => {
       .mockResolvedValueOnce(limited({ 'Retry-After': '5' }))
       .mockResolvedValue(new Response('{}', { status: 200 }));
 
-    const read = fetchWithAuth('', '/v1/agent/environments');
+    const read = fetchWithAuth('/v1/agent/environments');
     await vi.advanceTimersByTimeAsync(4_900);
     expect(fetchMock).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(2_000);
@@ -127,9 +123,9 @@ describe('fetchWithAuth on a 429', () => {
       .mockResolvedValueOnce(limited({ 'Retry-After': '3' }))
       .mockResolvedValue(new Response('{}', { status: 200 }));
 
-    const first = fetchWithAuth('', '/v1/agent/jobs/j1');
+    const first = fetchWithAuth('/v1/agent/jobs/j1');
     await vi.advanceTimersByTimeAsync(0);
-    const second = fetchWithAuth('', '/v1/agent/jobs/j2');
+    const second = fetchWithAuth('/v1/agent/jobs/j2');
     await vi.advanceTimersByTimeAsync(2_900);
     expect(fetchMock).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(3_000);
@@ -142,7 +138,7 @@ describe('fetchWithAuth on a 429', () => {
   it('returns the 429 once the read has been refused too often', async () => {
     fetchMock.mockImplementation(async () => limited());
 
-    const read = fetchWithAuth('', '/v1/agent/jobs/j1');
+    const read = fetchWithAuth('/v1/agent/jobs/j1');
     await vi.advanceTimersByTimeAsync(60_000);
 
     const resp = await read;
@@ -154,7 +150,7 @@ describe('fetchWithAuth on a 429', () => {
   it('never repeats a write', async () => {
     fetchMock.mockResolvedValue(limited());
 
-    const resp = await fetchWithAuth('', '/v1/agent/jobs', { method: 'POST', body: '{}' });
+    const resp = await fetchWithAuth('/v1/agent/jobs', { method: 'POST', body: '{}' });
 
     expect(resp.status).toBe(429);
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -163,7 +159,7 @@ describe('fetchWithAuth on a 429', () => {
   it('leaves a stream to its own reconnect schedule', async () => {
     fetchMock.mockResolvedValue(limited());
 
-    const resp = await fetchWithAuth('', '/v1/agent/changes', {
+    const resp = await fetchWithAuth('/v1/agent/changes', {
       headers: { Accept: 'text/event-stream' },
     });
 
@@ -175,7 +171,7 @@ describe('fetchWithAuth on a 429', () => {
     fetchMock.mockResolvedValue(limited({ 'Retry-After': '5' }));
     const controller = new AbortController();
 
-    const read = fetchWithAuth('', '/v1/agent/jobs/j1', { signal: controller.signal });
+    const read = fetchWithAuth('/v1/agent/jobs/j1', { signal: controller.signal });
     const settled = expect(read).rejects.toMatchObject({ name: 'AbortError' });
     await vi.advanceTimersByTimeAsync(100);
     controller.abort();
@@ -218,7 +214,6 @@ describe('jsonOrThrow', () => {
   });
 
   it('writes a status line that ends at the status when there is no reason phrase', async () => {
-    // HTTP/2 carries no reason phrase; "HTTP 413: " read as a sentence cut off.
     const bare = new Response('<html>too large</html>', { status: 413 });
     await expect(jsonOrThrow(bare)).rejects.toMatchObject({ message: 'HTTP 413' });
     const phrased = new Response('<html>too large</html>', {
@@ -231,7 +226,6 @@ describe('jsonOrThrow', () => {
   });
 
   it('says what a rejected request got wrong instead of printing the validation list', async () => {
-    // What the task search showed for a query over the API's 200 characters.
     const resp = jsonResponse(422, {
       detail: [
         {
@@ -285,9 +279,8 @@ describe('jsonOrThrow', () => {
     await expect(jsonOrThrow(resp)).rejects.toMatchObject({ message: '["first","second"]' });
   });
 
-  // The control plane's own refusals, as it sends them. Their wording mentions
-  // an expired page or a lost authorization; their type is what callers
-  // recover on, and the wording must not swap it for a gateway sign-in code.
+  // The wording mentions an expired page or a lost authorization, but the type is what callers
+  // recover on.
   it.each([
     [409, 'request_cursor_expired', 'That page expired. Load the first page again.'],
     [401, 'permission_error', 'This MCP session is no longer authorized.'],
@@ -305,15 +298,12 @@ describe('jsonOrThrow', () => {
       jsonResponse(401, { error: { message: 'Sign in again to continue.' } }),
     ).catch((caught: unknown) => caught);
 
-    // An APIError, so callers can narrow on it.
     expect(error).toBeInstanceOf(APIError);
     expect(error).toMatchObject({ code: 'UNKNOWN_ERROR', statusCode: 401 });
     expect(getErrorMessage(error)).toBe('Sign in again to continue.');
   });
 
-  // The control plane's plain-detail refusals, as api/session.py and deps.py
-  // raise them. Their wording mentions expiry or tokens; the sign-in flow they
-  // belong to is carried by the status, and the wording is shown as sent.
+  // Plain-detail refusals, as api/session.py and deps.py raise them.
   it.each([
     [400, 'This sign-in has expired. Please start again.'],
     [401, 'Invalid identity token.'],

@@ -1,12 +1,5 @@
-// The New task page (`composer/TaskComposer.tsx`): its heading and placeholder,
-// the project picker, branch, agent and Run, the three steps shown on a first
-// visit, and the notice that asks for repository access
-// (`composer/ConnectSourceControl.tsx`). Choosing a model is in
-// `./modelSelection.ts`, and a conversation's own composer in `./composer.ts`.
-
 export const newTaskEn = {
   'composer.heading': 'What shall we build?',
-  // Under the heading for a returning reader; a first visit's line says more.
   'composer.subheading': 'Describe it. The agent does the work in its own sandbox.',
   'composer.subheadingFirstVisit':
     'Describe a task. The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',

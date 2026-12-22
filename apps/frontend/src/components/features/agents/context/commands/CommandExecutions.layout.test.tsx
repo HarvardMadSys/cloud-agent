@@ -24,12 +24,8 @@ function execution(
     id: `1:c${index}`,
     job_id: 'j1',
     turn_no: 1,
-    attempt_id: 1,
     attempt_no: 1,
-    runtime: 'claude-code',
-    tool: 'Bash',
     command: `grep -rn needle src/module-${index}.ts`,
-    command_chars: 30,
     command_truncated: false,
     cwd: '/srv/app',
     status: index % 5 === 0 ? 'failed' : 'completed',
@@ -40,42 +36,33 @@ function execution(
     duration_ms: index * 250,
     duration_basis: 'recorded',
     at: '2026-10-30T09:00:00Z',
-    result_at: '2026-10-30T09:00:01Z',
     event_id: 100 + index,
     result_event_id: 500 + index,
     output_preview: 'match '.repeat(40),
     output_chars: 240,
     output_truncated: false,
     program: 'grep',
-    parse_basis: 'executable',
     ...overrides,
   };
 }
 
 function page(rows: CommandExecutionApi[], next: string | null = null): ThreadCommandsApi {
   return {
-    thread_id: 't1',
-    generated_at: '2026-10-30T09:10:00Z',
     slow_cutoff_ms: 10_000,
     summary: {
       total: rows.length,
       settled: rows.length,
       failed: 1,
       failure_rate: 1 / rows.length,
-      running: 0,
-      unknown: 0,
       cumulative_ms: rows.reduce((sum, row) => sum + (row.duration_ms ?? 0), 0),
       durations_known: rows.length,
       durations_missing: 0,
-      duration_basis: 'recorded',
       background: 0,
     },
     coverage: {
       executions_total: rows.length,
       executions_covered: rows.length,
       truncated: false,
-      turns: 1,
-      attempts: 1,
       copied_jobs_excluded: 0,
       unsupported_runtimes: [],
       results_partial: false,
@@ -83,7 +70,7 @@ function page(rows: CommandExecutionApi[], next: string | null = null): ThreadCo
     counts: { all: rows.length, failed: 1, slow: 1, background: 0 },
     attention: {
       slowest: rows.at(-1) ?? null,
-      failing: { name: 'grep', count: 1, share: 1, fallback: false },
+      failing: { name: 'grep', count: 1, share: 1 },
       repeats: { command: rows[0].command, count: 2 },
       background: 0,
     },
@@ -94,10 +81,7 @@ function page(rows: CommandExecutionApi[], next: string | null = null): ThreadCo
       fallback: false,
     })),
     executions: rows,
-    page: { total: rows.length, returned: rows.length, limit: 100, next_cursor: next },
-    filter: 'all',
-    sort: 'latest',
-    q: '',
+    page: { total: rows.length, next_cursor: next },
     program: null,
   };
 }
@@ -108,6 +92,7 @@ function renderSection() {
       <CommandExecutions
         jobId="j1"
         conversationKey="t1"
+        active={false}
         onOpenPoint={vi.fn()}
         onOpenTurn={vi.fn()}
       />
@@ -115,7 +100,6 @@ function renderSection() {
   );
 }
 
-/** The card: the bordered box that bounds the whole section. */
 function card(): HTMLElement {
   const heading = screen.getByRole('heading', { name: 'Command executions' });
   return heading.closest('.ui-card') as HTMLElement;
@@ -136,10 +120,8 @@ describe('compact Command executions card', () => {
     // The card's heading renders before the first page; wait for the rows.
     const list = await screen.findByRole('list', { name: 'Command executions' });
     const panel = card();
-    // The card owns a bounded height (DSH's 560px) and hides overflow.
     expect(panel.className).toContain('max-h-[560px]');
     expect(panel.className).toContain('overflow-hidden');
-    // The list is its own scroll container with overscroll containment.
     expect(list.className).toContain('overflow-y-auto');
     expect(list.className).toContain('overscroll-contain');
     expect(list.className).toContain('flex-1');
@@ -174,7 +156,6 @@ describe('compact Command executions card', () => {
     renderSection();
     const list = await screen.findByRole('list', { name: 'Command executions' });
     const item = within(list).getAllByRole('listitem')[0];
-    // Collapsed: the facts are still reachable from the row's tooltip.
     const toggle = within(item).getByRole('button', { expanded: false });
     expect(within(item).getByText(/!|↻/)).toHaveAttribute(
       'title',
@@ -198,7 +179,6 @@ describe('compact Command executions card', () => {
     const rail = document.getElementById(toggle.getAttribute('aria-controls')!)!;
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(rail.className).toContain('hidden');
-    // The list is still shown with the rail collapsed.
     expect(screen.getByRole('list', { name: 'Command executions' })).toBeInTheDocument();
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');

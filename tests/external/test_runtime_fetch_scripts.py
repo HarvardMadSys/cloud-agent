@@ -1,19 +1,12 @@
 """An agent-version fetch runs no git dependency's script, with the npm Node 22 ships.
 
-``npm install --ignore-scripts`` still runs a git dependency's ``prepare``:
-npm clones the dependency, and packing the clone runs it, in an install npm
-starts there. The fetch (``runtime_downloads._FETCH``) also names ``/bin/false``
-as npm's script shell, so such a script fails the download instead of running
-with the fetch's network, and on a network a host names, on Docker's default
-runtime. The unit tests check that the flag is passed; this runs the fetch's
-own command against a package whose git dependency has a ``prepare``, so an
-npm that stops passing its script shell to that install fails here.
+``npm install --ignore-scripts`` still runs a git dependency's ``prepare``. The
+fetch (``runtime_downloads._FETCH``) names ``/bin/false`` as npm's script shell,
+so such a script fails the download; this runs the fetch's own command, in case
+an npm stops passing that shell on. Nothing leaves the machine.
 
-Nothing leaves the machine: the dependency is a local git repository, the
-package a local tarball, and the registry a closed port. CI runs it after
-setting up the Node major the sandbox image ships. Run by hand with
-``pytest -m external tests/external/test_runtime_fetch_scripts.py``; needs
-``npm`` and ``git``.
+Run by hand with ``pytest -m external
+tests/external/test_runtime_fetch_scripts.py``; needs ``npm`` and ``git``.
 """
 
 from __future__ import annotations

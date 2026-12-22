@@ -1,31 +1,9 @@
-"""Read side of the whole-turn member execution window.
+"""Read side of the whole-turn ``member_execution_window`` snapshot.
 
-One turn's ``member_execution_window`` is collected inside the Kata guest and
-reported once through its own endpoint.  Everything after that point is a pure
-transformation of one small stored snapshot, and this module is the only place
-that performs it: the admin runs list, the run detail view, and any later
-aggregation all call :func:`summarize_turn_resources`, so two views cannot
-disagree about the same turn.
-
-**Why a tolerant reader.** A stored snapshot is not re-derived here.  The
-snapshot was validated when it was accepted, and this module re-validates it
-only to protect a reader: a row written by an older schema version, or damaged
-some other way, must degrade to "no summary" instead of failing an admin page.
-That is also why a malformed snapshot never raises.
-
-**Why the status vocabulary is not a single number.**  Each metric carries its
-own completeness because the ways it can be missing are independent: a kernel
-without task I/O accounting says nothing about whether the CPU counters were
-complete.  A folded "coverage: 80%" would let one missing metric silently
-speak for the others, so it is deliberately absent from this shape.
-
-**Why a partial is not always a lower bound.**  CPU and same-method storage
-I/O are additive over disjoint windows, so a measurement missing a piece is a
-floor.  A PSS peak is a maximum, not a sum: a peak over fewer complete cycles
-may be below the true peak, but it is not "at least" anything, and a peak over
-parallel activations is not a simultaneous platform peak at all.  The response
-shape keeps the reason codes rather than a single ``>=`` flag so each renderer
-can make that distinction from the metric's own kind.
+Every view of a turn's resources calls this, so two cannot disagree. A
+malformed or unknown snapshot reads as no summary, never as an error. CPU and
+storage I/O are sums, so a partial one is a floor; a memory peak is a maximum,
+so a partial one bounds nothing. That is why reason codes travel, not a flag.
 """
 
 from __future__ import annotations
@@ -37,26 +15,20 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-#: Version of the stored snapshot shape this module reads.  A snapshot written
-#: under a different version is reported as absent rather than guessed at: the
-#: numbers in it would carry a meaning this reader cannot vouch for.
+#: The stored snapshot shape this module reads; any other reads as absent.
 TURN_SUMMARY_SCHEMA_VERSION = 1
 
-#: The only scope this reader projects.
 TURN_SUMMARY_SCOPE = "member_execution_window"
 
-#: What a run's compact summary calls a metric whose inputs are incomplete but
-#: still a floor, and one whose inputs cannot be combined at all.
 _STATUS_AVAILABLE = "available"
 _STATUS_PARTIAL = "partial"
 _STATUS_UNAVAILABLE = "unavailable"
 
-#: Used when an attempt of a run contributed no summary at all.  The run's
-#: numbers are then a floor over the attempts that did.
+#: An attempt of the run contributed no summary, so its numbers are a floor.
 _REASON_NOT_MEASURED = "observer_unavailable"
 
-#: Used when a run's attempts were measured by different capabilities.  Their
-#: numbers do not describe one method, so they are never added into one total.
+#: The run's attempts were measured by different methods, so nothing is added
+#: up.
 _REASON_MIXED_SOURCE = "source_mismatch"
 
 _METRIC_KEYS = ("cpu", "memory", "storage_io")
@@ -116,12 +88,7 @@ def _project_metric(metric: Mapping[str, Any], *value_keys: str) -> dict[str, An
 
 
 def _valid_snapshot(stored: Mapping[str, Any]) -> bool:
-    """Whether this snapshot is the declared shape this reader understands.
-
-    A cheap structural check, not a re-validation of every bound.  The goal is
-    to distinguish "a summary written by this schema" from "something else in
-    that column" so the latter cannot be rendered as a measurement.
-    """
+    """Whether this snapshot has the declared shape: a structural check, not of every bound."""
     if stored.get("schema_version") != TURN_SUMMARY_SCHEMA_VERSION:
         return False
     if stored.get("scope") != TURN_SUMMARY_SCOPE:
@@ -150,16 +117,8 @@ def summarize_turn_resources(
 ) -> dict[str, Any] | None:
     """Project one stored snapshot into the response shape, or None.
 
-    ``attempt_terminal`` is what turns a stored ``collecting`` snapshot into
-    ``interrupted``.  That distinction is the point: a snapshot whose
-    collection stopped when the process died still holds everything measured
-    up to that moment, and calling it finalized would claim the tail it never
-    saw.  ``observed_through_ms`` is carried through unchanged so a reader can
-    say exactly how far it got.
-
-    A non-terminal attempt with a ``collecting`` snapshot stays ``collecting``.
-    Nothing here reads a clock: ``received_at`` is supplied by the caller
-    because only the caller knows when the row was written.
+    A terminal attempt's snapshot still ``collecting`` is ``interrupted``:
+    what it measured stands, up to ``observed_through_ms``.
     """
     if not isinstance(stored, Mapping):
         return None
@@ -220,13 +179,8 @@ def _fold_status(
 ) -> str:
     """Combine per-attempt statuses into one metric status.
 
-    The folding rule is deliberately asymmetric.  Any attempt that could not
-    contribute makes the metric a floor, never a complete measurement, whether
-    it contributed a partial measurement or nothing at all -- a run that
-    measured three of its four executions has a CPU *floor*, and calling that
-    complete is exactly the overclaim this shape exists to prevent.  A metric
-    with no contributing value is unavailable rather than zero.  Mixed sources
-    make the combination meaningless regardless of the parts.
+    Any attempt that could not contribute makes the metric a floor, and no value
+    at all makes it unavailable rather than zero.
     """
     if mixed_source or not has_values:
         return _STATUS_UNAVAILABLE
@@ -241,18 +195,10 @@ def summarize_run_resources(
     terminal_by_attempt: Sequence[bool] | None = None,
     received_at_by_attempt: Sequence[Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Fold a run's attempts into the compact list projection, or None.
+    """Fold a run's attempts into the compact list projection, or None without a summary.
 
-    CPU and same-method storage I/O are summed over the measured parts, so a
-    run missing one attempt reports a floor and says so through ``partial``.
-    Memory reports the **largest single activation peak** — peaks describe
-    concurrent or sequential demand, and adding them would invent a
-    simultaneous platform peak that never happened.
-
-    Attempts measured by different capabilities are not combined at all: their
-    numbers do not share a method, so every metric degrades to unavailable with
-    a reason.  ``None`` means no attempt of this run carries a summary, which
-    is different from a run that used no resources.
+    CPU and storage I/O are summed; memory is the largest single peak, since
+    peaks do not add. Attempts measured by different methods are not combined.
     """
     projected: list[dict[str, Any]] = []
     for index, attempt in enumerate(attempts):
@@ -319,10 +265,8 @@ def summarize_run_resources(
         short=short,
     )
 
-    # Every reason any attempt gave is carried up, including for a metric that
-    # folded to unavailable: dropping them there would lose the one thing a
-    # reader needs, which is *why* this run has no storage number. The fold's
-    # own codes come first so the run-level cause reads before the detail.
+    # The run-level cause reads before the attempts' own reasons, which a metric
+    # folded to unavailable keeps too.
     def _collect(metric_key: str, fold_reasons: list[str]) -> list[str]:
         ordered = list(fold_reasons)
         for summary in projected:
@@ -350,8 +294,6 @@ def summarize_run_resources(
 
     observed = [summary["window"]["observed_through_ms"] for summary in projected]
     return {
-        # Peaks describe demand, not consumption, so the memory cell is a
-        # maximum while the CPU and I/O cells are sums over the measured parts.
         "cpu_usec": sum(cpu_values) if (cpu_values and not mixed_source) else None,
         "memory_peak_bytes": (max(memory_values) if (memory_values and not mixed_source) else None),
         "state": run_state,

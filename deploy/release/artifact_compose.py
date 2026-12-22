@@ -1,40 +1,17 @@
 """Turn a source Compose file into the one a release deploys.
 
-The release recipe must not contain `build:`, and the reason is not tidiness:
-Compose interpolates the whole file before it decides anything else. The console
-service's `build.args` carry a required value —
-`NEXT_PUBLIC_AGENT_API_URL: ${AGENT_WEB_API_URL:?...}` — so a deployment that has
-the image and no build arguments fails to *parse*. `up --no-build` does not skip
-interpolation, and the deploy path is not one command anyway: migrations and
-readiness run through `compose run --no-deps`.
+Compose interpolates the whole file before anything else, so a `build:` with a
+required argument fails to parse on a deployment that has only images. This sets
+each service's image from the release manifest and deletes its `build`; nothing
+else changes (`test_artifact_compose.py`).
 
-So one file is maintained and two are produced. This generator sets each
-service's image from the release manifest and deletes its `build`, and it refuses
-to write a result in which either half of that is untrue. `test_artifact_compose.py`
-compares the output against the source to show that nothing else moved: the same
-services, the same ports, mounts, networks and dependencies.
+One service may build a role's image and others follow it, naming the same image
+with `pull_policy: never`. A follower gets the manifest's image too, and loses
+its `pull_policy`, because a release pulls.
 
-A source file may build a role's image once and run it in several services: the
-builder names the image, and the others name the same one with
-`pull_policy: never` and no `build` of their own (the control plane's `keys`
-and its four followers). A follower gets the manifest's image like its builder,
-and loses its `pull_policy`, because a release pulls the image it deploys rather
-than finding it built. A service with no `build` whose image is neither the
-recipe's placeholder nor its builder's is still refused.
-
-Every other service runs a third-party image (Postgres, the edge's nginx,
-pgAdmin), and the release keeps it as the source names it, so the source must
-name it the way the manifest names ours: by digest — the digest of the image's
-multi-architecture index, with the version tag beside it for people. A tag
-alone deploys whatever that tag points to on the day, which is how a database
-once changed minor version in the middle of an unrelated deploy, so a stack
-that names one any other way is refused. Whether the digest really is an index
-carrying both architectures is a registry question, checked when the pin
-changes rather than here.
-
-Comments do not survive the round trip through YAML, which is why the generated
-file is written next to the recipe's own README rather than published as a
-document — the annotated source stays the place to read about a service.
+Third-party images (Postgres, nginx, pgAdmin) are kept, and must be named by the
+digest of their multi-architecture index with the version tag beside it. A tag
+alone once changed a database's minor version in an unrelated deploy.
 """
 
 from __future__ import annotations
@@ -51,12 +28,9 @@ import yaml
 if TYPE_CHECKING:  # pragma: no cover - annotations only, and they are strings
     from collections.abc import Mapping, Sequence
 
-#: Which release role supplies each service, per stack.
-#:
-#: One image answers several services on purpose — the runner image runs the
-#: sandbox manager and the archive relay, the tunnel image runs the tunnels —
-#: and the manifest carries one entry per role, so this table is what keeps
-#: "five roles" from becoming "six images and nine questions".
+#: Which release role supplies each service, per stack: the runner image also
+#: runs the sandbox manager and the archive relay, and the tunnel image every
+#: tunnel.
 STACKS: dict[str, dict[str, tuple[str, ...]]] = {
     "control-plane": {
         "control": (
@@ -75,16 +49,13 @@ STACKS: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
-#: The web variant the control-plane stack's web service is built for: only
-#: `root`, served at the root of its own hostname.
+#: The web variant the control-plane stack can serve.
 WEB_VARIANTS = ("root",)
 
 _IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$")
 
-#: A third-party image as a stack must name it: `name:version@sha256:<index digest>`.
-#: The name may carry a registry and port. The tag must start with a dotted
-#: version (16.16-alpine, 1.27.5-alpine, 9.18), so the digest is labelled with
-#: the release it is; a floating tag such as 16-alpine or latest is refused.
+#: `name:version@sha256:<index digest>`, with an optional registry and port. The
+#: tag must start with a dotted version, so a floating one is refused.
 _PINNED_RE = re.compile(
     r"^[a-z0-9][a-z0-9._/:-]*:[0-9]+(?:\.[0-9]+)+[A-Za-z0-9._-]{0,100}@sha256:[0-9a-f]{64}$"
 )
@@ -117,8 +88,7 @@ def recipe_template(document: Mapping[str, Any], stack: str) -> dict[str, Any]:
 def images_from_manifest(manifest: Mapping[str, Any], variant: str | None = None) -> dict[str, str]:
     """The digest reference for each role this manifest carries.
 
-    `variant` selects the web image the control-plane stack serves; a host
-    stack passes None and takes no web image.
+    `variant` selects the web image; a host stack passes None and takes none.
     """
     if variant is not None and variant not in WEB_VARIANTS:
         raise ComposeError(f"unknown web variant {variant!r}; expected one of {WEB_VARIANTS}")
@@ -139,9 +109,7 @@ def images_from_manifest(manifest: Mapping[str, Any], variant: str | None = None
             raise ComposeError(f"artifact {role!r} appears twice in the manifest")
         images[role] = reference
 
-    # Per-stack completeness is checked in `render`, where the stack is known:
-    # a host deployment needs no web image, and a control-plane deployment that
-    # has no web image is the case that must fail.
+    # `render` checks completeness, which depends on the stack.
     return images
 
 
@@ -221,12 +189,7 @@ def unpinned_third_party_images(document: Mapping[str, Any], stack: str) -> list
 
 
 def _built_images(services: Mapping[str, Any], role: str, names: Sequence[str]) -> set[str]:
-    """The images this role's own source builds name, which its followers may run.
-
-    Only a builder that names its image can be followed, and a follower must name
-    exactly that image: an image built by another role's service, or one nobody
-    here builds, is not this role's artifact.
-    """
+    """The images this role's own source builds name, which its followers may run."""
     built: set[str] = set()
     for name in names:
         service = services.get(name)

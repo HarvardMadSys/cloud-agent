@@ -1,38 +1,21 @@
 #!/usr/bin/env bash
 #
-# Deploy the runner host — runners, sandbox manager, tunnels.
-#
-# The other half of `deploy/control-plane/deploy.sh`. They are separate because
-# they are separate machines: the control plane holds the queue and the web app,
-# this one executes jobs, and each is deployed by a runner installed on itself.
-#
-# **Thin on purpose.** `sandbox_host.sh up` already is the bring-up: it
-# checks the daemon, requires the environment, runs the isolation preflight
-# fail-closed, builds the sandbox image, starts the stack, and then probes the
-# MCP relay *from the relay network* the sandbox groups are handed it from,
-# and has every runner install and verify this deployment's host rules.
-# Re-implementing any of that here would give the deploy a second opinion about
-# whether the host is fit to run untrusted code, and the two would drift.
+# Deploy the runner host: runner, sandbox manager and tunnels. The guards and
+# the recovery are here; the bring-up and its checks are `sandbox_host.sh`'s.
 #
 # Usage:  deploy.sh [--phase prepare|activate] <sha>
 #
-# With no `--phase` this is the whole rollout, which is what every caller before
-# the split invoked.
+# With no `--phase` it runs both. A release prepares the control plane's
+# database between them:
 #
-# The phases are `sandbox_host.sh`'s two halves, with this script's own guards
-# and recovery around them. They exist because the release design sequences the
-# control plane's database preparation *between* them (#270):
-#
-#   prepare   the stray-stack guard, then everything the rollout does while the
-#             generation it replaces is still serving — pull or build, the Kata
-#             smoke test, the candidate kernel and observer check.
+#   prepare   the stray-stack guard, then what the rollout does while the old
+#             generation still serves: pull or build, the Kata smoke test, the
+#             candidate kernel and observer check.
 #   activate  drain, replace, prove, record, and the fallback to the recorded
 #             generation if that fails.
 #
-#   DEPLOY_ROOT   required — where the deployed checkout lives. Deliberately
-#                 without a default: this path differs per machine (the host
-#                 runs as a user without write access to /srv) and a wrong
-#                 guess would deploy into a directory nobody is serving from.
+#   DEPLOY_ROOT   required: where the deployed checkout lives. No default,
+#                 because the path differs per machine.
 #   SOURCE_REPO   a local clone holding <sha> (default: $GITHUB_WORKSPACE)
 #   COMPOSE_PROJECT  this stack's compose project (default: from the deploy root's .env)
 #   AGENT_DEPLOY_MODE=artifacts uses AGENT_RELEASE_MANIFEST and the packaged
@@ -76,12 +59,9 @@ export AGENT_DEPLOY_MODE
 
 cd "${DEPLOY_ROOT}" 2>/dev/null || die "${DEPLOY_ROOT} does not exist"
 
-# Read before anything in this script can overwrite it. This file is written
-# once a rollout has passed every host check, immediately before readiness is
-# published, so it names a generation that worked; `PREVIOUS` below does not — in
-# source mode it is whatever commit the checkout happened to be standing on,
-# which after a failed deploy is the commit that failed. The failure path at the
-# bottom is the only reader.
+# The last generation that passed every host check, read before this script
+# overwrites it. `PREVIOUS` is only where the checkout stood, which after a
+# failed deploy is the commit that failed.
 RECORDED="$(cat .deployed-sha 2>/dev/null || true)"
 
 if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
@@ -98,11 +78,7 @@ else
   git rev-parse --git-dir >/dev/null 2>&1 \
     || die "${DEPLOY_ROOT} is not the git checkout required by AGENT_DEPLOY_MODE=source"
 
-  # Same guard, same reason as the control plane's: this tree was populated by
-  # rsync, and on 2026-08-06 it still held files from two branches that had been
-  # deleted from the remote without ever being proposed. One of them was the fix
-  # for a live sign-in failure. A deploy that silently overwrote them would have
-  # destroyed the only copy.
+  # `git reset --hard` would silently destroy a fix made only on this host.
   DIRTY="$(git status --porcelain --untracked-files=no)"
   if [ -n "${DIRTY}" ]; then
     printf '[deploy-host] local modifications in %s:\n%s\n' "${DEPLOY_ROOT}" "${DIRTY}" >&2
@@ -114,9 +90,8 @@ else
 
   [ -f .env ] || die ".env is missing from ${DEPLOY_ROOT} — it holds this host's credentials and is deliberately not in git"
 
-  # Fetched from a clone on this machine: the runner's workspace is already a
-  # checkout of exactly this commit, so the host needs no git credential of its
-  # own for a private repository.
+  # From the runner's own checkout on this machine, so the host needs no deploy
+  # key.
   [ -n "${SOURCE_REPO}" ] \
     || die "no SOURCE_REPO and no GITHUB_WORKSPACE — point SOURCE_REPO at a local clone holding ${SHA}"
   SOURCE_HEAD="$(git -C "${SOURCE_REPO}" rev-parse HEAD)"
@@ -137,15 +112,13 @@ else
   log "checkout now at ${NOW}"
 fi
 
-# Every heartbeat carries this exact commit only after sandbox_host.sh has
-# proved all runner replicas and the sandbox manager. The control-plane deployment uses
-# it as a rolling-compatibility fence; it is not a topology switch.
+# Heartbeats carry this once sandbox_host.sh has proved the host; the control
+# plane's compatibility fence waits for it.
 AGENT_DEPLOYMENT_SHA="${SHA}"
 export AGENT_DEPLOYMENT_SHA
 
-# Which stack this deploy owns. Read the same way `sandbox_host.sh` reads it,
-# from the environment or from this deploy root's `.env`, so the guard below and
-# the bring-up can never disagree about which containers are ours.
+# From the environment or .env, as sandbox_host.sh reads it, so the guard below
+# and the bring-up agree on which containers are ours.
 from_env() {
   local value
   if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
@@ -157,9 +130,8 @@ from_env() {
     return 0
   fi
   value="$(grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- || true)"
-  # Match Compose and sandbox_host.sh: one quoted pair is syntax, not part of
-  # a project name. Without this, COMPOSE_PROJECT="host-prod" makes this guard
-  # inspect a different stack from the one sandbox_host.sh subsequently owns.
+  # One quoted pair is syntax, or the guard would inspect a different stack from
+  # the one sandbox_host.sh owns.
   value="${value%\"}"; value="${value#\"}"
   value="${value%\'}"; value="${value#\'}"
   printf '%s' "$value"
@@ -169,24 +141,12 @@ COMPOSE_PROJECT="${COMPOSE_PROJECT:-$(from_env COMPOSE_PROJECT)}"
   || die "COMPOSE_PROJECT is not set — put it in ${DEPLOY_ROOT}/.env (e.g. freeinference-cloud-agent-sandbox-staging) or pass it in the environment"
 export COMPOSE_PROJECT
 
-# A second stack of *this* deployment under a different compose project name is
-# the failure this catches: a host brought up by hand under another project name
-# than the script's ends up with *two* complete stacks, twice the runners
-# claiming and two sandbox managers.
-#
-# The sandbox managers are the dangerous half. The control plane stores one `sandbox_manager_url`
-# per host, so whichever stack heartbeats last wins it, and a job claimed by a
-# runner in one stack has its files and terminal served from the other. That
-# reads as "the workspace is empty", not as "there are two of me".
-#
-# **A sibling environment is not a stray.** Staging and production share this
-# machine deliberately, each with its own project, `.env` and control plane.
-# Name the other one in `SIBLING_COMPOSE_PROJECTS` (comma-separated) and it stops
-# being reported; anything still unrecognised is the accident this exists for.
+# Refuse a second stack of this deployment under another project name. The
+# control plane stores one `sandbox_manager_url` per host, so a job claimed in
+# one stack would have its files served from the other and look empty.
+# Staging and production may share a machine: name the other project in
+# `SIBLING_COMPOSE_PROJECTS` (comma-separated).
 EXPECTED_PROJECT="${COMPOSE_PROJECT}"
-# From the environment or from this host's `.env`, like everything else here. A
-# variable the deploy reads from only one of the two is a line an operator can
-# write into `.env`, restart, and watch do nothing.
 SIBLING_COMPOSE_PROJECTS="${SIBLING_COMPOSE_PROJECTS:-$(from_env SIBLING_COMPOSE_PROJECTS)}"
 KNOWN="${EXPECTED_PROJECT},${SIBLING_COMPOSE_PROJECTS}"
 STRAY="$(docker ps --format '{{.Label "com.docker.compose.project"}} {{.Names}}' 2>/dev/null \
@@ -208,72 +168,43 @@ Or set ALLOW_STRAY_STACK=1 if you genuinely want both."
   log "ALLOW_STRAY_STACK=1 — starting anyway"
 fi
 
-# ---------------------------------------------------------------------------
-# A failed rollout must not leave this host advertising nothing.
-#
-# `sandbox_host.sh up` is not transactional. It invalidates this host's
-# shared-live marker and drains the runners that were serving *before* it runs
-# the checks that decide whether the replacement is fit (sandbox_host.sh,
-# 902-943: prepare the marker, stop the runners, `compose up -d`, `cmd_check`,
-# complete the marker). A check that fails therefore leaves the marker at
-# `pending:<sha>`, and a runner advertising no deployment does not poll at all —
-# so the queue stalls behind a page that says "waiting to start" and nothing in
-# the system says why.
-#
-# On 2026-09-13 one lost guest-observer probe left staging in exactly that
-# state. Nothing retried it, and nothing brought the previous generation back,
-# so it lasted 29.6 hours — until an unrelated merge happened to trigger the
-# next deploy (issue #259). Retrying the probe is its own change (#257); this is
-# the other half, and the half that bounds the damage when a retry is exhausted.
-#
-# Restoring is a deploy of an older commit and deliberately not a second
-# mechanism. It is driven by the commit `.deployed-sha` records instead of by a
-# human who first has to notice the deploy failed. This job still exits non-zero
-# — a restore is a repair, not a success.
-# ---------------------------------------------------------------------------
+# `sandbox_host.sh up` is not transactional: it invalidates this host's
+# shared-live marker and drains the runners before it checks the replacement. A
+# failed check then leaves a host that advertises nothing and claims nothing
+# (29.6 hours on staging, issue #259). So a failed rollout redeploys the commit
+# `.deployed-sha` records, and still exits non-zero.
 
-#: A marker naming a commit is this host advertising a generation. An empty or
-#: `pending:` marker is this host advertising nothing, which is the only state
-#: worth interrupting a failed deploy to repair: `up` invalidates the marker
-#: after the build and the Kata probe, so a rollout that died before that left
-#: the previous generation running and must not be disturbed.
+#: An empty or `pending:` marker advertises nothing, the only state worth
+#: interrupting a failed deploy to repair: a rollout that died earlier left the
+#: previous generation running.
 advertises_a_generation() {
   local current
   current="$(cat .shared-live-ready 2>/dev/null || true)"
   [[ -n "${current}" && "${current}" != pending:* ]]
 }
 
-#: Bring back the recorded generation, using the recorded generation's own
-#: script, compose file and build recipe — the same ones that produced the
-#: containers it is replacing. Returns non-zero, without touching the tree, when
-#: it cannot prove the target is one this host is able to produce.
+#: Uses the recorded generation's own script, compose file and build recipe.
+#: Fails without touching the tree when this host cannot produce that
+#: generation.
 restore_recorded_generation() {
   local recorded="$1" target_protocol
   if [[ "${AGENT_DEPLOY_MODE}" != "source" ]]; then
     log "cannot restore ${recorded} in ${AGENT_DEPLOY_MODE} mode: this script is handed one release manifest and has no older one to hand itself"
     return 1
   fi
-  # Resetting the tree rewrites the file bash is currently reading, because bash
-  # executes a script by byte offset rather than from a copy. CI runs this from
-  # `.deploy-orchestrator`, a checkout that is not DEPLOY_ROOT, and the
-  # documented manual path passes a SOURCE_REPO; running it out of the tree it
-  # is about to rewrite is refused rather than half-supported.
+  # bash reads a script by byte offset, so the reset must not rewrite this file
+  # while it runs.
   if [[ "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/" == "${DEPLOY_ROOT}/"* ]]; then
     log "refusing to restore from inside ${DEPLOY_ROOT}: a restore resets that tree while this file is still being read. Dispatch the workflow with sha=${recorded} instead."
     return 1
   fi
-  # The recorded commit has to be one this tree can produce, not merely a name
-  # somebody wrote down. Fetching from the same clone the target came from
-  # covers a tree that has since been collected; the object check covers a fetch
-  # that could not reach it. A restore that silently checked out nothing would
-  # leave the host exactly as dark as it already is.
+  # The clone may still hold a commit this tree has collected.
   git fetch --quiet "${SOURCE_REPO}" "${recorded}" 2>/dev/null || true
   if ! git cat-file -e "${recorded}^{commit}" 2>/dev/null; then
     log "recorded generation ${recorded} is neither in ${DEPLOY_ROOT} nor fetchable from ${SOURCE_REPO}"
     return 1
   fi
-  # The same fence the target passed above, for the same reason: an online roll
-  # back across a protocol boundary is the thing the fence exists to refuse.
+  # The fence the target passed above.
   target_protocol="$(git show "${recorded}:deploy/DEPLOY_PROTOCOL" 2>/dev/null || true)"
   if [[ "${target_protocol}" != "${DEPLOY_PROTOCOL}" ]]; then
     log "recorded generation ${recorded} implements '${target_protocol:-no protocol}', not ${DEPLOY_PROTOCOL}; refusing to cross a protocol boundary"
@@ -288,10 +219,7 @@ restore_recorded_generation() {
   bash "$SANDBOX_HOST_SCRIPT" mark-ready "${recorded}"
 }
 
-# Everything that makes this a deployment rather than a `git pull` lives in
-# there, including the refusal to start runners on a host that cannot isolate
-# them. It exits non-zero on a failed relay probe, which is what turns a
-# broken tunnel into a red deploy instead of jobs that claim and then fail.
+# Includes the refusal to start runners on a host that cannot isolate them.
 if ! runs_phase activate; then
   log "handing over to sandbox_host.sh prepare"
   DEFER_SHARED_READY_MARKER=1 bash "$SANDBOX_HOST_SCRIPT" prepare
@@ -299,10 +227,7 @@ if ! runs_phase activate; then
   exit 0
 fi
 
-# `up` when this is the whole rollout, `activate` when a deployer already ran
-# `prepare` and put the control plane's database preparation between the two.
-# The recovery below is the same either way: what it reacts to is a drained host
-# advertising no generation, which only the second half can produce.
+# `activate` when a deployer already ran `prepare`.
 ROLLOUT_PHASE=up
 runs_phase prepare || ROLLOUT_PHASE=activate
 log "handing over to sandbox_host.sh ${ROLLOUT_PHASE}"
@@ -317,9 +242,8 @@ if [ "${ROLLOUT_STATUS}" -ne 0 ]; then
   if [ -z "${RECORDED}" ]; then
     die "the rollout of ${SHA} failed and .deployed-sha records no generation to fall back to. This host advertises no deployment and will claim no work until a rollout completes; roll back with a compatible commit."
   fi
-  # Also the re-deploy case: a recorded generation equal to the target is the
-  # same commit rolled out again, which is the cheapest possible recovery and
-  # the one a deterministic failure will exhaust.
+  # The recorded generation may equal the target: rolling it out again is the
+  # cheapest recovery.
   if restore_recorded_generation "${RECORDED}"; then
     die "the rollout of ${SHA} failed and this host is serving ${RECORDED} again. The failure is still reported: this attempt did not pass its checks."
   fi

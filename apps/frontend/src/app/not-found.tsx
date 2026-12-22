@@ -5,15 +5,6 @@ import Link from 'next/link';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useT } from '@/components/providers/LocaleProvider';
 
-/**
- * What an address that matches no page shows: one under a page, such as
- * `/settings/models/extra`, or a route's own `notFound()`.
- *
- * Next's default was a bare English "404: This page could not be found." with
- * no way back into the app. This renders inside the root layout, so the theme
- * and the reader's language are in place, and it links to the Agents home.
- * Next still answers 404.
- */
 export default function NotFound() {
   const t = useT();
   useDocumentTitle({ key: 'notFound.title' });

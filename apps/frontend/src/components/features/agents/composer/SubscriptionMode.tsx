@@ -7,29 +7,16 @@ import { PLAN_SIGN_IN_HINT } from './planSignIn';
 import { modelsModeName } from './providedModels';
 import type { ComposerModes } from './useComposerMode';
 
-// The new-task composer's own-subscription mode (`ComposerMode`), apart from
-// the model connections nearly every task runs on. The owner enters it by
-// choosing a model under their plan's heading in the Model menu, or an agent
-// only a plan runs. While it is on, a badge beside the run settings chip names
-// the plan with a one-click way back, and a line under the controls says
-// whether the owner is signed in to it (`PlanSignIn`): signing in comes before
-// the agent starts, unless the owner's sign-in to the plan's agent is kept for
-// their tasks, which then start signed in. Both name what the other mode runs
-// on where one name covers it (`modelsModeName`), the deployment's provider
-// for most owners, and say "a model connection" only where none does. Nothing
-// is drawn above the composer for it: the owner is looking at the controls
-// when they choose.
+// The new-task composer's own-subscription mode (`ComposerMode`): the badge beside the run settings
+// chip names the plan and offers the way back, and a line under the controls says whether the owner
+// signs in before the agent starts.
 
 type Modes = Pick<
   ComposerModes,
   'mode' | 'plan' | 'planSignIn' | 'hintId' | 'switchMode' | 'canLeavePlan'
 >;
 
-/**
- * Above the composer: what the owner's model connections need before anything
- * can run, which a plan does not use. New models a connection could add are
- * in the run settings panel, above its model list (`useNewModels`).
- */
+/** What the owner's model connections need before anything can run, which a plan does not use. */
 export function ComposerModeNotices({
   config,
   modes,
@@ -47,12 +34,8 @@ function leaveLabel(config: AgentConfigApi | null, t: ReturnType<typeof useT>): 
 }
 
 /**
- * Beside the run settings chip while the agent runs on the owner's own plan:
- * the plan's name, and the way back to the model connection the composer
- * showed before. Leaving opens the run settings on the Model control, which
- * then shows that connection's model. Where no agent runs on a model
- * connection there is no way back to offer. It keeps its width: on a narrow
- * row, Run moves to a line of its own instead.
+ * The plan's name while the agent runs on it, and the way back to the model connection where some
+ * agent runs on one.
  */
 export function PlanBadge({
   config,
@@ -99,10 +82,8 @@ export function PlanBadge({
 }
 
 /**
- * Under the composer's controls while the agent runs on the owner's own plan:
- * what that means, and that the owner signs in before the agent starts, or
- * that their kept sign-in means the task starts signed in (`PlanSignIn`). It
- * describes the task box too (`describedBy`); the badge above it is the way back.
+ * Under the controls while the agent runs on the owner's own plan. It describes the task box too
+ * (`describedBy`).
  */
 export function PlanHint({ config, modes }: { config: AgentConfigApi | null; modes: Modes }) {
   const t = useT();

@@ -1,15 +1,9 @@
 import type { AgentJobApi } from '@/lib/api/agents';
 
-/**
- * A job row for a test that names only the fields it reads. The control plane
- * always sends a job's attempt summaries; they are empty unless the test sets
- * them.
- */
 export function jobRow(fields: Partial<AgentJobApi>): AgentJobApi {
   return { attempt_telemetry: [], ...fields } as AgentJobApi;
 }
 
-/** A running first turn, the job the display adapter tests project. */
 export const RUNNING_JOB: AgentJobApi = {
   id: 'ajob_1',
   thread_id: 'athr_1',
@@ -27,7 +21,6 @@ export const RUNNING_JOB: AgentJobApi = {
   attempt_telemetry: [],
   published_pr_url: null,
   detail: null,
-  metadata: null,
   created_at: null,
   updated_at: null,
   turn_no: 1,

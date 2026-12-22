@@ -9,9 +9,6 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { ModelSignInButton } from './ModelSignInButton';
 
-// The Models page's sign-in button on a Chinese page: a refusal whose code has
-// one sentence is said in Chinese, through the real request.
-
 vi.mock('../agents/githubAccess', () => ({ leaveFor: vi.fn() }));
 
 beforeAll(async () => {
@@ -24,7 +21,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const trip: ModelSignInOffer = { name: 'Example Inference', base_url: 'https://api.example/v1' };
+const trip: ModelSignInOffer = { name: 'Example Inference' };
 
 it.each([
   [

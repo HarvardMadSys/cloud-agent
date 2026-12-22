@@ -32,7 +32,6 @@ function server(
   } as SshServerApi;
 }
 
-/** What each choice says about whether it can be turned on, and why not. */
 const states = (choices: SshChoice[]) =>
   choices.map(({ id, blocked, checkFailed }) => ({ id, blocked, checkFailed }));
 
@@ -88,12 +87,10 @@ describe('useThreadComposerSsh', () => {
       configured: true,
       servers: [server('gpu', 'ready'), server('lab', 'pending'), server('db', 'ready')],
     });
-    vi.mocked(getSshThreadBindings).mockResolvedValue([
-      { server_id: 'lab', name: 'lab', status: 'pending', enabled: true },
-    ]);
+    vi.mocked(getSshThreadBindings).mockResolvedValue([{ server_id: 'lab', enabled: true }]);
     vi.mocked(replaceSshThreadBindings).mockResolvedValue([
-      { server_id: 'lab', name: 'lab', status: 'pending', enabled: true },
-      { server_id: 'gpu', name: 'gpu', status: 'ready', enabled: true },
+      { server_id: 'lab', enabled: true },
+      { server_id: 'gpu', enabled: true },
     ]);
     const { result } = renderHook(() => useThreadComposerSsh('athr_1'));
     expect(getSshThreadBindings).not.toHaveBeenCalled();

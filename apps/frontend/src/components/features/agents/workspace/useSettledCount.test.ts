@@ -13,12 +13,7 @@ afterEach(() => {
 
 describe('useSettledCount', () => {
   it('collapses a burst of additions into one reload', () => {
-    // The diff count is part of the workspace refresh key, and a refresh
-    // reloads the root, every expanded directory and the open file — each its
-    // own round trip. The agent adds files one at a time, so without this a
-    // turn touching twenty files with four directories open issued around a
-    // hundred and twenty requests.
-    const hook = renderHook(({ count }) => useSettledCount(count, 1500), {
+    const hook = renderHook(({ count }) => useSettledCount(count), {
       initialProps: { count: 0 },
     });
 
@@ -34,7 +29,7 @@ describe('useSettledCount', () => {
   });
 
   it('settles once the writes stop', () => {
-    const hook = renderHook(({ count }) => useSettledCount(count, 1500), {
+    const hook = renderHook(({ count }) => useSettledCount(count), {
       initialProps: { count: 0 },
     });
 
@@ -47,7 +42,7 @@ describe('useSettledCount', () => {
   });
 
   it('stops scheduling once it has caught up', () => {
-    const hook = renderHook(({ count }) => useSettledCount(count, 1500), {
+    const hook = renderHook(({ count }) => useSettledCount(count), {
       initialProps: { count: 3 },
     });
 

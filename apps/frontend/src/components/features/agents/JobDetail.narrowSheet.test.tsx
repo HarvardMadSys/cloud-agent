@@ -134,9 +134,7 @@ const madeInert = () =>
   );
 
 beforeEach(() => {
-  vi.mocked(cancelAgentJob)
-    .mockReset()
-    .mockResolvedValue({ id: 'ajob_sheet', state: 'running', cancel_requested: true });
+  vi.mocked(cancelAgentJob).mockReset().mockResolvedValue({ id: 'ajob_sheet' });
   vi.mocked(getAgentJobFiles)
     .mockReset()
     .mockResolvedValue({ path: '', kind: 'directory', entries: [] });

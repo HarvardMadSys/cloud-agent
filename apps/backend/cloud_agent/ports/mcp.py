@@ -55,7 +55,8 @@ class McpConnectionRepository(Protocol):
 
         ``access_token_ciphertext`` and ``sealed_launch_spec`` are written in
         the same transaction as the insert. A rejected write raises
-        ``McpCredentialWriteRejected`` and leaves no row.
+        :class:`~cloud_agent.mcp.errors.McpCredentialWriteRejected` and leaves
+        no row.
         """
         ...
 
@@ -97,7 +98,11 @@ class McpConnectionRepository(Protocol):
         the tools it already has.
 
         Target changes reset diagnosis and remove the old discovery and OAuth
-        flows, finished ones included, in the same transaction as the edit.
+        flows, finished ones included, in the same transaction as the edit. A
+        change of address, transport, location or authentication kind also
+        clears the stored credential and the OAuth state behind it, so the next
+        request cannot carry a token or secret to a target it was not issued
+        for.
         """
         ...
 
@@ -112,7 +117,9 @@ class McpConnectionRepository(Protocol):
         disconnect: the tokens, the OAuth client secret, a program's sealed
         keys (``env_secrets`` in ``launch_spec``), and the four characters of
         a static key kept as its ``hint`` in ``auth_config``. The rest of the
-        launch is kept, and the connection's OAuth flows are deleted.
+        launch is kept, as the address of a remote connection is: it names
+        what was connected. The connection's OAuth flows hold the client
+        secret too, the finished ones included, so all of them are deleted.
         """
         ...
 
@@ -203,6 +210,12 @@ class McpConnectionRepository(Protocol):
 
         ``reset_status`` publishes a new authorization's draft state with its
         credential, so a later discovery cannot be overwritten by the callback.
+
+        ``expected_credential_version`` is the version the refresh claimed. The
+        generation and lease fences cannot see an authorization callback that
+        completes while the refresh is on the network: the callback moves none
+        of them, so without this the refresh would write the old grant's
+        tokens over the new one.
         """
         ...
 
@@ -221,6 +234,11 @@ class McpConnectionRepository(Protocol):
         is being reached*. The OAuth generation does move, because an
         authorization already in flight was started by the previous client and
         its callback must not complete the flow that replaces it.
+
+        A secret belongs to one client. Naming the same client again without
+        one keeps it; naming another client drops it, so a public client can
+        be adopted and the previous client's secret is never sent as the new
+        one's.
         """
         ...
 
@@ -346,8 +364,11 @@ class McpConnectionRepository(Protocol):
         deliberate -- a callback that fails after this point must be restarted
         by the user, which is preferable to a state value that can be replayed.
 
-        The owner is part of the match: a flow presented by a browser signed in
-        as another account matches nothing and is left for its owner.
+        The owner is part of the match, as it is for the source-control state.
+        The state alone identifies a flow, not who may finish it: a browser
+        signed in as somebody else must not complete it, or that person's
+        provider grant would be stored on the starter's connection. A flow
+        presented by another account is left untouched for its owner.
         """
         ...
 
@@ -415,6 +436,12 @@ class McpConnectionRepository(Protocol):
         so new calls cannot shift rows between pages. A pending state filter
         omits calls whose deadline has passed, even before the expiry worker
         persists that transition. Reads never change invocation state.
+
+        A read of all the owner's calls, such as the pending inbox every tab
+        polls, is planned for the owner every time (``CUSTOM_PLANS_SQL``). Its
+        generic plan gathered every job the owner has ever run before reading
+        a call: with 50,000 jobs, 150 ms instead of half a millisecond. A job
+        or a conversation narrows the read to its own calls in either plan.
         """
         ...
 
@@ -438,7 +465,11 @@ class McpConnectionRepository(Protocol):
     async def apply_pending_mcp_allow_rules(
         self, *, thread_id: str | None = None, connection_id: int | None = None
     ) -> int:
-        """Save queued Always allow decisions once their held calls have advanced."""
+        """Save queued Always allow decisions once their held calls have advanced.
+
+        Durable intents are merged under thread, connection and binding locks.
+        A cancelled pass resumes after its last attempted group.
+        """
         ...
 
     async def claim_mcp_invocation(
@@ -455,8 +486,8 @@ class McpConnectionRepository(Protocol):
     ) -> dict[str, Any] | None:
         """Take exclusive ownership of dispatching one approved call.
 
-        The single ``UPDATE ... WHERE status = 'approved'`` is the whole
-        mutual-exclusion mechanism. Two workers may both arrive; one matches the
+        The final ``UPDATE ... WHERE status = 'approved'`` is the
+        mutual-exclusion point. Two workers may both arrive; one matches the
         row, the other matches nothing and must not send. ``dispatch_generation``
         is bumped so that a worker whose lease was superseded can be refused by
         the upstream side even if it still holds this record.

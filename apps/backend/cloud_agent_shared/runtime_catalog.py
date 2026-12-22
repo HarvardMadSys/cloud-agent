@@ -1,10 +1,4 @@
-"""Runtime discovery vocabulary shared by admission and host adapters.
-
-This catalog declares runtime IDs, mediated MCP support, and reasoning-effort
-levels in each CLI's vocabulary. It contains no command builders, output
-parsers, or host imports. The host adapters consume these declarations, and
-contract tests check the catalog against the adapters actually registered.
-"""
+"""Runtime ids, MCP support and reasoning-effort levels, as declarations hosts' adapters consume."""
 
 from __future__ import annotations
 
@@ -15,11 +9,8 @@ from dataclasses import dataclass
 class ReleaseAsset:
     """One architecture's file of a vendor release: the executable, or a tarball holding it.
 
-    ``size`` bounds the download, and ``sha256`` is the digest the vendor
-    published for it; a host keeps nothing that does not match. ``member`` is
-    empty when the file is the executable itself, and otherwise names the
-    executable inside the file, a gzip-compressed tarball: the only member a
-    host takes out of it, once the tarball's digest matches.
+    A host keeps nothing that ``sha256`` or ``size`` refuses. ``member`` names
+    the executable in a gzip tarball, the only member taken out of it.
     """
 
     url: str
@@ -45,25 +36,12 @@ class RuntimeRelease:
 class RuntimeDefinition:
     """The runtime facts needed before a job reaches a host.
 
-    Efforts are ordered weakest to strongest. An empty tuple means the CLI
-    cannot express an effort, so callers omit that control entirely.
-
-    ``npm_package`` and ``binary`` name what a host downloads when an admin
-    updates this agent from the Settings page, and the executable that package
-    puts in ``bin/``. An empty package means the runtime cannot be updated that
-    way: Kilo runs a build carrying a reviewed isolation patch, which the
-    package on npm does not have, and Grok Build is a release binary the
-    image pins by digest rather than a package.
-
-    ``releases`` are the vendor's own builds of a CLI that no image may carry,
-    newest first, each pinned by digest: a host downloads one only when an
-    admin installs or updates the agent from the Settings page, and offers no
-    version of it before then. ``publisher`` names who publishes them.
-
-    ``fork`` is whether a chat on this runtime can be forked at a turn. Every
-    runtime could until Grok Build, Muse Code and Antigravity, whose live
-    protocol (ACP) has no fork: their chats offer no Fork, and the control
-    plane refuses one.
+    Efforts are ordered weakest to strongest; none means the CLI has no such
+    control. An empty ``npm_package`` with no ``releases`` cannot be updated
+    from the Settings page: Kilo's build carries an isolation patch, and Grok
+    Build is a binary the image pins. ``releases`` are vendor builds no image
+    may carry, newest first. ``fork`` is false for the runtimes on ACP, which
+    has none.
     """
 
     name: str
@@ -90,10 +68,8 @@ CODEX = RuntimeDefinition(
     npm_package="@openai/codex",
     binary="codex",
 )
-#: pi moved to ``@earendil-works/pi-coding-agent`` in May 2026 and deprecated
-#: every ``@mariozechner/pi-coding-agent`` release; 0.73.1 was the last there.
-#: Updates come from the new package. The image's default is still 0.73.1 from
-#: the old name until its pin moves, so it stays available to roll back to.
+#: The image's 0.73.1 is the last release under the old name,
+#: ``@mariozechner/pi-coding-agent``; updates come from this package.
 PI = RuntimeDefinition(
     name="pi",
     mcp=True,
@@ -114,9 +90,7 @@ KILO = RuntimeDefinition(
     reasoning_efforts=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
 )
 
-#: Grok Build, xAI's coding agent, over its Agent Client Protocol mode. It runs
-#: on its owner's own Grok sign-in only (``cloud_agent_shared.subscriptions``):
-#: no model connection, no MCP relay and no reasoning control yet.
+#: xAI's coding agent over ACP, on its owner's own Grok sign-in only.
 GROK = RuntimeDefinition(name="grok", binary="grok", fork=False)
 
 
@@ -131,10 +105,9 @@ def _muse_asset(file: str, sha256: str, size: int) -> ReleaseAsset:
     )
 
 
-#: Muse Code, Meta's coding agent, over its Agent Client Protocol mode. It runs
-#: on its owner's own Meta sign-in only, as Grok Build does on Grok's. Meta's
-#: terms do not let an image carry it, so a host downloads Meta's own release,
-#: at the digests Meta's release manifest lists, once an admin installs it.
+#: Meta's coding agent over ACP, on its owner's own Meta sign-in only. Meta's
+#: terms do not let an image carry it, so hosts download it at the digests Meta
+#: lists.
 MUSE = RuntimeDefinition(
     name="muse",
     binary="muse",
@@ -169,14 +142,9 @@ def _antigravity_asset(file: str, sha256: str, size: int) -> ReleaseAsset:
     )
 
 
-#: Antigravity, Google's coding agent (``agy``), over its Agent Client Protocol
-#: mode. It runs on its owner's own Google sign-in only, as Muse Code does on
-#: Meta's. Its repository grants no license to redistribute it, so no image
-#: carries it either: a host downloads Google's own release, a tarball holding
-#: the one executable, at the digests GitHub lists for its assets. Its ACP
-#: session takes a thinking level apart from the model, in an option of its own:
-#: Low, Medium, High and Extra (``xhigh``, as its CLI names it) for the Gemini
-#: models it offers (Google's model docs and ACP guide, 2026-12-06).
+#: Google's coding agent over ACP, on its owner's own Google sign-in only. It
+#: may not be redistributed, so hosts download it at the digests GitHub lists.
+#: Its thinking level is a session option apart from the model.
 ANTIGRAVITY = RuntimeDefinition(
     name="antigravity",
     reasoning_efforts=("low", "medium", "high", "xhigh"),
@@ -219,10 +187,7 @@ def runtime_forks(runtime: str) -> bool:
 
 
 def downloadable_runtimes() -> dict[str, RuntimeDefinition]:
-    """Runtimes an admin can update from the Settings page, keyed by runtime ID.
-
-    From npm, or from the vendor's own pinned releases.
-    """
+    """Runtimes an admin can update from the Settings page, keyed by runtime ID."""
     return {
         definition.name: definition
         for definition in RUNTIME_CATALOG

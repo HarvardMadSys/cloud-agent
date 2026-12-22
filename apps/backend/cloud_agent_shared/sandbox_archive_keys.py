@@ -1,21 +1,13 @@
-"""The grammar of archive object keys, shared by the hosts that build them and the control plane.
+"""The grammar of archive object keys, under :data:`SANDBOX_ARCHIVE_PREFIX`.
 
-Every archive object sits under :data:`SANDBOX_ARCHIVE_PREFIX`, in one of
-three key spaces, and its key names what it belongs to:
-
-* ``v1/<namespace>/<sandbox>/g<generation>/<phase>.tar.gz``: one lifecycle
-  point of a sandbox, its ``initial`` baseline or its ``final`` stop, in the
-  namespace of the host that ran it;
-* ``v2/<sandbox>/g<generation>/<checkpoint>.oci.tar``: a checkpoint, which any
-  host may later restore;
+* ``v1/<namespace>/<sandbox>/g<generation>/<phase>.tar.gz``: a sandbox's
+  ``initial`` baseline or ``final`` stop;
+* ``v2/<sandbox>/g<generation>/<checkpoint>.oci.tar``: a checkpoint;
 * ``env/v1/<owner>/<snapshot>.oci.tar``: an environment snapshot.
 
-``<namespace>``, ``<sandbox>`` and ``<owner>`` are SHA-256 digests of the
-identities, never the identities themselves. A host builds these keys; the
-control plane parses them back here before it signs a request for one, and
-decides from the parts whether the asking host is entitled to the object.
-Both sides therefore read one grammar, and an object's content type and format
-tag, which the control plane signs into every write, come from here as well.
+Identities appear only as SHA-256 digests. A host builds a key, and the control
+plane parses it here to decide whether that host is entitled to the object
+before it signs a request.
 """
 
 from __future__ import annotations
@@ -28,19 +20,18 @@ from typing import Final, Literal
 from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_PREFIX
 
 ArchiveKeyKind = Literal["lifecycle", "checkpoint", "snapshot"]
-#: The phase an object's metadata names. Checkpoints and environment
-#: snapshots are both written once, as ``checkpoint``.
+#: The phase an object's metadata names; environment snapshots use
+#: ``checkpoint``.
 ArchiveObjectPhase = Literal["initial", "final", "checkpoint"]
 
-#: The format tag a checkpoint's (and an environment snapshot's) metadata carries.
+#: A checkpoint's and an environment snapshot's.
 CHECKPOINT_FORMAT: Final = "oci-layer-archive-v1"
-#: The format tag a lifecycle archive's metadata carries.
 LIFECYCLE_FORMAT: Final = "tar-gzip-v1"
-#: The phases written exactly once: a retry may only find byte-identical content.
+#: Written exactly once: a retry may only find byte-identical content.
 IMMUTABLE_PHASES: Final = frozenset(("initial", "checkpoint"))
-#: The largest generation a key may name: the column it comes from is a BIGINT.
+#: The column it comes from is a BIGINT.
 MAX_GENERATION: Final = 2**63 - 1
-#: The most UTF-8 bytes a sandbox id may have to be named in a key.
+#: The most UTF-8 bytes a sandbox id may have.
 MAX_IDENTITY_BYTES: Final = 1024
 
 _PREFIX: Final = re.escape(SANDBOX_ARCHIVE_PREFIX)
@@ -59,11 +50,7 @@ _CHECKPOINT_ID_RE: Final = re.compile(r"[0-9a-f]{32}")
 
 @dataclass(frozen=True)
 class ArchiveKey:
-    """One parsed archive key: what kind of object it names, and whose.
-
-    Only the fields of its own kind are set. ``phase`` is what the object's
-    metadata must name.
-    """
+    """One parsed archive key; only the fields of its own kind are set."""
 
     key: str
     kind: ArchiveKeyKind
@@ -124,14 +111,8 @@ def parse_archive_key(key: str) -> ArchiveKey | None:
 def checkpoint_object_key(*, sandbox_id: str, generation: int, checkpoint_id: str) -> str:
     """Return the one key a sandbox's checkpoint has; any host may later restore it.
 
-    Unlike lifecycle archives, the key omits the host namespace: a checkpoint
-    belongs to the sandbox, not to the machine that captured it. The host
-    writes a checkpoint here, and the control plane records a receipt only
-    for this key, so a restore of one sandbox never reads another's.
-
-    Raises:
-        ValueError: The sandbox id, generation or checkpoint id cannot be
-            named in a key.
+    The control plane records a receipt only for this key, so a restore of one
+    sandbox never reads another's. ValueError when a part cannot be named.
     """
     if not isinstance(sandbox_id, str):
         raise ValueError("sandbox archive sandbox id must be a string")
@@ -155,10 +136,7 @@ def checkpoint_object_key(*, sandbox_id: str, generation: int, checkpoint_id: st
 def recorded_version_id(value: object) -> bool:
     """Whether ``value`` names the one object version a checkpoint or snapshot is read at.
 
-    Archives are written only to a versioned bucket, and a host reports an
-    upload only with the version S3 committed. A missing version, or S3's
-    ``null`` (the unversioned object, replaced in place), would let a read
-    reach whatever the key holds now instead of what was recorded.
+    S3's ``null`` is the unversioned object, which can be replaced in place.
     """
     return (
         isinstance(value, str)
@@ -173,19 +151,3 @@ def object_format(phase: ArchiveObjectPhase) -> tuple[str, str]:
     if phase == "checkpoint":
         return "application/x-tar", CHECKPOINT_FORMAT
     return "application/gzip", LIFECYCLE_FORMAT
-
-
-__all__ = [
-    "CHECKPOINT_FORMAT",
-    "IMMUTABLE_PHASES",
-    "LIFECYCLE_FORMAT",
-    "MAX_GENERATION",
-    "MAX_IDENTITY_BYTES",
-    "ArchiveKey",
-    "ArchiveKeyKind",
-    "ArchiveObjectPhase",
-    "checkpoint_object_key",
-    "object_format",
-    "parse_archive_key",
-    "recorded_version_id",
-]

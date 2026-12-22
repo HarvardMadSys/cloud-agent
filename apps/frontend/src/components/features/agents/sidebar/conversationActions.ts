@@ -7,11 +7,6 @@ import type { SidebarPinUpdate } from './SidebarRows';
 import type { SidebarConversation } from './useConversationList';
 import type { SelectedConversation } from './useSelectedConversation';
 
-/**
- * What the row actions are doing: the row being archived or pinned, the row
- * whose deletion is being confirmed and whether it is being sent, and the
- * last errors.
- */
 export function useConversationActionState() {
   const [archiving, setArchiving] = useState<string | null>(null);
   const [pinning, setPinning] = useState<string | null>(null);
@@ -35,10 +30,7 @@ export function useConversationActionState() {
   };
 }
 
-/**
- * Archive, pin and delete for the sidebar's rows. The sidebar builds them on
- * every render, so each reads the rows of the render that built it.
- */
+/** Archive, pin and delete for the sidebar's rows, over the rows of the render that built them. */
 export function conversationActions(
   {
     pendingDelete,
@@ -120,12 +112,16 @@ export function conversationActions(
       setDeletingBusy(false);
     }
   }
-  async function setConversationPinned(key: string, jobId: string, _repo: string, pinned: boolean) {
+  async function setConversationPinned(key: string, jobId: string, pinned: boolean) {
     setPinning(key);
     setActionError(null);
+    // Read before the request: its answer is announced to the sidebar, which
+    // forgets the row it knew until the lists are read again. Without the row
+    // each list would move it when its own read came back, the project first
+    // and the pinned rows later, in place of both at once.
+    const previous = knownRows.get(key) ?? search.rows.find((row) => row.key === key) ?? current;
     try {
       const result = await (pinned ? pinAgentJob(jobId) : unpinAgentJob(jobId));
-      const previous = knownRows.get(key) ?? search.rows.find((row) => row.key === key) ?? current;
       if (previous?.key === key) {
         const row = {
           ...previous,

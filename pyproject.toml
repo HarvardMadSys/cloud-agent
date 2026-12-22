@@ -13,17 +13,12 @@ authors = [{ name = "HarvardMadSys" }]
 dependencies = [
     # 1.16 is the first release that reads `[tool.alembic]` below.
     "alembic>=1.16.0",
-    # 0.32 is the first release whose pool outlives a database restart: a
-    # connection the server ended while it sat idle gives its slot back
-    # instead of holding it forever, and the pool reopens closed connections
-    # in the background (`create_database_pool`).
+    # The first release whose pool outlives a database restart
+    # (`create_database_pool`).
     "asyncpg>=0.32.0",
     "boto3>=1.40.0",
-    # Alembic's driver, and a runtime dependency because a deploy runs
-    # migrations. The service itself talks asyncpg; alembic goes through
-    # SQLAlchemy, which needs a sync DBAPI. It cannot live in the `dev` group:
-    # the deploy image is built with `pip install .`, which skips that group,
-    # and the compose file's `migrate` service would fail without it.
+    # Alembic's driver; the service itself uses asyncpg. Not in the `dev` group,
+    # because the deployed image runs the migrations.
     "psycopg[binary]>=3.2.0",
     "cryptography>=48.0.1",
     "fastapi>=0.110.0",
@@ -40,10 +35,9 @@ dependencies = [
     "argon2-cffi>=23.1.0",
     "pillow>=13.0.0",
     "markdown-it-py>=4.0",
-    # Verifies the publish workflow's Sigstore attestation for a sandbox image
-    # before a compute Host is told to pull it
-    # (`cloud_agent/providers/compute/sandbox_provenance.py`). 4.6 is the
-    # release this was written and tested against.
+    # Verifies a sandbox image's Sigstore attestation
+    # (`cloud_agent/providers/compute/sandbox_provenance.py`); written and
+    # tested against 4.6.
     "sigstore>=4.6.0",
     # The control plane's private metrics listener (`cloud_agent/metrics/`).
     "prometheus-client>=0.22",
@@ -63,10 +57,9 @@ include = [
   "cloud_agent_shared.*",
 ]
 
-# Alembic, for the agent-owned database. The DSN is deliberately absent:
-# `env.py` reads AGENT_DATABASE_URL, because a URL in a committed file is a URL
-# someone eventually migrates the wrong database with. `alembic` run from the
-# repository root (or the image's /app) finds this table without `-c`.
+# The DSN is absent on purpose: `env.py` reads AGENT_DATABASE_URL, because a URL
+# in a committed file is one someone eventually migrates the wrong database
+# with.
 [tool.alembic]
 script_location = "%(here)s/apps/backend/migrations"
 prepend_sys_path = ["apps/backend"]
@@ -90,9 +83,7 @@ markers = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-# Where the first-party packages live, for import classification: the three
-# of them moved under apps/backend, and `src = ["."]` no longer finds them, so
-# every `cloud_agent*` import would be sorted as if it came from a dependency.
+# Or every `cloud_agent*` import would be sorted as a dependency.
 src = ["apps/backend"]
 exclude = [
   ".venv",
@@ -101,8 +92,7 @@ exclude = [
 ]
 
 [tool.ruff.lint]
-# Explicit, rather than added to ruff's defaults: a ruff release that turns more
-# rules on by default then changes nothing here by itself.
+# Explicit, so a ruff release cannot turn rules on by itself.
 select = [
   "E",   # pycodestyle errors
   "W",   # pycodestyle warnings
@@ -127,8 +117,8 @@ ignore = [
   "D104",  # missing docstring in public package
   "D105",  # magic method docstring not required
   "D107",  # __init__ docstring not required
-  # PEP 695 type parameters. Converting a class or function means re-checking its
-  # TypeVar's bound and variance by hand, so it happens when that code changes.
+  # PEP 695 type parameters: converting means re-checking bounds and variance by
+  # hand, so it happens when that code changes.
   "UP046",
   "UP047",
 ]
@@ -139,9 +129,8 @@ unfixable = []
 # Docstrings and the complexity ratchet apply to the service packages only.
 "!apps/backend/**" = ["D", "C901", "PLR0912", "PLR0915"]
 
-# The complexity ratchet (#771). A function over a limit today carries a
-# `noqa` naming the issue, and RUF100 reports that `noqa` once the function is
-# back under the limit, so the list only shrinks.
+# The complexity ratchet (#771): a function over a limit carries a `noqa` naming
+# the issue, and RUF100 reports it once the function is back under.
 [tool.ruff.lint.mccabe]
 max-complexity = 15
 
@@ -150,8 +139,7 @@ max-branches = 12
 max-statements = 50
 
 [tool.ruff.format]
-# Design records keep the code they were written with: ruff formats Python
-# blocks inside Markdown, and rewriting a dated spec's examples serves no one.
+# Ruff formats Python blocks inside Markdown; design records keep theirs.
 exclude = ["docs/**"]
 quote-style = "double"
 indent-style = "space"
@@ -165,11 +153,9 @@ force-single-line = false
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
-# Type checking all three packages, and blocking. `follow_imports = "silent"`
-# still gives a file checked from outside them (the ports gate's negative
-# fixture) their real types, without reporting their errors against it; `skip`
-# would substitute `Any` and quietly disable that check. `ignore_missing_
-# imports` covers asyncpg, which ships no stubs.
+# `follow_imports = "silent"`: a file checked from outside the packages (the
+# ports gate's negative fixture) still sees their real types; `skip` would
+# substitute `Any` and disable that check. asyncpg ships no stubs.
 [tool.mypy]
 python_version = "3.12"
 files = [
@@ -177,11 +163,8 @@ files = [
   "apps/backend/cloud_agent_host",
   "apps/backend/cloud_agent_shared",
 ]
-# Where the three packages live. Without this, a file checked from outside that
-# tree -- `tests/fixtures/ports_negative/miswired_port.py`, which exists to be
-# rejected -- cannot resolve `cloud_agent`, and `ignore_missing_imports` below
-# turns every annotation it carries into `Any`, so the negative control passes
-# by finding nothing to complain about.
+# Or `tests/fixtures/ports_negative/miswired_port.py`, which must be rejected,
+# could not resolve `cloud_agent` and would pass with everything as `Any`.
 mypy_path = "apps/backend"
 follow_imports = "silent"
 ignore_missing_imports = true
@@ -194,24 +177,18 @@ show_error_codes = true
 
 [dependency-groups]
 dev = [
-  # Validates release manifests against deploy/release/manifest.schema.json —
-  # the published contract, checked against the generator that writes it, so
-  # the two cannot drift apart. Also checks recorded agent protocol shapes
-  # against the schemas their pinned releases generate (tests/fixtures).
+  # Validates release manifests against deploy/release/manifest.schema.json, and
+  # recorded agent protocol shapes against their pinned releases' schemas.
   "jsonschema>=4.21",
   "mypy>=1.20.2",
   "pytest>=8.0.0",
   "pytest-asyncio>=0.23.0",
   "pytest-timeout>=2.3.0",
   "pytest-xdist>=3.6.0",
-  # Pinned: a formatter release can reformat code no one touched, so it is
-  # bumped on purpose, in its own change.
+  # Pinned: a formatter release can reformat code no one touched.
   "ruff==0.16.10",
-  # Build the developer documentation in docs/developer/ (`make docs`). The
-  # site is plain MyST Markdown, so these are the only packages it needs.
-  # jieba is the word segmenter Sphinx's Chinese search index uses; without it
-  # the zh_CN index holds no Chinese terms and searching that site finds
-  # nothing (conf.py refuses to build it).
+  # The developer documentation (`make docs`). jieba segments Chinese for the
+  # zh_CN search index.
   "jieba>=0.42.1",
   "myst-parser>=4.0.1",
   "sphinx>=8.1.3",

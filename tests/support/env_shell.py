@@ -1,46 +1,28 @@
 """The environment inputs a deployment or tooling shell script consumes.
 
-Used by ``tests/unit/test_env_classification.py``. This is a lexer and a few
-patterns, not a shell interpreter. It answers one question per script: which
-variables does the script read that it did not set itself, so that their
-value must come from whoever runs it (the operator's environment, a ``.env``
-the script loads, CI, or a parent script)?
+Used by ``tests/unit/test_env_classification.py``. A lexer and a few patterns,
+not a shell interpreter: which variables does a script read that it did not set
+itself? Comments, single-quoted strings and the bodies of quoted here-documents
+are blanked first, line numbers kept. Then:
 
-The text is first reduced to what the shell expands: comments, single-quoted
-strings (``'...'`` and ``$'...'``) and the bodies of quoted here-documents
-(``<<'EOF'``) are blanked, line numbers kept. Then:
+* **References** are ``$NAME``, ``${NAME...}`` and names in ``$(( ))``, except
+  positional parameters and the shell's own variables.
+* **Assignments** are ``NAME=``, ``local``/``declare``/``typeset`` names,
+  ``export``/``readonly`` with a value, ``for`` variables, and what ``read``,
+  ``mapfile``, ``getopts`` and ``printf -v`` fill.
+* A name is an **input** when it is referenced and never assigned, or defaults
+  itself (``NAME="${NAME:-x}"``), or is read guarded (``${NAME:-}``) on a line
+  before its first assignment.
+* A **helper** is a function that reads the variable its first argument names
+  (``${!1}``, or ``${!name}`` after ``local name="$1"``), so ``helper LITERAL``
+  reads ``LITERAL``. ``for name in "$@"`` makes every argument count. A function
+  that looks a name up some other way is declared by the caller.
+* ``${!name}`` and ``helper "$name"`` inside ``for name in A B C`` read ``A``,
+  ``B`` and ``C``.
 
-* **References** are ``$NAME``, ``${NAME...}`` and bare names inside
-  ``$(( ))``/``(( ))``. Positional and special parameters (``$1``, ``$@``,
-  ``$#``, ``$?``...) and the shell's own variables (``BASH_SOURCE``, ``IFS``,
-  ``RANDOM``...) are never inputs.
-* **Assignments** are ``NAME=`` at the start of a command (also after ``;``,
-  ``&&``, ``then``, a ``case`` arm...), ``local``/``declare``/``typeset`` names,
-  ``export``/``readonly`` with a value, ``for NAME in``, the names ``read``,
-  ``mapfile``/``readarray``, ``getopts`` and ``printf -v`` fill. A bare
-  ``export NAME`` passes an inherited value on and is not an assignment; a
-  ``NAME=value command`` prefix is (it sets the child's value, it reads none).
-* A name is an **input** when it is referenced and either never assigned, or
-  defaults itself (``NAME="${NAME:-x}"``, ``${NAME:=x}``), or is read guarded
-  (``${NAME:-}``, ``${NAME-}``, ``${NAME:+}``, ``${NAME+}``) on a line before
-  its first assignment, the ``set -u`` idiom for "may come from outside".
-* A **helper** is a function that reads the variable its first argument names:
-  ``${!1}``, ``local name="$1"`` then ``${!name}``, or ``"$1"``/``"$name"``
-  handed to another helper; ``for name in "$@"`` makes every argument count
-  (``require_env A B``). ``helper LITERAL`` is then a read of ``LITERAL``
-  (``env_or_dotenv AGENT_HOST_SLOTS``). A function that looks a name up some
-  other way (in a rendered Compose environment) is declared by the caller.
-* ``${!name}`` and ``helper "$name"`` inside ``for name in A B C`` are reads
-  of ``A``, ``B`` and ``C``.
-
-Reported as **dynamic** rather than guessed: any other ``${!name}``, a helper
-called with a computed argument (``"${prefix}_SSH_KEY"``), and ``eval``.
-``${!array[@]}`` lists an array's keys and is not a read.
-
-Not seen: a variable a function reads that only its caller assigns, values a
-sourced file sets, reads inside strings handed to another shell (``bash -c``,
-``ssh``), and ordering inside functions (a guarded read in a function defined
-above a later global assignment counts as before it).
+Any other computed read, and ``eval``, is reported as **dynamic**. Not seen:
+names only a caller assigns, values a sourced file sets, strings handed to
+another shell, and ordering inside functions.
 """
 
 from __future__ import annotations

@@ -86,10 +86,8 @@ function VariableList({
 }
 
 /**
- * The idempotency key of each action start whose answer has not arrived, by
- * conversation turn and action. Outside the panel, which unmounts whenever
- * another tab is chosen: a Run pressed again after coming back is the same
- * request, not a second copy of the command.
+ * The idempotency key of each action start whose answer has not arrived. Outside the panel, which
+ * unmounts with its tab: a Run pressed again after coming back is the same request.
  */
 const pendingStarts = new Map<string, string>();
 
@@ -97,11 +95,6 @@ function bumpRunVersion(versions: Map<string, number>, actionId: string): void {
   versions.set(actionId, (versions.get(actionId) ?? 0) + 1);
 }
 
-/**
- * A conversation's Environment panel. What the reader needs first is whether
- * the workspace is ready and, when it is not, what to do about it; then the
- * saved commands they can run. The fixed configuration behind it is detail.
- */
 export function WorkspaceEnvironment({
   jobId,
   repo,
@@ -117,14 +110,12 @@ export function WorkspaceEnvironment({
   const phase = usePhaseLabel();
   const temporary = isTemporaryWorkspace(repo);
   const [bound, setBound] = useState<EnvironmentBinding | null>(null);
-  // Both said as they are shown: the polls that set them need no `t`.
   const [error, setError] = useState<Message | null>(null);
-  // A failed read of the workspace's environment lasts until the next read
-  // succeeds; an action's failure stays until the owner acts again.
+  // Lasts until the next read succeeds; an action's failure stays until the owner acts again.
   const [loadError, setLoadError] = useState<Message | null>(null);
   const [runs, setRuns] = useState<Record<string, ActionRun>>({});
-  // Run identity changes synchronously fence list/detail responses that began
-  // before a local start or a newer cross-tab run was observed.
+  // Fences list and detail responses that began before a local start or a newer cross-tab run was
+  // observed.
   const runIds = useRef(new Map<string, string>());
   const runVersions = useRef(new Map<string, number>());
   const listedOutputs = useRef(new Map<string, string>());
@@ -201,8 +192,8 @@ export function WorkspaceEnvironment({
         const unsettled =
           ['pending', 'preparing'].includes(status(value)) ||
           value.action_runs?.some((run) => ACTIVE_STATES.includes(run.state));
-        // Keep a bounded reconciliation interval even after success: a container
-        // restart or a change from another tab invalidates previous readiness.
+        // Keep reconciling even after success: a container restart or another tab can invalidate
+        // readiness.
         return unsettled ? 5000 : 30000;
       } catch (e) {
         if (active && !signal.aborted) setLoadError(failure(e, 'common.failed'));
@@ -256,9 +247,8 @@ export function WorkspaceEnvironment({
       return 1500;
     }, 1500);
   }, [runs, visible]);
-  // While one request is out, the controls that send another are marked
-  // aria-disabled, not disabled, and a press does nothing: a browser takes
-  // focus from a disabled control, and a keyboard user would lose their place.
+  // While one request is out, the controls that send another are aria-disabled, not disabled, so a
+  // keyboard user keeps their place.
   async function perform(action: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true);
@@ -271,8 +261,8 @@ export function WorkspaceEnvironment({
       setBusy(false);
     }
   }
-  // The saved environment as it is now, which may be newer than the version
-  // this workspace is fixed to; editing it changes what new tasks get.
+  // The saved environment, which may be newer than the version this workspace is fixed to; editing
+  // it changes what new tasks get.
   const openEditor = () =>
     perform(async () => {
       if (temporary) {
@@ -353,8 +343,7 @@ export function WorkspaceEnvironment({
                   void perform(async () => {
                     await retryWorkspaceEnvironment(jobId);
                     setReload((v) => v + 1);
-                    // The failed step goes, with this button, once preparation
-                    // starts again: focus goes to the environment's name.
+                    // This button goes once preparation starts again.
                     heading.current?.focus();
                   })
                 }
@@ -447,8 +436,8 @@ export function WorkspaceEnvironment({
                         aria-disabled={busy}
                         onClick={() =>
                           void perform(async () => {
-                            // The same key for a retry after a lost response, so
-                            // the command is not started twice.
+                            // The same key for a retry after a lost response, so the command is not
+                            // started twice.
                             const pending = `${jobId}:${action.id}`;
                             const key = pendingStarts.get(pending) ?? crypto.randomUUID();
                             pendingStarts.set(pending, key);
@@ -554,8 +543,8 @@ export function WorkspaceEnvironment({
         </div>
       </details>
 
-      {/* The editor gives focus back on closing to the control that had it on
-          opening: this one keeps it while the editor loads. */}
+      {/* The editor gives focus back on closing to the control that had it on opening: this one
+          keeps it while the editor loads. */}
       <button
         type="button"
         className="ui-button ui-button-secondary ui-button-held"

@@ -1,36 +1,23 @@
-# Agent runners on a runner host.
-#
-# Standalone, and that is the point: this file contains exactly what a remote
-# runner host needs, and nothing that would start other services on a box that
-# was only ever meant to run jobs: the runners, their sandbox manager and its
-# archive relay, two purpose-scoped tunnels, and the network the sandbox groups
-# discover their MCP relay on.
+# A runner host's stack: the runner, its sandbox manager and archive relay, and
+# the purpose-scoped tunnels to the control plane.
 #
 #   sandbox ──→ mcp-tunnel ─────ssh──→ MCP-only relay
-#           └─→ host rules and NAT ───→ public IPv4, TCP 80/443 (the owner's
-#                                       model connection, and the rest of the
-#                                       public internet)
+#           └─→ host rules and NAT ───→ public IPv4, TCP 80/443
 #   runner  ──→ control-plane-tunnel ─ssh──→ control-plane API
 #   sandbox manager ──→ archive-relay ──→ control-plane-tunnel (archive
 #                                       requests to sign, and nothing else)
 #
-# Every sandbox group gets its own routable bridge, created outside Compose by
-# the runner and the sandbox manager. Before anything joins one, they install this
-# deployment's host nftables table, which admits public IPv4 on TCP 80/443,
-# the named resolver, and the MCP relay's service port, and refuses the host,
-# private and special-purpose addresses, other groups, and IPv6. There is no
-# proxy and no second network for setup: preparing and running a task share
-# the group's one bridge.
+# Each sandbox group gets its own bridge, created outside Compose. Before
+# anything joins one, the host's nftables table admits public IPv4 on TCP
+# 80/443, the named resolver and the relays' ports, and refuses the host,
+# private and special-purpose addresses, other groups and IPv6.
 #
 # Start it with deploy/host/sandbox_host.sh, which checks the pieces that
 # fail confusingly when missing.
 
 services:
-  # The one relay a sandbox reaches: the cloud agent's own MCP relay, for tools.
-  # A tunnel of its own rather than one shared with the control plane, because
-  # "the sandbox may reach the control plane" is a much bigger permission than
-  # "the sandbox may reach the MCP relay" — and the control plane is where jobs
-  # are created and cancelled.
+  # The MCP relay a sandbox reaches, for tools. Its own tunnel, because reaching
+  # the control plane is a much bigger permission.
   mcp-tunnel:
     build:
       context: ../..
@@ -39,29 +26,23 @@ services:
     environment:
       TUNNEL_SSH_DESTINATION: ${AGENT_MCP_TUNNEL_SSH_DESTINATION:?user@control-plane-host for the MCP tunnel}
       TUNNEL_SSH_PORT: ${AGENT_MCP_TUNNEL_SSH_PORT:-22}
-      # Where the control plane listens *on that machine*. Loopback by default:
-      # the service need not be exposed to the network at all.
+      # Where the control plane listens on that machine.
       TUNNEL_REMOTE_HOST: ${AGENT_MCP_TUNNEL_REMOTE_HOST:-127.0.0.1}
-      # **8001, the MCP-only listener — never 8000.** A sandbox reaches the far
-      # end of this tunnel; 8000 serves jobs, sessions, host registration and
-      # admin, and not the relay at all. Pointing here fails every tool
-      # call, and it would put the entire trusted control plane one
-      # authorization bug away from untrusted code — a reachability decision
-      # that should not rest on an authorization one.
+      # 8001, the MCP-only listener. Never 8000, which would leave the whole
+      # control plane one authorization bug away from untrusted code.
       TUNNEL_REMOTE_PORT: ${AGENT_MCP_TUNNEL_REMOTE_PORT:-8001}
       TUNNEL_LISTEN_PORT: ${AGENT_MCP_TUNNEL_LISTEN_PORT:-8000}
     volumes:
-      # Its own key, restricted on the far host's authorized_keys with
-      # command="" plus permitopen, and its account given the Match block in
-      # deploy/host/sshd-tunnels.conf.example, which refuses remote forwards. A
-      # key that can open both tunnels would make the separation cosmetic.
+      # Its own key, restricted in the far host's authorized_keys with
+      # command="" and permitopen, and by the Match block in
+      # deploy/host/sshd-tunnels.conf.example. A key that opened both tunnels
+      # would undo the separation.
       - ${AGENT_MCP_TUNNEL_SSH_KEY:?path to the MCP tunnel's ssh private key}:/etc/agent-tunnel/id:ro
       - ${AGENT_MCP_TUNNEL_SSH_KNOWN_HOSTS:?path to a known_hosts for the control-plane host}:/etc/agent-tunnel/known_hosts:ro
     networks:
-      # On both, and aliased on both: the runner resolves this name on
-      # `internal`, lifecycle discovers it on the relay network and attaches it,
-      # under the same name, to each group's bridge. An alias declared on one
-      # NXDOMAINs on the other.
+      # Aliased on both networks: the runner resolves this name on `internal`;
+      # lifecycle finds it on the relay network and attaches it to each group's
+      # bridge.
       internal:
         aliases:
           - ${AGENT_MCP_HOSTNAME:-agent-mcp}
@@ -69,15 +50,10 @@ services:
         aliases:
           - ${AGENT_MCP_HOSTNAME:-agent-mcp}
 
-  # The GitHub relay's tunnel, the second relay a sandbox reaches. It carries
-  # the names github.com and api.github.com as relay aliases, so every group
-  # bridge resolves GitHub to it (Docker's resolver under runc, the managed
-  # /etc/hosts block in a Kata guest), and forwards TLS unopened to the
-  # control plane's GitHub relay, which holds the certificate.
-  #
-  # Its own key and permitopen, for the reason the MCP tunnel has its own.
-  # Behind the github-relay profile, with AGENT_SANDBOX_GITHUB_RELAY_CA_FILE
-  # set for the runner and sandbox manager below.
+  # The GitHub relay's tunnel, with its own key. Each group bridge resolves
+  # github.com and api.github.com to it, and it forwards TLS unopened to the
+  # control plane's GitHub relay, which holds the certificate. Needs
+  # AGENT_SANDBOX_GITHUB_RELAY_CA_FILE below.
   github-tunnel:
     profiles: [github-relay]
     build:
@@ -95,27 +71,20 @@ services:
       - ${AGENT_GITHUB_TUNNEL_SSH_KEY:-/etc/hybridinference/github-tunnel-id}:/etc/agent-tunnel/id:ro
       - ${AGENT_GITHUB_TUNNEL_SSH_KNOWN_HOSTS:-/etc/hybridinference/github-tunnel-known-hosts}:/etc/agent-tunnel/known_hosts:ro
     networks:
-      # Its way out to the control plane. The relay network has no route and
-      # resolves no name outside itself, so on that alone ssh never finds the
-      # far host and the service restarts forever. No alias here: the runner
-      # is on this network, and must go on reaching GitHub itself.
+      # Its way out: the relay network has no route and resolves no outside
+      # name. No alias here, because the runner must go on reaching GitHub
+      # itself.
       internal: {}
       agent-relays:
         aliases:
           - github.com
           - api.github.com
 
-  # The model relay's tunnel, the third relay a sandbox reaches. A member on a
-  # connection the deployment provides sends its model requests here, with a
-  # residency placeholder in place of a key; the far end is the control
-  # plane's model relay, the only place the deployment's key exists. Plain
-  # HTTP on the group's own bridge, like the MCP tunnel, and SSH from there.
-  #
-  # Its own key and permitopen, for the reason the other tunnels have theirs.
-  # Server setup writes its variables and AGENT_SANDBOX_MODEL_RELAY_URL for the
-  # runner and sandbox manager below. Without a destination it waits idle, the
-  # host advertises no model relay, no group bridge is given it, and the host
-  # is handed no turn on a provided connection.
+  # The model relay's tunnel, with its own key. A member on a connection the
+  # deployment provides sends its model requests here with a placeholder for the
+  # key, which exists only in the control plane's model relay.
+  # Server setup writes its variables. Without a destination it waits idle and
+  # the host takes no turn on a provided connection.
   model-tunnel:
     build:
       context: ../..
@@ -130,29 +99,20 @@ services:
       TUNNEL_REMOTE_PORT: ${AGENT_MODEL_TUNNEL_REMOTE_PORT:-8002}
       TUNNEL_LISTEN_PORT: ${AGENT_MODEL_TUNNEL_LISTEN_PORT:-8000}
     volumes:
-      # /dev/null while it is idle, so an unconfigured host gets no stray
-      # directory where a key would be; sandbox_host.sh checks both files
-      # whenever AGENT_SANDBOX_MODEL_RELAY_URL is set.
+      # /dev/null while idle, so an unconfigured host gets no stray directory
+      # where a key would be.
       - ${AGENT_MODEL_TUNNEL_SSH_KEY:-/dev/null}:/etc/agent-tunnel/id:ro
       - ${AGENT_MODEL_TUNNEL_SSH_KNOWN_HOSTS:-/dev/null}:/etc/agent-tunnel/known_hosts:ro
     networks:
-      # Its way out to the control plane, as the GitHub tunnel's. No alias
-      # here: only a sandbox group calls the model relay.
+      # Its way out. No alias here: only a sandbox group calls the model relay.
       internal: {}
       agent-relays:
         aliases:
           - ${AGENT_MODEL_RELAY_HOSTNAME:-agent-models}
 
-  # The second destination, and the one no sandbox may reach. The runner claims
-  # jobs, registers this host and heartbeats against the control plane's main
-  # listener — the same 8000 the MCP tunnel deliberately stopped pointing at.
-  #
-  # **Not on the relay network, and that is the entire point.** Splitting the
-  # MCP relay onto 8001 was worth nothing if a second alias put 8000 on a group
-  # bridge under a different name. Its address on `internal` is a private one,
-  # which the host rules refuse from every group. A sandbox reaches the MCP
-  # relay; the machine that runs it reaches the control plane; those are two
-  # permissions and two tunnels.
+  # The runner's tunnel to the control plane's main listener. Not on the relay
+  # network, so no sandbox can reach 8000; the host rules refuse its private
+  # address on `internal`.
   control-plane-tunnel:
     build:
       context: ../..
@@ -162,34 +122,21 @@ services:
       TUNNEL_SSH_DESTINATION: ${AGENT_CONTROL_PLANE_TUNNEL_SSH_DESTINATION:?user@control-plane-host for the control-plane tunnel}
       TUNNEL_SSH_PORT: ${AGENT_CONTROL_PLANE_TUNNEL_SSH_PORT:-22}
       TUNNEL_REMOTE_HOST: ${AGENT_CONTROL_PLANE_TUNNEL_REMOTE_HOST:-127.0.0.1}
-      # 8000 — jobs, host registration, sessions and admin. The listener the
-      # MCP tunnel must never reach.
+      # Jobs, host registration, sessions and admin.
       TUNNEL_REMOTE_PORT: ${AGENT_CONTROL_PLANE_TUNNEL_REMOTE_PORT:-8000}
       TUNNEL_LISTEN_PORT: ${AGENT_CONTROL_PLANE_TUNNEL_LISTEN_PORT:-8000}
-      # The way back, on this same connection. Required by this standalone
-      # topology even when both stacks happen to run on one physical machine:
-      # their Compose networks remain separate, so the control plane cannot
-      # resolve or dial `sandbox-manager` directly.
-      #
-      # Without it every call that touches the sandbox manager (terminal suspend, file
-      # listing, git status) reaches the control plane, which then tries to
-      # resolve a compose service name that means nothing on its machine, and
-      # answers 503. Jobs die at their first such call, every attempt, until
-      # they run out. That is not hypothetical — it is what the first real job
-      # on this deployment did, three times.
-      #
-      # Bind the far host's docker bridge gateway, not 0.0.0.0: the audience is
-      # the containers on that bridge, and a sandbox manager published to the LAN is one
-      # shared token away from anyone on it.
+      # The way back, on this same connection: the control plane cannot resolve
+      # `sandbox-manager`, and without this every sandbox manager call answers
+      # 503.
+      # Bind the far host's docker bridge gateway, not 0.0.0.0: a sandbox
+      # manager published to the LAN is one shared token away from anyone on it.
       TUNNEL_REVERSE_BIND: ${AGENT_SANDBOX_MANAGER_REVERSE_BIND:-}
       TUNNEL_REVERSE_PORT: ${AGENT_SANDBOX_MANAGER_REVERSE_PORT:-}
       TUNNEL_REVERSE_TARGET_HOST: ${AGENT_SANDBOX_MANAGER_REVERSE_TARGET_HOST:-sandbox-manager}
       TUNNEL_REVERSE_TARGET_PORT: ${AGENT_SANDBOX_MANAGER_REVERSE_TARGET_PORT:-8092}
     volumes:
-      # Its own key again. One key that opens both this and the MCP tunnel
-      # would let anything holding it reach 8000 from the sandbox's side. It
-      # is the only key whose authorized_keys line carries permitlisten, for
-      # exactly the reverse bind address and port above.
+      # Its own key, the only one whose authorized_keys line carries
+      # permitlisten, for exactly the reverse bind address and port above.
       - ${AGENT_CONTROL_PLANE_TUNNEL_SSH_KEY:?path to the control-plane tunnel's ssh private key}:/etc/agent-tunnel/id:ro
       - ${AGENT_CONTROL_PLANE_TUNNEL_SSH_KNOWN_HOSTS:?path to a known_hosts for the control-plane host}:/etc/agent-tunnel/known_hosts:ro
     networks:
@@ -197,21 +144,13 @@ services:
         aliases:
           - ${AGENT_CONTROL_PLANE_HOSTNAME:-agent-control-plane}
 
-  # The sandbox manager's one way to the control plane, for one purpose: having
-  # its archive requests signed. The sandbox manager runs every archive
-  # transfer but holds no S3 credential and not this host's credential. The
-  # control plane signs each exact S3 request for this host's credential, and
-  # only for objects the host may touch at that moment. This relay adds the
-  # credential to a batch of archive operations, passes the answer back, and
-  # serves nothing else (cloud_agent_host/archive_relay.py).
-  #
-  # Its own service rather than the runner's: a deployment drains the runner
-  # before the sandbox manager, whose shutdown still stores each retained
-  # group's final archive through this. The sandbox manager depends on it, so
-  # Compose starts it first and stops it after.
-  #
-  # No Docker socket, no published port, and not on the relay network: no
-  # sandbox reaches it, and it reaches only the control-plane tunnel.
+  # Has the sandbox manager's archive requests signed, and serves nothing else
+  # (cloud_agent_host/archive_relay.py). The sandbox manager holds no S3
+  # credential and not this host's; this relay adds the host's credential to
+  # each batch, and the control plane signs only objects the host may touch.
+  # Separate from the runner because the runner drains first, and the sandbox
+  # manager still stores final archives while it shuts down. No Docker socket,
+  # no published port and not on the relay network.
   archive-relay:
     build:
       context: ../..
@@ -220,9 +159,8 @@ services:
     environment:
       AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
       AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}
-      # What the one caller it serves presents.
+      # Presented by the sandbox manager, its one caller.
       AGENT_SANDBOX_MANAGER_TOKEN: ${AGENT_SANDBOX_MANAGER_TOKEN:?a secret for this host's sandbox manager}
-      # The runner's control plane and credential, by the runner's values.
       AGENT_CONTROL_PLANE_URL: ${AGENT_CONTROL_PLANE_URL:-http://${AGENT_CONTROL_PLANE_HOSTNAME:-agent-control-plane}:${AGENT_CONTROL_PLANE_TUNNEL_LISTEN_PORT:-8000}}
       AGENT_HOST_CREDENTIAL_FILE: ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/credential
     command:
@@ -231,8 +169,7 @@ services:
       - cloud_agent_host.archive_relay
     volumes:
       # Read-only, and the directory rather than the file: enrollment replaces
-      # the credential whole, and a file mounted alone would go on showing the
-      # one it replaced. The relay reads it again for each request.
+      # the file, and a file mount would go on showing the old one.
       - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}:${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}:ro
     networks:
       - internal
@@ -245,70 +182,57 @@ services:
       context: ../..
       dockerfile: deploy/host/Dockerfile.agent-runner
     restart: unless-stopped
-    # sandbox_host.sh drains runner replicas and then stops this exact container
-    # without a forced deadline, so archive finalizers normally finish before
-    # Compose replaces or removes it. Keep a longer fallback than Docker's
-    # default for direct Compose operations, but do not use it as the archive
-    # lifecycle bound: multiple retained groups are finalized serially.
+    # Fallback for direct Compose operations. sandbox_host.sh stops this
+    # container without a deadline, so archive finalizers can finish.
     stop_grace_period: ${AGENT_SANDBOX_MANAGER_STOP_GRACE:-30s}
     environment:
-      # Both host processes read these, and neither was reachable from this
-      # file — setting them in the host's .env was a no-op. `json` renders the
-      # structured fields these services already log.
       AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
       AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}
       AGENT_OPERATION_PROFILING_RUN: ${AGENT_OPERATION_PROFILING_RUN:-}
       AGENT_OPERATION_PROFILING_SINK: ${AGENT_OPERATION_PROFILING_SINK:-}
-      # `admin` lets the Admin page's Turn on and Turn off reach this producer
-      # without a redeploy. Unset means `admin`; only `environment` mode
-      # reads a static experiment's RUN. The sandbox manager needs
-      # it as well as the runner: it is a separate container, and it will not
-      # honour a selection the runner hands it unless its own mode says a
-      # control plane may decide what to collect.
+      # Unset means `admin`: the Admin page turns collection on and off. The
+      # sandbox manager needs it too, or it ignores a selection the runner hands
+      # it.
       AGENT_OPERATION_PROFILING_MODE: ${AGENT_OPERATION_PROFILING_MODE:-}
-      # A sandbox-manager-only secret. Host enrollment/claim uses its persisted host
-      # credential; neither credential is accepted at the other's surface.
+      # For the sandbox manager only; the host credential is not accepted here,
+      # nor this there.
       AGENT_SANDBOX_MANAGER_TOKEN: ${AGENT_SANDBOX_MANAGER_TOKEN:?a secret for this host's sandbox manager}
       AGENT_SHARED_RESIDENT_CAPACITY: ${AGENT_SHARED_RESIDENT_CAPACITY:-8}
-      # Daemon-side path, observed through `docker info`; it is deliberately
-      # not mounted into this container. Leave the default. A durable disk is
-      # bind-mounted onto /var/lib/docker, not selected as a custom data-root.
+      # The daemon-side path, compared with `docker info`. Leave the default:
+      # bind-mount a durable disk onto /var/lib/docker instead of moving the
+      # data root.
       AGENT_RETAINED_DOCKER_DATA_ROOT: ${AGENT_RETAINED_DOCKER_DATA_ROOT:-/var/lib/docker}
-      # Sandbox Manager-only archival receipts and temporary exports survive service
-      # replacement. No sandbox or runner mounts this directory.
+      # Archive receipts and temporary exports. No sandbox or runner mounts this
+      # directory.
       AGENT_SANDBOX_ARCHIVE_STATE_DIR: /var/lib/hybridinference/sandbox-archives
-      # The importer and deletion lifecycle share only this dedicated state;
-      # the sandbox manager must not receive the sibling host credential.
+      # Shared with the runner; the sandbox manager must not receive the sibling
+      # host credential.
       AGENT_UPLOAD_RECEIPT_DIR: /var/lib/hybridinference/upload-receipts
-      # containerd's content store, mounted read-only below, so a checkpoint
-      # copies only its new layer instead of saving the whole image.
+      # containerd's content store, so a checkpoint copies only its new layer
+      # instead of the whole image.
       AGENT_CONTAINERD_CONTENT_DIR: /var/lib/hybridinference/containerd-content
-      # Product inactivity timeout: after the latest settled turn (and after
-      # all terminals close), docker stop retains the chat writable layer.
-      # This is distinct from the per-turn AGENT_TIMEOUT_S watchdog.
+      # Idle time after the last settled turn before docker stop retains the
+      # chat. Not the per-turn AGENT_TIMEOUT_S watchdog.
       AGENT_CHAT_IDLE_TIMEOUT_S: ${AGENT_CHAT_IDLE_TIMEOUT_S:-1800}
-      # Fork can wake and native-resume a source without a runner turn.  The
-      # sandbox manager therefore needs the same sandbox-reachable relay address
-      # the runner hands to ordinary resident processes.
+      # The sandbox manager can resume a source for Fork without a runner turn,
+      # so it needs the relay address too.
       AGENT_SANDBOX_MCP_URL: http://${AGENT_MCP_HOSTNAME:-agent-mcp}:${AGENT_MCP_TUNNEL_LISTEN_PORT:-8000}
       # Set, groups carry the GitHub relay's names and members trust its CA.
       AGENT_SANDBOX_GITHUB_RELAY_CA_FILE: ${AGENT_SANDBOX_GITHUB_RELAY_CA_FILE:+/etc/hybridinference/github-relay-ca.pem}
-      # Set (http://<model-tunnel alias>:<port>), groups carry the model
-      # relay and this host takes turns on connections the deployment provides.
+      # Set (http://<model-tunnel alias>:<port>), groups carry the model relay
+      # and this host takes turns on provided connections.
       AGENT_SANDBOX_MODEL_RELAY_URL: ${AGENT_SANDBOX_MODEL_RELAY_URL:-}
       AGENT_SANDBOX_BACKEND: ${AGENT_SANDBOX_BACKEND:-kata}
       AGENT_SANDBOX_IMAGE: ${AGENT_SANDBOX_IMAGE:?name the sandbox image this deployment runs}
-      # The sandbox manager wakes groups on its own (Fork, files, terminals), so it
-      # builds and guards group bridges exactly as the runner does, from the
-      # same four values. See the runner below for what each one decides.
+      # The sandbox manager also wakes groups, so it guards their bridges from
+      # the same four values as the runner, described there.
       AGENT_RELAY_NETWORK: ${AGENT_RELAY_NETWORK:-${COMPOSE_PROJECT:?the unique host Compose project}-agent-relays}
       AGENT_EGRESS_CHAT_NETWORK_POOL: ${AGENT_EGRESS_CHAT_NETWORK_POOL:?this deployment's own RFC1918 pool for group bridges}
       AGENT_EGRESS_DNS_SERVER: ${AGENT_EGRESS_DNS_SERVER:?the one IPv4 resolver sandboxes may reach}
       AGENT_EGRESS_PROTECTED_CIDRS: ${AGENT_EGRESS_PROTECTED_CIDRS:-}
-      # Immutable owner label for daemon-wide retained-container discovery, and
-      # the name of this deployment's host rules. Sibling staging/production
-      # Compose projects must never adopt each other's chat processes during
-      # sandbox manager startup reconciliation, nor rewrite each other's tables.
+      # Owner label for retained containers, and the name of this deployment's
+      # host rules: sibling Compose projects must not adopt each other's chats
+      # or rewrite each other's tables.
       AGENT_SANDBOX_NAMESPACE: ${COMPOSE_PROJECT:?the unique host Compose project}
     command:
       - python
@@ -316,120 +240,78 @@ services:
       - cloud_agent_host.sandbox_manager
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      # The GitHub relay CA's certificate (public). An unset path mounts an empty file, unused.
+      # The GitHub relay CA's public certificate; unset mounts an unused empty
+      # file.
       - ${AGENT_SANDBOX_GITHUB_RELAY_CA_FILE:-/dev/null}:/etc/hybridinference/github-relay-ca.pem:ro
       - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/sandbox-archives:/var/lib/hybridinference/sandbox-archives
-      # Mount the receipt child, never the credential-bearing parent.
+      # The receipt child, never the credential-bearing parent.
       - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/upload-receipts:/var/lib/hybridinference/upload-receipts
-      # Read-only image blobs, named by digest. The Sandbox Manager already reaches the
-      # daemon through its socket; this only spares it a full image save.
+      # Read-only image blobs, named by digest.
       - ${AGENT_HOST_CONTAINERD_CONTENT_DIR:-/var/lib/containerd/io.containerd.content.v1.content}:/var/lib/hybridinference/containerd-content:ro
     networks:
       - internal
     depends_on:
-      # Up before the sandbox manager and stopped after it: its shutdown
-      # stores each retained group's final archive through the relay.
+      # Stopped after the sandbox manager, whose shutdown stores final archives
+      # through it.
       archive-relay:
         condition: service_started
 
   runner:
-    # Fallback grace period for direct, out-of-band Compose operations. The
-    # supported host activation path calls Engine `stop --time=-1` for this
-    # service's exact container IDs: the service stops claiming on SIGTERM,
-    # lets every child turn finish, and a deployment never converts that drain
-    # into SIGKILL.
+    # Fallback for direct Compose operations. sandbox_host.sh drains the runner
+    # with `stop --time=-1`, so a deployment never SIGKILLs a turn.
     stop_grace_period: ${AGENT_RUNNER_STOP_GRACE:-5m}
-    # One container per host, on purpose. It runs one service that enrolls,
-    # heartbeats and claims, and starts a process per turn as it claims one —
-    # up to the limit the control plane last asked for (the admin Servers
-    # page), or AGENT_HOST_SLOTS until one has been set. Concurrency is that
-    # limit, not a fleet size fixed at deploy time, and scaling this service
-    # would enroll the same host twice.
+    # One container per host: it starts a process per turn up to its slot limit,
+    # and scaling it would enroll the same host twice.
     build:
       context: ../..
       dockerfile: deploy/host/Dockerfile.agent-runner
     restart: unless-stopped
     environment:
-      # Both host processes read these, and neither was reachable from this
-      # file — setting them in the host's .env was a no-op. `json` renders the
-      # structured fields these services already log.
       AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
       AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}
       AGENT_OPERATION_PROFILING_RUN: ${AGENT_OPERATION_PROFILING_RUN:-}
       AGENT_OPERATION_PROFILING_SINK: ${AGENT_OPERATION_PROFILING_SINK:-}
-      # `admin` lets the Admin page's Turn on and Turn off reach this producer
-      # without a redeploy. Unset means `admin`; only `environment` mode
-      # reads a static experiment's RUN.
       AGENT_OPERATION_PROFILING_MODE: ${AGENT_OPERATION_PROFILING_MODE:-}
-      # The control plane the runner claims against — its own tunnel, not the
-      # MCP one. They were the same relay until MCP moved to the control
-      # plane's 8001 listener; the default was left pointing at it, which sent
-      # every claim, registration and heartbeat to a listener that serves only
-      # MCP. Jobs would simply never start, and the 404 names a path rather
-      # than a port, so it reads as a routing bug in the control plane.
+      # Through its own tunnel; the MCP listener serves none of this.
       AGENT_CONTROL_PLANE_URL: ${AGENT_CONTROL_PLANE_URL:-http://${AGENT_CONTROL_PLANE_HOSTNAME:-agent-control-plane}:${AGENT_CONTROL_PLANE_TUNNEL_LISTEN_PORT:-8000}}
-      # The sandbox's relay, by the name both this container and the sandboxes
-      # resolve, handed down with its own token. The runner refuses a relay
-      # given by address, or one it cannot find on the relay network, before
-      # it claims anything.
+      # The name both this container and the sandboxes resolve. The runner
+      # refuses a relay given by address, or one not on the relay network.
       AGENT_SANDBOX_MCP_URL: http://${AGENT_MCP_HOSTNAME:-agent-mcp}:${AGENT_MCP_TUNNEL_LISTEN_PORT:-8000}
-      # Set, groups carry the GitHub relay's names and members trust its CA.
       AGENT_SANDBOX_GITHUB_RELAY_CA_FILE: ${AGENT_SANDBOX_GITHUB_RELAY_CA_FILE:+/etc/hybridinference/github-relay-ca.pem}
-      # Set (http://<model-tunnel alias>:<port>), groups carry the model
-      # relay and this host takes turns on connections the deployment provides.
       AGENT_SANDBOX_MODEL_RELAY_URL: ${AGENT_SANDBOX_MODEL_RELAY_URL:-}
       # --- Enrolled host identity (required) ---
-      # A one-time token, spent at first start for a lasting per-host
-      # credential. Once that credential exists the runner claims with it and
-      # the control plane reads the host from the credential rather than from
-      # the request body. The token may then be removed from configuration.
+      # One-time token, spent at first start for a lasting host credential; it
+      # may then be removed.
       AGENT_ENROLL_TOKEN: ${AGENT_ENROLL_TOKEN:-}
-      # Agent updates from the admin Settings page: the registry this host
-      # downloads from (empty is the public npm registry) and the Docker
-      # network the download step uses (empty is the default bridge).
+      # Agent updates from the admin Settings page: the registry to download
+      # from (empty is public npm) and the Docker network of the download step
+      # (empty is the default bridge).
       AGENT_RUNTIME_REGISTRY_URL: ${AGENT_RUNTIME_REGISTRY_URL:-}
       AGENT_RUNTIME_DOWNLOAD_NETWORK: ${AGENT_RUNTIME_DOWNLOAD_NETWORK:-}
-      # Where that credential is kept. **On the persisted volume below**, not
-      # in the container's own filesystem: a credential that dies with the
-      # container spends a fresh enrollment token on every restart, and
-      # enrollment tokens are single-use.
+      # On the persisted volume below: enrollment tokens are single-use.
       AGENT_HOST_CREDENTIAL_FILE: ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/credential
-      # Shared with the sandbox manager at a path that contains no credential.
+      # Shared with the sandbox manager, at a path that contains no credential.
       AGENT_UPLOAD_RECEIPT_DIR: /var/lib/hybridinference/upload-receipts
-      # The host script writes this exact commit only after every runner,
-      # sandbox manager, tunnel and Docker storage check succeeds. The control-plane
-      # deploy waits for the matching heartbeat before replacing its service.
+      # sandbox_host.sh writes this commit once every service and storage check
+      # succeeds; the control-plane deploy waits for the matching heartbeat.
       AGENT_DEPLOYMENT_SHA: ${AGENT_DEPLOYMENT_SHA:-}
       AGENT_SHARED_LIVE_READY_FILE: /run/cloud-agent/shared-live-ready
-      # Turns at once until an admin sets a number on the Servers page.
-      # At least two: shared native forks run a sibling beside its parent.
+      # Turns at once until an admin sets a number on the Servers page. At least
+      # two: a native fork runs beside its parent.
       AGENT_HOST_SLOTS: ${AGENT_HOST_SLOTS:-3}
-      # How this runner reaches its own sandbox manager: a service name on this stack's
-      # network, which is exactly right here and meaningless anywhere else.
       AGENT_SANDBOX_MANAGER_URL: http://sandbox-manager:8092
-      # How the *control plane* reaches it, when that is somewhere else. This
-      # is the address the runner reports at enrolment and the one stored on
-      # the host row, so it has to be resolvable from the control plane's
-      # machine — the far end of the reverse forward configured on
-      # `control-plane-tunnel` above.
-      #
-      # Required by the supported standalone topology. Even on the same
-      # physical machine, the control-plane stack does not share this Compose
-      # network and cannot resolve `sandbox-manager`; the reverse forward is
-      # its authenticated route back. A reported address with no tunnel behind
-      # it is a 503 on every sandbox manager call.
+      # How the control plane reaches it: the far end of the reverse forward on
+      # `control-plane-tunnel`. Required even on one physical machine, since the
+      # stacks share no Compose network.
       AGENT_SANDBOX_MANAGER_ADVERTISE_URL: ${AGENT_SANDBOX_MANAGER_ADVERTISE_URL:-}
-      # Must match the sandbox manager service above. It is independent from the
-      # enrollment-issued host credential used for heartbeat and claim.
+      # Must match the sandbox manager's.
       AGENT_SANDBOX_MANAGER_TOKEN: ${AGENT_SANDBOX_MANAGER_TOKEN:?a secret for this host's sandbox manager}
 
-      # Every registered runtime has an exact pinned native-resume adapter;
-      # the host advertises capability only after conformance.
       AGENT_RETAINED_DOCKER_DATA_ROOT: ${AGENT_RETAINED_DOCKER_DATA_ROOT:-/var/lib/docker}
       AGENT_SHARED_RESIDENT_CAPACITY: ${AGENT_SHARED_RESIDENT_CAPACITY:-8}
       AGENT_CHAT_IDLE_TIMEOUT_S: ${AGENT_CHAT_IDLE_TIMEOUT_S:-1800}
-      # Largest first-turn checkout, in MiB, counting its Git objects as well
-      # as its files. Spooled through this container's disk, not its memory.
+      # Largest first-turn checkout, Git objects included. Spooled through this
+      # container's disk, not its memory.
       AGENT_SOURCE_IMPORT_MAX_MIB: ${AGENT_SOURCE_IMPORT_MAX_MIB:-1024}
       # Container sizes are bootstrap values; admin settings take over on heartbeat.
       AGENT_SANDBOX_CPU_MILLICORES: ${AGENT_SANDBOX_CPU_MILLICORES:-2000}
@@ -439,39 +321,30 @@ services:
       AGENT_SANDBOX_BACKEND: ${AGENT_SANDBOX_BACKEND:-kata}
       AGENT_SANDBOX_IMAGE: ${AGENT_SANDBOX_IMAGE:?name the sandbox image this deployment runs}
 
-      # --- The sandbox network (one, with nothing to select) ---
-      # Where lifecycle finds the MCP relay. Sandboxes never join it; each
-      # group's own bridge gets the relay attached under its alias.
+      # Where lifecycle finds the relays. Sandboxes never join it.
       AGENT_RELAY_NETWORK: ${AGENT_RELAY_NETWORK:-${COMPOSE_PROJECT:?the unique host Compose project}-agent-relays}
-      # This deployment's RFC1918 pool, cut into one /29 per active group. No
-      # default: two deployments on one machine must hold disjoint pools, and
-      # the host rules refuse the later of two that overlap.
+      # This deployment's RFC1918 pool, one /29 per active group. Deployments on
+      # one machine need disjoint pools; the host rules refuse the later of two
+      # that overlap.
       AGENT_EGRESS_CHAT_NETWORK_POOL: ${AGENT_EGRESS_CHAT_NETWORK_POOL:?this deployment's own RFC1918 pool for group bridges}
-      # The one IPv4 resolver a sandbox may reach, on TCP and UDP 53 — also
-      # when it sits on a private address or on this host.
+      # The one IPv4 resolver a sandbox may reach, on TCP and UDP 53, even on a
+      # private address or this host.
       AGENT_EGRESS_DNS_SERVER: ${AGENT_EGRESS_DNS_SERVER:?the one IPv4 resolver sandboxes may reach}
-      # Extra IPv4 blocks to refuse on top of the built-in private and
-      # special-purpose ones: an institution's public ranges, say. Only adds.
+      # Extra IPv4 blocks to refuse, such as an institution's public ranges.
       AGENT_EGRESS_PROTECTED_CIDRS: ${AGENT_EGRESS_PROTECTED_CIDRS:-}
       AGENT_SANDBOX_NAMESPACE: ${COMPOSE_PROJECT:?the unique host Compose project}
-      # Host capacity sampling: the machine's own CPU, memory and retained
-      # container count, reported on the heartbeat the runner already sends.
-      # Enabled unless an operator turns it off; a deployment that has not
-      # mounted the proc files below reports the fields as missing rather than
-      # failing, so the default costs nothing where it cannot work.
+      # Reports the machine's CPU, memory and retained container count on the
+      # heartbeat.
       AGENT_HOST_CAPACITY_ENABLED: ${AGENT_HOST_CAPACITY_ENABLED:-1}
-      # Which storage probe measures the filesystem holding sandbox writable
-      # layers. `overlay_root` reads this runner's own root filesystem, whose
-      # upper layer sits on that disk; `off` disables the metric and is the
-      # rollback. An unrecognized name reports "unsupported" rather than
-      # measuring something else under the right label.
+      # Which probe measures the filesystem of the sandbox writable layers.
+      # `overlay_root` reads this runner's own root filesystem, whose upper
+      # layer is on that disk; `off` disables the metric.
       AGENT_HOST_STORAGE_PROBE: ${AGENT_HOST_STORAGE_PROBE:-overlay_root}
 
       AGENT_LEASE_TTL: ${AGENT_LEASE_TTL:-120}
       AGENT_TIMEOUT_S: ${AGENT_TIMEOUT_S:-7200}
-      # Which machine this is, for the admin host switch. Filled in by
-      # sandbox_host.sh from the host's own name — the whole reason a
-      # second machine is worth adding is being able to select it.
+      # This machine's name in the admin host switch, filled in by
+      # sandbox_host.sh.
       AGENT_RUNNER_HOST: ${AGENT_RUNNER_HOST:-}
       AGENT_PHYSICAL_HOST: ${AGENT_PHYSICAL_HOST:-}
     command:
@@ -480,63 +353,43 @@ services:
       - cloud_agent_host.runner
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      # The GitHub relay CA's certificate (public). An unset path mounts an empty file, unused.
       - ${AGENT_SANDBOX_GITHUB_RELAY_CA_FILE:-/dev/null}:/etc/hybridinference/github-relay-ca.pem:ro
-      # The host credential, and the lock enrollment is taken under. On the
-      # machine, not in a container: an enrollment token is single-use, so a
-      # credential that dies with the container needs a new token on every
-      # restart. The lock is taken on this directory, so a replaced container
-      # and its predecessor cannot both spend a token during a rollout.
+      # The host credential, and the lock enrollment is taken under: both
+      # outlive the container, so two runners cannot both spend a token during a
+      # rollout.
       - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}:${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}
-      # Project the shared child at the same credential-free container path.
       - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/upload-receipts:/var/lib/hybridinference/upload-receipts
-      # Host-wide Kata updates invalidate every deployment's cached probe.
-      # Bind the directory so atomic epoch replacements remain visible. An
-      # empty directory never qualifies a runtime: it requires full probes.
+      # Host-wide Kata updates invalidate every deployment's cached probe. The
+      # directory, so atomic replacements stay visible; an empty one never
+      # qualifies a runtime.
       - type: bind
         source: /var/lib/freeinference/kata-runtime
         target: /run/agent-kata-runtime
         read_only: true
         bind:
           create_host_path: true
-      # The deploy user owns the readiness file; runners only read it. Keep it
-      # separate from the container-owned enrollment directory. Refuse a missing
-      # file instead of letting Docker create a root-owned directory in its place.
+      # Written by the deploy user, read by the runner. Refuse a missing
+      # directory instead of letting Docker create a root-owned one.
       - type: bind
         source: ../../.shared-live-ready
         target: /run/cloud-agent/shared-live-ready
         read_only: true
         bind:
           create_host_path: false
-      # The deployment's verdict on which filesystem holds the sandbox writable
-      # layers, and whether measuring it there is sound. `sandbox_host.sh`
-      # writes it before `up` and refreshes it on every `check`; the runner
-      # withholds a storage reading that no matching entry attests, because a
-      # project quota and a small disk look identical from inside the
-      # container. Bind the dedicated directory, not the file: deleting or
-      # replacing verdict.json must be visible to already-running replicas.
-      # The deployment creates this directory before up; nothing else from
-      # the checkout is exposed, and the runner cannot write it.
+      # sandbox_host.sh's verdict on which filesystem holds the sandbox writable
+      # layers. The runner withholds any storage reading no entry attests,
+      # because from inside the container a project quota looks like a small
+      # disk. The directory, so a replaced verdict.json stays visible.
       - type: bind
         source: ../../.storage-probe
         target: /run/cloud-agent/storage-probe
         read_only: true
         bind:
           create_host_path: false
-      # The host machine's own load, as three named files and nothing more.
-      #
-      # **Not `/proc`, and not `pid: host`.** A container's `/proc/stat`
-      # describes the container, so mounting the directory would produce a
-      # number that looks like a machine and is not one; and a shared pid
-      # namespace would hand this process — which sits beside untrusted
-      # repository code — a view of every process on the host. Three read-only
-      # files answer the only question asked here: how busy is the box, and how
-      # much memory is left.
-      #
-      # `create_host_path: false` so a host without them fails loudly rather
-      # than getting an empty file Docker invented. The collector treats a
-      # missing file as a missing measurement and never falls back to reading
-      # an unscoped `/proc`.
+      # The machine's load, as three read-only files. Not `/proc`, whose `stat`
+      # would describe the container, and not `pid: host`, which would show this
+      # process every process on the host.
+      # `create_host_path: false`, so a host without them fails loudly.
       - type: bind
         source: /proc/stat
         target: /run/host-metrics/stat
@@ -549,9 +402,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      # The boot id is what makes a reading provably this machine's: a restart
-      # changes it, so a CPU delta spanning one is discarded instead of being
-      # averaged across two different uptimes.
+      # A restart changes the boot id, so a CPU delta spanning one is discarded.
       - type: bind
         source: /proc/sys/kernel/random/boot_id
         target: /run/host-metrics/boot_id
@@ -561,20 +412,18 @@ services:
     networks:
       - internal
     depends_on:
-      # Not the correctness barrier — the runner's live network probes are.
-      # This only spares an operator the first crash-loop while a narrow
-      # destination is still starting.
+      # Only spares a first crash-loop; the runner's live network probes are the
+      # check.
       control-plane-tunnel:
         condition: service_started
 
 networks:
   internal:
-    # Local to this host. The tunnels are its only path to the control plane.
     driver: bridge
   agent-relays:
     name: ${AGENT_RELAY_NETWORK:-${COMPOSE_PROJECT:?the unique host Compose project}-agent-relays}
-    # Discovery only: the relays, and never a sandbox. Group lifecycle reads
-    # each relay's identity here and attaches it to each group's own bridge.
+    # Discovery only, and never a sandbox: group lifecycle attaches each relay
+    # to each group's own bridge.
     # Route-less (`internal: true`) because nothing reaches anything through
     # it, and the runner refuses to start if it has a route. A relay's tunnel
     # therefore leaves by the stack's own network above, the one named

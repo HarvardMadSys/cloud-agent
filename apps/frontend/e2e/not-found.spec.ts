@@ -1,19 +1,8 @@
-import { type APIRequestContext } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
 
-// Next serves `app/not-found.tsx` for an address no route matches. Only a
-// running app shows that this page is the one served, and that it answers 404.
-async function state(request: APIRequestContext) {
-  return (await request.get('/__fixture/state')).json();
-}
-
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await state(request)).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test('an address under a page that matches nothing says so, with a way back', async ({ page }) => {
   const response = await page.goto('/settings/models/no-such-page');
@@ -26,8 +15,6 @@ test('an address under a page that matches nothing says so, with a way back', as
 
 test.describe('signed out', () => {
   test.use({ storageState: NO_SESSION });
-  // Every one-segment address reaches the task page, which needs a session; a
-  // mistyped one used to send the visitor to sign in for a task that is not there.
   test.beforeEach(async ({ page }) => {
     await page.route('**/api/v1/session/me', (route) =>
       route.fulfill({ status: 401, json: { detail: 'Not signed in' } }),

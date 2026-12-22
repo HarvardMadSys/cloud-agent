@@ -1,6 +1,3 @@
-// The Chinese for `./newTask.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { newTaskEn } from './newTask';
 
 export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {

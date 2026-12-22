@@ -3,16 +3,6 @@
 import { Fragment } from 'react';
 import { menuOptionClass } from '@/components/ui/menuStyles';
 
-// The rows of a `PickerList`. An option may carry a note, a second and
-// quieter line that describes it without being part of its name, a line of
-// facts under that and across the whole row, such as a price, and a tag,
-// a word or two set apart at the row's end ("Recommended"). It may belong to
-// a group: consecutive options of one group sit under its label, in sentence
-// case like the rows. A group may carry a short state beside its label
-// ("Sign in to use") and a longer note, which its label and rows show on
-// hover and give assistive technology, so the list itself stays one line a row.
-
-/** A group's label: quieter than its rows, and in their case. */
 const GROUP_LABEL =
   'flex min-w-0 items-baseline gap-1.5 px-2.5 pb-1 pt-2 text-[12px] font-medium leading-4 text-secondary';
 
@@ -23,7 +13,6 @@ interface Run {
   entries: { option: string; index: number }[];
 }
 
-/** The options in order, cut wherever the group changes. */
 function groupRuns(options: string[], groups: Record<string, string>): Run[] {
   const runs: Run[] = [];
   options.forEach((option, index) => {
@@ -36,11 +25,9 @@ function groupRuns(options: string[], groups: Record<string, string>): Run[] {
 }
 
 interface OptionsProps {
-  /** The picker's id; every row's id starts with it. */
   id: string;
   options: string[];
   value: string;
-  /** The highlighted option, which the keyboard or the pointer moved to. */
   current: string;
   disabledOptions: string[];
   optionLabels: Record<string, string>;
@@ -54,7 +41,7 @@ interface OptionsProps {
   onChoose: (option: string) => void;
 }
 
-function Checkmark() {
+export function Checkmark() {
   return (
     <svg
       aria-hidden
@@ -69,7 +56,6 @@ function Checkmark() {
   );
 }
 
-/** A row's line of figures, across the whole row, under its label, note and tag. */
 function RowFacts({ id, facts }: { id: string; facts: string | undefined }) {
   if (!facts) return null;
   // A space, so the line reads as its own phrase in the row's text.
@@ -115,8 +101,7 @@ function PickerOption({
     <div
       id={rowId}
       role="option"
-      // The group's note, such as how a plan's sign-in goes, on hover; the
-      // group gives it to assistive technology.
+      // The group gives its note to assistive technology.
       title={group ? props.groupNotes[group] : undefined}
       aria-selected={selected}
       aria-disabled={unavailable || undefined}
@@ -134,7 +119,7 @@ function PickerOption({
     >
       <span className="min-w-0 flex-1 break-words">
         <span id={`${rowId}-label`}>{props.optionLabels[option] ?? option}</span>
-        {/* A space, so the two lines read as two phrases in the row's text. */}
+        {/* The spaces here and below keep each part its own phrase in the row's text. */}
         {note ? ' ' : null}
         {note ? (
           <span id={`${rowId}-note`} className="block text-[12px] leading-4 text-secondary">
@@ -142,7 +127,6 @@ function PickerOption({
           </span>
         ) : null}
       </span>
-      {/* Spaces, so the tag reads as its own phrase in the row's text. */}
       {tag ? ' ' : null}
       {tag ? (
         <span
@@ -158,7 +142,6 @@ function PickerOption({
   );
 }
 
-/** The list's rows: each group under its label, in the order the options came. */
 export function PickerOptions(props: OptionsProps) {
   const rows = (run: Run, groupTagId?: string) =>
     run.entries.map(({ option, index }) => (

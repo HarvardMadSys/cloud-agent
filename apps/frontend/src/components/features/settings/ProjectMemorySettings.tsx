@@ -64,7 +64,7 @@ function ProjectMemorySelector() {
     };
   }, [loadProjects]);
 
-  // With a project chosen this is a line under the label; with none, the group's one row.
+  // A line under the label with a project chosen, else the group's one row.
   const notice = loading ? (
     <span role="status">{t('settings.projectMemory.loadingProjects')}</span>
   ) : error ? (
@@ -73,8 +73,8 @@ function ProjectMemorySelector() {
     </ErrorText>
   ) : null;
 
-  // The section is drawn here, not by the panel, so the select stays mounted,
-  // and keeps focus, when the project changes. The panel puts Clear in `slot`.
+  // Drawn here, not by the panel, so the select keeps focus when the project changes. The panel
+  // puts Clear in `slot`.
   return (
     <SettingsSection
       title={t('settings.projectMemory.hint')}

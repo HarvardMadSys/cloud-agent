@@ -19,6 +19,7 @@ function Controls({ activeRepo = 'owner/repo' }: { activeRepo?: string | null })
   return (
     <SearchControls
       inputRef={null}
+      viewMenu={null}
       query={query}
       onQueryChange={setQuery}
       scope={scope}
@@ -82,6 +83,7 @@ describe('compact sidebar search controls', () => {
     render(
       <SearchControls
         inputRef={inputRef}
+        viewMenu={null}
         query="query"
         onQueryChange={() => {}}
         scope="all"

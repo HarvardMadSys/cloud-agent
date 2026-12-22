@@ -1,10 +1,6 @@
 import { agentConfig, offers } from './modelConnectionFixtures';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
-
-// The new task's model list, where the deployment provides the models and
-// their provider lists a context size and prices: one line of figures under
-// each, whole at both sizes and in both languages, and what the figures are
-// under the last row, which the arrow keys reach. The fixture serves every response.
 
 const PROVIDED = `oconn_${'e'.repeat(32)}`;
 const MODELS = ['glm-5.4', 'qwen3.6-35b', 'minimax-m3.1-flash', 'gemma-4-31b', 'free-model'];
@@ -29,8 +25,7 @@ const TEXT = {
   },
 } as const;
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/v1/agent/config', (route) =>
     route.fulfill({
@@ -64,10 +59,7 @@ test.beforeEach(async ({ page, request }) => {
   );
 });
 
-test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 for (const locale of ['en', 'zh-CN'] as const) {
   for (const viewport of SIZES) {
@@ -86,7 +78,6 @@ for (const locale of ['en', 'zh-CN'] as const) {
       const facts = list.getByText(text.facts, { exact: true });
       await expect(facts).toBeVisible();
       await expect(list.getByText(text.free, { exact: true })).toHaveCount(1);
-      // One line each, all starting at the same place, none cut off.
       const lines = await list.locator('[id$="-facts"]').evaluateAll((elements) =>
         elements.map((element) => ({
           left: Math.round(element.getBoundingClientRect().left),
@@ -94,7 +85,6 @@ for (const locale of ['en', 'zh-CN'] as const) {
           cut: element.scrollWidth > element.clientWidth,
         })),
       );
-      // The model whose provider lists neither has no line at all.
       expect(lines).toHaveLength(MODELS.length - 1);
       expect(new Set(lines.map((line) => line.left)).size).toBe(1);
       for (const line of lines) {
@@ -102,14 +92,12 @@ for (const locale of ['en', 'zh-CN'] as const) {
         expect(line.cut).toBe(false);
       }
 
-      // The list is described by the explanation, which takes no room from the rows.
       await expect(list).toHaveAccessibleDescription(text.note);
       expect((await list.locator('..').boundingBox())!.height).toBeGreaterThanOrEqual(180);
       await page.screenshot({
         path: info.outputPath(`provided-model-facts-${locale}-${viewport.width}.png`),
       });
 
-      // The arrow keys bring it into view with the last row, with no hover.
       await expect(list).toBeFocused();
       for (let press = 0; press < MODELS.length; press += 1) await page.keyboard.press('ArrowDown');
       await expect(panel.getByText(text.note)).toBeInViewport({ ratio: 1 });

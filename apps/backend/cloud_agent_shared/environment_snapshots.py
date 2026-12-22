@@ -1,10 +1,8 @@
 """What the control plane and a host agree on to reuse an environment's installation.
 
-A snapshot is a container after its environment's setup script ran, without
-the repository's own files, kept in S3 like a checkpoint. A new workspace of
-the same owner, environment, setup fingerprint and sandbox image starts from it
-and skips the installation. Both sides read the names and limits below, so they
-live here rather than in either implementation package.
+A snapshot is a container after its environment's setup script ran, without the
+repository's own files. A new workspace of the same owner, environment, setup
+fingerprint and sandbox image starts from it.
 """
 
 from __future__ import annotations
@@ -20,20 +18,18 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_PREFIX
 from cloud_agent_shared.sandbox_restore import pullable_image
 
-#: A snapshot is not handed out once it is this old: dependencies drift, and
-#: the bucket's lifecycle rule (30 days) must never remove one still in use.
+#: Dependencies drift, and the bucket's lifecycle rule (30 days) must never
+#: remove one still in use.
 SNAPSHOT_MAX_AGE_DAYS: Final = 25
 #: A ready snapshot nobody started from for this long is deleted.
 SNAPSHOT_UNUSED_DAYS: Final = 7
-#: An owner's ready snapshots are kept within this many bytes, least recently
-#: used first out.
+#: Per owner; the least recently used go first.
 SNAPSHOT_OWNER_QUOTA_BYTES: Final = 20 * 1024 * 1024 * 1024
 #: Replaced snapshots stay this long, for workspaces already starting from one.
 SNAPSHOT_SUPERSEDED_GRACE_HOURS: Final = 24
 
-#: Dependency manifests whose content decides whether a snapshot still holds
-#: the right dependencies. The first seven are the lockfiles behind the setup
-#: script suggestions.
+#: Dependency manifests whose content decides whether a snapshot still holds the
+#: right dependencies.
 LOCKFILE_NAMES: Final = frozenset(
     {
         "package-lock.json",
@@ -51,8 +47,8 @@ LOCKFILE_NAMES: Final = frozenset(
     }
 )
 _REQUIREMENTS_RE: Final = re.compile(r"requirements[\w.-]*\.txt")
-#: At most this many manifests are fingerprinted; a repository with more is
-#: never matched, so it always installs in full.
+#: A repository with more manifests is never matched, so it always installs in
+#: full.
 MAX_LOCKFILES: Final = 200
 
 SNAPSHOT_IMAGE_REPOSITORY: Final = "freeinference-environment"
@@ -167,23 +163,3 @@ class EnvironmentSnapshotRef(BaseModel):
         """The key and owner must agree, so a claim cannot point at another owner."""
         if self.object_key != snapshot_object_key(self.owner, self.snapshot_id):
             raise ValueError("snapshot key does not belong to its owner")
-
-
-__all__ = [
-    "LOCKFILE_NAMES",
-    "MAX_LOCKFILES",
-    "SETUP_MARKER_NAME",
-    "SNAPSHOT_IMAGE_REPOSITORY",
-    "SNAPSHOT_LABEL",
-    "SNAPSHOT_MAX_AGE_DAYS",
-    "SNAPSHOT_OWNER_QUOTA_BYTES",
-    "SNAPSHOT_SUPERSEDED_GRACE_HOURS",
-    "SNAPSHOT_UNUSED_DAYS",
-    "EnvironmentSnapshotRef",
-    "is_lockfile",
-    "owner_hash",
-    "snapshot_image_reference",
-    "snapshot_object_key",
-    "valid_lockfiles",
-    "valid_snapshot_id",
-]

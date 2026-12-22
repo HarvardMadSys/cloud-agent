@@ -1,6 +1,4 @@
-// The small icons the product window draws, in the current text colour. They
-// are drawings of the app's own, for the likeness, and hidden from assistive
-// technology with the rest of the window.
+// Drawings of the app's own icons, for the likeness, hidden from assistive technology.
 
 import type { ReactNode } from 'react';
 import type { DemoStep } from './demoScript';
@@ -135,7 +133,6 @@ export function PanelIcon() {
   );
 }
 
-// A page, a pencil, a prompt, and the plug of a connected tool.
 const STEP_PATHS: Record<DemoStep['kind'], string> = {
   read: 'M4 2.5h5l3 3v8H4v-11ZM9 2.5v3h3M6 9h4M6 11h3',
   edit: 'm3 13 .6-2.8L11 2.8l2.2 2.2-7.4 7.4L3 13Z',
@@ -143,7 +140,6 @@ const STEP_PATHS: Record<DemoStep['kind'], string> = {
   tool: 'M6 2.5v3M10 2.5v3M4.5 5.5h7v2.2a3.5 3.5 0 0 1-7 0V5.5ZM8 11.2v2.3',
 };
 
-/** The icon on a tool call's chip. */
 export function StepIcon({ kind }: { kind: DemoStep['kind'] }) {
   return (
     <Icon>

@@ -1,20 +1,7 @@
 """The release manifest, and the refusals that decide whether one exists.
 
-FreeInference pins the sha256 of this document's bytes, so it is the whole
-contract between the two repositories: what the generator accepts, a deployment
-will believe. That makes the refusals the interesting half — a manifest missing
-one artifact, or carrying the same image twice under two roles, or naming a
-platform nothing was built for, looks perfectly well-formed to everyone
-downstream.
-
-Two implementations of the same contract are checked here: the generator
-(`deploy/release/release_manifest.py`), which refuses to write such a document,
-and the published schema (`deploy/release/manifest.schema.json`), which a
-consumer validates against. They are written separately on purpose — the
-generator's messages are for the person running the build, the schema's are for
-another repository — so a case in this file asserts that a tampered manifest is
-rejected by the schema, and the refusals above assert the generator refuses the
-inputs that would have produced it.
+The generator (`release_manifest.py`) and the published schema
+(`manifest.schema.json`) implement one contract separately, so both are checked.
 """
 
 from __future__ import annotations
@@ -35,8 +22,7 @@ SCHEMA = json.loads((REPO_ROOT / "deploy/release/manifest.schema.json").read_tex
 #: The published manifest of the previous release, byte for byte.
 V1_FIXTURE = REPO_ROOT / "tests/fixtures/release_manifest_v1.json"
 V1_FIXTURE_SHA256 = "b9d2987df070c7062bd4773291e6efcc33640775c483fe0bfc40c8c3dc71f9bf"
-# Validate the unchanged schema once, then keep checking every manifest against
-# it. jsonschema.validate would repeat the full meta-schema check for each case.
+# Validate the schema itself once; jsonschema.validate would repeat it per case.
 _SCHEMA_VALIDATOR_CLASS = jsonschema.validators.validator_for(SCHEMA)
 _SCHEMA_VALIDATOR_CLASS.check_schema(SCHEMA)
 SCHEMA_VALIDATOR = _SCHEMA_VALIDATOR_CLASS(SCHEMA)
@@ -44,8 +30,7 @@ SCHEMA_VALIDATOR = _SCHEMA_VALIDATOR_CLASS(SCHEMA)
 COMMIT = "4af1b771ac8f736a1be24f20cb307012af114a18"
 RUN_URL = "https://github.com/HarvardMadSys/cloud-agent/actions/runs/34559400992"
 RECIPE_URL = "https://github.com/HarvardMadSys/cloud-agent/releases/download/x/r.tgz"
-#: The repository's name until 2026-11-10. Only releases published before then
-#: carry it, and the previous release is not one of them, so nothing accepts it.
+#: Releases before 2026-11-10 carry this name; nothing accepts it now.
 FORMER_REPOSITORY = "HarvardMadSys/hybridInference-cloud-agent"
 
 ROLES = ("control", "runner", "sandbox", "tunnel")
@@ -132,13 +117,7 @@ def contract_fixture() -> dict[str, Any]:
 
 
 def test_a_complete_build_produces_a_manifest_the_schema_accepts() -> None:
-    """A complete build, published from a run under the repository's current name.
-
-    `Write the manifest` builds the run URL from `GITHUB_REPOSITORY`, which GitHub
-    spells `HarvardMadSys/cloud-agent` since the rename on 2026-11-10. A generator
-    that still expected the former name refused its own run's URL, so every
-    Publish run on dev failed at that step; this is the URL of one of them.
-    """
+    """A complete build, published from a run under the repository's current name."""
     run_url = "https://github.com/HarvardMadSys/cloud-agent/actions/runs/42978256348"
     manifest = build(publisher_run_url=run_url)
     SCHEMA_VALIDATOR.validate(manifest)
@@ -151,7 +130,6 @@ def test_a_complete_build_produces_a_manifest_the_schema_accepts() -> None:
     assert manifest["source_repository"] == rm.SOURCE_REPOSITORY == "HarvardMadSys/cloud-agent"
     assert manifest["publisher_run_url"] == run_url
 
-    # The runtime catalog is the sandbox image's own labels.
     catalog = manifest["runtime_catalog"]
     assert sorted(catalog) == sorted(RUNTIMES)
     assert catalog["claude-code"] == {"default": "1.0.0", "versions": ["1.0.0"]}
@@ -165,10 +143,9 @@ def test_a_complete_build_produces_a_manifest_the_schema_accepts() -> None:
 def test_the_published_v1_contract_fixture_remains_valid() -> None:
     """A catalog-derived producer and schema cannot redefine history together.
 
-    The fixture is the manifest published as the previous release,
-    `agent-e16e02bb359b30d7b639ab3e88f8eb3268d6f307`. A rollback returns to it,
-    possibly with this release's recipe, so this schema must accept those exact
-    bytes; replace both only when the previous release changes.
+    The fixture is the previous release,
+    `agent-e16e02bb359b30d7b639ab3e88f8eb3268d6f307`, byte for byte. A rollback
+    returns to it, so replace it only when the previous release changes.
     """
     assert hashlib.sha256(V1_FIXTURE.read_bytes()).hexdigest() == V1_FIXTURE_SHA256
     manifest = contract_fixture()
@@ -321,13 +298,7 @@ def test_an_unlabelled_sandbox_cannot_be_released() -> None:
 
 
 def test_the_label_names_are_the_ones_the_host_reads() -> None:
-    """Two modules read these labels; a rename in one must not pass silently.
-
-    `cloud_agent_host.container.sandbox` reads them at claim time to stamp an attempt, and
-    this generator reads them to describe a release. The names are duplicated
-    rather than imported — a publication job has no business loading the host
-    package — so the agreement is asserted here.
-    """
+    """Two modules read these labels; a rename in one must not pass silently."""
     assert rm.RUNTIME_LABEL_PREFIX == host_sandbox.RUNTIME_VERSION_LABEL_PREFIX
     assert rm.RUNTIME_LABEL_SUFFIX == host_sandbox.RUNTIME_VERSION_LABEL_SUFFIX
     assert rm.RUNTIME_MENU_LABEL_SUFFIX == host_sandbox.RUNTIME_VERSION_MENU_LABEL_SUFFIX
@@ -423,12 +394,8 @@ def test_the_schema_rejects_a_tampered_manifest(tamper) -> None:
 def test_membership_is_the_invariant_the_schema_cannot_express() -> None:
     """A JSON Schema cannot say "this string is one of that array".
 
-    The runtime catalog's `default` must appear in its own `versions`, and the
-    generator refuses a catalog where it does not — but the published schema
-    accepts it, because expressing membership is outside what the format can
-    check. Written down here because "the schema validated it" is exactly the
-    assumption that would let a session ask for a version the image does not
-    have, and the resolver that consumes this document has to check it too.
+    So the generator, and the resolver that consumes the document, must check
+    it.
     """
     manifest = build()
     manifest["runtime_catalog"]["codex"]["default"] = "9.9.9"
@@ -446,13 +413,8 @@ def test_membership_is_the_invariant_the_schema_cannot_express() -> None:
 def test_the_schema_and_the_generator_refuse_the_same_thing() -> None:
     """Completeness is a contract both halves have to carry.
 
-    A role dropped from the build is the failure a schema cannot see by
-    counting: the list is still a list, and one of the right length holding the
-    wrong roles is the same broken release wearing a valid-looking shape.
-    Review found exactly that hole — `minItems: 7` accepted a build that lost
-    its sandbox and gained a second control plane — so the schema now states the
-    cardinality per role and per web variant, and both halves are checked
-    against the case that found it.
+    `minItems` alone would accept a build that lost its sandbox and gained a
+    second control plane.
     """
     impostor = build()
     impostor["artifacts"] = [
@@ -506,12 +468,8 @@ def test_the_schema_and_the_generator_refuse_the_same_thing() -> None:
 def test_the_generator_refuses_what_only_the_schema_catches(overrides: dict[str, Any]) -> None:
     """The generator's own checks are not the whole contract, and must not be.
 
-    These three are expressible in the schema and nowhere in the code above: a
-    compatibility range that is not a commit, a list with a repeat, a runtime
-    menu naming one version twice. Review reproduced the first through the real
-    CLI — exit code 0, file written, and the release rejected by this PR's own
-    schema — which is why the generator now validates its output against the
-    published document before writing anything.
+    These are expressible only in the schema, which the generator validates
+    against.
     """
     with pytest.raises(rm.ManifestError) as raised:
         build(**overrides)
@@ -564,12 +522,7 @@ def test_the_cli_writes_a_manifest(tmp_path: Path) -> None:
 
 
 def test_a_refused_run_writes_nothing(tmp_path: Path) -> None:
-    """The output file is a consumable document with a hash.
-
-    A partially written or stale-but-valid-looking manifest is worse than none,
-    so a refusal must leave no file behind — including the case where the
-    caller points `--output` at a path that already exists.
-    """
+    """A refusal leaves no file behind, even at a path that already exists."""
     inputs = write_inputs(tmp_path / "inputs.json", artifacts=built_artifacts()[:-1])
     output = tmp_path / "release.json"
     assert rm.main(cli_arguments(inputs, output)) == 1
@@ -577,14 +530,7 @@ def test_a_refused_run_writes_nothing(tmp_path: Path) -> None:
 
 
 def test_a_schema_invalid_manifest_is_never_written(tmp_path: Path) -> None:
-    """The case review reproduced against the real CLI.
-
-    `--verified-upgrade-from dev` reached the writer: exit code 0, file
-    written, and this PR's own schema rejecting the document a moment later. A
-    publication job that reports success while producing an unconsumable
-    release is the worst place for this to be discovered, so the CLI is checked
-    for it here rather than trusted to the library.
-    """
+    """The CLI refuses what only the schema catches, such as `--verified-upgrade-from dev`."""
     inputs = write_inputs(tmp_path / "inputs.json")
     output = tmp_path / "release.json"
     code = rm.main(

@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .clock import clock
-from .models import _EMPTY_SPAN, _NULL_SPAN, Measurement, _SpanRecord
+from .models import _NULL_SPAN, Measurement, _SpanRecord
 from .policy import _claim_budget, _load, _release_budget
 from .schema import (
     BOUNDARIES_BY_OPERATION,
@@ -26,12 +26,7 @@ from .schema import (
 
 
 def _recording(measurement: Measurement) -> bool:
-    """Return whether a measurement may still collect.
-
-    Expiry is enforced here rather than only when a measurement starts, so a run
-    that lapses mid-attempt stops adding to the record instead of reporting the
-    whole attempt as a complete sample.
-    """
+    """Whether a measurement may still collect; expiry is enforced mid-attempt too."""
     if measurement.finished or measurement.frozen:
         return False
     if measurement.past_deadline():
@@ -50,15 +45,11 @@ def start_operation(
 ) -> Measurement | None:
     """Begin timing a root operation, or return ``None`` when not selected.
 
-    Only ``host`` and ``worker_id`` are known this early; the remaining target
-    facts arrive with :func:`bind` once an attempt has been claimed, and a
-    scoped run is not reported until that check has passed.
-
-    The reserved budget slot is committed by :func:`finish` and returned by
-    :func:`discard`, so a claim that yielded nothing does not consume the run.
+    The reserved budget slot is returned by :func:`discard`, so a claim that
+    yielded nothing does not consume the run.
     """
-    loaded = _load()
-    run = loaded.run
+    control = _load()
+    run = control.run
     if run is None or operation not in run.operations:
         return None
     if clock().monotonic() > run.deadline_mono:
@@ -75,7 +66,7 @@ def start_operation(
         measurement_id=f"msm_{uuid.uuid4().hex[:16]}",
         started_mono_ns=clock().monotonic_ns(),
         deadline_mono=run.deadline_mono,
-        control_revision=loaded.control.config_version,
+        control_revision=control.config_version,
         producer=producer,
         coverage_scope=coverage_scope or COVERAGE_BY_OPERATION.get(operation, ""),
         facts={"operation": operation, "request_kind": operation},
@@ -88,30 +79,18 @@ def start_operation(
 
 
 def bind(measurement: Measurement | None, **facts: Any) -> bool:
-    """Record post-claim facts and report whether the measurement is in scope.
+    """Record post-claim facts and report whether the measurement is in the run's target.
 
-    This is the authoritative target check: every field the run scopes itself
-    by must be present on the measurement and equal to the configured value. A
-    missing field is a mismatch, not a pass -- ``target: {sandbox_id: wanted}``
-    must not select an attempt whose sandbox id is unknown.
-
-    Returns ``False`` when the measurement is absent/finalized or the scope
-    does not match. A claim that crossed the deadline is still bound and later
-    emitted as partial; erasing it would hide the slow claim being measured.
+    A target field the measurement does not know is a mismatch, not a pass. A
+    claim that crossed the deadline is still bound, and later emitted as partial.
     """
     if measurement is None or measurement.finished or measurement.frozen:
         return False
     if measurement.past_deadline():
-        # The claim happened while the experiment was live. Preserve its
-        # attribution so it can close as a partial sample at the deadline;
-        # merely noticing expiry after the claim is not grounds to erase it.
         measurement.expired = True
     for key, value in facts.items():
         measurement.facts[key] = _bounded(value)
     measurement.bound = True
-    # The measurement's own scope, not the deployment's current one: a record
-    # handed over from a parent must be judged by the experiment that selected
-    # it, and re-reading here would let a later experiment widen the filter.
     for key, wanted in measurement.run_manifest.target.items():
         observed = measurement.facts.get(key)
         if observed is None or str(observed) != wanted:
@@ -128,23 +107,15 @@ def record_fragment(
     stage: str,
     response: Any,
 ) -> bool:
-    """Record one call's answer and mark that fragment answered.
+    """Record one call's answer and return whether that fragment was answered.
 
-    An answer is what the producer reports about *collecting*, not about how
-    much it collected. A reuse that legitimately does no timed work answers
-    with no stages and that fragment is complete; a producer that was not
-    collecting answers with nothing and that fragment is missing. Conflating
-    the two made every normal reuse look incomplete.
-
-    Returns whether the fragment was answered.
+    An answer with no stages is complete: a legitimate reuse does no timed work.
     """
     if measurement is None or not _recording(measurement) or not call_id:
         return False
     if not isinstance(response, Mapping):
         return False
-    echoed = str(response.get("profiling_call_id") or "")
-    if echoed != call_id:
-        # A response that cannot be matched to the call is not an answer.
+    if str(response.get("profiling_call_id") or "") != call_id:
         return False
     if not response.get("profiling_recorded"):
         return False
@@ -154,14 +125,9 @@ def record_fragment(
     if resolved:
         run = _load().run
         if run is not None and resolved in run.operations:
-            # The producer named the operation its result turned out to be.
-            # Only a name this run selects is adopted; anything else keeps the
-            # operation the caller filed the measurement under.
             measurement.operation = resolved
     if response.get("profiling_truncated"):
-        # The call answered, but collection stopped at this producer's own
-        # deadline: the fragment is present and still a floor, not a duration.
-        # Everything it did manage to measure is kept.
+        # The fragment is present, but its duration is a floor.
         measurement.truncated = True
         measurement.truncated_fragments.add((producer, call_id))
     attach_remote_stages(
@@ -193,12 +159,7 @@ def _clamp_to_deadline(measurement: Measurement, end_us: int) -> tuple[int, bool
 def _bounded_remote_stages(
     stages: Any, source: str, call_id: str | None = None
 ) -> list[dict[str, Any]]:
-    """Return the reportable sub-stages from an untrusted list.
-
-    The input is sliced to bound the work and the result to bound the record: a
-    list padded with malformed entries must not exceed the ceiling by having
-    them rejected one at a time.
-    """
+    """The reportable sub-stages of an untrusted list, bounded in work and in size."""
     if not isinstance(stages, list):
         return []
     entries: list[dict[str, Any]] = []
@@ -221,8 +182,6 @@ def _bounded_remote_stages(
         if call_id:
             entry["call_id"] = call_id
         if item.get("truncated"):
-            # A producer that stopped at its own deadline must not look like a
-            # producer that finished, so the flag survives the boundary.
             entry["truncated"] = True
         entries.append(entry)
     return entries[:MAX_REMOTE_STAGES]
@@ -236,11 +195,7 @@ def attach_remote_stages(
     source: str,
     call_id: str | None = None,
 ) -> bool:
-    """Attach durations another producer measured to one local stage.
-
-    Returns whether anything was attached, so a caller can report a partial
-    timeline instead of claiming a producer that never contributed.
-    """
+    """Attach durations another producer measured to one local stage; False when none was."""
     if measurement is None or not _recording(measurement):
         return False
     entries = _bounded_remote_stages(stages, source, call_id)
@@ -263,12 +218,7 @@ def set_attributes(measurement: Measurement | None, **values: Any) -> None:
 
 
 def mark(measurement: Measurement | None, name: str) -> None:
-    """Record a milestone, typically a stage boundary.
-
-    Consecutive marks become the derived ``stages`` list, and the closing
-    boundary that :func:`finish` appends gives the final stage its duration --
-    the stage a failed or slow startup actually stopped in.
-    """
+    """Record a milestone; consecutive marks become the derived ``stages`` list."""
     if measurement is None or not _recording(measurement):
         return
     measurement.marks.append((name, measurement.offset_us()))
@@ -280,7 +230,7 @@ def span(measurement: Measurement | None, name: str) -> AbstractContextManager[N
         return _NULL_SPAN
     if len(measurement.spans) >= MAX_SPANS:
         measurement.dropped_spans += 1
-        return _EMPTY_SPAN
+        return _NULL_SPAN
     return _timed_span(measurement, name)
 
 
@@ -315,21 +265,10 @@ def _timed_span(measurement: Measurement, name: str) -> Iterator[None]:
 
 
 def _stages(measurement: Measurement) -> list[dict[str, Any]]:
-    """Derive per-stage durations, closing the final stage at the measurement end.
-
-    Without the closing boundary the stage that was running when the
-    measurement ended had no duration at all, which is exactly the stage a slow
-    or failed startup is sitting in.
-
-    A measurement that placed no mark still gets one stage covering its whole
-    span, named for its own operation. Sub-stage timing attaches to a stage, so
-    without this the work a producer timed would have nowhere to land and would
-    be dropped without a trace -- and a record that collected nothing would be
-    indistinguishable from one whose timings went missing.
-    """
+    """Per-stage durations; with no mark, one stage covers the whole operation."""
     marks = measurement.marks
     if not marks:
-        marks = [(measurement.operation or "operation", 0)]
+        marks = [(measurement.operation, 0)]
     ended = measurement.ended_offset_us
     if ended is None:
         ended = measurement.offset_us()
@@ -343,7 +282,6 @@ def _stages(measurement: Measurement) -> list[dict[str, Any]]:
         }
         children = measurement.remote_stages.get(name)
         if children:
-            # Durations from another producer, not offsets on this timeline.
             entry["children"] = children
         stages.append(entry)
     return stages
@@ -352,18 +290,9 @@ def _stages(measurement: Measurement) -> list[dict[str, Any]]:
 def frozen_record(
     measurement: Measurement | None, outcome: str, failure_stage: str | None = None
 ) -> dict[str, Any] | None:
-    """Return the record this measurement would emit, without emitting it.
-
-    For a root that persists in-process rather than delivering: it needs the
-    same bytes the exporter would write, and building a second version of them
-    beside the exporter is how two descriptions of one measurement start to
-    disagree. Returns ``None`` when nothing would be emitted, so a caller can
-    treat "not selected" and "nothing to store" the same way.
-    """
+    """The one record every report of this measurement reuses, or None when nothing is emitted."""
     if measurement is None or not measurement.selected:
         return None
-    # The boundary has to be frozen first, or this would report a completeness
-    # that ``finish`` is about to re-decide from a later clock.
     finalize(measurement, outcome)
     frozen_outcome = measurement.frozen_outcome
     if frozen_outcome not in V3_OUTCOMES:  # pragma: no cover - guarded by callers
@@ -376,9 +305,6 @@ def frozen_record(
         if failure_stage:
             measurement.facts["failure_stage"] = failure_stage
         if measurement.expired:
-            # The only way collection ends mid-flight is the experiment's own
-            # deadline; a Stop never truncates work that already started, so
-            # there is exactly one answer to state here.
             measurement.facts["profiling_stopped"] = STOP_REASON_EXPIRED
         measurement.frozen_payload = to_record(
             measurement,
@@ -391,20 +317,8 @@ def frozen_record(
 def finalize(measurement: Measurement | None, outcome: str) -> None:
     """Freeze this measurement's end boundary and completeness, once.
 
-    Called once, at the end of the work being measured and before any response
-    is built. Everything that reports on the sample afterwards -- the response
-    metadata, the log line, the JSONL file, the persisted row -- reads these
-    frozen values, so none of them can disagree with another about the same
-    measurement.
-
-    Freezing here rather than at export is what closes the race the review
-    found: a response built at 100 could claim completeness while ``finish`` at
-    102 re-read the clock, saw the deadline pass, and emitted the same
-    measurement as partial. Encoding a response takes real time, and that time
-    is not collection -- so the boundary is the end of collection, and the
-    serialization that follows is deliberately outside it.
-
-    Idempotent, and safe on ``None``.
+    Called when the measured work ends and before a response is built, so the
+    response, the log and the stored row cannot disagree about it.
     """
     if measurement is None or measurement.frozen:
         return
@@ -412,31 +326,20 @@ def finalize(measurement: Measurement | None, outcome: str) -> None:
     measurement.expired = measurement.expired or measurement.past_deadline()
     ended = measurement.offset_us()
     if measurement.expired:
-        # Collecting stopped at the deadline, so the record ends there too.
         ended = min(ended, max(0, measurement.deadline_offset_us()))
     measurement.ended_offset_us = ended
-    # Computed *before* the flag is set: ``collection_complete`` reads the
-    # freeze when there is one, so marking first would have it read the answer
-    # it is being asked to produce -- which is always False.
+    # Computed before the flag is set: ``collection_complete`` returns the frozen answer once there
+    # is one.
     complete = collection_complete(measurement, outcome)
     measurement.frozen = True
     measurement.frozen_complete = complete
 
 
 def collection_complete(measurement: Measurement | None, outcome: str) -> bool:
-    """Return whether this local record collected everything it set out to.
-
-    Not the same as the operation succeeding: a failed startup can be a
-    complete sample of a failure. A record is incomplete when a boundary never
-    closed, a fragment it owed never answered, a span was dropped, or the
-    deadline cut collection short. Computed from the same fields ``to_record``
-    reports, so a response cannot disagree with the record it describes.
-    """
+    """Whether this record collected everything it set out to, a failed operation included."""
     if measurement is None:
         return False
     if measurement.frozen:
-        # The boundary was closed at a stated moment. Recomputing from a later
-        # clock is exactly the disagreement this freeze exists to prevent.
         return measurement.frozen_complete
     missing = any(
         (producer, call_id) not in measurement.answered_fragments
@@ -452,17 +355,11 @@ def collection_complete(measurement: Measurement | None, outcome: str) -> bool:
 
 
 def fragment_truncated(measurement: Measurement | None, calls: Iterable[Any]) -> bool:
-    """Return whether any of these calls answered but was cut short.
-
-    A fragment can be answered and still be a floor rather than a duration,
-    and a reader has to be able to tell that from the answer alone.
-    """
+    """Return whether any of these calls answered but was cut short."""
     if measurement is None:
         return False
-    if measurement.truncated_fragments:
-        wanted = {str(call) for call in calls}
-        return any(call_id in wanted for _producer, call_id in measurement.truncated_fragments)
-    return False
+    wanted = {str(call) for call in calls}
+    return any(call_id in wanted for _producer, call_id in measurement.truncated_fragments)
 
 
 def to_record(
@@ -475,8 +372,6 @@ def to_record(
     ended = measurement.ended_offset_us
     if ended is None:
         ended = measurement.offset_us()
-    # Completeness is judged per answered call, not by how much a producer
-    # sent: a call that legitimately did no timed work still answered.
     missing_fragments = sorted(
         f"{producer}:{call_id}:{stage}"
         for producer, call_id, stage in measurement.expected_fragments
@@ -484,10 +379,7 @@ def to_record(
     )
     missing_producers = sorted({item.split(":", 1)[0] for item in missing_fragments})
     root = measurement.producer or DEFAULT_PRODUCER
-    # Who owns this record, then who answered a call on it, then whose timings
-    # actually reached the timeline. The root producer leads and is never
-    # dropped: a record whose only timing came from downstream still has to say
-    # who owned the operation.
+    # The root producer leads, then who answered a call, then whose timings reached the timeline.
     contributors = list(
         dict.fromkeys([root, *sorted(measurement.answered_by | measurement.contributors | {root})])
     )
@@ -505,30 +397,18 @@ def to_record(
         "end_boundary": BOUNDARIES_BY_OPERATION.get(measurement.operation, ("unknown", "unknown"))[
             1
         ],
-        # A server-side record never covers the user's own wait. It becomes true
-        # only when a browser interaction is joined to it, which this slice does
-        # not do -- so it is stated, not left to a reader to infer.
+        # A server-side record never covers the user's own wait.
         "end_to_end_complete": False,
         "producer": root,
         "producer_instance_id": measurement.producer_instance_id,
         "clock_domain_id": measurement.clock_domain_id,
-        # Who actually contributed to this record. A run needs the sandbox manager's
-        # switch as well as the runner's for the container sub-stages, and a
-        # missing producer is reported here rather than silently absent.
         "producers": contributors,
-        # The same list again, minus anyone whose durations never reached a
-        # stage: a reader asking "who timed this" gets an answer it can trust.
         "timing_sources": sources,
         "outcome": outcome,
         "duration_us": ended,
         "collection_complete": collection_complete(measurement, outcome),
-        # The outcome and completeness that were frozen with the end boundary.
-        # Stated explicitly because they are what every other report of this
-        # measurement reads, and a reader has to be able to see that they are
-        # one decision rather than two.
         "boundary_frozen": measurement.frozen,
         "dropped_spans": measurement.dropped_spans,
-        # Completion order is not timeline order: a nested span closes first.
         "spans": [
             item.to_payload()
             for item in sorted(measurement.spans, key=lambda span: span.start_offset_us)
@@ -541,25 +421,14 @@ def to_record(
         "observed_at": datetime.now(UTC).isoformat(),
         "facts": measurement.facts,
     }
-    # Promoted from facts because it is identity, not an observation: a stored
-    # measurement is correlated with the rest of its interaction by this value,
-    # and a reader should not have to know which dictionary it lives in. An
-    # operation with no interaction -- an attempt startup -- is its own.
+    # An operation outside any interaction is its own.
     record["interaction_id"] = str(
         measurement.facts.get("interaction_id") or measurement.measurement_id
     )
-    # The run's configured expiry travels with the record because the producer
-    # that delivers it also states the manifest, and a manifest built without
-    # this would have to re-derive an instant that is the experiment's
-    # identity -- the one thing it must not guess at.
     if measurement.run_manifest.expires_at is not None:
         record["run_expires_at"] = measurement.run_manifest.expires_at.isoformat()
     elif measurement.run_manifest.continuous:
         record["run_expires_at"] = None
-    # Which control source rooted this measurement, and -- for a run an
-    # administrator started -- the deployment revision that authorized it. A
-    # reader that has the revision can tell two experiments that reused a run
-    # id apart, and can tell an old sample from one taken after a Stop.
     record["run_source"] = measurement.run_manifest.source
     record["control_revision"] = measurement.control_revision
     if measurement.truncated:

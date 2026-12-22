@@ -1,40 +1,23 @@
 #!/usr/bin/env bash
 #
-# Deploy the control plane, web app and MCP relay to this machine.
+# Deploy the control plane, web app and MCP relay to this machine. Running it
+# twice with the same SHA is a no-op that still proves the stack is healthy.
 #
-# Runs *on* the deployment host. The CI runners are installed on spark2, which
-# is also where this stack lives and is owned by the same user, so the workflow
-# calling this needs no SSH key, no known_hosts secret and no sudo — the whole
-# apparatus the gateway's deploy carries exists because its runners are on a
-# different machine from its target.
+# Usage:  deploy.sh [--phase prepare|prepare-database|activate|abandon] <sha>
 #
-# Idempotent: running it twice with the same SHA is a no-op that still proves
-# the stack is healthy.
-#
-# Usage:  deploy.sh [--phase prepare|prepare-database|activate] <sha>
-#
-# With no `--phase` this runs all three in order.
-#
-# The phases exist because the release design sequences them across two
-# machines (#270): both sides prepare, *then* this side prepares the database,
-# *then* the runner host publishes its generation, and only then does this side
-# activate. A deployer that can only invoke the whole script cannot express that
-# order — and cannot get it by running the whole script first, which would
-# switch public services ahead of the host.
+# With no `--phase` it runs the first three in order. They are separate because
+# a release interleaves them with the runner host's: both sides prepare, this
+# side prepares the database, the host publishes its generation, and only then
+# does this side activate.
 #
 #   prepare           build or pull the images. Replaces nothing.
-#   prepare-database  start Postgres, migrate, and on a cold machine start
-#                     the API and MCP relay the host's readiness probe needs.
-#                     Migrations stay backwards-compatible with the API that is
-#                     still running, and starting a service nothing is running
-#                     replaces nothing, so this phase too replaces nothing.
+#   prepare-database  start Postgres, migrate, and on a cold machine start the
+#                     API and MCP relay the host's readiness probe needs. The
+#                     running API must work with the new schema.
 #   activate          the compatibility fence, the stack, the health checks and
 #                     the record of what is deployed.
-#   abandon           stop what this deployment started and never activated, and
-#                     nothing else. For the deployer whose *other* machine
-#                     failed: with no activation to run, the services this
-#                     deployment brought up for the host's readiness probe would
-#                     otherwise stay up with nothing to serve.
+#   abandon           stop what this deployment started and never activated, for
+#                     when the other machine failed.
 #
 #   SOURCE_REPO   a local clone holding <sha> (default: $GITHUB_WORKSPACE)
 #   DEPLOY_ROOT   where the deployed checkout lives (default /srv/freeinference-cloud-agent)
@@ -64,9 +47,7 @@ case "${PHASE}" in
   all|prepare|prepare-database|activate|abandon) ;;
   *) printf '[deploy] ERROR: unknown phase %s; expected prepare, prepare-database, activate, abandon\n' "${PHASE}" >&2; exit 1 ;;
 esac
-# Every phase runs the same setup below — the mode check, the checkout or the
-# artifact environment, the Compose helper — because each is a separate process
-# and none of it is a change to the deployment.
+# Each phase is a separate process, so the setup below runs in all of them.
 runs_phase() { [ "${PHASE}" = all ] || [ "${PHASE}" = "$1" ]; }
 
 SHA="${1:-${DEPLOY_SHA:-}}"
@@ -77,7 +58,7 @@ COMPOSE_FILE="deploy/control-plane/docker-compose.yml"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-180}"
 SHARED_READY_TIMEOUT="${SHARED_READY_TIMEOUT:-900}"
 DEPLOY_PROTOCOL="shared-live-exact-sha-v4"
-# Candidate recipe capability consumed by downstream deployment orchestration.
+# Read by deployment orchestrators, which refuse a recipe without it:
 # AGENT_DEPLOY_DRAIN_FENCE_V2
 
 log() { printf '[deploy] %s\n' "$*"; }
@@ -94,8 +75,6 @@ esac
   || die "SHARED_READY_TIMEOUT must be a positive integer (got '${SHARED_READY_TIMEOUT}')"
 
 cd "${DEPLOY_ROOT}" 2>/dev/null || die "${DEPLOY_ROOT} does not exist"
-# A .env is optional. It holds only the overrides this deployment chose; the
-# keys live in their own volume (see the `keys` service).
 
 if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
   source "$SCRIPT_DIR/../release/artifact_env.sh"
@@ -106,17 +85,11 @@ if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
   log "previous: ${PREVIOUS}"
   log "target:   ${SHA}"
 else
-  # `git reset --hard` against a directory that is not a checkout silently does
-  # nothing useful. Fail rather than deploy something that is not what the
-  # caller asked for.
   git rev-parse --git-dir >/dev/null 2>&1 \
     || die "${DEPLOY_ROOT} is not the git checkout required by AGENT_DEPLOY_MODE=source"
 
-  # The reason this check exists is #29: four files that only ever existed on this
-  # host were found by diffing it against dev, and a rebuild would have reverted
-  # both of the fixes in them without a word. `git reset --hard` overwrites
-  # modified tracked files. Untracked files (.env, .deployed-sha) it leaves alone,
-  # which is why they are not in this check.
+  # `git reset --hard` would silently destroy a fix made only on this host
+  # (#29). Untracked files (.env, .deployed-sha) survive it.
   DIRTY="$(git status --porcelain --untracked-files=no)"
   if [ -n "${DIRTY}" ]; then
     printf '[deploy] local modifications in %s:\n%s\n' "${DEPLOY_ROOT}" "${DIRTY}" >&2
@@ -130,12 +103,8 @@ else
   log "previous: ${PREVIOUS}"
   log "target:   ${SHA}"
 
-  # Fetched from a clone on this machine rather than from GitHub. The runner's
-  # workspace is already a full checkout of exactly this commit, authenticated by
-  # the job's own token, and it is on the same disk — so the deployment host needs
-  # no credential of its own for a private repository. A deploy key here would be
-  # a standing secret on the box, existing only to re-download something already
-  # present a few directories away.
+  # From the runner's own checkout on this machine, so the host needs no deploy
+  # key.
   [ -n "${SOURCE_REPO}" ] \
     || die "no SOURCE_REPO and no GITHUB_WORKSPACE — point SOURCE_REPO at a local clone holding ${SHA}"
   [ -d "${SOURCE_REPO}/.git" ] || [ -f "${SOURCE_REPO}/.git" ] \
@@ -157,7 +126,7 @@ else
   log "checkout now at ${NOW}"
 fi
 
-# Read one value from the deployment's persistent, untracked .env, if it has one.
+# One value from the deployment's untracked .env.
 from_env() {
   local value
   if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
@@ -174,23 +143,20 @@ from_env() {
   printf '%s' "$value"
 }
 
-# The target API uses the same exact generation as the deployment waiter when
-# deciding whether a replica may materialize a new retained group. Export it
-# for every Compose invocation, including a bounded cold-start bootstrap.
+# The API compares it with the host's generation. Exported for every Compose
+# call, the cold-start bootstrap included.
 AGENT_DEPLOYMENT_SHA="${SHA}"
 export AGENT_DEPLOYMENT_SHA
 
-# Server setup needs the physical node's address, not the API container's
-# hostname or the public reverse proxy. Respect a deployment-specific SSH alias.
+# Server setup needs the machine's address, not the container's hostname or the
+# public proxy.
 AGENT_CONTROL_PLANE_SSH_HOST="${AGENT_CONTROL_PLANE_SSH_HOST:-$(from_env AGENT_CONTROL_PLANE_SSH_HOST)}"
 AGENT_CONTROL_PLANE_SSH_HOST="${AGENT_CONTROL_PLANE_SSH_HOST:-$(hostname -f 2>/dev/null || hostname)}"
 export AGENT_CONTROL_PLANE_SSH_HOST
 
-# A private override is deployment state, not release content. Require an
-# absolute, readable regular file so changing directory or checking out a new
-# source revision cannot silently retarget it. Keeping this one explicit hook
-# on the control-plane deployer also prevents host deployments from inheriting
-# credentials intended only for the trusted API process.
+# Deployment state, not release content: an absolute path, so a new checkout
+# cannot retarget it, and only here, so host deployments never inherit
+# credentials meant for the API.
 AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE="$(from_env AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE)"
 if [[ -n "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}" ]]; then
   [[ "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}" = /* ]] \
@@ -223,35 +189,16 @@ compose() {
   fi
 }
 
-# Build with the daemon's own builder, never one that another job on this
-# machine installed, made current, and will delete again.
-#
-# The runners, this deployment and any operator shell here share one `$HOME`,
-# and `docker buildx` keeps which builder is *current* under it.
-# `docker/setup-buildx-action` points that at a per-job builder and removes the
-# builder in its post step, with no way to know who else was building through
-# it. On 2026-09-11 a concurrent image-verify cell did exactly that four
-# seconds into this script's build, and the deploy died with `target migrate:
-# failed to receive status`, `Unavailable`, `graceful_stop`, EOF. No retry of
-# this script makes that safe; only not sharing the builder does.
-#
-# A config directory of our own makes the collision impossible instead of
-# unlikely: nothing else reads or writes it, so the current builder here is
-# always the built-in one. It also costs nothing to keep — no builder container
-# to create, retain or garbage-collect — and the build cache stays in the
-# daemon, where the next deploy can reuse it.
+# CI jobs on this machine share $HOME, where buildx keeps the current builder,
+# and setup-buildx-action deletes the builder it made current. A build here
+# would die with it, so use a config directory of our own, whose builder is
+# always the daemon's.
 export BUILDX_CONFIG="${DEPLOY_ROOT}/.buildx"
 
-# The deployment keys are not this script's business: the Compose `keys`
-# service stores, keeps or generates them in the agent-keys volume before
-# anything that needs one starts, and refuses to invent one where data may
-# depend on it (apps/backend/cloud_agent/deployment/deployment_keys.py). A
-# value this deployment's .env sets is stored there on the next start.
+# The deployment keys belong to the Compose `keys` service
+# (apps/backend/cloud_agent/deployment/deployment_keys.py).
 
-# Ports come from .env when set; these defaults match the compose file.  The
-# control-plane port is needed before the compatibility fence only on a true
-# cold start, where there is no old API through which the newly deployed host
-# can publish its post-deploy heartbeat.
+# These defaults match the compose file.
 CP_PORT="$(from_env AGENT_CONTROL_PLANE_PORT)"; CP_PORT="${CP_PORT:-8000}"
 MCP_PORT="$(from_env AGENT_MCP_RELAY_PORT)"; MCP_PORT="${MCP_PORT:-8001}"
 WEB_PORT="$(from_env AGENT_WEB_PORT)";          WEB_PORT="${WEB_PORT:-3002}"
@@ -274,12 +221,8 @@ wait_for() {
   die "${name} health check timed out after ${HEALTH_TIMEOUT}s (deployed ${SHA}, previous ${PREVIOUS})"
 }
 
-# A normal rolling deployment keeps the old API and MCP relay alive until the
-# target host is proved. After `compose down` either service may independently
-# be absent: the host needs the API for its fresh heartbeat and both sandbox
-# relays for its exact-SHA probe. Track the services this invocation starts so
-# a failed deploy restores the *actual* prior state instead of stopping a
-# healthy service that happened to survive.
+# The services this deployment started because they were not running, so a
+# failure stops exactly those and restores the state it found.
 BOOTSTRAP_RECORD=".bootstrapped-services"
 BOOTSTRAP_SERVICES=()
 cleanup_failed_bootstrap() {
@@ -292,17 +235,7 @@ cleanup_failed_bootstrap() {
 }
 trap cleanup_failed_bootstrap EXIT
 
-# Give up on this deployment and undo only what it started.
-#
-# The record is the whole of it: it names the services this deployment brought
-# up because nothing was running, which is exactly the set that may be stopped.
-# A service that was already serving when this deployment began is not in it and
-# is not touched — undoing a deployment must not take down the one it failed to
-# replace.
-#
-# For the case a deployer has and this script did not: the host failed, so there
-# is no activation to run, and the only code that ever cleaned these up lived
-# inside the activation.
+# For a deployer whose host failed: undo only what this deployment started.
 abandon_bootstrap() {
   local started=()
   if [ -f "${BOOTSTRAP_RECORD}" ]; then
@@ -332,58 +265,32 @@ if runs_phase prepare; then
     compose pull
   else
     log "building images"
-    # `--provenance=false` keeps a rebuild of an unchanged image the image Compose
-    # already has. Buildx regenerates the provenance attestation on every build, so
-    # its manifest *index* changes even when every layer is cached; a daemon using
-    # the containerd image store identifies an image by that index, and Compose then
-    # replaces every container it just rebuilt. This machine still uses the classic
-    # store, where the identity is the config digest and the churn is invisible —
-    # but the flag costs nothing here and the host's stack is not so lucky.
-    # Artifact mode pulls a published digest and never builds at all.
+    # Without the flag, buildx regenerates the attestation on every build, and
+    # on the containerd image store Compose then replaces every container for an
+    # unchanged image.
     compose build --provenance=false
   fi
 fi
 
-# Readiness itself uses the agent-owned database. Bring up only that durable
-# dependency and migrate it before evaluating the host fence. This ordering is
-# required on a cold machine (and after `compose down`): `compose run --no-deps`
-# cannot discover a Postgres container that does not exist, while putting the
-# full `compose up` first would replace the API before compatibility was proved.
-# Migrations shipped here must therefore remain backwards-compatible with the
-# still-running API for the duration of this rolling-deploy window.
+# Only the database, migrated before the fence: `compose run --no-deps` cannot
+# find a Postgres container that does not exist, and a full `up` would replace
+# the API before compatibility is proved.
 if runs_phase prepare-database; then
   log "starting deployment database"
-  # `--wait` makes the healthcheck above an executable ordering guarantee. A
-  # plain detached `up` returns as soon as the container has started, which can
-  # still let Alembic race Postgres initialization on a fresh volume.
+  # `--wait`, or Alembic races Postgres initialization on a fresh volume.
   compose up -d --wait --wait-timeout "${HEALTH_TIMEOUT}" postgres
   log "migrating deployment database"
   compose run --rm --no-deps migrate
 
 fi
 
-# Heartbeats are HTTP calls to the control plane, not direct database writes.
-# Preserve the old API on an ordinary rolling deploy. Only when no API container
-# is running may this target generation be started early, so a host coming up in
-# parallel can enroll and heartbeat and release the compatibility fence. There is
-# no older service to replace in that branch; user work stays queued until an
-# eligible host appears.
-#
-# **Called by both phases, and idempotent.** The database phase runs it so a cold
-# machine has listeners before the host replaces its runners — the design's
-# constraint 6, and the deadlock the phase split first introduced. Activation
-# runs it again because a *previous* activation may have failed and the trap
-# below may have stopped exactly these services: review found that a retry then
-# went straight to a fence which requires a heartbeat newer than the check, with
-# no API running to accept one. The transient failure was gone and the retry
-# still timed out.
-#
-# **The record only grows.** It names the services this deployment started, and
-# it is what lets a failure stop those and not a service that was already
-# serving. Finding them running is not a reason to forget them — they may be
-# running *because* an earlier phase of this same deployment started them, which
-# is what a repeated `prepare-database` does. Only the gate and the cleanup
-# clear it.
+# When no API is running, start the target's early so the host can enroll,
+# heartbeat and release the fence; an API that is running stays.
+# Both phases call this. Activation repeats it because an earlier failed one may
+# have stopped these services, and the fence needs an API to accept a new
+# heartbeat.
+# The record only grows until the gate or the cleanup clears it: finding a
+# service running may mean an earlier phase of this deployment started it.
 ensure_bootstrap_listeners() {
   if [ "${#BOOTSTRAP_SERVICES[@]}" -eq 0 ] && [ -f "${BOOTSTRAP_RECORD}" ]; then
     while IFS= read -r bootstrapped; do
@@ -393,10 +300,8 @@ ensure_bootstrap_listeners() {
       || log "this deployment already started: ${BOOTSTRAP_SERVICES[*]}"
   fi
 
-  # Spelled out rather than looped: `tests/unit/test_control_plane_deploy.py`
-  # matches these two probes by their exact text in its fake `docker`, and a
-  # fence in this script is worth more as a line somebody can grep for than as
-  # two iterations of a loop.
+  # Spelled out because tests/unit/test_control_plane_deploy.py matches these
+  # two probes by their exact text.
   local missing=()
   RUNNING_CONTROL_ID="$(compose ps --status running -q control-plane 2>/dev/null || true)"
   RUNNING_MCP_ID="$(compose ps --status running -q mcp-relay 2>/dev/null || true)"
@@ -410,12 +315,9 @@ ensure_bootstrap_listeners() {
   fi
   if [ "${#missing[@]}" -gt 0 ]; then
     log "starting missing target services for parallel host readiness: ${missing[*]}"
-    # Host readiness probes the MCP relay and the API. Starting only the API on
-    # a clean machine, or assuming MCP is running merely because the API is,
-    # deadlocks deployment: the host cannot publish its exact-SHA marker while
-    # the full compose up that would start the missing service is fenced on that
-    # marker. The MCP app exposes only the scoped relay surface and both services
-    # are loopback-bound; browser-facing web remains stopped until the gate.
+    # The host's readiness probes both, and the full `up` that would start them
+    # waits for that readiness. Both are loopback-bound; web stays down until
+    # the gate.
     compose up -d --no-deps "${BOOTSTRAP_SERVICES[@]}"
     printf '%s\n' "${BOOTSTRAP_SERVICES[@]}" > "${BOOTSTRAP_RECORD}"
     if [ -z "${RUNNING_CONTROL_ID}" ]; then
@@ -427,11 +329,8 @@ ensure_bootstrap_listeners() {
   fi
 }
 
-# The database phase ends with the listeners a cold machine needs, and the
-# probes above therefore run after the migration exactly as they did when
-# this script was one pass. A second guard rather than a call inside the block:
-# a function defined above `compose build` would put its text before every fence
-# this repository pins by position.
+# After the migration. A second guard rather than a call in the block above,
+# because tests pin the order of this script's text.
 if runs_phase prepare-database; then
   ensure_bootstrap_listeners
 fi
@@ -441,16 +340,11 @@ if ! runs_phase activate; then
   exit 0
 fi
 
-# The retained/shared-live topology is the only executable path, so there is
-# no old control-plane/runner protocol to fall back to during a rolling
-# deployment. The host and control jobs start in parallel. The host publishes
-# the exact target SHA only after its runners, sandbox manager, tunnel and Docker data
-# root pass their local checks; this reverse probe then waits for that fact and
-# proves the control plane can dial every eligible sandbox manager before replacing live
-# API containers. It is a compatibility fence, not a feature switch.
-# Adopt what an earlier phase of this deployment started, and restore anything a
-# previous attempt's cleanup stopped. Both before the fence, because the fence
-# wants a heartbeat that only a running API can accept.
+# The host publishes the target SHA once its local checks pass. This waits for
+# that and proves the control plane can dial every eligible sandbox manager
+# before replacing the live API.
+# First restore what an earlier phase started or a failed attempt stopped: the
+# fence needs an API that accepts heartbeats.
 ensure_bootstrap_listeners
 
 log "waiting for target ${SHA} host readiness and reverse sandbox_manager probes"
@@ -469,16 +363,11 @@ WATCH_READINESS=1 compose run --rm --no-deps ${READINESS_ARGS[@]+"${READINESS_AR
     --expected-deployment-sha "${SHA}" \
     ${READINESS_MODE_ARGS[@]+"${READINESS_MODE_ARGS[@]}"}
 
-# The compatibility gate passed, so any bootstrap peers are now part of the
-# desired target stack rather than temporary readiness aids. A later full-stack
-# startup/health failure must not stop API/MCP selectively while leaving web or
-# another replacement service running.
+# The gate passed: these now belong to the target stack, and a later failure
+# must not stop them alone.
 BOOTSTRAP_SERVICES=()
 rm -f "${BOOTSTRAP_RECORD}"
 
-# `up -d` with no service list brings the whole stack to the file's desired
-# state, which is what makes this idempotent. Compose may run the idempotent
-# migration service again; the API still waits on its successful completion.
 log "starting"
 # Keep the original activation time when retrying an already healthy release.
 if [[ "$(cat .deployed-sha 2>/dev/null || true)" == "${SHA}" && -s .deployed-at ]]; then
@@ -497,9 +386,7 @@ if grep -qx edge <<<"${ACTIVE_SERVICES}"; then
   wait_for "edge API route" "http://127.0.0.1:${EDGE_PORT}/api/healthz"
 fi
 
-# Written last and only on success: these files are what an operator reads to
-# answer "what is actually running here", and a value written before the health
-# check would answer it wrongly for every failed deploy.
+# Last and only on success: operators read these to see what is running.
 printf '%s\n' "${SHA}" > .deployed-sha
 printf '%s\n' "${AGENT_WEB_DEPLOYED_AT}" > .deployed-at
 log "deployed ${SHA} (was ${PREVIOUS})"

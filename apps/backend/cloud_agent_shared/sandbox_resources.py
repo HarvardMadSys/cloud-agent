@@ -8,13 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, Valid
 
 
 class SandboxResourceSample(BaseModel):
-    """One Docker container reading, with rates over its preceding sample interval.
-
-    Null counters mean Docker did not measure them. CPU is expressed in cores,
-    so one fully occupied CPU reports ``1.0`` regardless of the host's size.
-    Network and block I/O byte counters are cumulative Docker counters; their
-    rates, and CPU, describe the interval between two usable observations.
-    """
+    """One Docker container reading, with CPU in cores and rates over the preceding interval."""
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 

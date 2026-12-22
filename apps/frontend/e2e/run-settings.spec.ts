@@ -1,12 +1,7 @@
 import { type Page } from '@playwright/test';
 import { agentConfig, offers } from './modelConnectionFixtures';
+import { state } from './fixture';
 import { expect, test } from './network-change';
-
-// New task's run settings: one panel under the composer holds the agents as
-// a list, the models beside them as one list to search, and the reasoning
-// level as segments under both, with nothing in it opening a layer of its own. A model is two
-// clicks away, the keyboard reaches every choice, and Escape hands focus
-// back to the chip. The fixture serves every API response.
 
 const LAPTOP = { width: 1084, height: 685 };
 const PHONE = { width: 404, height: 685 };
@@ -23,11 +18,9 @@ const MODELS = [
   'minimax-m3',
 ];
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const offered = offers(Object.fromEntries(MODELS.map((model) => [model, ['claude-code']])));
-  // One model whose provider declares its levels, so Reasoning has segments.
   offered.model_efforts['model-a'] = {
     'claude-code': { status: 'supported', levels: ['low', 'high'], reason: 'not_read' },
   };
@@ -60,9 +53,9 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-  expect(state.creates).toEqual([]);
+  const seen = await state(request);
+  expect(seen.unknown).toEqual([]);
+  expect(seen.creates).toEqual([]);
 });
 
 async function arrive(page: Page) {
@@ -90,9 +83,6 @@ for (const [name, viewport] of [
     );
     const models = panel.getByRole('listbox', { name: 'Model', exact: true });
     const reasoning = panel.getByRole('radiogroup', { name: 'Reasoning', exact: true });
-    // On a laptop the agents on the left and the models beside them; on a
-    // phone the agents in one row over the models, which keep the panel's
-    // width. The level is under both; all inside the panel.
     const parts = ['agent', 'model', 'reasoning'].map((name) =>
       panel.locator(`[data-run-setting="${name}"]`),
     );
@@ -106,28 +96,22 @@ for (const [name, viewport] of [
     if (viewport === LAPTOP) {
       expect(boxes[0]!.x + boxes[0]!.width).toBeLessThanOrEqual(boxes[1]!.x + 0.5);
       expect(Math.abs(boxes[0]!.y - boxes[1]!.y)).toBeLessThan(1);
-      // The models take the wider column, and the panel is under the composer.
       expect(boxes[1]!.width).toBeGreaterThan(boxes[0]!.width);
       expect(Math.abs(outer.y - (composer.y + composer.height) - 8)).toBeLessThan(1);
     } else {
       expect(boxes[0]!.y + boxes[0]!.height).toBeLessThanOrEqual(boxes[1]!.y + 0.5);
       expect(Math.abs(boxes[1]!.width - outer.width)).toBeLessThan(3);
-      // One row of agents, however many.
       expect(boxes[0]!.height).toBeLessThanOrEqual(64);
     }
     expect(boxes[0]!.y + boxes[0]!.height).toBeLessThanOrEqual(boxes[2]!.y + 0.5);
     expect(boxes[1]!.y + boxes[1]!.height).toBeLessThanOrEqual(boxes[2]!.y + 0.5);
     await expect(reasoning).toBeInViewport({ ratio: 1 });
-    // The list keeps room for several models, and scrolls inside itself.
     expect(boxes[1]!.height).toBeGreaterThanOrEqual(160);
     await expect(models.getByRole('option')).toHaveCount(MODELS.length + 1);
-    // Nothing in the panel opens a layer over it.
     await expect(panel.locator('[aria-haspopup]')).toHaveCount(0);
     await expect(panel.getByRole('searchbox')).toHaveCount(0);
     await expect(panel.getByRole('combobox', { name: 'Search…' })).toBeVisible();
 
-    // Each source's label is in sentence case; a plan's says its state, and how
-    // its sign-in works on hover.
     const plan = models.getByRole('group', { name: 'Your Claude plan' });
     const label = plan.locator('[role="presentation"]');
     await expect(label).toHaveText('Your Claude plan· Sign in to use');
@@ -186,11 +170,9 @@ test('a model is two clicks away, and the panel stays for the next choice', asyn
   await panel.getByRole('option', { name: 'model-c', exact: true }).click();
   await expect(chip).toHaveAccessibleDescription(/^Claude Code · model-c · Auto$/);
   await expect(panel).toBeVisible();
-  // model-c declares no levels, so Auto is the only one offered.
   await expect(panel.getByRole('radiogroup', { name: 'Reasoning' }).getByRole('radio')).toHaveCount(
     1,
   );
-  // A press on text that is not a control leaves the panel open.
   await panel.locator('[data-run-setting="reasoning"] span[aria-hidden]').click();
   await expect(panel).toBeVisible();
   await panel.getByRole('option', { name: 'model-a', exact: true }).click();
@@ -212,7 +194,6 @@ test('the keyboard searches, moves and chooses in the list, and Escape hands foc
   await page.keyboard.press('Enter');
   const panel = page.getByRole('dialog', { name: CHIP });
   const models = panel.getByRole('listbox', { name: 'Model', exact: true });
-  // A long list opens on its search field, which names the highlight.
   const search = panel.getByRole('combobox', { name: 'Search…' });
   await expect(search).toBeFocused();
   await expect(models).not.toHaveAttribute('aria-activedescendant');
@@ -225,14 +206,12 @@ test('the keyboard searches, moves and chooses in the list, and Escape hands foc
   const next = await panel.getByRole('option', { name: 'model-b', exact: true }).getAttribute('id');
   expect(await active()).toBe(next);
 
-  // Typing searches, and Enter takes the first that fits.
   await page.keyboard.type('kim');
   await expect(search).toHaveValue('kim');
   await expect(models.getByRole('option')).toHaveText(['kimi-k2.7']);
   await page.keyboard.press('Enter');
   await expect(chip).toHaveAccessibleDescription(/^Claude Code · kimi-k2\.7 · Auto$/);
 
-  // The arrow keys move between agents without choosing one; Space chooses.
   await page.keyboard.press('Shift+Tab');
   const claude = panel.getByRole('radio', { name: 'Claude Code', exact: true });
   const codex = panel.getByRole('radio', { name: 'Codex', exact: true });

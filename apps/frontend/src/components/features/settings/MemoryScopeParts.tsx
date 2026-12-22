@@ -1,10 +1,5 @@
 'use client';
 
-// The pieces of a memory scope's panel that hold no scope of their own: the
-// group before the scope is read, the row for a new memory, the question
-// before clearing, and one saved memory with its editor and its question
-// before deleting.
-
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useId, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
@@ -15,23 +10,20 @@ import { SettingsGroup, SettingsRow } from './layout';
 
 const CONTENT_LIMIT = 240;
 
-// A control is marked aria-disabled while a change is sent, not disabled: a
-// browser takes focus from a disabled control, and that is often the one just
-// pressed. A press then does nothing. It looks as a disabled one would.
+// Controls are aria-disabled, not disabled, while a change is sent, so the one just pressed keeps
+// focus.
 export const BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
-// Buttons in a row: compact with a mouse, a full target under a finger.
+// Compact with a mouse, a full target under a finger.
 export const ROW_BUTTON = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
 const ROW_ICON_BUTTON = `${ROW_BUTTON} min-w-8 [@media(pointer:coarse)]:min-w-11`;
 
-/** Who wrote a memory, as the owner reads it under the memory. */
 const ORIGIN_LABEL: Record<AgentMemory['origin'], TranslationKey> = {
   agent: 'settings.memory.originAgent',
   manual: 'settings.memory.originManual',
   native: 'settings.memory.originNative',
 };
 
-/** The group before the scope is read: that it is loading, or that it failed. */
 export function ScopeUnread({
   failed,
   pending,
@@ -68,7 +60,7 @@ export function ScopeUnread({
   );
 }
 
-/** The group's last row: a field for a new memory, and Add. It keeps its draft until saved. */
+/** Keeps its draft until saved. */
 export function AddMemoryForm({
   id,
   pending,
@@ -90,9 +82,8 @@ export function AddMemoryForm({
         if (!content || pending) return;
         const form = event.currentTarget;
         if (await onAdd(content)) setDraft('');
-        // Add is disabled while the memory is sent, and a browser takes focus
-        // from it: give focus back to the field, for the next memory or to
-        // correct a refused one, unless the owner has moved on meanwhile.
+        // The browser took focus from the disabled Add: give it back to the field, unless the owner
+        // has moved on.
         const active = document.activeElement;
         if (!active || active === document.body || form.contains(active)) {
           field.current?.focus();
@@ -102,8 +93,7 @@ export function AddMemoryForm({
       <label htmlFor={id} className="sr-only">
         {t('settings.memory.addLabel')}
       </label>
-      {/* Read-only, not disabled, while a memory is sent: a disabled field
-          loses focus, and what the owner types next with it. */}
+      {/* Read-only, not disabled: a disabled field loses focus and what is typed next. */}
       <input
         ref={field}
         id={id}
@@ -125,7 +115,7 @@ export function AddMemoryForm({
   );
 }
 
-/** Asks before every memory of the scope is cleared, under the group. */
+/** Asks before every memory of the scope is cleared. */
 export function ClearConfirm({
   title,
   pending,
@@ -166,7 +156,7 @@ export function ClearConfirm({
   );
 }
 
-/** One saved memory: its text, who wrote it, and its editor or the question before deleting. */
+/** One saved memory, with its editor or the question before deleting. */
 export function MemoryRow({
   memory,
   pending,

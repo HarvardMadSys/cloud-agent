@@ -10,7 +10,7 @@ import { variableCount } from './EnvironmentStatus';
 import { kindOptions, VariableEditor } from './VariableEditor';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-/** A variable a .env import would add or replace, as its preview lists it. */
+/** A variable a .env import would add or replace. */
 export type ImportPreview = {
   name: string;
   operation: string;
@@ -18,10 +18,6 @@ export type ImportPreview = {
   secret_allowed: boolean;
 };
 
-/**
- * The environment dialog's Variables tab: the variables, what a team
- * environment does with secrets and globals, and an import from a .env file.
- */
 export function VariablesTab({
   value,
   globals,
@@ -44,9 +40,7 @@ export function VariablesTab({
 }: {
   value: EnvironmentConfig;
   globals: EnvironmentConfig;
-  /** Whether these are the owner's global variables. */
   global: boolean;
-  /** The team that owns the environment, if one does. */
   team: EnvironmentTeam | null;
   variables: VariableEdit[];
   changeVariables: (next: VariableEdit[]) => void;
@@ -55,7 +49,6 @@ export function VariablesTab({
   importToggle: RefObject<HTMLButtonElement>;
   importing: boolean;
   setImporting: (importing: boolean) => void;
-  /** The .env text to import. */
   dotenv: string;
   setDotenv: (dotenv: string) => void;
   preview: ImportPreview[] | null;
@@ -71,8 +64,8 @@ export function VariablesTab({
       <VariableEditor
         values={variables}
         onChange={changeVariables}
-        // A team environment uses each member's own globals only at run
-        // time, so yours are not shown as part of it.
+        // A team environment uses each member's own globals only at run time, so yours are not part
+        // of it.
         inherited={global || team ? [] : globals.variables}
       />
       {team ? (
@@ -186,7 +179,6 @@ export function VariablesTab({
                       setDotenv('');
                       setPreview(null);
                       setImporting(false);
-                      // This button closes with the import; its toggle stays.
                       importToggle.current?.focus();
                     })
                   }

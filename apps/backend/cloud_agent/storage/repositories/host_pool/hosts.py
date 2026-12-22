@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.host_pool import (
     HOST_DISABLED,
@@ -13,6 +13,7 @@ from cloud_agent.domain.host_pool import (
     HOST_ONLINE,
     transition_allowed,
 )
+from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.storage._sql.compute_admission import (
     host_compute_admission,
     lock_compute_entry,
@@ -58,21 +59,11 @@ _REMOVAL_WAITS_SQL = (
 )
 
 
-class HostAdminMixin(HostPoolBase):
+class HostAdminMixin(HostPoolBase, HostPoolRepository):
     """Change, drain, remove and forget hosts."""
 
+    @override
     async def set_host_status(self, *, host: str, status: str, force: bool = False) -> str:
-        """Move a host to ``status``, refusing transitions the table forbids.
-
-        Returns ``"ok"``, ``"unknown"``, ``"invalid"`` or ``"fenced"``. The table is consulted
-        inside the transaction that writes, on a locked row: checking it in the
-        caller means an admin draining a host and the reaper marking it offline
-        can both read ``online`` and both write, and the loser's decision is the
-        one that sticks.
-
-        Leaving ``draining`` cancels a pending removal: putting a host back to
-        work is the operator taking that request back.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
                 "SELECT status, drain_fence_active FROM agent_runner_hosts "
@@ -99,6 +90,7 @@ class HostAdminMixin(HostPoolBase):
             )
         return "ok"
 
+    @override
     async def acquire_host_drain_fence(
         self,
         *,
@@ -107,7 +99,6 @@ class HostAdminMixin(HostPoolBase):
         expected_fence_epoch: Any | None,
         fence_token: Any,
     ) -> tuple[str, str | None, Any | None]:
-        """CAS one deployment drain under the host row lock."""
         expected_token = None if expected_fence_token is None else str(expected_fence_token)
         expected_epoch = None if expected_fence_epoch is None else str(expected_fence_epoch)
         requested = str(fence_token)
@@ -148,10 +139,10 @@ class HostAdminMixin(HostPoolBase):
             )
         return "ok", status_before, next_epoch
 
+    @override
     async def release_host_drain_fence(
         self, *, host: str, fence_token: Any
     ) -> tuple[str, Any | None]:
-        """Release only the exact active owner, retaining its idempotency receipt."""
         requested = str(fence_token)
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
@@ -179,22 +170,8 @@ class HostAdminMixin(HostPoolBase):
                 return "ok", next_epoch
             return "ok", current_epoch
 
+    @override
     async def set_host_slots_desired(self, *, host: str, slots: int | None) -> str:
-        """Ask a host to run ``slots`` turns at once, or with ``None`` its default.
-
-        Returns ``"ok"``, ``"unknown"`` or ``"autoscaling_managed"``. Nothing
-        here starts or stops anything: the host reads the value off its next heartbeat answer,
-        serves it as its limit, and reports it back as ``slots_total``. The
-        claim honours the lower of the two from the next poll on, so a number
-        the host has not confirmed admits nothing extra and a lowered one takes
-        effect at once. Turns already running are never touched.
-
-        The value survives heartbeats and re-enrollment on purpose. It is a
-        decision about the named machine, and neither the heartbeat's
-        ``COALESCE`` nor the registration upsert names this column. Bounds are
-        the request schema's business; the column refuses only a non-positive
-        size, which is not a size.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn)
             current = await conn.fetchrow(
@@ -219,25 +196,10 @@ class HostAdminMixin(HostPoolBase):
             )
         return "ok"
 
+    @override
     async def set_runner_host_settings(
         self, *, host: str, changes: Mapping[str, int | None]
     ) -> dict[str, Any] | None:
-        """Set or clear runtime settings for one server, over the global values.
-
-        ``changes`` names only the settings to change, and ``None`` clears one
-        so the global value, or the built-in default, applies again. Settings it does
-        not name keep their values. The host applies the result from its next
-        heartbeat answer.
-
-        Like ``slots_desired``, the values survive heartbeats and
-        re-enrollment: they are a decision about the named machine. Validation
-        is the caller's (``cloud_agent_shared.host_settings``). The row is
-        locked for the read-modify-write, so two admins changing different
-        settings on the same server both land.
-
-        Returns the server's values before the change, or ``None`` for an
-        unknown host.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await conn.fetchrow(
                 "SELECT settings_desired FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
@@ -257,60 +219,10 @@ class HostAdminMixin(HostPoolBase):
             )
         return previous
 
+    @override
     async def remove_host(
         self, *, host: str, force: bool = False, allow_unmoved: bool = False
     ) -> str:
-        """Take a host out of the pool, moving its groups out first when they can.
-
-        Returns ``"ok"``, ``"unknown"``, ``"fenced"``, ``"moving_out"``,
-        ``"draining"``, ``"no_move_target"``, ``"cannot_move"`` or ``"busy"``.
-
-        A stopped group its checkpoint covers moves on revocation. When other
-        groups can move -- checkpoints work, another host would restore them,
-        and each can still stop into a checkpoint (``MOVABLE_GROUP_SQL``) --
-        the host moves to ``draining`` and moves out (``"moving_out"``): it
-        claims nothing, its idle groups stop into checkpoints and are handed
-        over one at a time, and :meth:`finish_host_removals` revokes it once
-        none is left and its last running turn has ended. Nothing running is
-        interrupted. A host still running turns moves out whenever it can,
-        even with no group to stop yet: a turn restoring a group, or one that
-        claimed a covered group before the removal, leaves that group running
-        here once it ends.
-
-        A removal that would leave groups bound to the host needs
-        ``allow_unmoved``: ``"no_move_target"`` when groups could move but no
-        host or checkpoint is there to take them, ``"cannot_move"`` when some
-        never can (``UNMOVABLE_GROUP_SQL``: a stopped group whose checkpoint
-        failed, say). With it, whatever can move still moves first; then a
-        host still holding slots drains (``"draining"``) and is revoked once
-        its running attempts end, and an idle one is revoked now. A group that
-        stops moving during the move, as when its checkpoint fails, holds the
-        removal until the administrator repeats it with ``allow_unmoved``.
-        ``"busy"`` is left for the busy host that cannot drain at all.
-
-        ``force`` ends that work now instead of waiting for it — lease expiry
-        *is* the recovery path, and the revocation brings it forward to now
-        (see ``revoke_host_credentials``): the attempts' worker tokens name no
-        host, so a lease left to run would let the removed machine keep
-        renewing it. A retained activation cannot be replayed safely after its
-        host disappears, so its expiry marks that chat LOST and fails
-        already-queued descendants instead. Covered stopped groups still move.
-
-        A removal deletes the enrollment tokens issued for the host's name
-        (``cancel_enroll_tokens``), when it is requested and again when the
-        host is revoked. Registering upserts and clears a pending removal, so
-        a token left over from before would otherwise cancel a waiting
-        removal, or enrol a removed machine again. A token issued while the
-        removal waits enrols the machine until the removal completes; after
-        that, enrolling it again takes a new one.
-
-        Disabling rather than deleting. The row is what
-        ``agent_attempts.host_id`` points at, and what an operator reads when
-        asking where a job ran; #1158's ``forget`` is still there for the
-        machine that is genuinely gone. Removing or forgetting the host row is
-        administrative bookkeeping; it is not by itself proof that a retained
-        Docker writable layer was deleted.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             # The fence a move-out is decided under, before any row: two hosts
             # removed together cannot each count on the other as a target.
@@ -398,21 +310,8 @@ class HostAdminMixin(HostPoolBase):
             return "moving_out" if moving else "draining"
         return "ok"
 
+    @override
     async def finish_host_removals(self) -> list[str]:
-        """Revoke every host whose requested removal has no running work left.
-
-        The second half of a deferred :meth:`remove_host`. Each host is
-        decided in its own transaction, with the locks taken in the order
-        ``remove_host`` takes them, and its count read again under the row
-        lock: an attempt the reaper is ending at this moment must either be
-        finished first or keep the host for the next pass.
-
-        Each pass then hands on any group of an already revoked host whose
-        checkpoint arrived with a beat still in flight at the revocation
-        (``release_late_covered_sandboxes``).
-
-        Returns the hosts it revoked.
-        """
         removed: list[str] = []
         async with self._pool.acquire() as conn:
             candidates = await conn.fetch(
@@ -456,36 +355,13 @@ class HostAdminMixin(HostPoolBase):
             )
         return removed
 
+    @override
     async def reap_offline_hosts(
         self,
         *,
         interval_seconds: float,
         missed_intervals: int,
     ) -> list[str]:
-        """Mark enrolled hosts that stopped heartbeating as ``offline``.
-
-        Only *enrolled* hosts — ones holding a credential — are candidates.
-        A compute node's placeholder row has none until its machine enrolls:
-        it is waiting for a machine, not missing heartbeats.
-
-        ``COALESCE(last_heartbeat_at, first_seen_at)`` so a machine that
-        registered and then never came up ages out of ``enrolling`` too,
-        instead of sitting there looking like it is mid-setup forever.
-
-        **``draining`` is not a candidate, and that is the point.** Were it
-        one, an operator's drain would undo itself: this pass would move
-        ``draining → offline``, and the next heartbeat ``offline → online``,
-        because a machine returning from a partition is supposed to come back
-        without an operator. A drained host that goes quiet and
-        returns would silently rejoin the claim pool — quietly taking work the
-        operator had just decided it must not take. Drain is an instruction,
-        not an observation, so nothing here overwrites it; ``remove`` is what
-        ends a drained host's life.
-        A released drain receipt survives too: the next rollout finds its
-        predecessor by that token, and the status change rotates the epoch.
-
-        Returns the hosts it changed.
-        """
         deadline = interval_seconds * missed_intervals
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
@@ -502,22 +378,8 @@ class HostAdminMixin(HostPoolBase):
             )
         return [row["host"] for row in rows]
 
+    @override
     async def set_active_runner_host(self, *, host: str | None) -> bool:
-        """Pin new-chat placement to one host, or unpin with ``None``.
-
-        Returns ``False`` when ``host`` names a machine the pool does not know,
-        or one compute admission does not admit — pinning to one would park
-        every chat without a sandbox on a host that may not exist. Existing
-        groups remain on their owning hosts.
-
-        Takes the policy lock exclusively *first*, with the policy row, then the
-        host row it is about to point at. Every writer here uses that order, and
-        the claim holds the policy lock shared, so the paths serialize with no
-        cycle to deadlock on:
-        a claim past its own read finishes before this commits, one that has
-        not reached it waits and then sees this value, and a concurrent removal
-        of the host being pinned cannot slip in between the check and the write.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             await conn.execute("SELECT active_host FROM agent_runner_policy WHERE id FOR UPDATE")
@@ -548,31 +410,8 @@ class HostAdminMixin(HostPoolBase):
             )
             return True
 
+    @override
     async def forget_runner_host(self, *, host: str) -> str:
-        """Drop a host and its enrollment tokens from the pool.
-
-        The removed credential and old enrollment tokens cannot restore it;
-        registering it again requires a freshly issued admin enrollment token.
-
-        Returns ``"deleted"`` or ``"unknown"``; refuses ``"active"``,
-        ``"fenced"``,
-        ``"retained_groups_present"``, ``"resource_bound"``,
-        ``"active_attempts_present"`` and ``"pending_compute_operations"``.
-        A sandbox whose deletion has completed is an audit row: it keeps the
-        host name and does not block forgetting. Nor does a ``cold`` group,
-        which any restore-capable host may claim; it keeps naming this host as
-        the last it ran on until a claim moves it (``HOST_RETAINED_GROUP``).
-        A live or stopped group, or one whose deletion failed or is still in
-        progress, does block. A disabled attached machine without external
-        release capability may be deregistered after dependency checks; this
-        never shuts it down.
-
-        The active-host refusal lives here rather than in the caller because
-        checking there is a read the switch can outrun: the endpoint sees the
-        host idle, an admin pins it, and the delete then removes the row the
-        new-chat placement gate is pointing at — silently unpinning that
-        policy. Same policy row, same order as the switch, so the two serialize.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             active = await conn.fetchval(

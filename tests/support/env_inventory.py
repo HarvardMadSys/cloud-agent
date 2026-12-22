@@ -898,6 +898,7 @@ ENVIRONMENT_COPIES: dict[tuple[str, str], str] = {
 #: names in a way the shell scan's patterns cannot see, by function name (the
 #: deploy scripts source the file that defines them), and why.
 SHELL_HELPERS: dict[str, str] = {
+    "env_or_dotenv": "deploy/host/sandbox_host.sh: looks the name up in the same environment",
     "artifact_env_value": (
         "deploy/release/artifact_env.sh: looks the name up in the Compose environment "
         "rendered for an artifact deployment (.env plus the process environment)"

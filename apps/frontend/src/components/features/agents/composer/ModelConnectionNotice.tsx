@@ -6,24 +6,14 @@ import type { ModelSignInOffer } from '@/lib/api/modelConnections';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { ModelConnectionsLink } from '@/components/features/settings/ModelConnectionsLink';
 import { ModelSignInButton } from '@/components/features/settings/ModelSignInButton';
-import { leadingProvidedSource, modelSetupRequired } from './providedModels';
+import { leadingProvidedSource } from './providedModels';
 
-/**
- * Shown while nothing can run until the owner adds a connection of their own;
- * setup is actionable only where the deployment lets owners add one. A model
- * the deployment provides, and this owner can run, is enough: no notice then.
- * Where a provided source exists but offers this owner nothing, the notice
- * names it instead of suggesting a provider. Where the deployment offers a
- * provider to sign in to for a key, that comes first, and adding a connection
- * by hand stays beside it. An owner whose connection could run but is disabled
- * is asked to enable it: they have a connection already.
- */
+/** Shown while nothing can run until the owner adds a connection of their own or enables one. */
 type Translate = ReturnType<typeof useT>;
 
 interface NoticeCopy {
   title: TranslationKey;
   description: string;
-  /** The link to model connections, if this owner can act there. */
   action: TranslationKey | null;
   signIn: ModelSignInOffer | null;
 }
@@ -38,7 +28,6 @@ function noticeCopy(config: AgentConfigApi, t: Translate): NoticeCopy {
     };
   }
   if (config.disabled_model_connections > 0) {
-    // A connection of theirs could run once enabled: no new one is needed.
     return {
       title: 'modelSource.connectionOffTitle',
       description: t('modelSource.connectionOffDescription'),
@@ -65,7 +54,7 @@ function noticeCopy(config: AgentConfigApi, t: Translate): NoticeCopy {
 
 export function ModelConnectionNotice({ config }: { config: AgentConfigApi | null }) {
   const t = useT();
-  if (!config || !modelSetupRequired(config)) return null;
+  if (!config?.model_connection_required) return null;
   const copy = noticeCopy(config, t);
   return (
     <div role="status" className="my-3 min-w-0 space-y-2 rounded-xl border border-border p-4">

@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// A few pages, rendered, name themselves in the browser's tab: the page, then
-// the site. `pageTitles.test.ts` checks that every page does.
+// `pageTitles.test.ts` checks every page.
 
 import { cleanup, render } from '@testing-library/react';
 import type { ReactNode } from 'react';

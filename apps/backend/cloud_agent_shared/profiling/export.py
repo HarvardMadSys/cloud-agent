@@ -18,26 +18,14 @@ logger = logging.getLogger("cloud_agent_shared.operation_profiling")
 
 
 class _Exporter:
-    """Publish records from a bounded background queue.
+    """Log and append records on a daemon thread, so the measured attempt never waits.
 
-    Both destinations move off the attempt thread, not just the file. The
-    record is produced while the sandbox is starting, so anything synchronous
-    here -- a JSONL write, or a log handler that blocks on a slow socket, a
-    full disk or a synchronous shipper -- is charged to the startup latency the
-    profile exists to explain. Logging is not exempt just because it is the
-    established path.
-
-    One daemon thread drains the queue, and it starts only once a live run has
-    a record to export. The queue is bounded: an exporter that cannot keep up
-    drops records and counts them rather than growing without limit or
-    blocking the caller.
+    A full queue drops records and counts them.
     """
 
     def __init__(self, *, maxsize: int = SINK_QUEUE_MAX) -> None:
         self.dropped = 0
-        #: A process that cannot start the thread can still serve traffic. It
-        #: keeps running with the measurement dropped rather than failing the
-        #: startup that asked for it.
+        #: Set when the thread could not start: the process runs on without measurements.
         self.disabled = False
         self._queue: queue.Queue[tuple[str, str | None] | None] = queue.Queue(maxsize=maxsize)
         self._lock = threading.Lock()
@@ -51,10 +39,7 @@ class _Exporter:
         try:
             self._thread.start()
         except Exception as exc:
-            # A thread limit, a fork in a bad state, a sandbox refusing
-            # clone(): none of that is a reason to fail the business call this
-            # measurement exists to observe, and this runs while a prompt has
-            # already been sent.
+            # A thread limit must not fail the work being measured.
             self.disabled = True
             self._closing = True
             logger.warning(
@@ -63,7 +48,7 @@ class _Exporter:
                 exc,
             )
             return
-        atexit.register(self._flush_before_exit)
+        atexit.register(self.close)
 
     def offer(self, line: str, sink: str | None) -> None:
         """Queue one record. Never blocks and never raises."""
@@ -72,8 +57,6 @@ class _Exporter:
                 if self.disabled:
                     self.dropped += 1
                 return
-            # Counted before the item is visible, so the drain thread can never
-            # observe a decrement it did not earn.
             self._pending += 1
         try:
             self._queue.put_nowait((line, sink))
@@ -103,8 +86,6 @@ class _Exporter:
             with open(sink, "a", encoding="utf-8") as handle:
                 handle.write(line + "\n")
         except OSError as exc:
-            # One warning per exporter: a broken path would otherwise log on
-            # every record for the length of the experiment.
             with self._lock:
                 first = not self._warned
                 self._warned = True
@@ -138,10 +119,6 @@ class _Exporter:
         if report:
             logger.warning("operation profiling exporter dropped %d record(s)", dropped)
 
-    def _flush_before_exit(self) -> None:
-        """Best-effort drain at interpreter shutdown, bounded by the timeout."""
-        self.close(timeout=2.0)
-
 
 _EXPORT_LOCK = threading.Lock()
 
@@ -150,13 +127,7 @@ _EXPORTER: _Exporter | None = None
 
 
 def _exporter() -> _Exporter:
-    """Return the process exporter, starting it on the first record.
-
-    A process that cannot start the thread gets one permanently disabled
-    exporter rather than an exception per record: retrying a thread start on
-    every measurement would be its own cost, and the point is that the business
-    path never learns this failed.
-    """
+    """Return the process exporter, starting it on the first record."""
     global _EXPORTER
     with _EXPORT_LOCK:
         if _EXPORTER is None:
@@ -165,19 +136,13 @@ def _exporter() -> _Exporter:
 
 
 def _emit(record: dict[str, Any]) -> None:
-    """Hand one finished record to the export thread.
-
-    Nothing here touches a destination: logging blocks just as a file write
-    does, and both would otherwise land inside the startup being measured.
-    """
+    """Hand one finished record to the export thread; a failure never reaches the caller."""
     try:
         line = json.dumps(record, separators=(",", ":"), default=str)
     except (TypeError, ValueError):  # pragma: no cover - facts are bounded already
         logger.warning("operation profiling could not serialize a measurement")
         return
     sink = (os.environ.get(ENV_PROFILING_SINK) or "").strip() or None
-    # Never on the attempt thread: see _Exporter. A measurement that cannot be
-    # exported is dropped; it is never allowed to fail the work it observed.
     try:
         _exporter().offer(line, sink)
     except Exception as exc:  # pragma: no cover - guarded in _Exporter too

@@ -1,8 +1,3 @@
-// Settings: the settings navigation, the headings of its pages, and the
-// pages for the profile, keyboard shortcuts, memory, project memory,
-// notifications, appearance, language and Getting started. The Usage and
-// Task list pages are in `./usage.ts` and `./taskList.ts`.
-
 export const settingsEn = {
   'settings.navigation': 'Settings',
   'settings.general': 'General',
@@ -22,8 +17,6 @@ export const settingsEn = {
   'settings.integrationsDescription':
     'Connect your source control accounts and manage repository access.',
   'settings.environments': 'Environments',
-  'settings.environmentsDescription':
-    'Manage repository environments, setup scripts, and personal variables.',
   'settings.helpDescription':
     'Connect a model and a repository, prepare its environment, and start your first task.',
   'settings.helpEnvironment': 'Optional: set up a repository environment',
@@ -156,10 +149,6 @@ export const settingsEn = {
   'settings.notifications.browser': 'Browser notifications',
   'settings.notifications.description':
     'Get browser notifications when an agent asks a question or finishes a run. Keep the app open to receive them.',
-  'settings.notifications.enable': 'Enable notifications',
-  'settings.notifications.enabling': 'Enabling…',
-  'settings.notifications.disable': 'Disable notifications',
-  'settings.notifications.events': 'Notify me about',
   'settings.notifications.questions': 'Agent questions',
   'settings.notifications.turns': 'Finished runs',
   'settings.notifications.enabled': 'Browser notifications are enabled for this account.',
@@ -178,7 +167,6 @@ export const settingsEn = {
 
   'settings.language.title': 'Language',
 
-  'settings.gettingStarted.about': 'What is getting started?',
   'settings.gettingStarted.help': 'Takes you from connecting a model to your first task.',
   'settings.gettingStarted.show': 'Show again',
   'settings.gettingStarted.shown': 'Shown',

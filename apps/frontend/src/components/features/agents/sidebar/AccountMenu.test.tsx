@@ -163,13 +163,11 @@ describe('account menu', () => {
     fireEvent.click(trigger);
     const menu = screen.getByRole('menu', { name: 'Account menu' });
     expect(within(menu).getByText('ada@example.com')).toBeInTheDocument();
-    // A name saved in My settings comes first, here as on the Account page.
     act(() => announceProfileSaved({ ...PROFILE, last_name: '', revision: 2 }));
     expect(screen.getByRole('button', { name: 'Account menu: Ada' })).toBeInTheDocument();
   });
 
   it('names an account without an email or a name by the name it signs in with', async () => {
-    // A login-name or phone account: its profile has neither.
     auth.user = { id: 'ada', identity: { label: 'ada-lab' } };
     vi.mocked(getUserProfile).mockResolvedValue({
       ...PROFILE,
@@ -397,7 +395,6 @@ describe('account menu', () => {
     const panel = screen.getByRole('menu', { name: 'Appearance' });
     expect(document.activeElement).toBe(within(panel).getByRole('menuitemradio', { name: 'Dark' }));
 
-    // Passing over another parent opens it without taking the focus.
     const settings = within(menu).getByRole('menuitem', { name: 'My settings' });
     settings.focus();
     fireEvent.pointerEnter(within(menu).getByRole('menuitem', { name: 'Language' }));
@@ -418,7 +415,6 @@ describe('account menu', () => {
     const trigger = await screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
     const menu = screen.getByRole('menu', { name: 'Account menu' });
-    // From Log out, past Switch account, to About above them.
     for (const key of ['End', 'ArrowUp', 'ArrowUp'])
       fireEvent.keyDown(document.activeElement!, { key });
     const about = within(menu).getByRole('menuitem', { name: 'About' });
@@ -454,8 +450,6 @@ describe('account menu sign-out', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
-  // The areas the shell's header once listed. Admin is for an administrator,
-  // as its pages and endpoints are.
   describe('areas and status', () => {
     const admin = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
     const item = (menu: HTMLElement, name: string) =>
@@ -488,8 +482,6 @@ describe('account menu sign-out', () => {
       expect(item(await openMenu(), 'Admin')).not.toBeInTheDocument();
     });
 
-    // `page` on the page an item opens, `true` elsewhere in its area, and
-    // nothing in the other areas: one area is marked, or none on the tasks.
     it.each([
       ['/', null, null],
       ['/job-1', null, null],

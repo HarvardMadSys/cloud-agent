@@ -1,22 +1,9 @@
 name: CI
 
-# One workflow, because release publication hangs off it.
-#
-# This was four — Backend CI, Web CI, Secret Scan, Docker Build — each with its
-# own `paths:` filter. That arrangement cannot produce a trustworthy "this
-# commit is good" signal, which is exactly what publication needs to gate on. A
-# backend-only change does not run Web CI at all, and over the API a workflow
-# that was filtered out is indistinguishable from one that has not started yet:
-# both are simply absent. A publisher reading that has to treat "absent" as
-# "fine", and the first time it is wrong it releases unverified code.
-#
-# Inside one workflow the same condition is a *state*: a job whose paths did not
-# match is `skipped`, which is reported, not missing. `CI Gate` can then assert
-# that every job either succeeded or was skipped, and `publish.yml` hangs off
-# this workflow alone.
-#
-# The path filters keep their meaning — they moved from four `on:` blocks into
-# the `changes` job below, which is also the only place they now have to agree
+# One workflow, because `publish.yml` gates on it: a job whose paths did not
+# match is reported as `skipped`, while a workflow that was filtered out looks
+# like one that has not started. `CI Gate` can then assert that every job
+# succeeded or was skipped.
 # with each other.
 
 on:
@@ -26,42 +13,23 @@ on:
   pull_request:
     branches: [main, dev]
 
-# Pull requests execute unreviewed code: tests, package install hooks and
-# Dockerfiles. Every PR job, from a fork or from a branch of this repository,
-# runs on a disposable GitHub-hosted VM, which a public repository gets without
-# a minute quota. Pushes and manual dispatches prefer the persistent pools:
-# `changes` picks `chameleon` and `image-verify-arm64` when one of their
-# runners is online and the equivalent hosted VM otherwise
-# (.github/actions/runner-pools). The runner and tunnel image cells and Kata
-# qualification use `chameleon` only; the sandbox cell and `mcp` run on hosted
-# VMs for every event (see `artifacts`). PRs keep a read-only token,
-# checkout never persists it, and no PR job receives secrets. A fork can edit
-# this file, so these expressions are not the boundary: the runner-group
-# restrictions in docs/developer/development.md (#464) are, and until they are
-# in place the persistent runners' job-started hook
-# (deploy/ci-runner/job-started.sh) refuses a fork's pull-request jobs.
+# Pull requests run unreviewed code, so every PR job runs on a disposable
+# GitHub-hosted VM with a read-only token and no secrets. Pushes and manual
+# dispatches prefer the persistent pools (`changes` picks them,
+# .github/actions/runner-pools). A fork can edit this file, so these expressions
+# are not the boundary: the runner groups are (#464), and until then the
+# runners' job-started hook (deploy/ci-runner/job-started.sh).
 permissions:
   contents: read
 
-# A pull request's new head supersedes the old one, so its run in progress is
-# cancelled. A push never cancels the run in progress: GitHub keeps one more
-# run pending per group and replaces it with each newer push, so a burst of
-# merges still comes down to the run in progress and one for the newest
-# commit; a re-run of an older run takes that pending place too. Cancelling
-# the run in progress released nothing for as long as merges kept arriving:
-# it stopped 78 of the 200 dev runs between 2026-12-01 and 12-11. One stopped
-# at its last step with the Kata check passed, and every run after it failed,
-# so 22 commits waited 13 hours longer.
-#
-# Queued, a job stuck on a broken runner would hold every later push behind
-# it. Every job therefore has a `timeout-minutes` of at least twice its
-# longest run between 2026-12-02 and 12-11, GitHub cancels a job that reaches
-# it, and publish.yml waits for two runs at the largest. No limit covers a job
-# still waiting for a runner, which GitHub fails only after 24 hours; the Kata
-# job and the `chameleon` image cells wait like that while no runner of the
-# pool is online. Every later push selects the same jobs, since the classifier
-# compares it with the newest release, but a push that changes CI itself
-# waits behind that run as well: cancel the waiting run (`gh run cancel`) and
+# A pull request's new head cancels its run in progress. A push never does:
+# GitHub keeps one more run pending per group, so a burst of merges comes down
+# to the run in progress and one for the newest commit, whereas cancelling
+# released nothing while merges kept arriving.
+# A job stuck on a broken runner would then hold every later push, so every job
+# has a `timeout-minutes` of at least twice its longest run, and publish.yml
+# waits for two runs at the largest. No limit covers a job still waiting for a
+# runner: cancel that run by hand (`gh run cancel`).
 # the newest push's run starts.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
@@ -76,10 +44,8 @@ env:
 jobs:
   changes:
     name: Classify Changes
-    # Hosted on every event. It needs only git, python3 and the API, and every
-    # image job waits on it, so an image pool must not sit idle because the
-    # chameleon pool is down or does not exist. It also picks, for trusted
-    # events, which pools the other jobs run on.
+    # Hosted on every event: every image job waits on it, so it must not depend
+    # on a pool. It also picks the other jobs' pools.
     runs-on: [ubuntu-24.04]
     timeout-minutes: 10
     outputs:
@@ -95,14 +61,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full fetch: the diff below needs both endpoints, and shallow-clone
-          # packs with missing delta bases have been failing random checkouts
-          # on this pool.
+          # Full fetch: the diff needs both endpoints, and shallow packs with
+          # missing delta bases have failed random checkouts.
           fetch-depth: 0
           persist-credentials: false
 
-      # Self-hosted when a runner of the pool is online, hosted otherwise. Not
-      # on a pull request: its jobs always run hosted, and it gets no secrets.
+      # Not on a pull request, whose jobs run hosted and get no secrets.
       - name: Pick runner pools
         id: pools
         if: github.event_name != 'pull_request'
@@ -117,16 +81,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Fails open: anything this cannot resolve — a dispatch, a push with
-          # no release in its history, a base commit the runner does not have —
-          # runs everything. A misclassification that skips is a job that
-          # silently did not check; one that over-runs costs a minute.
+          # Fails open: anything this cannot resolve runs everything. A wrong
+          # skip is a job that silently did not check.
           files=""
           resolved=false
-          # Both sides of a rename, and paths as they are spelled: by default a
-          # rename lists only where the file went, so one moved out of an
-          # image's inputs would leave no trace, and a non-ASCII name comes out
-          # quoted, which no pattern below matches.
+          # Both sides of a rename, and paths unquoted, or a file moved out of
+          # an image's inputs would leave no trace.
           changed() { git -c core.quotePath=false diff --no-renames --name-only "$@"; }
           case "${GITHUB_EVENT_NAME}" in
             pull_request)
@@ -136,15 +96,10 @@ jobs:
               fi
               ;;
             push)
-              # From the newest release, not from the previous push. This run
-              # is what lets publish.yml release this commit, and the previous
-              # push may never have passed one: a run still waiting when the
-              # next push arrives is replaced by that push's, and a red run
-              # publishes nothing. A release exists only for a commit whose own
-              # run passed, so everything since the newest one is what this run
-              # has to check. Searched from the parent, so re-running a released
-              # commit never compares it with its own release and finds nothing
-              # to check.
+              # From the newest release, not the previous push, whose run may
+              # never have passed. A release exists only for a commit whose own
+              # run passed. Searched from the parent, so re-running a released
+              # commit does not compare it with itself.
               if release="$(git describe --tags --first-parent --match 'agent-*' --abbrev=0 "${GITHUB_SHA}^" 2>/dev/null)"; then
                 echo "classifying every change since the newest release, ${release}"
                 files="$(changed "${release}" "${GITHUB_SHA}")"
@@ -172,10 +127,8 @@ jobs:
 
           matches() { printf '%s\n' "${files}" | grep -E "$1" >/dev/null; }
 
-          # Backend: everything that is not purely docs or the web app. This is
-          # the old `paths-ignore` inverted, so it stays true by default — a new
-          # top-level directory runs the backend checks rather than skipping
-          # them unnoticed.
+          # Everything not purely docs or the web app, so a new top-level
+          # directory runs the backend checks.
           if printf '%s\n' "${files}" \
              | grep -vE '^(docs/|apps/frontend/)' \
              | grep -vE '(\.md|LICENSE|\.gitignore)$' \
@@ -185,19 +138,16 @@ jobs:
             backend=false
           fi
 
-          # Web: the app itself, and the backend's OpenAPI snapshot its client
-          # tests check their requests against.
+          # The app, and the OpenAPI snapshot its client tests check against.
           if matches '^(apps/frontend/|apps/backend/openapi.json$)'; then
             web=true
           else
             web=false
           fi
 
-          # Every source input to a release image must select image checks.
-          # Tests derive COPY inputs from every artifact's Dockerfile, including
-          # control-only code and migrations. .dockerignore changes every build
-          # context even though no Dockerfile explicitly COPYs it. External
-          # integration tests also select the jobs that provide their images.
+          # Every source input to a release image (tests derive them from the
+          # Dockerfiles), .dockerignore, and the external tests, which select
+          # the jobs that provide their images.
           if matches '^(deploy/|apps/backend/|apps/frontend/|tests/external/)' \
              || matches '^(pyproject\.toml|uv\.lock|README\.md|LICENSE|\.dockerignore)$'; then
             docker=true
@@ -205,19 +155,11 @@ jobs:
             docker=false
           fi
 
-          # Kata: the repository inputs of the two images the real-Kata
-          # candidate check starts, the runner and the sandbox it boots under
-          # Kata. The directories their Dockerfiles live in count whole, and
-          # .gitattributes changes the bytes of every file a build copies. The
-          # planner below keeps both images for any backend change, because
-          # the sandbox cell's MCP tests run control-plane code, but the
-          # candidate check runs none: after a control-plane, migration, web or
-          # test change it rebuilt and requalified images a release had already
-          # qualified. Of the 122 dev runs that passed or failed between
-          # 2026-12-01 and 12-11, 45 ran it with none of this changed, and 10 of
-          # those went red on that job alone, from a full disk or a missing
-          # Kata shim on the machine it landed on, so their commits were not
-          # released.
+          # The inputs of the runner and sandbox images the real-Kata check
+          # starts. .gitattributes changes the bytes of every file a build
+          # copies. Control-plane, migration, web and test changes are left out:
+          # the check runs none of them, and it once requalified unchanged
+          # images for 45 of 122 dev runs.
           if matches '^(deploy/host/|deploy/sandbox/)' \
              || matches '^(apps/backend/cloud_agent_shared/|apps/backend/cloud_agent_host/)' \
              || matches '^(pyproject\.toml|uv\.lock|README\.md|\.dockerignore|\.gitattributes)$'; then
@@ -226,9 +168,8 @@ jobs:
             kata=false
           fi
 
-          # Docs: the site's sources and translations, any Markdown file a
-          # page includes or links to, and the locked Sphinx toolchain, the
-          # target that runs it and the translation checker.
+          # The site's sources and translations, any Markdown a page includes,
+          # and the locked Sphinx toolchain.
           if matches '\.md$' \
              || matches '^docs/developer/' \
              || matches '^(pyproject\.toml|uv\.lock|Makefile|scripts/check_docs_translations\.py)$'; then
@@ -237,15 +178,13 @@ jobs:
             docs=false
           fi
 
-          # A change to CI itself runs all of it: the thing being changed is the
-          # checking, and a filtered CI edit is checked by nothing.
+          # A change to CI itself runs all of it.
           if matches '^(\.github/workflows/|scripts/ci_image_matrix\.py$)'; then
             backend=true; web=true; docker=true; docs=true; kata=true
           fi
 
-          # Narrow only source-only image changes. Deployment assets, external
-          # tests, locks, workflow edits and the planner itself keep every image.
-          # Keep backend's sandbox: MCP parity runs backend/host code against it.
+          # Narrow only source-only image changes. Backend keeps the sandbox,
+          # whose MCP tests run backend and host code.
           image_scope=all
           image_files="$(printf '%s\n' "${files}" | grep -E \
             '^(deploy/|apps/backend/|apps/frontend/|tests/external/|\.github/workflows/|scripts/ci_image_matrix\.py$|pyproject\.toml$|uv\.lock$|README\.md$|LICENSE$|\.dockerignore$)' || true)"
@@ -272,16 +211,8 @@ jobs:
           IMAGE_SCOPE: ${{ steps.classify.outputs.image_scope }}
         run: python3 scripts/ci_image_matrix.py "${IMAGE_SCOPE}" >> "${GITHUB_OUTPUT}"
 
-  # ---------------------------------------------------------------- backend
-  # One job, three checks — not a three-cell matrix. Each cell paid for its own
-  # checkout, uv install, Python install and `uv sync` in order to run a command
-  # that takes about a second: measured over one run, 14s of environment for 1s
-  # of linting. Keeping the checks together also avoids occupying several
-  # runners with identical setup for one commit.
-  #
-  # `fail-fast: false` is what the matrix bought, and it is kept below: every
-  # check runs even after one fails, and the job is red if any did. This also
-  # matches `make lint`, which has run all three as one gate all along.
+  # One job, not a matrix: each cell would pay about 14s of setup for 1s of
+  # linting. Every check still runs after one fails.
   lint:
     name: Lint
     needs: changes
@@ -291,25 +222,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full fetch: GitHub intermittently serves shallow-clone packs with
-          # missing delta bases ("pack has N unresolved deltas"), which fails
-          # random jobs at checkout on this pool. A full fetch is immune.
+          # Full fetch: shallow packs with missing delta bases have failed
+          # random checkouts on this pool.
           fetch-depth: 0
           persist-credentials: false
 
       - name: Isolate uv cache dir
-        # Set via GITHUB_ENV because job-level env cannot use the runner
-        # context. The default ~/.cache/uv is shared by every runner process on
-        # the machine, and an entry disappearing mid-install fails the job with
-        # ENOENT while uv hardlinks into the venv. RUNNER_TEMP belongs to one
-        # runner process, which runs one job at a time — that is the whole
-        # isolation, so the path carries nothing else.
-        #
-        # In particular it must NOT carry GITHUB_RUN_ID. The cache service
-        # derives an entry's version from the paths being cached, so a
-        # per-run path misses on every restore and uploads a fresh copy every
-        # time, which is both no cache at all and a fast way through the 10 GB
-        # per-repository limit.
+        # Via GITHUB_ENV, because job-level env cannot use the runner context.
+        # ~/.cache/uv is shared by every runner process on the machine, and an
+        # entry that disappears mid-install fails the job; RUNNER_TEMP belongs
+        # to one runner, which runs one job at a time. No GITHUB_RUN_ID in the
+        # path: the cache service versions an entry by its paths, so it would
+        # never hit.
         run: |
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
@@ -318,25 +242,18 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
-          # Cache pruning adds work after the checks and is unnecessary for
-          # this job-local environment.
           prune-cache: false
 
       - name: Set up Python
         run: uv python install ${{ env.PYTHON_VERSION }}
 
-      # `--locked` here and in every other job: a uv.lock that no longer
-      # matches pyproject.toml fails instead of being re-resolved for this run.
-      # The images install the committed lock as it stands, so checks run
-      # against a fresh resolution would vouch for packages no image ships.
+      # `--locked` in every job: the images install the committed lock, so a
+      # stale one must fail here instead of being re-resolved.
       - name: Sync dependencies
         run: uv sync --locked
 
-      # `continue-on-error` on the checks and nowhere else. A setup step that
-      # fails still stops the job outright — there is nothing to lint without a
-      # venv, and three identical failures would only bury the cause. A *check*
-      # that fails records its outcome and lets the others run, which is the
-      # property the matrix had.
+      # `continue-on-error` on the checks only, so each reports. A failed setup
+      # step stops the job.
       - name: Ruff Format
         id: ruff_format
         continue-on-error: true
@@ -347,18 +264,13 @@ jobs:
         continue-on-error: true
         run: uv run ruff check --no-fix .
 
-      # Blocking, and the store is inside it on purpose: a checker that cannot
-      # see the class it validates callers against proves nothing about the
-      # wiring, which is the point of cloud_agent/ports. Scope and strictness
-      # live in [tool.mypy]; this only runs it.
+      # Scope and strictness are in [tool.mypy].
       - name: Mypy
         id: mypy
         continue-on-error: true
         run: uv run mypy
 
-      # `continue-on-error` keeps a failed check from failing the job, so
-      # without this the job would be green with a red step inside it. Same
-      # shape as `CI Gate` below, for the same reason.
+      # `continue-on-error` would otherwise leave the job green with a red step.
       - name: Every check passed
         env:
           RESULTS: >-
@@ -379,18 +291,9 @@ jobs:
           [ "${failed}" -eq 0 ] || exit 1
           echo "Lint: green"
 
-  # The tier is split in two: on one hosted VM, pytest took a median 140s of
-  # the job's 174s. Trusted events split it too, since they may land on a
-  # hosted VM when no `chameleon` runner is online.
-  # `scripts/ci_shard.py` deals whole files, so `--dist loadfile` and the
-  # isolation it buys are unchanged, and the shards cover each file once.
-  #
-  # Unlike the other backend jobs, this one runs whatever changed: its tests
-  # read files the classifier counts as docs or web app. The credential
-  # backstop scans every tracked file, the environment inventory reads
-  # apps/frontend/ and ENVIRONMENT.md, and the deployment tests read every
-  # Markdown file under docs/. Filtered by `backend`, a docs- or frontend-only
-  # change that broke one of them passed here and failed the next backend one.
+  # Split in two; `scripts/ci_shard.py` deals whole files, so `--dist loadfile`
+  # still isolates them. Runs whatever changed, because its tests read files the
+  # classifier counts as docs or web app.
   test:
     name: Tests (${{ matrix.shard }}/2)
     needs: changes
@@ -426,14 +329,11 @@ jobs:
       - name: Sync dependencies
         run: uv sync --locked
 
-      # -n 4 --dist loadfile, not a serial run: the four workers split the test
-      # files between separate processes, so a file that only passes because
-      # another file ran first in the same process fails here. A serial run
-      # silently passes on that class of bug.
+      # Four workers split the files between processes, so a file that passes
+      # only because another ran first fails here.
       - name: Pytest
         run: |
           set -euo pipefail
-          # One shard already covers testpaths; avoid collecting the suite twice.
           paths=(tests)
           if [ "${SHARD}" != "1/1" ]; then
             files="$(uv run python scripts/ci_shard.py --shard "${SHARD}" -- -m "not external and not dbtest")"
@@ -441,20 +341,9 @@ jobs:
           fi
           uv run pytest -n 4 --dist loadfile -q -m "not external and not dbtest" "${paths[@]}"
 
-  # The checks that need a real Docker, systemd or the sandbox's own CLI.
-  # They ran after pytest in the first `test` shard and were most of its time
-  # (pytest 2.5 min, these 3.5 min), so the whole of CI waited on them in series.
-  # A job of their own runs them beside pytest, once per commit: it has no
-  # shards.
-  #
-  # Unlike `test`, it runs only when `backend` does. `test` runs whatever
-  # changed because its tests read the docs, the web app and every tracked
-  # file; these read none of them. Their inputs are their own files under
-  # tests/external/, the node images' contexts there, backend code, the
-  # sandbox Dockerfile's pinned CLI versions, scripts/ci_tests_ran.py and the
-  # locks, and a change to any of those sets `backend`. A docs- or web-only
-  # change skipped nothing they check, and ran them for about three minutes
-  # of a hosted VM.
+  # The checks that need a real Docker, systemd or the sandbox's own CLI, beside
+  # pytest and once per commit. Only when `backend` changed: they read no docs
+  # or web app file.
   test-docker:
     name: Real Docker checks
     needs: changes
@@ -485,13 +374,10 @@ jobs:
       - name: Sync dependencies
         run: uv sync --locked
 
-      # Each test skips when what this job hands it is missing, and pytest
-      # calls a run that only skipped a success, so every external step in this
-      # workflow keeps a junit report and `scripts/ci_tests_ran.py` fails the
-      # step if any test in it declined to run.
-      #
+      # Pytest calls a run that only skipped a success, so every external step
+      # in this workflow keeps a junit report and `scripts/ci_tests_ran.py`
+      # fails if a test declined to run.
       # A single OS user cannot reproduce a sibling CLI's 0700 process registry.
-      # Check the real normalizer across Linux UIDs before allowing deployment.
       - name: Shared member permissions survive a sibling CLI restart
         timeout-minutes: 5
         env:
@@ -503,16 +389,9 @@ jobs:
             --junitxml="${RUNNER_TEMP}/shared-member-permissions.xml"
           uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/shared-member-permissions.xml"
 
-      # Moving a Host is systemd, sshd's forced command, rsync and Docker's
-      # on-disk state between two machines. Unit doubles replace all of them.
-      # Run the control plane's own steps over SSH between two systemd nodes.
-      #
-      # Their image apt-installs systemd, Docker and sshd from Ubuntu's mirror.
-      # When the test built it, the build used up the test's whole 300s pytest
-      # timeout before the move began (#985), most likely on a slow mirror.
-      # Built here, within a limit of its own, the image takes as long as the
-      # mirror needs, a broken build fails under this step's name, and the
-      # test's own build then takes every layer from the cache.
+      # Moving a Host between two systemd nodes over SSH, for real. Their image
+      # is built here, with a limit of its own, because a slow Ubuntu mirror
+      # once used up the test's whole timeout (#985).
       - name: Build the node image for the Host move
         timeout-minutes: 15
         run: docker build -t cloud-agent-test-compute-node:local tests/external/compute_node
@@ -528,9 +407,7 @@ jobs:
             --junitxml="${RUNNER_TEMP}/host-move-out.xml"
           uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/host-move-out.xml"
 
-      # A checkpoint commits the container whole, the Sandbox Manager's own
-      # markers included. Unit doubles never do, so a restore that every unit
-      # test passed failed on staging. Commit, load and start one for real.
+      # A checkpoint commits the container whole, which unit doubles never do.
       - name: A restored chat starts from its checkpoint
         timeout-minutes: 5
         env:
@@ -542,23 +419,10 @@ jobs:
             --junitxml="${RUNNER_TEMP}/checkpoint-restore.xml"
           uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/checkpoint-restore.xml"
 
-      # Release runs its node scripts against a Docker that restarts the
-      # runner and removes containers while they are read. Unit doubles do
-      # neither, so release passed them all and refused on staging. Run the
-      # same scripts on a Docker-in-Docker node of their own.
-      #
-      # Every test starts its own node and loads the base image into it, about
-      # twenty seconds before the test begins; one after another the eight took
-      # 173s. Nodes share nothing but the image they are built from, so `-n 4
-      # --dist load` hands the tests to four workers (loadfile would keep each
-      # file on one).
-      #
-      # Each worker builds that image as its first test begins. Left to the
-      # workers, four builds created it at once with no copy yet, and one
-      # failed while the other workers' tests passed. Built here, the image
-      # exists before any worker starts, the workers' builds take every layer
-      # from the cache, and a broken build fails under this step's name with
-      # Docker's output.
+      # Release's node scripts against a Docker that restarts the runner and
+      # removes containers while they are read. Each test starts its own node,
+      # so `--dist load` spreads them over four workers. The image is built
+      # first: four workers building it at once collided.
       - name: Build the node image for releasing a node
         timeout-minutes: 10
         run: docker build -t cloud-agent-test-node:local tests/external/host_node
@@ -575,11 +439,9 @@ jobs:
             --junitxml="${RUNNER_TEMP}/host-release.xml"
           uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/host-release.xml"
 
-      # A relay's tunnel needs a way out to the control plane's machine, and
-      # the relay network has none. `config` renders a tunnel left on that
-      # network alone without complaint; on a host it restarts forever while
-      # the deployment reports success (the GitHub relay's, on staging). Start
-      # the tunnels as the shipped Compose file wires them.
+      # `config` renders a tunnel with no way out without complaint, and on a
+      # host it restarts forever. Start the tunnels as the shipped Compose file
+      # wires them.
       - name: Every relay tunnel reaches its far host
         timeout-minutes: 5
         env:
@@ -591,9 +453,9 @@ jobs:
             --junitxml="${RUNNER_TEMP}/relay-tunnels.xml"
           uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/relay-tunnels.xml"
 
-      # Completion can precede the native CLI's history flush. Unit doubles
-      # cannot catch that race; exercise the shipped pin before CI can deploy.
-      # Inference is a loopback protocol fixture, with no API key or model cost.
+      # Completion can precede the native CLI's history flush, which unit
+      # doubles cannot catch. Inference is a loopback fixture, so no API key and
+      # no cost.
       - name: Set up Node for native CLI regression
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -616,13 +478,8 @@ jobs:
           uv pip install --python .venv/bin/python --target "${RUNNER_TEMP}/claude-context-sdk" \
             "claude-agent-sdk==${version}"
 
-      # `-n 4 --dist load`, deliberately not the `--dist loadfile` the other
-      # suites use: loadfile groups by file, and here the file *is* the suite,
-      # so it would hand all four tests to a single worker and change nothing.
-      # Each test already gets its own tmp_path, its own HOME and config
-      # directory (monkeypatched), its own CLI process and its own loopback
-      # port — `FakeAnthropicGateway` binds port 0 — so there is nothing for
-      # parallel workers to collide over.
+      # `--dist load`, because loadfile would hand this one file to a single
+      # worker. Each test has its own HOME, CLI process and port.
       - name: Native history survives close, restore and failed-turn retry
         timeout-minutes: 10
         env:
@@ -633,11 +490,9 @@ jobs:
             --junitxml="${RUNNER_TEMP}/claude-driver-context.xml"
           uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/claude-driver-context.xml"
 
-      # npm runs a git dependency's `prepare` despite `--ignore-scripts`. An
-      # agent-version fetch names `/bin/false` as npm's script shell so that
-      # such a script fails the download; this runs the fetch's own command
-      # with the npm of the Node major set up above, the one the sandbox image
-      # ships, so an npm that stops passing that shell on fails here.
+      # npm runs a git dependency's `prepare` despite `--ignore-scripts`. The
+      # fetch names `/bin/false` as npm's script shell; this runs it with the
+      # sandbox image's npm.
       - name: An agent-version fetch runs no git dependency's script
         timeout-minutes: 5
         run: |
@@ -646,31 +501,13 @@ jobs:
             --junitxml="${RUNNER_TEMP}/runtime-fetch-scripts.xml"
           uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/runtime-fetch-scripts.xml"
 
-  # The other half of that command. `test` above deselects `dbtest`, and until
-  # this job existed nothing selected it — 158 tests that were written, green,
-  # and never once executed by CI. The cost of that is on the record: a
-  # router/test mismatch survived a whole migration, and the xfail that marked
-  # it until it was fixed said why — "It was never caught because the dbtest
-  # tier does not run in CI."
-  #
-  # These tests need a real Postgres because what they pin lives in SQL, not in
-  # Python: `FOR UPDATE SKIP LOCKED` is the entire guarantee that two workers
-  # cannot claim one job, and lease_generation fencing is the entire guarantee
-  # that a superseded attempt cannot publish a duplicate PR. A fake store can
-  # only restate what its author believed those statements do.
-  #
-  # A separate job rather than dropping the deselect from `test`: that job is
-  # the fast, dependency-free one that every backend change waits on, and it
-  # stays that way. The split also matches `make test` / `make test-db`, which
-  # is the contract AGENTS.md already documents.
-  #
-  # Sharded like `test`, and for the same reason: on one hosted VM the tier took
-  # a median 218s of a 244s job. Each shard gets a Postgres of its own.
+  # The `dbtest` tier, which `test` deselects. It needs a real Postgres because
+  # what it pins lives in SQL: `FOR UPDATE SKIP LOCKED` and lease_generation
+  # fencing. Sharded like `test`, each shard with its own Postgres.
   test-db:
     name: Tests (Postgres, ${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    # Both pools can start service containers; postgres:15 supports ARM64.
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
     timeout-minutes: 30
     strategy:
@@ -686,26 +523,14 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          # The name the fixtures already default to. They were written against
-          # the gateway repo's CI, which provides exactly this; the tests moved
-          # here in the split and the database did not.
+          # The name the fixtures default to.
           POSTGRES_DB: hybridinference_test_db
         ports:
           - 5432/tcp
-        # 1s, not the 10s this was copied from. Docker runs the first probe one
-        # interval after start, so a 10s interval means the job waits at least
-        # ten seconds no matter how fast Postgres is. Measured on this runner:
-        # 10.3s to healthy at `10s`, 2.5s at `1s` — the server is ready in
-        # about two. `pg_isready` is a connect-and-exit, so probing it every
-        # second costs nothing worth counting.
-        #
-        # The data directory on tmpfs. postgres:15 declares it a volume, and
-        # the runner removes a service container without its volumes, so on a
-        # persistent runner every job left a database volume behind: 30 to 150
-        # a day on spark2. A mount at that path means no volume is made. The tier
-        # peaks at 1.5GB on a shard and 1.9GB unsharded (measured 2026-11-15);
-        # 4g leaves room for that to grow and still bounds the memory a runaway
-        # test can take from the host. tmpfs holds only what is written.
+        # Docker runs the first probe one interval after start, so 1s and not
+        # 10s.
+        # The data directory on tmpfs, or every job leaves a volume behind on a
+        # persistent runner. The tier peaks at 1.9GB; 4g bounds a runaway test.
         options: >-
           --health-cmd pg_isready
           --health-interval 1s
@@ -723,14 +548,8 @@ jobs:
         run: |
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
-      # Into GITHUB_ENV from a step, and not a job-level `env:` block, because
-      # the `job` context — which is where the mapped host port lives — is not
-      # available to `jobs.<id>.env`. A job-level block referencing it does not
-      # fail at the step; the whole workflow is rejected before anything runs.
-      #
-      # The port is looked up rather than fixed at 5432: `ports: - 5432/tcp`
-      # asks for an ephemeral host port and avoids coupling the test to runner
-      # image internals.
+      # From a step, because `jobs.<id>.env` cannot use the `job` context, which
+      # holds the mapped port.
       - name: Point the fixtures at the service container
         run: |
           {
@@ -754,12 +573,8 @@ jobs:
       - name: Sync dependencies
         run: uv sync --locked
 
-      # Before pytest, because every dbtest fixture answers an unreachable
-      # database with `pytest.skip`, not a failure. That is right for a laptop
-      # with no Postgres and exactly wrong here: it makes "green having run
-      # nothing" this job's natural failure mode, which is the same false
-      # signal the job exists to remove. So connectivity is asserted where it
-      # can still fail loudly.
+      # Every dbtest fixture answers an unreachable database with `pytest.skip`,
+      # so check the connection where it can fail.
       - name: The database is actually reachable
         run: |
           uv run python - <<'PY'
@@ -775,26 +590,18 @@ jobs:
                   password=os.environ["TEST_DB_PASSWORD"],
               )
               print(await conn.fetchval("SELECT version()"))
-              # A throwaway database does not need durability, and this one is
-              # asked to give it up hundreds of times a run: the fixtures
-              # truncate 25 tables around every test, and each TRUNCATE fsyncs
-              # a directory entry. Measured on this runner — 445ms per call
-              # with fsync on, 10ms with it off, across 329 tests. The
-              # container is deleted with the job; there is nothing to lose.
+              # The fixtures truncate 25 tables around every test, and each
+              # TRUNCATE took 445ms with fsync on, 10ms with it off.
               await conn.execute("ALTER SYSTEM SET fsync = off")
-              # What a hung test leaves behind. pytest-timeout reports where the
-              # test was waiting, not what the server was doing, and this
-              # container's log, printed when the job ends, is the only record
-              # of the server's side. A lock wait longer than deadlock_timeout
-              # (1s) is logged with the sessions holding the lock, and a
-              # statement slower than 5s with its duration. Bind parameters are
-              # left out: some tests bind megabytes.
+              # What a hung test leaves behind: lock waits over deadlock_timeout
+              # (1s) with the sessions holding the lock, and statements over 5s.
+              # Without bind parameters, because some tests bind megabytes.
               await conn.execute("ALTER SYSTEM SET log_lock_waits = on")
               await conn.execute("ALTER SYSTEM SET log_min_duration_statement = '5s'")
               await conn.execute("ALTER SYSTEM SET log_parameter_max_length = 0")
               await conn.execute("SELECT pg_reload_conf()")
-              # The reload is asynchronous. Confirm it landed before pytest
-              # opens its own connections, or the settings disappear silently.
+              # The reload is asynchronous, so confirm it before pytest
+              # connects.
               wanted = {
                   "fsync": "off",
                   "log_lock_waits": "on",
@@ -808,13 +615,8 @@ jobs:
                   await asyncio.sleep(0.1)
               for name, value in shown.items():
                   print(f"{name}:", value)
-              # One database per xdist worker. The fixtures already derive their
-              # name from PYTEST_XDIST_WORKER and each runs its own
-              # `alembic upgrade head`; the service container creates only the
-              # base one, so without these the parallel run cannot connect at
-              # all — and a fixture that cannot connect skips rather than
-              # fails. The "tier actually ran" step below is what would catch
-              # that, but creating them here is what makes it not happen.
+              # One database per xdist worker. The fixtures derive the name and
+              # migrate it; a missing one would make them skip.
               for index in range(4):
                   name = f"{os.environ['TEST_DB_NAME']}_gw{index}"
                   exists = await conn.fetchval(
@@ -828,23 +630,11 @@ jobs:
           asyncio.run(main())
           PY
 
-      # `-n 4 --dist loadfile`, and loadfile is the load-bearing half: the
-      # fixtures shard by worker database (`..._gw0`…`..._gw3`, created above),
-      # and `reset_agent_tables` empties a whole schema with one
-      # `TRUNCATE ... CASCADE`. Sharding finer than a file would let two workers
-      # truncate the same database out from under each other; sharding by file
-      # also matches how the fixtures are written, since several files import
-      # another file's `store` fixture rather than opening their own.
-      #
-      # Serial until now for exactly one reason: the service container created a
-      # single database, so four workers would have failed to connect and
-      # skipped, and the guard below would have had to catch it. Measured on
-      # spark2 with the worker databases present: 343s serial, 166s this way,
-      # the same 329 tests, zero skips.
+      # loadfile is the load-bearing half: each worker has one database, and
+      # `reset_agent_tables` truncates a whole schema.
       - name: Pytest (dbtest tier)
         run: |
           set -euo pipefail
-          # One shard already covers testpaths; avoid collecting the suite twice.
           paths=(tests)
           if [ "${SHARD}" != "1/1" ]; then
             files="$(uv run python scripts/ci_shard.py --shard "${SHARD}" -- -m "dbtest")"
@@ -852,35 +642,15 @@ jobs:
           fi
           uv run pytest -q -n 4 --dist loadfile -m "dbtest" --junitxml="${RUNNER_TEMP}/dbtest.xml" "${paths[@]}"
 
-      # The second half of the same guard. A fixture that skips on a database
-      # it cannot reach turns a broken service container into a passing job,
-      # and a `pytest -m` that silently matches nothing exits 0 too. Neither is
-      # distinguishable from success in the check list, so assert the shape of
-      # the run rather than trusting its exit code. The floor is not the exact
-      # count, so adding tests never fails it.
+      # A tier that skipped everything, or matched nothing, also exits 0. The
+      # floor is below the exact count, so adding tests never fails it.
       - name: The tier actually ran
         run: uv run python scripts/ci_tests_ran.py --min 100 --running-skips-only "${RUNNER_TEMP}/dbtest.xml"
-  # -------------------------------------------------------------------- web
-  # Two jobs: the checks, and the builds. The checks stay together for the
-  # reason spelled out over `lint` above — and more sharply here, because Node
-  # costs more to install than uv does. Measured over one run: 55s of setup
-  # across five cells for 27s of actual checking, and four of the five spent
-  # longer installing than working (Prettier: 10s of setup, 1s of formatting
-  # check). The builds are a different size. On a hosted pull-request VM one
-  # job took 326s, 116s of it unit tests and 141s the two builds, so `web-build`
-  # runs them beside the checks and pays the ~25s of setup a second time rather
-  # than waiting for them. The guard builds the one that must fail, and the
-  # acceptance builds the root web variant. That replaces a plain `npm run build`
-  # step rather than adding to it.
-  #
-  # The unit tests then took a median 142s of `check`'s 208s, so a pull request
-  # splits them over two VMs with vitest's own `--shard`. Trusted events shard
-  # the same way. The quick checks are split over the shards as well: over 63
-  # pull-request runs to 2026-12-21, ESLint, Prettier and TypeScript took a
-  # median 23s, 17s and 24s, and all three in the first shard made it finish
-  # about 50s after the second, last of the whole run once `web-build` was
-  # faster. TypeScript runs in the second shard, whose half of the unit tests
-  # is the slower one.
+  # --- web ---
+  # `web-build` runs the builds beside the checks, and the checks are split over
+  # two VMs with vitest's `--shard`. The quick checks are spread too, with
+  # TypeScript in the second shard; all three in the first made it finish about
+  # 50s after the other.
   check:
     name: Web (${{ matrix.shard }}/2)
     needs: changes
@@ -896,20 +666,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full fetch: shallow-clone packs with missing delta bases have been
-          # failing random checkouts on this pool.
+          # Full fetch, as in Lint.
           fetch-depth: 0
           persist-credentials: false
 
       - name: Isolate the npm cache dir
-        # Off the shared ~/.npm and onto this runner process's own temp, which
-        # runs one job at a time. Set before setup-node, which reads
-        # `npm config get cache` to decide where to restore into.
-        #
-        # Stable, with no run id in it: the cache service versions an entry by
-        # the paths it covers, so a per-run path would never restore and would
-        # upload a new copy of node_modules' cache on all five cells, every
-        # run. Same reasoning as UV_CACHE_DIR in backend-ci.
+        # Off the shared ~/.npm, as UV_CACHE_DIR in Lint. Set before setup-node,
+        # which reads `npm config get cache`.
         run: |
           echo "npm_config_cache=${RUNNER_TEMP}/npm-cache" >> "${GITHUB_ENV}"
 
@@ -924,10 +687,8 @@ jobs:
         working-directory: ./apps/frontend
         run: npm ci
 
-      # Ordered cheapest-first so a formatting slip is reported in seconds
-      # rather than after the build. They no longer run concurrently, so the
-      # order is now something a reader can spend. Each runs in one shard,
-      # named in `Every check passed` below.
+      # Cheapest first. Each runs in one shard, named in `Every check passed`
+      # below.
       - name: ESLint
         id: eslint
         if: matrix.shard == 1
@@ -955,10 +716,8 @@ jobs:
         working-directory: ./apps/frontend
         run: npm run test -- --shard="${SHARD}"
 
-      # A skipped check is only acceptable in a shard that does not run it.
-      # CHECK_SHARDS names the shard each once-per-commit check runs in, the
-      # same shard as its step's `if`; a check it does not name runs in every
-      # shard.
+      # CHECK_SHARDS names the shard each once-per-commit check runs in; a
+      # skipped check is accepted only in the others.
       - name: Every check passed
         env:
           RESULTS: >-
@@ -999,12 +758,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full fetch: shallow-clone packs with missing delta bases have been
-          # failing random checkouts on this pool.
+          # Full fetch, as in Lint.
           fetch-depth: 0
           persist-credentials: false
 
-      # Same directory, and so the same cache entry, as `check` above.
       - name: Isolate the npm cache dir
         run: |
           echo "npm_config_cache=${RUNNER_TEMP}/npm-cache" >> "${GITHUB_ENV}"
@@ -1021,42 +778,36 @@ jobs:
         run: npm ci
 
       # A Client Component importing the server config reader must fail the
-      # build, and that is enforced by the bundler rather than by the module,
-      # so only a real build proves it. The build is expected to fail; the
-      # script exits non-zero when it does not.
+      # build, which only a real build proves. The script fails when it does
+      # not.
       - name: Server-only guard
         id: server-only
         continue-on-error: true
         working-directory: ./apps/frontend
         run: node scripts/check-server-only-guard.mjs
 
-      # Builds the web app and boots it under two runtime environments. A unit test cannot see this: the failure
-      # being guarded against is configuration resolved at `next build` and
-      # frozen into the bundle, and only the built server can show whether
-      # that happened. See the script's header for the full list of
-      # assertions.
+      # Boots the built app under two runtime environments: a unit test cannot
+      # see configuration frozen into the bundle.
       - name: Runtime site config
         id: runtime-config
         continue-on-error: true
         working-directory: ./apps/frontend
         run: node scripts/check-runtime-site-config.mjs
 
-      # Three Playwright workers, each with an API fixture of its own
-      # (apps/frontend/scripts/browser-test-ports.mjs). With one worker this
-      # step took a median 214s over 59 pull-request runs to 2026-12-21, the
-      # last of the whole run.
+      # Three workers, each with an API fixture of its own
+      # (apps/frontend/scripts/browser-test-ports.mjs).
       - name: Browser recovery regressions
         id: browser
         continue-on-error: true
         working-directory: ./apps/frontend
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
-          # Runtime site config intentionally leaves a verified root artifact.
+          # The step above leaves a verified root build.
           CLOUD_AGENT_E2E_SKIP_BUILD: '1'
         run: |
           set -euo pipefail
-          # Only disposable hosted runners may install OS packages. Shared
-          # runners must have Chromium's runtime libraries provisioned already.
+          # Only disposable runners may install OS packages; the shared ones
+          # come with Chromium's libraries.
           if [ "${{ runner.environment }}" = github-hosted ]; then
             npx playwright install --with-deps chromium
           else
@@ -1093,7 +844,7 @@ jobs:
           done
           [ "${failed}" -eq 0 ] || exit 1
           echo "Web builds: green"
-  # ------------------------------------------------------------------ secret
+  # --- secret ---
   gitleaks:
     name: Gitleaks
     runs-on: [ubuntu-24.04]
@@ -1104,16 +855,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Installing the release binary rather than using gitleaks-action, which
-      # requires a paid license for organization repositories.
-      #
-      # Into RUNNER_TEMP and onto GITHUB_PATH, not `sudo install` into
-      # /usr/local/bin: this runner's machine outlives the job and is shared.
-      # A system-wide write means the gateway's CI and this one overwrite each
-      # other's binary — today at the same version, silently at different ones
-      # the moment either bumps GITLEAKS_VERSION, and the scan that runs is
-      # then whichever job installed last. Unpacking outside the workspace also
-      # keeps the tarball out of the tree the next step scans.
+      # The release binary, because gitleaks-action needs a paid license for
+      # organizations. Into RUNNER_TEMP: a system-wide install on the shared
+      # machine would race other repositories' CI.
       - name: Install gitleaks
         run: |
           set -euo pipefail
@@ -1139,89 +883,38 @@ jobs:
       - name: Scan working tree
         run: gitleaks detect --source . --no-git --redact --verbose --no-banner
 
-      # This repository is intended to be open-sourced with its history intact,
-      # so history is scanned too — a secret removed in a later commit is still
-      # published by the commit that introduced it.
-      # Scan every ancestor of this checkout, including both parents of a PR
-      # merge. The default --all also walks unrelated remote/PR refs retained
-      # by a self-hosted runner, so an obsolete commit from another PR can fail
-      # this one even after that other branch has been fixed and deleted.
+      # History is scanned too, since a secret removed later is still published.
+      # Only this checkout's ancestors: the default --all would walk unrelated
+      # refs a self-hosted runner retains.
       - name: Scan history
         run: gitleaks detect --source . --redact --verbose --no-banner --log-opts="--full-history HEAD"
-  # --------------------------------------------------------------- artifacts
-  # One cell per artifact, on the architecture that artifact is deployed to:
-  # build it, then start it. Both halves in one job deliberately — a self-hosted
-  # runner is a machine, not a shared filesystem, so an image built in one job
-  # is not there for the next one, and passing it between jobs would mean a
-  # registry, which would put a publishing credential in the pull-request path.
-  #
-  # Starting it is the half that catches what building cannot. The since-removed
-  # egress proxy was the standing example: it built, its config parsed, and it
-  # exited on every start for two days because squid opened its logs after
-  # dropping to an unprivileged user — and the runner's isolation preflight,
-  # correctly refusing to run without it, took three runners down behind it.
-  #
-  # The checks live in `deploy/release/smoke.py` rather than here, because the
-  # publication workflow runs the same script against the images it is about to
-  # push. Two copies of "it starts" would drift, and the copy that matters is
+  # --- artifacts ---
+  # One cell per artifact, on the architecture it deploys to: build it, then
+  # start it. In one job, because passing an image between jobs would need a
+  # registry credential in the pull-request path. The publication workflow runs
+  # the same `deploy/release/smoke.py`.
   # the one applied to the bytes that get published.
   artifacts:
     name: ${{ matrix.artifact.name }} (${{ matrix.artifact.arch }})
     needs: changes
     if: needs.changes.outputs.docker == 'true'
-    # Trusted arm64 cells take the ARM64 pool `changes` picked: self-hosted when
-    # a runner is online, hosted otherwise (.github/actions/runner-pools).
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && (matrix.artifact.arch == 'arm64' && '["ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') || (matrix.artifact.arch == 'arm64' && needs.changes.outputs.arm64 || matrix.artifact.runner)) }}
     timeout-minutes: 45
-    # The builder lives in a config directory belonging to the *runner*, not to
-    # this job, because its layer cache is the only thing between a cell and
-    # re-downloading hundreds of megabytes. With a builder per job the cache
-    # dies with it: the sandbox cell spent 120s of its 162s pulling a single
-    # 522MB layer back out of `type=gha` at 4.4MB/s. Measured on spark2 with
-    # one builder used twice — 10.3s cold, 0.54s warm.
-    #
-    # Per runner is safe because a runner executes one job at a time, so
-    # nothing races for the pointer, and `RUNNER_NAME` keeps two runners on one
-    # host apart. The directory sits under `_work`, which the runner does not
-    # clean between jobs, unlike `RUNNER_TEMP`.
-    #
-    # None of this goes near `$HOME/.docker/buildx`. That pointer records no
-    # owner, and on 2026-09-11 a cell finishing while the staging deploy was
-    # mid-build deleted the builder out from under it — `target migrate:
-    # failed to receive status`, `graceful_stop`.
-    #
-    # On the persistent pools the builder is the cache, and nothing here
-    # imports or exports a GHA cache there. Importing one made a warm runner
-    # download 835MB it already held, while retaining only the exporter later
-    # spent 154s uploading the same sandbox layers for a cache no build
-    # consumed. Under three concurrent sandbox builds on this host, that
-    # write-only export took more than 15 minutes. A cold builder rebuilds once
-    # and then stays warm.
-    #
-    # A hosted VM is always cold, so its sandbox build imports the layers
-    # `pr-caches` exports after each push to dev, from a hosted VM whose upload
-    # does not compete with these hosts. Cells only ever read that cache, and a
-    # push's cell reads dev's scope, which no pull request can write. CI's jobs
-    # on the persistent pools can write it, which is why publication restores
-    # nothing from the Actions cache. CI publishes no image, and those machines
-    # already run jobs whose results CI's verdict includes, so the import gives
-    # them no new say in it. Without those layers the build starts from scratch
-    # and takes longer.
-    #
-    # The sandbox cell runs on a hosted VM for every event (the catalog's
-    # runner_labels). Of all the cells it needs the most disk: its build, the
-    # image loaded uncompressed, and the runtime copies its tests make. Between
-    # 2026-12-02 and 12-11 it passed 3 of 39 trusted attempts on the pool's
-    # 37 GiB machines, most of the others dying in the build, and a red trusted
-    # run releases nothing. On hosted VMs it passed 217 of 218 pull-request
-    # attempts, in a median 3.2 minutes, against 5.7 on the pool's larger
-    # machines.
+    # The builder lives in a config directory of the runner's own, so its layer
+    # cache survives the job, and never in the shared `$HOME/.docker/buildx`,
+    # whose current builder another job may delete mid-build. A runner runs one
+    # job at a time, and `RUNNER_NAME` keeps two on one host apart.
+    # On the persistent pools the builder is the cache. A hosted VM is always
+    # cold, so its sandbox build imports the layers `pr-caches` exports after
+    # each push to dev. Cells only read that cache. Jobs on the persistent pools
+    # could write it, which is why publication restores nothing from it.
+    # The sandbox cell runs hosted for every event (the catalog's
+    # runner_labels): it needs the most disk, and it passed 3 of 39 trusted
+    # attempts on the pool's 37 GiB machines.
     strategy:
       fail-fast: false
       matrix:
-        # The planner keeps the release's native architectures. Shared inputs
-        # select the complete catalog; source-only edits select the affected
-        # images and backend's real-CLI sandbox checks.
+        # The complete catalog, or the images a source-only edit affects.
         artifact: ${{ fromJSON(needs.changes.outputs.artifacts) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1229,58 +922,31 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Named per run, so a retry and a concurrent attempt stay independently
-      # diagnosable and a run that dies before cleanup leaves something
-      # identifiable behind rather than a bare image id.
       - name: Name this cell's artifacts
         run: |
-          # Run, attempt *and artifact*: the seven cells of one run share the
-          # first two, several of them land on the same Docker host, and the
-          # cleanup below removes containers by this label. Without the artifact
-          # name, the first cell to finish deletes the others' containers while
-          # they are still being tested — which is exactly what the control
-          # cell and the since-removed egress cell did, twice, before this.
+          # With the artifact name, because several cells of one run share a
+          # Docker host and the cleanup below removes containers by this label.
           suffix="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.artifact.name }}"
           echo "IMAGE_TAG=${{ matrix.artifact.name }}:ci-${suffix}" >> "${GITHUB_ENV}"
           echo "SUFFIX=${suffix}" >> "${GITHUB_ENV}"
-          # Credentials of this job's own. The runners on this machine share
-          # one $HOME, and docker/login-action's post step logs *out* at the
-          # end of its job — from the shared ~/.docker/config.json. That is
-          # where the runner user's persistent Docker Hub login lives, the one
-          # the service containers and the `docker pull` in Tests rely on, so
-          # every image cell that finished was logging the whole machine out
-          # again. (In the publication workflow the same logout stripped the
-          # credentials of the cells still running beside it.) A config
-          # directory per job makes the logout a no-op for everyone else.
-          # Buildx state is unaffected; it lives in BUILDX_CONFIG.
+          # Credentials of this job's own: docker/login-action's post step would
+          # log the whole machine out of the shared ~/.docker/config.json.
           mkdir -p "${RUNNER_TEMP}/docker-config"
           echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "${GITHUB_ENV}"
 
-      # Authenticated pulls. Rate limits are per *account* once logged in and
-      # per *IP* when not — and this machine's egress address is shared with the
-      # other repository's CI, so the anonymous allowance is spent by two
-      # projects. It ran out twice today and took every image cell with it.
-      # Authenticated it is 200 pulls an hour, attributed to the account:
-      # verified on spark2, `docker-ratelimit-source: realtmxi`,
-      # `x-ratelimit-limit: 200;w=3600`.
-      #
-      # Before the builder step, not before the build: creating a builder pulls
-      # `moby/buildkit` from Docker Hub too, and that was the first thing the
-      # 429 blocked.
+      # Docker Hub limits anonymous pulls per IP, which this machine shares with
+      # other repositories' CI. Before the builder step, which pulls
+      # `moby/buildkit`.
       - name: Log in to Docker Hub
-        # PRs use anonymous pulls and receive no registry credential, including
-        # same-repository PRs where GitHub would otherwise make secrets available.
+        # A PR receives no registry credential, same-repository PRs included.
         if: github.event_name != 'pull_request'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # The sandbox build and its runtime copies need more space than a
-      # private repository's hosted runner leaves free. These preinstalled SDKs
-      # are unused by this job; sandbox toolchains are installed inside the
-      # image. Deleting them takes about 90s, and a public repository's runner
-      # starts with roughly 80GB free, so only a runner under 40GB pays for it.
+      # The sandbox build and its runtime copies need the space. Deleting these
+      # unused SDKs takes about 90s, so only on a runner with under 40GB free.
       - name: Free unused SDKs on the hosted sandbox runner
         if: runner.environment == 'github-hosted' && matrix.artifact.name == 'sandbox'
         run: |
@@ -1291,25 +957,15 @@ jobs:
           fi
           df -h /
 
-      # Reused across jobs, and self-healing: a builder whose buildkitd will not
-      # start is removed and recreated rather than failing every later cell.
-      # `--bootstrap` is what proves it started, so it doubles as the check.
-      #
-      # The *name* carries the runner too, and that is not decoration. A config
-      # directory keeps the builder definitions apart, but buildx names the
-      # buildkitd container after the builder alone: two runners whose builder
-      # is both called `ci-persistent` share one
-      # `buildx_buildkit_ci-persistent0`, and one runner's self-heal deletes the
-      # container the other is building through. Verified on spark2 — with a
-      # shared name, removing A's builder takes the container with it; with
-      # `ci-<runner>` each keeps its own, and B's buildkitd start time does not
-      # move while A rebuilds.
+      # Reused across jobs, and recreated when its buildkitd does not start
+      # (`--bootstrap`). The name carries the runner too: buildx names the
+      # container after the builder alone, so two runners sharing a name would
+      # delete each other's.
       - name: Reuse this runner's builder, or make one
         run: |
           set -euo pipefail
-          # A disposable builder for a pull request, and on any hosted VM: a
-          # hosted runner is discarded after the job, and its name ("GitHub
-          # Actions 1000050955") is not a valid builder name.
+          # A hosted runner is discarded, and its name is not a valid builder
+          # name.
           disposable=false
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
             disposable=true
@@ -1331,8 +987,8 @@ jobs:
           export BUILDX_CONFIG="${buildx_config}"
           echo "BUILDX_CONFIG=${buildx_config}" >> "${GITHUB_ENV}"
           echo "BUILDER=${builder}" >> "${GITHUB_ENV}"
-          # A cancelled PR cannot run its final cleanup. On the next job for this
-          # repository and runner, remove only that runner's orphaned builders.
+          # A cancelled PR cannot clean up, so remove this runner's orphaned
+          # builders.
           if [ "${disposable}" = true ]; then
             stale_prefix="buildx_buildkit_${builder_prefix}"
             while IFS= read -r container; do
@@ -1349,22 +1005,12 @@ jobs:
                 2>/dev/null || true
             )
           fi
-          # A cap on the builder's cache. Left to its defaults buildkitd keeps up
-          # to 100GB per builder, and a persistent pool keeps one builder per
-          # runner: on spark2, 21 of them held 2TB of a 3.6TB disk (2026-11-14).
-          # A pull request's disposable builder gets the same config, which on a
-          # hosted VM also keeps buildkitd off the last 15% of the disk. These
-          # are BuildKit 0.17's GC keys; the builder image is buildx's default,
-          # which has them.
-          #
-          # buildkitd reads the config when the builder is created, so a builder
-          # made under a different one is removed first, dropping its cache once.
-          # The config is recorded only once that builder is gone: a removal that
-          # fails is tried again by the next job, rather than leaving an uncapped
-          # builder behind a config file that says otherwise.
-          #
-          # The artifacts and mcp jobs share this builder and this directory, so
-          # this step must stay the same in both, or each would undo the other.
+          # buildkitd keeps up to 100GB per builder by default, and 21 builders
+          # once held 2TB on one machine. It reads the config only at creation,
+          # so a builder made under another one is removed first, and the config
+          # recorded only once that succeeded.
+          # The artifacts and mcp jobs share this builder and directory, so this
+          # step must stay the same in both.
           buildkitd_config="${buildx_config}/buildkitd.toml"
           printf '%s\n' \
             '[worker.oci]' \
@@ -1390,31 +1036,16 @@ jobs:
           docker buildx use "${builder}" >/dev/null
           echo "builder ${builder} ready in ${buildx_config}"
 
-      # `push: false` still: nothing here publishes, and these images carry no
-      # credentials. The `docker` output is what puts the image on this
-      # runner's daemon, which is where the smoke below starts it. Uncompressed,
-      # because the daemon is the only consumer: on a hosted VM the sandbox spent
-      # 60s compressing layers that the daemon then decompressed again.
-      #
-      # `SOURCE_COMMIT` is passed to every artifact because each Dockerfile
-      # writes it into `org.opencontainers.image.revision`, and a release whose
-      # images cannot name their commit is refused by every resolver. The smoke
-      # asserts it arrived.
+      # `push: false`: nothing here publishes. `docker` output, uncompressed,
+      # puts the image on this runner's daemon for the smoke below.
+      # Every Dockerfile writes `SOURCE_COMMIT` into its revision label, which
+      # every resolver checks.
       - name: Build ${{ matrix.artifact.name }}
         id: build
-        # The graceful_stop this retry was written for is not a transient
-        # recycle: it is another job on this machine deleting the builder this
-        # cell is building through. That is fixed. The retry stays as a
-        # backstop, because a build can still fail for reasons of its own and
-        # running it once more is cheaper than a red cell.
+        # Retried once below.
         continue-on-error: true
-        # A build that stops making progress is a failure, and gets the retry.
-        # Over the 60 runs before 2026-11-06 every image built in at most 312s
-        # (the sandbox; the others in under 150s), while three hosted sandbox
-        # builds hung for 27-35 minutes, and nothing else bounded them: GitHub
-        # ends a job only after six hours. Ten minutes is twice the slowest
-        # healthy build. A retry after a timeout keeps the layers the first
-        # attempt finished in the builder's cache.
+        # Twice the slowest healthy build (312s); hosted sandbox builds have
+        # hung for 27-35 minutes. A retry keeps the layers already built.
         timeout-minutes: 10
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -1423,18 +1054,13 @@ jobs:
           file: ${{ matrix.artifact.dockerfile }}
           push: false
           outputs: type=docker,compression=uncompressed
-          # The docker exporter needs a name to load the image under. Without
-          # this the build succeeds and the smoke then finds nothing to start:
-          # `docker inspect <tag>` is the first thing it does, and a build that
-          # produced an anonymous image reads as a missing one.
+          # The docker exporter needs a name to load the image under.
           tags: ${{ env.IMAGE_TAG }}
           cache-from: ${{ runner.environment == 'github-hosted' && matrix.artifact.name == 'sandbox' && 'type=gha,scope=sandbox-amd64' || '' }}
           build-args: |
             SOURCE_COMMIT=${{ github.sha }}
             ${{ matrix.artifact.build_args }}
 
-      # No builder work here: one that would not start was already replaced
-      # before the first attempt. What can still fail is the build itself.
       - name: Build ${{ matrix.artifact.name }} (retry)
         if: steps.build.outcome == 'failure'
         timeout-minutes: 10
@@ -1445,20 +1071,14 @@ jobs:
           file: ${{ matrix.artifact.dockerfile }}
           push: false
           outputs: type=docker,compression=uncompressed
-          # The docker exporter needs a name to load the image under. Without
-          # this the build succeeds and the smoke then finds nothing to start:
-          # `docker inspect <tag>` is the first thing it does, and a build that
-          # produced an anonymous image reads as a missing one.
           tags: ${{ env.IMAGE_TAG }}
           cache-from: ${{ runner.environment == 'github-hosted' && matrix.artifact.name == 'sandbox' && 'type=gha,scope=sandbox-amd64' || '' }}
           build-args: |
             SOURCE_COMMIT=${{ github.sha }}
             ${{ matrix.artifact.build_args }}
 
-      # The image is loaded into Docker now. On a runner short of space, drop
-      # unused intermediate layers from this disposable builder before the
-      # retained-runtime tests make writable copies; persistent runner builders
-      # keep their warm caches. The threshold is the one the SDK step uses.
+      # On a runner short of space, drop unused layers before the
+      # retained-runtime tests make writable copies.
       - name: Free the hosted sandbox builder's unused cache
         if: runner.environment == 'github-hosted' && matrix.artifact.name == 'sandbox'
         run: |
@@ -1480,8 +1100,7 @@ jobs:
           enable-cache: true
           prune-cache: false
 
-      # On the image this cell just built: the twelve cases that are not
-      # Kilo's. `mcp` runs Kilo's three on VMs of their own.
+      # All but Kilo's cases, which `mcp` runs on VMs of their own.
       - name: All five CLIs retain MCP through approval, resume and fork
         if: matrix.artifact.name == 'sandbox'
         timeout-minutes: 20
@@ -1493,26 +1112,19 @@ jobs:
           TEST_DB_USER: postgres
           TEST_DB_PASSWORD: mcp-conformance-only
           MCP_TEST_WORKERS: "3"
-          # A pytest `-k` expression. Test ids end `-<runtime>]`, which no
-          # other runtime's ids contain.
+          # Test ids end `-<runtime>]`.
           MCP_TEST_SELECTION: "not kilo]"
         run: |
           set -euo pipefail
           database="mcp-db-${SUFFIX}"
-          # `-v`: postgres declares its data directory a volume, which plain
-          # `rm -f` leaves behind on a persistent runner.
+          # `-v`: postgres declares its data directory a volume.
           trap 'docker rm -fv "${database}" >/dev/null 2>&1 || true' EXIT
           docker run -d --name "${database}" \
             --label "io.hybridinference.smoke.run=${SUFFIX}" \
             -e POSTGRES_DB="${TEST_DB_NAME}" -e POSTGRES_PASSWORD="${TEST_DB_PASSWORD}" \
             -p 127.0.0.1::5432 postgres:16-alpine
-          # Probe TCP, not the socket. The image runs initdb against a
-          # temporary server started with `listen_addresses=''` — reachable on
-          # the unix socket and nowhere else — then stops it and starts the
-          # real one. A socket probe answers "accepting connections" for that
-          # temporary server, and the createdb below then lands in the shutdown
-          # between the two: `FATAL: the database system is shutting down`.
-          # TCP is also how the tests reach it, so it is the honest question.
+          # Over TCP: the image first runs initdb against a temporary server
+          # that listens only on the socket, and then shuts it down.
           for attempt in $(seq 1 30); do
             if docker exec "${database}" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
               break
@@ -1521,8 +1133,6 @@ jobs:
           done
           docker exec "${database}" pg_isready -h 127.0.0.1 -U postgres
           # The test config appends pytest-xdist's worker id to TEST_DB_NAME.
-          # Give each worker its own database so migrations and state cannot race;
-          # the Postgres container creates only the unsuffixed database.
           for worker in $(seq 0 "$((MCP_TEST_WORKERS - 1))"); do
             docker exec "${database}" createdb \
               -U "${TEST_DB_USER}" "${TEST_DB_NAME}_gw${worker}"
@@ -1530,15 +1140,14 @@ jobs:
           TEST_DB_PORT=$(docker port "${database}" 5432/tcp | awk -F: '{print $NF}')
           MCP_TEST_HOST=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
           export TEST_DB_PORT MCP_TEST_HOST
-          # All 15 cases are one parametrized function in one file, so loadfile
-          # or loadscope would keep them serial. Dynamic load balances the real
-          # CLI processes while the worker databases isolate their storage.
+          # One parametrized function in one file, so loadfile would keep it
+          # serial.
           uv run pytest -q -n "${MCP_TEST_WORKERS}" --dist load \
             -m external -k "${MCP_TEST_SELECTION}" tests/external/test_resident_mcp_parity.py \
             --junitxml="${RUNNER_TEMP}/mcp-parity.xml"
           uv run python scripts/ci_tests_ran.py "${RUNNER_TEMP}/mcp-parity.xml"
 
-      # The smoke harness removes its image, so run it after the CLI matrix.
+      # After the CLI matrix, because the smoke removes the image.
       - name: Start it, and assert what only starting shows
         run: |
           set -euo pipefail
@@ -1548,30 +1157,19 @@ jobs:
             --suffix "${SUFFIX}" \
             --revision "${GITHUB_SHA}"
 
-      # The harness removes what it started; this is the backstop for the paths
-      # where it never got that far. Hosted runners are discarded, so it runs on
-      # the persistent ones only: without it the machine accumulates a container
-      # and an image per attempt until the disk fills, and the symptom lands on
-      # whatever job happens to be running then. Containers first — an image with
-      # a container still referencing it is not removed even with `-f`.
+      # A backstop on the persistent runners, where leftovers would fill the
+      # disk. Containers first, because an image in use is not removed.
       - name: Drop this run's containers and image
         if: always() && runner.environment != 'github-hosted'
         run: |
-          # Scoped by this cell's label, not by the name prefix: a shared
-          # runner hosts several cells at once, so `--filter name=smoke-`
-          # reaches into the others and kills their containers mid-check.
+          # By this cell's label: a name filter would kill other cells'
+          # containers.
           docker ps -aq --filter "label=io.hybridinference.smoke.run=${SUFFIX}" \
             | xargs -r docker rm -fv || true
-          # Not `-f`. Forced removal untags an image another cell or run may
-          # still be starting containers from; a plain `rm` refuses while any
-          # container references it, so the worst case is a leftover image
-          # rather than a tag pulled out from under somebody else. (It does not
-          # delete containers — the removals above are what did that.)
+          # Not `-f`, which would untag an image another run is starting from.
           docker image rm "${IMAGE_TAG}" >/dev/null 2>&1 || true
 
-      # Pull requests use job-local builders even on persistent runners. Remove
-      # the buildkit container as well as its temporary configuration. A hosted
-      # VM is deleted with both, and removing them first took 20-30s.
+      # On persistent runners only: a hosted VM is deleted whole.
       - name: Drop this pull request's builder
         if: always() && github.event_name == 'pull_request' && runner.environment != 'github-hosted'
         run: |
@@ -1579,20 +1177,12 @@ jobs:
             docker buildx rm "${BUILDER}" >/dev/null 2>&1 || true
           fi
 
-  # ------------------------------------------------------------------- mcp
-  # Kilo's three real-CLI cases, one per VM. Each spends most of the test's
-  # 180s turn timeout on a hosted VM even alone (55s, 160s and 176s for the
-  # whole case), against 20-40s for three cases of any other runtime. Beside
-  # one another they run past it: on 2026-10-11, 25 of 48 hosted sandbox cells
-  # failed this suite, nearly all on a Kilo case's TimeoutError, and three Kilo
-  # cases on one VM did it again in #532. The sandbox cell keeps the other
-  # twelve. Like that cell, this job runs on hosted VMs for every event: its
-  # matrix is the catalog's sandbox cell.
-  #
-  # Each cell builds the sandbox itself, importing the layers `pr-caches`
-  # exports. Everything from the SDK step to the builder removal is copied from
-  # `artifacts` verbatim, comments aside — see there for why each step is the
-  # way it is. `test_artifacts_workflow.py` fails if the copies diverge, so the
+  # --- mcp ---
+  # Kilo's three real-CLI cases, one per VM: beside one another they run past
+  # the test's 180s turn timeout.
+  # Each cell builds the sandbox itself. Everything from the SDK step to the
+  # builder removal is copied from `artifacts`, where each step is explained;
+  # `test_artifacts_workflow.py` fails if the copies diverge.
   # image these cases run is the image the sandbox cell builds and starts.
   mcp:
     name: MCP conformance (kilo, ${{ matrix.case }})
@@ -1603,8 +1193,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Kilo's three policy cases. With the sandbox cell's selection these
-        # partition the parity suite; the policy test collects it to prove so.
+        # With the sandbox cell's selection these partition the parity suite,
+        # which the policy test checks.
         case: [allow, confirm, confirm-normalized-name]
         artifact:
           - name: sandbox
@@ -1619,8 +1209,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Per case as well as per run and attempt: the cells share a run id, and
-      # cleanup removes containers by this label.
+      # Per case too: cleanup removes containers by this label.
       - name: Name this cell's artifacts
         run: |
           suffix="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-mcp-kilo-${{ matrix.case }}"
@@ -1642,9 +1231,8 @@ jobs:
       - name: Reuse this runner's builder, or make one
         run: |
           set -euo pipefail
-          # A disposable builder for a pull request, and on any hosted VM: a
-          # hosted runner is discarded after the job, and its name ("GitHub
-          # Actions 1000050955") is not a valid builder name.
+          # A hosted runner is discarded, and its name is not a valid builder
+          # name.
           disposable=false
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
             disposable=true
@@ -1666,8 +1254,8 @@ jobs:
           export BUILDX_CONFIG="${buildx_config}"
           echo "BUILDX_CONFIG=${buildx_config}" >> "${GITHUB_ENV}"
           echo "BUILDER=${builder}" >> "${GITHUB_ENV}"
-          # A cancelled PR cannot run its final cleanup. On the next job for this
-          # repository and runner, remove only that runner's orphaned builders.
+          # A cancelled PR cannot clean up, so remove this runner's orphaned
+          # builders.
           if [ "${disposable}" = true ]; then
             stale_prefix="buildx_buildkit_${builder_prefix}"
             while IFS= read -r container; do
@@ -1684,22 +1272,12 @@ jobs:
                 2>/dev/null || true
             )
           fi
-          # A cap on the builder's cache. Left to its defaults buildkitd keeps up
-          # to 100GB per builder, and a persistent pool keeps one builder per
-          # runner: on spark2, 21 of them held 2TB of a 3.6TB disk (2026-11-14).
-          # A pull request's disposable builder gets the same config, which on a
-          # hosted VM also keeps buildkitd off the last 15% of the disk. These
-          # are BuildKit 0.17's GC keys; the builder image is buildx's default,
-          # which has them.
-          #
-          # buildkitd reads the config when the builder is created, so a builder
-          # made under a different one is removed first, dropping its cache once.
-          # The config is recorded only once that builder is gone: a removal that
-          # fails is tried again by the next job, rather than leaving an uncapped
-          # builder behind a config file that says otherwise.
-          #
-          # The artifacts and mcp jobs share this builder and this directory, so
-          # this step must stay the same in both, or each would undo the other.
+          # buildkitd keeps up to 100GB per builder by default, and 21 builders
+          # once held 2TB on one machine. It reads the config only at creation,
+          # so a builder made under another one is removed first, and the config
+          # recorded only once that succeeded.
+          # The artifacts and mcp jobs share this builder and directory, so this
+          # step must stay the same in both.
           buildkitd_config="${buildx_config}/buildkitd.toml"
           printf '%s\n' \
             '[worker.oci]' \
@@ -1727,7 +1305,10 @@ jobs:
 
       - name: Build ${{ matrix.artifact.name }}
         id: build
+        # Retried once below.
         continue-on-error: true
+        # Twice the slowest healthy build (312s); hosted sandbox builds have
+        # hung for 27-35 minutes. A retry keeps the layers already built.
         timeout-minutes: 10
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -1736,6 +1317,7 @@ jobs:
           file: ${{ matrix.artifact.dockerfile }}
           push: false
           outputs: type=docker,compression=uncompressed
+          # The docker exporter needs a name to load the image under.
           tags: ${{ env.IMAGE_TAG }}
           cache-from: ${{ runner.environment == 'github-hosted' && matrix.artifact.name == 'sandbox' && 'type=gha,scope=sandbox-amd64' || '' }}
           build-args: |
@@ -1789,25 +1371,18 @@ jobs:
           TEST_DB_USER: postgres
           TEST_DB_PASSWORD: mcp-conformance-only
           MCP_TEST_WORKERS: "3"
-          # The id `[<case>-kilo]`, which names exactly one case.
           MCP_TEST_SELECTION: "${{ matrix.case }}-kilo]"
         run: |
           set -euo pipefail
           database="mcp-db-${SUFFIX}"
-          # `-v`: postgres declares its data directory a volume, which plain
-          # `rm -f` leaves behind on a persistent runner.
+          # `-v`: postgres declares its data directory a volume.
           trap 'docker rm -fv "${database}" >/dev/null 2>&1 || true' EXIT
           docker run -d --name "${database}" \
             --label "io.hybridinference.smoke.run=${SUFFIX}" \
             -e POSTGRES_DB="${TEST_DB_NAME}" -e POSTGRES_PASSWORD="${TEST_DB_PASSWORD}" \
             -p 127.0.0.1::5432 postgres:16-alpine
-          # Probe TCP, not the socket. The image runs initdb against a
-          # temporary server started with `listen_addresses=''` — reachable on
-          # the unix socket and nowhere else — then stops it and starts the
-          # real one. A socket probe answers "accepting connections" for that
-          # temporary server, and the createdb below then lands in the shutdown
-          # between the two: `FATAL: the database system is shutting down`.
-          # TCP is also how the tests reach it, so it is the honest question.
+          # Over TCP: the image first runs initdb against a temporary server
+          # that listens only on the socket, and then shuts it down.
           for attempt in $(seq 1 30); do
             if docker exec "${database}" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
               break
@@ -1816,8 +1391,6 @@ jobs:
           done
           docker exec "${database}" pg_isready -h 127.0.0.1 -U postgres
           # The test config appends pytest-xdist's worker id to TEST_DB_NAME.
-          # Give each worker its own database so migrations and state cannot race;
-          # the Postgres container creates only the unsuffixed database.
           for worker in $(seq 0 "$((MCP_TEST_WORKERS - 1))"); do
             docker exec "${database}" createdb \
               -U "${TEST_DB_USER}" "${TEST_DB_NAME}_gw${worker}"
@@ -1825,9 +1398,8 @@ jobs:
           TEST_DB_PORT=$(docker port "${database}" 5432/tcp | awk -F: '{print $NF}')
           MCP_TEST_HOST=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
           export TEST_DB_PORT MCP_TEST_HOST
-          # All 15 cases are one parametrized function in one file, so loadfile
-          # or loadscope would keep them serial. Dynamic load balances the real
-          # CLI processes while the worker databases isolate their storage.
+          # One parametrized function in one file, so loadfile would keep it
+          # serial.
           uv run pytest -q -n "${MCP_TEST_WORKERS}" --dist load \
             -m external -k "${MCP_TEST_SELECTION}" tests/external/test_resident_mcp_parity.py \
             --junitxml="${RUNNER_TEMP}/mcp-parity.xml"
@@ -1836,16 +1408,11 @@ jobs:
       - name: Drop this run's containers and image
         if: always() && runner.environment != 'github-hosted'
         run: |
-          # Scoped by this cell's label, not by the name prefix: a shared
-          # runner hosts several cells at once, so `--filter name=smoke-`
-          # reaches into the others and kills their containers mid-check.
+          # By this cell's label: a name filter would kill other cells'
+          # containers.
           docker ps -aq --filter "label=io.hybridinference.smoke.run=${SUFFIX}" \
             | xargs -r docker rm -fv || true
-          # Not `-f`. Forced removal untags an image another cell or run may
-          # still be starting containers from; a plain `rm` refuses while any
-          # container references it, so the worst case is a leftover image
-          # rather than a tag pulled out from under somebody else. (It does not
-          # delete containers — the removals above are what did that.)
+          # Not `-f`, which would untag an image another run is starting from.
           docker image rm "${IMAGE_TAG}" >/dev/null 2>&1 || true
 
       - name: Drop this pull request's builder
@@ -1858,16 +1425,10 @@ jobs:
   compose:
     name: Compose resolves
     needs: changes
-    # Not for a change whose image inputs are all web app sources, the rule
-    # `mcp` uses. Nothing here reads apps/frontend/: the stacks it renders and
-    # the nginx configurations its tests start are under deploy/, and its tests
-    # import backend code. A change to any of those, to the tests or to the
-    # locks selects a wider scope, and this job with it.
+    # Not for a change whose image inputs are all web app sources, as in `mcp`:
+    # nothing here reads apps/frontend/.
     if: needs.changes.outputs.docker == 'true' && needs.changes.outputs.image_scope != 'web'
-    # The one docker job with no architecture to match: `docker compose config`
-    # parses and interpolates, it does not build or start anything. Trusted
-    # events take the ARM64 pool so this does not queue behind x64 builds;
-    # pull requests parse these files on a disposable x64 hosted VM.
+    # No architecture to match: `docker compose config` starts nothing.
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.arm64) }}
     timeout-minutes: 15
     steps:
@@ -1887,41 +1448,30 @@ jobs:
           enable-cache: true
           prune-cache: false
 
-      # The images building proves the Dockerfiles; it says nothing about the
-      # file that wires them together. `config` is Compose's own parser: it
-      # resolves every interpolation, build context and service reference, so a
-      # variable that no longer exists or a dockerfile path that moved fails
-      # here rather than on a runner host at deploy time.
+      # `config` resolves every interpolation, build context and service
+      # reference, so a renamed variable or moved Dockerfile fails here and not
+      # at deploy time.
       - name: Render the standalone stack
         run: |
           set -euo pipefail
-          # Values are placeholders — `config` never starts anything. They exist
-          # because the compose file requires them (`:?`), which is itself the
-          # behaviour being checked: a required variable that stopped being
-          # required would silently weaken the deployment.
+          # Placeholders for what the file requires (`:?`): a required variable
+          # that became optional would weaken the deployment.
           cat > .env <<'ENVFILE'
-          # Sandbox Manager authorization is distinct from enrollment-issued host
-          # credentials. The latter are persisted after one-time enrollment
-          # and therefore are not a Compose secret.
           COMPOSE_PROJECT=freeinference-cloud-agent-sandbox-ci
           AGENT_SANDBOX_MANAGER_TOKEN=ci-placeholder-sandbox-manager-token
           AGENT_SANDBOX_IMAGE=cloud-agent-sandbox:ci
           AGENT_MCP_TUNNEL_SSH_DESTINATION=ci@control-plane.invalid
           AGENT_MCP_TUNNEL_SSH_KEY=/dev/null
           AGENT_MCP_TUNNEL_SSH_KNOWN_HOSTS=/dev/null
-          # The runner's own path to the control plane's main listener. Its own
-          # key: one key opening both this and the MCP tunnel would make the
-          # 8000/8001 split cosmetic.
+          # The runner's own path to the main listener, with its own key.
           AGENT_CONTROL_PLANE_TUNNEL_SSH_DESTINATION=ci@control-plane.invalid
           AGENT_CONTROL_PLANE_TUNNEL_SSH_KEY=/dev/null
           AGENT_CONTROL_PLANE_TUNNEL_SSH_KNOWN_HOSTS=/dev/null
-          # The one sandbox network's two deployment facts. Neither has a
-          # default, so both are part of what this render proves.
+          # No defaults, so the render proves they are required.
           AGENT_EGRESS_CHAT_NETWORK_POOL=10.240.0.0/16
           AGENT_EGRESS_DNS_SERVER=192.0.2.53
           ENVFILE
-          # With the GitHub and model relays' profiles, so their tunnels are
-          # part of what is checked.
+          # With the GitHub and model relays' profiles.
           docker compose \
             -f deploy/host/docker-compose.sandbox.yml \
             --env-file .env \
@@ -1931,8 +1481,6 @@ jobs:
           echo "--- rendered services ---"
           docker compose -f ${RUNNER_TEMP}/rendered.yml config --services
 
-      # The control plane imports runtime values from the environment once.
-      # Database/bootstrap requirements are still checked separately below.
       - name: Render the control-plane stack
         run: |
           set -euo pipefail
@@ -1946,7 +1494,7 @@ jobs:
           AGENT_DEPLOYMENT_SHA=ci-deployment-sha
           AGENT_POSTGRES_PASSWORD=ci-placeholder
           AGENT_SANDBOX_MANAGER_TOKEN=ci-placeholder-sandbox-manager-token
-          # Account mail links and MCP OAuth callbacks are built from these two.
+          # Account mail links and MCP OAuth callbacks are built from these.
           AGENT_PUBLIC_API_URL=https://agents.invalid/api
           AGENT_WEB_BASE_URL=https://agents.invalid
           ENVFILE
@@ -1956,8 +1504,6 @@ jobs:
             config > ${RUNNER_TEMP}/control-plane.yml
           docker compose -f ${RUNNER_TEMP}/control-plane.yml config --services
 
-      # Runtime signing keys can be configured through administrator setup.
-      # Database access and the actual host's credentials/network stay bootstrap.
       - name: Missing bootstrap configuration still refuses to render
         run: |
           set -euo pipefail
@@ -1973,15 +1519,14 @@ jobs:
 
           CP=deploy/control-plane/docker-compose.yml
           HOST=deploy/host/docker-compose.sandbox.yml
-          # The deployment keys are not here: the `keys` service supplies them
-          # (the next step). Only the exact commit served stays required.
+          # The `keys` service supplies the deployment keys (the next step).
           check "$CP" .env.control-plane AGENT_DEPLOYMENT_SHA
           for required in AGENT_SANDBOX_MANAGER_TOKEN AGENT_EGRESS_CHAT_NETWORK_POOL AGENT_EGRESS_DNS_SERVER; do
             check "$HOST" .env "$required"
           done
 
-      # A new installation writes no env file: the `keys` service generates the
-      # deployment keys into their own volume, and every reader waits for it.
+      # A new installation writes no env file, and every reader of a key waits
+      # for the `keys` service.
       - name: A control plane with no deployment keys renders around the keys service
         run: |
           set -euo pipefail
@@ -2002,8 +1547,8 @@ jobs:
               mounts = {(m["source"], m["target"]) for m in services[name]["volumes"]}
               assert ("agent-keys", "/run/cloud-agent/keys") in mounts, (name, mounts)
               assert not services[name]["environment"].get("AGENT_DATABASE_URL"), name
-          # One build, one image: automatic Server setup refuses an API and MCP
-          # relay that run different images.
+          # Automatic Server setup refuses an API and MCP relay on different
+          # images.
           builders = sorted(name for name, service in services.items() if "build" in service)
           assert builders == ["keys", "web"], builders
           images = {services[name]["image"] for name in ("keys", "migrate", "control-plane", "mcp-relay")}
@@ -2035,10 +1580,8 @@ jobs:
       - name: The rendered stack keeps its security properties
         run: |
           set -euo pipefail
-          # `uv run --with pyyaml`, not a bare python3: incidental packages in
-          # the runner environment are not a dependency guarantee. The heredoc is
-          # quoted, so the path comes through the environment rather than shell
-          # interpolation.
+          # `--with pyyaml`, which the runner may lack. The heredoc is quoted,
+          # so the path comes through the environment.
           uv run --no-project --with pyyaml python - <<'PY'
           import os, sys, yaml
           stack = yaml.safe_load(open(os.environ["RUNNER_TEMP"] + "/rendered.yml"))
@@ -2048,21 +1591,18 @@ jobs:
           if not relays.get("internal"):
               failures.append("agent-relays is not internal — the discovery network would have a route out")
 
-          # Named, not counted. Lifecycle attaches what it finds here to each
-          # sandbox group's bridge; a check that only counted them would pass
-          # on a stack where one had been swapped for something broader.
+          # Named, not counted: lifecycle attaches what it finds here to each
+          # sandbox group's bridge.
           on_relays = {
               name
               for name, svc in stack["services"].items()
               if "agent-relays" in (svc.get("networks") or {})
           }
-          # The GitHub relay's tunnel is the second and the model relay's the
-          # third, each rendered with its profile.
           if on_relays != {"mcp-tunnel", "github-tunnel", "model-tunnel"}:
               failures.append(f"unexpected services on the relay network: {sorted(on_relays)}")
 
-          # Either process may build or wake a group, so both must build the
-          # same network, and find the relays where Compose put them.
+          # Either process may wake a group, so both must build the same
+          # network.
           runner = stack["services"]["runner"]["environment"]
           sandbox_manager = stack["services"]["sandbox-manager"]["environment"]
           for key in ("AGENT_SANDBOX_NAMESPACE", "AGENT_RELAY_NETWORK",
@@ -2073,12 +1613,8 @@ jobs:
           if runner.get("AGENT_RELAY_NETWORK") != relays.get("name"):
               failures.append("the runner looks for its relays on a network Compose does not create")
 
-          # The Docker socket is the host's authority. `:ro` on the bind mount
-          # does not narrow the API: whatever can connect can start a privileged
-          # container with the host's root mounted. What this check can pin is
-          # who holds it — the runner, which starts each sandbox, and the
-          # sandbox manager, which execs into one — named, like the relays. Read-only
-          # stays their mount convention, and is not presented as more.
+          # `:ro` does not narrow the Docker API, so pin who holds the socket:
+          # the runner and the sandbox manager.
           holders = set()
           for name, svc in stack["services"].items():
               for mount in svc.get("volumes") or []:
@@ -2105,7 +1641,7 @@ jobs:
       - name: Upload limits match encoded attachments through nginx
         timeout-minutes: 5
         env:
-          # The image the edge runs, as deploy/control-plane/docker-compose.yml pins it.
+          # As deploy/control-plane/docker-compose.yml pins it.
           AGENT_UPLOAD_TEST_NGINX_IMAGE: nginx:1.27.5-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
         run: |
           set -euo pipefail
@@ -2125,20 +1661,15 @@ jobs:
             --junitxml="${RUNNER_TEMP}/retained-command-limits.xml"
           uv run --frozen python scripts/ci_tests_ran.py "${RUNNER_TEMP}/retained-command-limits.xml"
 
-  # -------------------------------------------------------------------- gate
   kata:
     name: Candidate on real Kata
     needs: changes
-    # This is the real sandbox machine, and this condition runs the job only for
-    # reviewed dev commits. A pull request can edit the condition: the runners'
-    # job-started hook (deploy/ci-runner/job-started.sh) refuses one from a
-    # fork, and a branch of this repository is trusted by design (#464). Of
-    # those commits it runs for the ones that change what it qualifies, the
-    # runner and sandbox images (the kata output of changes); any other builds
-    # both images from the same repository files as a release that passed it.
-    # The packages those builds download are not pinned: a deployment's
-    # prepare runs the same check on the published images, on its own host,
-    # before it drains anything.
+    # The real sandbox machine, so only for reviewed dev commits that change the
+    # runner or sandbox image; any other commit builds both from files a release
+    # already passed. A pull request can edit this condition, but the runners'
+    # job-started hook (deploy/ci-runner/job-started.sh) refuses a fork's
+    # (#464). Those builds download unpinned packages, so a deployment's prepare
+    # repeats the check on the published images.
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/dev' &&
       needs.changes.outputs.kata == 'true'
@@ -2174,29 +1705,25 @@ jobs:
             -e AGENT_SANDBOX_BACKEND=kata -e "AGENT_SANDBOX_IMAGE=$sandbox" \
             "$runner" python -m cloud_agent_host.candidate_check
 
-  # ------------------------------------------------------------------- docs
-  # The developer documentation in docs/developer/ builds with warnings as
-  # errors, so a broken link, a missing anchor or a page left out of the table
-  # of contents fails here rather than on the published site. The same target
-  # then checks the translations, which fall back to English silently.
+  # --- docs ---
+  # Warnings are errors, so a broken link or a page missing from the table of
+  # contents fails here. The target then checks the translations, which fall
+  # back to English silently.
   docs-build:
     name: Docs Build
     needs: changes
     if: needs.changes.outputs.docs == 'true'
-    # A dependency install and one sphinx-build that takes seconds, though one
-    # run took 7.2 minutes (2026-12-04); without a limit a hung step would hold
-    # a runner for the 360-minute default.
     timeout-minutes: 15
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Full fetch, for the same checkout reliability reason as Lint.
+          # Full fetch, as in Lint.
           fetch-depth: 0
           persist-credentials: false
 
       - name: Isolate uv cache dir
-        # Off the shared ~/.cache/uv; see the note on this step in Lint.
+        # Off the shared ~/.cache/uv, as in Lint.
         run: |
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
@@ -2210,25 +1737,19 @@ jobs:
       - name: Set up Python
         run: uv python install ${{ env.PYTHON_VERSION }}
 
-      # --only-group: the build needs Sphinx, myst-parser, the theme and jieba
-      # from the `dev` group, never the application or its runtime dependencies.
+      # The docs toolchain, without the application.
       - name: Sync dependencies
         run: uv sync --locked --only-group dev
 
-      # Through the Makefile, so this job and a contributor's `make docs-verify`
-      # run the same commands: `make docs` (every published language), then the
-      # translation check, which catches a stale, missing or dropped
-      # translation that -W cannot see. --no-sync keeps `uv run` from
-      # re-syncing the full project closure the step above deliberately left
-      # out.
+      # Through the Makefile, as a contributor runs it. --no-sync, or `uv run`
+      # would install the full project.
       - name: Build developer docs and verify translations
         run: make docs-verify UV_RUN="uv run --no-sync"
 
   ci-gate:
     name: CI Gate
-    # The single job that says whether this commit is good. `publish.yml` keys
-    # on this workflow's conclusion, so this is what stands between a merge to
-    # dev and a consumable release.
+    # Whether this commit is good: `publish.yml` keys on this workflow's
+    # conclusion.
     if: always()
     runs-on: [ubuntu-24.04]
     timeout-minutes: 10
@@ -2273,11 +1794,9 @@ jobs:
           set -euo pipefail
           echo "${RESULTS}" | tr ' ' '\n' | sed '/^$/d'
 
-          # `skipped` is ambiguous on its own: a job skipped by its `if` and a
-          # job skipped because something it needed failed report the same
-          # word. The classifier is the only thing every other job needs, so
-          # requiring it to have succeeded is what makes the rest of the
-          # skipped/success test meaningful.
+          # A job skipped because something it needed failed also reports
+          # `skipped`. Every job needs only the classifier, so requiring its
+          # success makes `skipped` mean "not selected".
           if [ "${CHANGES_RESULT}" != "success" ]; then
             echo "::error title=CI Gate::the change classifier did not succeed (${CHANGES_RESULT}); every downstream skip is unexplained"
             exit 1

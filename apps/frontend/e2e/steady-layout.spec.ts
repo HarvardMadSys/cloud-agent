@@ -1,14 +1,9 @@
-import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
+import { box, configure, emit, noUnknownCalls, overlaps } from './fixture';
 import { expect, test } from './network-change';
-
-// A conversation's page while its run streams, as a browser lays it out. Lines
-// that appear under the composer, cards above it and floating controls moved
-// what the reader was about to click or covered it, and the composer took the
-// Trajectory's step list. Only a browser measures where these land.
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
 
-/** One of the conversation's stored events, `seconds` after T0. */
 function event(id: number, event_type: string, payload: Record<string, unknown>, seconds: number) {
   return {
     id,
@@ -22,7 +17,6 @@ function event(id: number, event_type: string, payload: Record<string, unknown>,
   };
 }
 
-/** A turn that said what it will do and ran `count` commands, each with its output. */
 function steps(count: number) {
   const events = [event(1, 'lifecycle', { phase: 'turn_started' }, 1)];
   for (let index = 0; index < count; index += 1) {
@@ -51,33 +45,6 @@ const RUNNING = {
   finished_at: null,
 };
 
-async function configure(request: APIRequestContext, config: Record<string, unknown>) {
-  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
-}
-
-async function emit(request: APIRequestContext, data: Record<string, unknown>) {
-  const response = await request.post('/__fixture/emit', { data });
-  expect(response.ok()).toBe(true);
-  return response.json();
-}
-
-async function box(locator: Locator) {
-  const found = await locator.boundingBox();
-  if (!found) throw new Error(`Not laid out: ${locator}`);
-  return found;
-}
-
-function overlaps(
-  a: { x: number; y: number; width: number; height: number },
-  b: { x: number; y: number; width: number; height: number },
-) {
-  return (
-    Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0.5 &&
-    Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0.5
-  );
-}
-
-/** The conversation's queue with `pending` waiting, on a turn that takes Steer. */
 async function routeQueue(page: Page, pending: Record<string, unknown>[] = []) {
   const json = {
     thread_id: 'thread-source',
@@ -110,7 +77,6 @@ async function openTrajectory(page: Page) {
   await expect(page.locator('[data-step-key]').first()).toBeVisible();
 }
 
-/** The buttons of the composer's control row that are drawn, as boxes. */
 async function controls(page: Page) {
   return page.locator('.ui-composer-controls').evaluate((row) => {
     const outer = row.getBoundingClientRect();
@@ -134,7 +100,6 @@ async function controls(page: Page) {
   });
 }
 
-/** The controls share one row and stay inside the composer. */
 async function expectOneRow(page: Page) {
   const row = await controls(page);
   expect(row.boxes.length).toBeGreaterThanOrEqual(5);
@@ -143,11 +108,9 @@ async function expectOneRow(page: Page) {
   for (const [index, middle] of middles.entries()) {
     expect(Math.abs(middle - middles[0]), row.boxes[index].name).toBeLessThan(2);
   }
-  // Words that repeat a control's name give way in a narrow composer.
   await expect(page.locator('.ui-composer-controls [data-composer-optional]').first()).toBeHidden();
 }
 
-/** Step rows wholly between the Trajectory's pinned toolbar and the composer. */
 async function rowsInSight(page: Page) {
   const toolbar = await box(page.getByTestId('trajectory-overview-toolbar'));
   const bottom = (await box(composer(page))).y;
@@ -161,18 +124,12 @@ async function rowsInSight(page: Page) {
   );
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await (await request.get('/__fixture/state')).json()).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test.describe('in a 1046x685 window', () => {
   test.use({ viewport: { width: 1046, height: 685 } });
 
   test('the composer keeps its place when the task line on it fills', async ({ page, request }) => {
-    // Running, with no start on its row and no tool call yet: nothing to say.
     await configure(request, {
       jobs: { source: RUNNING },
       threadEvents: { source: [event(1, 'message', { text: 'Looking around.' }, 1)] },
@@ -190,7 +147,6 @@ test.describe('in a 1046x685 window', () => {
       job: 'source',
       events: [event(2, 'tool_use', { id: 'call-1', name: 'commandExecution', input: 'ls' }, 50)],
     });
-    // A running turn's tool calls are counted once a window.
     await page.clock.runFor(16_000);
     await expect(totals).toHaveText('1 tool call');
     const after = await box(composer(page));
@@ -208,7 +164,6 @@ test.describe('in a 1046x685 window', () => {
     });
     await page.clock.install({ time: T0 + 100_000 });
     await open(page);
-    // The Trajectory loads its steps before the clock stops.
     await openTrajectory(page);
     await page.clock.pauseAt(T0 + 200_000);
     const totals = page.getByLabel('Task totals', { exact: true });
@@ -236,8 +191,6 @@ test.describe('in a 1046x685 window', () => {
     await page.mouse.wheel(0, -40);
     const back = page.getByRole('button', { name: /^Back to bottom/ });
     await expect(back).toBeVisible();
-    // With one turn there is no rail, so it sits on the composer, in a band of
-    // the page's surface that the rows scroll under as they do the composer.
     const band = await box(back.locator('..'));
     let checked = 0;
     // Every place a row's controls can pass under it, 12px at a time.
@@ -247,7 +200,6 @@ test.describe('in a 1046x685 window', () => {
       for (const control of await controls.all()) {
         const found = await control.boundingBox();
         if (!found) continue;
-        // The part of the control above the band, which the reader sees.
         const seen = { ...found, height: Math.min(found.height, band.y - found.y) };
         if (seen.height <= 0) continue;
         expect(overlaps(seen, button)).toBe(false);
@@ -265,7 +217,6 @@ test.describe('in a 1046x685 window', () => {
     await configure(request, { jobs: { source: RUNNING }, threadEvents: { source: steps(6) } });
     await routeQueue(page);
     await open(page);
-    // A draft while the turn runs: Steer now joins the row too.
     await followUp(page).fill('Check the tests first');
     await expect(page.getByRole('button', { name: 'Steer now' })).toBeVisible();
 
@@ -273,7 +224,6 @@ test.describe('in a 1046x685 window', () => {
     await expect(page.locator('#job-workspace-pane')).toBeVisible();
     await expectOneRow(page);
     await page.getByRole('button', { name: 'Close workspace' }).click();
-    // With the whole column, every word is back.
     await expect(
       page.locator('.ui-composer-controls [data-composer-optional]').first(),
     ).toBeVisible();
@@ -299,11 +249,8 @@ test.describe('in a 1046x685 window', () => {
     await page.keyboard.type('/');
     await expect(page.getByRole('listbox', { name: 'Commands' })).toBeVisible();
 
-    // The transcript's visually hidden status text is laid out by the column,
-    // outside the transcript's scroller, so the row that holds the column
-    // overflowed by the transcript's height. Bringing that text into view, as
-    // focus and the caret do, scrolled the row: the column moved up and a
-    // blank band stayed under the composer until a reload.
+    // The transcript's visually hidden status text once overflowed the row that holds the column,
+    // so bringing it into view scrolled the row and left a blank band under the composer.
     const row = page.getByRole('region', { name: 'Task progress', exact: true }).locator('../..');
     await page.evaluate(() => {
       const hidden = document.querySelectorAll('[aria-label="Task progress"] .sr-only');
@@ -327,10 +274,6 @@ test.describe('in a 1046x685 window', () => {
     const end = (node: Element) => node.scrollHeight - node.clientHeight - node.scrollTop;
     await expect.poll(() => transcript.evaluate(end)).toBeLessThan(1);
     const resting = await box(composer(page));
-    // The composer stuck to the transcript's lower edge 16px below where it
-    // rests at the end, so it dropped as a reader began to scroll back, and
-    // rose again at the end. Scrolling the box itself into view, as Playwright
-    // does when it retries a click on it, moved it the same way.
     for (const by of [-6, -16, -40, -400]) {
       await transcript.evaluate((node, distance) => node.scrollBy(0, distance), by);
       const shown = await box(composer(page));
@@ -357,8 +300,6 @@ test.describe('in a 1046x685 window', () => {
     const restingRows = await rowsInSight(page);
     expect(restingRows).toBeGreaterThanOrEqual(8);
 
-    // Focus opens it, and keeps the caret in the box. Open, it adds its row
-    // of controls; its box is one line either way until something is written.
     await followUp(page).click();
     await expect(page.locator('.ui-composer-controls')).toBeVisible();
     await expect(followUp(page)).toBeFocused();
@@ -366,8 +307,6 @@ test.describe('in a 1046x685 window', () => {
     await page.keyboard.type('x');
     await page.keyboard.press('Backspace');
 
-    // A row clicked at the end of the list is the one selected, though the
-    // composer folds and the list moves once the press is over.
     const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
     await transcript.evaluate((node) => node.scrollTo({ top: node.scrollHeight }));
     const last = page.locator('[data-step-key]').last();
@@ -376,7 +315,6 @@ test.describe('in a 1046x685 window', () => {
     await expect(page.locator(`[data-step-key="${key}"]`)).toHaveAttribute('aria-current', 'true');
     await expect(page.locator('.ui-composer-controls')).toBeHidden();
 
-    // Chat keeps the whole composer.
     await page.getByRole('button', { name: 'Close details' }).click();
     await page
       .getByRole('navigation', { name: 'Run views' })
@@ -395,14 +333,12 @@ test.describe('in a 1046x685 window', () => {
     const selected = page.locator('[data-step-key][aria-current="true"]');
     const controlsRow = page.locator('.ui-composer-controls');
 
-    // From no selection, k goes to the last step, the one by the composer.
     await page.keyboard.press('k');
     await expect(selected).toHaveCount(1);
     const last = await page.locator('[data-step-key]').last().getAttribute('data-step-key');
     await expect(selected).toHaveAttribute('data-step-key', last!);
     await expect(followUp(page)).not.toBeFocused();
     await expect(controlsRow).toBeHidden();
-    // It lands below the sticky toolbar and above the composer.
     await expect
       .poll(async () => {
         const row = await box(selected);
@@ -415,7 +351,6 @@ test.describe('in a 1046x685 window', () => {
     const before = await selected.getAttribute('data-step-key');
     expect(before).not.toBe(last);
 
-    // In the composer the same keys are what the reader types.
     await followUp(page).click();
     await expect(controlsRow).toBeVisible();
     await page.keyboard.type('jk');
@@ -438,23 +373,18 @@ test.describe('in a 1046x685 window', () => {
       ['Cancel', () => skills.getByRole('button', { name: 'Cancel' }).click()],
     ];
     for (const [how, close] of closers) {
-      // From the one-line box: focus opens it, and its + menu offers Skills.
       await followUp(page).click();
       await page.getByRole('button', { name: 'Add to message' }).click();
       await page.getByRole('menuitem', { name: /^Skills/ }).click();
       await expect(skills).toBeVisible();
       await close();
       await expect(skills, how).toBeHidden();
-      // The menu item that opened it is gone: focus goes to the message box,
-      // and the composer is open around it.
       await expect(followUp(page), how).toBeFocused();
       await expect(controlsRow, how).toBeVisible();
-      // Leaving it folds it again for the next round.
       await page.getByRole('searchbox', { name: 'Search steps' }).click();
       await expect(controlsRow, how).toBeHidden();
     }
 
-    // Chat's composer gets focus back the same way.
     await page
       .getByRole('navigation', { name: 'Run views' })
       .getByRole('button', { name: 'chat' })
@@ -486,13 +416,11 @@ test.describe('in a 1046x685 window', () => {
     const queue = page.getByTestId('pending-message-queue');
     const search = page.getByRole('searchbox', { name: 'Search steps' });
     const toggle = queue.getByRole('button', { name: '5 pending' });
-    // One line here until opened.
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect((await box(queue)).y).toBeGreaterThan(
       (await box(search)).y + (await box(search)).height,
     );
 
-    // Opened, with the composer in use too, it still ends below the search box.
     await toggle.click();
     await expect(queue.getByRole('listitem')).toHaveCount(5);
     await followUp(page).click();

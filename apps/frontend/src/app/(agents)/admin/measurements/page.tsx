@@ -2,11 +2,9 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useAuth } from '@/components/providers';
-import { hasAgentPermission } from '@/components/providers/AuthProvider';
-import { listProfilingRuns, type ProfilingRunCatalogue } from '@/lib/api/adminMeasurements';
+import { listProfilingRuns } from '@/lib/api/adminMeasurements';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
@@ -26,38 +24,26 @@ import {
 } from './selection';
 import { useAdminRead } from './useAdminRead';
 
-//: The catalogue is a bounded page, not the whole history.
+// The catalogue is a bounded page, not the whole history.
 const RUN_LIMIT = 50;
 
-export default function AdminMeasurementsPage() {
-  const { state } = useAuth();
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return <AdminRequired />;
-  return (
-    <Suspense fallback={<MeasurementsSkeleton />}>
-      <MeasurementsView key={state.user?.id ?? 'admin'} />
-    </Suspense>
-  );
-}
+const readRuns = (signal: AbortSignal) => listProfilingRuns({ limit: RUN_LIMIT }, signal);
 
 /**
- * The page, with its selection kept in the address bar.
- *
- * The selection is this view's state, written back with native history so a
- * link can be shared; expanding a sample or changing a filter re-reads only
- * what depends on it instead of remounting every panel. A URL this view did
- * not write -- a link, the Admin tab, Back -- is read back into the state.
+ * The selection is this view's state, written to the address bar with native history, so expanding
+ * a sample re-reads only what depends on it. A URL this view did not write is read back into the
+ * state.
  */
-function MeasurementsView() {
+export default function AdminMeasurementsPage() {
   const query = useSearchParams().toString();
   const [initial] = useState(() => selectionFromQuery(query));
   const [selection, setSelection] = useState<MeasurementSelection>(initial.selection);
-  // A link this page cannot serve is a state, not a constant: it is shown as
-  // it is until the admin chooses to read something else.
+  // A link this page cannot serve is shown as it is until the admin chooses to read something else.
   const [linkError, setLinkError] = useState<string | null>(initial.error);
   const [denied, setDenied] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const onDenied = useCallback(() => setDenied(true), []);
-  /** The query this view last read or wrote, so its own writes are not read back as links. */
+  /** The query last read or written, so this view's own writes are not read back as links. */
   const seen = useRef(query);
 
   useEffect(() => {
@@ -69,7 +55,6 @@ function MeasurementsView() {
   }, [query]);
 
   useEffect(() => {
-    // A link this page cannot serve is left exactly as it is.
     if (linkError) return;
     const next = selectionQuery(selection);
     if (next === seen.current) return;
@@ -83,18 +68,12 @@ function MeasurementsView() {
     setSelection((current) => ({ ...current, ...patch }));
   }, []);
 
-  const readRuns = useCallback(
-    (signal: AbortSignal, _nonce: number) => listProfilingRuns({ limit: RUN_LIMIT }, signal),
-    [],
-  );
-  const runs = useAdminRead<ProfilingRunCatalogue>(readRuns, refreshKey, onDenied, !linkError);
+  const runs = useAdminRead(readRuns, refreshKey, onDenied, !linkError);
 
   if (denied) return <AdminRequired />;
 
-  // The page is about one run: the one the link names, else the newest. A
-  // link that names records -- a turn, an attempt, an interaction -- is read
-  // across every run instead, because it asked for those records wherever
-  // they are.
+  // The run the link names, else the newest. A link that names records is read across every run,
+  // wherever they are.
   const records = namesRecords(selection);
   const runId = selection.run ?? (records ? null : (runs.data?.runs[0]?.run_id ?? null));
   const runKnown = selection.run !== null || records || runs.data !== null || runs.error !== null;
@@ -102,9 +81,6 @@ function MeasurementsView() {
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        {/* The heading's row: the control puts its state and its button at
-            the far end, Refresh follows them, and what the control has to say
-            takes the full width under the row. */}
         <div className={PAGE_HEAD}>
           <AdminPageHeader
             section="Measurements"
@@ -171,7 +147,6 @@ function MeasurementsView() {
   );
 }
 
-/** What the page measures, and that the server does the timing. */
 function ServerSideLine() {
   return (
     <>
@@ -187,21 +162,5 @@ function ServerSideLine() {
         .
       </p>
     </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Shells
-// ---------------------------------------------------------------------------
-
-function MeasurementsSkeleton() {
-  return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <div className="mt-6 h-14 animate-pulse rounded-lg bg-surface-muted" />
-        <div className="mt-6 h-32 animate-pulse rounded-lg bg-surface-muted" />
-        <div className="mt-6 h-64 animate-pulse rounded-lg bg-surface-muted" />
-      </section>
-    </div>
   );
 }

@@ -3,27 +3,14 @@
     uv run python scripts/check_distribution_neutrality.py          # compare with the allowlist
     uv run python scripts/check_distribution_neutrality.py --write  # rewrite it to today's counts
 
-This repository is deployment-neutral: FreeInference is one deployment that
-consumes its releases, and its own configuration lives in its own repository.
-The name still appears in tracked files for reasons listed in ``CATEGORIES``,
-and ``tests/unit/distribution_neutrality_allowlist.json`` records, per
-category, how many times each file mentions it.
-``tests/unit/test_distribution_neutrality.py`` fails when a file mentions it
-more often than its entry allows, when a file without an entry mentions it at
-all, and, like the test baseline in ``test_file_size_budget.py``, when an entry
-is higher than its file's count: the counts only move down.
+``tests/unit/distribution_neutrality_allowlist.json`` records, per category in
+``CATEGORIES``, how often each tracked file's path and text mention the name
+case-insensitively. ``tests/unit/test_distribution_neutrality.py`` fails on a count
+above or below its entry, so the counts only move down.
 
-A mention is a case-insensitive match anywhere in a tracked file's path or
-text, so ``deploy/sandbox/pi-freeinference`` counts its own name once. Binary
-files count their path only. ``EXCLUDED`` lists the tracked files that are not
-counted and why.
-
-``--write`` regenerates the allowlist from the files as they are: it lowers
-and removes entries after mentions go, keeps each listed file under its
-category, files a new record under ``docs/agents/`` as ``historical-record``,
-and files any other new mention as ``unclassified``, which the test refuses
-until someone moves it under a real category or removes the mention. It raises
-counts too, so read the summary it prints, and the diff, before committing.
+``--write`` also raises counts and files a new mention as ``unclassified``,
+which the test refuses until someone moves it or removes the mention, so read
+the diff before committing.
 """
 
 from __future__ import annotations

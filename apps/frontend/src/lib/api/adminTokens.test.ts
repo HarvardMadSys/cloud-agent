@@ -44,7 +44,7 @@ describe('admin tokens client', () => {
     const created = await createAdminToken(input);
 
     expect(created.secret).toBe('caat1.x');
-    expect(fetch).toHaveBeenLastCalledWith(expect.any(String), ROOT, {
+    expect(fetch).toHaveBeenLastCalledWith(ROOT, {
       method: 'POST',
       headers: JSON_HEADERS,
       body: JSON.stringify(input),
@@ -56,7 +56,7 @@ describe('admin tokens client', () => {
 
     await revokeAdminToken('atk/1');
 
-    expect(fetch).toHaveBeenLastCalledWith(expect.any(String), `${ROOT}/atk%2F1/revoke`, {
+    expect(fetch).toHaveBeenLastCalledWith(`${ROOT}/atk%2F1/revoke`, {
       method: 'POST',
     });
   });

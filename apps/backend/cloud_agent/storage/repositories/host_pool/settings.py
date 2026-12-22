@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState
+from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import (
     archive_settings_payload,
     seal_archive_storage,
@@ -91,32 +92,17 @@ async def _refuse_bucket_change(conn: Any, *, current: SandboxArchivePolicy) -> 
         )
 
 
-class SettingsMixin(HostPoolBase):
+class SettingsMixin(HostPoolBase, HostPoolRepository):
     """Read and change host-wide and archive settings."""
 
+    @override
     async def host_settings(self) -> dict[str, Any]:
-        """The runtime settings set for every server, as stored.
-
-        A server's own values win over these, and a setting set nowhere falls
-        back to the built-in default. Read through
-        ``cloud_agent_shared.host_settings.admin_values``, which drops anything
-        a release can no longer apply.
-        """
         async with self._pool.acquire() as conn:
             stored = await conn.fetchval("SELECT host_settings FROM agent_runner_policy WHERE id")
         return dict(load_json(stored) or {})
 
+    @override
     async def set_host_settings(self, *, changes: Mapping[str, int | None]) -> dict[str, Any]:
-        """Set or clear runtime settings for every server.
-
-        ``changes`` names only the settings to change, and ``None`` clears one.
-        Every host applies the result from its next heartbeat answer, except
-        where a value set for that server wins. The policy row is locked for
-        the read-modify-write, the same first lock every other policy writer
-        takes, so this serializes with them and with a concurrent change to
-        another setting. Returns the values before the change, for the audit
-        record.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             stored = await conn.fetchval(
@@ -145,8 +131,8 @@ class SettingsMixin(HostPoolBase):
             )
         return previous
 
+    @override
     async def sandbox_archive_settings(self) -> dict[str, Any]:
-        """Return the normalized deployment-wide archive policy and its timestamp."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -157,13 +143,8 @@ class SettingsMixin(HostPoolBase):
             )
         return archive_settings(row)
 
+    @override
     async def sandbox_archive_policy(self) -> SandboxArchivePolicy:
-        """The stored archive policy, its access key opened.
-
-        Raises:
-            SandboxArchivePolicyError: The stored policy does not parse, or its
-                key does not open.
-        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -173,20 +154,13 @@ class SettingsMixin(HostPoolBase):
             )
         return stored_archive_policy(row)
 
+    @override
     async def set_sandbox_archive_settings(
         self,
         *,
         expected_revision: int,
         settings: Mapping[str, Any],
     ) -> dict[str, Any] | None:
-        """Atomically replace the archive policy, or return ``None`` on a stale revision.
-
-        A bucket change is refused while the current bucket holds what is read
-        back from it (see :func:`_refuse_bucket_change`).
-
-        Raises:
-            Refused: The bucket change is refused.
-        """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
             await conn.execute(

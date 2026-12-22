@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WaitlistPanel } from './WaitlistPanel';
 import * as api from '@/lib/api/accounts';
 import type { WaitlistEntry } from '@/lib/api/accounts';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
+import { held } from '@/test/heldRequest';
 
 const auth = vi.hoisted(() => ({
   state: {
@@ -76,7 +77,6 @@ describe('waiting list access states', () => {
     expect(auth.refreshUser).toHaveBeenCalled();
   });
   it('names an account without an email by the name it signs in with', async () => {
-    // A login-name or phone account waiting for access.
     auth.state.user.email = undefined;
     auth.state.user.identity = { label: 'owner-lab' };
     vi.mocked(api.getWaitlist).mockResolvedValue(pending);
@@ -85,7 +85,6 @@ describe('waiting list access states', () => {
     expect(screen.getByText('owner-lab')).toBeInTheDocument();
   });
   it('names the application the deployment configured, in the page and its title', async () => {
-    // free-agent#61: a distribution's own name, never the upstream default.
     const config = {
       ...NEUTRAL_SITE_CONFIG,
       branding: { ...NEUTRAL_SITE_CONFIG.branding, appName: 'Free Agent' },
@@ -133,20 +132,14 @@ it('a slow initial status read does not erase a draft or undo a submitted applic
     submitted_at: null,
   };
   auth.state.user.waitlist = initial;
-  let resolve!: (value: WaitlistEntry) => void;
-  vi.mocked(api.getWaitlist).mockReturnValue(
-    new Promise((done) => {
-      resolve = done;
-    }),
-  );
+  const resolve = held<WaitlistEntry>();
+  vi.mocked(api.getWaitlist).mockReturnValue(resolve.promise);
   vi.mocked(api.submitApplication).mockResolvedValue(pending);
   render(<WaitlistPanel />);
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'My project' } });
   fireEvent.submit(screen.getByRole('button', { name: 'Submit application' }).closest('form')!);
   await screen.findByText('Waiting for review');
-  await act(async () => {
-    resolve(initial);
-  });
+  await resolve.answer(initial);
   expect(api.submitApplication).toHaveBeenCalledWith('My project');
   expect(screen.getByText('Waiting for review')).toBeInTheDocument();
 });
@@ -160,16 +153,10 @@ it('a slow initial read preserves a draft before submission', async () => {
     submitted_at: null,
   };
   auth.state.user.waitlist = initial;
-  let resolve!: (value: WaitlistEntry) => void;
-  vi.mocked(api.getWaitlist).mockReturnValue(
-    new Promise((done) => {
-      resolve = done;
-    }),
-  );
+  const resolve = held<WaitlistEntry>();
+  vi.mocked(api.getWaitlist).mockReturnValue(resolve.promise);
   render(<WaitlistPanel />);
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'My draft' } });
-  await act(async () => {
-    resolve(initial);
-  });
+  await resolve.answer(initial);
   expect(screen.getByRole('textbox')).toHaveValue('My draft');
 });

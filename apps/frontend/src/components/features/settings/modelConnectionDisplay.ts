@@ -50,25 +50,32 @@ const API_NAMES: Readonly<Record<ModelProtocol, string>> = {
   anthropic_messages: 'Anthropic Messages',
 };
 
+/** Each API check in `protocols` that did not pass, with what it found. */
+function failedChecks(
+  status: ModelStatus,
+  protocols: readonly ModelProtocol[],
+  t: Translator,
+): string[] {
+  return protocols
+    .filter((protocol) => Object.hasOwn(API_NAMES, protocol))
+    .filter((protocol) => status.protocols[protocol]?.status !== 'supported')
+    .map((protocol) =>
+      t('connections.checkFailed', {
+        api: API_NAMES[protocol],
+        reason: connectionReason(status.protocols[protocol]?.category, t),
+      }),
+    );
+}
+
 /**
- * Why the agents a model works without cannot use it: one line for each group
- * of them that needed the same APIs, naming each API whose check did not pass
- * and what that check found. None for a model no agent can use, whose row says
- * so already.
+ * Why the agents a model works without cannot use it: one line per group of agents that failed the
+ * same checks. None for a model no agent can use.
  */
 export function unavailableLines(status: ModelStatus, t: Translator): string[] {
   if (!status.runtimes.length) return [];
   const groups = new Map<string, { agents: string[]; checks: string[] }>();
   for (const [runtime, protocols] of Object.entries(status.unavailable ?? {})) {
-    const checks = protocols
-      .filter((protocol) => Object.hasOwn(API_NAMES, protocol))
-      .filter((protocol) => status.protocols[protocol]?.status !== 'supported')
-      .map((protocol) =>
-        t('connections.checkFailed', {
-          api: API_NAMES[protocol],
-          reason: connectionReason(status.protocols[protocol]?.category, t),
-        }),
-      );
+    const checks = failedChecks(status, protocols, t);
     if (!checks.length) continue;
     const key = checks.join('\n');
     const group = groups.get(key) ?? { agents: [], checks };
@@ -80,19 +87,15 @@ export function unavailableLines(status: ModelStatus, t: Translator): string[] {
   );
 }
 
-/** One agent's line under a model: whether it can use the model, and if not, why. */
-export interface AgentLine {
+interface AgentLine {
   runtime: string;
   name: string;
   works: boolean;
-  /** Each API check the agent needed that did not pass, with what it found; empty when unknown. */
+  /** Each API check the agent needed that did not pass, with what it found. */
   reason: string;
 }
 
-/**
- * A model's agents, one line each: those it works with, then those it does
- * not, each with the checks `unavailableLines` names for it.
- */
+/** A model's agents, one line each: those it works with, then those it does not. */
 export function agentLines(status: ModelStatus, t: Translator): AgentLine[] {
   const lines: AgentLine[] = status.runtimes.map((runtime) => ({
     runtime,
@@ -102,20 +105,11 @@ export function agentLines(status: ModelStatus, t: Translator): AgentLine[] {
   }));
   for (const [runtime, protocols] of Object.entries(status.unavailable ?? {})) {
     if (status.runtimes.includes(runtime)) continue;
-    const checks = protocols
-      .filter((protocol) => Object.hasOwn(API_NAMES, protocol))
-      .filter((protocol) => status.protocols[protocol]?.status !== 'supported')
-      .map((protocol) =>
-        t('connections.checkFailed', {
-          api: API_NAMES[protocol],
-          reason: connectionReason(status.protocols[protocol]?.category, t),
-        }),
-      );
     lines.push({
       runtime,
       name: connectionAgentName(runtime),
       works: false,
-      reason: checks.join(' '),
+      reason: failedChecks(status, protocols, t).join(' '),
     });
   }
   return lines;

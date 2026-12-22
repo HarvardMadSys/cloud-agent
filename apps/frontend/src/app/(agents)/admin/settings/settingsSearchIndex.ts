@@ -11,27 +11,19 @@ import {
   applicationSettingGroup,
   isAdvancedSetting,
 } from './settingsOrganization';
-import {
-  GOVERNING_SEARCH_KEYWORDS,
-  inactiveSettingGovernor,
-  settingReader,
-} from './settingsVisibility';
+import { GOVERNING_SEARCH_KEYWORDS } from './settingsVisibility';
 
 export interface SettingsSearchItem {
   id: string;
   label: string;
   description: string;
   section: string;
-  /**
-   * Its name as a search result, for an item whose words follow the interface's
-   * language; the panel names every other item in English.
-   */
+  /** Its name as a search result, for an item whose words follow the interface's language. */
   opens?: string;
   tab: string;
   targetId: string;
   applicationKey?: string;
   keywords?: string[];
-  /** The language of its words, where it is not the page's English. */
   lang?: string;
 }
 
@@ -40,13 +32,11 @@ interface StaticSearchField {
   label: string;
   description: string;
   keywords?: string[];
-  /** Listed under the section's collapsed Advanced part, which a result opens. */
   advanced?: true;
 }
 
 /**
- * Names an application setting's one-line summary leaves to its guide, which
- * its longer help named and search found it by: environment variables,
+ * Names an administrator may search for that only the setting's guide gives: environment variables,
  * protocol fields and headers, tools and addresses.
  */
 const APPLICATION_SEARCH_KEYWORDS: ReadonlyMap<string, string[]> = new Map([
@@ -68,15 +58,11 @@ const APPLICATION_SEARCH_KEYWORDS: ReadonlyMap<string, string[]> = new Map([
   ['sign_in_provider.jwks_url', ['RS256']],
 ]);
 
-/**
- * Where a result lives. A setting under a collapsed Advanced section says so,
- * which also lets a search for "advanced" list every such setting.
- */
+/** Naming Advanced also lets a search for "advanced" list every such setting. */
 function sectionName(section: string, advanced: boolean): string {
   return advanced ? `${section} · Advanced` : section;
 }
 
-/** The Compute tab's own sections, found by what each sets up. */
 const COMPUTE_FIELDS: StaticSearchField[] = [
   {
     key: 'ssh-key',
@@ -114,7 +100,6 @@ const COMPUTE_FIELDS: StaticSearchField[] = [
   },
 ];
 
-/** The Admin tokens tab, found by what an administrator would call a token. */
 const ADMIN_TOKEN_FIELDS: StaticSearchField[] = [
   {
     key: 'list',
@@ -244,14 +229,14 @@ export function buildSettingsSearchItems({
   hostDefinitions,
   runtimes,
   archiveAvailable,
-  isSettingVisible = (key) => inactiveSettingGovernor(key, settingReader(snapshot, {})) === null,
+  isSettingVisible,
 }: {
   snapshot: AgentAdminSettings | null;
   hostDefinitions: HostSettingDefinition[];
   runtimes: string[];
   archiveAvailable: boolean;
   /** Whether an application setting applies now (with unsaved drafts); others are not offered. */
-  isSettingVisible?: (key: string) => boolean;
+  isSettingVisible: (key: string) => boolean;
 }): SettingsSearchItem[] {
   return [
     ...(snapshot?.definitions ?? []).flatMap((definition) => {
@@ -305,17 +290,10 @@ export function buildSettingsSearchItems({
   ];
 }
 
-/**
- * Where search sends its reader on the Models tab: the section's heading, which
- * is there before the list has loaded and can take focus.
- */
+/** The section's heading, which is there before the list has loaded and can take focus. */
 export const PROVIDED_MODELS_TARGET = 'provided-models-setting-connections';
 
-/**
- * The Models tab, as search finds it. Its text follows the administrator's
- * language like the tab does, `lang` says which, and the words an
- * administrator would look for lead to it in either.
- */
+/** Its text follows the administrator's language, as the tab does. */
 export function providedModelsSearchItem(t: Translator, lang: string): SettingsSearchItem {
   return {
     id: 'provided-models:connections',
@@ -356,11 +334,8 @@ function normalizeSearch(text: string): string {
 }
 
 /**
- * Search only setting metadata, never saved values, defaults, or editor drafts.
- *
- * A setting the query names comes before one that only mentions it, its exact
- * name first of all: Enter opens the first result. Equal matches keep the
- * page's order.
+ * Searches setting metadata only, never saved values, defaults or drafts. The setting whose name is
+ * exactly the query comes first, because Enter opens the first result.
  */
 export function searchSettingsItems(
   items: SettingsSearchItem[],

@@ -1,16 +1,12 @@
 """Each shipped agent CLI keeps the platform credential; its commands get the owner's.
 
-An owner may set OPENAI_API_KEY, ANTHROPIC_API_KEY and their base URLs for
-their own code. The CLIs read the platform's grant under those same names, so
-a launch keeps the owner's values out of the CLI and hands them to the commands
-it runs through ``BASH_ENV`` (``inference_handoff``). That relies on each pinned
-CLI running its shell tool through bash; this checks it against the real
-binaries in the sandbox image, after a CLI version bump in particular.
+An owner may set OPENAI_API_KEY, ANTHROPIC_API_KEY and their base URLs, the
+names the CLIs read the platform's grant under. A launch hands the owner's
+values to the commands it runs through ``BASH_ENV`` (``inference_handoff``),
+which relies on each pinned CLI running its shell tool through bash.
 
 Run by hand with ``MCP_TEST_SANDBOX_IMAGE=<image> pytest -m external
-tests/external/test_cli_inference_variables.py``. Only the model is fake:
-adapters, wrappers and CLIs are the shipped ones, launched as the sandbox
-manager launches them (``/bin/sh`` exec, never bash).
+tests/external/test_cli_inference_variables.py``. Only the model is fake.
 """
 
 from __future__ import annotations

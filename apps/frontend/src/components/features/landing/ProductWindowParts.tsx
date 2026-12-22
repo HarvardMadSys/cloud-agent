@@ -6,13 +6,12 @@
 // that keeps the rewrite's sections. Like the rest of the window, they are drawn for the
 // likeness and hidden from assistive technology; the page says the same.
 
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { DemoFrame } from './demoScript';
 import styles from './ProductDemo.module.css';
 
-// The app's own colours and badge icons for the two work areas drawn
-// (`AvatarGuide.tsx`): testing leads, so the habitat takes its colour.
+// The app's own colours and badge icons for two work areas (`AvatarGuide.tsx`).
 const AREAS = [
   {
     area: 'testing',
@@ -24,7 +23,7 @@ const AREAS = [
 
 const SPARK = 'm8 1 1.8 5.2L15 8l-5.2 1.8L8 15l-1.8-5.2L1 8l5.2-1.8L8 1Z';
 
-/** A generic companion, not the product's own avatar art, with badges for two work areas. */
+/** A generic companion, not the product's own avatar art. */
 function Portrait() {
   return (
     <span className={styles.portrait}>
@@ -134,16 +133,10 @@ export function RewriteRow({ state, ready }: { state: DemoFrame['rewrite']; read
   );
 }
 
-/** A layout effect in the browser; on the server, where nothing is laid out, a plain one. */
-const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
-
 /** A section label a rewrite starts its lines with, such as "Objective:". */
 const SECTION = /^[^:：\n]{1,24}[:：]/;
 
-/**
- * A prompt as written. A rewritten one keeps its lines, and its section labels
- * are set in bold so the structure reads at a glance.
- */
+/** A prompt as written. A rewritten one has its section labels in bold. */
 export function PromptText({ text, sections }: { text: string; sections: boolean }) {
   if (!sections) return <>{text}</>;
   return (
@@ -163,15 +156,14 @@ export function PromptText({ text, sections }: { text: string; sections: boolean
 }
 
 /**
- * How far the thread moves up so its latest shown line stays in view, as the
- * app's own thread follows new output. Only lines marked `data-shown` count:
- * the rest are laid out already but not yet faded in. `watch` changes
- * whenever a line is shown or the text changes.
+ * How far the thread moves up so its latest shown line stays in view. Only lines marked
+ * `data-shown` count: the rest are laid out but not yet faded in. `watch` changes whenever a line
+ * is shown or the text changes.
  */
 export function useFollowLatest(watch: string): [RefObject<HTMLDivElement>, number] {
   const thread = useRef<HTMLDivElement>(null);
   const [shift, setShift] = useState(0);
-  useBrowserLayoutEffect(() => {
+  useLayoutEffect(() => {
     const element = thread.current;
     const body = element?.parentElement;
     if (!element || !body) return;

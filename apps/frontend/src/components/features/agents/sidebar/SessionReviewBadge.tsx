@@ -1,15 +1,14 @@
 import { useT } from '@/components/providers';
-import type { SessionReview } from './useSessionReview';
 
 export function SessionReviewBadge({
-  review,
+  shown,
   className = '',
 }: {
-  review: SessionReview | null;
+  shown: boolean;
   className?: string;
 }) {
   const t = useT();
-  if (!review) return null;
+  if (!shown) return null;
   const reason = t('sidebar.waitingForAnswer');
   return (
     <span

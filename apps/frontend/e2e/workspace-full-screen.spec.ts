@@ -1,15 +1,11 @@
 import { crc32, deflateSync } from 'node:zlib';
 
-import { type APIRequestContext, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
+import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
-// Only a browser lays the workspace out, so whether full screen covers the
-// window, and stays put while a document moves within itself, is measured
-// here, as is how large a picture is drawn. GFM's footnotes come under a
-// heading only a screen reader sees, which is positioned absolutely; placed
-// against the full-screen pane rather than the document, it made the pane
-// overflow, and a link to the end of the document scrolled the whole pane up,
-// its tab bar out of the window.
+// GFM puts footnotes under a visually hidden, absolutely positioned heading; placed against the
+// full-screen pane instead of the document, it made the pane scroll its tab bar out of the window.
 
 const DOCUMENT = [
   '# Notes',
@@ -24,7 +20,6 @@ const DOCUMENT = [
   '[^why]: The reason for it.',
 ].join('\n');
 
-/** A PNG of one colour, `width` by `height`, as the file API sends it. */
 function png(width: number, height: number) {
   const chunk = (type: string, data: Buffer) => {
     const typed = Buffer.concat([Buffer.from(type, 'latin1'), data]);
@@ -54,13 +49,8 @@ function png(width: number, height: number) {
   };
 }
 
-async function state(request: APIRequestContext) {
-  return (await request.get('/__fixture/state')).json();
-}
-
 type File = { size: number; binary: boolean } & Record<string, unknown>;
 
-/** The workspace beside the conversation, on its Files tab, the repository holding `files`. */
 async function openFiles(page: Page, files: Record<string, File>) {
   await page.route('**/api/v1/agent/jobs/source/files**', (route) => {
     const path = new URL(route.request().url()).searchParams.get('path') ?? '';
@@ -86,12 +76,7 @@ async function openFiles(page: Page, files: Record<string, File>) {
   return { workspace, views };
 }
 
-test.beforeEach(async ({ request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-test.afterEach(async ({ request }) => {
-  expect((await state(request)).unknown).toEqual([]);
-});
+test.afterEach(noUnknownCalls);
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -114,12 +99,10 @@ test('full screen covers the window and keeps its tab bar while a document moves
   await workspace.getByRole('link', { name: 'the end' }).click();
 
   await expect(workspace.getByRole('heading', { name: 'The end', level: 2 })).toBeInViewport();
-  // The document scrolled; the pane around it did not.
   expect(await workspace.evaluate((pane) => pane.scrollTop)).toBe(0);
   expect(await views.boundingBox()).toEqual(bar);
   await expect(workspace.getByRole('button', { name: 'Exit full screen' })).toBeInViewport();
 
-  // Escape, outside a text box or the terminal, gives the page back.
   await views.getByRole('tab', { name: 'Files' }).focus();
   await page.keyboard.press('Escape');
 
@@ -136,7 +119,6 @@ test('a picture fills the space below its details, keeping its shape and never o
     'icon.png': png(24, 24),
   });
 
-  /** How the picture is drawn, and the largest it could be: its space, less a margin. */
   async function drawn(name: string) {
     await workspace.getByRole('button', { name }).click();
     const picture = workspace.getByRole('img', { name: `Preview of ${name}` });
@@ -176,7 +158,6 @@ test('a picture fills the space below its details, keeping its shape and never o
   await expect(workspace).toHaveAttribute('data-full-screen', 'true');
   const full = await drawn('wide.png');
   expectFitted(full);
-  // Once held to 28rem tall, whatever the room.
   expect(full.height).toBeGreaterThan(Math.max(beside.height, 448));
 
   const icon = await drawn('icon.png');

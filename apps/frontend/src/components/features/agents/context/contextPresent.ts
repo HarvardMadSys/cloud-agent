@@ -1,17 +1,7 @@
-// How the Context view and Context insights read their numbers. Kept apart from
-// the components so the semantics are tested directly:
-//
-// - a size is one request's input tokens as an agent CLI reported it;
-// - a share of the window exists only when the CLI reported the window;
-// - a compaction is one the CLI reported, never inferred from a drop;
-// - a composition says which of three things it is (see requestPresent.ts).
-
-/** Where a conversation's Context view opens: its latest turn, on the Context tab. */
 export function contextHref(jobId: string): string {
   return `/${encodeURIComponent(jobId)}?view=context`;
 }
 
-/** Whether a page was opened on its Context view. */
 export function opensContext(search: string): boolean {
   return new URLSearchParams(search).get('view') === 'context';
 }
@@ -22,19 +12,17 @@ function fraction(value: number | null, scale: number): number | null {
 }
 
 /**
- * A conversation's bar in the insights list: its largest and latest request,
- * against the window when one was reported and otherwise against the widest
- * conversation shown, so a missing window is never drawn as a full one.
+ * A conversation's bar in the insights list, against its window when one was reported and otherwise
+ * against the widest conversation shown, so that a missing window is never drawn as a full one.
  */
 export function contextBar(
   peak: number | null,
   latest: number | null,
   window: number | null,
   widest: number,
-): { peak: number; latest: number | null; againstWindow: boolean } {
-  const againstWindow = window !== null && window > 0;
-  const scale = againstWindow ? Math.max(window, peak ?? 0) : widest;
-  return { peak: fraction(peak, scale) ?? 0, latest: fraction(latest, scale), againstWindow };
+): { peak: number; latest: number | null } {
+  const scale = window !== null && window > 0 ? Math.max(window, peak ?? 0) : widest;
+  return { peak: fraction(peak, scale) ?? 0, latest: fraction(latest, scale) };
 }
 
 /** `+12.3k`, `−4.1k`, `0`: a signed change in compact tokens. */

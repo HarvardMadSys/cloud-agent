@@ -43,7 +43,9 @@ async function pinOnRequest(page: Page) {
   let pinnedAt: string | null = null;
   await page.route('**/api/v1/agent/jobs/other/pin', (route) => {
     pinnedAt = new Date().toISOString();
-    return route.fulfill({ json: { thread_id: 'other', pinned_at: pinnedAt } });
+    return route.fulfill({
+      json: { thread_id: 'thread-other', pinned: true, pinned_at: pinnedAt },
+    });
   });
   await page.route('**/api/v1/agent/conversations?*', async (route) => {
     const response = await route.fetch();
@@ -52,6 +54,9 @@ async function pinOnRequest(page: Page) {
       if (row.job.id === 'other' && pinnedAt) row.job.pinned_at = row.pinned_at = pinnedAt;
     }
     const pinned = new URL(route.request().url()).searchParams.get('pinned');
+    // The pinned rows are read last, as they often are on a real network:
+    // the row must not wait for them to arrive where it is going.
+    if (pinned === 'true' && pinnedAt) await new Promise((done) => setTimeout(done, 1500));
     if (pinned !== null) {
       body.conversations = body.conversations.filter(
         (row: { job: { pinned_at: string | null } }) =>
@@ -86,6 +91,8 @@ test('a pinned task slides up to the pinned rows, and its menu still opens besid
   const pinned = sidebar.getByRole('region', { name: 'Pinned' });
   const moved = pinned.getByRole('link', { name: /^Other conversation/ });
   await expect(moved).toBeVisible();
+  // One move: it did not leave its project first, to fade in here later.
+  expect(await page.evaluate(() => document.querySelectorAll('[data-exit-ghost]').length)).toBe(0);
   await settled(sidebar);
   const after = (await moved.boundingBox())!;
   expect(after.y).toBeLessThan(before.y);

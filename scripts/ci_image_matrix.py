@@ -1,8 +1,7 @@
 """Select native image checks without rebuilding unrelated release artifacts.
 
-The complete catalog matches publication. Backend source changes also select the
-sandbox: its real-CLI conformance tests execute the control plane and host code,
-even though the sandbox Dockerfile does not COPY those Python packages.
+Backend source also selects the sandbox, whose real-CLI tests run the control
+plane and host code.
 """
 
 from __future__ import annotations
@@ -12,9 +11,7 @@ import json
 
 
 def _catalog():
-    # This file is executed by path in minimal CI, where sys.path starts at
-    # scripts/ rather than the repository root. Import lazily after adding the
-    # root, without importing any application package or third-party library.
+    # Run by path in minimal CI, where sys.path starts at scripts/.
     import sys
     from pathlib import Path
 

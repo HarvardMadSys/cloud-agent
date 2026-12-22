@@ -4,10 +4,8 @@ import { Toaster } from 'react-hot-toast';
 import { ERROR_SCALE } from '@/styles/errorPalette';
 import { useTheme } from './ThemeProvider';
 
-// `react-hot-toast` takes a style object rather than class names, so — like the
-// terminal — it is one of the two surfaces a `dark:` variant cannot reach.
-// The values mirror the theme tokens in globals.css: the raised surface, the
-// foreground, the border and the floating (`card`) elevation.
+// `react-hot-toast` takes a style object, so `dark:` cannot reach it; these mirror the theme tokens
+// in globals.css.
 const PALETTE = {
   light: {
     background: '#fff',

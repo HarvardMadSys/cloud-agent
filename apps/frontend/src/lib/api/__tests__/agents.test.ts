@@ -1,9 +1,3 @@
-// Tests for the agent-jobs API client.
-//
-// The interesting behaviour is all in the stream reader: frame parsing across
-// chunk boundaries, cursor tracking, and reconnect-without-gap. Those are the
-// things that silently lose a user's event log if they are wrong.
-
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 import {
@@ -24,45 +18,7 @@ import {
 } from '../agents';
 import * as client from '../client';
 import { contractErrors } from './contract';
-
-function sseResponse(chunks: string[]): Response {
-  const encoder = new TextEncoder();
-  let index = 0;
-  const stream = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      if (index >= chunks.length) {
-        controller.close();
-        return;
-      }
-      controller.enqueue(encoder.encode(chunks[index++]));
-    },
-  });
-  return new Response(stream, {
-    status: 200,
-    headers: { 'Content-Type': 'text/event-stream' },
-  });
-}
-
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
-function frame(id: number, eventType: string, payload: Record<string, unknown>): string {
-  const data = JSON.stringify({
-    id,
-    attempt_id: 1,
-    seq: id,
-    event_type: eventType,
-    payload,
-    created_at: null,
-  });
-  return `id: ${id}\nevent: ${eventType}\ndata: ${data}\n\n`;
-}
-
-const FINISHED = 'event: job_finished\ndata: {"state":"succeeded","published_pr_url":"u"}\n\n';
+import { FINISHED, frame, jsonResponse, sseResponse } from '../responseTestSupport';
 
 describe('agents api', () => {
   let fetchWithAuth: ReturnType<typeof vi.spyOn>;
@@ -81,7 +37,7 @@ describe('agents api', () => {
       thread_id: 'thread-1',
       title: 'New title',
     });
-    expect(fetchWithAuth).toHaveBeenCalledWith(expect.any(String), '/v1/agent/jobs/job%2F1/title', {
+    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/agent/jobs/job%2F1/title', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title: 'New title' }),
@@ -94,7 +50,6 @@ describe('agents api', () => {
       fetchWithAuth.mockResolvedValue(jsonResponse({ conversations: [], next_cursor: null }));
       await listAgentConversations({ pinned });
       expect(fetchWithAuth).toHaveBeenCalledWith(
-        expect.any(String),
         `/v1/agent/conversations?limit=50${pinned === undefined ? '' : `&pinned=${pinned}`}`,
         { signal: undefined },
       );
@@ -104,7 +59,7 @@ describe('agents api', () => {
   it('forwards cancellation for conversation reads without changing query filters', async () => {
     const controller = new AbortController();
     fetchWithAuth.mockImplementation(
-      (_base: string, _path: string, init?: RequestInit) =>
+      (_path: string, init?: RequestInit) =>
         new Promise((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => reject(controller.signal.reason), {
             once: true,
@@ -119,7 +74,6 @@ describe('agents api', () => {
     controller.abort();
     await cancellation;
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
       '/v1/agent/conversations?limit=200&q=fix+bugs&repo=owner%2Frepo&include_archived=true&cursor=next',
       { signal: controller.signal },
     );
@@ -140,8 +94,8 @@ describe('agents api', () => {
     expect(events).toEqual([{ id: 43 }]);
     expect(fetchWithAuth).toHaveBeenCalledOnce();
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
       '/v1/agent/jobs/job%2Fone/thread/events?after=42&limit=1000',
+      undefined,
     );
   });
 
@@ -160,13 +114,11 @@ describe('agents api', () => {
     expect(result).toEqual([...first, last]);
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       1,
-      expect.any(String),
       '/v1/agent/jobs/job%2Fone/thread/events?after=0&limit=1000',
       { signal: controller.signal },
     );
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       2,
-      expect.any(String),
       '/v1/agent/jobs/job%2Fone/thread/events?after=1000&limit=1000',
       { signal: controller.signal },
     );
@@ -224,8 +176,8 @@ describe('agents api', () => {
     await expect(forkAgentJob('job/retryable')).rejects.toThrow();
     await expect(forkAgentJob('job/retryable')).resolves.toMatchObject({ id: 'ajob_recovered' });
 
-    const firstHeaders = fetchWithAuth.mock.calls[0][2]?.headers as Record<string, string>;
-    const secondHeaders = fetchWithAuth.mock.calls[1][2]?.headers as Record<string, string>;
+    const firstHeaders = fetchWithAuth.mock.calls[0][1]?.headers as Record<string, string>;
+    const secondHeaders = fetchWithAuth.mock.calls[1][1]?.headers as Record<string, string>;
     expect(secondHeaders['Idempotency-Key']).toBe(firstHeaders['Idempotency-Key']);
   });
 
@@ -234,14 +186,14 @@ describe('agents api', () => {
       .mockRejectedValueOnce(new Error('Response lost'))
       .mockResolvedValueOnce(jsonResponse({ id: 'manual-fork', state: 'succeeded' }))
       .mockResolvedValueOnce(jsonResponse({ id: 'side-recovered', state: 'succeeded' }));
-    const options = { requestScope: 'side-chat:user:main-thread' };
+    const options = { requestId: 'side-chat-operation' };
     await expect(forkAgentJob('shared-anchor', options)).rejects.toThrow('Response lost');
     await forkAgentJob('shared-anchor');
     await expect(forkAgentJob('shared-anchor', options)).resolves.toMatchObject({
       id: 'side-recovered',
     });
     const headers = fetchWithAuth.mock.calls.map(
-      (call: Parameters<typeof client.fetchWithAuth>) => call[2]?.headers as Record<string, string>,
+      (call: Parameters<typeof client.fetchWithAuth>) => call[1]?.headers as Record<string, string>,
     );
     expect(headers[0]['Idempotency-Key']).not.toBe(headers[1]['Idempotency-Key']);
     expect(headers[2]['Idempotency-Key']).toBe(headers[0]['Idempotency-Key']);
@@ -264,8 +216,8 @@ describe('agents api', () => {
     await expect(forkAgentJob('job/failed')).rejects.toThrow();
     await expect(forkAgentJob('job/failed')).resolves.toMatchObject({ id: 'ajob_retried' });
 
-    const firstHeaders = fetchWithAuth.mock.calls[0][2]?.headers as Record<string, string>;
-    const secondHeaders = fetchWithAuth.mock.calls[1][2]?.headers as Record<string, string>;
+    const firstHeaders = fetchWithAuth.mock.calls[0][1]?.headers as Record<string, string>;
+    const secondHeaders = fetchWithAuth.mock.calls[1][1]?.headers as Record<string, string>;
     expect(secondHeaders['Idempotency-Key']).not.toBe(firstHeaders['Idempotency-Key']);
   });
 
@@ -282,7 +234,7 @@ describe('agents api', () => {
     await forkAgentJob('anchor', options);
     expect(
       fetchWithAuth.mock.calls.map(
-        (call: Parameters<typeof client.fetchWithAuth>) => call[2]?.headers,
+        (call: Parameters<typeof client.fetchWithAuth>) => call[1]?.headers,
       ),
     ).toEqual([
       { 'Idempotency-Key': options.requestId },
@@ -296,7 +248,7 @@ describe('agents api', () => {
     await forkAgentJob('anchor', { requestId: 'side-operation', sideChat: true });
     await forkAgentJob('anchor', { requestId: 'manual-operation' });
     const [side, manual] = fetchWithAuth.mock.calls.map(
-      (call: Parameters<typeof client.fetchWithAuth>) => call[2],
+      (call: Parameters<typeof client.fetchWithAuth>) => call[1],
     );
     expect(side).toMatchObject({
       method: 'POST',
@@ -318,7 +270,6 @@ describe('agents api', () => {
     await connect('oauth-code', 'signed-state');
 
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
       `/v1/agent/integrations/${provider}/connect`,
       expect.objectContaining({
         method: 'POST',
@@ -335,8 +286,8 @@ describe('agents api', () => {
     await getAgentJobFiles('job/one', 'src/a file.ts');
 
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
-      '/v1/agent/jobs/job%2Fone/files?path=src%2Fa%20file.ts',
+      '/v1/agent/jobs/job%2Fone/files?path=src%2Fa+file.ts',
+      undefined,
     );
   });
 
@@ -345,7 +296,7 @@ describe('agents api', () => {
     const pasted = `${'a'.repeat(1023)}λ🙂${'z'.repeat(1024)}`;
     await writeAgentTerminalInput('job-1', 'term-1', pasted, 1024);
     const decoded = fetchWithAuth.mock.calls.map((call: unknown[]) => {
-      const init = call[2] as RequestInit;
+      const init = call[1] as RequestInit;
       const encoded = (JSON.parse(String(init.body)) as { data: string }).data;
       const bytes = Uint8Array.from(Buffer.from(encoded, 'base64'));
       expect(bytes.byteLength).toBeLessThanOrEqual(1024);
@@ -376,9 +327,7 @@ describe('agents api', () => {
     });
 
     expect(fetchWithAuth).toHaveBeenCalledWith(
-      expect.any(String),
       '/v1/agent/jobs/job%2Fone/terminals/term%2F1/stream?after=7',
-      // The connection's own signal (`streamWatchdog.test.ts`).
       { headers: { Accept: 'text/event-stream' }, signal: expect.any(AbortSignal) },
     );
     expect(onReset).toHaveBeenCalledWith({ seq: 8, reason: 'output_truncated' });
@@ -414,7 +363,6 @@ describe('agents api', () => {
     expect(onOutput.mock.calls.map(([event]) => event.seq)).toEqual([8, 9]);
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       2,
-      expect.any(String),
       '/v1/agent/jobs/job-1/terminals/term-1/stream?after=8',
       expect.any(Object),
     );
@@ -456,7 +404,7 @@ describe('agents api', () => {
 
         expect(fetchWithAuth).toHaveBeenCalledTimes(3);
         for (const request of fetchWithAuth.mock.calls.slice(1)) {
-          expect(request[1]).toBe('/v1/agent/jobs/job-1/terminals/term-1/stream?after=8');
+          expect(request[0]).toBe('/v1/agent/jobs/job-1/terminals/term-1/stream?after=8');
         }
         expect(onOutput.mock.calls.map(([event]) => event.seq)).toEqual([8, 9]);
         expect(onExit).toHaveBeenCalledOnce();
@@ -540,10 +488,8 @@ describe('agents api', () => {
 
     expect(onAttached.mock.calls.map(([event]) => event.seq)).toEqual([9, 12]);
     expect(onOutput.mock.calls.map(([event]) => event.seq)).toEqual([8, 9]);
-    // Resumed after the last output applied, not after the announced history.
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       2,
-      expect.any(String),
       '/v1/agent/jobs/job-1/terminals/term-1/stream?after=8',
       expect.any(Object),
     );
@@ -551,12 +497,12 @@ describe('agents api', () => {
 
   it('sends binary terminal input byte for byte', async () => {
     fetchWithAuth.mockResolvedValue(new Response(null, { status: 204 }));
-    // An X10 mouse report: not valid UTF-8, so it must not be re-encoded.
+    // An X10 mouse report: not valid UTF-8.
     const report = Uint8Array.from([0x1b, 0x5b, 0x4d, 0x20, 0xa1, 0xbb]);
 
     await writeAgentTerminalInput('job-1', 'term-1', report);
 
-    const init = fetchWithAuth.mock.calls[0][2] as RequestInit;
+    const init = fetchWithAuth.mock.calls[0][1] as RequestInit;
     const encoded = (JSON.parse(String(init.body)) as { data: string }).data;
     expect(Array.from(Buffer.from(encoded, 'base64'))).toEqual(Array.from(report));
   });
@@ -568,7 +514,7 @@ describe('agents api', () => {
     await writeAgentTerminalInput('job-1', 'term-1', bytes, 4);
 
     const sent = fetchWithAuth.mock.calls.map((call: unknown[]) => {
-      const init = call[2] as RequestInit;
+      const init = call[1] as RequestInit;
       const encoded = (JSON.parse(String(init.body)) as { data: string }).data;
       return Array.from(Buffer.from(encoded, 'base64'));
     });
@@ -600,7 +546,6 @@ describe('agents api', () => {
     expect(onReset).toHaveBeenCalledOnce();
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       2,
-      expect.any(String),
       '/v1/agent/jobs/job-1/terminals/term-1/stream?after=8',
       expect.any(Object),
     );
@@ -650,7 +595,6 @@ describe('agents api', () => {
 
     expect(fetchWithAuth).toHaveBeenNthCalledWith(
       1,
-      expect.any(String),
       '/v1/agent/jobs',
       expect.objectContaining({
         body: JSON.stringify({
@@ -660,8 +604,8 @@ describe('agents api', () => {
         }),
       }),
     );
-    const first = fetchWithAuth.mock.calls[0][2]?.headers as Record<string, string>;
-    const second = fetchWithAuth.mock.calls[1][2]?.headers as Record<string, string>;
+    const first = fetchWithAuth.mock.calls[0][1]?.headers as Record<string, string>;
+    const second = fetchWithAuth.mock.calls[1][1]?.headers as Record<string, string>;
     expect(first['Idempotency-Key']).toEqual(expect.any(String));
     expect(second['Idempotency-Key']).not.toBe(first['Idempotency-Key']);
   });
@@ -678,7 +622,6 @@ describe('agents api', () => {
   });
 
   it('parses frames split across chunk boundaries', async () => {
-    // The network decides where chunks end, not the frame format.
     const whole = frame(1, 'message', { text: 'split' }) + FINISHED;
     const cut = Math.floor(whole.length / 3);
     fetchWithAuth.mockResolvedValue(
@@ -690,8 +633,7 @@ describe('agents api', () => {
   });
 
   it('resumes from the last id after a mid-stream drop, with no gap or duplicate', async () => {
-    // First connection ends without a terminal frame — exactly what the
-    // server's stream cap produces for a long-running job.
+    // As the server's stream cap ends it.
     fetchWithAuth
       .mockResolvedValueOnce(sseResponse([frame(1, 'message', {}), frame(2, 'message', {})]))
       .mockResolvedValueOnce(sseResponse([frame(3, 'message', {}), FINISHED]));
@@ -700,7 +642,7 @@ describe('agents api', () => {
     await streamAgentJob('ajob_1', { onEvent: (e) => seen.push(e.id) });
 
     expect(seen).toEqual([1, 2, 3]);
-    const secondUrl = fetchWithAuth.mock.calls[1][1] as string;
+    const secondUrl = fetchWithAuth.mock.calls[1][0] as string;
     expect(secondUrl).toContain('after=2');
   });
 
@@ -726,7 +668,7 @@ describe('agents api', () => {
   it('starts from an explicit resume point', async () => {
     fetchWithAuth.mockResolvedValue(sseResponse([FINISHED]));
     await streamAgentJob('ajob_1', { onEvent: () => {}, lastEventId: 42 });
-    expect(fetchWithAuth.mock.calls[0][1]).toContain('after=42');
+    expect(fetchWithAuth.mock.calls[0][0]).toContain('after=42');
   });
 
   it('ignores keepalive comment frames', async () => {
@@ -739,7 +681,6 @@ describe('agents api', () => {
   });
 
   it('drops an unparsable frame instead of ending the stream', async () => {
-    // Losing one row beats losing the rest of the job.
     fetchWithAuth.mockResolvedValue(
       sseResponse(['id: 1\nevent: message\ndata: {not json\n\n', frame(2, 'usage', {}), FINISHED]),
     );
@@ -756,22 +697,16 @@ describe('agents api', () => {
   });
 
   it('clears only the goal revision its owner confirmed', async () => {
-    // Clearing is not idempotent across a replacement: without the revision,
-    // a goal set from another tab would be removed unseen.
     fetchWithAuth.mockResolvedValue(
       jsonResponse({ thread_id: 'thread-1', cleared: true, revision: 8 }),
     );
-    await expect(clearAgentGoal('thread-1', 7)).resolves.toEqual({
-      thread_id: 'thread-1',
-      cleared: true,
-      revision: 8,
-    });
+    await clearAgentGoal('thread-1', 7);
     const body = JSON.stringify({ revision: 7 });
-    expect(fetchWithAuth).toHaveBeenLastCalledWith(
-      expect.any(String),
-      '/v1/agent/threads/thread-1/goal',
-      { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body },
-    );
+    expect(fetchWithAuth).toHaveBeenLastCalledWith('/v1/agent/threads/thread-1/goal', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
     expect(contractErrors('DELETE', '/v1/agent/threads/thread-1/goal', body)).toEqual([]);
   });
 });

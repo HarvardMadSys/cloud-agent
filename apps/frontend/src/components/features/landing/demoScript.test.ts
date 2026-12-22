@@ -28,13 +28,11 @@ describe('the home page demo script', () => {
   it.each(EXAMPLES.map((example) => [example.title, example] as const))(
     '%s plays from a new conversation on the agent last used through every step to a pull request shown only after it is asked for',
     (_, example) => {
-      // It starts a new conversation on the agent last used.
       const start = frameAfter(example, -1, 'kilo');
       expect(start).toEqual(initialFrame('kilo'));
       expect(start.sent).toBe(false);
       expect(start.row).toBe('hidden');
 
-      // It picks its agent and types the whole prompt before sending.
       const asked = frameAfter(example, 0, 'kilo');
       expect(asked.agent).toBe(example.agent);
       expect(asked.highlight).toBe(example.agent);
@@ -42,7 +40,6 @@ describe('the home page demo script', () => {
       expect(asked.typed).toBe(example.prompt);
       expect(asked.sent).toBe(false);
 
-      // It finishes every step.
       const worked = frameAfter(example, 1, 'kilo');
       expect(worked).toMatchObject({
         sent: true,
@@ -53,16 +50,13 @@ describe('the home page demo script', () => {
         dot: 'review',
         row: 'hidden',
       });
-      // Every line of output is on screen by then.
       expect(visibleTerminal(example, worked)).toEqual(
         example.steps.flatMap((step) => step.terminal ?? []),
       );
 
-      // It only shows a pull request after one was asked for.
       let frame = worked;
       for (const beat of stageBeats(example, 2)) {
         frame = { ...frame, ...beat.patch };
-        // The checks pass only on a pull request that has opened.
         if (frame.checksPassed) expect(frame.row).toBe('opened');
       }
       expect(frame).toMatchObject({ pane: 'changes', answer: true, row: 'opened' });
@@ -99,8 +93,6 @@ describe('the home page demo script', () => {
 
   it('shows auto-memory first, then agentability, one feature per example', () => {
     expect(EXAMPLES.map((example) => example.id)).toEqual(['memory', 'agentability']);
-    // Agentability is the example that follows the portrait's suggestion, with
-    // Improve prompt, as the page's Agentability section pairs them.
     expect(EXAMPLES.find((example) => example.followsSuggestion)?.id).toBe('agentability');
     expect(EXAMPLES.filter((example) => example.draft).map((example) => example.id)).toEqual([
       'agentability',
@@ -124,12 +116,10 @@ describe('the home page demo script', () => {
     const index = EXAMPLES.findIndex((example) => example.draft);
     const { draft, prompt } = EXAMPLES[index];
     expect(draft && draft.length).toBeLessThan(prompt.length / 2);
-    // The draft leaves out the success check the portrait's tip asks for; the rewrite adds it.
     expect(draft).not.toMatch(/success|test/i);
     expect(prompt).toMatch(/^Success criteria: tests /m);
     const frames = askingFrames(index);
     const rewritten = frames.findIndex((frame) => frame.rewrite === 'done');
-    // Until the rewrite lands, only the draft is typed, and Send waits for it.
     for (const frame of frames.slice(0, rewritten)) {
       expect(draft?.startsWith(frame.typed)).toBe(true);
       expect(frame.sendPressed).toBe(false);
@@ -139,7 +129,6 @@ describe('the home page demo script', () => {
     );
     expect(frames[rewritten]).toMatchObject({ typed: prompt, suggestion: true });
     expect(frames.at(-1)).toMatchObject({ typed: prompt, rewrite: 'done', sendPressed: true });
-    // Sent, the composer is ready for the next draft.
     expect(frameAfter(EXAMPLES[index], 1, 'kilo').rewrite).toBe('idle');
   });
 

@@ -2,8 +2,8 @@ import Link from 'next/link';
 import type { McpCapabilityApi } from '@/lib/api/mcp';
 
 /**
- * A program's tools, listed for the conversation. A program runs with the
- * agent and its calls are not held for approval, so there is no policy to set.
+ * A program runs with the agent and its calls are not held for approval, so there is no policy to
+ * set.
  */
 export function McpProgramTools({ capabilities }: { capabilities: McpCapabilityApi[] }) {
   return (
@@ -27,7 +27,7 @@ export function McpProgramTools({ capabilities }: { capabilities: McpCapabilityA
   );
 }
 
-/** What a binding with no listed tools says: a program's appear once a chat uses it. */
+/** A program's tools appear once a chat uses it. */
 export function McpNoToolsYet({ program }: { program: boolean }) {
   return (
     <p className="mt-2 text-xs text-secondary">

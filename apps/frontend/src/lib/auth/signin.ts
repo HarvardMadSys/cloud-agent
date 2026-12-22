@@ -1,5 +1,3 @@
-// Where sign-in sends the browser back to.
-
 /** Only same-site paths, expressed the way the router speaks them. */
 export function safeReturnTo(candidate: string | undefined): string {
   if (

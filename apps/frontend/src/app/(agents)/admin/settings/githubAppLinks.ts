@@ -1,4 +1,3 @@
-import { categoryTabId } from './ApplicationSettings';
+import { categoryTabKey } from './settingsOrganization';
 
-/** The Integrations settings tab, where the GitHub App's fields live. */
-export const INTEGRATIONS_SETTINGS = `/admin/settings?tab=${categoryTabId('Integrations')}`;
+export const INTEGRATIONS_SETTINGS = `/admin/settings?tab=${categoryTabKey('Integrations')}`;

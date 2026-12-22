@@ -49,11 +49,9 @@ vi.mock('@/lib/api/teams', async (original) => ({
 const owned: Team = {
   id: 'ateam_1',
   name: 'Platform',
-  owner_user_id: 'alice',
   role: 'owner',
   revision: 1,
   member_count: 1,
-  created_at: '2026-10-15T00:00:00Z',
 };
 const alice: TeamMember = {
   user_id: 'alice',
@@ -61,8 +59,6 @@ const alice: TeamMember = {
   email: 'alice@example.com',
   avatar_data_url: 'data:image/svg+xml,<svg/>',
   role: 'owner',
-  joined_at: '2026-10-15T00:00:00Z',
-  you: true,
 };
 
 function view() {
@@ -112,7 +108,6 @@ describe('TeamsSettingsView', () => {
     fireEvent.click(data);
     expect(data).toHaveAttribute('aria-expanded', 'true');
     const members = await screen.findByRole('region', { name: 'Members' });
-    // One bordered group per section, and none inside another.
     expect(within(members).getAllByRole('list')).toHaveLength(1);
     expect(document.querySelector('.ui-card')).toBeNull();
     fireEvent.click(data);
@@ -139,15 +134,6 @@ describe('TeamsSettingsView', () => {
 
   it('shows a new invitation link once, with the token only in its fragment', async () => {
     vi.mocked(createInvitation).mockResolvedValue({
-      invitation: {
-        id: 'atinv_1',
-        status: 'open',
-        created_by_user_id: 'alice',
-        created_at: '2026-10-15T00:00:00Z',
-        expires_at: '2026-10-16T00:00:00Z',
-        claimed_by_user_id: null,
-        request_state: null,
-      },
       token: 'K'.repeat(43),
     });
     view();
@@ -160,15 +146,6 @@ describe('TeamsSettingsView', () => {
 
   it('asks the owner to revoke and recreate when a replayed link cannot be shown', async () => {
     vi.mocked(createInvitation).mockResolvedValue({
-      invitation: {
-        id: 'atinv_1',
-        status: 'open',
-        created_by_user_id: 'alice',
-        created_at: '2026-10-15T00:00:00Z',
-        expires_at: '2026-10-16T00:00:00Z',
-        claimed_by_user_id: null,
-        request_state: null,
-      },
       token: null,
     });
     view();
@@ -201,7 +178,7 @@ describe('TeamsSettingsView', () => {
   });
 
   it('shows a member Leave, not Delete, and explains a refusal', async () => {
-    vi.mocked(listTeams).mockResolvedValue([{ ...owned, role: 'member', owner_user_id: 'carol' }]);
+    vi.mocked(listTeams).mockResolvedValue([{ ...owned, role: 'member' }]);
     vi.mocked(leaveTeam).mockRejectedValue(new APIError('not_found', 'No such team.', 404));
     view();
     expect(await screen.findByRole('button', { name: 'Leave team' })).toBeVisible();
@@ -220,7 +197,6 @@ describe('TeamsSettingsView', () => {
     vi.mocked(listTeams).mockResolvedValue([]);
     vi.mocked(createTeam).mockRejectedValueOnce(new Error('network')).mockResolvedValue(owned);
     view();
-    // The page's one action opens the form, and typing starts in it.
     const open = await screen.findByRole('button', { name: 'New team' });
     expect(open).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(open);
@@ -235,25 +211,23 @@ describe('TeamsSettingsView', () => {
     const [first, second] = vi.mocked(createTeam).mock.calls;
     expect(first[0]).toBe('Platform');
     expect(second[1]).toBe(first[1]);
-    // Created: the form closes, and focus goes back to the button that opened it.
     await waitFor(() => expect(open).toHaveAttribute('aria-expanded', 'false'));
     expect(open).toHaveFocus();
   });
 
   it('gives admins daily management but no ownership or role controls', async () => {
-    vi.mocked(listTeams).mockResolvedValue([{ ...owned, role: 'admin', owner_user_id: 'bob' }]);
+    vi.mocked(listTeams).mockResolvedValue([{ ...owned, role: 'admin' }]);
     vi.mocked(listMembers).mockResolvedValue([
-      { ...alice, user_id: 'bob', display_name: 'Bob', role: 'owner', you: false },
+      { ...alice, user_id: 'bob', display_name: 'Bob', role: 'owner' },
       { ...alice, role: 'admin' },
-      { ...alice, user_id: 'carol', display_name: 'Carol', role: 'admin', you: false },
-      { ...alice, user_id: 'dave', display_name: 'Dave', role: 'member', you: false },
+      { ...alice, user_id: 'carol', display_name: 'Carol', role: 'admin' },
+      { ...alice, user_id: 'dave', display_name: 'Dave', role: 'member' },
     ]);
     view();
     expect(await screen.findByRole('button', { name: 'Create invitation link' })).toBeVisible();
     expect(screen.getByLabelText('Team name')).toBeVisible();
     expect(screen.getByRole('region', { name: 'Join requests' })).toBeVisible();
     expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1);
-    // Role changes and the handover are the owner's, in each member's menu.
     expect(screen.queryByRole('button', { name: /^More actions for/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete team' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Leave team' })).toBeVisible();
@@ -292,15 +266,14 @@ describe('TeamsSettingsView', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Bob' }));
     expect(await screen.findByRole('menuitem', { name: 'Remove admin role' })).toBeVisible();
-    // The owner's own row has nothing to offer.
     expect(screen.queryByRole('button', { name: 'More actions for Alice' })).toBeNull();
   });
 
   it('re-reads the team list when a demoted admin opens the team', async () => {
     const forbidden = new APIError('forbidden', 'Owner or admin only.', 403);
     vi.mocked(listTeams)
-      .mockResolvedValueOnce([{ ...owned, role: 'admin', owner_user_id: 'bob' }])
-      .mockResolvedValue([{ ...owned, role: 'member', owner_user_id: 'bob' }]);
+      .mockResolvedValueOnce([{ ...owned, role: 'admin' }])
+      .mockResolvedValue([{ ...owned, role: 'member' }]);
     vi.mocked(listJoinRequests).mockRejectedValue(forbidden);
     vi.mocked(listInvitations).mockRejectedValue(forbidden);
     view();
@@ -313,7 +286,7 @@ describe('TeamsSettingsView', () => {
 
   it('drops a team the viewer was removed from instead of a dead-end error', async () => {
     vi.mocked(listTeams)
-      .mockResolvedValueOnce([{ ...owned, role: 'member', owner_user_id: 'carol' }])
+      .mockResolvedValueOnce([{ ...owned, role: 'member' }])
       .mockResolvedValue([]);
     vi.mocked(listMembers).mockRejectedValue(new APIError('not_found', 'No such team.', 404));
     view();
@@ -340,17 +313,15 @@ describe('TeamsSettingsView', () => {
 
   it('reads a handed-over team as a member, never again as its owner', async () => {
     const bob = { ...alice, user_id: 'bob', display_name: 'Bob', role: 'member' as const };
-    vi.mocked(listMembers).mockResolvedValue([alice, { ...bob, you: false }]);
+    vi.mocked(listMembers).mockResolvedValue([alice, { ...bob }]);
     vi.mocked(transferOwnership).mockImplementation(async () => {
       // Only owners and admins may read requests and invitations: as a
       // member, the old owner is refused with 403.
       const forbidden = new APIError('forbidden', 'Owner or admin only.', 403);
       vi.mocked(listJoinRequests).mockRejectedValue(forbidden);
       vi.mocked(listInvitations).mockRejectedValue(forbidden);
-      vi.mocked(listTeams).mockResolvedValue([
-        { ...owned, role: 'member', owner_user_id: 'bob', revision: 2 },
-      ]);
-      return { ...owned, role: 'member', owner_user_id: 'bob', revision: 2 };
+      vi.mocked(listTeams).mockResolvedValue([{ ...owned, role: 'member', revision: 2 }]);
+      return { ...owned, role: 'member', revision: 2 };
     });
     view();
     fireEvent.click(await screen.findByRole('button', { name: 'More actions for Bob' }));

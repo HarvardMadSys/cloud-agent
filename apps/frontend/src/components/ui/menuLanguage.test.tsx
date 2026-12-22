@@ -1,10 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-// A Select's menu and a SuggestionInput's list are portalled out of their page,
-// so they say the page's language themselves: their options are the page's
-// words, in the language the page marks around the field. A Select's own words
-// (its search box, "no results") are the interface's.
+// The menus are portalled out of their page, so they carry the page's language themselves.
 
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
@@ -56,9 +53,7 @@ afterEach(() => {
 });
 
 describe.each([
-  // An English page in a Chinese interface, as the admin console's English pages are.
   ['en', 'zh-Hans'],
-  // A page in Chinese inside an English document.
   ['zh-Hans', 'en'],
 ])('opened from a page marked %s, in a document marked %s', (page, documentLang) => {
   it('a Select’s options are in the page’s language', () => {
@@ -88,7 +83,6 @@ describe.each([
 it.each([
   ['on an English page', (field: ReactNode) => <div lang="en">{field}</div>],
   [
-    // Its menu opens inside the dialog, and so inside the dialog's language.
     'in an English dialog',
     (field: ReactNode) => (
       <div role="dialog" aria-label="Edit" aria-modal="true" lang="en">

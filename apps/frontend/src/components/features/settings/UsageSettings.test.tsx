@@ -47,24 +47,19 @@ const WEEK = {
 function insights(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage {
   return {
     period: WEEK,
-    sort: 'recent',
-    time_basis: 'job_created_at',
     generated_at: '2026-10-15T12:00:00Z',
     summary: {
       conversations: 0,
       conversations_observed: 0,
-      turns: 0,
       main_requests: 0,
       subagent_requests: 0,
       compactions: 0,
       peak_prompt_tokens: null,
-      peak_thread_id: null,
       deleted_conversation_runs: 0,
     },
-    profiling: { pending_attempts: 0, pending_capped: false, refreshed: 0, complete: true },
+    profiling: { pending_attempts: 0, pending_capped: false, complete: true },
     conversations: [],
     next_cursor: null,
-    filters: { q: '', repo: null, temporary: false, day: null },
     activity: null,
     projects: null,
     composition: null,
@@ -80,18 +75,15 @@ function box(overrides: Partial<OwnerContainer> = {}): OwnerContainer {
     id: 'asbx_one',
     state: 'running',
     repo: 'example-org/app',
-    chats: [{ thread_id: 'athr_one', job_id: 'job-one', title: 'Fix login bug', archived: false }],
+    chats: [{ job_id: 'job-one', title: 'Fix login bug', archived: false }],
     chat_count: 1,
     cpu_limit_cores: 2,
     memory_limit_bytes: 4 * GIB,
-    disk_limit_bytes: null,
     reading: {
       cpu_cores: 0.8,
       memory_bytes: 2 * GIB,
-      sampled_at: '2026-10-15T11:59:50Z',
       stale: false,
     },
-    created_at: '2026-10-15T09:00:00Z',
     last_activity_at: '2026-10-15T11:50:00Z',
     idle_deadline: '2026-10-15T12:18:00Z',
     ...overrides,
@@ -100,10 +92,9 @@ function box(overrides: Partial<OwnerContainer> = {}): OwnerContainer {
 
 function list(overrides: Partial<OwnerContainerList> = {}): OwnerContainerList {
   return {
-    observed_at: '2026-10-15T12:00:00Z',
     counts: { running: 1, stopped: 1 },
     total_count: 2,
-    current: { cpu_cores: 0.8, memory_bytes: 2 * GIB, measured: 1, unmeasured: 0 },
+    current: { cpu_cores: 0.8, memory_bytes: 2 * GIB, unmeasured: 0 },
     containers: [
       box(),
       box({
@@ -111,8 +102,8 @@ function list(overrides: Partial<OwnerContainerList> = {}): OwnerContainerList {
         state: 'stopped',
         repo: 'example-org/api',
         chats: [
-          { thread_id: 'athr_two', job_id: 'job-two', title: 'Refactor API', archived: true },
-          { thread_id: 'athr_fork', job_id: 'job-fork', title: 'Fork', archived: false },
+          { job_id: 'job-two', title: 'Refactor API', archived: true },
+          { job_id: 'job-fork', title: 'Fork', archived: false },
         ],
         chat_count: 2,
         reading: null,
@@ -128,7 +119,6 @@ function list(overrides: Partial<OwnerContainerList> = {}): OwnerContainerList {
 function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggregate {
   return {
     run_count: 3,
-    attempt_count: 3,
     totals: {
       calls: 9,
       tokens_in: 120_000,
@@ -139,23 +129,15 @@ function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggr
       spent_usd: '12.3456',
     },
     unknown_rows: null,
-    estimated_calls: 0,
     oldest_queried_at: null,
-    runs_with_snapshot: 3,
-    missing_attempts: 0,
     status_counts: { available: 3, partial: 0, pending: 0, unavailable: 0 },
     active_runs: 0,
-    refreshing_runs: 0,
     ...overrides,
   };
 }
 
 function tokens(): OwnerTokenUsage {
   return {
-    since: '2026-10-09T00:00:00Z',
-    until: '2026-10-15T12:00:00Z',
-    day_timezone: 'UTC',
-    time_basis: 'job_created_at',
     generated_at: '2026-10-15T12:00:00Z',
     summary: aggregate(),
     days: [
@@ -175,15 +157,11 @@ function tokens(): OwnerTokenUsage {
       other: null,
     },
     period: WEEK,
-    batches: 1,
   };
 }
 
 function resources(): OwnerResourceHistory {
   return {
-    since: '2026-10-09T00:00:00Z',
-    until: '2026-10-15T12:00:00Z',
-    day_timezone: 'UTC',
     generated_at: '2026-10-15T12:00:00Z',
     totals: {
       running_seconds: 10 * 3600,
@@ -194,7 +172,6 @@ function resources(): OwnerResourceHistory {
     days: [
       {
         date: '2026-10-15',
-        since: '2026-10-15T00:00:00Z',
         until: '2026-10-15T12:00:00Z',
         running_seconds: 10 * 3600,
         measured_seconds: 4 * 3600,
@@ -206,7 +183,6 @@ function resources(): OwnerResourceHistory {
   };
 }
 
-/** The value a summary tile shows under its label. */
 async function tile(label: string): Promise<string> {
   const name = await screen.findByText(label, { selector: 'dt' });
   return name.parentElement!.querySelector('dd')!.textContent ?? '';
@@ -248,7 +224,6 @@ describe('UsageSettings', () => {
     expect(screen.getByText('CPU 0.8 / 2 cores · Memory 2 GB / 4 GB')).toBeInTheDocument();
     expect(screen.getByText('Stops when idle in 18 minutes')).toBeInTheDocument();
 
-    // Each container links to its chat and names archived and shared chats.
     const link = await screen.findByRole('link', { name: 'Refactor API' });
     expect(link).toHaveAttribute('href', '/job-two');
     const row = link.closest('li')!;
@@ -257,7 +232,6 @@ describe('UsageSettings', () => {
     expect(within(row).getByText('Limit 2 cores · 4 GB')).toBeInTheDocument();
     expect(within(row).getByText('Last used 3 hours ago')).toBeInTheDocument();
 
-    // The period's tokens and container time; the cost is the provider's.
     await waitFor(async () => expect(await tile('Model cost')).toBe('Your provider'));
     expect(screen.getByText(/bills and limits its use/)).toBeInTheDocument();
     expect(screen.queryByText(/\$/)).toBeNull();
@@ -411,17 +385,14 @@ function conversation(overrides: Partial<ConversationContext> = {}): Conversatio
     archived: false,
     latest_job_id: 'job-ctx',
     turns: 4,
-    first_turn_at: '2026-10-14T00:00:00Z',
     last_turn_at: '2026-10-15T09:00:00Z',
     runtimes: ['codex'],
     models: ['glm-5.1'],
     attempts: 4,
     attempts_profiled: 4,
     main_requests: 12,
-    subagent_requests: 0,
     peak_prompt_tokens: 90_000,
     latest_prompt_tokens: 30_000,
-    latest_observed_at: '2026-10-15T09:00:00Z',
     context_window: 200_000,
     compactions: 1,
     usage: aggregate({
@@ -440,7 +411,6 @@ function conversation(overrides: Partial<ConversationContext> = {}): Conversatio
   };
 }
 
-/** A week of insights with one conversation, a busy day and both compositions. */
 function richInsights(period: UsageRange = WEEK): ContextInsightsPage {
   return insights({
     period,
@@ -448,11 +418,9 @@ function richInsights(period: UsageRange = WEEK): ContextInsightsPage {
       ...insights().summary,
       conversations: 1,
       conversations_observed: 1,
-      turns: 4,
       main_requests: 12,
       compactions: 1,
       peak_prompt_tokens: 90_000,
-      peak_thread_id: 'athr_ctx',
     },
     conversations: [conversation()],
     activity: [
@@ -462,13 +430,11 @@ function richInsights(period: UsageRange = WEEK): ContextInsightsPage {
         conversations: 1,
         main_requests: 12,
         compactions: 1,
-        peak_prompt_tokens: 90_000,
         prompt_tokens: 412_800,
       },
     ],
     composition: {
       recorded: {
-        basis: 'chars_cjk_v1',
         categories: [
           { key: 'turn_prompts', tokens: 1_000 },
           { key: 'tool_results', tokens: 3_000 },
@@ -477,17 +443,6 @@ function richInsights(period: UsageRange = WEEK): ContextInsightsPage {
         turns: 4,
         turns_profiled: 4,
         turns_truncated: 0,
-      },
-      provider: {
-        requests: 12,
-        prompt_tokens: 80_000,
-        cache_read_tokens: 60_000,
-        cache_write_tokens: 2_000,
-        output_tokens: 4_000,
-        output_unreported: 0,
-        subagent_requests: 0,
-        subagent_prompt_tokens: 0,
-        subagent_output_tokens: 0,
       },
     },
   });
@@ -520,8 +475,6 @@ describe('UsageSettings: one range for History and Context insights', () => {
     const containers = screen.getByRole('region', { name: 'Containers' });
     const history = screen.getByRole('region', { name: 'History' });
     const insightsCard = screen.getByRole('region', { name: 'Context insights' });
-    // The control sits in History, the first section it applies to, and the
-    // section says under its label that the insights read it too.
     expect(history).toContainElement(group);
     expect(
       within(history).getByText(/This range also applies to Context insights below/),
@@ -529,17 +482,13 @@ describe('UsageSettings: one range for History and Context insights', () => {
     for (const card of [containers, insightsCard]) {
       expect(card).not.toContainElement(control);
     }
-    // Containers, then the control, then what History and the insights show.
     const follows = (a: Element, b: Element) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(follows(containers, group)).toBe(true);
     expect(follows(group, within(history).getByRole('table', { name: 'By model' }))).toBe(true);
     expect(follows(history, insightsCard)).toBe(true);
-    // Sorting stays the insights' own.
     expect(within(insightsCard).getByRole('combobox', { name: 'Sort by' })).toBeInTheDocument();
-    // The live containers are read without any range.
     expect(getOwnerContainers).toHaveBeenCalledWith({ limit: 50 });
-    // It offers exactly today, 7 days, 30 days and all time.
     fireEvent.click(control);
     const options = within(screen.getByRole('listbox')).getAllByRole('option');
     expect(options.map((option) => option.textContent)).toEqual([
@@ -571,7 +520,6 @@ describe('UsageSettings: one range for History and Context insights', () => {
         ),
       );
       expect(screen.getByRole('combobox', { name: 'Range' })).toHaveTextContent(name);
-      // The live containers are not read again for a range.
       expect(getOwnerContainers).toHaveBeenCalledTimes(containerReads);
     },
   );
@@ -590,7 +538,6 @@ describe('UsageSettings: one range for History and Context insights', () => {
         }),
       ),
     );
-    // A day narrows the insights only; History is not read for it.
     expect(getOwnerTokens).toHaveBeenCalledTimes(1);
 
     await chooseRange('Last 30 days');
@@ -650,7 +597,6 @@ describe('UsageSettings: one range for History and Context insights', () => {
     section();
     const history = await screen.findByRole('region', { name: 'History' });
     await waitFor(async () => expect(await tile('Model cost')).toBe('Your provider'));
-    // The global consumption metrics are the History's.
     expect(await tile('Tokens')).toBe('150K');
     expect(await tile('Cache hit rate')).toBe('30%');
     expect(screen.getByText('36K of 120K input from cache')).toBeInTheDocument();
@@ -663,7 +609,6 @@ describe('UsageSettings: one range for History and Context insights', () => {
         'CPU and memory cover 4 h of 10 h running time; measurement began recently.',
       ),
     ).toBeInTheDocument();
-    // The daily trend still switches metric.
     const metric = within(history).getByRole('group', { name: 'Chart' });
     const running = within(metric).getByRole('button', { name: 'Running hours' });
     fireEvent.click(running);
@@ -671,7 +616,6 @@ describe('UsageSettings: one range for History and Context insights', () => {
     expect(within(history).getByRole('table', { name: 'By model' })).toBeInTheDocument();
 
     const insightsCard = screen.getByRole('region', { name: 'Context insights' });
-    // The context analysis: totals, heatmap, recorded composition, one bar.
     expect(within(insightsCard).getByText('Compactions', { selector: 'dt' })).toBeInTheDocument();
     expect(
       within(insightsCard).getByText('Largest request', { selector: 'dt' }),
@@ -679,7 +623,6 @@ describe('UsageSettings: one range for History and Context insights', () => {
     const composition = within(insightsCard).getByRole('region', { name: 'Composition' });
     expect(within(composition).getByText('4,000 tokens recorded')).toBeInTheDocument();
     expect(within(composition).getAllByRole('img')).toHaveLength(1);
-    // No second, provider-reported overview of input, output or cache.
     for (const text of [
       /providers reported \(exact\)/,
       /^Input 80K/,
@@ -691,7 +634,6 @@ describe('UsageSettings: one range for History and Context insights', () => {
     ]) {
       expect(within(insightsCard).queryByText(text)).not.toBeInTheDocument();
     }
-    // Each conversation keeps its own cache hit, and opens its Context view.
     const link = within(insightsCard).getByRole('link', { name: 'Long refactor' });
     expect(link).toHaveAttribute('href', '/job-ctx?view=context');
     const item = link.closest('li')!;
@@ -700,9 +642,6 @@ describe('UsageSettings: one range for History and Context insights', () => {
   });
 });
 
-// A change of language re-renders the page from what it holds. Reading it
-// again sent every request a second time, restarted the containers' refresh,
-// and cleared or kept in English the errors on screen.
 describe('UsageSettings through a change of language', () => {
   // Chinese loads on demand, and these tests read it synchronously.
   beforeAll(async () => {

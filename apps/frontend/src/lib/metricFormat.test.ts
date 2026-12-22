@@ -41,7 +41,6 @@ describe('formatTokens', () => {
     [59_400, '59.4k'],
     [89_700, '89.7k'],
     [150_000, '150k'],
-    // The audit's three readings of one input count, written one way.
     [523_300, '523.3k'],
     [5_800_000, '5.8M'],
     [2_400_000_000, '2.4B'],

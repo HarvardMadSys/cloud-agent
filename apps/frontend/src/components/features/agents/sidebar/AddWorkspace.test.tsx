@@ -55,7 +55,6 @@ describe('add workspace picker', () => {
     vi.mocked(createGitHubRepository).mockResolvedValue({
       repo: 'owner/new-repo',
       web_url: 'https://github.com/owner/new-repo',
-      default_branch: 'main',
       accessible: true,
     });
     vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main'] });
@@ -151,19 +150,16 @@ describe('add workspace picker', () => {
     const trigger = screen.getByRole('button', { name: 'New project' });
     fireEvent.click(trigger);
     const last = await screen.findByRole('button', { name: 'Create repository' });
-    // Between its own controls, Tab is the browser's and the panel stays.
     const input = screen.getByRole('textbox', { name: 'Search repositories…' });
     expect(fireEvent.keyDown(input, { key: 'Tab' })).toBe(true);
     expect(fireEvent.keyDown(input, { key: 'Tab', shiftKey: true })).toBe(true);
     expect(screen.getByRole('dialog', { name: 'New project' })).toBeInTheDocument();
 
-    // Past the last one, the panel closes and Tab goes on from its button.
     last.focus();
     expect(fireEvent.keyDown(last, { key: 'Tab' })).toBe(true);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
 
-    // Backwards past the first one, it closes onto the button itself.
     fireEvent.click(trigger);
     const first = await screen.findByRole('button', { name: 'Close project picker' });
     first.focus();

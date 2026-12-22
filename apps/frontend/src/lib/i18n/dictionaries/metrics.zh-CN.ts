@@ -1,6 +1,3 @@
-// The Chinese for `./metrics.ts`. Only `./zh-CN.ts` imports it, so only
-// readers of Chinese download it (see `../translate.ts`).
-
 import type { metricsEn } from './metrics';
 
 export const metricsZhCN: Record<keyof typeof metricsEn, string> = {

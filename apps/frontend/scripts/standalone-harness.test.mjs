@@ -38,7 +38,7 @@ afterEach(() => {
 
 describe('standalone environment policy', () => {
   it('forces the browser API path to match the selected variant', () => {
-    const variant = { basePath: '', apiUrl: '/api' };
+    const variant = { apiUrl: '/api' };
 
     expect(
       buildEnvironmentForVariant(variant, {

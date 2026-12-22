@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Attest runner storage against its host filesystem without project dependencies.
 
-The host deployment invokes this executable after every fatal readiness check.
-It deliberately uses only the Python standard library and commands already
-required by the host deployment.  A failed refresh never makes a healthy host
-unavailable; preparing the verdict bind source is the separate, fatal command.
+The host deployment runs this after every fatal readiness check. A failed
+refresh never makes a healthy host unavailable; preparing the verdict's
+directory is a separate, fatal command.
 """
 
 from __future__ import annotations

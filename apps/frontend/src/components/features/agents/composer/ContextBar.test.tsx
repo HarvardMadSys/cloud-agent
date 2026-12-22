@@ -108,7 +108,6 @@ describe('the new task’s line', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Plugins 2' }));
     expect(open.skills).toHaveBeenCalledOnce();
     expect(open.plugins).toHaveBeenCalledOnce();
-    // Only what the composer can take off has a Remove.
     expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Remove Notion' }));
     expect(mcp.toggle).toHaveBeenCalledWith({ id: 1, label: 'Notion' }, false);
@@ -223,7 +222,6 @@ describe('the follow-up’s line', () => {
 
   it('says that the tool schemas’ size is estimated', () => {
     show({ mcp }, measured);
-    // Without the page's Context view to open, the chip is not a button.
     expect(screen.getByTitle(/^Estimated size/)).toHaveTextContent('Tool schemas 20.9k');
   });
 

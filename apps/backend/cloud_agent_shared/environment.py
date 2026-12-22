@@ -75,18 +75,15 @@ RESERVED_PREFIXES = (
     "FREEINFERENCE_",
     *DOCKER_CLIENT_PREFIXES,
 )
-#: Inference credentials an owner may set for their own code, in families that
-#: configure one client. Agent CLIs read the platform credential under these
-#: same names, so a CLI launch keeps them out of the CLI's own environment and
-#: gives them back to every bash the CLI starts (:func:`inference_handoff`).
+#: Inference credentials an owner may set for their own code. Agent CLIs read
+#: the platform's under the same names, so a launch hands them over
+#: (:func:`inference_handoff`).
 INFERENCE_FAMILIES = (
     ("OPENAI_API_KEY", "OPENAI_BASE_URL"),
     ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"),
-    # Grok Build would use an xAI key in place of its owner's Grok sign-in.
+    # The rest would each replace the owner's own sign-in in its vendor's CLI.
     ("XAI_API_KEY",),
-    # Muse Code would use a Meta key in place of its owner's Meta sign-in.
     ("META_API_KEY",),
-    # Antigravity would use a Gemini key in place of its owner's Google sign-in.
     ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
 )
 INFERENCE_NAMES = frozenset(name for family in INFERENCE_FAMILIES for name in family)
@@ -97,8 +94,7 @@ class EnvironmentInputError(ValueError):
     """A safe environment validation message containing no supplied value."""
 
 
-#: What a variable that is not a Secret is called where the owner chooses it
-#: (the frontend's ``environment.ordinary``), and so in every message here.
+#: The frontend's name for a variable that is not a Secret.
 _PLAIN = "Plain"
 
 
@@ -212,8 +208,7 @@ class EnvironmentScripts(BaseModel):
     start_script: str = Field(default="", max_length=MAX_SCRIPT_CHARS)
     verify_script: str = Field(default="", max_length=MAX_SCRIPT_CHARS)
     #: Runs instead of the setup script when a workspace starts from an
-    #: installation snapshot, for steps that follow the source (code generation,
-    #: migrations). Never run otherwise.
+    #: installation snapshot.
     update_script: str = Field(default="", max_length=MAX_SCRIPT_CHARS)
     actions: list[EnvironmentAction] = Field(default_factory=list, max_length=20)
 
@@ -245,9 +240,8 @@ class BoundEnvironment(EnvironmentScripts):
         default_factory=dict, repr=False, max_length=512
     )
     skip_start: bool = False
-    #: The control plane's HMAC of the setup script and setup-time variables.
-    #: Equal fingerprints install the same thing, so a container marked done
-    #: for one needs no installation for the other. Empty means unknown.
+    #: The control plane's HMAC of the setup script and setup-time variables;
+    #: equal ones install the same thing. Empty means unknown.
     setup_fingerprint: str = Field(default="", pattern=r"^(|[0-9a-f]{64})$")
 
     @model_validator(mode="after")
@@ -282,10 +276,8 @@ class BoundEnvironment(EnvironmentScripts):
     def required(self) -> bool:
         """Whether dropping this configuration would change execution.
 
-        Runtime Secrets a refresh has since replaced count: earlier turns may
-        have written them into the workspace, and only this binding still
-        carries them for masking output and scanning snapshots. A binding has
-        them only after it was required, as its stored flag stays.
+        Superseded runtime Secrets count: earlier turns may have written them
+        into the workspace, and only this binding still carries them for masking.
         """
         return bool(
             self.variables
@@ -300,15 +292,9 @@ class BoundEnvironment(EnvironmentScripts):
 def inference_handoff(values: dict[str, str]) -> tuple[dict[str, str], str]:
     """Split the owner's inference credentials out of an agent CLI's environment.
 
-    Returns the environment without them, and a script for ``BASH_ENV`` that
-    sets them again in every bash the CLI starts — the shell each pinned CLI
-    runs its commands in — so the CLI authenticates to the gateway with the
-    platform's credential and the owner's code gets the owner's. The script is
-    empty when the owner set none of them.
-
-    A family the owner set any name of is the owner's alone: its other names
-    are unset rather than left at the platform's, so an owner's key is never
-    sent to the platform gateway's address.
+    Returns the rest, and a ``BASH_ENV`` script that sets them again in every
+    bash the CLI starts. A family the owner set any name of has its other names
+    unset, so an owner's key is never sent to the platform's address.
     """
     lines: list[str] = []
     for family in INFERENCE_FAMILIES:
@@ -397,7 +383,6 @@ def environment_limits() -> dict[str, int | str | list[str]]:
         "test_timeout_seconds": 1800,
         "reserved_names": sorted(RESERVED_NAMES | DOCKER_CLIENT_ENV),
         "reserved_prefixes": list(RESERVED_PREFIXES),
-        # Allowed although a reserved prefix covers them.
         "inference_names": sorted(INFERENCE_NAMES),
         "proxy_names": sorted(PROXY_ENV),
     }

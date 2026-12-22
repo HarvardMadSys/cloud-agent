@@ -2,25 +2,33 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-/**
- * An ID under a page's heading, with a button that copies it. The ID stays
- * selectable for a browser that has no clipboard here (a page served over
- * plain HTTP) or refuses it.
- */
-export function CopyableId({ value, name }: { value: string; name: string }) {
+import { useMountedRef } from '@/lib/useMountedRef';
+
+/** Copies `value`; what the write says after the component unmounted is dropped. */
+export function useCopy(value: string) {
   const [copied, setCopied] = useState<boolean | 'failed'>(false);
   const reset = useRef<number | undefined>(undefined);
+  const mounted = useMountedRef();
   useEffect(() => () => window.clearTimeout(reset.current), []);
   const copy = async () => {
     window.clearTimeout(reset.current);
     try {
       await navigator.clipboard.writeText(value);
+      if (!mounted.current) return;
       setCopied(true);
       reset.current = window.setTimeout(() => setCopied(false), 1500);
     } catch {
-      setCopied('failed');
+      if (mounted.current) setCopied('failed');
     }
   };
+  return { copied, copy };
+}
+
+/**
+ * The ID stays selectable for a browser whose clipboard is unavailable (plain HTTP) or refuses it.
+ */
+export function CopyableId({ value, name }: { value: string; name: string }) {
+  const { copied, copy } = useCopy(value);
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs leading-5">
       <span className="select-all break-all font-mono text-muted">{value}</span>

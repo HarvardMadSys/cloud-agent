@@ -3,10 +3,7 @@ import { useAgentReads } from '../AgentReadProvider';
 import { openTask } from '../taskOpening';
 import type { SidebarConversation } from './useConversationList';
 
-/**
- * How long a mouse rests on a row before its conversation is read ahead: long
- * enough that sweeping the pointer across the list reads nothing.
- */
+/** How long a mouse rests on a row before its conversation is read ahead. */
 export const ROW_PREFETCH_MS = 150;
 
 /** A click the link follows in this tab: the primary button, no modifier. */
@@ -22,12 +19,9 @@ function opensHere(event: MouseEvent<HTMLElement>): boolean {
 }
 
 /**
- * What a sidebar row does toward opening its conversation before the page
- * does. A mouse resting on the row reads the conversation ahead
- * (`AgentReadScope.prefetch`, which skips one read moments ago); a touch has
- * no hover to rest, so it reads on the tap. A click that opens the row starts
- * those reads beside the route's own request and shows the task's title at
- * once (`openTask`), in place of the conversation it leaves.
+ * What a sidebar row does toward opening its conversation before the page does: read it ahead while
+ * a mouse rests on the row, and on the click start the reads beside the route's request and show
+ * the title at once.
  */
 export function useRowOpening(row: SidebarConversation, current: boolean) {
   const reads = useAgentReads();

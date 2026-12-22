@@ -1,9 +1,3 @@
-// What opens under an Audit log row: the record itself. The dotted action, who
-// acted (an account by its name, with its full id in its card) and from where,
-// what was acted on with links to their whole history,
-// and the details: a change as its fields before and after, with the raw JSON
-// one click away, or the JSON itself when the row recorded no change.
-
 import Link from 'next/link';
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
@@ -13,7 +7,7 @@ import { TimeWithUtc } from '../shared';
 import { AuditActor, TokenOwner } from './AuditActor';
 import { auditChanges, changeField, changeValue, type AuditChange } from './changes';
 import { describeActor } from './describe';
-import { actorHistory, NO_FILTERS, queryFromAuditFilters, type AuditFilters } from './filters';
+import { auditHref } from './filters';
 
 const VALUE = 'text-foreground';
 const CODE = `font-mono ${VALUE}`;
@@ -22,18 +16,8 @@ const PRE =
 
 /** Actors the list shows without Include automation. */
 const PEOPLE = new Set(['admin', 'named_token', 'break_glass']);
-/** Actors that are an account, named as every admin page names one. */
 const ACCOUNTS = new Set(['admin', 'user']);
 
-function historyOf(filters: Partial<AuditFilters>): string {
-  return `/admin/audit?${queryFromAuditFilters({ ...NO_FILTERS, ...filters })}`;
-}
-
-/**
- * The "By" line: the account, or the raw actor; a named admin token's name and
- * its owner, named as every admin page names an account; and a warning that no
- * person is attached to the shared recovery token.
- */
 function ActorDetail({ entry }: { entry: AdminAuditLogEntry }) {
   const actor = describeActor(entry, null);
   return (
@@ -53,7 +37,7 @@ function ActorDetail({ entry }: { entry: AdminAuditLogEntry }) {
         <>
           {' · '}
           <Link
-            href={actorHistory(entry.actor_id, PEOPLE.has(entry.actor_type))}
+            href={auditHref({ actor: entry.actor_id, everyone: !PEOPLE.has(entry.actor_type) })}
             className="underline"
           >
             Show only this actor
@@ -102,7 +86,7 @@ export function AuditRowDetails({
               erased={entry.subject_erased}
             />
             {' · '}
-            <Link href={historyOf({ user: subject })} className="underline">
+            <Link href={auditHref({ user: subject })} className="underline">
               Show only this account
             </Link>
           </dd>
@@ -117,7 +101,7 @@ export function AuditRowDetails({
           <>
             {' · '}
             <Link
-              href={historyOf({ object: { type: entry.target_type, id: entry.target_id } })}
+              href={auditHref({ object: { type: entry.target_type, id: entry.target_id } })}
               className="underline"
             >
               Show only this
@@ -158,7 +142,6 @@ export function AuditRowDetails({
   );
 }
 
-/** Each changed field on a line: its name, what it was and what it became. */
 function ChangeTable({
   changes,
   definitions,

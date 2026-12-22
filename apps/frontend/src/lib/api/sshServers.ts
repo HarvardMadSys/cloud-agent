@@ -1,19 +1,13 @@
-import { config } from '@/config/env';
-import { fetchWithAuth, jsonOrThrow } from './client';
-import { expectOk, jsonRequest } from './request';
+import { getJson, jsonRequest, requestJson, requestOk } from './request';
 
 const SSH = '/v1/agent/ssh-servers';
 
-/** A host key by its kind and the fingerprint `ssh-keygen -l` prints. */
+/** The fingerprint as `ssh-keygen -l` prints it. */
 interface SshHostKeyApi {
   type: string;
   fingerprint: string;
 }
 
-/**
- * One of the owner's servers. The platform holds its private key; the page
- * only ever sees the public key and the command that installs it.
- */
 export interface SshServerApi {
   id: string;
   name: string;
@@ -27,21 +21,17 @@ export interface SshServerApi {
   host_key: SshHostKeyApi | null;
   /** What the last check found, waiting for the owner to confirm. */
   scan: { address: string; host_keys: SshHostKeyApi[] } | null;
-  public_key: string;
   install_command: string;
-  /** A new key waiting for its first successful check. */
+  /** Waiting for its first successful check. */
   pending_public_key: string | null;
   pending_install_command: string | null;
-  last_check_at: string | null;
   last_check_error: string | null;
   last_check_message: string | null;
   revision: number;
-  created_at: string;
-  updated_at: string;
 }
 
 interface SshServerListApi {
-  /** False when the deployment cannot store keys, so nothing can be added. */
+  /** False when the deployment cannot store keys. */
   configured: boolean;
   servers: SshServerApi[];
 }
@@ -54,11 +44,8 @@ export interface SshServerInput {
   description: string;
 }
 
-/** One server in a chat's selection. */
 export interface SshBindingApi {
   server_id: string;
-  name: string;
-  status: 'pending' | 'ready';
   enabled: boolean;
 }
 
@@ -67,35 +54,29 @@ function server(id: string, suffix = ''): string {
 }
 
 export async function listSshServers(): Promise<SshServerListApi> {
-  const response = await fetchWithAuth(config.apiBase, SSH, { cache: 'no-store' });
-  return jsonOrThrow<SshServerListApi>(response);
+  return getJson(SSH);
 }
 
 export async function createSshServer(input: SshServerInput): Promise<SshServerApi> {
-  const response = await fetchWithAuth(config.apiBase, SSH, jsonRequest('POST', input));
-  return jsonOrThrow<SshServerApi>(response);
+  return requestJson(SSH, jsonRequest('POST', input));
 }
 
 export async function updateSshServer(
   current: SshServerApi,
   changes: Partial<SshServerInput>,
 ): Promise<SshServerApi> {
-  const response = await fetchWithAuth(
-    config.apiBase,
+  return requestJson(
     server(current.id),
     jsonRequest('PATCH', { revision: current.revision, ...changes }),
   );
-  return jsonOrThrow<SshServerApi>(response);
 }
 
-/** Resolve the address and read the host keys for the owner to confirm. */
+/** Read the host keys for the owner to confirm. */
 export async function scanSshServer(current: SshServerApi): Promise<SshServerApi> {
-  const response = await fetchWithAuth(
-    config.apiBase,
+  return requestJson(
     server(current.id, '/scan'),
     jsonRequest('POST', { revision: current.revision }),
   );
-  return jsonOrThrow<SshServerApi>(response);
 }
 
 /** Log in once against the confirmed host key; a pending new key replaces the old on success. */
@@ -103,46 +84,40 @@ export async function verifySshServer(
   current: SshServerApi,
   fingerprint: string,
 ): Promise<SshServerApi> {
-  const response = await fetchWithAuth(
-    config.apiBase,
+  return requestJson(
     server(current.id, '/verify'),
     jsonRequest('POST', { revision: current.revision, fingerprint }),
   );
-  return jsonOrThrow<SshServerApi>(response);
 }
 
 export async function rotateSshServerKey(current: SshServerApi): Promise<SshServerApi> {
-  const response = await fetchWithAuth(
-    config.apiBase,
+  return requestJson(
     server(current.id, '/rotate-key'),
     jsonRequest('POST', { revision: current.revision }),
   );
-  return jsonOrThrow<SshServerApi>(response);
 }
 
 export async function deleteSshServer(current: SshServerApi): Promise<void> {
-  const response = await fetchWithAuth(config.apiBase, server(current.id), { method: 'DELETE' });
-  await expectOk(response);
+  await requestOk(server(current.id), { method: 'DELETE' });
 }
 
 export async function getSshThreadBindings(threadId: string): Promise<SshBindingApi[]> {
-  const response = await fetchWithAuth(
-    config.apiBase,
-    `${SSH}/threads/${encodeURIComponent(threadId)}/bindings`,
-    { cache: 'no-store' },
-  );
-  return (await jsonOrThrow<{ bindings: SshBindingApi[] }>(response)).bindings;
+  return (
+    await getJson<{ bindings: SshBindingApi[] }>(
+      `${SSH}/threads/${encodeURIComponent(threadId)}/bindings`,
+    )
+  ).bindings;
 }
 
-/** Choose exactly the servers a chat can reach; effective at once. */
+/** Effective at once. */
 export async function replaceSshThreadBindings(
   threadId: string,
   serverIds: string[],
 ): Promise<SshBindingApi[]> {
-  const response = await fetchWithAuth(
-    config.apiBase,
-    `${SSH}/threads/${encodeURIComponent(threadId)}/bindings`,
-    jsonRequest('PUT', { server_ids: serverIds }),
-  );
-  return (await jsonOrThrow<{ bindings: SshBindingApi[] }>(response)).bindings;
+  return (
+    await requestJson<{ bindings: SshBindingApi[] }>(
+      `${SSH}/threads/${encodeURIComponent(threadId)}/bindings`,
+      jsonRequest('PUT', { server_ids: serverIds }),
+    )
+  ).bindings;
 }

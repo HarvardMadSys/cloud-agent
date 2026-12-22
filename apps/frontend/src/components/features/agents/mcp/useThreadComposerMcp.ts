@@ -5,7 +5,7 @@ import { getMcpThreadBindings, updateMcpThreadBinding, type McpBindingApi } from
 import { getErrorMessage } from '@/lib/utils/errors';
 import type { McpChoice } from './useComposerMcp';
 
-/** Existing conversations edit their effective bindings, including account defaults. */
+/** An existing conversation's effective bindings, including account defaults. */
 export function useThreadComposerMcp(threadId?: string) {
   const [bindings, setBindings] = useState<McpBindingApi[]>([]);
   const [loading, setLoading] = useState(false);
@@ -48,8 +48,8 @@ export function useThreadComposerMcp(threadId?: string) {
       setLoading(false);
       setSaving(true);
       setError(null);
-      // Preserve custom permissions across off/on. An empty explicit selection
-      // must return to ask-before-call defaults to make enabling it effective.
+      // Custom permissions survive off/on. An empty explicit selection returns to the defaults, or
+      // enabling it would do nothing.
       const hasPermission = [binding.tools, binding.resources, binding.prompts].some((rules) =>
         Object.values(rules).some((policy) => policy !== 'deny'),
       );
@@ -83,8 +83,8 @@ export function useThreadComposerMcp(threadId?: string) {
     toolCount: binding.capabilities.filter((capability) => capability.kind === 'tool').length,
     busy: saving,
     error: binding.error ?? undefined,
-    // Availability belongs to the account connection, not this conversation's
-    // preference. Keep the switch reversible even while the connection is off.
+    // Availability belongs to the account connection: keep the switch reversible even while the
+    // connection is off.
     blocked: false,
   }));
   return {

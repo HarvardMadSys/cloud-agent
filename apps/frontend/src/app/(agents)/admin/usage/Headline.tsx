@@ -1,10 +1,7 @@
 'use client';
 
-// The Usage page's headline numbers: turns, input and output tokens, and the
-// provided models' estimated cost where the deployment has any, each with its
-// change from the window before and the window it is from. The relay records
-// cost by whole UTC day, so the cost's change is from as many whole UTC days
-// before its own.
+// The relay records cost by whole UTC day, so the cost's change is from as many whole UTC days
+// before its own, not from the previous window.
 
 import type {
   AdminUsageAggregate,
@@ -41,7 +38,6 @@ export const HEADLINE: { metric: UsageMetric; label: string; hint: string }[] = 
   },
 ];
 
-/** What the provided models' cost counts, said on its headline and its column. */
 export function costHint(cost: AdminUsageProvidedCost): string {
   const estimated = cost.estimated_requests;
   const days = dayRange(cost.first_day, cost.last_day);
@@ -57,8 +53,8 @@ export function costHint(cost: AdminUsageProvidedCost): string {
 }
 
 /**
- * Whether the headline shows a cost: only where the relay recorded
- * provided-model requests, on its days or the days it is compared with.
+ * Only where the relay recorded provided-model requests, on its days or the days it is compared
+ * with.
  */
 export function showsCost(cost: AdminUsageProvidedCost | null): cost is AdminUsageProvidedCost {
   return cost !== null && (cost.requests > 0 || cost.previous.requests > 0);
@@ -116,10 +112,6 @@ export function Headline({
   );
 }
 
-/**
- * One headline number, its change from the window before with that window
- * named, and notes beside the change.
- */
 function Tile({
   label,
   hint,
@@ -137,7 +129,7 @@ function Tile({
   exact: string | null;
   change: ChangeReading | null;
   before: string | null;
-  /** The window the change is from, as the tile names it: `previous 7 days`. */
+  /** The window the change is from: `previous 7 days`. */
   earlier: string;
   /** Its days, where its name leaves them out: in the tooltip, and to a screen reader. */
   days?: string;
@@ -150,12 +142,10 @@ function Tile({
       label={<span title={hint}>{label}</span>}
       value={<span title={exact !== null && exact !== display ? exact : undefined}>{display}</span>}
       note={
-        // A note goes under the change where the two do not fit on one line.
         <span className="flex min-h-5 flex-wrap gap-x-2 tabular-nums">
           {change && before !== null && (
             <span title={`${capitalize(named)}: ${before}${relative}`}>
               {change.text}
-              {/* The window the change is from, so that +315% says what it compares. */}
               <span>
                 {change.absolute ? ' in the ' : ' from the '}
                 <span className="whitespace-nowrap">{earlier}</span>

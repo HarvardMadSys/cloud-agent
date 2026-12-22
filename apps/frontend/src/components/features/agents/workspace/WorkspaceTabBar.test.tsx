@@ -84,7 +84,6 @@ it('always offers the environment entry without a feature flag, and no Context t
     />,
   );
   expect(screen.getByRole('tab', { name: 'Environment' })).toBeInTheDocument();
-  // Context is a main view beside Chat and Trajectory, not a workspace tab.
   expect(screen.queryByRole('tab', { name: 'Context' })).not.toBeInTheDocument();
   expect(screen.getAllByRole('tab')).toHaveLength(4);
 });
@@ -102,7 +101,6 @@ it('gives each fixed view an icon for a narrow bar, keeping its label as its nam
     );
     expect(tab.querySelector('.agent-workspace-tab-label')).toHaveTextContent(name);
   }
-  // Git's count of changed files is drawn beside the icon, outside the tooltip.
   const git = views.getByRole('tab', { name: /^Git/ });
   expect(git).toHaveAttribute('title', 'Git');
   expect(git.querySelector('.agent-workspace-tab-label')).toHaveTextContent(/^Git$/);
@@ -167,8 +165,6 @@ describe('in Chinese', () => {
     );
 
     expect(screen.getByRole('tablist', { name: '工作区视图' })).toBeInTheDocument();
-    // The one way back at every width: a narrow screen shows the workspace as
-    // a sheet over the conversation, with no second bar to leave it by.
     expect(screen.queryByRole('button', { name: '返回聊天' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '关闭侧边栏' })).toHaveAttribute(
       'title',

@@ -39,7 +39,6 @@ from cloud_agent.domain.profiling_control import (
 )
 from cloud_agent.profiling import profiling_control_config
 from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.profiling.policy import reset_policy
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN
 
 ADMIN = {"Authorization": "Bearer test-admin-token"}
@@ -260,10 +259,8 @@ def _default_admin_mode(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "test-admin-token")
     monkeypatch.setenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", "test")
     forget_profiling()
-    reset_policy()
     yield
     forget_profiling()
-    reset_policy()
 
 
 def _client(storage: _FakeStorage) -> TestClient:
@@ -732,7 +729,6 @@ def test_the_sandbox_manager_applies_a_policy_and_refuses_a_lower_revision() -> 
         shared_session_supervisor=_IdleSupervisor(),  # type: ignore[arg-type]
     )
     forget_applied_profiling_policy()
-    reset_policy()
     headers = {"X-Agent-Workspace-Token": monkeypatch_token}
     run = {
         "run_id": "admin-a",
@@ -770,13 +766,12 @@ def test_the_sandbox_manager_applies_a_policy_and_refuses_a_lower_revision() -> 
     assert stop.json()["run_id"] is None
     # The stale push is refused, not applied: this is what keeps a Stop stopped.
     assert stale.status_code == 409, stale.text
-    assert operation_profiling.policy_store().run() is None
+    assert operation_profiling.active_run() is None
 
 
 def test_a_sandbox_manager_without_a_policy_records_nothing() -> None:
     """A policy message is the only thing that lets a sandbox manager collect."""
     forget_applied_profiling_policy()
-    reset_policy()
     context = {
         "run_id": "admin-a",
         "operation": "files.open",
@@ -784,7 +779,7 @@ def test_a_sandbox_manager_without_a_policy_records_nothing() -> None:
         "expires_at": __import__("time").time() + 60,
         "call_id": "c1",
     }
-    assert operation_profiling.start_stage_recording(context, producer="sandbox_manager") is None
+    assert operation_profiling.start_stage_recording(context) is None
 
 
 class _IdleSupervisor:

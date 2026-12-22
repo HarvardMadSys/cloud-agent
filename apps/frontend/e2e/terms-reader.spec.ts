@@ -1,9 +1,8 @@
 import { type Locator, type Page } from '@playwright/test';
+import { USE_CASE } from './fixture';
 import { expect, test } from './network-change';
 import { NO_SESSION } from './session';
 
-// Placeholder Terms, long enough to scroll: the deployment's own wording is
-// configuration, not part of this repository.
 const CLAUSE = 'This placeholder clause stands in for the text a deployment publishes. '
   .repeat(5)
   .trim();
@@ -12,9 +11,6 @@ const SECTIONS = Array.from(
   (_, index) => `${index + 1}. Example section ${index + 1}. ${CLAUSE}`,
 );
 const TERMS = ['Last updated: January 1, 2026.', ...SECTIONS].join('\n\n');
-// The fixture names the deployment (AGENT_WEB_APP_NAME in e2e/server.mjs).
-const USE_CASE = 'How will you use Browser Regression Fixture?';
-
 async function serve(page: Page, sent: unknown[]) {
   await page.route('**/api/v1/auth/config', (route) =>
     route.fulfill({ json: { signup_enabled: true } }),
@@ -47,12 +43,7 @@ async function serve(page: Page, sent: unknown[]) {
 const fitsWidth = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-// Sign-up comes before a session: its browser holds no session cookie.
 test.use({ storageState: NO_SESSION });
-
-test.beforeEach(async ({ request }) => {
-  await request.post('/__fixture/reset');
-});
 
 test('sign-up Terms are read to the end by keyboard and agreed to without leaving the form', async ({
   page,
@@ -74,7 +65,6 @@ test('sign-up Terms are read to the end by keyboard and agreed to without leavin
   await expect(agree).toBeEnabled();
   await expect(dialog.getByText('You have reached the end of the Terms.')).toBeVisible();
 
-  // Tab stays inside the dialog.
   for (let step = 0; step < 6; step += 1) {
     await page.keyboard.press('Tab');
     expect(
@@ -116,9 +106,7 @@ test('sign-up Terms are read to the end by keyboard and agreed to without leavin
 });
 
 /**
- * Whether a control is really there to see and use: inside the viewport, and
- * what the page hit-tests at its centre (so neither clipped by a scrolling
- * box nor covered), not merely present in the DOM.
+ * Inside the viewport, and what the page hit-tests at its centre, not merely present in the DOM.
  */
 function onScreen(locator: Locator) {
   return locator.evaluate((element) => {
@@ -159,7 +147,6 @@ for (const viewport of [
     expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
     expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
     expect(await fitsWidth(page)).toBe(true);
-    // Only the text scrolls; the dialog itself never needs to.
     expect(await dialog.evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true);
     await page.screenshot({ path: info.outputPath(`terms-dialog-${viewport.name}.png`) });
 

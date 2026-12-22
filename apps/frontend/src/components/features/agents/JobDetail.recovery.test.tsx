@@ -206,7 +206,6 @@ describe('the card of a stopped run', () => {
         source_revision: null,
         default_enabled: true,
         created_at: '',
-        updated_at: '',
       },
     ]);
     render(

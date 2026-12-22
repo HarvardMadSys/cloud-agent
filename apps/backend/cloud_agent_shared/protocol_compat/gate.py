@@ -1,33 +1,17 @@
 """What a translated request may carry, and the Chat Completions request it becomes.
 
-The vendored kernels translate what they recognize and skip the rest: a hosted
-tool, an ``input_file`` part or a ``document`` block would vanish from the
-request while the CLI believed it had been sent. That is not compatibility, so
-every request passes this gate first. It refuses -- with a client-shaped 400
-naming what is unsupported -- anything a Chat Completions upstream cannot
-carry, and admits only the stateless subset: the whole conversation replayed
-on every request, function tools (namespaced ones flattened and restored by
-``namespaces``), text and images -- a tool's images included, carried after
-its tool message (``tool_images``) since a tool message holds text only.
+The vendored kernels skip what they do not recognize, so every request passes
+this gate first, which refuses with a client-shaped 400 anything a Chat
+Completions upstream cannot carry. It admits the stateless subset: the whole
+conversation replayed, function tools, text and images.
 
-Three kinds of field are knowingly not forwarded, and documented as such:
+Not forwarded, knowingly: prior reasoning, encrypted or signed for the provider
+that made it; generation hints with no Chat equivalent; and client bookkeeping,
+which identifies the client device. The client's own reasoning level is not
+either, since Claude Code sends ``high`` unasked: the level the *turn* chose goes
+out as ``reasoning_effort``, and none at Auto.
 
-- prior reasoning (Responses ``reasoning`` items, Messages ``thinking`` and
-  ``redacted_thinking`` blocks): encrypted or signed for the provider that
-  produced it, with no Chat Completions field to carry it;
-- generation hints with no Chat equivalent (``thinking``,
-  ``context_management``, ``output_config``, ``reasoning``, ``include``).
-  The one exception is the reasoning level: the client's own
-  (``output_config.effort``, ``reasoning.effort``) is never forwarded, since
-  Claude Code sends ``high`` whether or not anyone chose it. Instead the level
-  the *turn* chose -- bound at launch, already checked against what the
-  upstream declares -- goes out as ``reasoning_effort`` on every request, and
-  a turn at Auto sends none, exactly as before;
-- client bookkeeping (``metadata``, ``client_metadata``, ``prompt_cache_key``,
-  ``store``), which identifies the client device and is not the provider's.
-
-The model is locked: a request naming another model is refused, never
-rewritten.
+The model is locked: a request naming another is refused, never rewritten.
 """
 
 from __future__ import annotations
@@ -36,10 +20,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import ANTHROPIC_MESSAGES, RESPONSES
+from ._messages import merge_leading_system_messages
 from .messages_chat import anthropic_request_to_openai
 from .namespaces import NameCollision, ToolNames, flatten_request
 from .responses_chat import (
-    merge_leading_system_messages,
     responses_input_to_messages,
     responses_request_to_chat_params,
 )
@@ -85,9 +69,6 @@ def _check_model(body: dict[str, Any], model: str) -> None:
 def _type_name(value: Any) -> str:
     kind = value.get("type") if isinstance(value, dict) else None
     return str(kind) if kind is not None else type(value).__name__
-
-
-# -- Responses ----------------------------------------------------------------
 
 
 def _check_responses_tools(body: dict[str, Any]) -> None:
@@ -167,8 +148,7 @@ def check_responses(body: dict[str, Any], model: str) -> None:
 
 
 def _apply_effort(params: dict[str, Any], reasoning_effort: str) -> None:
-    """The turn's level, or none at Auto; never the client's own."""
-    params.pop("reasoning_effort", None)
+    """The turn's level, or none at Auto."""
     if reasoning_effort:
         params["reasoning_effort"] = reasoning_effort
 
@@ -176,11 +156,7 @@ def _apply_effort(params: dict[str, Any], reasoning_effort: str) -> None:
 def responses_chat_request(
     body: dict[str, Any], model: str, reasoning_effort: str = ""
 ) -> Prepared:
-    """The Chat Completions request for a gated Responses request, and its tool names.
-
-    Namespaced function tools, and history calls to them, are flattened first;
-    anything else inside a namespace is then refused like any other tool.
-    """
+    """The Chat Completions request for a gated Responses request, and its tool names."""
     try:
         body, names = flatten_request(body)
     except NameCollision:
@@ -192,15 +168,12 @@ def responses_chat_request(
     messages = responses_input_to_messages(
         body.get("input"), instructions=instructions if isinstance(instructions, str) else None
     )
-    params, _dropped = responses_request_to_chat_params(body)
+    params = responses_request_to_chat_params(body)
     _apply_effort(params, reasoning_effort)
     if isinstance(body.get("parallel_tool_calls"), bool) and params.get("tools"):
         params["parallel_tool_calls"] = body["parallel_tool_calls"]
     chat = _chat_body(model, move_tool_images(merge_leading_system_messages(messages)), params)
     return Prepared(chat=chat, names=names if names else None)
-
-
-# -- Anthropic Messages -------------------------------------------------------
 
 
 def _check_image(block: dict[str, Any]) -> None:
@@ -291,16 +264,11 @@ def messages_chat_request(body: dict[str, Any], model: str, reasoning_effort: st
     """The Chat Completions request for a gated Anthropic Messages request."""
     check_messages(body, model)
     messages, params = anthropic_request_to_openai(body)
-    # ``user`` would carry the client's device identifier to the provider.
-    params.pop("user", None)
     _apply_effort(params, reasoning_effort)
     choice = body.get("tool_choice")
     if isinstance(choice, dict) and choice.get("type") == "none":
         params["tool_choice"] = "none"
     return Prepared(chat=_chat_body(model, move_tool_images(messages), params))
-
-
-# -- shared -------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -327,22 +295,10 @@ def _chat_body(
 
 
 def prepare(client: str, body: Any, model: str, reasoning_effort: str = "") -> Prepared:
-    """Gate ``body`` from ``client`` and build its Chat Completions request.
-
-    ``reasoning_effort`` is the turn's level, empty at Auto.
-    """
+    """Gate ``body`` from ``client`` and build its request; the effort is empty at Auto."""
     _require(isinstance(body, dict), "The request body must be a JSON object.")
     if client == RESPONSES:
         return responses_chat_request(body, model, reasoning_effort)
     if client == ANTHROPIC_MESSAGES:
         return messages_chat_request(body, model, reasoning_effort)
     raise ValueError(f"unknown client protocol {client!r}")
-
-
-__all__ = [
-    "CompatRejected",
-    "Prepared",
-    "check_messages",
-    "check_responses",
-    "prepare",
-]

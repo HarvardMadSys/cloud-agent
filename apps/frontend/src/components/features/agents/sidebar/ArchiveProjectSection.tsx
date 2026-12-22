@@ -36,7 +36,7 @@ function ArchiveSessionReviewBadge({ session }: { session: AgentSessionApi }) {
     currentAttemptId: session.job.current_attempt_id,
     cancelRequested: session.job.cancel_requested,
   });
-  return <SessionReviewBadge review={review} />;
+  return <SessionReviewBadge shown={review} />;
 }
 
 export function ArchiveProjectSection({
@@ -127,8 +127,7 @@ export function ArchiveProjectSection({
     }
     void refreshRevealedRows()
       .then((result) => {
-        if (!result) return;
-        if (controller.signal.aborted) return;
+        if (!result || controller.signal.aborted) return;
         setSessions(result.sessions);
         setCursor(result.next_cursor);
         setLoading(false);
@@ -228,8 +227,8 @@ export function ArchiveProjectSection({
             >
               <Link
                 href={`/${session.job.id}`}
-                // No prefetch, as for the sidebar's rows (`SidebarRows.tsx`
-                // says why): it would fetch only the route tree.
+                // It would fetch only the route tree, as for the sidebar's rows
+                // (`SidebarRows.tsx`).
                 prefetch={false}
                 className={`group min-w-0 basis-full rounded sm:flex-1 sm:basis-auto ${ARCHIVE_FOCUS}`}
                 title={session.title}

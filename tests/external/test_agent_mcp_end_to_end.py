@@ -1,36 +1,16 @@
 """The whole MCP chain, run against a real CLI, a real listener and a real database.
 
-Every other test in this repository mocks one of the seams below, which is what
-keeps them fast and deterministic -- and what makes this one worth its cost.
-What it crosses, with nothing faked except the two *ends* (the user's MCP server
-and the model, both of which are HTTP servers it starts itself):
-
     pi -> the shipped bridge -> the relay listener on a real socket
       -> the fence, read from Postgres -> the protocol host
       -> the user's MCP server
 
-The two ends are stubs because they are the parts a deployment does not own: the
-platform's job is to carry a call between them correctly. Everything between is
-the code that ships.
+Only the two ends, the user's MCP server and the model, are stubs. It checks the
+era probe against a server that predates the per-request revision, that the
+upstream is called by its own tool name, and that neither the sandbox's nor the
+connection's credential reaches the other side.
 
-Three facts this can fail on that no per-layer test can:
-
-- **The era probe against a real server.** A server that predates the
-  per-request revision answers ``server/discover`` with the ordinary "no such
-  method" code, and the host has to fall back to the handshake. Reasoning about
-  that produced a bug once already.
-- **Where the namespaced name stops.** The model sees
-  ``<alias>__<tool>``; the upstream must be addressed by its own name and the
-  model's arguments, untouched.
-- **Which credential travels.** The upstream sees the connection's stored
-  credential. The sandbox's MCP credential must not appear there, and the connection's
-  credential must not appear in what the model is told.
-
-It needs Postgres, npm and the network to fetch the CLI, so it skips rather
-than fails wherever those are absent -- the external tier is run deliberately,
-never as part of the default gate. It runs the image's pi by default; set
-``AGENT_PI_TEST_VERSION`` to check a release an admin could switch to, which is
-installed from the package the Settings page downloads.
+It needs Postgres, npm and the network to fetch the CLI, and skips without them.
+Set ``AGENT_PI_TEST_VERSION`` to check a release other than the image's pi.
 """
 
 from __future__ import annotations
@@ -74,8 +54,7 @@ _RESOURCE_TEXT = "embedded issue context"
 _UPSTREAM_SECRET = "upstream-secret-token"
 _MCP_TOKEN_SECRET = "e2e-signing-secret-32-bytes-long"
 _ENCRYPTION_KEY = "e2e-encryption-key-at-least-32-bytes"
-#: The relay starts as a deployment does: it refuses to without an account
-#: secret of its own. A test value, not shared with anything.
+#: The relay refuses to start without an account secret of its own.
 _LOCAL_SESSION_SECRET = "e2e-local-session-secret-32-bytes-long"
 _MODEL_TOOL_CALL = f"session__{_ALIAS}__{_TOOL}"
 #: The platform's memory tools, as the bridge presents them to the model.
@@ -83,12 +62,7 @@ _MEMORY_TOOL_CALLS = [f"session__{name}" for name in sorted(memory_tool.TOOL_NAM
 
 
 def _pi_under_test() -> tuple[str, str]:
-    """The npm package and version to run.
-
-    The image's own pin by default, from the package its build installs. A
-    release named by ``AGENT_PI_TEST_VERSION`` comes from the catalog's package
-    instead, as a host downloads it.
-    """
+    """The npm package and version to run."""
     chosen = os.getenv("AGENT_PI_TEST_VERSION")
     if chosen:
         return PI.npm_package, chosen
@@ -108,13 +82,7 @@ def _free_port() -> int:
 
 
 async def _serve(app: Any, port: int, *, lifespan: str = "auto") -> uvicorn.Server:
-    """Run one ASGI app on a real socket, in this test's event loop.
-
-    ``lifespan`` is turned off for the two stubs. They are request handlers and
-    nothing else, and uvicorn opens a lifespan channel with every application it
-    starts -- which a handler that only knows how to read a request body reads
-    as one, recording an empty call and never answering it.
-    """
+    """Run one ASGI app on a real socket, in this test's event loop."""
     server = uvicorn.Server(
         uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan=lifespan)
     )
@@ -127,14 +95,7 @@ async def _serve(app: Any, port: int, *, lifespan: str = "auto") -> uvicorn.Serv
 
 
 class _Recorder:
-    """The two ends of the chain, as ordinary threaded HTTP servers.
-
-    Deliberately not ASGI: these are stubs, and the only application that has to
-    be the real one is the relay. Running them on ``http.server`` keeps them
-    independent of the server library's application introspection, which decides
-    how to call something by inspecting it and reads a handler written for a
-    different interface as a request with an empty body.
-    """
+    """The two ends of the chain, as ordinary threaded HTTP servers."""
 
     def __init__(
         self,
@@ -219,8 +180,7 @@ class _Recorder:
                 ]
             }
         else:
-            # What a server that predates the stateless revision answers with,
-            # and what makes the host fall back to the handshake.
+            # What a server that predates the stateless revision answers.
             _reply_json(
                 handler,
                 200,
@@ -236,9 +196,7 @@ class _Recorder:
     def _on_model(self, handler: BaseHTTPRequestHandler, body: bytes) -> None:
         """Ask for the MCP tool once, then answer in text, over SSE.
 
-        Streamed because that is what the client reads: a single JSON body
-        produces a turn that ends with no content and no tool call, which is
-        indistinguishable from a model that chose to say nothing.
+        The client reads a single JSON body as an empty turn.
         """
         request = _decode(body)
         messages = request.get("messages") or []
@@ -329,12 +287,7 @@ def _decode(raw: bytes) -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def pi_install(tmp_path_factory: pytest.TempPathFactory) -> pathlib.Path:
-    """The pi under test, installed once for this module.
-
-    Skipped rather than failed when npm or the registry is unavailable: this
-    tier is run deliberately, and a missing network is not a defect in the code
-    under test.
-    """
+    """The pi under test, installed once for this module."""
     if shutil.which("npm") is None:
         pytest.skip("npm is not on PATH, so pi cannot be installed")
     root = tmp_path_factory.mktemp("pi-install")
@@ -367,8 +320,7 @@ async def test_a_tool_call_travels_the_whole_chain(pi_install: pathlib.Path) -> 
         pytest.skip(f"PostgreSQL not available: {exc}")
         return  # unreachable
 
-    # The listener reads its configuration from the environment the way a deploy
-    # does, so the values are set before the application is built.
+    # The listener reads its configuration from the environment.
     os.environ.update(
         {
             "AGENT_DATABASE_URL": (
@@ -390,20 +342,16 @@ async def test_a_tool_call_travels_the_whole_chain(pi_install: pathlib.Path) -> 
     try:
         apply_migrations(db)
         # Deployments initialize settings through the main listener first.
-        # This isolated relay test uses that same seed path before startup.
         await initialize_settings(Storage(pool).settings)
 
         from cloud_agent.app import create_mcp_app
 
-        # Started before the seed, as a deployment starts before anyone signs
-        # up: its startup binds the empty database to accounts, and refuses one
-        # that already holds owner rows without that binding.
+        # Before the seed: startup binds the empty database to accounts, and
+        # refuses one that already holds owner rows without that binding.
         servers.append(await _serve(create_mcp_app(), relay_port))
         token = await _seed(pool, upstream_url=f"http://127.0.0.1:{upstream_port}/mcp")
 
-        # Off the event loop: the three servers this test started are tasks in
-        # it, and a blocking ``subprocess.run`` here would leave them unable to
-        # answer the CLI they are waiting on.
+        # Off the event loop, where the three servers it waits on run.
         result = await asyncio.to_thread(
             _run_pi,
             pi_install,
@@ -421,11 +369,9 @@ async def test_a_tool_call_travels_the_whole_chain(pi_install: pathlib.Path) -> 
             await conn.execute("DELETE FROM agent_mcp_connections")
         await pool.close()
 
-    # The model was offered exactly the merged catalogue, under the bridge's
-    # own namespace: the connection's tool and the platform's memory tools.
+    # Exactly the merged catalogue, under the bridge's own namespace.
     assert result["advertised"] == sorted([_MODEL_TOOL_CALL, *_MEMORY_TOOL_CALLS]), result
-    # The call reached the user's server as its own tool, with the model's
-    # arguments, carrying the connection's credential rather than the sandbox's.
+    # As the server's own tool, with the connection's credential.
     methods = [call["method"] for call in upstream.mcp_calls]
     assert "server/discover" in methods, (upstream.mcp_calls, result, upstream.tool_results)
     assert methods.index("initialize") < methods.index("tools/call"), upstream.mcp_calls
@@ -458,8 +404,8 @@ async def test_an_agent_saves_a_memory_through_the_whole_chain(pi_install: pathl
     )
     upstream = _Recorder(
         model_call=f"session__{memory_tool.SAVE}",
-        # The CLI validates against the closed schema, so an extra owner field
-        # never leaves it; the relay tests cover arguments that do.
+        # The CLI validates against the closed schema; the relay tests cover an
+        # extra owner field.
         model_arguments={"content": "Use pnpm, not npm."},
     )
     upstream_port, model_port = upstream.start()
@@ -471,9 +417,7 @@ async def test_an_agent_saves_a_memory_through_the_whole_chain(pi_install: pathl
 
         from cloud_agent.app import create_mcp_app
 
-        # Started before the seed, as a deployment starts before anyone signs
-        # up: its startup binds the empty database to accounts, and refuses one
-        # that already holds owner rows without that binding.
+        # Before the seed, as in the test above.
         servers.append(await _serve(create_mcp_app(), relay_port))
         token = await _seed(pool, upstream_url=f"http://127.0.0.1:{upstream_port}/mcp")
         result = await asyncio.to_thread(
@@ -607,9 +551,9 @@ async def _seed(
         ],
     )
     async with pool.acquire() as conn:
-        # A running attempt belongs to an enrolled host: the relay fence asks
-        # that the machine holding the worker token still has a credential.
-        # The chat's sandbox group needs one that runs shared sandboxes.
+        # The relay fence asks that the machine holding the worker token still
+        # has a credential, and the chat's sandbox group needs a host that runs
+        # shared sandboxes.
         await conn.execute(
             "INSERT INTO agent_runner_hosts (host, status, credential_hash, capabilities) "
             "VALUES ('e2e-host', 'online', 'e2e-credential-hash', $1::jsonb) "
@@ -633,10 +577,9 @@ async def _seed(
             str(job["id"]),
             attempt_id,
         )
-    # A member's CLI reaches the relay with its residency's credential, the
-    # only one the relay accepts: the attempt reserves the chat's sandbox and
-    # earns its residency, as the runner's residency route has it do. One
-    # group per seed, since a database serves one test after another.
+    # The relay accepts only a residency's credential, so the attempt reserves
+    # the chat's sandbox and earns one. One group per seed, since tests share
+    # the database.
     group = "asbx_" + str(job["id"]).removeprefix("ajob_")
     sandbox = await store.sandbox.reserve_thread_sandbox(
         thread_id=str(job["thread_id"]),
@@ -668,11 +611,7 @@ async def _seed(
 
 
 async def _rotate_residency(pool: Any, credential: str) -> str:
-    """Rotate the seeded chat's residency, as a relaunched process's; return the new credential.
-
-    The rotation is the host's when it starts a process again: the residency's
-    generation moves on, so the replaced process's credential buys nothing.
-    """
+    """Rotate the seeded chat's residency, as a relaunched process's; return the new credential."""
     store = Storage(pool)
     residency = parse_residency_mcp_token(credential)
     attempt = await store.credential_queries.resolve_residency_attempt(**residency)
@@ -746,8 +685,7 @@ def _run_pi(
         timeout=300,
     )
     assert completed.returncode == 0, completed.stderr[-800:]
-    # Deduplicated: the catalogue is re-sent on the turn after a tool result, and
-    # what matters is the set the model was ever offered.
+    # The catalogue is sent again on the turn after a tool result.
     advertised = sorted(
         {name for request in upstream.model_requests for name in request["tools"] if name}
     )

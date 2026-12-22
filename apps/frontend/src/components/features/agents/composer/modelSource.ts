@@ -12,19 +12,10 @@ import {
   subscriptionSources,
 } from './providedModels';
 
-// Where a model runs is part of the choice, not a detail of it.
-//
-// Each of the owner's connections is a separate source, and so is each
-// connection the deployment provides. A model id is listed once: a save that
-// would put one on two of the owner's connections, or on two provided ones,
-// is refused, and a provided model the owner also has on their own connection
-// is not offered to them. Connections saved before that rule may still list
-// one id twice (`gpt-5` on two keys bills two accounts), so a choice is still
-// the pair, and two choices are equal only when both halves are; the label
-// names the source only then. Drafts,
-// requests and API state keep the two fields as they are; the encoded key
-// below exists only so a picker, which deals in strings, can tell two
-// same-named options apart.
+// Where a model runs is part of the choice. A save that would list one id on two of an owner's
+// connections is refused, but connections saved before that rule may still do so (`gpt-5` on two
+// keys bills two accounts), so two choices are equal only when both halves are, and the label names
+// the source only then.
 
 /** A model and the connection it runs on; null names no connection, so it cannot run. */
 export interface ModelChoice {
@@ -35,7 +26,7 @@ export interface ModelChoice {
 export const NO_MODEL: ModelChoice = { model: '', connectionId: null };
 
 export function sameChoice(a: ModelChoice, b: ModelChoice): boolean {
-  return a.model === b.model && (a.connectionId ?? null) === (b.connectionId ?? null);
+  return a.model === b.model && a.connectionId === b.connectionId;
 }
 
 /** The model a turn ran on, with its source. */
@@ -47,16 +38,14 @@ export function turnChoice(turn: {
 }
 
 /**
- * A picker's identity for a choice; `''` for none. Never stored or sent.
- *
- * A choice on a connection is the JSON pair, which starts `["mconn_`. One with
- * no connection keeps its name, or `[null, name]` if that starts with `[`, so
- * the two can never collide.
+ * A picker's identity for a choice; `''` for none. Never stored or sent. One with no connection
+ * keeps its name, or is `[null, name]` if that starts with `[`, so it can never collide with a
+ * pair.
  */
 export function choiceKey(choice: ModelChoice): string {
   if (!choice.model) return '';
   if (!choice.connectionId && !choice.model.startsWith('[')) return choice.model;
-  return JSON.stringify([choice.connectionId ?? null, choice.model]);
+  return JSON.stringify([choice.connectionId, choice.model]);
 }
 
 /** A choice read from a stored draft, whose fields may be missing or malformed. */
@@ -69,11 +58,9 @@ export function storedChoice(model: unknown, connectionId: unknown): ModelChoice
 }
 
 /**
- * Every model a runtime's picker lists: the provided sources' models first,
- * then each of the owner's enabled connections', then the agent's own
- * subscription's, where this runtime can run them. A model is listed only once
- * its own verification found a way for this agent to use it. A composer `mode`
- * keeps to its own kind: subscriptions, or everything else.
+ * Every model an agent's picker lists, the provided sources' first, then the owner's connections',
+ * then the agent's own subscription's. Exactly what the server accepts, so nothing is offered and
+ * then refused. A composer `mode` keeps to its own kind.
  */
 export function listedChoices(
   config: AgentConfigApi | null,
@@ -85,27 +72,15 @@ export function listedChoices(
     ...(mode === 'models' ? [] : subscriptionSources(config)),
   ].flatMap((source) =>
     source.models
-      .filter((model) => source.model_runtimes?.[model]?.includes(runtime))
+      .filter((model) => source.model_runtimes[model]?.includes(runtime))
       .map((model) => ({ model, connectionId: source.id })),
   );
 }
 
 /**
- * What a runtime can run now: the listed models. Exactly what the server
- * accepts, so nothing is offered and then refused on Run.
- */
-export function offeredChoices(config: AgentConfigApi | null, runtime: string): ModelChoice[] {
-  return listedChoices(config, runtime);
-}
-
-/**
- * Whether a choice may not run here: a loaded catalog that is being read again,
- * or one that does not offer its exact source.
- *
- * Before any catalog has loaded nothing is known, and a turn inheriting its
- * source is left to the server, which checks that connection again on every
- * message and refuses one that cannot serve it. A choice the owner made was
- * picked from a loaded catalog, so it is always checked against one.
+ * Whether a choice may not run here: a loaded catalog that is being read again, or one that does
+ * not offer its exact source. Before any catalog has loaded, an inherited source is left to the
+ * server, which checks it on every message.
  */
 export function isModelUnavailable(
   config: AgentConfigApi | null,
@@ -115,7 +90,7 @@ export function isModelUnavailable(
 ): boolean {
   if (config === null) return false;
   if (refreshing) return true;
-  return !offeredChoices(config, runtime).some((option) => sameChoice(option, choice));
+  return !listedChoices(config, runtime).some((option) => sameChoice(option, choice));
 }
 
 /** What the server resolved for a new task, as a choice. */
@@ -123,29 +98,17 @@ export function resolvedChoice(config: AgentConfigApi): ModelChoice {
   return storedChoice(config.default_model, config.default_model_connection_id);
 }
 
-interface LabelOptions {
-  /** Not on offer here: marked, never swapped for another source. */
-  unavailable?: boolean;
-  /** The agent it would run with. Kept for callers; which API it uses is never shown. */
-  runtime?: string;
-}
-
-/** The sources that list a model: the owner's enabled connections and the provided ones. */
-function sourcesOf(config: AgentConfigApi | null, model: string): number {
-  return [
-    ...(config?.provided_sources ?? []),
-    ...(config?.model_connections ?? []),
-    ...(config?.subscription_sources ?? []),
-  ].filter((entry) => entry.models.includes(model)).length;
-}
-
 /**
- * A choice's model, with its source's name where another source lists the same
- * model. A subscription always says so: it runs on the owner's own plan, after
- * they sign in, which no other source asks of them.
+ * A choice's model, with its source's name where another source lists the same model. A
+ * subscription always says so: it runs on the owner's own plan, after they sign in.
  */
 function sourceLabel(config: AgentConfigApi | null, choice: ModelChoice, t: Translator): string {
   const source = findSource(config, choice.connectionId);
+  const listing = [
+    ...(config?.provided_sources ?? []),
+    ...(config?.model_connections ?? []),
+    ...(config?.subscription_sources ?? []),
+  ].filter((entry) => entry.models.includes(choice.model));
   if (isSubscriptionId(choice.connectionId)) {
     return source
       ? t('subscription.choice', { model: choice.model, account: source.name })
@@ -157,23 +120,20 @@ function sourceLabel(config: AgentConfigApi | null, choice: ModelChoice, t: Tran
       model: choice.model,
     });
   }
-  return sourcesOf(config, choice.model) > 1
+  return listing.length > 1
     ? t('modelSource.personal', { model: choice.model, name: source.name })
     : choice.model;
 }
 
 /**
- * A choice's model, and its source's name where another source lists the same
- * model, so two sources of one name never read alike; one that cannot run
- * here says so. Which
- * API the agent reaches it on is the platform's business and is not part of
- * the label.
+ * `sourceLabel`, or the bare model with no connection; one that cannot run here (`unavailable`)
+ * says so.
  */
 export function choiceLabel(
   config: AgentConfigApi | null,
   choice: ModelChoice,
   t: Translator,
-  { unavailable = false }: LabelOptions = {},
+  { unavailable = false }: { unavailable?: boolean } = {},
 ): string {
   if (!choice.connectionId) return choice.model;
   const label = sourceLabel(config, choice, t);
@@ -188,10 +148,8 @@ interface ModelPickerProps extends ModelMenuSections {
 }
 
 /**
- * The new-task menu's plan models go by their ids alone under the plan's
- * heading, which says what their labels would; the badge beside the run
- * settings chip names the plan once one is chosen. A follow-up's control keeps
- * the label whole: nothing beside it names the plan.
+ * The new-task menu's plan models go by their ids alone under the plan's heading. A follow-up's
+ * control keeps the label whole: nothing beside it names the plan.
  */
 function shortenPlanLabels(
   config: AgentConfigApi | null,
@@ -207,13 +165,10 @@ function shortenPlanLabels(
 }
 
 /**
- * The props a `Picker` needs for these choices (`listedChoices`). `kept` is
- * shown first when it is not listed — the turn a follow-up inherits, or a
- * personal pick that can no longer run — so the control never shows one thing
- * while another runs. Every other model is under its source's heading, with
- * what the deployment says about it (`modelMenuSections`). `grouped` is the
- * new-task menu, which lists the owner's own plans too and says under each
- * plan's heading whether the owner is signed in to it, from `keptSignIns`.
+ * The props a `Picker` needs for these choices. `kept` is shown first when it is not listed (the
+ * turn a follow-up inherits, or a pick that can no longer run), so the control never shows one
+ * thing while another runs. `grouped` is the new-task menu, which says under each plan's heading
+ * whether the owner is signed in to it, from `keptSignIns`.
  */
 export function modelPicker(
   config: AgentConfigApi | null,
@@ -223,24 +178,20 @@ export function modelPicker(
   t: Translator,
   {
     kept = current,
-    runtime,
     grouped = false,
     keptSignIns = null,
   }: {
     kept?: ModelChoice;
-    runtime?: string;
     grouped?: boolean;
     keptSignIns?: ReadonlySet<string> | null;
   } = {},
 ): ModelPickerProps {
   const missing = kept.model && !listed.some((choice) => sameChoice(choice, kept));
   const choices = missing ? [kept, ...listed] : listed;
-  // A model offered once keys by its own name; one offered by several sources
-  // keys by the pair, so the picker can tell them apart.
-  const named = new Map<string, number>();
-  for (const choice of choices) named.set(choice.model, (named.get(choice.model) ?? 0) + 1);
+  // A model offered once keys by its own name; one offered by several sources keys by the pair.
   const keyOf = (choice: ModelChoice) =>
-    named.get(choice.model) === 1 && !choice.model.startsWith('[')
+    choices.filter((each) => each.model === choice.model).length === 1 &&
+    !choice.model.startsWith('[')
       ? choice.model
       : choiceKey(choice);
   const optionLabels: Record<string, string> = {};
@@ -250,7 +201,6 @@ export function modelPicker(
     byKey.set(key, choice);
     optionLabels[key] = choiceLabel(config, choice, t, {
       unavailable: missing === true && choice === kept,
-      runtime,
     });
   }
   const shown = choices.find((choice) => sameChoice(choice, current));
@@ -272,10 +222,8 @@ export function modelPicker(
 }
 
 /**
- * The picker for one turn of a conversation on `runtime`, or null when there
- * is nothing to offer — the caller then names the model it inherits. It keeps
- * to the kind of source the conversation runs on (`ComposerMode`): a chat on a
- * model connection is not offered the owner's own plan, nor the reverse.
+ * The picker for one turn of a conversation on `runtime`, or null when there is nothing to offer.
+ * It keeps to the kind of source the conversation runs on (`ComposerMode`).
  */
 export function turnModelPicker(
   config: AgentConfigApi | null,
@@ -289,16 +237,12 @@ export function turnModelPicker(
   if (!listed.length) return null;
   return modelPicker(config, listed, current, onChange, t, {
     kept: current.model ? current : inherited,
-    runtime,
   });
 }
 
 /**
- * What a follow-up must send to run on `choice` instead of `parent`'s source.
- *
- * Nothing when both match: an omitted model inherits the model and its source
- * together. Otherwise the model always goes, with its connection when it has
- * one — a switch between sources of the same model name is still a switch.
+ * What a follow-up must send to run on `choice` instead of `parent`'s source: nothing when both
+ * match, since an omitted model inherits both together.
  */
 export function modelOverride(
   parent: { model: string; modelConnectionId?: string | null },
@@ -312,9 +256,8 @@ export function modelOverride(
 }
 
 /**
- * What the prompt rewriter is given: the model the composer shows and the
- * connection it is on. Hidden while connections are switched off, when no
- * model can be called.
+ * What the prompt rewriter is given. Hidden while connections are switched off, when no model can
+ * be called.
  */
 export function rewriteSource(config: AgentConfigApi | null, choice: ModelChoice) {
   return {

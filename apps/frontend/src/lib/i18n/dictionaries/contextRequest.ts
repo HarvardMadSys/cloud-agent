@@ -1,7 +1,3 @@
-// One request's composition in the Context view. The words keep three things
-// apart: the provider's reported input, the CLI's own account of its context,
-// and stored content reconstructed in transcript order.
-
 export const contextRequestEn = {
   'contextRequest.loading': 'Reading this request…',
   'contextRequest.error': 'Could not read this request’s composition.',

@@ -11,11 +11,8 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 
 /**
- * One server in the composer's SSH list.
- *
- * Only a server whose check passed can be turned on: the control plane
- * refuses any other, because nothing has confirmed its host key or that the
- * platform's key logs in.
+ * One server in the composer's SSH list. Only one whose check passed can be turned on: until then
+ * nothing has confirmed its host key or that the platform's key logs in.
  */
 export interface SshChoice {
   id: string;
@@ -23,11 +20,11 @@ export interface SshChoice {
   /** `user@address:port`, as the agent will log in. */
   login: string;
   selected: boolean;
-  /** Not ready (never checked, or its check failed): shown, but offered no switch. */
+  /** Never checked, or its check failed: shown without a switch. */
   blocked: boolean;
   /**
-   * Its last check failed. The control plane clears that once a check passes
-   * or the address changes, so a server without it has not been checked since.
+   * Cleared once a check passes or the address changes, so a blocked server without it has not
+   * been checked since.
    */
   checkFailed: boolean;
 }
@@ -42,14 +39,18 @@ export interface ComposerSsh {
   toggle: (id: string, on: boolean) => void;
 }
 
-function login(server: SshServerApi): string {
-  return `${server.username}@${server.pinned_address ?? server.address}:${server.port}`;
+function toChoice(server: SshServerApi, selected: boolean, blocked: boolean): SshChoice {
+  return {
+    id: server.id,
+    name: server.name,
+    login: `${server.username}@${server.pinned_address ?? server.address}:${server.port}`,
+    selected,
+    blocked,
+    checkFailed: Boolean(server.last_check_error),
+  };
 }
 
-/**
- * The owner's servers, read when the composer's menu asks for them rather
- * than on every composer mount: most chats never open the SSH list.
- */
+/** Read when the composer's menu asks for them: most chats never open the SSH list. */
 function useServers() {
   const [servers, setServers] = useState<SshServerApi[]>([]);
   const [loading, setLoading] = useState(false);
@@ -99,14 +100,9 @@ export function useComposerSsh(): ComposerSsh & { serverIds: string[]; clear: ()
   const serverIds = [...chosen].filter((id) => ready.has(id));
 
   return {
-    choices: servers.map((server) => ({
-      id: server.id,
-      name: server.name,
-      login: login(server),
-      selected: chosen.has(server.id),
-      blocked: server.status !== 'ready',
-      checkFailed: Boolean(server.last_check_error),
-    })),
+    choices: servers.map((server) =>
+      toChoice(server, chosen.has(server.id), server.status !== 'ready'),
+    ),
     loading,
     saving: false,
     error,
@@ -189,15 +185,11 @@ export function useThreadComposerSsh(threadId?: string): ComposerSsh {
   );
 
   return {
-    choices: servers.map((server) => ({
-      id: server.id,
-      name: server.name,
-      login: login(server),
-      selected: enabled.has(server.id),
-      // A server that is on stays switchable, so it can always be turned off.
-      blocked: server.status !== 'ready' && !enabled.has(server.id),
-      checkFailed: Boolean(server.last_check_error),
-    })),
+    choices: servers.map((server) => {
+      const selected = enabled.has(server.id);
+      // A server that is on can always be turned off.
+      return toChoice(server, selected, server.status !== 'ready' && !selected);
+    }),
     loading: serversLoading || loading,
     saving,
     error: error ?? serversError,

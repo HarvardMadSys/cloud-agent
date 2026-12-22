@@ -1,11 +1,6 @@
 """The publication workflow: what may reach it, and what it must not skip.
 
-None of this shows in CI, because CI is what it governs. A `pull_request`
-trigger pasted in, a cell dropped from the matrix, a smoke pointed at the
-builder's image instead of the registry's, a publish job given `if: always()`
-— each is one edit, each passes every other test, and each turns a release
-into something a distribution should not trust. So they are pinned here, where
-a change to the workflow has to change a test.
+CI cannot show any of this, because CI is what it governs.
 """
 
 from __future__ import annotations
@@ -77,14 +72,7 @@ def live_lines(script: str) -> list[str]:
 
 
 def test_publication_is_never_reachable_from_a_pull_request() -> None:
-    """No `pull_request`: a run is a push to dev, CI finishing on dev, or a hand.
-
-    A `push` fires only for commits on dev and runs dev's copy, and
-    `workflow_run` executes the copy of this file on the default branch, which
-    is main: either runs merged code, so a pull request cannot even edit its way
-    in. A dispatch runs the copy on the ref it is dispatched from, which this
-    file cannot constrain.
-    """
+    """No `pull_request`: a run is a push to dev, CI finishing on dev, or a hand."""
     assert set(triggers()) == {"push", "workflow_run", "workflow_dispatch"}
     assert triggers()["push"] == {"branches": ["dev"]}
     assert triggers()["workflow_run"] == {
@@ -121,8 +109,7 @@ def test_a_named_commit_must_be_on_dev_with_its_own_green_ci() -> None:
     )
 
     required = step("Require the commit's own CI", "commit")
-    # A push's CI is still running when this job does; the `ci` job waits for
-    # it before anything is published.
+    # A push waits in the `ci` job instead.
     assert required["if"] == "github.event_name != 'push'"
     script = str(required["with"]["script"])
     for fragment in (
@@ -153,12 +140,7 @@ def test_a_published_release_is_never_rebuilt_or_rewritten() -> None:
 
 
 def test_nothing_is_published_until_ci_passed_this_exact_commit() -> None:
-    """A push builds alongside CI; only CI's own verdict on it releases it.
-
-    The wait reads CI's newest push run for this commit and says green only
-    when it completed with success: a failed run, or one cancelled by the next
-    push, leaves `publish` skipped.
-    """
+    """A push builds alongside CI; only CI's own verdict on it releases it."""
     ci = job("ci")
     assert ci["permissions"] == {"actions": "read"}
     assert ci["outputs"] == {"green": "${{ steps.verdict.outputs.green }}"}
@@ -188,8 +170,7 @@ def test_nothing_is_published_until_ci_passed_this_exact_commit() -> None:
 def test_the_matrix_is_the_one_ci_verifies() -> None:
     """Both workflows consume projections of the reviewed catalog.
 
-    The same cells, field for field, except the runner: CI may build them on
-    the self-hosted pools, and publication builds each on a hosted VM.
+    The same cells, field for field, except the runner.
     """
     mine = job("artifacts")["strategy"]["matrix"]["artifact"]
     assert yaml.safe_load(CI.read_text())["jobs"]["artifacts"]["strategy"]["matrix"][
@@ -287,11 +268,8 @@ def test_the_smoke_runs_on_the_bytes_the_registry_holds() -> None:
 def test_the_sandbox_is_attested_by_the_digest_it_was_pushed_as() -> None:
     """A Host is given a sandbox digest only if this attestation names it.
 
-    Signed by dev's copy of this workflow, and only for the commit the run was
-    started for, since that is the commit its certificate names; the control
-    plane accepts nothing else (`sandbox_provenance.py`). After the smoke, so
-    only an image that started is attested; before the tag, so a tag names an
-    attested image.
+    Signed by dev's copy, for the commit the run was started for, after the
+    smoke and before the tag.
     """
     attest = step("Attest the sandbox's build provenance")
     assert attest["uses"] == (
@@ -315,13 +293,11 @@ def test_the_sandbox_is_attested_by_the_digest_it_was_pushed_as() -> None:
 
 
 def test_the_sandbox_s_tag_names_the_digest_its_attestation_names() -> None:
-    """Hosts find a commit's sandbox by its `sandbox-<sha>` tag, then need an
-    attestation for the digest the tag names. `imagetools create` copies an
-    image index as it is, and the build pushes one because buildx attaches its
-    own provenance by default: measured on a release, the tag and the pushed
-    digest agree. A build told `provenance: false` would push a single
-    manifest, which `imagetools create` wraps in a new index of its own, under
-    a digest nothing attests, and every Host would be refused.
+    """The tag Hosts look up must name the attested digest.
+
+    `imagetools create` copies an image index as it is. A build told
+    `provenance: false` would push a single manifest, which it wraps in a new
+    index under a digest nothing attests.
     """
     for fragment in (
         "Build ${{ matrix.artifact.name }} and push it by digest",
@@ -362,8 +338,7 @@ exit 0
 def run_builder_step(tmp_path: Path, existing: list[str]) -> tuple[dict[str, str], list[str]]:
     """Execute the cell's builder step against a recording `docker`.
 
-    No daemon or registry is contacted. Returns what the step exported to
-    later steps and every docker invocation it made.
+    Returns what the step exported and every docker invocation it made.
     """
     script = str(step("Make this job's own builder")["run"]).replace(
         "${{ matrix.artifact.name }}", "sandbox"
@@ -401,12 +376,7 @@ def run_builder_step(tmp_path: Path, existing: list[str]) -> tuple[dict[str, str
 def test_each_cell_builds_through_a_fresh_builder_no_other_job_used(tmp_path: Path) -> None:
     """A release must not consume layer or cache-mount state another job left.
 
-    CI's trusted cells keep a persistent `ci-<runner>` builder under `_work`
-    on the self-hosted runners, and that state outlives whoever wrote it. The
-    publisher therefore creates its own builder, configured under this job's
-    RUNNER_TEMP, and never reuses or self-heals into an existing one, on
-    whatever runner it lands. The only layers it reuses are the release
-    cache's, read from the registry.
+    The only layers it reuses are the release cache's, from the registry.
     """
     outputs, calls = run_builder_step(tmp_path, existing=[])
     builder = "publish-harvardmadsys-cloud-agent-image-verify-x64-1-123-2-sandbox"
@@ -464,8 +434,8 @@ def test_the_release_cache_sits_in_the_cells_package_and_turns_over_weekly(
 ) -> None:
     """A week's name, so no reused layer holds packages older than a week.
 
-    ISO year with ISO week: `%Y-w%V` names the last days of some Decembers
-    as week 1 of the year they end, and would reuse that January's cache.
+    ISO year with ISO week: `%Y-w%V` would reuse January's cache in late
+    December.
     """
     script = str(step("Name the release cache")["run"]).replace(
         "${{ matrix.artifact.name }}", "sandbox"
@@ -503,9 +473,7 @@ def test_no_other_workflow_touches_the_release_cache() -> None:
 def test_every_uv_installed_here_is_ci_s_pinned_one_and_none_is_restored() -> None:
     """Not whichever release setup-uv would fetch today, and nothing cached.
 
-    Each job runs uv with its credentials. The Actions cache is no input either:
-    CI's push jobs, some of them on the shared self-hosted machines, can write
-    dev's cache, and an entry they wrote would be restored here.
+    CI's jobs on the shared machines can write the Actions cache.
     """
     installs = [
         (name, candidate)
@@ -649,13 +617,7 @@ def test_a_release_becomes_visible_only_with_both_assets_on_it() -> None:
 
 
 def test_each_cell_logs_in_to_a_config_of_its_own() -> None:
-    """Runners on one host share $HOME, and login-action's post step logs out of it.
-
-    First live run, 2026-09-11: web-root's logout at 14:44:16 removed the
-    credentials control was tagging with three seconds later, and the sandbox
-    push arrived after the runner cell had logged the shared file out. A
-    config directory per job makes the logout reach nobody else.
-    """
+    """Runners on one host share $HOME, and login-action's post step logs out of it."""
     naming = str(step("Name this cell")["run"])
     assert 'echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "${GITHUB_ENV}"' in naming
     assert (

@@ -48,11 +48,6 @@ export function unexpectedExitCode(code) {
   return typeof code === 'number' && code !== 0 ? code : 1;
 }
 
-/**
- * Own the standalone child immediately, then the browser resources passed to
- * listen: one proxy and fixture per browser-test worker, all in front of the
- * one app.
- */
 export function createE2EServerLifecycle({ app, onUnexpectedAppExit = () => {} }) {
   let servers = [];
   let resourcesCleaned = false;
@@ -133,8 +128,7 @@ export function createE2EServerLifecycle({ app, onUnexpectedAppExit = () => {} }
     throw refused;
   }
 
-  // In order, one after another: the Playwright config waits for the last
-  // port to answer, so every proxy is listening once it does.
+  // In order: the Playwright config waits for the last port to answer.
   async function bindInOrder(hostname) {
     for (const { proxy, port } of servers) {
       if (stopPromise) return;

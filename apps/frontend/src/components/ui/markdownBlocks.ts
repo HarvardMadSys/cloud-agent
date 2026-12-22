@@ -1,28 +1,15 @@
-// Splits a growing Markdown text into top-level blocks, so that a streaming
-// answer parses only what it is still writing.
-//
-// An answer used to be parsed whole on every streamed piece, so each piece cost
-// more than the one before: 8 ms at 2 KB and 64 ms at 40 KB in Chrome. Blocks
-// before a settled boundary can no longer change, so they keep what they were
-// parsed into, and only the text after the last such boundary is parsed again.
-//
-// What renders is exactly what parsing the whole text renders. A block settles
-// only behind a boundary that no appended text can move (`settledLine`), and a
-// text that defines a link reference or a footnote is rendered whole, because
-// a definition changes how references anywhere in the text render and
-// footnotes are numbered and collected across all of it. So is a text holding
-// U+FEFF: the parser drops one that starts the text it parses, so a block that
-// starts with one would parse as something else on its own.
+// Splits a growing Markdown text into top-level blocks, so a streaming answer parses only what it
+// is still writing (whole-text parsing cost 64 ms per piece at 40 KB).
+// What renders is exactly what parsing the whole text renders: a block settles only behind a
+// boundary no appended text can move (`settledLine`). A text that defines a link reference or
+// footnote is rendered whole, since those change rendering anywhere in it; so is one holding
+// U+FEFF, which the parser drops only at the start of what it parses.
 
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified, type PluggableList, type Processor } from 'unified';
 
-/**
- * The remark plugins all Markdown here renders with. Blocks are parsed with
- * them too, so a block's tree is the one react-markdown would build from its
- * text.
- */
+/** The remark plugins all Markdown renders with, blocks included. */
 export const REMARK_PLUGINS: PluggableList = [remarkGfm];
 
 /** The parser react-markdown builds for `remarkPlugins={REMARK_PLUGINS}`. */
@@ -31,25 +18,23 @@ const parser = unified().use(remarkParse).use(REMARK_PLUGINS).freeze();
 type MarkdownTree = ReturnType<typeof parser.parse>;
 type MarkdownNode = MarkdownTree['children'][number];
 
-/** One top-level block of a text, or the whole text. */
 export interface MarkdownBlock {
   /** Where the block starts in the text: its identity while the text grows. */
   key: number;
-  /** The block's text, from its first line to the next block's. */
+  /** The block's text, up to the next block's first line. */
   source: string;
-  /** The block, already parsed. Without it react-markdown parses `source`. */
+  /** The parsed block. Without it react-markdown parses `source`. */
   tree?: MarkdownTree;
 }
 
-/** How one version of a text was split, which the next version builds on. */
 export interface MarkdownOutline {
   text: string;
   blocks: readonly MarkdownBlock[];
   /** How many leading blocks no appended text can change. */
   settledBlocks: number;
-  /** Where those blocks end in the text, which is where the next parse starts. */
+  /** Where those blocks end, which is where the next parse starts. */
   settledLength: number;
-  /** The text defines references or holds U+FEFF, so it stays whole while it grows. */
+  /** The text stays whole while it grows. */
   whole: boolean;
 }
 
@@ -57,16 +42,13 @@ const BLANK = /^[ \t]*$/;
 const LINE_END = /[\n\r]/;
 const CONTAINERS = new Set(['blockquote', 'list', 'listItem']);
 
-/**
- * Where `node`'s line starts. The parser counts columns from 1 on each line, so
- * this takes no scan back through the text for the line break before it.
- */
+/** Where `node`'s line starts, from its column (counted from 1) without scanning back. */
 function lineOf(node: MarkdownNode): number | undefined {
   const start = node.position?.start;
   return start?.offset === undefined ? undefined : start.offset - (start.column - 1);
 }
 
-/** Whether the line that ends at `end` holds nothing but spaces and tabs. */
+/** Whether the line that ends at `end` is blank. */
 function blankLineEndingAt(text: string, end: number): boolean {
   for (let index = end - 1; index >= 0; index -= 1) {
     const char = text[index];
@@ -77,16 +59,12 @@ function blankLineEndingAt(text: string, end: number): boolean {
 }
 
 /**
- * Where `node`'s line starts, when no text appended later can move the
- * boundary in front of it; otherwise null.
- *
- * A blank line closes every block before it except a list, a fence, an
- * indented block or an HTML block, which the next line may still continue.
- * The parser put a new top-level block on this line because the line continues
- * none of them, and once the line is complete nothing after it can change
- * that. Without the blank line the answer can depend on more than the line: a
- * paragraph's next line becomes a table's header only when the line after it
- * is a delimiter row.
+ * Where `node`'s line starts, when no text appended later can move the boundary in front of it;
+ * otherwise null.
+ * A blank line closes every block before it except a list, fence, indented block or HTML block;
+ * the parser starting a new top-level block here means the line continues none of them, which a
+ * complete line settles. Without the blank line the next line can still matter: a paragraph's line
+ * becomes a table header when a delimiter row follows.
  */
 function settledLine(text: string, node: MarkdownNode): number | null {
   const start = node.position?.start.offset;
@@ -98,7 +76,6 @@ function settledLine(text: string, node: MarkdownNode): number | null {
   return LINE_END.test(text.slice(start)) ? line : null;
 }
 
-/** Whether the text defines a link reference or a footnote anywhere. */
 function definesReferences(tree: MarkdownTree): boolean {
   const pending: { type: string; children?: unknown[] }[] = [...tree.children];
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
@@ -114,7 +91,7 @@ function wholeText(text: string, whole: boolean): MarkdownOutline {
   return { text, blocks: [{ key: 0, source: text }], settledBlocks: 0, settledLength: 0, whole };
 }
 
-/** A settled block keeps its text, not its tree: it renders again only if links change. */
+/** A settled block keeps its text, not its tree. */
 function settled(block: MarkdownBlock): MarkdownBlock {
   return block.tree === undefined ? block : { key: block.key, source: block.source };
 }
@@ -129,8 +106,8 @@ function firstOpen(tail: string, nodes: readonly MarkdownNode[]): [number, numbe
 }
 
 /**
- * The blocks of a parsed tail, one per top-level node, except that the first
- * `grouped` nodes form one block.
+ * The blocks of a parsed tail, one per top-level node, except that the first `grouped` nodes form
+ * one block.
  */
 function tailBlocks(
   tail: string,
@@ -152,12 +129,8 @@ function tailBlocks(
 }
 
 /**
- * Split `text` into blocks, keeping what `previous` settled when `text` only
- * extends it.
- *
- * A text seen for the first time, or replaced rather than extended, is one
- * block that react-markdown parses as it always did: a message that never
- * grows gains nothing from being split.
+ * Split `text` into blocks, keeping what `previous` settled when `text` only extends it. A text
+ * seen for the first time, or replaced, is one block.
  */
 export function outlineMarkdown(previous: MarkdownOutline | null, text: string): MarkdownOutline {
   if (previous?.text === text) return previous;
@@ -170,9 +143,8 @@ export function outlineMarkdown(previous: MarkdownOutline | null, text: string):
   const starts = tree.children.map((node) => node.position?.start.offset);
   if (definesReferences(tree) || starts.includes(undefined)) return wholeText(text, true);
   const [cut, cutLine] = firstOpen(tail, tree.children);
-  // Rendered whole until now, what settles stays one block, under the key and
-  // element keys it rendered with: React keeps that DOM, and a reader's
-  // selection in it, instead of building it again block by block.
+  // What settles from a whole rendering stays one block under its key, so React keeps that DOM and
+  // a reader's selection in it.
   const renderedWhole = previous.blocks.length === 1 && previous.blocks[0].tree === undefined;
   const grouped = renderedWhole && previous.settledBlocks === 0 ? cut : 0;
   return {
@@ -192,7 +164,6 @@ function preparsedTree(this: Processor, tree: MarkdownTree): undefined {
   this.parser = () => tree;
 }
 
-/** The remark plugins that render `block`: the usual ones, and its tree when it has one. */
 export function blockPlugins(block: MarkdownBlock): PluggableList {
   return block.tree === undefined
     ? REMARK_PLUGINS

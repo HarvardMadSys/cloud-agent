@@ -1,21 +1,12 @@
 #!/usr/bin/python3 -I
 """Point OpenCode at this deployment's gateway, then run it.
 
-OpenCode does not honour ``OPENAI_BASE_URL``, and its startup normally fetches
-the models.dev catalog — a download no job needs, and one that makes every
-start depend on a third party. This wrapper closes both gaps: it writes an ``OPENCODE_CONFIG`` file declaring a
-``freeinference`` provider over the **bundled** ``@ai-sdk/openai-compatible``
-package (compiled into the CLI binary — nothing is downloaded at run time),
-disables the catalog fetch and other phone-home paths, and ``exec``s the real
-CLI with argv passed through untouched.
-
-Ships in the sandbox image (reviewed and pinned there, like the CLI itself).
-Same properties as the pi wrapper, deliberately:
-
-- **The prompt never passes through a shell.** argv in, argv out, one exec.
-- **The config never lives in the workspace.** It is written into the
-  member's activation tmpfs.
-- **json.dump does the quoting**, so a model id or URL cannot corrupt it.
+OpenCode does not honour ``OPENAI_BASE_URL``. This writes an
+``OPENCODE_CONFIG`` file declaring a ``freeinference`` provider over the
+``@ai-sdk/openai-compatible`` package bundled in the CLI, turns off the
+models.dev catalog fetch and other phone-home paths, and ``exec``s the real CLI
+with argv untouched, never through a shell. The config holds a credential, so it
+goes to the member's activation tmpfs, never the workspace.
 """
 
 import json
@@ -24,27 +15,21 @@ import sys
 from pathlib import Path
 
 
-#: The environment variable the control plane publishes the relay entry in, as
-#: ``{name: url}`` -- one entry, at the relay's merged endpoint, which answers
-#: for every connection the job bound rather than for one alias each. Kept in
-#: step with ``MCP_SERVERS_ENV`` in ``cloud_agent_host/runtimes/base.py``.
+#: One entry, ``{name: url}``, at the relay's merged endpoint. Kept in step with
+#: ``MCP_SERVERS_ENV`` in ``cloud_agent_host/runtimes/base.py``.
 MCP_SERVERS_ENV = "AGENT_MCP_SERVERS"
 
-#: The per-attempt token, referenced from the config rather than written into
-#: it. Kept in step with ``MCP_TOKEN_ENV`` in ``cloud_agent_host/runtimes/base.py``.
+#: Referenced from the config, never written into it. Kept in step with
+#: ``MCP_TOKEN_ENV`` in ``cloud_agent_host/runtimes/base.py``.
 MCP_TOKEN_ENV = "AGENT_MCP_TOKEN"
 
-#: How this CLI interpolates an environment variable in a config file. Checked
-#: against the pinned binary: it is a text substitution over the raw file, run
-#: before parsing, so the reference has to survive JSON encoding as plain text
-#: -- which it does, and which is why the wrong syntax here fails silently as a
-#: literal ``{env:...}`` bearer token rather than as a config error.
+#: How this CLI interpolates an environment variable: a text substitution over
+#: the raw file before parsing, so a wrong syntax becomes a literal bearer
+#: token, not an error.
 _ENV_REFERENCE = "{env:" + MCP_TOKEN_ENV + "}"
 
-#: Characters that cannot survive the substitution above: the token is written
-#: into the config *text* before it is parsed, so an unescaped quote or
-#: backslash would corrupt the document. Tokens this platform mints are
-#: base64url and contain neither; this guards a future format.
+#: Would corrupt the config text the token is substituted into. Today's tokens
+#: are base64url and contain neither.
 _UNSAFE_IN_TOKEN = ('"', "\\")
 
 
@@ -66,15 +51,7 @@ def plugin_sources() -> list[str]:
 def mcp_servers() -> dict[str, object]:
     """Build the platform's MCP entries from the environment.
 
-    Normally one entry, at the relay's merged endpoint, rather than one key per
-    connection: that endpoint lists every connection's tools from the single
-    URL, already namespaced by alias, so a key per connection would register the
-    same catalogue once per connection.
-
-    An empty mapping is written when the run has no connections, and the key is
-    written either way: a config that declared MCP only sometimes would leave
-    the CLI free to find its own sources on the turns where it does not, which
-    is the shape the project-config kill switch exists to prevent.
+    Written even when empty, so the CLI never looks for sources of its own.
     """
     raw = os.environ.get(MCP_SERVERS_ENV) or "{}"
     try:
@@ -108,9 +85,8 @@ def mcp_servers() -> dict[str, object]:
             "enabled": True,
             "timeout": 1_560_000,
             "headers": {"Authorization": "Bearer " + _ENV_REFERENCE},
-            # The relay speaks MCP with a job token, not OAuth. Left on, the CLI
-            # would probe this platform for authorization-server metadata and
-            # fail the server as unauthenticated before the first call.
+            # The relay takes a job token, not OAuth. Left on, the CLI would
+            # probe for authorization-server metadata and fail the server.
             "oauth": False,
         }
         for alias, url in endpoints.items()
@@ -129,48 +105,38 @@ def main() -> None:
         )
         raise SystemExit(64) from None
 
-    # Provider config embeds the current turn credential. Retained execution
-    # points this at /run/agent-activation (a tmpfs), while OpenCode's XDG data
-    # root is separately placed under /agent-state for native session resume.
+    # Holds a credential, so it stays in the activation tmpfs.
     config_dir = os.environ.get("OPENCODE_FREEINFERENCE_CONFIG_DIR")
     if config_dir:
         os.makedirs(config_dir, exist_ok=True)
         config_path = os.path.join(config_dir, "config.json")
     else:
         config_path = os.path.expanduser("~/.opencode-freeinference.json")
-    # No command-line flag exists for the reasoning effort, so it arrives in
-    # the environment and belongs here. Verified against the pinned CLI:
-    # `options.reasoningEffort` is the one shape that reaches the wire as
-    # `reasoning_effort`; `options.reasoning_effort` and a top-level key both
-    # silently do nothing. Absent means no option at all, which is the request
-    # this wrapper has always produced.
+    # In the pinned CLI only `options.reasoningEffort` reaches the wire;
+    # `options.reasoning_effort` and a top-level key silently do nothing.
     model_entry: dict[str, object] = {"name": model}
     effort = os.environ.get("OPENCODE_GATEWAY_REASONING_EFFORT")
     if effort:
         model_entry["options"] = {"reasoningEffort": effort}
     config = {
-        # Explicit local modules are supported by the pinned native loader.
         "plugin": plugin_sources(),
-        # One reviewed source, written every run -- including when it is empty.
-        # The project config is disabled below, so this is the only MCP source
-        # the CLI will see.
+        # The only MCP source: the project config is disabled below.
         "mcp": mcp_servers(),
         "provider": {
             "freeinference": {
-                # Bundled in the opencode binary; with the catalog fetch
-                # disabled below, nothing here needs the network.
+                # Bundled in the opencode binary, so nothing here needs the
+                # network.
                 "npm": "@ai-sdk/openai-compatible",
                 "name": "FreeInference",
                 "options": {"baseURL": base_url, "apiKey": api_key},
-                # The catalog is off, so the model must be declared or every
-                # run dies with ProviderModelNotFoundError.
+                # With the catalog off, an undeclared model fails with
+                # ProviderModelNotFoundError.
                 "models": {model: model_entry},
             }
         }
     }
-    # The platform's instructions (how git and gh reach GitHub here), as the
-    # config's instruction-file list. A file of their own beside the config,
-    # written every run: absent, a previous run's must not linger.
+    # The platform's instructions, written every run: a previous run's must not
+    # linger.
     instructions_path = os.path.join(os.path.dirname(config_path), "freeinference-instructions.md")
     instructions = os.environ.get("OPENCODE_FREEINFERENCE_INSTRUCTIONS", "")
     if instructions:
@@ -185,18 +151,15 @@ def main() -> None:
     os.environ.update(
         {
             "OPENCODE_CONFIG": config_path,
-            # OpenCode otherwise merges both `opencode.json` and `.opencode/`
-            # from the repository after this reviewed config. Those sources
-            # can declare local MCP commands. Its supported kill switch covers
-            # both project config forms.
+            # Or OpenCode merges the repository's `opencode.json` and
+            # `.opencode/` after this config, and those can declare local MCP
+            # commands.
             "OPENCODE_DISABLE_PROJECT_CONFIG": "1",
-            # Startup otherwise fetches models.dev and hard-fails without it —
-            # in the sandbox that is every run, as a timeout that reads like a
-            # broken model.
+            # Startup otherwise fetches models.dev and fails without it.
             "OPENCODE_DISABLE_MODELS_FETCH": "1",
             "OPENCODE_DISABLE_AUTOUPDATE": "1",
-            # Keep automatic/default plugins disabled. The user's selected
-            # packages above were installed during member initialization.
+            # The user's packages above were installed during member
+            # initialization.
             "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",
         }
     )

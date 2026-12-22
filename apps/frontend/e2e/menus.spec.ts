@@ -1,12 +1,7 @@
+import { state } from './fixture';
 import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
 
-// The shared menu surfaces, exercised through the real specialty controls:
-// the composer's run settings panel, the repository menu with its search
-// and footer, and the shell's account, view and task action menus. The fixture
-// serves every API response, so no provider is called.
-/** Let the page's own entrance animation finish before a review snapshot. */
-/** The new task's agent, model and reasoning level sit in the chip's panel. */
 async function openRunSettings(page: import('@playwright/test').Page) {
   const chip = page.getByRole('button', { name: 'Agent, model and reasoning' });
   if ((await chip.getAttribute('aria-expanded')) !== 'true') await chip.click();
@@ -26,8 +21,7 @@ const variants = [
   { name: 'mobile dark', width: 390, height: 844, theme: 'dark' },
 ] as const;
 
-test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/session/me', (route) =>
     route.fulfill({
       json: {
@@ -39,9 +33,9 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 test.afterEach(async ({ request }) => {
-  const state = await (await request.get('/__fixture/state')).json();
-  expect(state.unknown).toEqual([]);
-  expect(state.creates).toEqual([]);
+  const seen = await state(request);
+  expect(seen.unknown).toEqual([]);
+  expect(seen.creates).toEqual([]);
 });
 
 for (const variant of variants) {
@@ -57,7 +51,6 @@ for (const variant of variants) {
     await expect(repository).toBeVisible();
 
     await openRunSettings(page);
-    // One panel: the models are listed in it, and nothing in it opens a menu of its own.
     const panel = page.getByRole('dialog', { name: 'Agent, model and reasoning' });
     const models = panel.getByRole('listbox', { name: 'Model', exact: true });
     await expect(models).toBeFocused();
@@ -125,7 +118,6 @@ for (const variant of variants) {
     await expect(accountMenu).toHaveCount(0);
     await expect(account).toBeFocused();
 
-    // View options sits beside the search field.
     await page.getByRole('button', { name: 'Search and filter tasks', exact: true }).click();
     await page.getByRole('button', { name: 'View options', exact: true }).click();
     const viewMenu = page.getByRole('menu', { name: 'View options' });
@@ -219,7 +211,6 @@ for (const variant of variants) {
     await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
     await settled(page);
 
-    // On a phone the task list starts collapsed, so the job header is visible.
     const actions = page.getByRole('button', { name: 'Task actions', exact: true });
     await actions.click();
     const menu = page.getByRole('menu', { name: 'Task actions' });
@@ -239,9 +230,7 @@ for (const variant of variants) {
 
 test('a long repository list scrolls inside its bounded panel above the footer', async ({
   page,
-  request,
 }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   const repos = Array.from({ length: 50 }, (_, index) => `owner/repository-${index}`);
   await page.route('**/api/v1/agent/config', (route) =>
     route.fulfill({
@@ -268,7 +257,6 @@ test('a long repository list scrolls inside its bounded panel above the footer',
   expect(panelBox).not.toBeNull();
   expect(panelBox!.y).toBeGreaterThanOrEqual(0);
   expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(480);
-  // The footer stays inside the panel and the rows scroll under it.
   const footer = panel.getByRole('button', { name: 'Refresh', exact: true });
   await expect(footer).toBeVisible();
   const footerBox = await footer.boundingBox();
@@ -283,17 +271,14 @@ test('a long repository list scrolls inside its bounded panel above the footer',
   expect(scroll.overflow).toBe('auto');
   expect(scroll.total).toBeGreaterThan(scroll.client);
 
-  // The last row is reachable, which a clipped panel would prevent.
   const last = panel.getByRole('button', { name: 'owner/repository-49', exact: true });
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeVisible();
   await expect(footer).toBeVisible();
 });
 
-// The command list leaves the caret in the box: the owner types `/` and goes
-// on typing. On a short touch screen, where neither side of the box has room
-// for all of it, the list stays beside the box, shorter, and scrolls. Only a
-// menu that takes focus, such as the repository list above, covers the box.
+// The command list leaves the caret in the box, so where neither side of the box has room for all
+// of it, it stays beside the box and scrolls.
 test.describe('on a short touch screen', () => {
   test.use({ viewport: { width: 414, height: 600 }, isMobile: true, hasTouch: true });
 
@@ -315,33 +300,26 @@ test.describe('on a short touch screen', () => {
       panel.y + panel.height <= field.y || panel.y >= field.y + field.height,
       `the list (${panel.y}–${panel.y + panel.height}) overlaps the box (${field.y}–${field.y + field.height})`,
     ).toBe(true);
-    // What is under the first line, where the `/` was typed, is the box.
     expect(
       await box.evaluate((element) => {
         const bounds = element.getBoundingClientRect();
         return document.elementFromPoint(bounds.left + 20, bounds.top + 20) === element;
       }),
     ).toBe(true);
-    // The list is shorter than it wants and scrolls to its last command.
     const last = list.getByRole('option').last();
     await last.scrollIntoViewIfNeeded();
     await expect(last).toBeInViewport();
   });
 });
 
-test('a real containing block does not displace the task actions menu', async ({
-  page,
-  request,
-}) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test('a real containing block does not displace the task actions menu', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
   await settled(page);
-  // `will-change: transform` makes the header a real containing block for its
-  // inline fixed-position menu without moving anything. The correction has to
-  // find that origin; a transform on an unrelated ancestor would prove nothing.
+  // `will-change: transform` makes the header the containing block of its inline fixed-position
+  // menu without moving anything.
   await page.locator('header.agent-conversation-header').evaluate((element) => {
     (element as HTMLElement).style.willChange = 'transform';
   });
@@ -351,7 +329,6 @@ test('a real containing block does not displace the task actions menu', async ({
   const menu = page.getByRole('menu', { name: 'Task actions' });
   await expect(menu).toBeVisible();
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
-  // The first visible frame is already corrected: no flash at the header origin.
   const firstFrameGap = await menu.evaluate((element, box) => {
     const rect = element.getBoundingClientRect();
     return box ? Math.round(rect.top - (box.y + box.height)) : null;
@@ -363,11 +340,7 @@ test('a real containing block does not displace the task actions menu', async ({
   expect(box!.y + box!.height).toBeLessThanOrEqual(900);
 });
 
-test('scrolling keeps a fixed picker beside its trigger without overshoot', async ({
-  page,
-  request,
-}) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test('scrolling keeps a fixed picker beside its trigger without overshoot', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 560 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/v1/agent/config', (route) =>
@@ -402,7 +375,6 @@ test('scrolling keeps a fixed picker beside its trigger without overshoot', asyn
   await settled(page);
   await openRunSettings(page);
 
-  // Sample every animation frame while the wheel scrolls the page underneath.
   const samples = await page.evaluate(async () => {
     const name = 'Agent, model and reasoning';
     const model = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
@@ -414,9 +386,8 @@ test('scrolling keeps a fixed picker beside its trigger without overshoot', asyn
     if (!model || !dialog || !main || !composer) throw new Error('Menu or trigger missing');
     const gaps: number[] = [];
     let stop = false;
-    // The panel is under the composer, and stays there as the page scrolls.
-    // Positive gap means the panel sits that far outside the composer's
-    // nearest edge; a value above its 8px gap is the overshoot this guards.
+    // The panel is under the composer and stays there as the page scrolls. A positive gap is how
+    // far outside the composer's nearest edge the panel sits; above 8px is an overshoot.
     const sample = () => {
       const trigger = composer.getBoundingClientRect();
       const box = dialog.getBoundingClientRect();
@@ -434,9 +405,6 @@ test('scrolling keeps a fixed picker beside its trigger without overshoot', asyn
     stop = true;
     return gaps;
   });
-  // Every sampled frame keeps the ordinary 8px gap: placement is written to the
-  // live element before paint, so there is neither the old full-delta overshoot
-  // (48px here) nor a lagging frame.
   expect(samples.at(-1)).toBe(8);
   expect(Math.min(...samples)).toBeGreaterThanOrEqual(7);
   expect(Math.max(...samples)).toBeLessThanOrEqual(9);
@@ -444,9 +412,7 @@ test('scrolling keeps a fixed picker beside its trigger without overshoot', asyn
 
 test('hovering one model and arrowing to another highlights only the active row', async ({
   page,
-  request,
 }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/v1/agent/config', (route) =>
@@ -480,7 +446,6 @@ test('hovering one model and arrowing to another highlights only the active row'
   const panel = page.getByRole('listbox', { name: 'Model', exact: true });
   const option = (name: string) => panel.getByRole('option', { name, exact: true });
   await option('model-b').hover();
-  // Pointer movement makes b active; two ArrowDowns move the active row to d.
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   const backgrounds = await panel.locator('[role="option"]').evaluateAll((rows) =>
@@ -491,7 +456,6 @@ test('hovering one model and arrowing to another highlights only the active row'
     })),
   );
   const byName = Object.fromEntries(backgrounds.map((row) => [row.name, row]));
-  // The selected model keeps its accent; only the active row gets the hover tint.
   expect(byName['model-a'].background).not.toBe('rgba(0, 0, 0, 0)');
   expect(byName['model-d'].background).toBe('rgb(240, 240, 243)');
   expect(byName['model-b'].background).toBe('rgba(0, 0, 0, 0)');
@@ -539,7 +503,6 @@ for (const theme of ['light', 'dark']) {
       await expect(account).toBeFocused();
     }
 
-    // Returning to the pointer must not reuse the previous keyboard opening.
     await account.click();
     await page.mouse.move(0, 0);
     await expect(menu).toBeFocused();
@@ -552,9 +515,7 @@ for (const theme of ['light', 'dark']) {
 
 test('account navigation links and repository footer anchors highlight on hover', async ({
   page,
-  request,
 }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/source');
@@ -565,7 +526,6 @@ test('account navigation links and repository footer anchors highlight on hover'
   await account.click();
   const menu = page.getByRole('menu', { name: 'Account menu' });
   await expect(menu).toBeVisible();
-  // A navigation row is a link, not a form control: :enabled never matched it.
   const settings = menu.getByRole('menuitem', { name: 'Switch account', exact: true });
   await page.mouse.move(0, 0);
   expect(await settings.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
@@ -577,7 +537,6 @@ test('account navigation links and repository footer anchors highlight on hover'
     .toBe('rgb(240, 240, 243)');
   await page.keyboard.press('Escape');
 
-  // The repository menu belongs to the new-task composer, not a conversation.
   await page.goto('/');
   await expect(page.getByRole('button', { name: /^Project:/ })).toBeVisible();
   await settled(page);
@@ -597,8 +556,7 @@ test('account navigation links and repository footer anchors highlight on hover'
     .toBe('rgb(240, 240, 243)');
 });
 
-test('action rows keep a common inset and open from trigger arrows', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+test('action rows keep a common inset and open from trigger arrows', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/source');
@@ -616,7 +574,6 @@ test('action rows keep a common inset and open from trigger arrows', async ({ pa
   const firstRow = await menu.getByRole('menuitem').first().boundingBox();
   expect(panelBox).not.toBeNull();
   expect(firstRow).not.toBeNull();
-  // The shared 6px body inset, on each side and above the first row.
   expect(Math.round(firstRow!.x - panelBox!.x)).toBeGreaterThanOrEqual(6);
   expect(Math.round(firstRow!.y - panelBox!.y)).toBeGreaterThanOrEqual(6);
 

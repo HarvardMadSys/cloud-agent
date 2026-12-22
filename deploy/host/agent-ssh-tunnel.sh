@@ -1,22 +1,8 @@
 #!/bin/sh
-# One encrypted hop to one fixed destination, and nothing else.
-#
-# A sandbox runs untrusted repository code on a chat-private network declared
-# `internal: true` — no route off the host at all. Lifecycle code attaches this
-# relay container to that network after discovering it on the compose
-# backplane. The relay's other leg is SSH: one fixed forwarded port to one fixed
-# destination.
-#
-# It is deliberately not a proxy. There is no CONNECT, no request routing, no
-# destination the caller can choose: this instance's address is fixed at
-# startup. Each chat group bridge has one such instance attached, for the
-# control plane's MCP-only listener; another carries the runner's control-plane
-# API traffic and is never on a group bridge.
-#
-# SSH rather than plain TCP because the hop crosses a shared network and the
-# traffic is not incidental: every claim carries an enrolled-host credential, and
-# every job call carries a capability token for that job. Those must not cross
-# a lab LAN in the clear, and it lets the control plane keep listening on loopback.
+# One SSH hop from a fixed listen port to one destination fixed at startup. Not
+# a proxy: the caller, which may be a sandbox running untrusted code, chooses
+# nothing. SSH because the hop crosses a shared network with host credentials and
+# job tokens in it, and so the control plane can keep listening on loopback.
 set -eu
 
 KEY_SRC="${TUNNEL_SSH_KEY:-/etc/agent-tunnel/id}"
@@ -26,27 +12,13 @@ REMOTE_HOST="${TUNNEL_REMOTE_HOST:-127.0.0.1}"
 REMOTE_PORT="${TUNNEL_REMOTE_PORT:-8080}"
 SSH_PORT="${TUNNEL_SSH_PORT:-22}"
 
-# Optional, and only the control-plane tunnel sets it: the far end reaching
-# back. `-L` carries this machine's traffic out; `-R` publishes one local
-# service on the far host, over the same connection.
-#
-# It exists because the route is one-way. The control plane must reach this
-# host's sandbox manager for every file listing, terminal keystroke and
-# git status — but this host is the only one that can open a connection: the
-# control plane's machine cannot resolve or reach it at all. So the reverse
-# forward rides the connection that already goes the other way.
-#
-# Binding a non-loopback address on the far host needs `GatewayPorts
-# clientspecified` for this key's account in its sshd, with that account's
-# PermitListen and the key's permitlisten naming this one address and port
-# (deploy/host/sshd-tunnels.conf.example). Never `yes`: that silently moves
-# every remote forward to the wildcard address. Bind the far host's *docker
-# bridge gateway* rather than 0.0.0.0: the audience is containers on that
-# bridge, and 0.0.0.0 would publish the sandbox manager to the whole LAN behind one
-# shared token.
-#
-# The far-side pair is what turns it on, because that is the deployment-
-# specific half; the target defaults to this stack's own sandbox manager.
+# Optional, for the control-plane tunnel only: `-R` publishes this host's
+# sandbox manager on the far host over the same connection, since the control
+# plane cannot open one to this host. Setting the far-side pair turns it on.
+# A non-loopback bind needs `GatewayPorts clientspecified`, PermitListen and
+# permitlisten for this key's account (deploy/host/sshd-tunnels.conf.example).
+# Bind the far host's docker bridge gateway, never 0.0.0.0, which would publish
+# the sandbox manager to the LAN.
 REVERSE_BIND="${TUNNEL_REVERSE_BIND:-}"
 REVERSE_PORT="${TUNNEL_REVERSE_PORT:-}"
 REVERSE_TARGET_HOST="${TUNNEL_REVERSE_TARGET_HOST:-agent-sandbox-manager}"
@@ -54,13 +26,10 @@ REVERSE_TARGET_PORT="${TUNNEL_REVERSE_TARGET_PORT:-8092}"
 
 die() { printf '[agent-ssh-tunnel] ERROR: %s\n' "$*" >&2; exit 1; }
 
-# An optional tunnel (the model relay's) that this host was not given a
-# destination for waits idle instead of failing: its service is declared on
-# every host, and only a host that names its relay uses it. Exiting would only
-# restart it forever. Every other tunnel is required.
+# Every host declares the model relay's tunnel; one that names no relay waits
+# idle, because exiting would restart it forever.
 if [ -z "${TUNNEL_SSH_DESTINATION:-}" ] && [ "${TUNNEL_OPTIONAL:-}" = "1" ]; then
-    # The handler goes first: a stop that arrives as soon as the line below is
-    # read must still end the wait cleanly, not kill the shell with SIGTERM.
+    # Before the wait, or an early stop kills the shell with SIGTERM.
     trap 'exit 0' TERM INT
     printf '[agent-ssh-tunnel] no destination configured; idle\n'
     while :; do
@@ -73,19 +42,17 @@ fi
     "TUNNEL_SSH_DESTINATION is required (user@far-host)"
 [ -r "$KEY_SRC" ] || die "no readable ssh key at $KEY_SRC (mount one read-only)"
 
-# Host verification is not optional here. Turning it off would hand the
-# credentials this tunnel exists to protect to whatever answers on that
-# address — the exact attack encrypting the hop is meant to prevent.
+# Without host verification the credentials would go to whatever answers on that
+# address.
 [ -s "$KNOWN_HOSTS" ] || die \
     "no known_hosts at $KNOWN_HOSTS. Generate it on the runner host with
      'ssh-keyscan -p $SSH_PORT <far-host>', check the fingerprint, and mount
      it. This is not disabled by an option: an unverified hop would leak the
      enrolled-host credential to anything that answers."
 
-# Both or neither. A port with no bind address is a loopback-only forward: it
-# binds successfully on the far host, ssh reports nothing wrong, and the
-# containers that need it cannot reach it — a working tunnel to nowhere, which
-# is the failure this whole change exists to stop happening quietly.
+# Both or neither: a port with no bind address binds the far host's loopback,
+# where the containers that need it cannot reach it, and ssh reports nothing
+# wrong.
 REVERSE_SET=""
 if [ -n "$REVERSE_BIND" ] || [ -n "$REVERSE_PORT" ]; then
     [ -n "$REVERSE_BIND" ] && [ -n "$REVERSE_PORT" ] || die \
@@ -102,14 +69,9 @@ install -m 600 "$KEY_SRC" /tmp/tunnel-key
 printf '[agent-ssh-tunnel] %s -> %s:%s via %s\n' \
     "0.0.0.0:${LISTEN_PORT}" "$REMOTE_HOST" "$REMOTE_PORT" "$TUNNEL_SSH_DESTINATION"
 
-# ExitOnForwardFailure: without it ssh stays up having bound nothing, and every
-# sandbox gets connection-refused against a container that looks healthy.
-# Dying instead lets the restart policy be the supervisor. It covers the
-# reverse forward too, so a far host whose sshd refuses the bind (a port in
-# use, or one PermitListen/permitlisten does not allow) fails visibly here
-# instead of leaving the control plane with an address nothing answers on. It
-# cannot see a wrong GatewayPorts: sshd then binds loopback or the wildcard
-# address instead and reports success.
+# ExitOnForwardFailure: otherwise ssh stays up having bound nothing. Exiting
+# lets the restart policy supervise, the reverse forward included. It cannot see
+# a wrong GatewayPorts, which sshd reports as success.
 set -- -N \
     -i /tmp/tunnel-key \
     -p "$SSH_PORT" \

@@ -189,12 +189,7 @@ def parse_run(
     allow_continuous: bool = False,
     source: str = SOURCE_ENVIRONMENT,
 ) -> ProfilingRun:
-    """Build a fail-fast run descriptor from deployment or control configuration.
-
-    Raises:
-        ValueError: the descriptor is malformed, out of scope, expired, or
-            internally inconsistent.
-    """
+    """Build a run from deployment or control configuration, or raise ``ValueError``."""
     try:
         body = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -228,12 +223,7 @@ def parse_run(
 
 
 def inherited_manifest(context: Mapping[str, Any]) -> RunManifest | None:
-    """Fail softly while normalizing the manifest carried by a selection.
-
-    Syntax is validated here; whether a finite expiry is still in the future is
-    deliberately left to the local deadline adapter. A stale handoff is normal
-    transport input, not malformed configuration.
-    """
+    """The manifest a selection carries, or None when malformed; its expiry is not judged here."""
     raw = context.get("run")
     if not isinstance(raw, Mapping):
         return None
@@ -267,11 +257,7 @@ def inherited_manifest(context: Mapping[str, Any]) -> RunManifest | None:
 def inherited_admissions(
     context: Mapping[str, Any], *, continuous: bool
 ) -> tuple[AdmissionInstance, ...] | None:
-    """Fail softly while normalizing the admission owners a handoff carries.
-
-    Used where the local run, not a carried manifest, is the authority: the
-    environment-mode handoff keeps its parent's admission owners.
-    """
+    """The admission owners a handoff carries, for a run read from this process's environment."""
     try:
         return _admissions(
             context.get("admission_instances"),

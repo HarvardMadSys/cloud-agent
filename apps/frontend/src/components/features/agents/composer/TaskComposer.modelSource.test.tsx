@@ -19,10 +19,6 @@ import { composerDraftStorageKey } from './useComposerDraft';
 import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
 import { chooseIn, chosen, composerControl } from '@/test/runSettings';
 
-// A model is chosen together with the source it runs on. These cover the new
-// task composer's half of that: what it offers, what it sends, what it keeps
-// in a draft, and that a personal choice never quietly becomes the Gateway's.
-
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation, usePathname: () => '/' }));
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -57,7 +53,6 @@ function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
   return agentConfig({
     repos: ['owner/repository'],
     runtimes: ['claude-code', 'codex'],
-    runtime_reasoning_efforts: { 'claude-code': ['high'], codex: ['high'] },
     default_model: 'shared',
     default_model_connection_id: OTHER,
     model_connections_enabled: true,
@@ -166,18 +161,15 @@ describe('TaskComposer model sources', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Run on my key' } });
     await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());
     fireEvent.click(composerControl('Model'));
-    // `shared` is listed by both connections, so it names the one it is on.
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       'shared · Other provider',
       'other-only',
     ]);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     choose('Agent', 'Codex');
-    // Switched to an agent its connection cannot serve, the pick is marked and holds Run.
     expect(chosen('Model')).toHaveAccessibleName('shared · Other provider (unavailable)');
     expect(screen.getByRole('button', { name: /^Run/ })).toBeDisabled();
     fireEvent.click(composerControl('Model'));
-    // The remembered pick stays in view, marked, rather than becoming its namesake.
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       'shared · Other provider (unavailable)',
       'shared · My provider',
@@ -200,7 +192,6 @@ describe('TaskComposer model sources', () => {
       model: 'shared',
       model_connection_id: CONNECTION,
     });
-    // Effort stays Auto on a personal connection, whatever the Gateway model offers.
     expect(body).not.toHaveProperty('reasoning_effort');
   });
 
@@ -221,7 +212,6 @@ describe('TaskComposer model sources', () => {
   });
 
   it('holds Run on a pick whose connection is gone, instead of a namesake', async () => {
-    // The draft's connection has since been deleted.
     storeDraft({
       repo: 'owner/repository',
       runtime: 'codex',
@@ -252,7 +242,6 @@ describe('TaskComposer model sources', () => {
     expect(screen.getByRole('button', { name: /^Run/ })).toBeDisabled();
     choose('Agent', 'Codex');
     expect(chosen('Model')).toHaveAccessibleName('mine');
-    // Only the model held Run: with a task typed, Codex on it can run.
     await waitFor(() => expect(screen.getByRole('button', { name: /^Run/ })).toBeEnabled());
   });
 
@@ -338,7 +327,6 @@ describe('TaskComposer model sources', () => {
     choose('Agent', 'Codex');
     fireEvent.click(composerControl('Model'));
     const options = screen.getAllByRole('option').map((option) => option.textContent);
-    // The unverified model is not offered; no label names an API.
     expect(options).toContain('chat-model');
     expect(options.some((option) => option?.includes('new-model'))).toBe(false);
     expect(options.some((option) => option?.includes('Chat Completions'))).toBe(false);
@@ -351,7 +339,6 @@ describe('TaskComposer model sources', () => {
       model: 'chat-model',
       model_connection_id: chat,
     });
-    // The stored source is the same pair; the plan is the server's to resolve.
     expect(vi.mocked(createAgentJob).mock.calls[0][0]).not.toHaveProperty('reasoning_effort');
   });
 });
@@ -428,10 +415,6 @@ describe('models the deployment provides', () => {
   const PROVIDED = 'oconn_0123456789abcdef0123456789abcdef';
   const SPENT = 'oconn_fedcba9876543210fedcba9876543210';
 
-  /**
-   * Two provided sources for Codex; `shared` is also on the owner's own
-   * connection.
-   */
   function provided(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
     return config({
       default_model: 'house-fast',
@@ -478,7 +461,6 @@ describe('models the deployment provides', () => {
     choose('Agent', 'Codex');
     fireEvent.click(composerControl('Model'));
     const listbox = screen.getByRole('listbox', { name: 'Model' });
-    // Each group is headed: what the deployment includes, then the owner's own.
     const groups = within(listbox)
       .getAllByRole('group')
       .map((group) => [
@@ -488,7 +470,6 @@ describe('models the deployment provides', () => {
           .map((option) => option.textContent),
       ]);
     expect(groups).toEqual([
-      // The note is under the model's name; the tag ends its row.
       [
         'Included · House models',
         ['house-fast Fast, for small edits Recommended', 'shared · House models'],
@@ -499,7 +480,6 @@ describe('models the deployment provides', () => {
     const fast = within(listbox).getByRole('option', { name: 'house-fast' });
     expect(fast).toHaveAccessibleDescription('Recommended Fast, for small edits');
     expect(screen.queryByText('Provided by this deployment')).toBeNull();
-    // Every provided model can be chosen: nothing here holds one back.
     expect(within(listbox).getByRole('option', { name: /house-spent/ })).not.toHaveAttribute(
       'aria-disabled',
       'true',
@@ -514,9 +494,7 @@ describe('models the deployment provides', () => {
     await chooseRepository();
     choose('Agent', 'Codex');
     expect(screen.queryByRole('link', { name: 'Set up a model connection' })).toBeNull();
-    // The server's default for a newcomer is the provided source's default model.
     await waitFor(() => expect(chosen('Model')).toHaveAccessibleName('house-fast'));
-    // Its reasoning levels are offered as on any connection.
     choose('Reasoning', 'High');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Run on the house' } });
     await runWhenReady();

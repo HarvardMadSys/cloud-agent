@@ -4,16 +4,10 @@ import type { MeasuredPrefixApi, RequestCompositionApi } from '@/lib/api/agents'
 import { requestLedger } from './requestLedger';
 
 const PREFIX: MeasuredPrefixApi = {
-  source: 'member_request_meter',
-  token_basis: 'chars_cjk_v1',
-  event_id: 7,
-  protocol: 'anthropic_messages',
-  mode: 'passthrough',
   system_chars: 12_000,
   system_tokens: 3_000,
   system_parts: 1,
   tool_count: 2,
-  tool_chars: 80_000,
   tool_tokens: 20_000,
   tools: [],
   tools_omitted: 0,
@@ -45,7 +39,6 @@ describe('requestLedger', () => {
       { key: 'tool_schemas', tokens: 20_000 },
     ]);
     expect(ledger.estimate).toBe(23_214);
-    // The browser lists the prefix in its own rows, not among the categories.
     expect(ledger.categories.map((category) => category.key)).toEqual([
       'injected',
       'user_messages',

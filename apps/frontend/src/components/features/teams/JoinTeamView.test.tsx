@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { claimInvitation, listOwnJoinRequests, type OwnJoinRequest } from '@/lib/api/teams';
 import { readInvitationToken, stashInvitationToken } from '@/lib/teamInvitation';
 import { APIError } from '@/lib/utils/errors';
 import { JoinTeamView } from './JoinTeamView';
+import { held } from '@/test/heldRequest';
 
 const auth = vi.hoisted(() => ({ signedIn: true }));
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -141,21 +142,15 @@ describe('JoinTeamView', () => {
 
   it('ignores an earlier claim that finishes after a new link is opened', async () => {
     const fresh = 'F'.repeat(43);
-    let finishOld!: (request: OwnJoinRequest) => void;
-    vi.mocked(claimInvitation).mockReturnValueOnce(
-      new Promise<OwnJoinRequest>((resolve) => {
-        finishOld = resolve;
-      }),
-    );
+    const finishOld = held<OwnJoinRequest>();
+    vi.mocked(claimInvitation).mockReturnValueOnce(finishOld.promise);
     view();
     fireEvent.click(await screen.findByRole('button', { name: 'Ask to join' }));
 
-    // A new link arrives while the first claim is still out.
     window.location.hash = `#token=${fresh}`;
     expect(await screen.findByRole('button', { name: 'Ask to join' })).toBeEnabled();
-    await act(async () => finishOld(pending));
+    await finishOld.answer(pending);
 
-    // The first link's answer neither replaces the page nor clears the new link.
     expect(screen.queryByRole('heading', { name: 'Request sent' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ask to join' })).toBeEnabled();
     expect(readInvitationToken()).toBe(fresh);

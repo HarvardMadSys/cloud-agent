@@ -1,28 +1,19 @@
 'use client';
 
-// The task list can fold away when a sandbox starts, so the run it starts has
-// the page's width. The agents layout owns the list; a page showing a run asks
-// it to fold, and the layout decides whether it may: only when the owner has
-// turned folding on (`sidebarFoldPreference.ts`), and not from under a reader
-// using the list.
-
 import { createContext, useContext, useEffect } from 'react';
 
 import type { AgentJob } from '../types';
 
 /**
- * Asks the layout to fold the task list for one sandbox start, named by
- * `start`. Each start folds it at most once, so a reader who opens the list
- * again keeps it open. Outside the agents layout there is no list, and
- * nothing happens.
+ * Asks the layout to fold the task list for one sandbox start, named by `start`. The layout folds
+ * only for an owner who turned it on, and at most once per start, so a reader who opens the list
+ * again keeps it open.
  */
 export const SidebarFold = createContext<(start: string) => void>(() => undefined);
 
 /**
- * The sandbox start a run is at: its current attempt's sandbox has started
- * and its agent has not yet thought, said or done anything. It names the run's
- * beginning whether the page saw the sandbox start or opened just after it,
- * and nothing once the run is under way or over.
+ * The sandbox start a run is at: its current attempt's sandbox has started and its agent has not
+ * yet done anything.
  */
 export function sandboxStart(job: AgentJob | null | undefined): string | undefined {
   if (!job || job.state !== 'running') return undefined;

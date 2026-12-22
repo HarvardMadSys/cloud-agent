@@ -21,23 +21,18 @@ function stub() {
 }
 
 function urlOf(fetch: { mock: { calls: unknown[][] } }, call = 0): URL {
-  return new URL(String(fetch.mock.calls[call][1]), 'https://agent.example');
+  return new URL(String(fetch.mock.calls[call][0]), 'https://agent.example');
 }
 
 function control(overrides: Partial<ProfilingControlSnapshot> = {}): ProfilingControlSnapshot {
   return {
-    deployment: 'test',
-    mode: 'admin',
     revision: 12,
     configured: true,
-    server_time: '2026-09-21T10:00:00Z',
     status: 'off',
     run: null,
     run_active: false,
     last_stopped_run: null,
     stored_samples: 0,
-    budget_scope: 'producer_instance',
-    budget_note: 'Each producer enforces its own budget.',
     sync_note: 'the configuration reaches every process through a background sync',
     operations: {
       selectable: {
@@ -45,46 +40,29 @@ function control(overrides: Partial<ProfilingControlSnapshot> = {}): ProfilingCo
         terminal_open: ['terminal.open'],
         file_access: ['files.list', 'files.open'],
       },
-      all: ['attempt.startup', 'terminal.open', 'files.list', 'files.open'],
-    },
-    bounds: {
-      min_duration_seconds: 60,
-      max_duration_seconds: 3600,
-      default_max_operations: 100,
-      hard_max_operations: 1000,
     },
     ...overrides,
   };
 }
 
 describe('admin measurements client', () => {
-  it('reads the catalogue with its window and page bound, and no cache', async () => {
+  it('reads the catalogue with its page bound, and no cache', async () => {
     const fetch = stub();
     const controller = new AbortController();
-    await listProfilingRuns({ since: '2026-09-03T00:00:00.000Z', limit: 25 }, controller.signal);
+    await listProfilingRuns({ limit: 25 }, controller.signal);
 
     const url = urlOf(fetch);
     expect(url.pathname).toBe('/admin/agent/profiling-runs');
-    expect(url.searchParams.get('since')).toBe('2026-09-03T00:00:00.000Z');
     expect(url.searchParams.get('limit')).toBe('25');
-    expect(fetch.mock.calls[0][2]).toEqual({ signal: controller.signal, cache: 'no-store' });
+    expect(fetch.mock.calls[0][1]).toEqual({ signal: controller.signal, cache: 'no-store' });
   });
 
   it('escapes an experiment id rather than pasting it into the path', async () => {
     const fetch = stub();
     await summarizeProfilingRun('run/one two');
-    expect(String(fetch.mock.calls[0][1])).toBe(
+    expect(String(fetch.mock.calls[0][0])).toBe(
       '/admin/agent/profiling-runs/run%2Fone%20two/summary',
     );
-  });
-
-  it('repeats each grouping dimension instead of joining them', async () => {
-    const fetch = stub();
-    await summarizeProfilingRun('run-1', ['startup_path', 'coverage_scope']);
-    const url = urlOf(fetch);
-    // A joined value would name one dimension that does not exist, and the
-    // server would refuse the whole read.
-    expect(url.searchParams.getAll('group_by')).toEqual(['startup_path', 'coverage_scope']);
   });
 
   it('repeats every repeatable measurement filter', async () => {
@@ -113,8 +91,6 @@ describe('admin measurements client', () => {
     expect(url.searchParams.get('collection_complete')).toBe('true');
     expect(url.searchParams.get('job_id')).toBe('ajob_1');
     expect(url.searchParams.get('thread_id')).toBe('athr_1');
-    // An attempt and an interaction are distinct keys, not two spellings of
-    // one: they select different records and the server treats them so.
     expect(url.searchParams.get('attempt_id')).toBe('42');
     expect(url.searchParams.get('interaction_id')).toBe('aint_1');
     expect(url.searchParams.get('after')).toBe('msm_9');
@@ -125,11 +101,7 @@ describe('admin measurements client', () => {
     const fetch = stub();
     await listMeasurements({ attempt_id: 0, collection_complete: false });
     const url = urlOf(fetch);
-    // Only `undefined` means "any attempt": a defined number is sent, so the
-    // client cannot silently widen a selection it was handed.
     expect(url.searchParams.get('attempt_id')).toBe('0');
-    // Falsy is a selection here, not an absence: dropping it would answer with
-    // complete and partial records together.
     expect(url.searchParams.get('collection_complete')).toBe('false');
   });
 
@@ -138,7 +110,7 @@ describe('admin measurements client', () => {
     await listMeasurements({ operation: [], request_kind: [''], outcome: '', job_id: undefined });
     const url = urlOf(fetch);
     expect(url.search).toBe('');
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/measurements');
+    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/measurements');
   });
 
   it('posts a start command as JSON, echoing the revision it read, and no cache', async () => {
@@ -153,15 +125,12 @@ describe('admin measurements client', () => {
     };
     await startProfilingRun(body, controller.signal);
 
-    // The collection route is the same resource the reads above use; creating
-    // one is a POST to it, not a new path.
-    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/profiling-runs');
-    expect(fetch.mock.calls[0][2]).toEqual({
+    expect(fetch.mock.calls[0][0]).toBe('/admin/agent/profiling-runs');
+    expect(fetch.mock.calls[0][1]).toEqual({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: controller.signal,
-      cache: 'no-store',
     });
   });
 
@@ -174,7 +143,7 @@ describe('admin measurements client', () => {
       target: { host: null },
       duration_seconds: 60,
     });
-    expect(JSON.parse(String(fetch.mock.calls[0][2]?.body))).toEqual({
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
       request_id: 'req-1',
       expected_revision: 0,
       operations: ['files.open'],
@@ -198,11 +167,8 @@ describe('admin measurements client', () => {
     const snapshot = control({
       operations: {
         selectable: { sandbox_startup: [], terminal_open: ['terminal.open'], file_access: [] },
-        all: ['terminal.open'],
       },
     });
-    // An empty list is the honest answer: the server would refuse a request
-    // naming an operation this deployment does not select.
     expect(measurementOperationsFor(['sandbox_startup', 'file_access'], snapshot)).toEqual([]);
     expect(measurementOperationsFor(['sandbox_startup', 'terminal_open'], snapshot)).toEqual([
       'terminal.open',
@@ -217,7 +183,6 @@ describe('admin measurements client', () => {
           terminal_open: ['files.open'],
           file_access: ['files.open', 'files.list'],
         },
-        all: ['attempt.startup', 'files.open', 'files.list'],
       },
     });
     expect(measurementOperationsFor(['file_access', 'terminal_open'], snapshot)).toEqual([

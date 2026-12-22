@@ -1,18 +1,14 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import * as api from '@/lib/api/modelConnections';
-import { connectionList } from '@/test/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
-
-// A model some agent cannot use offers Re-check in its row (#1685), which
-// starts open; a row closed at first offers it once opened. Its
-// checks run again with the saved key, and the card is drawn anew for the
-// answer. The calls are mocked; the rest is real.
+import { held, press } from '@/test/heldRequest';
+import { connectionList, modelConnection } from '@/test/modelConnections';
 
 vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
@@ -65,18 +61,11 @@ function status(model: string, runtimes: string[]): api.ModelStatus {
 
 const ALL = ['claude-code', 'codex', 'kilo', 'opencode', 'pi'];
 
-const saved: api.ModelConnection = {
-  id: `mconn_${'a'.repeat(32)}`,
-  name: 'My provider',
-  base_url: 'https://provider.example/v1',
+const saved = modelConnection({
   models: ['glm-5.4', 'qwen3.6-35b'],
-  enabled: true,
-  has_api_key: true,
-  runtimes: ALL,
   model_status: [status('glm-5.4', ['claude-code']), status('qwen3.6-35b', ALL)],
-  created_at: '2026-12-21T04:23:00Z',
   updated_at: '2026-12-21T04:24:30Z',
-};
+});
 
 function show(...connections: api.ModelConnection[]) {
   vi.mocked(api.listModelConnections).mockResolvedValue(connectionList(connections));
@@ -102,7 +91,6 @@ describe('Re-check', () => {
     show(saved);
     await screen.findByRole('article', { name: saved.name });
 
-    // The row says in a few words which agents work, and why not the others.
     const row = within(card()).getByText('glm-5.4').closest('li')!;
     expect(row).toHaveTextContent('Claude Code only');
     expect(within(row).getByText('Codex').nextElementSibling).toHaveTextContent(
@@ -127,7 +115,6 @@ describe('Re-check', () => {
     show({ ...saved, models: ['glm-5.3-flash'], model_status: [translated] });
     await screen.findByRole('article', { name: saved.name });
 
-    // Every agent works, so the row starts closed and says so.
     const row = within(card()).getByText('glm-5.3-flash').closest('li')!;
     expect(row).toHaveTextContent('All agents');
     fireEvent.click(within(card()).getByRole('button', { name: 'Details for glm-5.3-flash' }));
@@ -143,12 +130,8 @@ describe('Re-check', () => {
   });
 
   it('runs that model’s checks again and draws the row from the answer', async () => {
-    let answer!: (value: api.ModelConnection) => void;
-    vi.mocked(api.recheckConnectionModel).mockReturnValue(
-      new Promise((resolve) => {
-        answer = resolve;
-      }),
-    );
+    const answer = held<api.ModelConnection>();
+    vi.mocked(api.recheckConnectionModel).mockReturnValue(answer.promise);
     show(saved);
     fireEvent.click(await screen.findByRole('button', { name: 'Re-check glm-5.4' }));
 
@@ -158,13 +141,11 @@ describe('Re-check', () => {
     fireEvent.click(waiting);
     expect(api.recheckConnectionModel).toHaveBeenCalledTimes(1);
 
-    await act(async () =>
-      answer({
-        ...saved,
-        model_status: [status('glm-5.4', ALL), status('qwen3.6-35b', ALL)],
-        updated_at: 'rechecked',
-      }),
-    );
+    await answer.answer({
+      ...saved,
+      model_status: [status('glm-5.4', ALL), status('qwen3.6-35b', ALL)],
+      updated_at: 'rechecked',
+    });
 
     expect(within(card()).getAllByText('All agents')).toHaveLength(2);
     expect(within(card()).queryByText('Claude Code only')).toBeNull();
@@ -182,8 +163,7 @@ describe('Re-check', () => {
     });
     show(saved);
     const button = await screen.findByRole('button', { name: 'Re-check glm-5.4' });
-    button.focus();
-    fireEvent.click(button);
+    press(button);
 
     await waitFor(() =>
       expect(within(card()).queryByRole('button', { name: /^Re-check/ })).toBeNull(),
@@ -198,8 +178,7 @@ describe('Re-check', () => {
     vi.mocked(api.recheckConnectionModel).mockResolvedValue({ ...saved, updated_at: 'rechecked' });
     show(saved);
     const button = await screen.findByRole('button', { name: 'Re-check glm-5.4' });
-    button.focus();
-    fireEvent.click(button);
+    press(button);
 
     await waitFor(() =>
       expect(within(card()).getByRole('button', { name: 'Re-check glm-5.4' })).toHaveFocus(),

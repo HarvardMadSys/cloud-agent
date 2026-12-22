@@ -11,8 +11,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 
-/** User and project memory under the Memory page's heading, switched by a segmented control.
- * Both stay mounted, so switching keeps drafts. */
+/** User and project memory as tabs. Both stay mounted, so switching keeps drafts. */
 export function MemorySettings() {
   const { t } = useLocale();
   const [selected, setSelected] = useState<Tab>('user');

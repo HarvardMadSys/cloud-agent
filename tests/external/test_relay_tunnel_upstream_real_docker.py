@@ -1,30 +1,16 @@
 """Every relay tunnel in the host stack reaches its far host, on real Docker.
 
-A relay tunnel has two legs: the relay network, where group lifecycle finds it
-and from where it is attached to each group's bridge, and SSH to the control
-plane's machine. The relay network is declared ``internal: true``: it has no
-route and resolves no name outside itself. So a tunnel that joins nothing else
-never finds its far host, and ``restart: unless-stopped`` restarts it forever
-while the deployment that started it reports success.
-
-That is how the GitHub relay's tunnel first met a real host (staging,
-2026-11-15): ``ssh: Could not resolve hostname``, eighteen restarts, and every
-sandbox on the host resolving ``github.com`` to a container that answered
-nothing. ``docker compose config`` renders such a file without complaint, and
-the sandbox network test gives its stand-in relays an upstream network by
-hand, so nothing had started these services as the file wires them.
-
-This starts them from the shipped Compose file, against a far host that is an
-sshd with one listener per relay, joined to the stack's own network under a
-name only that network resolves. Then a container on the relay network, as a
-group's bridge would carry the relay, asks each relay's alias for its
-listener's answer.
+The relay network is ``internal: true``, with no route and no outside name, so
+a tunnel that joins nothing else never finds its far host and restarts forever
+while the deployment reports success. ``docker compose config`` renders such a
+file without complaint. This starts the tunnels from the shipped Compose file
+against an sshd with one listener per relay, then asks each relay's alias for
+its listener's answer from the relay network.
 
 Run by hand with ``pytest -m external
 tests/external/test_relay_tunnel_upstream_real_docker.py``. Needs Docker with
 Compose and the image ``alpine:3.21`` (``AGENT_RELAY_TUNNEL_TEST_IMAGE``
-overrides it); it builds the tunnel image from ``deploy/host`` and a far-host
-image from the same base, and removes its containers and networks afterwards.
+overrides it).
 """
 
 from __future__ import annotations
@@ -179,9 +165,8 @@ def stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Stack]:
                 pytest.fail(f"the far host did not start:\n{logs.stdout}{logs.stderr}")
             time.sleep(0.5)
 
-        # Create the stack's networks without starting anything, so the far
-        # host is already on the stack's own network when the tunnels first
-        # look for it. It joins no other network of the stack.
+        # Networks only, so the far host is on the stack's own network before
+        # the tunnels look for it.
         stack.compose("up", "--no-start", "--build", *RELAYS)
         _docker("network", "connect", "--alias", FAR_HOST, f"{project}_internal", far_host)
         stack.compose("up", "-d", "--no-deps", *RELAYS)
@@ -229,6 +214,5 @@ def test_a_relay_tunnel_reaches_its_far_host(stack: Stack, service: str) -> None
         f"{relay.alias}:{relay.listen_port} on the relay network did not reach the far host's "
         f"listener on {relay.far_port} (last answer: {answer!r}).\n{stack.state(service)}"
     )
-    # Reached once is not enough: a tunnel that connects and dies is restarted
-    # and answers again. It must still be the container that first started.
+    # A tunnel that connects and dies is restarted and answers again.
     assert stack.state(service).startswith(f"{service}: running, restarted 0 times")

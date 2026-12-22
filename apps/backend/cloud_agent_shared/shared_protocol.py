@@ -1,35 +1,18 @@
-"""Version fence shared by the control plane and shared-sandbox runners.
-
-The runner image deliberately ships only :mod:`cloud_agent_host` and
-:mod:`cloud_agent_shared`.  Protocol constants used while polling must
-therefore live on this side of the package boundary; the control plane already
-ships both packages for shared patch validation and imports the same values so
-the two claim gates cannot drift.
-"""
+"""Protocol constants the control plane and the shared-sandbox runners both use."""
 
 from __future__ import annotations
 
-#: Advertised by a runner replica that proves the shared-live contract from its
-#: own facts: the container backend, its sandbox manager, the image's labels
-#: and pins, the slots and the live-session drivers. Everything a shared-live
-#: group needs (native forks at an anchor, a turn's final message for a goal
-#: report, checkpoints and their restore) comes with it, so nothing asks for
-#: those separately.
+#: Advertised by a replica that proved the shared-live contract from its own
+#: facts: its container backend, sandbox manager, image labels and pins, slots
+#: and drivers.
 SHARED_SANDBOX_CAPABILITY = "shared-sandbox-v1"
-#: Advertised once per runtime by a host whose sandbox manager can hand a message to a
-#: running turn of that runtime (``POST /shared-sandboxes/{thread}/input``).
-#: Per runtime because each CLI takes mid-turn input through its own channel,
-#: and a host is only asked to steer a turn whose runtime it names here.
+#: Advertised once per runtime whose running turn can take a message.
 MID_TURN_INPUT_CAPABILITY_PREFIX = "mid-turn-input-v1:"
-#: A claim's MCP binding with this prefix names a tool the platform serves
-#: (web search, durable memory), not a connection the owner made. A host with
-#: no MCP relay runs the turn without these; only the owner's own connected
-#: tools make it refuse the turn.
+#: A binding to a tool the platform serves, not a connection the owner made. A
+#: host with no MCP relay runs the turn without these.
 PLATFORM_MCP_SERVER_PREFIX = ":platform:"
-#: The prefix of an MCP credential that belongs to a chat's resident process
-#: rather than to one turn (``cloud_agent.tokens.mint_residency_mcp_token``).
-#: The relay resolves it to whichever turn of that chat is running, so the
-#: process keeps it across turns, and the relay opens for no other credential.
+#: An MCP credential of a chat's resident process, which the relay resolves to
+#: whichever of the chat's turns is running. The relay opens for no other.
 RESIDENCY_MCP_CREDENTIAL_PREFIX = "amr."
 
 
@@ -38,10 +21,8 @@ def is_residency_mcp_credential(credential: str) -> bool:
     return credential.startswith(RESIDENCY_MCP_CREDENTIAL_PREFIX)
 
 
-#: The prefix of the GitHub relay credential a chat's resident process holds
-#: (``cloud_agent.tokens.mint_residency_github_token``). It is a placeholder:
-#: GitHub refuses it, and only the GitHub relay exchanges it, on every request,
-#: for the owner's own GitHub token while one of the chat's turns is running.
+#: The placeholder a resident process holds for the GitHub relay, which alone
+#: exchanges it, on every request, while one of the chat's turns is running.
 RESIDENCY_GITHUB_CREDENTIAL_PREFIX = "agh."
 
 
@@ -50,12 +31,8 @@ def is_residency_github_credential(credential: str) -> bool:
     return credential.startswith(RESIDENCY_GITHUB_CREDENTIAL_PREFIX)
 
 
-#: The prefix of the model relay credential a chat's resident process holds on
-#: a connection the deployment provides
-#: (``cloud_agent.tokens.mint_residency_model_token``). A placeholder like the
-#: GitHub one: no provider accepts it, and only the model relay exchanges it,
-#: on every request, for the deployment's own key while one of the chat's
-#: turns is running on that connection.
+#: The same for the model relay, on a connection whose key stays in the control
+#: plane.
 RESIDENCY_MODEL_CREDENTIAL_PREFIX = "amd."
 
 
@@ -69,17 +46,13 @@ def mid_turn_input_capability(runtime_id: str) -> str:
     return f"{MID_TURN_INPUT_CAPABILITY_PREFIX}{runtime_id}"
 
 
-#: The event a host puts in a turn's stream at the point the turn took a
-#: message its owner sent into it. The payload carries the text and names the
-#: waiting message (``pending_message_id``); the control plane moves that
-#: message into the transcript when it stores the event. A message the turn
-#: never took has no such event, and goes as the next turn instead.
+#: Marks where a turn took a message its owner sent into it. The control plane
+#: moves the waiting message (``pending_message_id``) into the transcript when
+#: it stores the event.
 USER_MESSAGE_EVENT = "user_message"
 
-#: Why a running turn cannot take a message: the sandbox manager answers with one of
-#: these words and the owner's page says what each means. The message itself is
-#: never lost — it stays waiting and is sent when the turn ends.
-#: The turn is over, or was never this one.
+#: Why a running turn cannot take a message, which stays waiting for the next
+#: turn. The turn is over, or was never this one.
 INPUT_TURN_ENDED = "turn_ended"
 #: This runtime's driver cannot take mid-turn input.
 INPUT_UNSUPPORTED = "unsupported"
@@ -99,39 +72,25 @@ INPUT_REFUSALS = frozenset(
     }
 )
 
-#: How many turns at once an operator may ask a host for. Two is the
-#: shared-live floor — a fork's sibling runs beside its parent, not behind it —
-#: and 128 is a typo guard, checked again by the host that would act on it.
-#: Neither bound is a statement about what a machine can carry; that is what
-#: the load the same page reports is for.
+#: How many turns at once a host may be asked for: a fork's sibling runs beside
+#: its parent, and 128 is a typo guard.
 HOST_CONCURRENCY_MIN_SLOTS = 2
 HOST_CONCURRENCY_MAX_SLOTS = 128
-#: The longest ``launch_error`` a heartbeat may carry. The control plane
-#: refuses a longer one together with the whole beat, so the host trims to it:
-#: a long explanation must never be what takes a host offline.
+#: The control plane refuses a heartbeat holding a longer ``launch_error``, so
+#: the host trims to it.
 HOST_LAUNCH_ERROR_MAX_CHARS = 500
-#: The largest body any host request may carry. The control plane refuses a
-#: larger one before reading it, so a heartbeat fits its retained groups into
-#: it: a beat refused for its size is a host that goes offline.
+#: The largest body any host request may carry; a heartbeat is fitted into it.
 HOST_REQUEST_BODY_MAX_BYTES = 8 * 1024 * 1024
-#: The most retained groups one heartbeat may list. The control plane refuses a
-#: longer list with the whole beat, so a host holding more lists the rest on
-#: the beats that follow.
+#: The most retained groups one heartbeat may list; the rest go on later beats.
 HEARTBEAT_RETAINED_MAX_ITEMS = 4096
-#: The longest reason a released activation may carry. The control plane
-#: refuses a longer one together with the release, so the host trims to it: a
-#: long explanation must never be what keeps an activation held.
+#: The longest reason a released activation may carry; the host trims to it.
 ABANDON_DETAIL_MAX_CHARS = 1000
-#: The most versions one runtime's menu may list, in a heartbeat or a claim's
-#: attestation. The control plane refuses a longer one with the whole beat or
-#: claim, so the host leaves the least needed off: a long menu must never be
-#: what takes a host out of the pool.
+#: The most versions one runtime's menu may list; the host leaves the least
+#: needed off.
 HOST_VERSION_MENU_MAX_ITEMS = 64
 SHARED_DEPLOYMENT_CAPABILITY_PREFIX = "shared-sandbox-deployment:"
-#: Stored in the ``sampler_version`` field for a retained member turn. Sharing
-#: this value with the control-plane schema makes the no-container-attribution
-#: invariant a wire-level contract, not a convention that a buggy runner can
-#: accidentally violate.
+#: The ``sampler_version`` of a retained member turn, whose container-level
+#: figures are refused.
 SHARED_MEMBER_ACCOUNTING_VERSION = "shared-member-v1"
 SHARED_SANDBOX_RUNTIME_PINS = {
     "claude-code": "2.1.337",
@@ -141,31 +100,15 @@ SHARED_SANDBOX_RUNTIME_PINS = {
     "kilo": "7.4.17",
     "grok": "1.0.92",
 }
-#: The in-image helper that forks a native Claude session. Only a Fork runs it,
-#: inside the group's own container, so the control plane asks for it before a
-#: replica creates a group and never before a follow-up. That is also what lets
-#: a host keep serving the groups it owns while a release that changes the
+#: The in-image helper that forks a native Claude session. Asked for only before
+#: a replica creates a group, so a host keeps serving its groups while a changed
 #: helper rolls forward.
 FORK_HELPER = "claude-session-fork"
 SHARED_SANDBOX_HELPER_PINS = {
     "claude-agent-sdk": "0.2.148",
-    # 2 forks at the historical anchor a native fork request names; the first,
-    # unlabelled helper ignored the anchor and forked the latest message. This
-    # pin is the whole statement that an image's fork helper may be handed an
-    # anchor; there is no separate shared-sandbox protocol number.
     FORK_HELPER: "2",
-    # 5 answers a between-turns ``context`` command with what the next request
-    # carries; 4 gates turns on live SSE, follows OpenCode/Kilo root Task
-    # children when auto-answering permissions, and fails closed on a stream or
-    # permission reply loss; 3 added questions, and 2 message metadata.
     "http-agent-live-bridge": "5",
-    # Bumped with the observer's own protocol: the image that carries a v2
-    # observer publishes v2 here, and a host whose pin still said v1 refused to
-    # attest at all rather than reporting a mismatch.
     "guest-observer": "2",
-    # 2 answers window requests one per line under ``serve``, which is how the
-    # host takes its once-a-second census of every running member: on one
-    # exec per container, instead of one exec per member per census.
     "member-window": "2",
     "tool-mark": "1",
 }
@@ -184,13 +127,7 @@ def has_shared_deployment_capability(
     *,
     expected_deployment_sha: str | None = None,
 ) -> bool:
-    """Whether one replica proved a completed, optionally exact deployment.
-
-    Requiring at least one deployment capability even when the control plane
-    has no configured target keeps direct/partially configured deployments
-    fail-closed. Production additionally supplies its own exact target SHA, so
-    a marker from a previous rollout cannot authorize a new sandbox.
-    """
+    """Whether one replica proved a completed deployment, at the exact SHA when configured."""
     if not isinstance(capabilities, list):
         return False
     expected = (expected_deployment_sha or "").strip()

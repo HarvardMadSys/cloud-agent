@@ -1,38 +1,26 @@
-"""The fixed first commit of a temporary workspace.
+"""The fixed first commit of a temporary workspace, a conversation without a repository.
 
-A temporary workspace is a conversation without a repository: its sandbox
-starts from an empty directory instead of a clone, and nothing it does is
-published. Git still needs a base. The Git panel, each turn's list of changed
-files and Fork all compare the workspace against one, so the workspace starts
-from a single empty commit.
-
-That commit is the same bytes everywhere: Git's empty tree, a fixed identity,
-a fixed time and a fixed message. The control plane therefore knows its id
-when it admits the conversation and records it as the base, and the host that
-builds the workspace proves it built exactly that commit. A commit stamped
-with the current time would differ on every build, so a first turn retried on
-a rebuilt workspace would leave the recorded base naming a commit the
-workspace does not have.
+The Git panel, changed files and Fork all compare against a base, so it starts
+from one empty commit. Its bytes are fixed, so the control plane knows its id at
+admission and a rebuilt workspace has the same one.
 """
 
 from __future__ import annotations
 
 import hashlib
 
-#: Git's empty tree. The same object in every SHA-1 repository, which is the
-#: only object format a workspace is created with.
+#: Git's empty tree, the same object in every SHA-1 repository.
 EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
-#: The branch the workspace starts on: the name a new GitHub repository uses,
-#: so ``git push -u origin main`` works when the owner later publishes it.
+#: The name a new GitHub repository uses, so ``git push -u origin main`` works
+#: later.
 TEMPORARY_WORKSPACE_BRANCH = "main"
 
 TEMPORARY_WORKSPACE_COMMIT_MESSAGE = "Start temporary workspace"
 
 _NAME = "Cloud Agent"
 _EMAIL = "cloud-agent@localhost"
-# 2026-10-14T00:00:00Z. Any fixed instant would do; this one reads as a date
-# in `git log` rather than as the Unix epoch.
+# 2026-10-14T00:00:00Z; any fixed instant would do.
 _DATE = "1791936000 +0000"
 
 
@@ -64,5 +52,4 @@ def _object_id(body: bytes) -> str:
     return hashlib.sha1(b"commit %d\0" % len(body) + body, usedforsecurity=False).hexdigest()
 
 
-#: The id of the commit every temporary workspace starts from.
 TEMPORARY_WORKSPACE_BASE_SHA = _object_id(_commit_object())

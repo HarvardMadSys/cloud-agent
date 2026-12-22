@@ -6,7 +6,7 @@ import { TaskRow, type RowActions } from './SidebarRows';
 import { LONG_PRESS_MS } from './useRowLongPress';
 import type { AgentJob } from '../types';
 
-vi.mock('./useSessionReview', () => ({ useSessionReview: () => null }));
+vi.mock('./useSessionReview', () => ({ useSessionReview: () => false }));
 vi.mock('next/link', () => ({
   default: ({
     href,
@@ -90,8 +90,6 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
 
   it('show More alone on the row, always and touch-sized, with the title clear of it', () => {
     render(<TaskRow row={ROW} {...actions()} />);
-    // jsdom applies no media query, so the row's Pin and Archive are still in
-    // the tree: their classes take them out of the drawer and off a touch screen.
     const buttons = screen.getAllByRole('button');
     expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
       'Pin task',
@@ -103,7 +101,6 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
     expect(more().className).not.toMatch(/hidden/);
     expect(more()).toHaveClass('max-md:opacity-100', '[@media(pointer:coarse)]:opacity-100');
     expect(more()).toHaveClass('max-md:h-11', '[@media(pointer:coarse)]:h-11');
-    // The title runs up to More's 44 px target.
     expect(link()).toHaveClass('max-md:pr-12', '[@media(pointer:coarse)]:pr-12');
   });
 
@@ -115,13 +112,13 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
     expect(screen.getByRole('menuitem', { name: 'Pin task' })).toHaveFocus();
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Pin task' }));
-    expect(props.onSetPinned).toHaveBeenCalledWith(ROW.key, JOB.id, JOB.repo, true);
+    expect(props.onSetPinned).toHaveBeenCalledWith(ROW.key, JOB.id, true);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(more()).toHaveFocus();
 
     fireEvent.click(more());
     fireEvent.click(screen.getByRole('menuitem', { name: 'Archive task' }));
-    expect(props.onArchive).toHaveBeenCalledWith(ROW.key, JOB.id, ROW.jobIds);
+    expect(props.onArchive).toHaveBeenCalledWith(ROW.key, JOB.id);
     expect(props.onDelete).not.toHaveBeenCalled();
   });
 
@@ -134,18 +131,16 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
     const unpin = screen.getByRole('menuitem', { name: 'Unpin task' });
     expect(unpin).toHaveFocus();
     expect(screen.getByRole('menuitem', { name: 'Archive task' })).toBeDisabled();
-    // The keyboard passes over the disabled Archive.
     fireEvent.keyDown(unpin, { key: 'ArrowDown' });
     expect(screen.getByRole('menuitem', { name: 'Permanently delete…' })).toHaveFocus();
 
     fireEvent.click(unpin);
-    expect(props.onSetPinned).toHaveBeenCalledWith(ROW.key, JOB.id, JOB.repo, false);
+    expect(props.onSetPinned).toHaveBeenCalledWith(ROW.key, JOB.id, false);
   });
 
   it('open the menu on a long press, without opening the conversation', () => {
     vi.useFakeTimers();
     const props = actions();
-    // The phone's drawer closes on any click on a link inside it.
     const drawer = vi.fn();
     render(
       <div onClick={drawer}>
@@ -166,10 +161,8 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
     expect(fireEvent.click(link(), { detail: 1 })).toBe(false);
     expect(props.onRead).not.toHaveBeenCalled();
     expect(drawer).not.toHaveBeenCalled();
-    // The browser's own long-press menu for the link does not open as well.
     expect(fireEvent.contextMenu(link())).toBe(false);
 
-    // The next tap opens the conversation.
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     fireEvent.pointerDown(link(), { pointerType: 'touch', isPrimary: true, clientX: 40 });
     fireEvent.pointerUp(link(), { pointerType: 'touch', isPrimary: true });
@@ -234,7 +227,7 @@ describe('row actions with a mouse on a wide screen', () => {
     fireEvent.click(more());
     expect(items()).toEqual(['Pin task', 'Archive task', 'Permanently delete…']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Archive task' }));
-    expect(props.onArchive).toHaveBeenCalledWith(ROW.key, JOB.id, ROW.jobIds);
+    expect(props.onArchive).toHaveBeenCalledWith(ROW.key, JOB.id);
     expect(more()).toHaveFocus();
   });
 

@@ -1,20 +1,17 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import postcss, { type Root } from 'postcss';
-import tailwindcss from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 import config from '../../tailwind.config';
 import {
+  compiled,
+  read,
   AA,
   contrast,
-  GLOBALS,
   hex,
   hueDistance,
   NON_TEXT,
   over,
   sources,
   splitClass,
-  SRC,
   STYLESHEET,
   surfaces,
   themeColor,
@@ -24,28 +21,11 @@ import {
 import { ERROR_SCALE } from './errorPalette';
 
 /**
- * The accent is the brand's crimson and marks the primary action. The focus
- * ring, the current tab, links and errors used to share it, and the error red
- * (#B91C1C) sat beside it (#A51C30), so a ring, a link and an error read as
- * one thing. These keep them apart: focus is a blue ring at 3:1 on every
- * surface, a link is the foreground ink with an underline in the same ink, an
- * error is a vermilion at AA on every surface and away from the accent's hue,
- * and no focus or open state draws its ring, outline or border in anything but
- * the focus colour. `errorInkContrast.test.ts` reads every red ink the
- * components set against the ground they set it on.
+ * Keeps focus, links and errors apart from the crimson accent, which marks the primary action:
+ * focus is a blue ring at 3:1 on every surface, a link is the foreground ink underlined, and an
+ * error is a vermilion at AA.
  */
 
-/** globals.css as the build compiles it, with `classes` used somewhere. */
-async function compiled(classes: string): Promise<Root> {
-  const content = [{ raw: `<p class="${classes}">`, extension: 'html' }];
-  const result = await postcss([tailwindcss({ ...config, content })]).process(
-    readFileSync(GLOBALS, 'utf8'),
-    { from: GLOBALS },
-  );
-  return result.root;
-}
-
-/** The declarations of the rules whose selector is `selector`, `@apply` left as written. */
 function declarations(root: Root, selector: string): Record<string, string> {
   const found: Record<string, string> = {};
   root.walkRules((rule) => {
@@ -57,47 +37,37 @@ function declarations(root: Root, selector: string): Record<string, string> {
   return found;
 }
 
-/** A ring, outline or border colour focus may take: the focus token, or no colour of its own. */
+/** The focus token, or no colour of its own. */
 const INDICATOR_COLOR = /^(?:focus|transparent|current|border(?:-strong|-control)?(?:\/\S+)?)$/;
-/** What follows `ring-`, `outline-` or `border-` when it sets a width, a style or an offset. */
+/** A width, a style or an offset. */
 const NOT_A_COLOR =
   /^(?:\d+|inset|none|solid|dashed|dotted|double|hidden|collapse|separate|(?:offset|spacing)-.+|[xytrblse](?:-\d+)?|\[(?:length:)?\d*\.?\d+(?:px|rem|em)?\])$/;
-/** A variant that applies while something has focus. */
 const FOCUS = /focus/;
-/** A variant that applies while a menu or disclosure is open. */
 const OPEN = /expanded|(?:^|[-=[])open\b/;
-/**
- * A neutral an open trigger may be drawn in as well, as a pane toggle shows
- * itself pressed: an open state marks a choice, which needs no focus colour,
- * but takes no hue of its own either.
- */
+/** A pane toggle shows itself pressed in a neutral. */
 const NEUTRAL = /^(?:(?:gray|zinc)-\d+|white|black|foreground)(?:\/\S+)?$/;
 /** The class list a ternary on an open or expanded flag gives its open state. */
 const OPEN_BRANCH = /\b\w*(?:[oO]pen|[eE]xpanded)\s*\?\s*(['"`])((?:(?!\1)[^\\]|\\.)*)\1/g;
 
-/** The colour a ring, outline or border utility sets, or null if it sets none. */
 function indicatorColor(utility: string): string | null {
   const found = /^-?(?:ring|outline|border)-(.+)$/.exec(utility);
   if (!found || NOT_A_COLOR.test(found[1])) return null;
-  // `border-t-red-500` colours one side.
   return found[1].replace(/^[xytrblse]-(?=\D)/, '');
 }
 
-/** Whether `utility`, drawn while focused, is a ring, outline or border in another colour. */
 function strayIndicator(utility: string): boolean {
   const color = indicatorColor(utility);
   return color !== null && !INDICATOR_COLOR.test(color);
 }
 
-/** Whether `utility`, drawn while open, is a ring, outline or border in a hue. */
 function strayOpenIndicator(utility: string): boolean {
   const color = indicatorColor(utility);
   return color !== null && !INDICATOR_COLOR.test(color) && !NEUTRAL.test(color);
 }
 
 /**
- * Whether the class `name` marks focus or an open state in a colour other
- * than the focus token, or lights a focused group or peer in the accent.
+ * A focus or open state in a colour other than the focus token, or a focused group or peer in the
+ * accent.
  */
 function strayFocusClass(name: string): boolean {
   const { variants, utility } = splitClass(name);
@@ -110,7 +80,6 @@ function strayFocusClass(name: string): boolean {
   return groupFocus && /^bg-(?:crimson|accent)\b/.test(utility);
 }
 
-/** The classes in `source` that draw focus or an open state in another colour. */
 function strayFocusClasses(source: string): string[] {
   const code = withoutComments(source);
   const stray = code.split(/[\s'"`]+/).filter(strayFocusClass);
@@ -121,12 +90,9 @@ function strayFocusClasses(source: string): string[] {
   return stray;
 }
 
-/** A colour a stylesheet value names: a theme variable, or a literal colour. */
 const VALUE_COLOR = /var\(--ui-([\w-]+)\)|#[\da-f]{3,8}\b|\b(?:rgba?|hsla?)\(\s*\d/gi;
-/** Theme variables a focus or open style may draw with: focus, the borders and the shadows. */
 const ALLOWED_VARIABLE = /^(?:focus|border(?:-strong|-control)?|shadow-[\w-]+|highlight)$/;
 
-/** The other colours a focus or open rule draws its outline, border or shadow in. */
 function strayRuleColors(rule: postcss.Rule): string[] {
   const stray: string[] = [];
   rule.each((node) => {
@@ -142,11 +108,7 @@ function strayRuleColors(rule: postcss.Rule): string[] {
   return stray;
 }
 
-/**
- * Admin pages still drawn with focus or open-state colours of their own:
- * their own changes were in flight when the ring went blue. The list only
- * shrinks.
- */
+/** Admin pages still drawn with focus or open-state colours of their own. The list only shrinks. */
 const ADMIN_PENDING = ['app/(agents)/admin/settings/SettingsSectionNav.tsx'];
 
 describe('focus and error colours', () => {
@@ -188,7 +150,6 @@ describe('focus and error colours', () => {
       const apart = hueDistance(themeColor(theme, 'status-error'), themeColor(theme, 'accent'));
       expect(apart, theme).toBeGreaterThanOrEqual(12);
     }
-    // The red it replaces sat 7.5 degrees from the accent.
     expect(hueDistance(hex('#B91C1C'), themeColor('light', 'accent'))).toBeLessThan(12);
   });
 
@@ -209,7 +170,6 @@ describe('focus and error colours', () => {
     const link = declarations(root, '.ui-link');
     expect(link.color).toMatch(/--ui-foreground/);
     expect(link['text-decoration-line']).toBe('underline');
-    // The underline is the only mark a link has, so it takes the text's colour.
     expect(link['text-decoration-color']).toBe('currentColor');
     expect(link['text-decoration-thickness']).toBe('1px');
     expect(declarations(root, '.ui-link:hover')).toEqual({ 'text-decoration-thickness': '2px' });
@@ -235,7 +195,6 @@ describe('focus and error colours', () => {
           if (/\bborder-focus\b/.test(apply.params)) found['border-color'] = 'rgb(var(--ui-focus))';
         });
       });
-      // A 1px border and a 1px shadow beside it, both solid.
       expect(found['border-color'], selector).toBe('rgb(var(--ui-focus))');
       expect(found['box-shadow'], selector).toMatch(/^0 0 0 1px rgb\(var\(--ui-focus\)\)/);
     }
@@ -259,12 +218,11 @@ describe('focus and error colours', () => {
   it('draws focus and open states in components only with the focus colour', () => {
     const stray = new Map<string, string[]>();
     for (const path of sources()) {
-      const found = strayFocusClasses(readFileSync(join(SRC, path), 'utf8'));
+      const found = strayFocusClasses(read(path));
       if (found.length) stray.set(path, found);
     }
     const outsideAdmin = [...stray].filter(([path]) => !ADMIN_PENDING.includes(path));
     expect(Object.fromEntries(outsideAdmin)).toEqual({});
-    // Each admin page listed still needs its place; a fixed one leaves the list.
     expect(ADMIN_PENDING.filter((path) => !stray.has(path))).toEqual([]);
   });
 
