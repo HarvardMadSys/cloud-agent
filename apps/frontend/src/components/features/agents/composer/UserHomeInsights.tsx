@@ -43,7 +43,7 @@ function InsertIcon() {
       fill="none"
       stroke="currentColor"
       strokeWidth={1.3}
-      className="h-3 w-3 shrink-0 text-muted"
+      className="h-3 w-3 shrink-0 text-accent"
     >
       <path strokeLinecap="round" d="M6 2.5v7M2.5 6h7" />
     </svg>
