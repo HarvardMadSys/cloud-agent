@@ -8,7 +8,10 @@ authenticated by its ``aht.`` credential against its live row just before.
 
 from __future__ import annotations
 
+from typing import override
+
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState
+from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.storage._sql.environment_runs import env_run_holds_slot
 from cloud_agent.storage.repositories.environment_snapshots import DELETION_LEASE_S
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
@@ -96,23 +99,11 @@ SELECT EXISTS (
 _NAMESPACE_SQL = "SELECT archive_namespace FROM agent_runner_hosts WHERE host = $1"
 
 
-class ArchiveAccessMixin(HostPoolBase):
+class ArchiveAccessMixin(HostPoolBase, HostPoolRepository):
     """Answer the archive entitlement questions for one authenticated host."""
 
+    @override
     async def pin_archive_namespace(self, *, host: str, namespace_sha256: str) -> bool:
-        """Whether ``namespace_sha256`` is ``host``'s lifecycle namespace, recording a first one.
-
-        The namespace is the SHA-256 digest of the host deployment's Compose
-        project name, which is not secret and which hosts may share. The first
-        lifecycle request granted after enrollment records the one it names,
-        and every later request must name the same, so the host's credential
-        is held to that one namespace. It is asked only once a request has
-        passed every other check, so a refused request records nothing. What
-        keeps a host out of another host's lifecycle archives is
-        :meth:`holds_sandbox`. Of two first requests that race, the second
-        waits on the row lock, writes nothing, and is answered from what the
-        first recorded.
-        """
         async with self._pool.acquire() as conn:
             pinned = await conn.fetchval(_NAMESPACE_SQL, host)
             if pinned is None:
@@ -129,56 +120,36 @@ class ArchiveAccessMixin(HostPoolBase):
                 pinned = await conn.fetchval(_NAMESPACE_SQL, host)
         return pinned == namespace_sha256
 
+    @override
     async def holds_sandbox(self, *, host: str, sandbox_sha256: str, generation: int) -> bool:
-        """Whether ``host`` holds the sandbox at ``generation``.
-
-        A group's host and generation change together when another host
-        claims it to restore, so the host that held an earlier generation has
-        no group to write for. The group's own index on ``host`` keeps the
-        digest comparison to that host's rows.
-        """
         async with self._pool.acquire() as conn:
             held = await conn.fetchval(_HOLDS_SANDBOX_SQL, host, sandbox_sha256, generation)
         return bool(held)
 
+    @override
     async def restoring_checkpoint(self, *, host: str, key: str, version_id: str | None) -> bool:
-        """Whether ``host`` restores a group from exactly this checkpoint object, now.
-
-        No version matches nothing: a read is signed only for a recorded version.
-        """
         async with self._pool.acquire() as conn:
             restoring = await conn.fetchval(_RESTORING_CHECKPOINT_SQL, host, key, version_id)
         return bool(restoring)
 
+    @override
     async def building_snapshot(self, *, host: str, owner_sha256: str, snapshot_id: str) -> bool:
-        """Whether ``host`` builds this snapshot for its own owner, under the run's live lease.
-
-        Writes are signed only while the build could still make the snapshot
-        ready. Once its run is cancelled, ends, loses its lease or outlasts
-        the longest a run may last, none are, even while the snapshot still
-        reads ``building``. An upload the host leaves behind is reaped by the
-        bucket's ``AbortIncompleteMultipartUpload`` rule, as for a host that
-        vanishes mid-upload.
-        """
         async with self._pool.acquire() as conn:
             user_id = await conn.fetchval(_BUILDING_SNAPSHOT_SQL, snapshot_id, host)
         return isinstance(user_id, str) and owner_hash(user_id) == owner_sha256
 
+    @override
     async def usable_snapshot(
         self, *, host: str, snapshot_id: str, key: str, version_id: str | None
     ) -> bool:
-        """Whether a live attempt on ``host`` runs a job that may start from this snapshot.
-
-        No version matches nothing, as for :meth:`restoring_checkpoint`.
-        """
         async with self._pool.acquire() as conn:
             usable = await conn.fetchval(_USABLE_SNAPSHOT_SQL, host, snapshot_id, key, version_id)
         return bool(usable)
 
+    @override
     async def deleting_snapshot(
         self, *, host: str, snapshot_id: str, key: str, version_id: str | None
     ) -> bool:
-        """Whether this snapshot's deletion was handed to ``host`` and its lease still runs."""
         async with self._pool.acquire() as conn:
             deleting = await conn.fetchval(
                 _DELETING_SNAPSHOT_SQL, host, snapshot_id, key, version_id, DELETION_LEASE_S

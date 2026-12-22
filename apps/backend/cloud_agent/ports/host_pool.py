@@ -53,6 +53,14 @@ class HostPoolRepository(Protocol):
         rest. Places go to the oldest turns first, including those of chats
         with a sandbox that a host could start now. The caller reads the first
         from the ``turns.max_running_per_user`` setting.
+
+        Capacity is the effective claim ceiling (the lower of reported and
+        desired slots), after liveness, placement, release and rotation holds,
+        deployment attestation and archive-policy gates have all been applied.
+        The shared topology lock stabilizes bindings but stays compatible with
+        claims; repeatable read keeps a claim committed between the job and
+        host queries from combining pre-claim demand with post-claim capacity
+        into a state that never existed.
         """
         ...
 
@@ -69,14 +77,20 @@ class HostPoolRepository(Protocol):
         Occupied slots are ordinary backpressure. Missing/stale/disabled hosts,
         lost deployment markers and a wrong placement pin are not. Retained
         members use their owner, independent of the pin for new conversations.
+        A ``cold`` group lives in its checkpoint instead: any host that
+        restores may take it, except the one it left while that one still
+        names its container, as the claim's cold branch reads it.
         No user content, job identifiers or credentials leave this projection.
+
+        ``unavailable`` are the waiting turns no host could run even with every
+        slot free. Their owner's cap on running turns does not hide them: a
+        free place would not start them. Of the others, ``queued`` leaves out
+        those whose owner is at their cap, or was within
+        ``queue_alert_after_s``: they have not waited that long for a host.
+
         ``queue_alert_after_s`` is how long a turn waits before it counts; the
-        caller reads it from the ``queue_alert_after_s`` setting. ``queued``
-        leaves out a turn whose owner was at their cap on running turns within
-        that time, since it waited for the owner's own turns, unless no host
-        could run it: that turn is always in ``queued`` and ``unavailable``.
-        The two arguments about the cap are those of
-        :meth:`autoscaling_observation`.
+        caller reads it from the ``queue_alert_after_s`` setting. The two
+        arguments about the cap are those of :meth:`autoscaling_observation`.
         """
         ...
 
@@ -152,6 +166,16 @@ class HostPoolRepository(Protocol):
         distinguishes the new box from the one it replaced; without the
         rotation the admin chart would join the two machines' histories into
         one line that no machine ever drew.
+
+        And it **ends the leases the replaced credential's machine holds**, in
+        the same transaction, as revoking a credential does
+        (:func:`~cloud_agent.storage._sql.hosts.end_host_leases`). The worker
+        tokens and residency credentials of its turns name no machine, and
+        the name stays enrolled, so without this the old machine kept its turns
+        alive, and minted fresh credentials for them, until each was cancelled.
+        Its groups stay bound to the name: the machine that holds it now may
+        be the same one, rebuilt in place, and a group it no longer has is
+        found missing when it is next used, as after any restart.
         """
         ...
 
@@ -199,9 +223,11 @@ class HostPoolRepository(Protocol):
         taking work", and letting it re-promote itself would make drain a
         suggestion.
 
-        Returns ``None`` for an unknown host. Every field is optional and only
-        overwrites when supplied, so a heartbeat that carries nothing but
-        liveness does not blank out what enrollment declared.
+        Returns ``None`` for an unknown host, and for one whose credential is
+        no longer the one this request authenticated with. Every field is
+        optional and only overwrites when supplied, so a heartbeat that
+        carries nothing but liveness does not blank out what enrollment
+        declared.
 
         **The capacity block is written by a second statement, deliberately.**
         Its acceptance conditions are not the heartbeat's: the credential must
@@ -223,8 +249,8 @@ class HostPoolRepository(Protocol):
         Args:
             host: The authenticated host name.
             credential_hash: Digest the request authenticated with. The
-                archive revision, capacity write, and local settings import
-                are refused unless the row still holds it.
+                whole beat — liveness, archive revision, capacity write and
+                settings import — is refused unless the row still holds it.
             capacity: The validated, normalized capacity block to store.
             capacity_sample_age_ms: How old the observation was when sent.
             physical_host: Admin grouping label; never an identity.
@@ -241,8 +267,9 @@ class HostPoolRepository(Protocol):
             runtime_versions: Default CLI version per runtime.
             runtime_versions_available: Every CLI version its image holds.
             settings_applied: The runtime settings the host is applying now.
-            settings_local: The host's own environment values, imported once as
-                per-host overrides. Either ``None`` leaves the report in place.
+            settings_local: The host's own values (its environment or the
+                defaults), imported once as per-host overrides. Either ``None``
+                leaves the report in place.
             sandbox_archive_settings_applied_revision: The archive-policy
                 revision the host's sandbox manager confirmed, ``None`` for none.
             sandbox_archive_settings_revision_reported: Whether the heartbeat
@@ -254,14 +281,13 @@ class HostPoolRepository(Protocol):
                 now, such as its npm registry. ``None`` leaves the report.
 
         Returns:
-            The updated host row, or ``None`` when the host no longer exists.
-            The row also carries ``runner_policy``, what the heartbeat answer
-            needs of the deployment's policy, read under the lock this write
-            takes on it: the global ``host_settings``, the
-            ``sandbox_archive_settings``, the ``runtime_download_targets`` and
-            whether an agent update waits to switch
-            (``runtime_upgrade_waiting``). Each is ``None`` when its stored
-            value does not decode; the answer reads that part again.
+            The updated host row, or ``None`` when the host no longer exists
+            or no longer holds ``credential_hash``. The row also carries
+            ``runner_policy``, what the heartbeat answer needs of the policy
+            it read under the shared policy lock (``heartbeat_policy``): the global
+            ``host_settings``, the ``sandbox_archive_settings``, the
+            ``runtime_download_targets`` and ``runtime_upgrade_waiting``, each
+            ``None`` when its stored value does not decode.
         """
         ...
 
@@ -273,6 +299,9 @@ class HostPoolRepository(Protocol):
         caller means an admin draining a host and the reaper marking it offline
         can both read ``online`` and both write, and the loser's decision is the
         one that sticks.
+
+        Leaving ``draining`` cancels a pending removal: putting a host back to
+        work is the operator taking that request back.
         """
         ...
 
@@ -349,19 +378,46 @@ class HostPoolRepository(Protocol):
         """Take a host out of the pool, moving its groups out first when they can.
 
         Returns ``"ok"``, ``"unknown"``, ``"fenced"``, ``"moving_out"``,
-        ``"draining"``, ``"no_move_target"`` or ``"busy"``. ``"moving_out"``
-        drains the host, moves its groups to other hosts through their
-        checkpoints, and :meth:`finish_host_removals` revokes it once none is
-        left and its running attempts end. A host whose groups cannot move is
-        refused with ``"no_move_target"`` unless ``allow_unmoved``; then a host
-        still holding slots is drained instead of revoked: it claims nothing
-        more, the request is recorded, and :meth:`finish_host_removals`
-        revokes it once its running attempts end.
-        ``"busy"`` is the busy host whose status cannot move to ``draining``.
-        ``force`` revokes now and ends that work — the lease expiry *is* the
-        recovery path. A retained activation cannot be replayed safely after
-        its host disappears, so its expiry marks that chat LOST and fails
-        already-queued descendants instead.
+        ``"draining"``, ``"no_move_target"``, ``"cannot_move"`` or ``"busy"``.
+
+        A stopped group its checkpoint covers moves on revocation. When other
+        groups can move -- checkpoints work, another host would restore them,
+        and each can still stop into a checkpoint (``MOVABLE_GROUP_SQL``) --
+        the host moves to ``draining`` and moves out (``"moving_out"``): it
+        claims nothing, its idle groups stop into checkpoints and are handed
+        over one at a time, and :meth:`finish_host_removals` revokes it once
+        none is left and its last running turn has ended. Nothing running is
+        interrupted. A host still running turns moves out whenever it can,
+        even with no group to stop yet: a turn restoring a group, or one that
+        claimed a covered group before the removal, leaves that group running
+        here once it ends.
+
+        A removal that would leave groups bound to the host needs
+        ``allow_unmoved``: ``"no_move_target"`` when groups could move but no
+        host or checkpoint is there to take them, ``"cannot_move"`` when some
+        never can (``UNMOVABLE_GROUP_SQL``: a stopped group whose checkpoint
+        failed, say). With it, whatever can move still moves first; then a
+        host still holding slots drains (``"draining"``) and is revoked once
+        its running attempts end, and an idle one is revoked now. A group that
+        stops moving during the move, as when its checkpoint fails, holds the
+        removal until the administrator repeats it with ``allow_unmoved``.
+        ``"busy"`` is left for the busy host that cannot drain at all.
+
+        ``force`` ends that work now instead of waiting for it — lease expiry
+        *is* the recovery path, and the revocation brings it forward to now
+        (see ``revoke_host_credentials``): the attempts' worker tokens name no
+        host, so a lease left to run would let the removed machine keep
+        renewing it. A retained activation cannot be replayed safely after its
+        host disappears, so its expiry marks that chat LOST and fails
+        already-queued descendants instead. Covered stopped groups still move.
+
+        A removal deletes the enrollment tokens issued for the host's name
+        (``cancel_enroll_tokens``), when it is requested and again when the
+        host is revoked. Registering upserts and clears a pending removal, so
+        a token left over from before would otherwise cancel a waiting
+        removal, or enrol a removed machine again. A token issued while the
+        removal waits enrols the machine until the removal completes; after
+        that, enrolling it again takes a new one.
 
         Disabling rather than deleting. The row is what
         ``agent_attempts.host_id`` points at, and what an operator reads when
@@ -374,6 +430,16 @@ class HostPoolRepository(Protocol):
 
     async def finish_host_removals(self) -> list[str]:
         """Revoke every host whose requested removal has no running work left.
+
+        The second half of a deferred :meth:`remove_host`. Each host is
+        decided in its own transaction, with the locks taken in the order
+        ``remove_host`` takes them, and its count read again under the row
+        lock: an attempt the reaper is ending at this moment must either be
+        finished first or keep the host for the next pass.
+
+        Each pass then hands on any group of an already revoked host whose
+        checkpoint arrived with a beat still in flight at the revocation
+        (``release_late_covered_sandboxes``).
 
         Returns the hosts it revoked.
         """
@@ -401,6 +467,8 @@ class HostPoolRepository(Protocol):
         operator had just decided it must not take. Drain is an instruction,
         not an observation, so nothing here overwrites it; ``remove`` is what
         ends a drained host's life.
+        A released drain receipt survives too: the next rollout finds its
+        predecessor by that token, and the status change rotates the epoch.
 
         Returns the hosts it changed.
         """
@@ -461,11 +529,14 @@ class HostPoolRepository(Protocol):
         shared lock and the owners in the same transaction: a concurrent host
         switch cannot make the snapshot describe two different placement
         policies, and any newly claimed group while this lock is held belongs
-        to one of the placement hosts this snapshot already includes. Each host
-        row also carries ``release_follows_control_plane``: whether this
-        control plane installed it (a compute allocation with a deployment
-        profile, managed or attached), so that the new control plane rolls it
-        forward.
+        to one of the placement hosts this snapshot already includes.
+
+        ``release_follows_control_plane`` marks a Host the control plane rolls
+        forward itself once it runs the new release, so the rollout cannot wait
+        for it first: one of a present compute allocation that it manages, or
+        that it only observes (an attached SSH server) but installed, which
+        its deployment profile naming a commit shows. An observation-only
+        import has no such profile and is waited for like any other Host.
         """
         ...
 
@@ -488,38 +559,72 @@ class HostPoolRepository(Protocol):
         the host rows it is checked against — so the two admin writes and the
         claim's shared read serialize with no cycle to deadlock on.
 
-        A choice made here also replaces that runtime's update; a version an
-        agent can download stays a target, so every host keeps holding it.
+        A choice made here also replaces that runtime's update, in progress or
+        done: the admin picked a version by hand, and an update finishing
+        afterwards must not switch new chats away from it. A version an agent
+        can download stays a target, so a host that joins later, or lost its
+        copy, downloads it too instead of starting new chats on its default.
+        Roll back is this call with the version the update replaced, and keeps
+        the dependency cutoff that version was first downloaded with.
         """
         ...
 
     async def runtime_download_targets(self) -> list[dict[str, str]]:
-        """The agent versions every heartbeat answer tells hosts to hold.
+        """What every heartbeat answer tells hosts to hold, per runtime.
 
-        At most two per runtime: the record's version, and the downloaded
-        version an update replaced, which new chats use until it switches them
-        and Roll back returns to after.
+        The record's version, and the downloaded version an update replaced.
+        Until the update switches new chats, they still use that one: a host
+        that joins while the update is downloading, or after it failed, must
+        run what every other host runs. After the switch it is what Roll back
+        returns to, so rolling back is instant on every host, one that joins
+        later included. The switch waits only for the record's own version.
+        The version new chats use comes first. Done targets stay, so a host
+        that joins later, or restarts on a new sandbox image, downloads and
+        checks the version again.
+
+        A selection record, Roll back's included, replaced nothing to hold:
+        the version rolled back from stays only where chats still run it.
         """
         ...
 
     async def request_runtime_upgrade(
         self, *, runtime: str, version: str, requested_by: str
     ) -> dict[str, Any]:
-        """Ask every host to download ``version``; asking again is a retry.
+        """Ask every host to download ``version``, replacing any earlier update.
 
-        A retry changes only the nonce: the dependency cutoff, what Roll back
-        returns to and whether new chats were switched stay as they were.
+        Asking again for the record's own version is how a failed download is
+        retried: only the nonce changes. The dependency cutoff stays, because a
+        host that already holds the version keeps the tree it installed, and a
+        host retrying must resolve the same one. What Roll back returns to, and
+        whether new chats were switched, stay as they were.
+
+        For another version, ``previous_version`` is the selection this
+        replaces — what Roll back returns to — or ``None`` for the image
+        default, and ``previous_download`` is how that version was downloaded,
+        so hosts keep holding it until the switch.
         """
         ...
 
     async def activate_ready_runtime_upgrades(self) -> list[str]:
-        """Switch new chats to each update every online host now holds."""
+        """Switch new chats to each update every online host now holds.
+
+        Called after every heartbeat, so the cheap case — nothing waiting —
+        is one unlocked read. "Every online host" is every enrolled host the
+        claim would hand a new chat to; with none online, nothing switches,
+        because nothing has shown the version runs here.
+
+        Returns the runtimes switched.
+        """
         ...
 
     async def runtime_upgrade_snapshot(
         self,
     ) -> tuple[dict[str, Any], dict[str, str], list[dict[str, Any]]]:
-        """Targets, the selection, and every host's versions and progress."""
+        """Targets, the selection and every host's versions and progress, together.
+
+        One read-only snapshot, so the progress the page shows and the
+        selection it shows beside it are the same moment's.
+        """
         ...
 
     async def host_settings(self) -> dict[str, Any]:
@@ -550,7 +655,12 @@ class HostPoolRepository(Protocol):
         ...
 
     async def sandbox_archive_policy(self) -> SandboxArchivePolicy:
-        """The stored archive policy, its access key opened; raises on one it cannot read."""
+        """The stored archive policy, its access key opened.
+
+        Raises:
+            SandboxArchivePolicyError: The stored policy does not parse, or its
+                key does not open.
+        """
         ...
 
     async def set_sandbox_archive_settings(
@@ -571,31 +681,57 @@ class HostPoolRepository(Protocol):
     # -- What a host may reach in the archive bucket, read when it asks.
 
     async def pin_archive_namespace(self, *, host: str, namespace_sha256: str) -> bool:
-        """Whether ``namespace_sha256`` is the lifecycle namespace of ``host``.
+        """Whether ``namespace_sha256`` is ``host``'s lifecycle namespace, recording a first one.
 
-        The first call for a host records the namespace it names; every later
-        one must name the same. Callers ask only once a request has passed
-        every other check, so a refused request records nothing.
-        Re-enrollment clears it.
+        The namespace is the SHA-256 digest of the host deployment's Compose
+        project name, which is not secret and which hosts may share. The first
+        lifecycle request granted after enrollment records the one it names,
+        and every later request must name the same, so the host's credential
+        is held to that one namespace. It is asked only once a request has
+        passed every other check, so a refused request records nothing. What
+        keeps a host out of another host's lifecycle archives is
+        :meth:`holds_sandbox`. Of two first requests that race, the second
+        waits on the row lock, writes nothing, and is answered from what the
+        first recorded. Re-enrollment clears it.
         """
         ...
 
     async def holds_sandbox(self, *, host: str, sandbox_sha256: str, generation: int) -> bool:
-        """Whether ``host`` holds the sandbox whose id hashes to ``sandbox_sha256``, at ``generation``."""
+        """Whether ``host`` holds the sandbox hashing to ``sandbox_sha256`` at ``generation``.
+
+        A group's host and generation change together when another host
+        claims it to restore, so the host that held an earlier generation has
+        no group to write for. The group's own index on ``host`` keeps the
+        digest comparison to that host's rows.
+        """
         ...
 
     async def restoring_checkpoint(self, *, host: str, key: str, version_id: str | None) -> bool:
-        """Whether ``host`` restores a group from the checkpoint stored at ``key``, under a live lease."""
+        """Whether ``host`` restores a group from the checkpoint at ``key``, under a live lease.
+
+        No version matches nothing: a read is signed only for a recorded version.
+        """
         ...
 
     async def building_snapshot(self, *, host: str, owner_sha256: str, snapshot_id: str) -> bool:
-        """Whether ``host`` builds the environment snapshot ``snapshot_id`` under a live lease."""
+        """Whether ``host`` builds the environment snapshot ``snapshot_id`` under a live lease.
+
+        Writes are signed only while the build could still make the snapshot
+        ready. Once its run is cancelled, ends, loses its lease or outlasts
+        the longest a run may last, none are, even while the snapshot still
+        reads ``building``. An upload the host leaves behind is reaped by the
+        bucket's ``AbortIncompleteMultipartUpload`` rule, as for a host that
+        vanishes mid-upload.
+        """
         ...
 
     async def usable_snapshot(
         self, *, host: str, snapshot_id: str, key: str, version_id: str | None
     ) -> bool:
-        """Whether a live attempt on ``host`` may start from the environment snapshot at ``key``."""
+        """Whether a live attempt on ``host`` may start from the environment snapshot at ``key``.
+
+        No version matches nothing, as for :meth:`restoring_checkpoint`.
+        """
         ...
 
     async def deleting_snapshot(
@@ -634,12 +770,12 @@ class HostPoolRepository(Protocol):
         ``"active_attempts_present"`` and ``"pending_compute_operations"``.
         A sandbox whose deletion has completed is an audit row: it keeps the
         host name and does not block forgetting. Nor does a ``cold`` group,
-        which any restore-capable host may claim; it keeps naming this host
-        as the last it ran on until a claim moves it. A live or stopped
-        group, or one whose deletion failed or is still in progress, does
-        block. A disabled attached machine without external release
-        capability may be deregistered after dependency checks; this never
-        shuts it down.
+        which any restore-capable host may claim; it keeps naming this host as
+        the last it ran on until a claim moves it (``HOST_RETAINED_GROUP``).
+        A live or stopped group, or one whose deletion failed or is still in
+        progress, does block. A disabled attached machine without external
+        release capability may be deregistered after dependency checks; this
+        never shuts it down.
 
         The active-host refusal lives here rather than in the caller because
         checking there is a read the switch can outrun: the endpoint sees the
