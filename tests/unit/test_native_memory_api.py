@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cloud_agent import settings
-from cloud_agent.accounts.tokens import new_browser_token, new_session_token
+from cloud_agent.accounts.tokens import new_admin_token, new_browser_token, new_session_token
 from cloud_agent.api import native_memories as native_memories_api
 from cloud_agent.api.deps import get_storage
 from cloud_agent.domain.agent_memory import NativeMemory
@@ -106,6 +106,7 @@ _MINTERS = {
     "amd": lambda: mint_residency_model_token(thread_id="athr_9", residency_generation=2),
     "cals1": new_session_token,
     "browser": new_browser_token,
+    "caat1": new_admin_token,
 }
 
 

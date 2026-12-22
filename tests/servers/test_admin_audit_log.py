@@ -111,14 +111,17 @@ async def test_a_page_is_newest_first_with_a_cursor_to_the_next(audit_api) -> No
 
 @pytest.mark.asyncio
 async def test_people_are_shown_unless_everything_is_asked_for(audit_api) -> None:
-    """Automation, the control plane's policy and self-service stay out by default."""
+    """Automation, the control plane's policy and self-service stay out by default.
+
+    A named admin token an administrator owns is shown with the people.
+    """
     client, trail, _ = audit_api
 
     await client.get("/admin/agent/audit-log", headers=ADMIN)
     await client.get("/admin/agent/audit-log?actors=all", headers=ADMIN)
 
     default, everything = trail.calls
-    assert default["actor_types"] == PEOPLE == ("admin", "break_glass")
+    assert default["actor_types"] == PEOPLE == ("admin", "named_token", "break_glass")
     assert everything["actor_types"] == ()
     assert default["actions"] == everything["actions"] == ()
 
@@ -186,6 +189,36 @@ async def test_an_entry_names_who_acted_on_whom(audit_api) -> None:
     assert entry["subject_deleted"] is True
     assert entry["subject_erased"] is False
     assert entry["reason"] == "lab member"
+    assert entry["actor_token"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_named_token_entry_names_the_token_and_its_owner(audit_api) -> None:
+    """A token's row says which token acted and which administrator owns it."""
+    client, trail, _ = audit_api
+    trail.rows = [
+        _row(
+            4,
+            actor_id="token:atk_01KQ",
+            actor_type="named_token",
+            actor_label="ada",
+            actor_token_name="deploy-bot",
+            actor_token_owner_id="u-1",
+        ),
+        _row(3, actor_id="token:atk_gone", actor_type="named_token", actor_label=None),
+    ]
+
+    named, lost = (await client.get("/admin/agent/audit-log", headers=ADMIN)).json()["entries"]
+
+    assert named["actor_type"] == "named_token"
+    assert named["actor_account_id"] is None
+    assert named["actor_label"] == "ada"
+    assert named["actor_token"] == {
+        "id": "atk_01KQ",
+        "name": "deploy-bot",
+        "owner_account_id": "u-1",
+    }
+    assert lost["actor_token"] == {"id": "atk_gone", "name": None, "owner_account_id": None}
 
 
 @pytest.mark.asyncio

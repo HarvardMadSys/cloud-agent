@@ -15,6 +15,8 @@ vi.mock('@/lib/api/adminSettings', () => ({
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { AccountEntry } from '@/lib/api/accounts';
+import { lookupAccounts } from '@/lib/api/accountLookup';
 import type { AdminAuditLogEntry, AdminAuditLogResponse } from '@/lib/api/admin';
 import type { AgentAccessApi } from '@/lib/api/session';
 import { inTimeZone } from '@/test/timeZone';
@@ -79,6 +81,9 @@ function entry(id: number, over: Partial<AdminAuditLogEntry> = {}): AdminAuditLo
     ...over,
   };
 }
+
+/** A row about a server named for these tests. */
+const ON_GPU_NODE = { target_id: 'gpu-node-a', details: { host: 'gpu-node-a' } };
 
 function page(
   entries: AdminAuditLogEntry[],
@@ -236,6 +241,82 @@ describe('admin Audit log', () => {
       '/admin/audit?target_type=host&target_id=rtx6000b',
     );
     expect(screen.getByText(/"host": "rtx6000b"/)).toBeInTheDocument();
+  });
+
+  it('names a named admin token and its owner, and links to the owner', async () => {
+    vi.mocked(lookupAccounts).mockResolvedValueOnce({
+      accounts: [{ id: '01KQGM0E6VEG598F', email: 'ada@example.edu' } as AccountEntry],
+    });
+    list.mockResolvedValue(
+      page([
+        entry(2, {
+          ...ON_GPU_NODE,
+          actor_id: 'token:atk_01KQ',
+          actor_type: 'named_token',
+          actor_account_id: null,
+          actor_label: 'ada',
+          actor_token: { id: 'atk_01KQ', name: 'deploy-bot', owner_account_id: '01KQGM0E6VEG598F' },
+        }),
+      ]),
+    );
+    render(<AdminAuditLogPage />);
+    const row = await screen.findByRole('button', { name: /Paused new work on gpu-node-a/ });
+    const item = screen.getByRole('listitem');
+    expect(item).toHaveTextContent(/^Admin token · deploy-bot · owned by/);
+    // The owner is named as every admin page names an account, with its card.
+    const owner = await within(item).findByRole('link', { name: 'ada@example.edu' });
+    expect(owner).toHaveAttribute('href', '/admin/users/01KQGM0E6VEG598F');
+
+    fireEvent.click(row);
+
+    expect(screen.getByText('token:atk_01KQ')).toBeInTheDocument();
+    expect(item).toHaveTextContent(/Admin token · deploy-bot · owned by/);
+    expect(within(item).getAllByRole('link', { name: 'ada@example.edu' })).toHaveLength(2);
+  });
+
+  it("keeps a named token's recorded owner when the account cannot be read", async () => {
+    list.mockResolvedValue(
+      page([
+        entry(2, {
+          ...ON_GPU_NODE,
+          actor_id: 'token:atk_01KQ',
+          actor_type: 'named_token',
+          actor_account_id: null,
+          actor_label: 'ada',
+          actor_deleted: true,
+          actor_token: { id: 'atk_01KQ', name: 'deploy-bot', owner_account_id: '01KQGM0E6VEG598F' },
+        }),
+      ]),
+    );
+    render(<AdminAuditLogPage />);
+    await screen.findByRole('button', { name: /Paused new work on gpu-node-a/ });
+    const item = screen.getByRole('listitem');
+    expect(within(item).getByText('deploy-bot')).toBeInTheDocument();
+    expect(within(item).getByText('ada')).toBeInTheDocument();
+    expect(within(item).getByText('…EG598F')).toBeInTheDocument();
+  });
+
+  it('warns that no person is attached to the shared recovery token', async () => {
+    list.mockResolvedValue(
+      page([
+        entry(1, {
+          ...ON_GPU_NODE,
+          actor_id: 'admin-token',
+          actor_type: 'break_glass',
+          actor_account_id: null,
+          actor_label: null,
+        }),
+      ]),
+    );
+    render(<AdminAuditLogPage />);
+    const row = await screen.findByRole('button', { name: /Paused new work on gpu-node-a/ });
+    const item = screen.getByRole('listitem');
+    expect(within(item).getByText('Shared recovery token')).toBeInTheDocument();
+    expect(within(item).getByText('No person attached')).toBeInTheDocument();
+
+    fireEvent.click(row);
+
+    expect(screen.getByText(/No person is attached to this action/)).toBeInTheDocument();
   });
 
   describe('in New York', () => {

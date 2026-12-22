@@ -243,6 +243,15 @@ encryption keys and sandbox manager credential, and logs a one-time setup code
 only when the deployment sets `ADMIN_TOKEN`, goes through the ordinary
 administrator API and audit trail, and keeps the token only in page memory.
 
+`ADMIN_TOKEN` belongs to no person, so the Audit log can only say that the
+shared recovery token acted. Give automation a named admin token instead
+(**Admin → Settings → Admin tokens**), which has an owner, a scope and an
+expiry ([Admin tokens](local-accounts.md#admin-tokens)). Every use of
+`ADMIN_TOKEN` is recorded, once per client per hour, and sent to the
+alert webhook when one is set. A client is its address, and behind a proxy or
+a tunnel its address and `User-Agent`
+([The shared recovery token](local-accounts.md#the-shared-recovery-token)).
+
 `AGENT_SETTINGS_ENCRYPTION_KEY` is the settings root key on both listeners; back
 it up apart from the database. Changing the root key needs the stored settings
 re-encrypted and a coordinated listener rollout; replacing the environment value
@@ -940,15 +949,21 @@ build an audited route.
 did what, to whom, with what result, newest first, paged by `before` (the oldest
 `id` of the previous page). Each action is declared once in
 `cloud_agent/domain/audit.py`, with a `category` (`accounts`, `settings`,
-`servers`, `sandboxes`, `measurements`, `sensitive_access`, `access_control`),
+`servers`, `sandboxes`, `measurements`, `sensitive_access`, `access_control`,
+`admin_access`),
 its target (`target_type`, `target_id`) and the user it affected
 (`target_user_id`).
 
-- **Who acted** (`actor_type`, derived from `actor_id`): `admin`, `break_glass`
+- **Who acted** (`actor_type`, derived from `actor_id`): `admin`,
+  `named_token` (a [named admin token](local-accounts.md#admin-tokens),
+  `token:<token id>`, shown with its name and owner), `break_glass`
   (`ADMIN_TOKEN`, first-run setup, the bootstrap command), `service`, `system`,
-  `user` or `anonymous`. The page shows `admin` and `break_glass` unless asked
-  for everything (`actors=all`), one account's history included; break-glass
-  access is always shown, in red.
+  `user` or `anonymous`. The page shows `admin`, `named_token` and
+  `break_glass` unless asked for everything (`actors=all`), one account's
+  history included; break-glass access is always shown, in red, and the shared
+  `ADMIN_TOKEN` with the warning that no person is attached. Its uses are
+  recorded as `agent.admin_token.shared_use`, at most once per client per
+  hour ([The shared recovery token](local-accounts.md#the-shared-recovery-token)).
 - **Names** are kept as they were when the row was written. The page names
   the acting and the affected account as every admin page names an account
   ([Local accounts](local-accounts.md)), from the account as it is now; one
@@ -965,7 +980,8 @@ its target (`target_type`, `target_id`) and the user it affected
 - **Filters.** `user=<account id>` shows everything about an account, and
   `target_type=` with `target_id=` everything about one host, sandbox or server
   operation. `action=` keeps one exact action; `actor=` matches text in the
-  actor's id or recorded name, `target=` in the target's type, id or name or
+  actor's id or recorded name or a named admin token's name, `target=` in the
+  target's type, id or name or
   the affected account's id or name, and `q=` in any of them, the action, the
   caller's address, the reason or the details; each case-insensitively, with
   `%` and `_` taken literally. `since=` and `until=` bound `created_at` (from,

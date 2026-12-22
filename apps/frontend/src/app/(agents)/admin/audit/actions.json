@@ -390,6 +390,21 @@
     "kind": "change"
   },
   {
+    "action": "agent.admin_token.create",
+    "category": "admin_access",
+    "kind": "change"
+  },
+  {
+    "action": "agent.admin_token.revoke",
+    "category": "admin_access",
+    "kind": "change"
+  },
+  {
+    "action": "agent.admin_token.shared_use",
+    "category": "admin_access",
+    "kind": "access"
+  },
+  {
     "action": "agent.profiling.start",
     "category": "measurements",
     "kind": "change"

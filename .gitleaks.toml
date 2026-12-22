@@ -8,7 +8,8 @@
 # in a later commit.
 # tests/unit/test_no_committed_credentials.py complements the default rules by
 # scanning every tracked file for credential formats this project and its
-# gateway issue but gitleaks may not know, including hyi- and ajt. tokens.
+# gateway issue but gitleaks may not know, including hyi-, ajt. and caat1.
+# (named admin) tokens.
 #
 # The source repo learned this layout the hard way: a wholesale exemption on
 # docs paths hid a live key for months. Never add a directory-wide exemption

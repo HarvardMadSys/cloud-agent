@@ -16,7 +16,9 @@ Two kinds arrive at this module:
   a server-side row in this database carried in an ``HttpOnly`` cookie or as
   a bearer of the session's own shape. Agent permissions are read from the
   account on every protected request. The admin door is the deployment's
-  ``ADMIN_TOKEN`` or a session whose account currently holds ``agent.admin``.
+  ``ADMIN_TOKEN``, a named admin token on the routes its scope allows
+  (:mod:`cloud_agent.api.admin_token_access`), or a session whose account
+  currently holds ``agent.admin``.
 
 **Every decision below fails closed.** An unset secret, an unreadable account
 store, an unconfigured store: each is a refusal, never a pass. That is the one
@@ -40,6 +42,7 @@ from cloud_agent.accounts.directory import (
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api.client_address import EDGE, forwarded_address, is_local
 from cloud_agent.api.errors import AgentConfigurationError, typed_error
+from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting, setting_env
 from cloud_agent.source_control.source_control_runtime import (
@@ -410,17 +413,26 @@ async def verify_admin_access(
     owners: Any = Depends(get_owner_directory),
     storage: Any = Depends(get_storage),
 ) -> str:
-    """Authenticate an infrastructure token or a current Agent administrator.
+    """Authenticate the recovery token, a named admin token or a current Agent administrator.
 
-    ``ADMIN_TOKEN`` is the operator's recovery door. A browser session needs
-    its account's current ``agent.admin`` for reads and writes alike.
+    ``ADMIN_TOKEN`` is the operator's recovery door, and every use of it is
+    recorded. A named admin token (``caat1.``) acts as ``token:<id>`` on the
+    routes its scope allows, while its owner is an administrator. A browser
+    session needs its account's current ``agent.admin`` for reads and writes
+    alike.
     """
+    from cloud_agent.accounts.tokens import looks_like_admin_token
+    from cloud_agent.api import admin_token_access
+
     presented = bearer_token(authorization)
     configured = (os.environ.get(ENV_ADMIN_TOKEN) or "").strip()
     # Bytes, not text: ``compare_digest`` raises on a non-ASCII ``str``, and a
     # header value is whatever latin-1 the caller sent. A refusal, not a 500.
     if configured and presented and hmac.compare_digest(presented.encode(), configured.encode()):
-        return "admin-token"
+        await admin_token_access.note_shared_token_use(request, storage)
+        return SHARED_ADMIN_TOKEN_ACTOR
+    if looks_like_admin_token(presented):
+        return await admin_token_access.admit_named_token(request, presented, owners, storage)
     return await _local_admin(request, authorization, owners, storage)
 
 

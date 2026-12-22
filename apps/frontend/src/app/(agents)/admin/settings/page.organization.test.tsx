@@ -167,6 +167,7 @@ describe('settings categories', () => {
       'Sandbox',
       'Agent versions',
       'Operations',
+      'Admin tokens',
     ]);
     // No groups within it, and no links that repeat the admin navigation. The
     // navigation names it, once, so screen readers do not read the name twice.

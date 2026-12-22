@@ -9,6 +9,7 @@ handed any object with the right shape.
 from __future__ import annotations
 
 from cloud_agent.ports.accounts import LocalAccountRepository, OwnerWorkTermination
+from cloud_agent.ports.admin_tokens import AdminTokenRepository
 from cloud_agent.ports.agent_memory import AgentMemoryRepository
 from cloud_agent.ports.attachments import AttachmentRepository
 from cloud_agent.ports.attempt_commands import AttemptCommands
@@ -62,6 +63,7 @@ from cloud_agent.ports.user_profile import UserProfileRepository
 from cloud_agent.ports.web_search import WebSearchAdmission, WebSearchRepository
 
 __all__ = [
+    "AdminTokenRepository",
     "AgentMemoryRepository",
     "AttachmentRepository",
     "AttemptCommands",

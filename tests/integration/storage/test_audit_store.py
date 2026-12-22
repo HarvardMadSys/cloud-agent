@@ -173,6 +173,7 @@ async def test_exact_actions_filter_the_read(
     ("actor_id", "actor_type"),
     [
         ("admin:01KQ", "admin"),
+        ("token:atk_01KQ", "named_token"),
         ("self:01M6", "user"),
         ("anonymous", "anonymous"),
         ("admin-token", "break_glass"),

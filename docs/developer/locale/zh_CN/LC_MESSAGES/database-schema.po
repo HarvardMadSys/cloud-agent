@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 22:12+0000\n"
+"POT-Creation-Date: 2026-12-21 23:31+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -918,8 +918,9 @@ msgid ""
 "conversation's archive and delete take it along."
 msgstr ""
 "某个所有者的一个对话：仓库（临时工作区没有仓库）、标题、execution profile "
-"和环境绑定，归档、置顶和删除的时间戳，目标和待发送消息队列的状态，以及最近一次活动的时间，两个部分索引按对话列表的顺序收录它。侧聊记下它旁边的那个对话（`side_chat_of`，在"
-" `0160_side_chat_threads.py` 中加入）；所有者的列表不列出侧聊，那个对话归档或删除时，侧聊也随之归档或删除。"
+"和环境绑定，归档、置顶和删除的时间戳，目标和待发送消息队列的状态，以及最近一次活动的时间，两个部分索引按对话列表的顺序收录它。"
+"侧聊记下它旁边的那个对话（`side_chat_of`，在 `0160_side_chat_threads.py` "
+"中加入）；所有者的列表不列出侧聊，那个对话归档或删除时，侧聊也随之归档或删除。"
 
 #: ../developer/database-schema.md
 msgid "`baseline/conversations.py`"
@@ -2015,9 +2016,7 @@ msgid ""
 "what the administrator says about each listed model in the composer "
 "(`model_notes`, added in `0159_provided_model_notes.py`). The key never "
 "reaches a sandbox."
-msgstr ""
-"部署提供的模型的一个连接：部署自己的端点和密钥，每个获准使用的所有者都可以通过模型中继使用其中的模型；还有管理员在输入框中对每个列出的模型所写的说明（`model_notes`，在"
-" `0159_provided_model_notes.py` 中添加）。密钥永远不会进入沙箱。"
+msgstr "部署提供的模型的一个连接：部署自己的端点和密钥，每个获准使用的所有者都可以通过模型中继使用其中的模型；还有管理员在输入框中对每个列出的模型所写的说明（`model_notes`，在 `0159_provided_model_notes.py` 中添加）。密钥永远不会进入沙箱。"
 
 #: ../developer/database-schema.md
 msgid "`agent_operator_connection_residencies`"
@@ -2156,7 +2155,9 @@ msgstr ""
 msgid ""
 "One administrative or account action: who did it, to what, with what "
 "outcome and reason, naming everything as it was at the time. Append-only."
-msgstr "一次管理操作或账号操作：谁做的、对什么做的、结果和原因，所有名称都按当时的样子记录。只允许追加。"
+" The kind of actor is derived from who did it; a named admin token's is "
+"`named_token`, since `0163_admin_tokens.py`."
+msgstr "一次管理操作或账号操作：谁做的、对什么做的、结果和原因，所有名称都按当时的样子记录。只允许追加。操作者类型由操作者推导；自 `0163_admin_tokens.py` 起，具名管理令牌的类型是 `named_token`。"
 
 #: ../developer/database-schema.md
 msgid "`agent_admin_audit_outcomes`"
@@ -2177,6 +2178,24 @@ msgid ""
 "One audit write that failed, counted for the Audit log's warning. The "
 "change it was recording still committed."
 msgstr "一次失败的审计写入，计入 Audit log 页面的警告。它要记录的那项变更仍然已经提交。"
+
+#: ../developer/database-schema.md
+msgid "`agent_admin_tokens`"
+msgstr "`agent_admin_tokens`"
+
+#: ../developer/database-schema.md
+msgid ""
+"One named admin token for automation that calls the admin API: its name, "
+"purpose, owner, scope and expiry, who created and revoked it, and when "
+"and from where it was last used. Only the keyed hash of its secret is "
+"kept, with an 8-byte fingerprint of the key that hash was made with, so a"
+" token made before `AGENT_LOCAL_SESSION_SECRET` was rotated is listed as "
+"ended. Revoked and expired tokens stay."
+msgstr "一个供调用管理 API 的自动化程序使用的具名管理令牌：它的名称、用途、所有者、范围和到期时间，谁创建和撤销了它，以及最近一次使用的时间和来源。只保存其密钥的带密钥哈希，以及生成该哈希所用密钥的 8 字节指纹，因此在 `AGENT_LOCAL_SESSION_SECRET` 轮换之前创建的令牌会被列为已结束。已撤销和已过期的令牌保留。"
+
+#: ../developer/database-schema.md
+msgid "`0163_admin_tokens.py`"
+msgstr "`0163_admin_tokens.py`"
 
 #: ../developer/database-schema.md
 msgid "`agent_admin_sandbox_inventory_snapshots`"
@@ -2352,10 +2371,4 @@ msgid ""
 msgstr ""
 "在[升级说明](upgrade-notes.md)中记下这次改动，并运行 `make test-db-"
 "local`（[数据库测试](development.md#database-tests)）。"
-
-#~ msgid ""
-#~ "Whether memory is on for one owner"
-#~ " in one scope, `''` standing for "
-#~ "all projects. No row means on."
-#~ msgstr "某个所有者在某个作用范围内是否开启记忆，`''` 表示全部项目。没有对应行即为开启。"
 

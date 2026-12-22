@@ -65,8 +65,10 @@ asked, and no account ID leaves the service.
 | `agent.admin` | The account is approved and marked administrator | Administration, including runner-host APIs; requires `agent.use` |
 
 `ADMIN_TOKEN` also authorizes administration and the recovery settings page,
-even before any administrator account exists. Host and worker credentials,
-attempt lease fences and ownership checks are separate controls.
+even before any administrator account exists. A named admin token authorizes
+the admin routes its scope allows ([Admin tokens](#admin-tokens)). Host and
+worker credentials, attempt lease fences and ownership checks are separate
+controls.
 
 A decision grants access only when it is well formed: its permissions are
 unique and recognized, `agent.admin` comes with `agent.use`, and it is for the
@@ -111,6 +113,134 @@ Code: [`accounts/agent_access.py`](../../apps/backend/cloud_agent/accounts/agent
 [`accounts/directory.py`](../../apps/backend/cloud_agent/accounts/directory.py),
 [`api/deps.py`](../../apps/backend/cloud_agent/api/deps.py) and
 [`api/session.py`](../../apps/backend/cloud_agent/api/session.py).
+
+## Admin tokens
+
+The admin API (`/admin/agent/*` and `/v1/admin/*`) admits three credentials:
+
+- **An administrator's session.** The Audit log names the administrator.
+- **A named admin token**, for automation such as a deployment holding the host
+  fence, a job that adds and removes servers, or a monitor that reads the pool.
+  The Audit log names it as `Admin token · <name> · owned by <owner>`, and
+  links to the owner.
+- **The deployment's `ADMIN_TOKEN`**, the operator's recovery access. It
+  belongs to no person: the Audit log names it **Shared recovery token**, with
+  the warning **No person attached**.
+
+### Named tokens
+
+An administrator creates one in **Admin → Settings → Admin tokens** with a
+name, a purpose, a scope and an expiry, and owns it. The secret is shown once,
+with a copy button; the database keeps only its HMAC, keyed from
+`AGENT_LOCAL_SESSION_SECRET` as sessions are, so rotating that secret ends
+every named token as it ends every session. A token is `caat1.` followed by 43
+URL-safe characters (256 random bits), and the committed-credentials test and
+memory redaction recognize the prefix.
+
+- **Name**: up to 64 letters, digits, `.`, `_` and `-`, starting with a letter
+  or digit, so the Audit log can show it as it is. Unique among unrevoked
+  tokens, ignoring case: an expired token keeps its name until it is revoked.
+- **Expiry**: required. 90 days unless the creator chooses (7, 30, 180 days or
+  a year); at most 365 days, which the database also enforces.
+- **Owner**: the administrator who created it. With `ADMIN_TOKEN`, which
+  belongs to no account, the request names the owner
+  (`owner_account_id`), who must be an administrator.
+
+A token is refused, with a typed error, when it is revoked (401
+`admin_token_revoked`), expired (401 `admin_token_expired`), outside its scope
+(403 `admin_token_scope`), or while its owner is not an administrator (403
+`admin_token_owner_not_admin`; a suspended, deleted or erased owner counts).
+Revoking is immediate and final, and is recorded. Revoked and expired tokens
+stay listed, marked, so a name in the Audit log can always be looked up. Each
+token records when and from which address it was last used, written at most
+once a minute per address.
+
+After `AGENT_LOCAL_SESSION_SECRET` is rotated, a token made before no longer
+matches its stored hash, so its requests are refused as an unknown token (401).
+Each token also keeps a fingerprint of the key its hash was made with: 8 bytes
+of an HMAC of a fixed label under that key, which reveals nothing of the key.
+The list compares it with the current key and reports a token made under
+another one as `key_rotated`, which Settings shows as **Ended: the session
+secret was rotated**, with Revoke as its only action. Revoking it frees its
+name for a new token.
+
+What a named token does is recorded with the actor `token:<token id>`
+(`actor_type` `named_token`), and the row's actor name is the owner's.
+Creating and revoking a token are recorded as `agent.admin_token.create` and
+`agent.admin_token.revoke`, under the **Admin access** filter. A named token's
+reads are not recorded, as no administrator's reads are; its last use is.
+
+Each of those two rows is written in the same transaction as the change. Most
+audited actions commit without their row when it cannot be written and count
+the failure; these do not. When the row cannot be written, the token is not
+created or not revoked, and the request fails with 500
+`admin_token_audit_failed`.
+
+### Scopes
+
+The rule is in one place, [`domain/admin_tokens.py`](../../apps/backend/cloud_agent/domain/admin_tokens.py),
+and names routes by method and path template;
+`tests/unit/test_admin_token_scopes.py` checks that every route it names is
+served behind the admin gate.
+
+Every scope reads (`GET`, `HEAD`) any admin route except these families, which
+no named token reaches with any method:
+
+| Path prefix | Why |
+| --- | --- |
+| `/v1/admin/accounts` | Account administration: approve, reject, revoke, suspend, restore, close, erase, administrator and team changes, notes, sign-in events, sign-up domains, what an action would reach and the accounts linked at an issuer |
+| `/v1/admin/account-mail` | Mail to accounts |
+| `/admin/agent/admin-tokens` | The tokens themselves |
+| `/admin/agent/pgadmin` | pgAdmin opens the database as its owner |
+| `/admin/agent/conversations`, `/admin/agent/sandboxes/{sandbox_id}/trajectory` | What people wrote |
+
+The writes each scope allows:
+
+| Scope | Writes |
+| --- | --- |
+| `read` | None |
+| `deploy` | `POST /admin/agent/runner-hosts/{host}/drain` and `/undrain`: the [deployment fence](deployment-reliability.md) |
+| `servers` | Those two, and `POST /admin/agent/runner-hosts/enroll-token`, `PUT /admin/agent/runner-hosts/active`, `PUT /admin/agent/runner-hosts/{host}/slots`, `POST /admin/agent/runner-hosts/{host}/remove`, `DELETE /admin/agent/runner-hosts/{host}`, `POST /admin/agent/servers`, `POST /admin/agent/servers/check`, `DELETE /admin/agent/servers/{allocation_id}`, `POST /admin/agent/compute-allocations/import`, `POST /admin/agent/compute-allocations/{allocation_id}/extend`, `/rotate` and `/retire`, `PATCH /admin/agent/compute-allocations/{allocation_id}/policy`, and `POST /admin/agent/compute-operations/{operation_id}/retry`, `/cancel`, `/resolve` and `/confirm-absent` |
+
+Every other write needs an administrator's session or `ADMIN_TOKEN`: settings,
+server and sandbox settings, cloud accounts and SSH keys, sandboxes,
+measurements, provided models, the GitHub App, agent versions, the database
+browser's queries and backups.
+
+### The shared recovery token
+
+`ADMIN_TOKEN` keeps working everywhere it did. Each write it makes records its
+own audit row, as before, with the actor `admin-token`. Each use of it is also
+recorded as `agent.admin_token.shared_use`, with the method and route of the
+first request: at most one row per client per hour, so a script that polls
+cannot flood the trail. The check and the write hold a lock on the client in
+the database, so two control planes record one row; each process also
+remembers the clients it recorded, so a polling script does not reach the
+database on every request. A use that cannot be recorded never fails its
+request: it is logged as `admin_token_shared_use_unrecorded` with its address,
+method and route, and the next request tries again.
+
+A client is the address the control plane trusts for the request: the
+`X-Forwarded-For` the shipped edge wrote, or any proxy's with
+`AGENT_TRUST_PROXY_HEADERS` on, and otherwise the socket peer. A loopback,
+private or link-local address, such as a proxy's or a tunnel's, is no one
+client's own, and neither is a request without an address. There the client
+is the address and a hash of the request's `User-Agent`, which the row's
+details carry as `user_agent_hash`, so a second holder of the token behind the
+same proxy is recorded when it sends another `User-Agent`. Clients behind one
+proxy that send the same `User-Agent` share one row an hour. Only reads are
+coalesced: each write still records its own row and is alerted.
+
+Each such row, and each write made with the token, is logged as
+`admin_token_shared_use` and sent to the alert webhook
+(`AGENT_ALERT_WEBHOOK_URL`) when one is set, as the event
+`admin_token_shared_use` with the address, method and route. Delivery runs in
+the background, and a failed delivery is logged as
+`admin_token_alert_delivery_failed` without the webhook's own words.
+
+Code: [`api/admin_token_access.py`](../../apps/backend/cloud_agent/api/admin_token_access.py),
+[`api/admin_tokens.py`](../../apps/backend/cloud_agent/api/admin_tokens.py) and
+[`storage/repositories/admin_tokens.py`](../../apps/backend/cloud_agent/storage/repositories/admin_tokens.py).
 
 ## Enabling it
 
@@ -510,6 +640,7 @@ repeating a password or token.
 | `GET /v1/admin/accounts/{id}/credentials` | [What the account has connected](#what-an-account-has-connected), read-only and without any secret; 404 `not_found` for an id no account has |
 | `GET`/`POST /v1/admin/accounts/signup-domains`, `DELETE /v1/admin/accounts/signup-domains/{domain}`, `DELETE /v1/admin/accounts/login-events` | The signup domain list; purging sign-in events |
 | `/v1/admin/account-mail` | [Mail to accounts](#mail-to-accounts): `POST /preview`, `POST /test`, create, list, detail and cancel |
+| `GET`/`POST /admin/agent/admin-tokens`, `POST /admin/agent/admin-tokens/{id}/revoke` | [Admin tokens](#admin-tokens): list, create (`{name, purpose, scope, expires_in_days?, owner_account_id?}`, 201 with the `secret`, 409 `admin_token_name_taken` or `admin_token_owner_not_admin`) and revoke; 500 `admin_token_audit_failed` changes nothing. An administrator's session or `ADMIN_TOKEN` only |
 
 Mail links carry their token in the URL fragment (`/verify-email#token=…`,
 `/reset-password#token=…`), which a browser never sends to a server, so it

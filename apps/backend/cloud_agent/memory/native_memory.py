@@ -28,7 +28,7 @@ import hashlib
 import re
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.accounts.tokens import SESSION_PREFIX
+from cloud_agent.accounts.tokens import ADMIN_TOKEN_PREFIX, SESSION_PREFIX
 from cloud_agent.domain.agent_memory import NativeMemory
 from cloud_agent.domain.user_text import CREDENTIAL, normalize_text
 from cloud_agent.memory.agent_memory import memory_key, normalize_memory
@@ -43,13 +43,14 @@ if TYPE_CHECKING:
 IMPORT_RECORD_LIMIT = 512
 
 #: A credential this deployment mints: a worker, host or residency credential
-#: (``ajt.``, ``aht.``, ``amr.``, ``agh.``, ``amd.``) or a session (``cals1.``),
-#: spelled from the prefixes their minters use.
+#: (``ajt.``, ``aht.``, ``amr.``, ``agh.``, ``amd.``), a session (``cals1.``)
+#: or a named admin token (``caat1.``), spelled from the prefixes their
+#: minters use.
 PLATFORM_CREDENTIAL = re.compile(
     r"(?<![A-Za-z0-9])(?:"
     + "|".join(
         re.escape(prefix.rstrip(".") + ".")
-        for prefix in (*MINTED_CREDENTIAL_PREFIXES, SESSION_PREFIX)
+        for prefix in (*MINTED_CREDENTIAL_PREFIXES, SESSION_PREFIX, ADMIN_TOKEN_PREFIX)
     )
     + r")[A-Za-z0-9_-]{16,}"
 )

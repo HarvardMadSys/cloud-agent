@@ -23,6 +23,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from cloud_agent.storage.repositories import (
+    PostgresAdminTokenRepository,
     PostgresAgentMemoryRepository,
     PostgresAttachmentRepository,
     PostgresAttemptCommands,
@@ -92,6 +93,7 @@ if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.ports import (
+        AdminTokenRepository,
         AgentMemoryRepository,
         AttachmentRepository,
         AttemptCommands,
@@ -169,8 +171,7 @@ class Storage:
             PostgresEnvironmentSnapshotRepository(pool, wakes)
         )
         self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
-        self.audit: AuditRepository = PostgresAuditRepository(pool)
-        self.audit_log: AuditLogQueries = PostgresAuditLogRepository(pool)
+        self._admin_access(pool)
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
         self.conversation_commands: ConversationCommands = PostgresConversationCommands(pool)
         self.conversation_queries: ConversationQueries = PostgresConversationQueries(pool)
@@ -222,6 +223,12 @@ class Storage:
         #: Accounts and the work ended with them.
         self.local_accounts: LocalAccountRepository = PostgresLocalAccountRepository(pool)
         self.owner_work: OwnerWorkTermination = PostgresOwnerWorkRepository(pool)
+
+    def _admin_access(self, pool: asyncpg.Pool) -> None:
+        """The admin audit trail, and the named admin tokens whose actions it records."""
+        self.audit: AuditRepository = PostgresAuditRepository(pool)
+        self.audit_log: AuditLogQueries = PostgresAuditLogRepository(pool)
+        self.admin_tokens: AdminTokenRepository = PostgresAdminTokenRepository(pool)
 
     def _subscriptions(self, pool: asyncpg.Pool) -> None:
         """What owners' own vendor sign-ins keep: their logins, and the models they offer."""

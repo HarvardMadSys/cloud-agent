@@ -135,6 +135,15 @@ const DESCRIPTIONS = new Map<string, ReactNode>([
     applicationCategoryTab('Operations'),
     'Logging, alerts, database tools, the deployment’s signing and encryption keys, and tuning.',
   ],
+  [
+    'admin-tokens',
+    <>
+      Named tokens for automation that calls the admin API. Each belongs to an administrator, is
+      limited to a scope and expires, and the Audit log names it with its owner. The
+      deployment&apos;s <code>ADMIN_TOKEN</code> stays the recovery access: it belongs to no person,
+      and each use of it is recorded and alerted.
+    </>,
+  ],
 ]);
 
 /**

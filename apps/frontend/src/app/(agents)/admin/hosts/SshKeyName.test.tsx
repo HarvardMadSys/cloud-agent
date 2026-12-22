@@ -58,10 +58,10 @@ describe('a named SSH key', () => {
         })}
       />,
     );
-    expect(container).toHaveTextContent('Added 2h ago by Admin token');
-    expect(screen.getByText('Admin token')).toHaveAttribute(
+    expect(container).toHaveTextContent('Added 2h ago by Shared recovery token');
+    expect(screen.getByText('Shared recovery token')).toHaveAttribute(
       'title',
-      'Access that belongs to no account',
+      "The deployment's ADMIN_TOKEN, which belongs to no person",
     );
 
     rerender(

@@ -134,9 +134,12 @@ async def test_a_failed_read_of_who_added_a_key_leaves_the_saved_key_saved(compu
     ]
     assert list(repo.connections) == [key["id"]]
     assert repo.first_actions.await_count == 2
-    assert [record.getMessage() for record in caplog.records] == [
-        "compute_connection_added_by_read_failed"
-    ] * 2
+    # The compute routes' own warnings: the recovery token's use is logged too.
+    assert [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "cloud_agent.api.admin_compute"
+    ] == ["compute_connection_added_by_read_failed"] * 2
 
 
 async def test_each_made_key_is_new(compute_api):

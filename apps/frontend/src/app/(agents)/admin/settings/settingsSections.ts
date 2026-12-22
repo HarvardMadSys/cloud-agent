@@ -15,10 +15,11 @@ const category = applicationCategoryTab;
 
 /**
  * The settings sections in the order the navigation lists them: the workspace,
- * what its agents use, the servers they run on, then the deployment's own
- * operation. Servers come in the order they are set up: Compute first. A tab
- * not listed here, such as a category the registry adds later, follows them
- * all, in the order it came.
+ * what its agents use, the servers they run on, the deployment's own
+ * operation, then the tokens automation reaches the admin API with. Servers
+ * come in the order they are set up: Compute first. A tab not listed here,
+ * such as a category the registry adds later, follows them all, in the order
+ * it came.
  */
 const SECTION_ORDER = [
   category('General'),
@@ -32,6 +33,7 @@ const SECTION_ORDER = [
   'sandbox',
   'versions',
   category('Operations'),
+  'admin-tokens',
 ];
 
 function rank({ id }: SettingsTab): number {

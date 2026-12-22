@@ -3,11 +3,12 @@
 What is recorded, and how each action is filed, is declared once in
 :mod:`cloud_agent.domain.audit`. This route answers "who did what, to whom,
 with what result": newest first, a page at a time, by default only what
-people did — an administrator's session or break-glass access — and on request
-everything, the automation, the control plane's own policy and accounts
-changing themselves included. It narrows to one filter, one affected user or
-one target, one action, a stretch of time, and text in who acted, what was
-acted on or anywhere in the row; the page's export reads the same pages.
+people did — an administrator's session, a named admin token an administrator
+owns, or break-glass access — and on request everything, the automation, the
+control plane's own policy and accounts changing themselves included. It
+narrows to one filter, one affected user or one target, one action, a stretch
+of time, and text in who acted, what was acted on or anywhere in the row; the
+page's export reads the same pages.
 """
 
 from __future__ import annotations
@@ -23,10 +24,16 @@ from cloud_agent.domain.audit import (
     AuditCategory,
     actions_in,
     actor_account_id,
+    actor_token_id,
     audit_action,
 )
 from cloud_agent.ports import AuditLogQueries  # noqa: TC001 — FastAPI resolves this at runtime.
-from cloud_agent.schemas import AdminAuditLogEntry, AdminAuditLogResponse, AuditWriteFailures
+from cloud_agent.schemas import (
+    AdminAuditLogEntry,
+    AdminAuditLogResponse,
+    AuditActorToken,
+    AuditWriteFailures,
+)
 
 #: The most entries one page may ask for.
 MAX_PAGE = 100
@@ -74,6 +81,17 @@ def _instant(value: datetime | None) -> datetime | None:
     return value.replace(tzinfo=UTC)
 
 
+def _actor_token(row: dict[str, Any]) -> AuditActorToken | None:
+    token_id = actor_token_id(row.get("actor_id"))
+    if token_id is None:
+        return None
+    return AuditActorToken(
+        id=token_id,
+        name=row.get("actor_token_name"),
+        owner_account_id=row.get("actor_token_owner_id"),
+    )
+
+
 def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
     details = row.get("details")
     details = details if isinstance(details, dict) else None
@@ -89,6 +107,7 @@ def _entry(row: dict[str, Any]) -> AdminAuditLogEntry:
         actor_label=row.get("actor_label"),
         actor_deleted=bool(row.get("actor_deleted")),
         actor_erased=bool(row.get("actor_erased")),
+        actor_token=_actor_token(row),
         admin_ip=row["admin_ip"],
         target_user_id=row.get("target_user_id"),
         subject_label=row.get("subject_label"),
@@ -114,8 +133,9 @@ async def list_admin_audit_log(
     actors: Literal["people", "all"] = Query(
         "people",
         description=(
-            "``people``: administrators' sessions and break-glass access. ``all`` adds "
-            "services, the control plane's own policy and accounts changing themselves."
+            "``people``: administrators' sessions, their named admin tokens and break-glass "
+            "access. ``all`` adds services, the control plane's own policy and accounts "
+            "changing themselves."
         ),
     ),
     user: str | None = Query(

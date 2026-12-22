@@ -177,3 +177,19 @@ export function computeApiMock() {
     getComputeAutomaticSetup: unanswered(),
   };
 }
+
+/**
+ * The admin tokens API as the Settings page tests mock it: no token yet. The
+ * Admin tokens section has its own tests.
+ */
+export function tokensMock() {
+  return {
+    listAdminTokens: vi.fn(async () => ({
+      tokens: [],
+      default_expiry_days: 90,
+      max_expiry_days: 365,
+    })),
+    createAdminToken: vi.fn(),
+    revokeAdminToken: vi.fn(),
+  };
+}

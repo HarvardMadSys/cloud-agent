@@ -46,7 +46,9 @@ replayed.
 
 The orchestrator can read the pool and hold the fence through the admin API
 (`GET /admin/agent/runner-hosts`, `POST …/<host>/drain` and `…/undrain`), which
-needs `ADMIN_TOKEN`. On the control-plane machine it can instead run the same
+needs a [named admin token](local-accounts.md#admin-tokens) with the `deploy`
+scope, or `ADMIN_TOKEN`, every use of which is recorded and alerted. On the
+control-plane machine it can instead run the same
 operations in the control-plane container, which already holds the database
 credential, so the deployment needs no static administrator credential:
 

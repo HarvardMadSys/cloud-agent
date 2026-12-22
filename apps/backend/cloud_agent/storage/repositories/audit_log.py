@@ -1,7 +1,8 @@
 """Postgres implementation of the admin audit trail's read port.
 
 Serves the admin Audit log page, and who added each compute account and SSH
-key. Rows are written by
+key. A row a named admin token wrote is read with the token's name and owner.
+Rows are written by
 :func:`cloud_agent.storage._sql.admin_audit.insert_audit_row`.
 
 A ``requested`` row's final result comes from one of two places: the result a
@@ -40,28 +41,33 @@ SELECT l.id, l.action, l.actor_id, l.actor_type, l.actor_label, l.admin_ip,
        COALESCE(actor.status = 'deleted', FALSE) AS actor_deleted,
        COALESCE(actor.erased_at IS NOT NULL, FALSE) AS actor_erased,
        COALESCE(subject.status = 'deleted', FALSE) AS subject_deleted,
-       COALESCE(subject.erased_at IS NOT NULL, FALSE) AS subject_erased
+       COALESCE(subject.erased_at IS NOT NULL, FALSE) AS subject_erased,
+       tok.name AS actor_token_name, tok.owner_account_id AS actor_token_owner_id
 FROM agent_admin_audit_log l
 LEFT JOIN agent_admin_audit_outcomes r ON r.event_id = l.id
 LEFT JOIN agent_compute_operations o
        ON l.outcome = 'requested' AND starts_with(l.action, 'agent.compute.')
       AND o.id = l.correlation_id
+LEFT JOIN agent_admin_tokens tok
+       ON starts_with(l.actor_id, 'token:') AND tok.id = substr(l.actor_id, 7)
 LEFT JOIN agent_local_accounts actor ON actor.id = CASE
        WHEN starts_with(l.actor_id, 'admin:') THEN substr(l.actor_id, 7)
        WHEN starts_with(l.actor_id, 'self:') THEN substr(l.actor_id, 6)
+       WHEN starts_with(l.actor_id, 'token:') THEN tok.owner_account_id
      END
 LEFT JOIN agent_local_accounts subject ON subject.id = l.target_user_id
 """
 
 #: Where each text filter looks, joined by spaces as the page shows them: the
-#: target reads "host rtx6000b". ``concat_ws`` skips a column that is NULL.
-_ACTOR_TEXT = "concat_ws(' ', l.actor_id, l.actor_label)"
+#: target reads "host rtx6000b". ``concat_ws`` skips a column that is NULL. A
+#: named admin token is also found by its name.
+_ACTOR_TEXT = "concat_ws(' ', l.actor_id, l.actor_label, tok.name)"
 _TARGET_TEXT = (
     "concat_ws(' ', l.target_type, l.target_id, l.target_label, l.target_user_id, l.subject_label)"
 )
 _ANY_TEXT = (
-    "concat_ws(' ', l.action, l.actor_id, l.actor_label, l.admin_ip, l.target_type, l.target_id,"
-    " l.target_label, l.target_user_id, l.subject_label, l.reason, l.details::text)"
+    "concat_ws(' ', l.action, l.actor_id, l.actor_label, tok.name, l.admin_ip, l.target_type,"
+    " l.target_id, l.target_label, l.target_user_id, l.subject_label, l.reason, l.details::text)"
 )
 
 
