@@ -12,10 +12,12 @@ identical on a chart and mean opposite things.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -523,6 +525,155 @@ def test_a_successful_child_returns_its_stdout() -> None:
     )
     assert result.status is CommandStatus.OK
     assert result.stdout.strip() == '{"id": "abc"}'
+
+
+@pytest.fixture
+def children(monkeypatch) -> list[subprocess.Popen[bytes]]:
+    """Every child the bounded runner starts, so a test can see it was reaped."""
+    started: list[subprocess.Popen[bytes]] = []
+    popen = subprocess.Popen
+
+    def recording(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
+        child = popen(*args, **kwargs)
+        started.append(child)
+        return child
+
+    monkeypatch.setattr(subprocess, "Popen", recording)
+    return started
+
+
+def _assert_killed_and_closed(child: subprocess.Popen[bytes]) -> None:
+    assert child.returncode is not None
+    assert child.stdout is not None
+    assert child.stdout.closed
+    assert child.stderr is not None
+    assert child.stderr.closed
+
+
+@pytest.mark.parametrize(
+    ("write", "status"),
+    [
+        pytest.param("sys.stdout.write('x' * 5000)", CommandStatus.OUTPUT_LIMIT, id="stdout"),
+        pytest.param("sys.stdout.write('\\n' * 50)", CommandStatus.LINE_LIMIT, id="lines"),
+        pytest.param("sys.stderr.write('x' * 5000)", CommandStatus.UNAVAILABLE, id="stderr"),
+    ],
+)
+def test_a_child_over_a_ceiling_is_killed_without_waiting_for_the_deadline(
+    children: list[subprocess.Popen[bytes]], write: str, status: CommandStatus
+) -> None:
+    started = time.monotonic()
+    result = run_bounded_command(
+        _python(
+            f"import sys, time\n{write}\nsys.stdout.flush()\nsys.stderr.flush()\ntime.sleep(60)"
+        ),
+        timeout_s=30.0,
+        max_stdout_bytes=4096,
+        max_stderr_bytes=4096,
+        max_lines=10,
+    )
+    assert result == CommandResult(status=status)
+    assert time.monotonic() - started < 25.0
+    _assert_killed_and_closed(children[0])
+
+
+def test_output_exactly_at_every_ceiling_is_accepted(
+    children: list[subprocess.Popen[bytes]],
+) -> None:
+    result = run_bounded_command(
+        _python("import sys\nsys.stdout.write('a\\nb\\n')\nsys.stderr.write('warn')"),
+        timeout_s=30.0,
+        max_stdout_bytes=4,
+        max_stderr_bytes=4,
+        max_lines=2,
+    )
+    assert result == CommandResult(status=CommandStatus.OK, stdout="a\nb\n", stderr="warn")
+    assert children[0].returncode == 0
+
+
+def test_a_failing_child_is_unavailable_and_keeps_only_its_stderr(
+    children: list[subprocess.Popen[bytes]],
+) -> None:
+    result = run_bounded_command(
+        _python("import sys\nprint('partial')\nprint(' no daemon ', file=sys.stderr)\nsys.exit(3)"),
+        timeout_s=30.0,
+        max_stdout_bytes=1024,
+        max_stderr_bytes=1024,
+        max_lines=10,
+    )
+    assert result == CommandResult(status=CommandStatus.UNAVAILABLE, stderr="no daemon")
+    assert children[0].returncode == 3
+    _assert_killed_and_closed(children[0])
+
+
+def test_a_child_that_closes_its_pipes_and_runs_on_is_killed_at_the_deadline(
+    children: list[subprocess.Popen[bytes]],
+) -> None:
+    started = time.monotonic()
+    result = run_bounded_command(
+        _python(
+            "import os, time\nos.write(2, b'closing')\nos.close(1)\nos.close(2)\ntime.sleep(60)"
+        ),
+        timeout_s=2.0,
+        max_stdout_bytes=1024,
+        max_stderr_bytes=1024,
+        max_lines=10,
+    )
+    assert result == CommandResult(status=CommandStatus.TIMEOUT, stderr="closing")
+    assert time.monotonic() - started < 25.0
+    _assert_killed_and_closed(children[0])
+
+
+def _is_running(pid: int) -> bool:
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    return stat.rpartition(")")[2].split()[0] not in {"Z", "X"}
+
+
+def test_a_timed_out_childs_own_children_are_killed_with_it(
+    children: list[subprocess.Popen[bytes]],
+) -> None:
+    """The grandchild holds the pipes open after its parent has exited."""
+    result = run_bounded_command(
+        _python(
+            "import subprocess, sys\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            "print(child.pid, file=sys.stderr, flush=True)"
+        ),
+        timeout_s=2.0,
+        max_stdout_bytes=1024,
+        max_stderr_bytes=1024,
+        max_lines=10,
+    )
+    assert result.status is CommandStatus.TIMEOUT
+    _assert_killed_and_closed(children[0])
+    grandchild = int(result.stderr)
+    give_up = time.monotonic() + 10.0
+    while _is_running(grandchild) and time.monotonic() < give_up:
+        time.sleep(0.01)
+    assert not _is_running(grandchild)
+
+
+def test_a_pipe_that_cannot_be_read_counts_as_finished(
+    monkeypatch, children: list[subprocess.Popen[bytes]]
+) -> None:
+    read = os.read
+
+    def failing_stdout(fd: int, size: int) -> bytes:
+        if children and children[0].stdout is not None and fd == children[0].stdout.fileno():
+            raise OSError("read failed")
+        return read(fd, size)
+
+    monkeypatch.setattr(os, "read", failing_stdout)
+    result = run_bounded_command(
+        _python("import sys\nprint('lost')\nprint('kept', file=sys.stderr)"),
+        timeout_s=30.0,
+        max_stdout_bytes=1024,
+        max_stderr_bytes=1024,
+        max_lines=10,
+    )
+    assert result == CommandResult(status=CommandStatus.OK, stderr="kept")
 
 
 # ── The loop itself ───────────────────────────────────────────────────
