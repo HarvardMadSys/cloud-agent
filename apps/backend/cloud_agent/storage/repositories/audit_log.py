@@ -14,8 +14,9 @@ the page can say how long it has gone without one.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
+from cloud_agent.ports.audit_log import AuditLogQueries
 from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
@@ -77,13 +78,14 @@ def _contains(text: str) -> str:
     return f"%{escaped}%"
 
 
-class PostgresAuditLogRepository:
+class PostgresAuditLogRepository(AuditLogQueries):
     """The admin audit trail, read back newest first for the Audit log page."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     async def list_admin_actions(
         self,
         *,
@@ -100,7 +102,6 @@ class PostgresAuditLogRepository:
         before_id: int | None = None,
         limit: int,
     ) -> list[dict[str, Any]]:
-        """Return up to ``limit`` audit rows, newest first (see the port)."""
         conditions: list[str] = []
         args: list[Any] = []
 
@@ -139,10 +140,10 @@ class PostgresAuditLogRepository:
             )
         return [{**dict(row), "details": load_json(row["details"])} for row in rows]
 
+    @override
     async def first_actions(
         self, *, action: str, target_type: str, target_ids: Sequence[str]
     ) -> dict[str, dict[str, Any]]:
-        """Return the oldest row of ``action`` on each target, by target id (see the port)."""
         if not target_ids:
             return {}
         async with self._pool.acquire() as conn:
@@ -158,8 +159,8 @@ class PostgresAuditLogRepository:
             first.setdefault(row["target_id"], {**dict(row), "details": load_json(row["details"])})
         return first
 
+    @override
     async def write_failures_since(self, since: datetime) -> tuple[int, datetime | None]:
-        """How many audit writes failed since ``since``, and when the latest did."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT count(*) AS failures, max(created_at) AS latest "

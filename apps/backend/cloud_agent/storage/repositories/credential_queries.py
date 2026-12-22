@@ -6,8 +6,9 @@ which the GitHub relay's caller fence reads too.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
+from cloud_agent.ports.credential_queries import CredentialQueries
 from cloud_agent.storage._sql.fences import (
     CURRENT_RUNNING_ATTEMPT,
     LIVE_ATTEMPT,
@@ -26,25 +27,17 @@ if TYPE_CHECKING:
     from cloud_agent.ports.credential_queries import AttemptFence
 
 
-class PostgresCredentialQueries:
+class PostgresCredentialQueries(CredentialQueries):
     """Resolving the model credential an attempt runs with."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     async def resolve_residency_attempt(
         self, *, thread_id: str, residency_generation: int
     ) -> dict[str, Any] | None:
-        """Name the attempt a resident process is serving right now.
-
-        The membership is the residency's record: its generation and lease say
-        whether the process that holds the credential is still the chat's, and
-        its ``active_attempt_id`` is the turn admitted to it. That attempt must
-        be its job's current one and run on the membership's own host, so a
-        credential copied out of one sandbox cannot speak for a turn the chat
-        runs anywhere else.
-        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -58,18 +51,16 @@ class PostgresCredentialQueries:
             )
         return dict(row) if row is not None else None
 
+    @override
     async def live_mcp_connections(
         self, attempts: Collection[AttemptFence]
     ) -> dict[AttemptFence, set[int]]:
-        """Name, in one read, the MCP connections each attempt may still hold a session to.
-
-        The same fence and bindings as :meth:`resolve_model_credential` with
-        no residency, whose residency predicate is then true, joined for every
-        attempt at once. The reaper kept a binding only while it was enabled,
-        its connection not deleted, its job owner's own and not disabled, and
-        so does this read (:data:`LIVE_RELAY_BINDING`); the owner and status
-        columns it compares are NOT NULL, so SQL's comparisons are Python's.
-        """
+        # The same fence and bindings as resolve_model_credential with no
+        # residency, whose residency predicate is then true, joined for every
+        # attempt at once. The reaper kept a binding only while it was enabled,
+        # its connection not deleted, its job owner's own and not disabled, and
+        # so does this read (LIVE_RELAY_BINDING); the owner and status columns it
+        # compares are NOT NULL, so SQL's comparisons are Python's.
         if not attempts:
             return {}
         job_ids, attempt_ids, generations = (list(column) for column in zip(*attempts, strict=True))
@@ -97,6 +88,7 @@ class PostgresCredentialQueries:
             live.setdefault(attempt, set()).add(row["connection_id"])
         return live
 
+    @override
     async def resolve_model_credential(
         self,
         *,
@@ -105,35 +97,6 @@ class PostgresCredentialQueries:
         lease_generation: int,
         residency_generation: int | None = None,
     ) -> dict[str, Any] | None:
-        """Resolve Agent-owned job metadata for the MCP relay's live fence.
-
-        Return the job's owner, model and MCP binding scope only while its
-        current attempt has a live lease, its job is running and has not been
-        asked to stop, and the machine it runs on is still enrolled. The relay
-        uses that owner to resolve stored MCP connections and checks the
-        admitted binding before forwarding a request.
-
-        The last two are what make Stop and host removal take effect here.
-        Neither changes the attempt's lease or the job's state at once — a
-        stopped turn settles on the lease it holds, and a removed machine's
-        worker tokens still verify — so without them the relay would keep
-        serving tools to a turn its owner had stopped, or to a machine that
-        was taken out of the pool, until the lease ran out.
-
-        Only Agent-owned execution and connection state participates. The
-        model connection's key reaches a member through its claim and
-        residency, not through this MCP lookup.
-
-        The bindings are read fresh on every call rather than carried on the
-        job, so narrowing a session takes effect on its next tool call instead
-        of at its next turn.
-
-        Disabled bindings are filtered out here rather than refused later. A
-        binding turned off with no capabilities selected would otherwise be
-        handed to the runner as a server whose every call fails, and the model
-        would spend its budget discovering that one tool at a time instead of
-        being offered nothing at all.
-        """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""

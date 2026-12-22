@@ -35,9 +35,17 @@ class CredentialQueries(Protocol):
         this exact attempt. Revalidation must never move a request to a later turn.
 
         Return the job's owner, model and MCP binding scope only while its
-        current attempt has a live lease and the job is running and not stopped.
-        The relay uses that owner to resolve stored MCP connections and checks
-        the admitted binding before forwarding a request.
+        current attempt has a live lease, its job is running and has not been
+        asked to stop, and the machine it runs on is still enrolled. The relay
+        uses that owner to resolve stored MCP connections and checks the
+        admitted binding before forwarding a request.
+
+        The last two are what make Stop and host removal take effect here.
+        Neither changes the attempt's lease or the job's state at once — a
+        stopped turn settles on the lease it holds, and a removed machine's
+        worker tokens still verify — so without them the relay would keep
+        serving tools to a turn its owner had stopped, or to a machine that
+        was taken out of the pool, until the lease ran out.
 
         Only Agent-owned execution and connection state participates. The
         model connection's key reaches a member through its claim and
@@ -80,10 +88,11 @@ class CredentialQueries(Protocol):
 
         Return ``{"job_id", "attempt_id", "lease_generation"}`` only while
         ``residency_generation`` is the chat's current, unexpired residency and
-        the chat's running turn was admitted to that same membership on the
-        residency's host. ``None`` between turns, after a rotation, release or
-        expiry, and for a deleted chat. The caller still applies
-        :meth:`resolve_model_credential` to the answer, which owns Stop, the
-        lease and host removal.
+        the chat's running turn, its job's current attempt, was admitted to
+        that same membership on the residency's host. So a credential copied
+        out of one sandbox cannot speak for a turn the chat runs anywhere else.
+        ``None`` between turns, after a rotation, release or expiry, and for a
+        deleted chat. The caller still applies :meth:`resolve_model_credential`
+        to the answer, which owns Stop, the lease and host removal.
         """
         ...

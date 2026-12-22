@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.cursors import encode_cursor
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState, sql_list
+from cloud_agent.ports.owner_usage import OwnerUsageQueries
 from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.usage.owner_usage import (
@@ -239,26 +240,21 @@ def _reading(
     )
 
 
-class PostgresOwnerUsageRepository:
+class PostgresOwnerUsageRepository(OwnerUsageQueries):
     """One owner's containers and their use; nothing is written."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Share the existing pool."""
         self._pool = pool
 
+    @override
     async def containers(
         self, user_id: str, *, cursor: OwnerContainerCursor | None, limit: int
     ) -> OwnerContainerList:
-        """A page of the owner's containers, with counts and sums over all of them.
-
-        One repeatable-read snapshot, so the counts, the current sums and the
-        page describe the same moment.
-
-        Planned for the owner every time (``CUSTOM_PLANS_SQL``): the generic
-        plans went through every conversation of the owner's for each
-        container, and with 10,000 conversations a page took 1 s instead of
-        0.18 s.
-        """
+        # Planned for the owner every time (``CUSTOM_PLANS_SQL``): the generic
+        # plans went through every conversation of the owner's for each
+        # container, and with 10,000 conversations a page took 1 s instead of
+        # 0.18 s.
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
@@ -349,10 +345,10 @@ class PostgresOwnerUsageRepository:
             next_cursor=next_cursor,
         )
 
+    @override
     async def resource_history(
         self, user_id: str, *, buckets: list[tuple[datetime, datetime]]
     ) -> OwnerResourceHistory:
-        """Running time from lifecycle events, and measured use from daily totals."""
         if not buckets:
             raise ValueError("A history needs at least one day.")
         since, until = buckets[0][0], buckets[-1][1]
@@ -407,7 +403,7 @@ class PostgresOwnerUsageRepository:
             days=result_days,
         )
 
+    @override
     async def first_record_at(self, user_id: str) -> datetime | None:
-        """When the owner's earliest retained run or container was created."""
         async with self._pool.acquire() as conn:
             return await conn.fetchval(_FIRST_RECORD_SQL, user_id)

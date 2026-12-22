@@ -12,8 +12,9 @@ just made in a chat's Terminal is heard for the owner's own job
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
+from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.subscription_logins import REMEMBERED_COPIES, forget_sql
@@ -89,14 +90,14 @@ async def _keep_copy(
     return "kept"
 
 
-class PostgresSubscriptionLoginRepository:
+class PostgresSubscriptionLoginRepository(SubscriptionLoginRepository):
     """Kept sign-ins in ``agent_subscription_logins``."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
 
+    @override
     async def kept_login(self, *, user_id: str, runtime: str) -> dict[str, Any] | None:
-        """The owner's row for ``runtime``, or ``None`` when nothing was ever kept for them."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT login_ciphertext, login_digest, updated_at "
@@ -106,6 +107,7 @@ class PostgresSubscriptionLoginRepository:
             )
         return None if row is None else dict(row)
 
+    @override
     async def keep_login(
         self,
         *,
@@ -117,7 +119,6 @@ class PostgresSubscriptionLoginRepository:
         digest: str,
         base_digest: str | None,
     ) -> KeepOutcome:
-        """Store a chat's login for its job's owner, from the base the host names."""
         async with self._pool.acquire() as conn, conn.transaction():
             # The attempt share-locked: a supersession or finish, which
             # updates its row, waits for the write below or is seen here.
@@ -152,6 +153,7 @@ class PostgresSubscriptionLoginRepository:
                 base_digest=base_digest,
             )
 
+    @override
     async def keep_owner_login(
         self,
         *,
@@ -161,7 +163,6 @@ class PostgresSubscriptionLoginRepository:
         ciphertext: str,
         digest: str,
     ) -> KeepOutcome:
-        """Store a sign-in the owner just made in their job's chat, as a new one."""
         async with self._pool.acquire() as conn, conn.transaction():
             job = await conn.fetchrow(
                 """
@@ -186,8 +187,8 @@ class PostgresSubscriptionLoginRepository:
                 base_digest=None,
             )
 
+    @override
     async def list_kept_logins(self, *, user_id: str) -> list[dict[str, Any]]:
-        """Each agent the owner has a kept sign-in to, by ``runtime``, with ``updated_at``."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT runtime, updated_at FROM agent_subscription_logins "
@@ -196,8 +197,8 @@ class PostgresSubscriptionLoginRepository:
             )
         return [dict(row) for row in rows]
 
+    @override
     async def forget_login(self, *, user_id: str, runtime: str) -> bool:
-        """Forget the owner's kept sign-in, leaving its tombstone; ``False`` when none was kept."""
         async with self._pool.acquire() as conn:
             # The copy goes; its SHA-256 is remembered, so the same file
             # given again by a chat changes nothing.
