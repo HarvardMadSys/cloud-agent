@@ -366,6 +366,7 @@ export function TrajectoryView({
           results={{ jobs, outputs, onOpenFile }}
           isOpen={folds.isOpen}
           onToggle={toggle}
+          groups={planView.groups}
           liveKey={planView.liveKey}
           narrowed={narrowed}
           selectedKey={selectedKey}

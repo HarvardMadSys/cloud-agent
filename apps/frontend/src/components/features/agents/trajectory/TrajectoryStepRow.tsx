@@ -126,6 +126,11 @@ export function TurnHeader({
   );
 }
 
+/** What surrounds a row: the guide line of an open group of calls, and the fade outside an interval. */
+function frameTone(grouped: boolean, range?: 'inside' | 'outside'): string {
+  return `${grouped ? 'ml-[15px] border-l border-border' : ''} ${range === 'outside' ? 'opacity-25' : ''}`;
+}
+
 /** Whose step it is, as a badge, with its steer and delegation marks and its label. */
 function StepName({ step }: { step: TrajectoryStep }) {
   const t = useT();
@@ -169,6 +174,7 @@ export function TrajectoryStepRow({
   range,
   running,
   wrap = false,
+  grouped = false,
   onSelect,
 }: {
   row: TrajectoryRow;
@@ -182,13 +188,19 @@ export function TrajectoryStepRow({
   running?: { startedAt?: string };
   /** A run's prompt above its to-dos: up to three lines of it, not one. */
   wrap?: boolean;
+  /** One of an open group of repeated calls, under the group's line. */
+  grouped?: boolean;
   onSelect: (key: string) => void;
 }) {
   const t = useT();
   const { step } = row;
   const reading = stepReading(step);
   return (
-    <div data-timeline-focus={range} className={range === 'outside' ? 'opacity-25' : undefined}>
+    <div
+      data-timeline-focus={range}
+      data-grouped={grouped || undefined}
+      className={frameTone(grouped, range)}
+    >
       <button
         type="button"
         data-step-key={step.key}

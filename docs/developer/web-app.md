@@ -1263,6 +1263,16 @@ also at the end of the list (`toggledBy` in `useTrajectoryScroll.ts`).
 [`trajectory-plan.spec.ts`](../../apps/frontend/e2e/trajectory-plan.spec.ts)
 checks in a browser that the list keeps its place.
 
+Three or more calls of one tool in a row, made by one message, are a group
+(`callGroups.ts`): one line with the tool's name, how many calls, how many
+failed and how long they took. Its calls are rows under it once it is open. A
+group starts folded, unless one of its calls failed or has not ended, or a
+live run is on it. It opens the way a section does, when anything reaches a
+step in it (`useCallGroups.ts`). Calls of different to-dos, turns or messages
+are never one group, and a search or a filter lists its matches as rows.
+[`call-groups.spec.ts`](../../apps/frontend/e2e/call-groups.spec.ts) checks
+the group's line and its rows in a browser.
+
 ### Finding steps in the Trajectory
 
 Chips above the step list keep only the **Errors** steps or the steps of one
@@ -1281,9 +1291,9 @@ matches close together share these rows. The counts and the keys below go by the
 matches only. Turning the chip off or clearing the search keeps the selected
 step where it was on screen, or, with none selected, the row at the top.
 
-The list's badges use the same names for
-the user's, the assistant's and the tools' steps; a step on **Other** keeps
-the badge of what recorded it, such as **runtime** or **workspace**. The lane
+The list's role labels use the same names for
+the user's and the assistant's steps, and a tool's step is named by its tool; a step on **Other** keeps
+the label of what recorded it, such as **Runtime** or **Workspace**. The lane
 chips count every step once, so they add up to the step count. A failed step's row has a red left edge and a light red tint. When the
 step open in the inspector does not match the chip, the inspector says so and
 offers **Show all steps**, as it does for the search.

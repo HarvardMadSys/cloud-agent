@@ -116,6 +116,8 @@ export const trajectoryEn = {
   // A to-do's steps under one header. The unnamed one's words were not recorded.
   'trajectory.section.unnamed': 'To-do {id}',
   'trajectory.section.failed': '{count} failed',
+  // Calls of one tool in a row, by one message, folded under one line.
+  'trajectory.group.calls': '{count} calls',
   // With a search or filter on: the section's steps that match it.
   'trajectory.section.matching': '{count} of {total} steps',
   // Beside To-dos, above the checklist below a run's prompt.

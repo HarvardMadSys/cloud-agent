@@ -322,7 +322,7 @@ export function stepKeyOf(key: string): string {
   return key.startsWith(SECTION) ? key.slice(SECTION.length) : key;
 }
 
-export function failedCount({ steps }: TodoSection): number {
+export function failedCount({ steps }: Pick<TodoSection, 'steps'>): number {
   return steps.filter((step) => step.status === 'failed').length;
 }
 
@@ -330,7 +330,7 @@ export function failedCount({ steps }: TodoSection): number {
  * How long the section took: from its first step's recorded start to its last
  * recorded end. Null when the records do not carry both.
  */
-export function sectionDuration({ steps }: TodoSection): number | null {
+export function sectionDuration({ steps }: Pick<TodoSection, 'steps'>): number | null {
   const start = Date.parse(steps[0].timing.startedAt ?? steps[0].at ?? '');
   const ends = steps
     .map((step) => Date.parse(step.timing.finishedAt ?? step.at ?? ''))
