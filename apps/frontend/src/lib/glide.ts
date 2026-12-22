@@ -1,7 +1,7 @@
 'use client';
 
 import { Component, type ReactNode, type RefObject } from 'react';
-import { inertCopy, isInertCopy } from '@/lib/exitGhost';
+import { copySize, inertCopy, isInertCopy } from '@/lib/exitGhost';
 import {
   fadeAllowed,
   motionAllowed,
@@ -240,7 +240,7 @@ function drawn(element: Element): boolean {
 }
 
 function copyable(element: Element): boolean {
-  return element.querySelectorAll('*').length <= MOST_NODES;
+  return copySize(element) <= MOST_NODES;
 }
 
 function* ancestors(element: Element, top: Element) {

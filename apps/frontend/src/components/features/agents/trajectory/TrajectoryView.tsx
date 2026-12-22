@@ -4,7 +4,7 @@
 // inspect. Runtime records are reachable per turn through Run details; unknown events remain
 // visible.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import type { AgentJobApi } from '@/lib/api/agents';
@@ -24,7 +24,6 @@ import {
   withContext,
   type StepFilter,
 } from './trajectoryNavigation';
-import { useStickyHeight } from './useStickyHeight';
 import { useTrajectoryKeys, type TrajectoryKeyTargets } from './useTrajectoryKeys';
 import { TrajectoryOverviewCard } from './TrajectoryOverviewCard';
 import { TrajectoryList, type RunResults } from './TrajectoryList';
@@ -122,7 +121,6 @@ export function TrajectoryView({
   const [compressed, setCompressed] = useState(false);
   const [range, setRange] = useState<DomainRange | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
-  const [toolbarRef, toolbarHeight] = useStickyHeight();
   const searchRef = useRef<HTMLInputElement>(null);
   const steps = useMemo(() => executionSteps(allSteps), [allSteps]);
   const visible = useMemo(
@@ -276,14 +274,8 @@ export function TrajectoryView({
   }
 
   return (
-    <section
-      ref={scroll.sectionRef}
-      aria-label={t('trajectory.region')}
-      className="space-y-1.5"
-      style={{ '--trajectory-header': `${toolbarHeight ?? 320}px` } as CSSProperties}
-    >
+    <section ref={scroll.sectionRef} aria-label={t('trajectory.region')} className="space-y-1.5">
       <div
-        ref={toolbarRef}
         className="sticky top-0 z-10 space-y-1.5 pb-1.5"
         data-trajectory-header=""
         data-testid="trajectory-overview-toolbar"
@@ -374,7 +366,7 @@ export function TrajectoryView({
           />
           {planView.dividerAfter ? divider : null}
           {visible.length === 0 ? (
-            <p data-list-note="" className="px-3 py-6 text-center text-[12px] text-secondary">
+            <p data-list-row="" className="px-3 py-6 text-center text-[12px] text-secondary">
               {emptyListNote(t, { total: steps.length, subagentFilter, query })}
             </p>
           ) : null}

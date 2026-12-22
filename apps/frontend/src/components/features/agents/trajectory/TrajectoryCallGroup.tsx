@@ -33,11 +33,12 @@ export function CallGroupHeader({
     <div className={range === 'outside' ? 'opacity-25' : undefined}>
       <button
         type="button"
+        data-list-row=""
         data-call-group={group.key}
         data-timeline-focus={range}
         aria-expanded={open}
         onClick={onToggle}
-        className={`ui-focus-ring flex min-h-8 w-full scroll-mb-52 scroll-mt-[calc(var(--trajectory-header)+0.5rem)] items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors hover:bg-surface-hover ${tone}`}
+        className={`ui-focus-ring flex min-h-8 w-full scroll-mb-52 items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors hover:bg-surface-hover ${tone}`}
       >
         {/* The role column of a step's row, empty as a call's is. */}
         <span aria-hidden="true" className="w-[68px] shrink-0" />

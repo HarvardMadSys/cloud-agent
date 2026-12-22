@@ -43,6 +43,7 @@ export function PlanChecklist({
   const done = tasks.filter((task) => task.status === 'completed').length;
   return (
     <div
+      data-list-row=""
       data-run-checklist=""
       className={`border-b border-gray-100 px-3 py-2 text-[12px] dark:border-white/5 ${tone}`}
     >
@@ -120,6 +121,7 @@ export function RunOutcomeCard({
   return (
     <section
       aria-label={t('trajectory.outcomeCard.region')}
+      data-list-row=""
       data-run-outcome={job.id}
       className={`border-b border-gray-100 px-3 py-2.5 text-[12px] last:border-b-0 dark:border-white/5 ${tone}`}
     >

@@ -68,6 +68,7 @@ function MiniTimeline({ model, onOpen }: { model: TimelineModel; onOpen: () => v
       {lanes.map((lane, row) => (
         <div
           key={lane}
+          data-marks=""
           className="absolute inset-x-0 h-[3px] rounded-full bg-gray-100 dark:bg-white/[0.06]"
           style={{ top: row * 4 + (16 - lanes.length * 4 + 1) / 2 }}
         >

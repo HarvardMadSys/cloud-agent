@@ -515,6 +515,7 @@ export function ExecutionOverview({
           <OverviewGrid ticks={ticks} window={window_} />
           <div
             data-timeline-domain="true"
+            data-marks=""
             data-animate-viewport={animate || undefined}
             className={`absolute inset-y-0 ${
               animate ? 'motion-safe:transition-[left,width] motion-safe:duration-enter' : ''

@@ -43,6 +43,9 @@ const GESTURE_WINDOW_MS = 500;
 /** Keys the browser scrolls a focused region with. */
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
+/** What the list keeps clear of its header when it takes the focus. */
+const PLACED = '[data-step-key], [data-section-key], [data-call-group], [data-turn-job]';
+
 /** The list's step rows and the headers of its to-do sections, in order. */
 interface Rows {
   all: readonly HTMLElement[];
@@ -59,10 +62,18 @@ function rowsOf(section: HTMLElement | null, selectedKey: string | null): Rows {
   return { all, selected: all.find((row) => row.dataset.stepKey === selectedKey) };
 }
 
-/** Scrolls to where `row` is going: the browser would scroll to where a glide draws it. */
+/**
+ * Scrolls to where `row` is going, clear of the list's sticky header: the browser would scroll to
+ * where a glide draws it, and knows nothing of the header. The header's height is given to this row
+ * alone. As a property on the list it was inherited by every element of it, and each time the
+ * overview opened a list of thousands of steps had all of them styled again.
+ */
 function scrollToRow(row: HTMLElement) {
   if (glideShift(row) !== 0) finishGlides();
+  const header = row.closest('section')?.querySelector<HTMLElement>('[data-trajectory-header]');
+  if (header) row.style.scrollMarginTop = `calc(${header.offsetHeight}px + 0.5rem)`;
   row.scrollIntoView?.({ block: 'nearest' });
+  row.style.scrollMarginTop = '';
 }
 
 function endOf(scroller: HTMLElement): ListEnd {
@@ -426,6 +437,14 @@ export function useTrajectoryScroll({
       const offset = placeOf(node).top - headerBottom(section, scroller);
       toggled.current = { node, offset, at: performance.now() };
     };
+    // Tab scrolls to a row by itself, and may leave it under the header.
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const row = target?.closest<HTMLElement>(PLACED);
+      // A press that moved its own row away would not be a click on it.
+      if (!row || !target?.matches(':focus-visible')) return;
+      if (placeOf(row).top < headerBottom(section, scroller)) scrollToRow(row);
+    };
     const onPointerDown = (event: PointerEvent) => {
       // A press on the scrollbar lands on the scroller itself.
       if (event.target === scroller) noteGesture();
@@ -443,6 +462,7 @@ export function useTrajectoryScroll({
     scroller.addEventListener('pointerdown', onPointerDown);
     scroller.addEventListener('keydown', onKeyDown);
     section.addEventListener('click', onClick);
+    section.addEventListener('focusin', onFocusIn);
     return () => {
       scroller.removeEventListener('scroll', onScroll);
       scroller.removeEventListener('wheel', noteGesture);
@@ -451,6 +471,7 @@ export function useTrajectoryScroll({
       scroller.removeEventListener('pointerdown', onPointerDown);
       scroller.removeEventListener('keydown', onKeyDown);
       section.removeEventListener('click', onClick);
+      section.removeEventListener('focusin', onFocusIn);
     };
   }, [section, look, noteMoved]);
 

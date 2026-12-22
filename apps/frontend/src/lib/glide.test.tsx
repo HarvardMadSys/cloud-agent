@@ -118,6 +118,23 @@ describe('glideAround', () => {
     expect(copy.querySelector('[data-block-key]')).toBeNull();
   });
 
+  it('fades out a chart of thousands of marks as a copy with a few hundred', () => {
+    const box = page();
+    const card = document.getElementById('row')!;
+    const marks = '<button data-step-key="s" style="left: 1%"></button>'.repeat(5000);
+    card.innerHTML = `<h2>Overview</h2><div data-marks="">${marks}</div>`;
+    glideAround(box, { closing: [card] });
+    card.remove();
+    tops.set('after', 20);
+    layOut();
+    const ghost = document.querySelector('[data-exit-ghost]')!;
+    expect(ghost.querySelector('h2')).not.toBeNull();
+    const drawn = ghost.querySelectorAll('button').length;
+    expect(drawn).toBeGreaterThan(300);
+    expect(drawn).toBeLessThanOrEqual(400);
+    expect(ghost.querySelector('[data-step-key]')).toBeNull();
+  });
+
   it('draws two changes made before either is painted as one, from what was on screen', () => {
     const box = page();
     glideAround(box);

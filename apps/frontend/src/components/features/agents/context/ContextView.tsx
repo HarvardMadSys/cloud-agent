@@ -18,7 +18,7 @@ import { ContextDashboard } from './dashboard/ContextDashboard';
 import { useThreadStats } from '../conversation/useThreadStats';
 import { LedgerUsage, useRunUsage } from '../conversation/LedgerUsage';
 import type { OpenPoint, OpenTurn } from './ContextSections';
-import { useLateSections } from './lateContent';
+import { useLateLine, useLateSections } from './lateContent';
 import { useThreadContextData } from './threadContextData';
 
 /**
@@ -42,7 +42,6 @@ export function ContextView({
 }) {
   const { key, view, missing, error, retry } = useThreadContextData();
   const { stats, status: statsStatus } = useThreadStats(job);
-  const runUsage = useRunUsage();
   const [selection, setSelection] = useState<{ key: string; index: number } | null>(null);
   const trendRef = useRef<HTMLDivElement>(null);
   const sections = useLateSections<HTMLDivElement>(view !== null);
@@ -67,7 +66,7 @@ export function ContextView({
         job={job}
         conversationKey={key}
         view={view}
-        runUsage={runUsage ? <LedgerUsage usage={runUsage} turnNo={job.turnNo} /> : null}
+        runUsage={<RunUsageLine turnNo={job.turnNo} />}
         stats={stats}
         statsStatus={statsStatus}
         nowMs={nowMs}
@@ -103,6 +102,16 @@ export function ContextView({
           onOpenTurn={onOpenTurn}
         />
       </Diagnostics>
+    </div>
+  );
+}
+
+/** The run's own usage, once it is read. Without any, it takes no place in the grid. */
+function RunUsageLine({ turnNo }: { turnNo: number | undefined }) {
+  const line = useLateLine<HTMLDivElement>();
+  return (
+    <div ref={line} className="empty:hidden">
+      <LedgerUsage usage={useRunUsage()} turnNo={turnNo} />
     </div>
   );
 }

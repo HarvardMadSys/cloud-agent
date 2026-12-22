@@ -18,6 +18,7 @@ const IDENTITY = [
   // What names a row of the transcript or the step list to the code that finds
   // and places rows.
   'data-block-key',
+  'data-list-row',
   'data-turn-key',
   'data-step-key',
   'data-section-key',
@@ -56,11 +57,44 @@ export interface GhostOptions {
 }
 
 /**
+ * On an element whose children are the marks of a chart, each placed by itself.
+ * A long run has thousands in the width of a page, most of them under others,
+ * so a copy that fades has some of them only, evenly taken.
+ */
+const MARKS = '[data-marks]';
+const MOST_MARKS = 400;
+
+function marksIn(element: Element): number {
+  return [element, ...element.querySelectorAll(MARKS)]
+    .filter((node) => node.matches(MARKS))
+    .reduce((sum, node) => sum + node.childElementCount, 0);
+}
+
+/** How many elements a copy of `element` has. */
+export function copySize(element: Element): number {
+  const marks = marksIn(element);
+  return element.querySelectorAll('*').length - marks + Math.min(marks, MOST_MARKS);
+}
+
+/** Clones `node` with one in `every` of its marks. */
+function cloneOf(node: Node, every: number): Node {
+  if (every <= 1 || !(node instanceof Element)) return node.cloneNode(true);
+  const copy = node.cloneNode(false);
+  const thinned = node.matches(MARKS);
+  node.childNodes.forEach((child, at) => {
+    if (!thinned || at % every === 0) copy.appendChild(cloneOf(child, every));
+  });
+  return copy;
+}
+
+/**
  * A copy of `element` to draw while it leaves: it takes no input, has no
  * role, name or id, and is not read out. A copy is never made of a copy.
  */
 export function inertCopy(element: HTMLElement): HTMLElement {
-  const ghost = element.cloneNode(true) as HTMLElement;
+  // An odd step, or a chart whose lanes take turns would lose one of them.
+  const every = Math.ceil(marksIn(element) / MOST_MARKS) | 1;
+  const ghost = cloneOf(element, every) as HTMLElement;
   ghost.setAttribute(GHOST, '');
   ghost.setAttribute('inert', '');
   strip(ghost);

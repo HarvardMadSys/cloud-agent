@@ -146,10 +146,13 @@ function ReportedRates({ stats }: { stats: AgentThreadStatsApi | null }) {
   const { t } = useLocale();
   const hit = stats?.cache_hit_ratio;
   const rate = stats?.output_tokens_per_second;
+  const lateHit = useLateContent<HTMLSpanElement>(typeof hit === 'number');
+  const lateRate = useLateContent<HTMLSpanElement>(typeof rate === 'number');
   return (
     <>
       {typeof hit === 'number' ? (
         <span
+          ref={lateHit}
           className="text-[12px] tabular-nums text-foreground"
           title={t('dashboard.tokens.cacheHitTip')}
         >
@@ -158,6 +161,7 @@ function ReportedRates({ stats }: { stats: AgentThreadStatsApi | null }) {
       ) : null}
       {typeof rate === 'number' ? (
         <span
+          ref={lateRate}
           className="text-[12px] tabular-nums text-foreground"
           title={t('dashboard.tokens.speedTip')}
         >
@@ -245,7 +249,8 @@ export function TokenStats({
   const empty = view.segments.every((segment) => segment.value <= 0);
   return (
     <DashCard title={t('dashboard.tokens.title')} notes={notes} aside={aside}>
-      <div ref={late}>
+      {/* The estimate does not wait for the totals: it is on screen when they come. */}
+      <div ref={basis === 'provider' ? late : undefined}>
         <ShareBar
           segments={view.segments}
           total={empty ? '—' : view.center}

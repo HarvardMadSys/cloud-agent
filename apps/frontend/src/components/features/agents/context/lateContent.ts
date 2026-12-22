@@ -58,6 +58,18 @@ export function useLateContent<T extends HTMLElement>(ready: boolean): RefObject
   return element;
 }
 
+/** For an element that is empty until what it holds is read, by a component that cannot tell. */
+export function useLateLine<T extends HTMLElement>(): RefObject<T> {
+  const element = useRef<T>(null);
+  const seen = useRef<boolean | null>(null);
+  useLayoutEffect(() => {
+    const filled = Boolean(element.current?.firstElementChild);
+    if (filled && seen.current === false && element.current) fadeInLate([element.current]);
+    seen.current = filled || Boolean(seen.current);
+  });
+  return element;
+}
+
 /** Marks a section of the view, for `useLateSections`. */
 export const CONTEXT_SECTION = 'data-context-section';
 

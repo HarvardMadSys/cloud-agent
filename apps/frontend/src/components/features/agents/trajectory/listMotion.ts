@@ -20,18 +20,11 @@ import {
 import { fadeAllowed, motionAllowed } from '@/lib/motion';
 import { headerBottom, scrollerOf } from './listGeometry';
 
-/** Everything the list draws one above the other. */
-const ROWS = [
-  '[data-step-key]',
-  '[data-section-key]',
-  '[data-call-group]',
-  '[data-turn-job]',
-  '[data-run-checklist]',
-  '[data-run-outcome]',
-  '[data-fork-divider]',
-  '[data-live-row]',
-  '[data-list-note]',
-].join(', ');
+/**
+ * On everything the list draws one above the other: steps, headers, notes. One mark for them all,
+ * for it is looked up twice in a press, and a choice of nine would take several times as long.
+ */
+const ROWS = '[data-list-row]';
 
 /** A change laid out later than this after it was noted is not drawn as one. */
 const STALE_MS = 400;
@@ -194,12 +187,13 @@ function togetherBySection(slides: readonly Slide[], fresh: readonly Row[]): Sli
   for (const [section, [first, ...rest]] of sections) {
     const alike = rest.every(({ by }) => Math.abs(by - first.by) < 1);
     const atRest = [first, ...rest].every(({ element }) => ownShift(element) === 0);
-    if (alike && atRest)
-      whole.set(section, {
-        ...(rest.at(-1) ?? first),
-        element: section,
-        by: first.by + ownShift(section),
-      });
+    if (alike && atRest) {
+      // Its own box: it carries its header and the rows out of view along.
+      const shift = ownShift(section);
+      const { top, left, width, height } = section.getBoundingClientRect();
+      const to = { top: top - shift, left, width, height };
+      whole.set(section, { element: section, to, by: first.by + shift });
+    }
   }
   const alone = slides.filter(({ element }) => !whole.has(sectionOf(element) ?? element));
   return [...alone, ...whole.values()];

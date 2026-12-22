@@ -5,7 +5,7 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UI_DURATION_ENTER_MS, UI_DURATION_FAST_MS, UI_STAGGER_MS } from '@/lib/motion';
-import { useLateContent, useLateSections } from './lateContent';
+import { useLateContent, useLateLine, useLateSections } from './lateContent';
 
 /** What was faded in, in order, with its delay and duration. */
 let faded: { id: string; delay: number; duration: number }[] = [];
@@ -77,6 +77,22 @@ describe('content that is read after the view is drawn', () => {
       { id: 'a', delay: 0, duration: UI_DURATION_FAST_MS },
       { id: 'b', delay: 0, duration: UI_DURATION_FAST_MS },
     ]);
+  });
+
+  it('brings in a line that is empty until it is read', async () => {
+    function Line({ words }: { words: string | null }) {
+      return (
+        <div ref={useLateLine<HTMLDivElement>()} id="line">
+          {words === null ? null : <p>{words}</p>}
+        </div>
+      );
+    }
+    await draw(<Line words="there" />);
+    expect(faded).toEqual([]);
+    const redraw = await draw(<Line words={null} />);
+    await redraw(<Line words="read" />);
+    await redraw(<Line words="read again" />);
+    expect(faded).toEqual([{ id: 'line', delay: 0, duration: UI_DURATION_ENTER_MS }]);
   });
 
   it('brings in the sections of a view that was loading, and not those it opens on', async () => {

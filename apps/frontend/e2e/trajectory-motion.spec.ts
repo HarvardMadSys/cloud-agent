@@ -241,6 +241,27 @@ test.describe('the step list', () => {
   });
 });
 
+test('Tab brings a step out from under the header, folded or open', async ({ page, request }) => {
+  await configure(request, { threadEvents: { source: commands() } });
+  await openTrajectory(page);
+  const header = page.locator('[data-trajectory-header]');
+  for (const open of [false, true]) {
+    if (open) {
+      await overview(page, false).click();
+      await expect(ghosts(page)).toHaveCount(0);
+    }
+    await row(page, 'c30').focus();
+    await row(page, 'c30').evaluate((node) => node.scrollIntoView({ block: 'start' }));
+    for (const step of ['c29', 'c28', 'c27', 'c26', 'c25']) {
+      await page.keyboard.press('Shift+Tab');
+      await expect(row(page, step)).toBeFocused();
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      const box = (await header.boundingBox())!;
+      expect(await y(row(page, step))).toBeGreaterThanOrEqual(box.y + box.height);
+    }
+  }
+});
+
 test('a to-do section opens and folds in place, and the sections below move whole', async ({
   page,
   request,
@@ -331,7 +352,8 @@ test('opening the overview in another tab does not move the rows in this one', a
   await expect(overview(page, true)).toBeVisible();
 });
 
-test('Stop says Stopping… until it has faded', async ({ page, request }) => {
+/** A run under way that takes a request to stop. */
+async function openRunning(page: Page, request: APIRequestContext) {
   const source = {
     state: 'running',
     conversation_state: 'running',
@@ -349,7 +371,34 @@ test('Stop says Stopping… until it has faded', async ({ page, request }) => {
     route.fulfill({ json: { images: [], truncated: false } }),
   );
   await page.goto('/source');
-  const button = page.locator('button[title*="Esc"]').filter({ hasText: /Stop/ }).first();
+}
+
+const stopButton = (page: Page) =>
+  page.locator('button[title*="Esc"]').filter({ hasText: /Stop/ }).first();
+
+/** The run has stopped, and the page hears of it. */
+async function endStopped(request: APIRequestContext) {
+  await configure(request, {
+    jobs: {
+      source: {
+        state: 'cancelled',
+        conversation_state: 'idle',
+        finished_at: new Date().toISOString(),
+      },
+    },
+  });
+  await expect(async () => {
+    const frame = { id: 5, event_type: 'job_finished', state: 'cancelled', published_pr_url: null };
+    const response = await request.post('/__fixture/emit', {
+      data: { job: 'source', events: [frame] },
+    });
+    expect((await response.json()).streams).toBeGreaterThan(0);
+  }).toPass();
+}
+
+test('Stop says Stopping… until it has faded', async ({ page, request }) => {
+  await openRunning(page, request);
+  const button = stopButton(page);
   await button.click();
   await expect(button).toHaveText('Stopping…');
   const words = page.evaluate(
@@ -370,22 +419,21 @@ test('Stop says Stopping… until it has faded', async ({ page, request }) => {
         look();
       }),
   );
-  await configure(request, {
-    jobs: {
-      source: {
-        state: 'cancelled',
-        conversation_state: 'idle',
-        finished_at: new Date().toISOString(),
-      },
-    },
-  });
-  await expect(async () => {
-    const frame = { id: 5, event_type: 'job_finished', state: 'cancelled', published_pr_url: null };
-    const response = await request.post('/__fixture/emit', {
-      data: { job: 'source', events: [frame] },
-    });
-    expect((await response.json()).streams).toBeGreaterThan(0);
-  }).toPass();
+  await endStopped(request);
   expect(await words).toEqual(['Stopping…']);
   await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0);
+});
+
+test('on a phone the header is as tall after a stop as before it', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openRunning(page, request);
+  const header = page.locator('header.agent-conversation-header');
+  const button = stopButton(page);
+  await expect(button).toBeVisible();
+  const height = (await header.boundingBox())?.height;
+  await button.click();
+  await expect(button).toHaveText('Stopping…');
+  await endStopped(request);
+  await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0);
+  await expect.poll(async () => (await header.boundingBox())?.height).toBe(height);
 });
