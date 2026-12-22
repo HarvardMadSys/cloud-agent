@@ -126,8 +126,9 @@ def _cells(job: dict) -> list[dict]:
 def _trusted_labels(name: str, cell: dict, pools: dict[str, list[str]]) -> list[str]:
     # The x64 image cells and `mcp` run where the catalog says: `chameleon`
     # for the runner and tunnel, a hosted VM for the sandbox. The arm64 cells
-    # prefer the arm64 pool. Kata qualification uses `chameleon` only. The
-    # rest prefer their self-hosted pool and fall back to a hosted VM.
+    # prefer the arm64 pool. Kata qualification uses `chameleon` only, the
+    # Docker checks a hosted VM. The rest prefer their self-hosted pool and
+    # fall back to a hosted VM.
     hosted = ["ubuntu-24.04"]
     special = {
         "kata": ["self-hosted", "Linux", "X64", "chameleon"],
@@ -135,6 +136,7 @@ def _trusted_labels(name: str, cell: dict, pools: dict[str, list[str]]) -> list[
         "changes": hosted,
         "gitleaks": hosted,
         "ci-gate": hosted,
+        "test-docker": hosted,
         "compose": pools["arm64"],
     }
     if name in {"artifacts", "mcp"}:
