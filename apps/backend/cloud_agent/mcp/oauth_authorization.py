@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -20,10 +19,9 @@ from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.registry import connection_from_row, oauth_cipher
 from cloud_agent.mcp.transports import (
     TransportError,
+    exchange,
     fetch_metadata,
     guard_target,
-    pinned_client,
-    read_bounded,
 )
 from cloud_agent.settings import application_name
 
@@ -377,21 +375,19 @@ async def post_json(
     except TransportError as exc:
         raise _invalid(str(exc)) from exc
     try:
-        async with pinned_client(httpx.Timeout(15.0)) as client:
-            request = client.build_request(
-                "POST", endpoint.url, json=dict(body), headers={"accept": "application/json"}
-            )
-            response = await client.send(request, stream=True)
-            payload = await read_bounded(response)
+        reply = await exchange(
+            endpoint,
+            "POST",
+            timeout=httpx.Timeout(15.0),
+            headers={"accept": "application/json"},
+            json_body=body,
+        )
     except (httpx.HTTPError, TransportError) as exc:
         reason = str(exc) if isinstance(exc, TransportError) else network_failure(exc)
         raise _invalid(f"the authorization server could not be reached: {reason}") from exc
-    if response.status_code >= 400:
-        raise _invalid(f"the authorization server answered {response.status_code} to registration")
+    if reply.status >= 400:
+        raise _invalid(f"the authorization server answered {reply.status} to registration")
     try:
-        document = json.loads(payload or b"{}")
+        return reply.document()
     except ValueError as exc:
-        raise _invalid("the registration response is not JSON") from exc
-    if not isinstance(document, Mapping):
-        raise _invalid("the registration response is not an object")
-    return document
+        raise _invalid(f"the registration response {exc}") from exc

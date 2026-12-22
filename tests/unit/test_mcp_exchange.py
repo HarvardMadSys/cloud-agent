@@ -1,0 +1,69 @@
+"""The one guarded HTTP exchange the MCP OAuth requests share (#803)."""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+
+from cloud_agent.mcp.net_policy import EgressPolicy, validate_endpoint
+from cloud_agent.mcp.transports import MAX_RESPONSE_BYTES, Reply, TransportError, exchange
+
+_ENDPOINT = validate_endpoint("https://127.0.0.1:9/token", EgressPolicy(allow_private=True))
+
+
+def _client(response: httpx.Response, sent: list[httpx.Request]) -> httpx.AsyncClient:
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return response
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(answer))
+
+
+async def test_a_form_is_posted_to_the_checked_address_and_its_answer_read() -> None:
+    sent: list[httpx.Request] = []
+    async with _client(httpx.Response(200, content=b'{"access_token": "t"}'), sent) as client:
+        reply = await exchange(
+            _ENDPOINT,
+            "POST",
+            timeout=httpx.Timeout(5.0),
+            headers={"accept": "application/json"},
+            form={"grant_type": "refresh_token"},
+            client=client,
+        )
+    assert reply == Reply(200, b'{"access_token": "t"}')
+    assert reply.document() == {"access_token": "t"}
+    assert [str(request.url) for request in sent] == [_ENDPOINT.url]
+    assert sent[0].content == b"grant_type=refresh_token"
+
+
+async def test_a_refusal_is_returned_unread_when_asked() -> None:
+    sent: list[httpx.Request] = []
+    async with _client(httpx.Response(404, content=b"x" * (MAX_RESPONSE_BYTES + 1)), sent) as c:
+        reply = await exchange(
+            _ENDPOINT, "GET", timeout=httpx.Timeout(5.0), headers={}, read_refusal=False, client=c
+        )
+    assert reply == Reply(404, b"")
+
+
+async def test_an_answer_over_the_cap_is_refused() -> None:
+    sent: list[httpx.Request] = []
+    async with _client(httpx.Response(404, content=b"x" * (MAX_RESPONSE_BYTES + 1)), sent) as c:
+        with pytest.raises(TransportError, match="more data"):
+            await exchange(_ENDPOINT, "GET", timeout=httpx.Timeout(5.0), headers={}, client=c)
+
+
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [
+        (b"<!doctype html>", "is not JSON"),
+        (b"[" * 100_000 + b"]" * 100_000, "is not JSON"),
+        (b"[1, 2]", "is not a JSON object"),
+    ],
+)
+def test_a_body_that_is_not_a_json_object(payload: bytes, reason: str) -> None:
+    with pytest.raises(ValueError, match=reason):
+        Reply(200, payload).document()
+
+
+def test_an_empty_body_reads_as_an_empty_object() -> None:
+    assert Reply(200, b"").document() == {}

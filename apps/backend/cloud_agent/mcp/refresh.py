@@ -28,7 +28,7 @@ from cloud_agent.mcp.net_policy import (
 )
 from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.registry import can_refresh, expiry_is_near, mcp_cipher, oauth_cipher
-from cloud_agent.mcp.transports import TransportError, pinned_client, read_bounded
+from cloud_agent.mcp.transports import TransportError, exchange
 
 if TYPE_CHECKING:
     from cloud_agent.mcp.net_policy import EgressPolicy
@@ -347,15 +347,14 @@ async def _post(
         ) from exc
 
     try:
-        async with (
-            asyncio.timeout_at(deadline),
-            pinned_client(httpx.Timeout(20.0)) as client,
-        ):
-            http_request = client.build_request(
-                "POST", endpoint.url, data=request.form(), headers=request.headers()
+        async with asyncio.timeout_at(deadline):
+            reply = await exchange(
+                endpoint,
+                "POST",
+                timeout=httpx.Timeout(20.0),
+                headers=request.headers(),
+                form=request.form(),
             )
-            response = await client.send(http_request, stream=True)
-            payload = await read_bounded(response)
     except TransportError as exc:
         # The issuer may have finished an answer the platform refused to read.
         raise RefreshRefused(
@@ -379,23 +378,20 @@ async def _post(
             uncertain=True,
         ) from exc
 
-    status = response.status_code
+    status = reply.status
     if status >= 400:
-        refusal = _named_refusal(status, payload)
+        refusal = _named_refusal(status, reply.payload)
         raise RefreshRefused(
             f"the token endpoint answered {status}" + (f" ({refusal})" if refusal else ""),
             kind=ConnectionErrorKind.NEEDS_AUTHORIZATION.value,
             uncertain=not refusal,
         )
     try:
-        document = json.loads(payload or b"{}")
-    except (ValueError, RecursionError):
-        document = None
-    if not isinstance(document, Mapping):
+        return reply.document()
+    except ValueError as exc:
         # A 2xx without a token response is not the issuer declining, so uncertain.
         raise RefreshRefused(
             "the token endpoint's answer could not be read",
             kind=ConnectionErrorKind.PROTOCOL_INCOMPATIBLE.value,
             uncertain=True,
-        )
-    return document
+        ) from exc
