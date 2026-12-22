@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.execution import ATTEMPT_ABORTED
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -47,6 +49,57 @@ def owners_at_running_cap(default: str) -> str:
                 WHERE state = 'running' GROUP BY user_id
             ) active
             WHERE {effective_running_cap("active.user_id", default)} <= active.running"""
+
+
+def last_at_running_cap(owner: str, default: str, *, since: str, until: str) -> str:
+    """SQL: when ``owner`` last stopped being at their cap, or ``NULL`` for never.
+
+    That is the last end of a turn, after ``since`` and up to ``until``, before
+    which as many of the owner's turns ran as the cap allows. Until then the
+    cap kept their queued turns waiting, and only from then on a Host could.
+
+    A turn runs exactly while one of its attempts does, and attempts keep both
+    times, so who ran when is known. An ``aborted`` attempt is left out: it was
+    handed back before the agent had the prompt, and may be handed back again
+    without limit, so counting it could hide for as long that nothing starts.
+    A ``superseded`` one may not have got further either, but it held the
+    owner's place until its lease ended, and the retry budget bounds how often.
+
+    Which cap applied then is not recorded: the one that applies now is used
+    for the whole time. Always ``NULL`` for an owner without a limit. It reads
+    the owner's attempts, so ask it once for each owner, not for each turn.
+
+    Args:
+        owner: A trusted SQL expression naming the owner's id.
+        default: The placeholder of the deployment's cap, ``0`` for no limit.
+        since: SQL: ends up to this time are of no interest.
+        until: SQL: only turns that started before this time are looked at.
+    """
+    return f"""(
+        SELECT MAX(change.at) FROM (
+            SELECT moment.at, moment.step,
+                   -- Ends before starts at the same time: the place was free first.
+                   SUM(moment.step) OVER (
+                       ORDER BY moment.at, moment.step ROWS UNBOUNDED PRECEDING
+                   ) AS running
+            FROM agent_jobs own
+            JOIN agent_attempts ran ON ran.job_id = own.id
+            CROSS JOIN LATERAL (
+                VALUES (ran.started_at, 1), (ran.finished_at, -1)
+            ) AS moment (at, step)
+            WHERE own.user_id = {owner}
+              -- What ends a turn's run writes the turn too, so the attempts of
+              -- turns written last before need no look. An attempt closed
+              -- after its turn had moved on held no place by then.
+              AND (own.state = 'running' OR own.updated_at > {since})
+              AND ran.status <> '{ATTEMPT_ABORTED}'
+              AND ran.started_at < {until}
+              AND (ran.finished_at IS NULL OR ran.finished_at > {since})
+              AND moment.at IS NOT NULL
+        ) change
+        WHERE change.step = -1 AND change.at <= {until}
+          AND change.running + 1 >= {effective_running_cap(owner, default)}
+    )"""
 
 
 #: Whether the owner ``$1`` may start one more turn under the deployment's cap
@@ -101,6 +154,7 @@ async def running_places(
 __all__ = [
     "OWNER_HAS_RUNNING_PLACE_SQL",
     "effective_running_cap",
+    "last_at_running_cap",
     "owner_at_running_cap",
     "owner_has_running_place",
     "owners_at_running_cap",

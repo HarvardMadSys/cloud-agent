@@ -161,11 +161,14 @@ minutes old:
 | `queue_recovered` | A reported problem cleared. |
 
 Follow-ups waiting behind an earlier turn are excluded, and occupied slots with
-running work are normal backpressure. So is a turn held back by
-[Running turns per user](operations.md#running-turns-per-user): its user has a
-turn running. The monitor only reports: it never claims
-jobs, restarts hosts, changes scheduling or relaxes isolation. A dead API cannot
-monitor itself, so keep external process and HTTP monitoring.
+running work are normal backpressure. So is a turn held back by its user's limit
+on [running turns](operations.md#running-turns-per-user): it waits for the
+user's own turns, and counts only once the user has been below the limit for ten
+minutes. The limit hides no turn that lacks a host: `queued_without_host` reports
+one that no host can run as soon as the turn is ten minutes old, whatever else
+its user runs. The monitor only reports: it never claims jobs, restarts hosts,
+changes scheduling or relaxes isolation. A dead API cannot monitor itself, so
+keep external process and HTTP monitoring.
 
 Events are always logged. For notifications, set **Alert webhook URL** in
 Admin → Settings → Operations (initially `AGENT_ALERT_WEBHOOK_URL`) to a receiver
@@ -292,9 +295,9 @@ A relay needs the same, with another port of the machine for each, such as
 
 | Metric | Meaning |
 | --- | --- |
-| `cloud_agent_queued_turns` | Queued turns that wait for a Host. A turn behind an unfinished one of its own chat is not counted. |
-| `cloud_agent_oldest_queued_turn_age_seconds` | How long the turn that has waited longest for a Host has waited; 0 when none waits. |
-| `cloud_agent_turn_start_wait_seconds` | Histogram: from when a turn could start (it was sent, or the turn before it ended) to when a Host first took it. |
+| `cloud_agent_queued_turns` | Queued turns that wait for a Host. A turn behind an unfinished one of its own chat is not counted. Of a user with a limit on [running turns](operations.md#running-turns-per-user), only as many turns count as the limit lets start. |
+| `cloud_agent_oldest_queued_turn_age_seconds` | How long the turn that has waited longest for a Host has waited; 0 when none waits. A wait begins no earlier than when the turn's user was last at their limit on running turns. |
+| `cloud_agent_turn_start_wait_seconds` | Histogram: from when a turn could start (it was sent, the turn before it ended, or its user was last at their limit on running turns, whichever is latest) to when a Host first took it. |
 | `cloud_agent_turns_finished_total{result}` | Turns that ended as `succeeded`, `failed` or `cancelled`. |
 | `cloud_agent_host_slots_total{host}`, `cloud_agent_host_slots_used{host}` | The slots each Host may fill, and those filled, environment runs included. Only `online` and `draining` Hosts are listed, and a draining one takes no new turns. |
 | `cloud_agent_http_requests_total{route,method,status_class}` | The process's requests by route template, method and status class (`2xx`). Requests that no route matched share `unmatched`. An upload its client abandoned, or an MCP call whose caller left while it waited for approval, counts as `client_disconnect` if no response had begun, and never as `5xx`; an abandoned upload counts as `4xx` if the process was reading a whole JSON body. A streamed answer counts by the status it began with, also when its client stops reading. The GitHub and model relays have one route for everything they forward, `/{path:path}`; a model request whose caller leaves before the provider answers counts as `4xx`. |
@@ -309,6 +312,16 @@ seconds and only while something scrapes. When the read fails or takes over 5
 seconds, the scrape still answers, without the queue and Host values. Alert on
 `absent(cloud_agent_queued_turns)` too, since an alert on a missing value never
 fires.
+
+When a user was at their limit is worked out from when their turns ran and the
+limit they have now, since earlier limits are not recorded. After a limit is
+changed, the waits that began before the change can be too long or too short. A
+turn that was handed back before its agent started did not run.
+
+While a user is at their limit, the queue values leave out all their waiting
+turns, also one that no Host can run, such as a follow-up whose Host is gone. The
+queue monitor reports that one as `queued_without_host`
+([above](#detection-after-deployment)), so set its webhook as well.
 
 The loop values list only the loops the API process started, and need no
 database. A loop that logs a failed pass and goes on counts as running. The

@@ -8,6 +8,7 @@ from cloud_agent.domain.host_pool import HOST_DRAINING, HOST_ONLINE
 from cloud_agent.domain.metrics import DeploymentReading, HostSlots, PoolUsage, TurnProgress
 from cloud_agent.storage._sql.environment_runs import env_runs_holding_slots
 from cloud_agent.storage._sql.jobs import runnable_queued_turn
+from cloud_agent.storage._sql.turn_caps import effective_running_cap, last_at_running_cap
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -36,6 +37,7 @@ def _waiting_since(job: str, *, own_attempts: bool) -> str:
 #: The turns that wait for a Host: the one WHERE clause that decides both the
 #: count and the age. A rule that keeps a turn queued on purpose, whatever the
 #: Hosts have free, must leave it out here, or the queue alert fires for it.
+#: While running turns are capped, :data:`_QUEUE_UNDER_CAP_SQL` is read instead.
 _QUEUE_SQL = f"""
     SELECT COUNT(*) AS queued,
            COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(since)), 0)::float8 AS oldest_wait_s
@@ -46,11 +48,51 @@ _QUEUE_SQL = f"""
     ) waiting
 """
 
+#: The same while running turns are capped, by the deployment (``$1``, ``0`` for
+#: no limit) or for one account. An owner's queued turns count only up to the
+#: places their cap leaves them, since the others wait for the owner's own
+#: turns. The places go to the oldest turns, those in claim backoff last, as
+#: claims and the autoscaler give them out. A turn waits for a Host only from
+#: when its owner was last at the cap.
+_QUEUE_UNDER_CAP_SQL = f"""
+    WITH queued AS (
+        SELECT j.user_id, j.thread_id, j.turn_no, j.created_at,
+               ROW_NUMBER() OVER (
+                   PARTITION BY j.user_id
+                   ORDER BY COALESCE(j.claim_retry_at > clock_timestamp(), FALSE),
+                            j.created_at, j.id
+               ) AS place
+        FROM agent_jobs j
+        WHERE {runnable_queued_turn("j", including_backoff=True)}
+    ), owners AS (
+        SELECT o.user_id, {effective_running_cap("o.user_id", "$1")} AS cap, (
+                   SELECT COUNT(*) FROM agent_jobs r
+                   WHERE r.user_id = o.user_id AND r.state = 'running'
+               ) AS running
+        FROM (SELECT DISTINCT user_id FROM queued) o
+    ), first_waiting AS (
+        SELECT j.user_id, o.cap, COUNT(*) AS turns,
+               MIN({_waiting_since("j", own_attempts=True)}) AS since
+        FROM queued j
+        JOIN owners o ON o.user_id = j.user_id
+        WHERE o.cap IS NULL OR j.place <= o.cap - o.running
+        GROUP BY j.user_id, o.cap
+    )
+    SELECT COALESCE(SUM(f.turns), 0)::bigint AS queued,
+           COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(GREATEST(f.since, CASE
+               WHEN f.cap IS NOT NULL
+               THEN {last_at_running_cap("f.user_id", "$1", since="f.since", until="NOW()")}
+           END))), 0)::float8 AS oldest_wait_s
+    FROM first_waiting f
+"""
+
+
 #: Every unfinished turn, the turns the caller still follows, and the turns
 #: created since its last read, which may have ended already. A Fork's copies
 #: of finished turns never ran, so they are left out. An hour bounds the read
 #: after a long time without a scrape.
-_TURNS_SQL = f"""
+def _turns_sql(began_to_wait: str) -> str:
+    return f"""
     WITH followed AS (
         SELECT id FROM agent_jobs WHERE state IN ('queued', 'running')
         UNION
@@ -61,13 +103,23 @@ _TURNS_SQL = f"""
     )
     SELECT j.id, j.state,
            CASE WHEN first.started_at >= $1 THEN GREATEST(0, EXTRACT(EPOCH FROM
-               first.started_at - {_waiting_since("j", own_attempts=False)}
+               first.started_at - {began_to_wait}
            ))::float8 END AS start_wait_s
     FROM followed
     JOIN agent_jobs j ON j.id = followed.id
     LEFT JOIN agent_attempts first ON first.job_id = j.id AND first.attempt_no = 1
     WHERE j.fork_source_job_id IS NULL
 """
+
+
+_TURNS_SQL = _turns_sql(_waiting_since("j", own_attempts=False))
+
+#: The same while running turns are capped, by the deployment (``$3``) or for
+#: one account: a turn did not wait for a Host before its owner left the cap.
+_TURNS_UNDER_CAP_SQL = _turns_sql(
+    f"""GREATEST({_waiting_since("j", own_attempts=False)},
+        {last_at_running_cap("j.user_id", "$3", since="j.created_at", until="first.started_at")})"""
+)
 
 #: The slots a claim counts: its ceiling is the lower of what the Host reports
 #: and what an administrator asked for, and environment runs hold slots too.
@@ -96,16 +148,26 @@ class PostgresMetricsQueries:
         )
 
     async def read_deployment(
-        self, *, since: datetime | None, followed: Collection[str]
+        self,
+        *,
+        since: datetime | None,
+        followed: Collection[str],
+        max_running_turns_per_user: int = 0,
+        running_turn_exceptions: bool = False,
     ) -> DeploymentReading:
         """Read them all in one repeatable-read transaction."""
+        queue_sql, turns_sql = _QUEUE_SQL, _TURNS_SQL
+        cap: tuple[int, ...] = ()
+        if max_running_turns_per_user or running_turn_exceptions:
+            queue_sql, turns_sql = _QUEUE_UNDER_CAP_SQL, _TURNS_UNDER_CAP_SQL
+            cap = (max_running_turns_per_user,)
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
         ):
             read_at = await conn.fetchval("SELECT NOW()")
-            queue = await conn.fetchrow(_QUEUE_SQL)
-            turns = await conn.fetch(_TURNS_SQL, since, list(followed))
+            queue = await conn.fetchrow(queue_sql, *cap)
+            turns = await conn.fetch(turns_sql, since, list(followed), *cap)
             hosts = await conn.fetch(_HOSTS_SQL)
         return DeploymentReading(
             read_at=read_at,

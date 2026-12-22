@@ -97,7 +97,7 @@ class _Source:
     def pool_usage(self) -> PoolUsage:
         return PoolUsage(in_use=4, size=10)
 
-    async def read_deployment(self, *, since, followed) -> DeploymentReading:
+    async def read_deployment(self, *, since, followed, **_cap) -> DeploymentReading:
         self.asked.append((since, set(followed)))
         await asyncio.sleep(0)
         answer = self.readings.pop(0) if len(self.readings) > 1 else self.readings[0]

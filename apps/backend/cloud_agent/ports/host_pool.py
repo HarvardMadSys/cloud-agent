@@ -57,7 +57,12 @@ class HostPoolRepository(Protocol):
         ...
 
     async def queue_health(
-        self, *, expected_deployment_sha: str, queue_alert_after_s: float
+        self,
+        *,
+        expected_deployment_sha: str,
+        queue_alert_after_s: float,
+        max_running_turns_per_user: int = 0,
+        running_turn_exceptions: bool = False,
     ) -> dict[str, int]:
         """Observe configured queue stalls without claiming or changing jobs.
 
@@ -66,7 +71,12 @@ class HostPoolRepository(Protocol):
         members use their owner, independent of the pin for new conversations.
         No user content, job identifiers or credentials leave this projection.
         ``queue_alert_after_s`` is how long a turn waits before it counts; the
-        caller reads it from the ``queue_alert_after_s`` setting.
+        caller reads it from the ``queue_alert_after_s`` setting. ``queued``
+        leaves out a turn whose owner was at their cap on running turns within
+        that time, since it waited for the owner's own turns, unless no host
+        could run it: that turn is always in ``queued`` and ``unavailable``.
+        The two arguments about the cap are those of
+        :meth:`autoscaling_observation`.
         """
         ...
 

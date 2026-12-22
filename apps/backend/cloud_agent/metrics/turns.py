@@ -26,9 +26,11 @@ from typing import TYPE_CHECKING
 from prometheus_client import Counter, Histogram
 from prometheus_client.core import GaugeMetricFamily
 
+from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.metrics.database_pool import PoolGauges
+from cloud_agent.settings import integer_setting
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -108,7 +110,10 @@ class DeploymentMetrics:
         try:
             async with asyncio.timeout(READ_TIMEOUT_S):
                 reading = await self._source.read_deployment(
-                    since=self._since(), followed=self._unfinished
+                    since=self._since(),
+                    followed=self._unfinished,
+                    max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
+                    running_turn_exceptions=running_turn_exceptions_may_exist(),
                 )
             self._count(reading)
             self._reading = reading
