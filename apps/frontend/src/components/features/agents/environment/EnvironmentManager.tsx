@@ -6,6 +6,7 @@ import { useT } from '@/components/providers';
 import {
   SettingsBadge,
   SettingsGroup,
+  SettingsLoading,
   SettingsRow,
   SettingsSection,
   StatusText,
@@ -287,9 +288,9 @@ export function EnvironmentManager() {
       </SettingsSection>
 
       {items === null && !error ? (
-        <p role="status" className="mt-6 text-[13px] leading-5 text-muted">
-          {t('environment.loading')}
-        </p>
+        <SettingsSection>
+          <SettingsLoading>{t('environment.loading')}</SettingsLoading>
+        </SettingsSection>
       ) : null}
       {items?.length === 0 ? (
         <SettingsSection>

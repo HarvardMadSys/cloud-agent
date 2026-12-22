@@ -298,6 +298,27 @@ describe('one scope of durable memories', () => {
     expect(screen.getByText(/No memories yet/)).toBeInTheDocument();
   });
 
+  it('offers Clear only while there is something it would delete', async () => {
+    const empty = { ...scope, memories: [], pending: [], archived: [] };
+    vi.mocked(getMemories).mockResolvedValueOnce(empty);
+    const { unmount } = render(panel());
+    const clear = await screen.findByRole('button', { name: 'Clear' });
+    expect(clear).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(clear);
+    expect(clear).toHaveAttribute('aria-expanded', 'false');
+    unmount();
+    // Clear deletes the archived memories too.
+    vi.mocked(getMemories).mockResolvedValueOnce({
+      ...empty,
+      archived: [memory({ id: 'm9' })],
+    });
+    render(panel());
+    expect(await screen.findByRole('button', { name: 'Clear' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
+  });
+
   it('speaks Chinese', async () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     render(panel());

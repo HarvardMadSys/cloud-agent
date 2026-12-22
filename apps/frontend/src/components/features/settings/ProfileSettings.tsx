@@ -63,7 +63,7 @@ async function usable(url: string, type: string): Promise<boolean> {
   return Boolean(IMAGE_TYPES.get(type)?.(head)) && (await decodes(url));
 }
 
-const INPUT = 'ui-input w-56 max-w-full';
+const INPUT = 'ui-input w-56 max-w-full grow';
 
 /** Whether Save would send the picture the server already refused. */
 function isRefused(
@@ -470,7 +470,7 @@ function ProfileEditor({
           {image ? (
             <button
               type="button"
-              className="ui-button ui-button-ghost min-h-8 shrink-0"
+              className="ui-button ui-button-ghost ui-ghost-end min-h-8 shrink-0"
               disabled={disabled || readingImage}
               onClick={() => {
                 setImage(null);
@@ -486,6 +486,7 @@ function ProfileEditor({
         </SettingsRow>
         <AvatarGuide />
         <SettingsRow
+          fill
           title={<label htmlFor="profile-first-name">{t('settings.profile.firstName')}</label>}
         >
           <input
@@ -504,6 +505,7 @@ function ProfileEditor({
           />
         </SettingsRow>
         <SettingsRow
+          fill
           title={<label htmlFor="profile-last-name">{t('settings.profile.lastName')}</label>}
         >
           <input

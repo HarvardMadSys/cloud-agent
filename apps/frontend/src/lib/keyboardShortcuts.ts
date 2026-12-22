@@ -149,6 +149,16 @@ export const TRAJECTORY_KEYS = [
 ] as const;
 export type TrajectoryKeyAction = (typeof TRAJECTORY_KEYS)[number]['action'];
 
+/**
+ * One of those keys as a keycap writes it, a letter as a keyboard does: `j` is "J" and `f e`
+ * "F E". `O` is another key than `o`, so it is "Shift + O".
+ */
+export function singleKeyLabel(key: string): string {
+  return /^[A-Z]$/.test(key)
+    ? `Shift + ${key}`
+    : key.replace(/\b[a-z]\b/g, (letter) => letter.toUpperCase());
+}
+
 /** Keys some layouts type with Shift, and the capital that is one on every layout. */
 const SHIFTED_KEYS = new Set(['?', '/', 'O', '1', '2', '3']);
 

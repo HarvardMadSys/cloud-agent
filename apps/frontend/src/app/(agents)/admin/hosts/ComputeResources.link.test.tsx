@@ -62,3 +62,12 @@ it('opens nothing for a link to a server the inventory does not hold', async () 
   await screen.findByRole('table', { name: 'Server inventory' });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
+
+it('keeps the server’s menu button clear of Close beside it', async () => {
+  window.history.replaceState(null, '', '/admin/hosts?server=resource-a');
+  render(<ComputeResources onHostsChanged={vi.fn()} />);
+  // A row's last button hangs past the row's edge. Here that would cover part of Close.
+  expect(await screen.findByRole('button', { name: 'Server actions' })).not.toHaveClass(
+    'ui-ghost-end',
+  );
+});

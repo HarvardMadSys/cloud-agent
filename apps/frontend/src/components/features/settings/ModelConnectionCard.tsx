@@ -4,6 +4,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { useState, type Ref } from 'react';
 import { RowMenu, type RowMenuItem } from '@/components/ui/RowMenu';
 import { useT } from '@/components/providers';
+import { UrlText } from '@/components/ui/UrlText';
 import {
   addConnectionModel,
   deleteModelConnection,
@@ -372,8 +373,8 @@ export function ModelConnectionCard({
               {t(connection.enabled ? 'connections.enabled' : 'connections.disabled')}
             </StatusText>
           </div>
-          <p className="mt-0.5 break-all font-mono text-[13px] leading-5 text-secondary">
-            {connection.base_url}
+          <p className="mt-0.5 break-words font-mono text-[13px] leading-5 text-secondary">
+            <UrlText>{connection.base_url}</UrlText>
           </p>
         </div>
         <div className="flex items-center gap-1">

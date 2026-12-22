@@ -362,6 +362,7 @@ export default function ComputeResources({
           onClose={closeServer}
           actions={
             <RowMenu
+              endsRow={false}
               label="Server actions"
               items={[{ label: 'Remove server', onSelect: () => setServerTab('remove') }]}
             />
@@ -405,7 +406,7 @@ export default function ComputeResources({
             />
           }
           onClose={closeServer}
-          actions={<RowMenu label="Server actions" items={resourceActions} />}
+          actions={<RowMenu endsRow={false} label="Server actions" items={resourceActions} />}
         >
           {hostFeedback}
           <ServerDetail

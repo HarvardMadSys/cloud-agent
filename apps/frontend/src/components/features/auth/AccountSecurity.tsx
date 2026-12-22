@@ -9,6 +9,7 @@ import { useUserProfile } from '@/components/features/profile/useUserProfile';
 import {
   SettingsBadge,
   SettingsGroup,
+  SettingsLoading,
   SettingsSection,
   StatusText,
 } from '@/components/features/settings/layout';
@@ -58,6 +59,7 @@ function PasswordForm({ account, options, onChanged, onDone, onCancel }: FormPro
         <NewPasswordFields
           password={password}
           confirm={confirm}
+          label={account.has_password ? t('security.newPassword') : undefined}
           onPassword={setPassword}
           onConfirm={setConfirm}
         />
@@ -278,7 +280,12 @@ export function AccountSecurity({
         <AccountNotice error>{error}</AccountNotice>
       </div>
     );
-  if (!account) return <p role="status">{t('common.loading')}</p>;
+  if (!account)
+    return (
+      <SettingsSection>
+        <SettingsLoading>{t('common.loading')}</SettingsLoading>
+      </SettingsSection>
+    );
   return (
     <>
       <AccountSummary account={account} isAdmin={isAdmin} userId={userId} />
@@ -295,8 +302,8 @@ export function AccountSecurity({
       </SettingsSection>
       <SettingsSection title={t('security.dangerZone')}>
         <SettingsGroup>
+          {/* The section's heading names the row. */}
           <AccountRow
-            label={t('security.dangerZone')}
             description={
               isAdmin ? t('security.adminCannotDelete') : t('security.deleteExplanation')
             }
