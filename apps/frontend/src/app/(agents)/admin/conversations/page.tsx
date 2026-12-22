@@ -40,7 +40,7 @@ import { TurnResults } from '../runs/AllRuns';
 import { RunStatus } from '../runs/RunStatus';
 import { UserCell } from '../runs/UserCell';
 import { SandboxResults } from '../sandboxes/SandboxResults';
-import { AdminRequired, ago, BUTTON, ErrorNotice, timeTitle } from '../shared';
+import { AdminRequired, ago, ErrorNotice, LoadMore, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 
 /**
@@ -283,14 +283,9 @@ function SessionResults({
             )}
             {page.next_cursor && (
               <div className="flex">
-                <button
-                  type="button"
-                  className={BUTTON}
-                  disabled={moreLoading}
-                  onClick={() => void loadMore()}
-                >
-                  {moreLoading ? 'Loading…' : 'Load more sessions'}
-                </button>
+                <LoadMore loading={moreLoading} onClick={() => void loadMore()}>
+                  Load more sessions
+                </LoadMore>
               </div>
             )}
           </>

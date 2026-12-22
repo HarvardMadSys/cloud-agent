@@ -27,6 +27,30 @@ export function AdminRequired({
   );
 }
 
+/** The button under a paged list that reads its next page; it says Loading… while one is read. */
+export function LoadMore({
+  children,
+  loading,
+  onClick,
+  className,
+}: {
+  children: ReactNode;
+  loading: boolean;
+  onClick: () => void;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={className ? `${BUTTON} ${className}` : BUTTON}
+      disabled={loading}
+      onClick={() => onClick()}
+    >
+      {loading ? 'Loading…' : children}
+    </button>
+  );
+}
+
 /** Without `onRetry` it shows no button, as a settings form does once it holds what it read. */
 export function RetryAlert({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
   return (

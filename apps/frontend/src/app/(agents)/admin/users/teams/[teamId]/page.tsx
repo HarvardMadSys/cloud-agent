@@ -45,7 +45,7 @@ import {
   BackLink,
   DetailHead,
 } from '../../../console';
-import { accessDenied, AdminRequired, BUTTON, ErrorNotice, Time } from '../../../shared';
+import { accessDenied, AdminRequired, ErrorNotice, LoadMore, Time } from '../../../shared';
 
 /** A cell of the members table that stays on one line; the table scrolls sideways instead. */
 const CELL = `${DATA_TD} whitespace-nowrap`;
@@ -320,14 +320,9 @@ export default function AdminTeamPage() {
               )}
               {nextBefore !== null && (
                 <div className="pt-3">
-                  <button
-                    type="button"
-                    disabled={loadingMore}
-                    onClick={() => void showOlder(nextBefore)}
-                    className={BUTTON}
-                  >
-                    {loadingMore ? 'Loading…' : 'Show older'}
-                  </button>
+                  <LoadMore loading={loadingMore} onClick={() => void showOlder(nextBefore)}>
+                    Show older
+                  </LoadMore>
                 </div>
               )}
             </Section>

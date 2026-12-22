@@ -21,7 +21,7 @@ import {
   Status,
   TABLE_SCROLL,
 } from '../console';
-import { accessDenied, BUTTON, dateTime, ErrorNotice, timeTitle } from '../shared';
+import { accessDenied, dateTime, ErrorNotice, LoadMore, timeTitle } from '../shared';
 import { RowsSkeleton } from './RowsSkeleton';
 import { SampleBreakdown } from './SampleBreakdown';
 import {
@@ -262,14 +262,13 @@ export function SamplesPanel({
             )}
             {moreError && <ErrorNotice>{moreError}</ErrorNotice>}
             {next && (
-              <button
-                type="button"
-                className={`${BUTTON} self-start`}
-                disabled={moreLoading}
+              <LoadMore
+                loading={moreLoading}
                 onClick={() => void loadMore()}
+                className="self-start"
               >
-                {moreLoading ? 'Loading…' : 'Load more samples'}
-              </button>
+                Load more samples
+              </LoadMore>
             )}
           </>
         )

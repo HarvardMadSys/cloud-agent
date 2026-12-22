@@ -12,7 +12,6 @@
       "files": [
         "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
         "src/app/(agents)/admin/settings/settingValues.ts",
-        "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
         "src/components/features/agents/sidebar/SidebarRows.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
         "src/lib/pluginConfiguration.ts"
@@ -136,13 +135,10 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/AddComputeServer.tsx",
-        "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx"
+        "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
+        "src/app/(agents)/admin/measurements/SamplesPanel.tsx"
       ],
       "rules": { "complexity": ["error", 35] }
-    },
-    {
-      "files": ["src/app/(agents)/admin/measurements/SamplesPanel.tsx"],
-      "rules": { "complexity": ["error", 36] }
     },
     {
       "files": [

@@ -8,7 +8,15 @@ import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { inTimeZone } from '@/test/timeZone';
 import { APIError } from '@/lib/utils/errors';
 
-import { accessDenied, AdminRequired, ago, number, RetryAlert, timeTitle } from './shared';
+import {
+  accessDenied,
+  AdminRequired,
+  ago,
+  LoadMore,
+  number,
+  RetryAlert,
+  timeTitle,
+} from './shared';
 
 afterEach(cleanup);
 
@@ -122,5 +130,36 @@ describe('retry alert', () => {
       'Initial duration must be a whole number from 1 to 168 hours.',
     );
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
+describe('load more', () => {
+  it('reads the next page on a click, without passing the click on', () => {
+    const load = vi.fn();
+    render(
+      <LoadMore loading={false} onClick={load}>
+        Load more turns
+      </LoadMore>,
+    );
+    const button = screen.getByRole('button', { name: 'Load more turns' });
+    expect(button).toBeEnabled();
+    expect(button).toHaveClass('ui-button', 'ui-button-secondary');
+    fireEvent.click(button);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledWith();
+  });
+
+  it('says Loading… and takes no click while a page is read', () => {
+    const load = vi.fn();
+    render(
+      <LoadMore loading onClick={load} className="self-start">
+        Show older
+      </LoadMore>,
+    );
+    const button = screen.getByRole('button', { name: 'Loading…' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveClass('ui-button', 'ui-button-secondary', 'self-start');
+    fireEvent.click(button);
+    expect(load).not.toHaveBeenCalled();
   });
 });

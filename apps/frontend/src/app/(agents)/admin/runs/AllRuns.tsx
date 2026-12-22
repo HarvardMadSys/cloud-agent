@@ -17,7 +17,7 @@ import { useAccounts } from '../accountNames';
 import { serverTitle } from '../serverName';
 import { DATA_TABLE, DATA_TD, DATA_TH, NUMERIC, Status, type StatusTone } from '../console';
 import { RowRoom, useRowSteps } from '../rowSteps';
-import { ago, BUTTON, ErrorNotice, number, timeTitle } from '../shared';
+import { ago, ErrorNotice, LoadMore, number, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 
 // The column set is fixed: this list is metadata only, so every cell maps to a
@@ -101,14 +101,9 @@ export function TurnResults({
             )}
             {page.next_cursor && (
               <div className="flex">
-                <button
-                  type="button"
-                  className={BUTTON}
-                  disabled={moreLoading}
-                  onClick={() => void loadMore()}
-                >
-                  {moreLoading ? 'Loading…' : 'Load more turns'}
-                </button>
+                <LoadMore loading={moreLoading} onClick={() => void loadMore()}>
+                  Load more turns
+                </LoadMore>
               </div>
             )}
           </>
