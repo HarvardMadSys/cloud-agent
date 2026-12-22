@@ -30,6 +30,7 @@ from cloud_agent.domain.pending_messages import (
     PreparedHead,
     SettleOutcome,
 )
+from cloud_agent.domain.queued_turns import QueuedTurnLimitReached
 from cloud_agent.domain.requests import check_client_request
 from cloud_agent.storage._sql.pending_messages import (
     LIVE_TURN_SQL,
@@ -41,6 +42,7 @@ from cloud_agent.storage._sql.pending_messages import (
     pending_message_row,
     read_pending_message,
 )
+from cloud_agent.storage._sql.queued_turns import queued_turn_limit_reached
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.conversation_commands import insert_follow_up
 
@@ -57,6 +59,16 @@ _CONTEXT_LOST = (
 _SEND_NOW_TARGET_ENDED = (
     "Send now was not delivered because the target turn ended before taking the message."
 )
+
+
+#: Of a thread ``t``: its owner has fewer than ``$3`` queued turns. The owners who
+#: have not are worked out once for the statement.
+_OWNER_HAS_ROOM_SQL = """
+AND t.user_id NOT IN (
+    SELECT user_id FROM agent_jobs WHERE state = 'queued'
+    GROUP BY user_id HAVING count(*) >= $3::bigint
+)
+"""
 
 
 async def _lock_owned_thread(conn: Any, *, thread_id: str, user_id: str) -> Any:
@@ -95,6 +107,27 @@ async def _continue_if_idle(conn: Any, *, thread_id: str) -> bool:
         latest,
     )
     return True
+
+
+async def _require_room_for_next_turn(
+    conn: Any, *, thread_id: str, user_id: str, limit: int
+) -> None:
+    """Refuse a message that would be the next turn now while its owner is at the limit.
+
+    With no turn live and nothing waiting before it, the settlement after this
+    message makes it a turn at once, so its sender is told no while they are
+    looking at it. A message with something in front of it waits either way. A
+    limit reached between this and that settlement leaves the message waiting.
+    """
+    if limit <= 0:
+        return
+    behind = await conn.fetchval(
+        f"SELECT EXISTS (SELECT 1 FROM agent_jobs WHERE thread_id = $1 AND {LIVE_TURN_SQL}) "
+        "OR EXISTS (SELECT 1 FROM agent_pending_messages WHERE thread_id = $1)",
+        thread_id,
+    )
+    if not behind and await queued_turn_limit_reached(conn, user_id=user_id, limit=limit):
+        raise QueuedTurnLimitReached(limit)
 
 
 async def _replayed_on(
@@ -202,6 +235,7 @@ async def _submit_idle_only(
     attachments: list[dict[str, Any]] | None,
     client_request_id: str | None,
     client_request_fingerprint: str | None,
+    max_queued_turns_per_user: int,
 ) -> dict[str, Any]:
     """Create an idle-only submission's turn, inside the caller's transaction.
 
@@ -277,6 +311,7 @@ async def _submit_idle_only(
         yield_to_queued=True,
         client_request_id=client_request_id,
         client_request_fingerprint=client_request_fingerprint,
+        max_queued_turns_per_user=max_queued_turns_per_user,
     )
     if job is None:
         raise GuardedSubmissionRefused({"error": "conversation_changed"})
@@ -320,6 +355,43 @@ async def _pause_for_new_ending(
     return False
 
 
+async def _head_to_check(
+    conn: asyncpg.Connection,
+    *,
+    head: asyncpg.Record,
+    parent_job_id: str,
+    max_queued_turns_per_user: int,
+) -> SettleOutcome:
+    """Ask the caller to check the first message, unless its owner is at the limit.
+
+    The limit is read first because the check can ask GitHub, and at the limit
+    its answer would not be used.
+    """
+    if await queued_turn_limit_reached(
+        conn, user_id=str(head["user_id"]), limit=max_queued_turns_per_user
+    ):
+        return SettleOutcome(over_limit=True)
+    return SettleOutcome(head=pending_message_row(head), parent_job_id=parent_job_id)
+
+
+async def _key_for_turn(
+    conn: asyncpg.Connection, head: asyncpg.Record
+) -> tuple[str | None, str | None]:
+    """The key and fingerprint a waiting message takes to the turn it becomes."""
+    client_request_id = head["client_request_id"]
+    if client_request_id is not None and await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM agent_jobs WHERE user_id = $1 AND client_request_id = $2)",
+        head["user_id"],
+        client_request_id,
+    ):
+        # The key was spent on another turn after this message took it
+        # — a client reusing keys across endpoints. The message is still
+        # sent exactly once, because it is deleted in this commit; only
+        # its key does not travel with it.
+        return None, None
+    return client_request_id, head["client_request_fingerprint"]
+
+
 class PostgresPendingMessageRepository:
     """A thread's pending messages, and the settlement that sends them in order."""
 
@@ -345,6 +417,7 @@ class PostgresPendingMessageRepository:
         skills: list[dict[str, Any]] | None = None,
         attachments: list[dict[str, Any]] | None = None,
         model_connection_id: str | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> dict[str, Any]:
         """Put one message at the end of the owner's thread's queue.
 
@@ -367,6 +440,11 @@ class PostgresPendingMessageRepository:
         seen, so older waiting messages go first and this one follows them.
         Normal submissions also lock their membership then group before writing
         the queue, if present, so they cannot race an idle-only group's check.
+
+        Raises ``QueuedTurnLimitReached``, having written nothing, when the
+        message would become a turn now and the owner already has
+        ``max_queued_turns_per_user`` queued turns (0: no limit). A message
+        behind a live turn or another message is accepted and waits.
         """
         check_client_request(client_request_id, client_request_fingerprint)
         message_id = new_pending_message_id()
@@ -404,7 +482,11 @@ class PostgresPendingMessageRepository:
                         attachments=attachments,
                         client_request_id=client_request_id,
                         client_request_fingerprint=client_request_fingerprint,
+                        max_queued_turns_per_user=max_queued_turns_per_user,
                     )
+                await _require_room_for_next_turn(
+                    conn, thread_id=thread_id, user_id=user_id, limit=max_queued_turns_per_user
+                )
                 # Queue insertion shares the idle-only admission fence too:
                 # a sibling cannot insert waiting work after its empty-queue
                 # check but before the guarded turn commits. A chat whose
@@ -1098,7 +1180,11 @@ class PostgresPendingMessageRepository:
             return await read_pending_message(conn, message_id)
 
     async def settle_queue(
-        self, *, thread_id: str, prepared: PreparedHead | None = None
+        self,
+        *,
+        thread_id: str,
+        prepared: PreparedHead | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> SettleOutcome:
         """Act on the newest turn's ending, and send the first message if it may go.
 
@@ -1109,6 +1195,10 @@ class PostgresPendingMessageRepository:
         Otherwise the first message becomes the next turn — but only with a
         ``prepared`` check made for exactly that message and that turn; without
         one the outcome names the message and the turn to check.
+
+        While the owner has ``max_queued_turns_per_user`` queued turns (0: no
+        limit) the first message stays ``queued``, exactly as it was, and the
+        outcome says ``over_limit``. The periodic sweep tries it again.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             # The thread before any of its jobs, the order every writer of both
@@ -1167,23 +1257,16 @@ class PostgresPendingMessageRepository:
                 prepared.revision,
                 prepared.parent_job_id,
             ) != (head["id"], head["revision"], latest["id"]):
-                return SettleOutcome(head=pending_message_row(head), parent_job_id=latest["id"])
+                return await _head_to_check(
+                    conn,
+                    head=head,
+                    parent_job_id=latest["id"],
+                    max_queued_turns_per_user=max_queued_turns_per_user,
+                )
             if prepared.error is not None:
                 await self._hold(conn, message_id=str(head["id"]), error=prepared.error)
                 return SettleOutcome()
-            client_request_id = head["client_request_id"]
-            fingerprint = head["client_request_fingerprint"]
-            if client_request_id is not None and await conn.fetchval(
-                "SELECT EXISTS (SELECT 1 FROM agent_jobs "
-                "WHERE user_id = $1 AND client_request_id = $2)",
-                head["user_id"],
-                client_request_id,
-            ):
-                # The key was spent on another turn after this message took it
-                # — a client reusing keys across endpoints. The message is still
-                # sent exactly once, because it is deleted in this commit; only
-                # its key does not travel with it.
-                client_request_id = fingerprint = None
+            client_request_id, fingerprint = await _key_for_turn(conn, head)
             try:
                 # A savepoint: a refused upload claim undoes the turn, and the
                 # message is held instead of being lost with it.
@@ -1205,7 +1288,10 @@ class PostgresPendingMessageRepository:
                         # The uploads this message pinned are its turn's to
                         # claim, and no other turn's.
                         pending_message_id=str(head["id"]),
+                        max_queued_turns_per_user=max_queued_turns_per_user,
                     )
+            except QueuedTurnLimitReached:
+                return SettleOutcome(over_limit=True)
             except AttachmentError as exc:
                 await self._hold(conn, message_id=str(head["id"]), error=str(exc))
                 return SettleOutcome()
@@ -1216,16 +1302,25 @@ class PostgresPendingMessageRepository:
             await conn.execute("DELETE FROM agent_pending_messages WHERE id = $1", head["id"])
         return SettleOutcome(job=job, message_id=str(head["id"]))
 
-    async def threads_to_settle(self, *, limit: int = 50, after: str | None = None) -> list[str]:
+    async def threads_to_settle(
+        self, *, limit: int = 50, after: str | None = None, max_queued_turns_per_user: int = 0
+    ) -> list[str]:
         """Threads whose queue a settlement could move or pause right now.
 
         For the periodic sweep: a turn that ended without the finish route —
         the reaper's verdict, a control plane restarted mid-request — still
         gets its queue acted on. In thread order, from past ``after`` when
         given, so a sweep can page through them all.
+
+        A thread that has only a message to send is left out while its owner
+        has ``max_queued_turns_per_user`` queued turns (0: no limit): the
+        settlement would leave it as it is.
         """
         if limit < 1:
             raise ValueError("limit must be at least 1")
+        limited = max_queued_turns_per_user > 0
+        has_room = _OWNER_HAS_ROOM_SQL if limited else ""
+        limits = (max_queued_turns_per_user,) if limited else ()
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"""
@@ -1255,6 +1350,7 @@ class PostgresPendingMessageRepository:
                                 WHERE head.thread_id = t.id
                                 ORDER BY head.position LIMIT 1
                             ) = 'queued'
+                            {has_room}
                         )
                   )
                 ORDER BY t.id
@@ -1262,6 +1358,7 @@ class PostgresPendingMessageRepository:
                 """,
                 limit,
                 after,
+                *limits,
             )
         return [str(row["id"]) for row in rows]
 

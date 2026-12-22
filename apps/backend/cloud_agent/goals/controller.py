@@ -30,6 +30,7 @@ from cloud_agent.application.owner_access import (
 )
 from cloud_agent.application.pending_messages import settle_queue
 from cloud_agent.domain.goals import GoalAction, GoalReport, GoalReportParse
+from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING, QueuedTurnLimitReached
 from cloud_agent.goals.decision import GoalContext, decide
 from cloud_agent.goals.models import (
     GOAL_REPORT_RUNTIMES,
@@ -39,6 +40,7 @@ from cloud_agent.goals.models import (
 )
 from cloud_agent.goals.prompts import render_repair_prompt, render_round_prompt
 from cloud_agent.goals.retry_policy import capped_backoff, is_exhausted, wakeup_backoff
+from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.entitlement import (
     RepoAccessUnavailable,
     RepoNotAllowed,
@@ -155,7 +157,12 @@ async def run_goal_wakeups(
     except SourceControlUnavailable:
         return 0
     handled = 0
-    for wakeup in await store.goal_wakeups.claim_wakeups(limit=limit, thread_id=thread_id):
+    claimed = await store.goal_wakeups.claim_wakeups(
+        limit=limit,
+        thread_id=thread_id,
+        max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
+    )
+    for wakeup in claimed:
         try:
             await consume_wakeup(
                 store=store, wakeup=wakeup, app_credentials=app_credentials, owners=owners
@@ -309,6 +316,9 @@ async def consume_wakeup(
     if settled.job is not None:
         await _park(store, wakeup=wakeup, job_id=str(settled.job["id"]))
         return "wait"
+    if settled.over_limit:
+        # The owner's message still goes first, once there is room for a turn.
+        return await _wait_for_queue_room(store, wakeup=wakeup)
     owner_triggered = wakeup.get("trigger") == "owner"
     if owner_triggered:
         # The owner asked for this. Their authorization is the trigger, and the
@@ -356,6 +366,25 @@ async def consume_wakeup(
         turn=turn,
         context=context,
     )
+
+
+async def _wait_for_queue_room(
+    store: _GoalStore, *, wakeup: dict[str, Any], conn: Any | None = None
+) -> str:
+    """Put the wakeup back while its owner has as many queued turns as allowed.
+
+    Not a failure of the goal: the attempt is given back, so however long this
+    lasts the goal stays active and is never paused for it.
+    """
+    await store.goal_wakeups.release_wakeup(
+        wakeup_id=str(wakeup["id"]),
+        lease_owner=str(wakeup.get("lease_owner") or ""),
+        retry_in_seconds=capped_backoff(30.0),
+        restore_attempt=True,
+        detail="the owner has as many turns waiting to start as allowed; retrying",
+        conn=conn,
+    )
+    return "wait"
 
 
 async def _park(store: _GoalStore, *, wakeup: dict[str, Any], job_id: str) -> None:
@@ -870,23 +899,29 @@ async def _queue_round(
                 conn=conn,
             )
             return "wait"
-        created = await store.conversation_commands.create_goal_round(
-            conn=conn,
-            thread_id=thread_id,
-            goal_id=str(goal["goal_id"]),
-            revision=int(goal["revision"]),
-            kind=kind,
-            round_number=round_number,
-            prompt=prompt,
-            client_request_id=client_request_id_for(
+        try:
+            created = await store.conversation_commands.create_goal_round(
+                conn=conn,
                 thread_id=thread_id,
                 goal_id=str(goal["goal_id"]),
+                revision=int(goal["revision"]),
                 kind=kind,
-                trigger_ref=trigger_ref,
-            ),
-            client_request_fingerprint=f"goal-round:{kind}:{round_number}",
-            wakeup_id=str(wakeup["id"]),
-        )
+                round_number=round_number,
+                prompt=prompt,
+                client_request_id=client_request_id_for(
+                    thread_id=thread_id,
+                    goal_id=str(goal["goal_id"]),
+                    kind=kind,
+                    trigger_ref=trigger_ref,
+                ),
+                client_request_fingerprint=f"goal-round:{kind}:{round_number}",
+                wakeup_id=str(wakeup["id"]),
+                max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
+            )
+        except QueuedTurnLimitReached:
+            # Raised before anything was written, so this transaction can still
+            # put the wakeup back.
+            return await _wait_for_queue_room(store, wakeup=wakeup, conn=conn)
     if created is None:
         # This event already produced a round. Nothing to log as new work.
         logger.info(

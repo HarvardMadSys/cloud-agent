@@ -36,7 +36,9 @@ class _Store(AllCapabilities):
     async def sweep_queued_follow_ups(self) -> None:
         return None
 
-    async def claim_wakeups(self, *, limit: int, thread_id: str | None = None) -> list[object]:
+    async def claim_wakeups(
+        self, *, limit: int, thread_id: str | None = None, max_queued_turns_per_user: int = 0
+    ) -> list[object]:
         return []
 
     async def sweep_goal_scheduling(
@@ -57,7 +59,9 @@ class _Store(AllCapabilities):
             raise self.purge_error
         return 0
 
-    async def threads_to_settle(self, *, limit: int = 50, after: str | None = None) -> list[str]:
+    async def threads_to_settle(
+        self, *, limit: int = 50, after: str | None = None, max_queued_turns_per_user: int = 0
+    ) -> list[str]:
         self.events.append("settle_queues")
         return []
 

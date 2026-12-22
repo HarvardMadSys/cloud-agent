@@ -454,6 +454,23 @@ SETTINGS: tuple[Setting, ...] = (
         60,
         86400,
     ),
+    _numeric(
+        "turns.max_queued_per_user",
+        "Queued turns per user",
+        "Operations",
+        0,
+        0,
+        10_000,
+        description=(
+            "How many turns of one user may wait to start, administrators included; 0 means "
+            "no limit. A new turn over it is refused with 429."
+        ),
+        guide="operations.md#queued-turns-per-user",
+        apply_mode="next_operation",
+        apply_description=(
+            "Checked each time a turn is created; lowering it removes no waiting turn."
+        ),
+    ),
     _numeric("max_attempts", "Maximum job attempts", "Operations", 3, 1, 20),
     # The page serves at most 24 hours, so by default anything older is deleted
     # rather than merely hidden.

@@ -42,7 +42,11 @@ class GoalWakeupRepository(Protocol):
         ...
 
     async def claim_wakeups(
-        self, *, limit: int = 1, thread_id: str | None = None
+        self,
+        *,
+        limit: int = 1,
+        thread_id: str | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> list[dict[str, Any]]:
         """Lease up to ``limit`` due wakeups, oldest first, and return them.
 
@@ -53,6 +57,12 @@ class GoalWakeupRepository(Protocol):
         whether the owner and the repository still allow the work, so a lease
         can be held across network calls. Each claim spends one attempt, which
         stays spent only if the consumer backs off or its lease expires.
+
+        With ``max_queued_turns_per_user`` (0: no limit) the deployment's pass
+        takes no more of an owner's wakeups than they may still queue turns,
+        and none of an owner's at the limit. The rest wait where they are, so
+        they never take the place of another owner's. Those taken are the
+        longest due, one put back by a backoff counting from its retry time.
         """
         ...
 

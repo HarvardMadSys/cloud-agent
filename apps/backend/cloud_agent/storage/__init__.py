@@ -17,6 +17,16 @@ the same two rows in opposite orders deadlock, and Postgres aborts one of them:
 7. the sandbox group;
 8. the runner host row, then the enrollment tokens issued for it.
 
+While queued turns per user are limited, a transaction that inserts a queued
+turn takes one more lock, last: an advisory lock for the turn's owner
+(``require_queue_room``), immediately before the insert and after its
+conversation, jobs, membership and group. It is waited for, so that two
+submissions never count the same free place, and held to the end of the
+transaction. Nothing that waits for it can block its holder: after it, the
+holder writes only its own conversation's rows and the uploads its turn names,
+and an upload is claimed or pinned by no transaction that goes on to wait for
+this lock. With no limit nobody takes it.
+
 A foreign key counts: inserting a row that references a conversation or a job,
 or pointing a row's reference at another one, share-locks it. So a transcript
 message is written after its conversation is locked, and a chat's first

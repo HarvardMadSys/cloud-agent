@@ -55,6 +55,7 @@ from cloud_agent.application.pending_messages import (
 from cloud_agent.application.session_fork import ForkHostFailed, fork_settled_turn
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.domain.pending_messages import PreparedHead, SettleOutcome
+from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
@@ -71,6 +72,7 @@ from cloud_agent.schemas import (
     AgentThreadQuestionsResponse,
     AgentThreadQueueResponse,
 )
+from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.source_control_runtime import (
     SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
 )
@@ -383,7 +385,10 @@ async def _settle_without_app(
 
 
 @router.post(
-    "/threads/{thread_id}/messages", response_model=AgentThreadMessageResult, status_code=201
+    "/threads/{thread_id}/messages",
+    response_model=AgentThreadMessageResult,
+    status_code=201,
+    responses={429: {"description": "The owner has as many turns waiting to start as allowed."}},
 )
 async def submit_thread_message(
     thread_id: str,
@@ -415,6 +420,11 @@ async def submit_thread_message(
     An accepted idle-only
     action creates its turn in that same transaction without entering the
     pending queue.
+
+    A message that would become a turn now is refused with 429
+    ``queued_turn_limit`` while the owner has as many turns waiting to start as
+    the deployment allows. One that waits behind a turn or another message is
+    accepted, and is sent once there is room.
     """
     job_store = require_store(store)
     latest = await _owned_latest_turn(job_store, thread_id, user)
@@ -478,6 +488,7 @@ async def submit_thread_message(
         reset_reasoning_effort=prepared.reset_reasoning_effort,
         skills=prepared.skills,
         attachments=prepared.attachments,
+        max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
     )
     if submitted.get("error") is not None:
         if submitted["error"] == "not_found":
