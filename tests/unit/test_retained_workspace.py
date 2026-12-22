@@ -278,14 +278,16 @@ def test_retained_writer_keeps_files_group_writable_for_fork_members(tmp_path):
     assert stat.S_IMODE((tmp_path / "shared.txt").stat().st_mode) == 0o664
 
 
-def _write_with_file_size_limit(root, relative: str, content: bytes, *, limit: int):
-    """Run the writer where no file may grow past ``limit`` bytes."""
+def _write_with_file_size_limit(
+    root, relative: str, content: bytes, *, limit: int, prefix: str = ""
+):
+    """Run the writer, after ``prefix``, where no file may grow past ``limit`` bytes."""
 
     def limit_file_size() -> None:
         resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
 
     return subprocess.run(
-        [sys.executable, "-c", _WRITE_PROGRAM, str(root), relative, "1000"],
+        [sys.executable, "-c", prefix + _WRITE_PROGRAM, str(root), relative, "20000"],
         input=content,
         capture_output=True,
         check=False,
@@ -320,7 +322,7 @@ _NO_ROOM_AT = {
         "import errno, os\n"
         "_open = os.open\n"
         "def _no_room_to_open(path, flags, *args, **kwargs):\n"
-        "    if flags & os.O_WRONLY:\n"
+        "    if flags & os.O_CREAT:\n"
         "        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))\n"
         "    return _open(path, flags, *args, **kwargs)\n"
         "os.open = _no_room_to_open\n"
@@ -385,6 +387,48 @@ def test_retained_writer_replaces_in_place_and_keeps_the_files_inode_and_mode(tm
     assert written.returncode == 0
     assert target.read_text() == "#!/bin/sh\necho short\n"
     assert (after.st_ino, stat.S_IMODE(after.st_mode)) == (before.st_ino, 0o755)
+
+
+#: Makes the kernel refuse ``fallocate``, as it does where the filesystem has none (NFSv3), so that
+#: the C library's own way of reserving room runs. A seccomp filter: load the call's number, and
+#: answer EOPNOTSUPP to that one.
+_NO_FALLOCATE = """
+import ctypes, errno, os, struct
+fallocate = {"x86_64": 285, "aarch64": 47}[os.uname().machine]
+steps = [(0x20, 0, 0, 0), (0x15, 0, 1, fallocate),
+         (0x06, 0, 0, 0x50000 | errno.EOPNOTSUPP), (0x06, 0, 0, 0x7FFF0000)]
+code = ctypes.create_string_buffer(b"".join(struct.pack("HBBI", *step) for step in steps))
+prctl = ctypes.CDLL(None, use_errno=True).prctl
+assert prctl(38, 1, 0, 0, 0) == 0, "PR_SET_NO_NEW_PRIVS"
+program = struct.pack("HP", len(steps), ctypes.addressof(code))
+assert prctl(22, 2, program, 0, 0) == 0, "PR_SET_SECCOMP"
+"""
+
+
+@pytest.mark.parametrize(
+    "content", [b"short\n", b"a longer line than before\n" * 400], ids=["shorter", "longer"]
+)
+def test_retained_writer_replaces_a_file_where_the_filesystem_has_no_fallocate(tmp_path, content):
+    (tmp_path / "note.txt").write_bytes(b"original content\n" * 300)
+
+    written = _write_with_file_size_limit(
+        tmp_path, "note.txt", content, limit=20_000, prefix=_NO_FALLOCATE
+    )
+
+    assert written.returncode == 0, written.stderr
+    assert (tmp_path / "note.txt").read_bytes() == content
+
+
+def test_retained_writer_reserves_room_where_the_filesystem_has_no_fallocate(tmp_path):
+    target = tmp_path / "note.txt"
+    target.write_text("original content\n")
+
+    refused = _write_with_file_size_limit(
+        tmp_path, "note.txt", b"replacement " * 1000, limit=8192, prefix=_NO_FALLOCATE
+    )
+
+    assert refused.returncode == 47, refused.stderr
+    assert target.read_text() == "original content\n"
 
 
 #: What the type check saw before a sibling swapped a FIFO in at the path: the
