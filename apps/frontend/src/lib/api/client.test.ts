@@ -4,9 +4,16 @@
 // with no inherited coverage. These cases pin the two things the rewrite changed:
 // the credential is the cookie and nothing else, and a 401 is terminal.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
-import { AUTH_EXPIRED_EVENT, fetchWithAuth, jsonOrThrow, safeFetch } from './client';
+import {
+  AUTH_EXPIRED_EVENT,
+  RATE_LIMIT_RETRIES,
+  fetchWithAuth,
+  jsonOrThrow,
+  resetRateLimitHold,
+  safeFetch,
+} from './client';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -68,6 +75,113 @@ describe('fetchWithAuth', () => {
 
     expect(expired).not.toHaveBeenCalled();
     window.removeEventListener(AUTH_EXPIRED_EVENT, expired);
+  });
+});
+
+describe('fetchWithAuth on a 429', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  const limited = (headers: Record<string, string> = {}) =>
+    new Response('<html>Too Many Requests</html>', { status: 429, headers });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetRateLimitHold();
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('sends a read again after a wait and returns its answer', async () => {
+    fetchMock
+      .mockResolvedValueOnce(limited())
+      .mockResolvedValue(new Response('{"ok":true}', { status: 200 }));
+
+    const read = fetchWithAuth('', '/v1/agent/jobs/j1');
+    await vi.advanceTimersByTimeAsync(400);
+    // Not at once: the limit has not cleared yet.
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect((await read).status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits at least as long as Retry-After asks', async () => {
+    fetchMock
+      .mockResolvedValueOnce(limited({ 'Retry-After': '5' }))
+      .mockResolvedValue(new Response('{}', { status: 200 }));
+
+    const read = fetchWithAuth('', '/v1/agent/environments');
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect((await read).status).toBe(200);
+  });
+
+  it('holds other reads until the refused one may go again', async () => {
+    fetchMock
+      .mockResolvedValueOnce(limited({ 'Retry-After': '3' }))
+      .mockResolvedValue(new Response('{}', { status: 200 }));
+
+    const first = fetchWithAuth('', '/v1/agent/jobs/j1');
+    await vi.advanceTimersByTimeAsync(0);
+    const second = fetchWithAuth('', '/v1/agent/jobs/j2');
+    await vi.advanceTimersByTimeAsync(2_900);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect((await first).status).toBe(200);
+    expect((await second).status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('returns the 429 once the read has been refused too often', async () => {
+    fetchMock.mockImplementation(async () => limited());
+
+    const read = fetchWithAuth('', '/v1/agent/jobs/j1');
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    const resp = await read;
+    expect(resp.status).toBe(429);
+    expect(fetchMock).toHaveBeenCalledTimes(RATE_LIMIT_RETRIES + 1);
+    await expect(jsonOrThrow(resp)).rejects.toMatchObject({ code: 'RATE_LIMIT_EXCEEDED' });
+  });
+
+  it('never repeats a write', async () => {
+    fetchMock.mockResolvedValue(limited());
+
+    const resp = await fetchWithAuth('', '/v1/agent/jobs', { method: 'POST', body: '{}' });
+
+    expect(resp.status).toBe(429);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('leaves a stream to its own reconnect schedule', async () => {
+    fetchMock.mockResolvedValue(limited());
+
+    const resp = await fetchWithAuth('', '/v1/agent/changes', {
+      headers: { Accept: 'text/event-stream' },
+    });
+
+    expect(resp.status).toBe(429);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('stops waiting when the caller aborts', async () => {
+    fetchMock.mockResolvedValue(limited({ 'Retry-After': '5' }));
+    const controller = new AbortController();
+
+    const read = fetchWithAuth('', '/v1/agent/jobs/j1', { signal: controller.signal });
+    const settled = expect(read).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.advanceTimersByTimeAsync(100);
+    controller.abort();
+
+    await settled;
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 });
 

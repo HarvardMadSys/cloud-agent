@@ -12,6 +12,7 @@
 
 import { APIError, httpStatusToErrorCode } from '@/lib/utils/errors';
 
+import { reconnectDelay, retryAfterMs } from './reconnect';
 import { isAnswer, readAnswered } from './serverReach';
 
 /**
@@ -57,6 +58,66 @@ function notifyAuthExpired(): void {
   }
 }
 
+// A 429 on a read is waited out here, not shown. Opening a task sends about
+// ten reads, so opening several quickly can pass a per-client request limit at
+// a proxy in front of the control plane. That limit clears within seconds, and
+// a read can be sent again safely, so the page keeps loading meanwhile instead
+// of saying "Too many requests" and leaving the reader to press Retry.
+//
+// The wait is shared by every read in the tab: once one is refused, the others
+// hold until the same moment (`limitedUntil`) and then leave spread over
+// `RATE_LIMIT_SPREAD_MS`, since sending them at once would only pass the limit
+// again. Writes are never repeated: a refused write may be one the service
+// counts on purpose (`queued_turn_limit`), and the reader should see it. The
+// streams keep their own schedule (`reconnect.ts`).
+
+/** How many times one read is sent again after a 429. */
+export const RATE_LIMIT_RETRIES = 4;
+/** The ceiling of the first wait; it doubles with each refusal of the same read. */
+export const RATE_LIMIT_MIN_MS = 1_000;
+/** The largest that ceiling grows to. */
+export const RATE_LIMIT_MAX_MS = 8_000;
+/** The longest `Retry-After` a read waits for before it is sent again. */
+export const RATE_LIMIT_RETRY_AFTER_MAX_MS = 10_000;
+/** Reads held by the same refusal leave spread over this long. */
+export const RATE_LIMIT_SPREAD_MS = 500;
+
+/** Until when this tab's reads hold, after a 429 (epoch milliseconds). */
+let limitedUntil = 0;
+
+/** Forget the current hold. For tests. */
+export function resetRateLimitHold(): void {
+  limitedUntil = 0;
+}
+
+/** A GET or HEAD that is not a stream: safe to send again, and not long-lived. */
+function isPlainRead(init: RequestInit): boolean {
+  const method = (init.method ?? 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  return !/text\/event-stream/i.test(new Headers(init.headers).get('Accept') ?? '');
+}
+
+/** Wait `ms`, or reject as `fetch` does when `signal` aborts first. */
+function pause(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const aborted = () =>
+      reject(signal?.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+    if (signal?.aborted) {
+      aborted();
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      aborted();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 /**
  * Issue an authenticated request.
  *
@@ -69,6 +130,9 @@ function notifyAuthExpired(): void {
  * A 401 is reported to the app once, as an event, and then returned. It is not
  * retried: there is no refresh token here, so a second attempt would fail the
  * same way and only delay the redirect to sign-in.
+ *
+ * A read answered 429 is sent again after a wait, up to `RATE_LIMIT_RETRIES`
+ * times, and only then returned as it is (see `limitedUntil`).
  *
  * Any response the control plane sent, an error included, ends an outage that
  * reads reported (`serverReach.ts`).
@@ -84,11 +148,25 @@ export async function fetchWithAuth(
     if (!pinned.has('X-Agent-Account')) pinned.set('X-Agent-Account', pinnedAccount);
     headers = pinned;
   }
-  const resp = await safeFetch(`${apiBase}${input}`, {
+  const request: RequestInit = {
     ...init,
     ...(headers === undefined ? {} : { headers }),
     credentials: 'include',
-  });
+  };
+  const waitsOutLimit = isPlainRead(init);
+  let resp: Response;
+  for (let refusals = 0; ; refusals += 1) {
+    if (waitsOutLimit) {
+      const held = limitedUntil - Date.now();
+      if (held > 0) await pause(held + Math.random() * RATE_LIMIT_SPREAD_MS, init.signal);
+    }
+    resp = await safeFetch(`${apiBase}${input}`, request);
+    if (resp.status !== 429 || !waitsOutLimit || refusals >= RATE_LIMIT_RETRIES) break;
+    const ceiling = Math.min(RATE_LIMIT_MIN_MS * 2 ** refusals, RATE_LIMIT_MAX_MS);
+    const asked = Math.min(retryAfterMs(resp), RATE_LIMIT_RETRY_AFTER_MAX_MS);
+    limitedUntil = Math.max(limitedUntil, Date.now() + reconnectDelay(ceiling, asked));
+    void resp.body?.cancel().catch(() => undefined);
+  }
 
   if (isAnswer(resp)) readAnswered();
   if (resp.status === 401) notifyAuthExpired();
