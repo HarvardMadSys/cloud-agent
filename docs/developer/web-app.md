@@ -1229,8 +1229,9 @@ heading. Its heading button, or a click on the small lanes, opens the full
 card, and its heading button folds it again. The choice is kept in the browser for every task
 (`agents.trajectory.overview.expanded`, `overviewPreference.ts`).
 
-The open card is at most 160px high, so the step list keeps its room, and what
-does not fit scrolls inside it.
+The open card is at most 224px high, so the step list keeps its room, and what
+does not fit scrolls inside it. That height shows its four lanes, their axis
+and the heading of the time breakdown, which says that there is more below.
 
 The card's axis counts steps in **Steps** and elapsed time since the run's
 first record in **Time**. A short run keeps the width of ten steps, so one

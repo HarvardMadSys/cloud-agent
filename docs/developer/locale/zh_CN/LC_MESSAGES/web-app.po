@@ -2672,9 +2672,12 @@ msgstr ""
 
 #: ../developer/web-app.md:1228
 msgid ""
-"The open card is at most 160px high, so the step list keeps its room, and"
-" what does not fit scrolls inside it."
-msgstr "展开的卡片最高 160px，为步骤列表留出空间，放不下的内容在卡片内滚动。"
+"The open card is at most 224px high, so the step list keeps its room, and"
+" what does not fit scrolls inside it. That height shows its four lanes, "
+"their axis and the heading of the time breakdown, which says that there "
+"is more below."
+msgstr ""
+"展开的卡片最高 224px，为步骤列表留出空间，放不下的内容在卡片内滚动。这个高度可以显示四条泳道、它们的坐标轴和时间分布的标题，标题说明下面还有内容。"
 
 #: ../developer/web-app.md:1231
 msgid ""
