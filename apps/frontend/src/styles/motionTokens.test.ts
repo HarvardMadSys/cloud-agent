@@ -124,7 +124,11 @@ const PACED_RULES: {
 }[] = [
   {
     file: `${DEMO}/ProductDemo.module.css`,
-    drawnBy: [`${DEMO}/ProductWindow.tsx`, `${DEMO}/ProductWindowParts.tsx`],
+    drawnBy: [
+      `${DEMO}/ProductWindow.tsx`,
+      `${DEMO}/ProductWindowParts.tsx`,
+      `${DEMO}/ProductWindowWorkspace.tsx`,
+    ],
     // The stage the window stands on, which LandingDemo.tsx draws around it.
     classes: ['scene', 'floor', 'rig'],
     // The hero's stage bar, which runs for its stage's length (`--dur`).

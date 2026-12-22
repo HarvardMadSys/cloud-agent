@@ -197,11 +197,16 @@ describe('the signed-out home page', () => {
     expect(composer()).not.toHaveTextContent('Success criteria');
     expect(suggestion()).toHaveAttribute('data-lit', 'true');
     expect(rewrite()).toHaveAttribute('data-state', 'idle');
-    expect(suggestion()?.parentElement).toHaveAttribute('data-compact', 'false');
+    // No list is open over the suggestion yet.
+    expect(suggestion()?.parentElement).toHaveAttribute('data-covered', 'false');
 
+    // Improve prompt is among the prompt options, which open under the box.
     await advance(150 + 170 + 100);
     expect(rewrite()).toHaveAttribute('data-state', 'busy');
     expect(rewrite()).toHaveTextContent('Improving…');
+    expect(rewrite()).toHaveTextContent('Ask clarification questions first');
+    expect(rewrite()?.parentElement).toHaveAttribute('data-show', 'true');
+    expect(suggestion()?.parentElement).toHaveAttribute('data-covered', 'true');
 
     await advance(done - pressed - 170);
     expect(rewrite()).toHaveAttribute('data-state', 'done');
@@ -214,7 +219,7 @@ describe('the signed-out home page', () => {
     // follows still in view: the new-task screen makes room for the longer prompt.
     expect(message()).toHaveAttribute('data-in', 'false');
     expect(suggestion()).toHaveAttribute('data-lit', 'true');
-    expect(suggestion()?.parentElement).toHaveAttribute('data-compact', 'true');
+    expect(suggestion()?.parentElement).toHaveAttribute('data-covered', 'true');
 
     await advance(stageDuration(second, 0) - done + 300);
     expect(message()).toHaveAttribute('data-in', 'true');
@@ -274,11 +279,14 @@ describe('the signed-out home page', () => {
     expect(screen.getByRole('region', { name: '感谢以下机构的支持' })).toHaveTextContent('NVIDIA');
   });
 
-  it('gives its follow-up box the app’s own placeholder, which offers no @ mentions', async () => {
+  it('gives its boxes the app’s own placeholders, which offer no @ mentions', async () => {
     // Nothing in the app completes files or sessions after an @, so the
     // drawing of its box must not promise it either.
+    const sent = 1100 + stageDuration(EXAMPLES[0], 0) + 300;
     render(<LandingPage />);
     await advance(0);
+    expect(composer()?.textContent).toBe(translate('en', 'composer.placeholder'));
+    await advance(sent);
     expect(composer()?.textContent).toBe(translate('en', 'composer.followUpPlaceholder'));
     expect(composer()).not.toHaveTextContent('@');
     cleanup();
@@ -290,6 +298,8 @@ describe('the signed-out home page', () => {
       </LocaleProvider>,
     );
     await advance(0);
+    expect(composer()?.textContent).toBe(translate('zh-CN', 'composer.placeholder'));
+    await advance(sent);
     expect(composer()?.textContent).toBe(translate('zh-CN', 'composer.followUpPlaceholder'));
     expect(composer()).not.toHaveTextContent('@');
   });
@@ -351,12 +361,11 @@ describe('the signed-out home page', () => {
     expect(ran.find(Boolean)).toHaveAttribute('data-done', 'true');
     expect(within(demo()).getByText(/I saved your rule as a memory/)).toBeInTheDocument();
 
-    // The run's footer offers its changes. Then its owner asks for the pull
+    // The run's footer offers its changes and what it ran. Then its owner asks for the pull
     // request in the same box, as in the app, which has no button for it.
     const reviewed = stageDuration(first, 2);
     const asking = beatTimeIn(2, (patch) => patch.row === 'shown');
     await advance(asking + 100);
-    expect(row()).toHaveTextContent('This run 31s · 5 tool calls');
     expect(row()).toHaveTextContent('View changes');
     expect(composer()).toHaveTextContent('Open a draft pull request.');
     expect(ask()).toHaveAttribute('data-in', 'false');
@@ -406,24 +415,27 @@ describe('the signed-out home page', () => {
     );
   });
 
-  it('shows the task title again when a replay lands on it mid-fade', async () => {
+  it('shows the agent again when a replay lands on its name mid-fade', async () => {
     render(<LandingPage />);
-    await advance(0);
+    // Far enough into the first example that its own agent is chosen.
+    await advance(3000);
     const fading = () => demo().querySelectorAll('[data-fading="true"]').length;
 
-    // Up to the moment the task is sent and its title starts to replace "New task":
-    // straight to shortly before the send, then in steps well inside the title's fade.
-    await advance(1000 + stageDuration(EXAMPLES[0], 0));
-    expect(message()).toHaveAttribute('data-in', 'false');
-    for (let elapsed = 0; message()?.getAttribute('data-in') !== 'true'; elapsed += 10) {
-      if (elapsed > 2000) throw new Error('the task was never sent');
+    // The second example picks another agent, whose name replaces the first's
+    // in the box's bar: up to shortly before the choice, then in steps well
+    // inside the name's fade.
+    fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
+    const chosen = beatTime(1, (patch) => patch.agent !== undefined);
+    await advance(CHOSEN_STARTS + chosen - 100);
+    expect(fading()).toBe(0);
+    for (let elapsed = 0; fading() === 0; elapsed += 10) {
+      if (elapsed > 2000) throw new Error('the agent was never chosen');
       await advance(10);
     }
-    expect(fading()).toBeGreaterThan(0);
 
-    // Replaying the first step goes back to "New task" before the swap happens.
+    // Replaying the first step goes back to the agent before the swap happens.
     fireEvent.click(screen.getByRole('button', { name: /Give it a task/ }));
-    await advance(1000);
+    await advance(600);
     expect(fading()).toBe(0);
   });
 

@@ -1,9 +1,9 @@
 'use client';
 
 // The parts of the product window that show what the hero leads with: the
-// new-task screen with its owner's portrait and a suggestion for the next
-// request, Improve prompt in the composer, and a prompt that keeps the
-// rewrite's sections. Like the rest of the window, they are drawn for the
+// new-task screen with its owner's portrait, a suggestion for the next
+// request, Improve prompt among the composer's prompt options, and a prompt
+// that keeps the rewrite's sections. Like the rest of the window, they are drawn for the
 // likeness and hidden from assistive technology; the page says the same.
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
@@ -61,67 +61,75 @@ function Portrait() {
 }
 
 /**
- * The app's new-task screen: the portrait over the question, and below it a
- * suggestion drawn from the owner's recent requests, which lights up while an
- * example follows it. A rewritten prompt fills the composer, so the screen
- * drops its repository line to keep the portrait and the suggestion in view.
+ * The app's new-task screen: the portrait over the question and the line
+ * under it. The composer sits right below, in the middle of the page.
  */
 export function NewTaskScreen({ frame }: { frame: DemoFrame }) {
   const t = useT();
   return (
-    <div className={styles.empty} data-out={frame.sent} data-compact={frame.rewrite === 'done'}>
+    <div className={styles.empty} data-out={frame.sent}>
       <Portrait />
-      <span className={styles.mono}>your-org/web · main</span>
       <strong>{t('landing.demo.emptyTitle')}</strong>
-      <span className={styles.tip} data-lit={frame.suggestion} data-demo="suggestion">
-        <span className={styles.tipHead}>
-          <svg viewBox="0 0 20 20" fill="currentColor">
-            <path d={SPARK} />
-          </svg>
-          {t('landing.demo.suggestions')}
-        </span>
-        <b className={styles.tipTitle}>{t('landing.learnPortraitTip')}</b>
-        <span className={styles.tipReason}>{t('landing.learnPortraitTipReason')}</span>
-      </span>
+      <span>{t('landing.demo.emptyLede')}</span>
     </div>
   );
 }
 
 /**
- * The composer's Improve prompt, under the text as in the app: it wakes once
- * there is text, shows its progress inside the button, and says what it did
- * once done, in the app's words.
+ * Under the composer, a suggestion drawn from the owner's recent requests,
+ * which lights up while an example follows it.
+ */
+export function Suggestion({ frame }: { frame: DemoFrame }) {
+  const t = useT();
+  return (
+    <span className={styles.tip} data-lit={frame.suggestion} data-demo="suggestion">
+      <span className={styles.tipHead}>
+        <svg viewBox="0 0 20 20" fill="currentColor">
+          <path d={SPARK} />
+        </svg>
+        {t('landing.demo.suggestions')}
+      </span>
+      <b className={styles.tipTitle}>{t('landing.learnPortraitTip')}</b>
+      <span className={styles.tipReason}>{t('landing.learnPortraitTipReason')}</span>
+    </span>
+  );
+}
+
+/**
+ * The composer's prompt options, as the list the app opens under the box:
+ * Improve prompt, which shows its progress inside the button, the choice to be
+ * asked questions first, and what it did once done, in the app's words.
  */
 export function RewriteRow({ state, ready }: { state: DemoFrame['rewrite']; ready: boolean }) {
   const t = useT();
   return (
     <div className={styles.rewrite} data-state={state} data-demo="rewrite">
-      <span className={styles.rewriteRow}>
-        <span
-          className={styles.rewriteButton}
-          data-ready={ready}
-          data-pressed={state === 'pressed'}
-        >
-          <span className={styles.rewriteIdle}>
-            <svg
-              viewBox="0 0 20 20"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="m4 16 9-9 3-3-2-2-3 3-9 9v2h2Zm6-10 2 2M5 2v4M3 4h4M15 12v5M12.5 14.5h5" />
-            </svg>
-            {t('landing.learnPromptRewrite')}
-          </span>
-          <span className={styles.rewriteBusy}>
-            <i className={styles.rewriteSpin} />
-            {t('landing.demo.rewriting')}
-          </span>
+      <span className={styles.rewriteButton} data-ready={ready} data-pressed={state === 'pressed'}>
+        <span className={styles.rewriteIdle}>
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m4 16 9-9 3-3-2-2-3 3-9 9v2h2Zm6-10 2 2M5 2v4M3 4h4M15 12v5M12.5 14.5h5" />
+          </svg>
+          {t('landing.learnPromptRewrite')}
+        </span>
+        <span className={styles.rewriteBusy}>
+          <i className={styles.rewriteSpin} />
+          {t('landing.demo.rewriting')}
         </span>
       </span>
-      <span className={styles.rewriteApplied}>{t('landing.demo.rewriteApplied')}</span>
+      <span className={styles.rewriteCheck}>
+        <i />
+        {t('landing.demo.clarify')}
+      </span>
+      <span className={styles.rewriteApplied}>
+        {t('landing.demo.rewriteApplied')} <u>{t('landing.demo.revert')}</u>
+      </span>
     </div>
   );
 }
