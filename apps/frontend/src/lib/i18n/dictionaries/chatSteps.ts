@@ -28,6 +28,7 @@ export const chatStepsEn = english({
   'step.evidence': 'Details of {title}',
   'step.showEarlier': 'Show {count} earlier lines',
   'step.showAllLines': 'Show all {count} lines',
+  'step.showStoredLines': 'Show all {count} stored lines',
   'step.showOtherEdits.one': 'Show the other edit',
   'step.showOtherEdits.other': 'Show the other {count} edits',
   'step.showLess': 'Show less',

@@ -41,11 +41,27 @@ function hostCut(text: string): boolean {
 
 const BLOCK_TYPES = new Set(['text', 'image', 'audio', 'resource', 'resource_link']);
 
-/** pi and MCP results are recorded as JSON content blocks. Undefined when the cut broke them. */
+/** The start of the first text block, as far as it goes. */
+const FIRST_BLOCK_TEXT =
+  /^\s*(?:\{\s*"content"\s*:\s*)?\[\s*\{\s*"type"\s*:\s*"text"\s*,\s*"text"\s*:\s*"((?:[^"\\]+|\\[\s\S])*)/;
+
+/** What is left of a text block the cut fell in. */
+function cutBlockText(text: string): string | undefined {
+  const body = FIRST_BLOCK_TEXT.exec(text)?.[1];
+  if (body === undefined) return undefined;
+  // The cut may fall inside a character's escape.
+  const kept = parseJsonText(`"${body}"`) ?? parseJsonText(`"${body.replace(/\\u\w{0,3}$/, '')}"`);
+  return typeof kept === 'string' ? kept : undefined;
+}
+
+/**
+ * pi and MCP results are recorded as JSON content blocks. Undefined when a cut left no text of
+ * them.
+ */
 function withoutBlocks(text: string, cut: boolean): string | undefined {
   if (!CONTENT_BLOCKS.test(text)) return text;
   const parsed = parseJsonText(text);
-  if (parsed === undefined) return cut ? undefined : text;
+  if (parsed === undefined) return cut ? cutBlockText(text) : text;
   const recorded = Array.isArray(parsed) ? parsed : asRecord(parsed).content;
   const blocks = Array.isArray(recorded) ? recorded.map(asRecord) : [];
   if (!blocks.every(({ type }) => BLOCK_TYPES.has(String(type)))) return text;
@@ -188,8 +204,21 @@ export function commandFailure(output: CallOutput): string | undefined {
   return output.whole ? lines.at(-1) : undefined;
 }
 
+/** The start of a long output Claude Code stored in a file, with its own words about where. */
+export function storedOutputNote(event: ToolUseEvent): string | undefined {
+  const recorded = event.output?.join('\n') ?? '';
+  if (!STORED_OUTPUT.test(recorded)) return undefined;
+  return recorded
+    .replace(PLATFORM_NOTICE, '')
+    .replace(STORED_OUTPUT, '')
+    .replace(/<\/persisted-output>\s*$/, '')
+    .trim();
+}
+
+const STATED_EXIT = /^Command exited with code (\d+)$/;
+
 /** The code pi writes after the output of a command that failed. */
 export function statedExitCode(output: CallOutput): number | null {
-  const stated = /^Command exited with code (\d+)$/.exec(output.lines.at(-1) ?? '');
+  const stated = STATED_EXIT.exec(output.lines.at(-1) ?? '');
   return stated ? Number(stated[1]) : null;
 }

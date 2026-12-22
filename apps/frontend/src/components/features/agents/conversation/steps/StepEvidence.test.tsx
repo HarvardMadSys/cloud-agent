@@ -133,6 +133,23 @@ describe('the evidence of a command', () => {
     expect(screen.getByRole('note')).toHaveTextContent('The stored output was cut short.');
   });
 
+  it('shows a cut output from its start, as what is stored of it', () => {
+    // Codex, pi and ACP results keep 4,000 characters, and nothing marks the cut.
+    const output = numbered(600).join('\n').slice(0, 4000).split('\n');
+    show(call({ output }));
+    expect(text('Result')).toBe(output.slice(0, OUTPUT_LINES).join('\n'));
+    expect(screen.queryByRole('button', { name: /earlier|Show all \d+ lines/ })).toBeNull();
+    expect(button(`Show all ${output.length} stored lines`)).toBeVisible();
+    expect(screen.getByRole('note')).toHaveTextContent('The stored output was cut short.');
+  });
+
+  it('shows the start Claude Code returns of an output it stored in a file', () => {
+    const lines = ['<persisted-output>', 'Output too large (37KB).', 'foo', '</persisted-output>'];
+    show(call({ output: lines }));
+    expect(text('Result')).toBe('Output too large (37KB).\nfoo');
+    expect(screen.getByRole('note')).toBeVisible();
+  });
+
   it('keeps what the reader opened when it is drawn again', () => {
     const events = [call({ output: numbered(30) })];
     const { rerender } = render(<RowDisclosureProvider>{evidence(events)}</RowDisclosureProvider>);

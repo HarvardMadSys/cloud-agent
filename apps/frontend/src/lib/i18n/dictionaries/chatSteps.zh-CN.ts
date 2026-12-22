@@ -25,6 +25,7 @@ export const chatStepsZhCN: Record<keyof typeof chatStepsEn, string> = {
   'step.evidence': '{title}的详情',
   'step.showEarlier': '显示前面的 {count} 行',
   'step.showAllLines': '显示全部 {count} 行',
+  'step.showStoredLines': '显示已保存的全部 {count} 行',
   'step.showOtherEdits.one': '显示另外 1 处编辑',
   'step.showOtherEdits.other': '显示另外 {count} 处编辑',
   'step.showLess': '收起',

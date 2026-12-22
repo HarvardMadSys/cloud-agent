@@ -7,16 +7,10 @@ import { memo, useId, useMemo, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import type { ToolUseEvent } from '../../types';
-import { withoutErrorTag } from '../../trajectory/taskStepText';
-import { stripAnsi } from '../../trajectory/toolStepResult';
+import { latestOutputLines } from '../latestOutputLines';
 import { isStopNotice } from '../stopNotice';
 import { DelegationReplyDetails, ToolActivityDetails } from '../ToolActivityDetails';
-import {
-  parseToolActivity,
-  PLATFORM_TRUNCATION,
-  recordedDelegationReply,
-  type ToolActivity,
-} from '../toolActivity';
+import { parseToolActivity, recordedDelegationReply, type ToolActivity } from '../toolActivity';
 import { callFailed, toolResultLabel } from '../ToolCallChip';
 import {
   changeDiff,
@@ -25,10 +19,10 @@ import {
   readToolCall,
   recordedExitCode,
   type ToolCallReading,
-  withoutExitLine,
 } from '../toolCallReading';
 import { ExitCodeBadge, InlineDiff } from '../ToolCallReadingView';
 import { shellCommand } from '../toolSummary';
+import { callOutput, statedExitCode, storedOutputNote } from './outputReading';
 import { useRowDisclosure } from './rowDisclosure';
 import {
   DIFF_LINES,
@@ -85,6 +79,7 @@ function FoldedText({
   label,
   foldKey,
   fromEnd = false,
+  whole = true,
   prompt = false,
   tone = 'text-secondary',
 }: {
@@ -95,6 +90,8 @@ function FoldedText({
   /** What the reader's choice is remembered under. */
   foldKey: string;
   fromEnd?: boolean;
+  /** False for the part of a text that is recorded. */
+  whole?: boolean;
   /** Draws a `$` before the text. */
   prompt?: boolean;
   tone?: string;
@@ -109,7 +106,7 @@ function FoldedText({
     <FoldToggle open={open} controls={id} onToggle={setOpen}>
       {fromEnd
         ? t('step.showEarlier', { count: lines.length - limit })
-        : t('step.showAllLines', { count: lines.length })}
+        : t(whole ? 'step.showAllLines' : 'step.showStoredLines', { count: lines.length })}
     </FoldToggle>
   ) : null;
   return (
@@ -135,14 +132,26 @@ function FoldedText({
   );
 }
 
-/** What the call returned, as it reads: no colour codes, no wrapper, no notice of a cut. */
-function outputText(event: ToolUseEvent): string {
-  const recorded = event.output?.join('\n') ?? '';
-  const kept = event.outputTruncated ? recorded.replace(PLATFORM_TRUNCATION, '') : recorded;
-  const { text } = stripAnsi(withoutExitLine(kept, event.outputIsError));
-  const bare = event.resultState === 'received' ? text : withoutErrorTag(text);
-  // Without a wrapper the text stays as printed, its first line's indent included.
-  return bare === text.trim() ? text : bare;
+interface ShownOutput {
+  text: string;
+  /** False when the record holds only a part: which lines were printed last is then not known. */
+  whole: boolean;
+  exitCode: number | null;
+}
+
+/** What the call returned, as a terminal shows it, with its exit code apart. */
+function shownOutput(event: ToolUseEvent): ShownOutput {
+  const output = callOutput(event);
+  const text = storedOutputNote(event) ?? output?.text ?? '';
+  const lines = latestOutputLines(text, Infinity);
+  const stated = output && callFailed(event) ? statedExitCode(output) : null;
+  return {
+    text: (stated === null ? lines : lines.slice(0, -1)).join('\n'),
+    whole: output?.whole ?? true,
+    exitCode: callFailed(event)
+      ? (recordedExitCode(event.exitCode, event.output?.[0], event.outputIsError) ?? stated)
+      : null,
+  };
 }
 
 /** A call stopped before it returned anything: a stop's notice to the agent is no output. */
@@ -164,7 +173,7 @@ function StepResult({
   fromEnd?: boolean;
 }) {
   const t = useT();
-  const text = useMemo(() => outputText(event), [event]);
+  const { text, whole, exitCode } = useMemo(() => shownOutput(event), [event]);
   if (stoppedWithoutOutput(event)) return <Note>{t('transcript.noOutputBeforeStop')}</Note>;
   if (event.output === undefined) {
     return (
@@ -183,16 +192,22 @@ function StepResult({
           limit={callFailed(event) ? FAILED_OUTPUT_LINES : OUTPUT_LINES}
           label={t('transcript.result')}
           foldKey={`${foldKey}:result`}
-          fromEnd={fromEnd}
+          fromEnd={fromEnd && whole}
+          whole={whole}
         />
       ) : (
         <Note>{t('transcript.noOutputText')}</Note>
       )}
-      {event.outputTruncated ? (
+      {whole ? null : (
         <p role="note" className="px-3.5 pb-2 text-[12px] text-amber-700 dark:text-amber-300">
           {t('step.outputCut')}
         </p>
-      ) : null}
+      )}
+      {exitCode === null ? null : (
+        <p className="px-3.5 pb-2">
+          <ExitCodeBadge code={exitCode} />
+        </p>
+      )}
     </>
   );
 }
@@ -204,9 +219,6 @@ interface CallProps {
 
 function CommandEvidence({ event, foldKey, reading }: CallProps & { reading: Reading<'command'> }) {
   const t = useT();
-  const exitCode = callFailed(event)
-    ? recordedExitCode(event.exitCode, event.output?.[0], event.outputIsError)
-    : null;
   return (
     <>
       <FoldedText
@@ -218,11 +230,6 @@ function CommandEvidence({ event, foldKey, reading }: CallProps & { reading: Rea
         tone="text-foreground"
       />
       <StepResult event={event} foldKey={foldKey} fromEnd />
-      {exitCode === null ? null : (
-        <p className="px-3.5 pb-2">
-          <ExitCodeBadge code={exitCode} />
-        </p>
-      )}
     </>
   );
 }
@@ -284,6 +291,7 @@ function DelegationEvidence({ event, foldKey, activity }: CallProps & { activity
     input: event.input,
     output,
     isError: event.outputIsError,
+    outputTruncated: callOutput(event)?.whole === false,
   });
   // A result that went through is read into the agents' states.
   const unread = !reply && (output === undefined || callFailed(event));
