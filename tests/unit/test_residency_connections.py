@@ -55,7 +55,11 @@ def _worker_claims(monkeypatch) -> None:
     monkeypatch.setattr(
         worker,
         "_worker_claims",
-        lambda _authorization: {"job_id": "ajob_1", "attempt_id": "aatt_1", "lease_generation": 1},
+        lambda _authorization, _job_id: {
+            "job_id": "ajob_1",
+            "attempt_id": "aatt_1",
+            "lease_generation": 1,
+        },
     )
     monkeypatch.setattr(worker, "_worker_thread_id", AsyncMock(return_value="athr_1"))
 

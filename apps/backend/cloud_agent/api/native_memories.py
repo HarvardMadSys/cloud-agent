@@ -25,7 +25,7 @@ from cloud_agent.api._body_limits import HostBodyLimitRoute
 from cloud_agent.api._sensitive_routes import SensitiveRoute, validation_answer
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
-from cloud_agent.api.worker import _lease_lost, _match_job, _worker_claims
+from cloud_agent.api.worker import _lease_lost, _worker_claims
 from cloud_agent.memory.native_memory import import_native_memories
 from cloud_agent_shared.native_memories import (
     NATIVE_MEMORY_MAX_NOTES,
@@ -110,8 +110,7 @@ async def worker_import_native_memories(
 ) -> WorkerNativeMemoriesResponse:
     """Import the memories a turn's sandbox notes make into its chat's repository memory."""
     storage = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     if not keeps_native_memory(body.runtime):
         raise typed_error(
             422, "native_memory_runtime", "The platform imports no notes this agent keeps."

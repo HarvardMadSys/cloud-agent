@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
+from cloud_agent.api.deps import bearer_token
 from cloud_agent.api.errors import typed_error
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import protocol
@@ -77,9 +78,7 @@ _CREDENTIAL_REQUIRED = "This endpoint takes a chat's MCP credential."
 
 def bearer(authorization: str | None) -> str:
     """Extract the sandbox's MCP token, or refuse."""
-    token = ""
-    if authorization and authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip()
+    token = bearer_token(authorization, any_case=True)
     if not token:
         raise typed_error(401, "invalid_request_error", _CREDENTIAL_REQUIRED)
     return token

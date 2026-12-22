@@ -1,6 +1,6 @@
 """The runner-facing worker surface: claim, report, settle, finish.
 
-Eighteen endpoints a host agent calls with a per-attempt capability token
+The endpoints a host agent calls with a per-attempt capability token
 rather than as an owner. The token carries the ``(job_id, attempt_id,
 lease_generation)`` fence, so a worker whose lease was reaped is refused by the
 store even though its token still parses; those refusals surface as 409, the
@@ -239,8 +239,14 @@ async def verify_claiming_host(
     raise typed_error(401, "unauthorized", "A valid enrolled host credential is required.")
 
 
-def _worker_claims(authorization: str | None) -> dict[str, Any]:
-    """Parse and verify the worker capability token from the auth header."""
+def _worker_claims(authorization: str | None, job_id: str) -> dict[str, Any]:
+    """The verified claims of the worker token a request for ``job_id`` carries.
+
+    Called by each job route's handler rather than declared as a dependency:
+    FastAPI runs dependencies before it reports a body that does not validate,
+    so there a runner's 422 would turn into a 401 or a 409, and the 503 of a
+    deployment without a database would no longer come first.
+    """
     token = bearer_token(authorization)
     if not token:
         raise typed_error(401, "unauthorized", "Missing worker token.")
@@ -259,6 +265,9 @@ def _worker_claims(authorization: str | None) -> dict[str, Any]:
             "insufficient_scope",
             "This credential may not report job state.",
         )
+    if claims["job_id"] != job_id:
+        # A token minted for a different job.
+        raise _lease_lost()
     return claims
 
 
@@ -285,12 +294,6 @@ def _turn_summary_conflict() -> HTTPException:
         "This turn resource snapshot conflicts with the one already stored "
         "for this attempt; do not retry it.",
     )
-
-
-def _match_job(claims: dict[str, Any], job_id: str) -> None:
-    """Reject a token minted for a different job."""
-    if claims["job_id"] != job_id:
-        raise _lease_lost()
 
 
 async def _restore_terminal_suspension(
@@ -489,8 +492,7 @@ async def worker_heartbeat(
 ) -> WorkerHeartbeatResponse:
     """Renew the attempt's lease and learn about pending cancellation."""
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     beat = await job_store.attempt_commands.heartbeat(
         attempt_id=claims["attempt_id"],
         lease_generation=claims["lease_generation"],
@@ -538,8 +540,7 @@ async def worker_record_measurement(
 ) -> WorkerMeasurementResponse:
     """Store one finished measurement without requiring a still-live lease."""
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     if (
         str(body.record.get("producer") or "") != "runner"
         or str(body.record.get("operation") or "") != "attempt.startup"
@@ -625,8 +626,7 @@ async def worker_list_attachments(
     listed once, as its newest upload.
     """
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     try:
         rows = await job_store.attachments.list_worker_attachments(
             job_id=job_id,
@@ -656,8 +656,7 @@ async def worker_read_attachment(
     host holding a token for one conversation cannot fetch another's files.
     """
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     try:
         found = await job_store.attachments.read_worker_attachment(
             job_id=job_id,
@@ -691,8 +690,7 @@ async def worker_report_continuity(
     superseded attempt must not be able to relabel how the live one ran.
     """
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     recorded = await job_store.attempt_commands.record_continuity_mode(
         attempt_id=claims["attempt_id"],
         lease_generation=claims["lease_generation"],
@@ -725,8 +723,7 @@ async def worker_reserve_thread_sandbox(
 ) -> WorkerThreadSandbox:
     """Reserve immutable one-chat/one-container identity before Docker create."""
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
     try:
         row = await job_store.sandbox.reserve_thread_sandbox(
@@ -769,8 +766,7 @@ async def worker_report_environment_snapshot(
     on a host still enrolled, is heard.
     """
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     try:
         recorded = await job_store.environment_snapshots.record_use(
             job_id=job_id,
@@ -800,8 +796,7 @@ async def worker_mark_thread_sandbox_running(
 ) -> WorkerThreadSandbox:
     """Confirm the exact retained container reached RUNNING."""
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
     row = await job_store.sandbox.mark_thread_sandbox_running(
         thread_id=thread_id,
@@ -835,8 +830,7 @@ async def worker_establish_shared_sandbox_residency(
 ) -> HostResidencyEstablishResponse:
     """Bind a member residency to its connection's key before the supervisor opens a CLI."""
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
     host = await job_store.host_pool.host_for_job(job_id=job_id)
     if host is None or not host.get("host"):
@@ -918,8 +912,7 @@ async def worker_record_thread_sandbox_process(
 ) -> WorkerAckResponse:
     """Fence and record a replacement Agent CLI process generation."""
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
     recorded = await job_store.sandbox.record_thread_sandbox_process(
         thread_id=thread_id,
@@ -947,8 +940,7 @@ async def worker_admit_thread_sandbox_turn(
 ) -> WorkerAckResponse:
     """Persist at-most-once admission before the prompt reaches the CLI."""
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
     recorded = await job_store.sandbox.admit_thread_sandbox_turn(
         thread_id=thread_id,
@@ -976,8 +968,7 @@ async def worker_settle_thread_sandbox(
 ) -> WorkerThreadSandbox:
     """Persist the native context boundary before arming idle deactivation."""
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
     row = await job_store.sandbox.settle_thread_sandbox(
         thread_id=thread_id,
@@ -1009,8 +1000,7 @@ async def worker_abandon_thread_sandbox(
 ) -> WorkerThreadSandbox:
     """Release a failed activation; ambiguous admission becomes LOST."""
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     thread_id = await _worker_thread_id(job_store.conversation_queries, job_id)
     row = await job_store.sandbox.abandon_thread_sandbox(
         thread_id=thread_id,
@@ -1050,8 +1040,7 @@ async def worker_report_resources(
     report said twice rather than a second report to add.
     """
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     recorded = await job_store.attempt_commands.record_attempt_resources(
         attempt_id=claims["attempt_id"],
         lease_generation=claims["lease_generation"],
@@ -1089,8 +1078,7 @@ async def worker_report_turn_resources(
     anything but the caller's own fenced attempt.
     """
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     result = await job_store.attempt_commands.record_attempt_turn_summary(
         attempt_id=claims["attempt_id"],
         lease_generation=claims["lease_generation"],
@@ -1115,8 +1103,7 @@ async def worker_suspend_terminals(
 ) -> WorkerAckResponse:
     """Fence terminal writes, then freeze retained PTYs for a protected phase."""
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     job = await job_store.conversation_queries.get_job(job_id)
     if job is None:
         raise _lease_lost()
@@ -1148,8 +1135,7 @@ async def worker_resume_terminals(
 ) -> WorkerAckResponse:
     """Resume retained PTYs, then atomically publish workspace readiness."""
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     job = await job_store.conversation_queries.get_job(job_id)
     if job is None:
         raise _lease_lost()
@@ -1226,8 +1212,7 @@ async def worker_release(
     the backstop, and it still is.
     """
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     released = await job_store.attempt_commands.release_claim(
         job_id=job_id,
         attempt_id=claims["attempt_id"],
@@ -1313,8 +1298,7 @@ async def worker_finish(
     next goal round wait for it.
     """
     job_store = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     job = await job_store.conversation_queries.get_job(job_id)
     if job is None:
         raise _lease_lost()

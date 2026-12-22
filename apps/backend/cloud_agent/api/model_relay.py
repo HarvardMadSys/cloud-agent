@@ -123,7 +123,7 @@ from cloud_agent.api._model_relay_limits import (
     RelayLimits,
 )
 from cloud_agent.api._relay_response import RelayedAnswer
-from cloud_agent.api.deps import get_storage
+from cloud_agent.api.deps import bearer_token, get_storage
 from cloud_agent.application.model_connection_check import guard_base_url
 from cloud_agent.application.model_connection_stream import CheckStop
 from cloud_agent.application.model_connections import (
@@ -492,10 +492,7 @@ def _presented(request: Request) -> str | None:
     key = (request.headers.get("x-api-key") or "").strip()
     if key:
         return key
-    scheme, _, value = (request.headers.get("authorization") or "").partition(" ")
-    if scheme.lower() == "bearer" and value.strip():
-        return value.strip()
-    return None
+    return bearer_token(request.headers.get("authorization"), any_case=True)
 
 
 async def _bounded_body(request: Request, slot: RelaySlot) -> bytes:
