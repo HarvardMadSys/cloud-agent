@@ -1,21 +1,16 @@
-// The overview's viewport: which slice of the domain the reader is looking at,
-// and the arithmetic that keeps a zoom under the pointer.
-//
-// The projection decides what the numbers mean (`steps` counts operations,
-// `time` counts milliseconds); nothing here needs to know which. A window is a
-// slice of that domain, `null` is the whole of it, and every function returns a
-// window the domain allows rather than one the caller has to check afterwards.
+// The overview's viewport: which slice of the domain the reader is looking at, and the arithmetic
+// that keeps a zoom under the pointer. Every function returns a window the domain allows.
 
 import type { DomainRange } from './trajectoryTimeline';
 
 /** The visible slice of the domain, or `null` when the whole run is visible. */
 export type TimelineViewport = DomainRange | null;
 
-/**
- * Wheel delta to zoom factor, the constant the desktop harness uses, so a notch
- * feels the same in both: `exp(0.0015 * 100)` is about 1.16x.
- */
+/** Wheel delta to zoom factor: a notch (100) is about 1.16x. */
 const ZOOM_SENSITIVITY = 0.0015;
+
+/** The share of the window kept clear beside a selected span. */
+const SPAN_MARGIN = 0.08;
 
 export function clampFraction(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -48,11 +43,7 @@ export function valueAtFraction(window: DomainRange, fraction: number): number {
   return window.start + clampFraction(fraction) * windowDuration(window);
 }
 
-/**
- * The window duration one wheel step lands on, clamped to what the projection
- * allows. A positive delta is a wheel-down: the window grows and the picture
- * zooms out, which is the direction the desktop harness uses.
- */
+/** The window duration one wheel step lands on. A positive delta zooms out. */
 function zoomedWindowDuration(
   viewport: TimelineViewport,
   deltaY: number,
@@ -65,7 +56,6 @@ function zoomedWindowDuration(
   return Math.min(full, Math.max(floor, current * Math.exp(deltaY * ZOOM_SENSITIVITY)));
 }
 
-/** The window of `duration` that keeps `anchorValue` under `anchorFraction`. */
 function anchoredWindow(
   duration: number,
   anchorValue: number,
@@ -77,11 +67,7 @@ function anchoredWindow(
   return clampWindow({ start, end: start + duration }, domain, minimumWindow);
 }
 
-/**
- * The viewport after a wheel step. `null` means the step landed back on the
- * whole domain: fitting everything is a state of its own, not a very small
- * zoom, and the difference is what the caller reports to the reader.
- */
+/** `null` when the step landed back on the whole domain. */
 export function viewportAfterWheel(
   viewport: TimelineViewport,
   deltaY: number,
@@ -107,27 +93,22 @@ export function shiftedWindow(
 }
 
 /**
- * A window that shows `span`, keeping the reader's zoom and moving as little as
- * it can. The span is kept a margin inside the window rather than exactly on its
- * edge, because a mark is drawn from its start rightward: a span parked on the
- * right edge has no visible width at all. The same viewport comes back when the
- * span is already comfortably visible, so a caller can use identity to decide
- * whether anything moved.
+ * A window that shows `span`, keeping the reader's zoom and moving as little as it can. The span
+ * keeps a margin, because a mark parked on the right edge has no visible width. The same viewport
+ * comes back when nothing moved.
  */
 export function viewportWithSpan(
   viewport: TimelineViewport,
   span: DomainRange,
   domain: DomainRange,
   minimumWindow: number,
-  marginFraction = 0.08,
 ): TimelineViewport {
   if (viewport === null) return null;
   const window_ = activeWindow(viewport, domain, minimumWindow);
   const duration = windowDuration(window_);
-  const margin = duration * marginFraction;
+  const margin = duration * SPAN_MARGIN;
   if (span.start >= window_.start + margin && span.end <= window_.end - margin) return viewport;
-  // A span wider than the window is shown from its start: the reader asked for
-  // the beginning of it, not for its end.
+  // A span wider than the window is shown from its start.
   const wanted =
     span.end - span.start + 2 * margin > duration || span.start < window_.start + margin
       ? span.start - margin
@@ -147,16 +128,13 @@ export function sameZoom(
   return Math.abs(first - second) <= Math.max(first, second) * 1e-9;
 }
 
-/** The interval two domain values bound, whichever way a drag went. */
 export function orderedRange(left: number, right: number): DomainRange {
   return left <= right ? { start: left, end: right } : { start: right, end: left };
 }
 
 /**
- * The selection a drag commits: ordered, widened to the narrowest window the
- * reader may zoom to, and clamped. A click that moved less than the drag
- * threshold commits the same shape, which is how a click between two marks
- * still names an interval.
+ * The selection a drag commits: ordered, widened to the narrowest window the reader may zoom to,
+ * and clamped.
  */
 export function committedRange(
   anchorValue: number,

@@ -1,18 +1,10 @@
-// Where the Chat transcript's turns and rows are, read from the page.
-//
-// This is the expensive half of keeping a reader in place: a layout query per
-// row. `useConversationScroll` decides when an answer is worth that and which
-// rows it needs; this module only does the reading.
-//
-// A stored turn far from the reader is not laid out (`content-visibility: auto`,
-// see `JobTranscript`). Its box reports the size the browser holds for it, but
-// asking where a row inside it is lays the whole turn out, and the row's place
-// is then one the reader does not see. So rows are read only in turns the
-// browser has laid out, near the view, and in a turn asked for by name.
+// Where the transcript's turns and rows are: a layout query per row, so `useConversationScroll`
+// decides when one is worth it. A stored turn far from the reader is not laid out
+// (`content-visibility: auto`, see `JobTranscript`), and asking where a row inside it is lays the
+// whole turn out, so rows are read only near the view and in a turn asked for by name.
 
 import { glideShift } from '@/lib/glide';
 
-/** One turn's anchor, in the scroll container's content coordinates. */
 export interface TurnBox {
   key: string;
   top: number;
@@ -21,7 +13,6 @@ export interface TurnBox {
   skipped?: boolean;
 }
 
-/** One rendered row's anchor, in the scroll container's content coordinates. */
 export interface BlockBox {
   key: string;
   top: number;
@@ -31,21 +22,14 @@ export interface BlockBox {
 
 /** Which turns have their rows read: those overlapping a span of the content, and one by name. */
 interface RowSpan {
-  /** The span's top and bottom, in content coordinates. */
   top: number;
   bottom: number;
-  /** A turn whose rows are read wherever it is, such as the one a reading anchor names. */
   turnKey?: string;
 }
 
 /** How far beyond the visible area rows are read, in viewport heights. */
 const ROW_SPAN_VIEWPORTS = 1;
 
-/**
- * The span of content whose turns have their rows read for a view at
- * `scrollTop`: the visible area and a viewport above and below it, so the
- * reader can scroll a viewport either way before rows are read again.
- */
 export function rowSpanAround(
   scrollTop: number,
   viewportHeight: number,
@@ -54,7 +38,6 @@ export function rowSpanAround(
   return { top: scrollTop - margin, bottom: scrollTop + viewportHeight + margin };
 }
 
-/** Whether rows read for `span` hold every row a view at `scrollTop` can be anchored on. */
 export function rowsCoverView(
   span: { top: number; bottom: number },
   scrollTop: number,
@@ -65,23 +48,17 @@ export function rowsCoverView(
 
 /** Whether the browser is skipping a turn's contents because it is far from the view. */
 function isSkipped(turn: HTMLElement): boolean {
-  // The turn's own box is still rendered; its contents are what is skipped. Its
-  // first child (the prompt, a message or the activity list) always has a box,
-  // so it fails this check only while skipped. Asked without the option, the
-  // browser would compute the skipped turn's styles to answer.
+  // A turn's first child always has a box, so it fails this check only while skipped. Asked
+  // without the option, the browser would compute the skipped turn's styles to answer.
   const first = turn.firstElementChild;
   return first !== null && first.checkVisibility?.({ contentVisibilityAuto: true }) === false;
 }
 
-/**
- * Every turn, and the rows a reader can see in the turns `span` selects, in
- * document order. Every row is inside a turn, so reading turn by turn keeps it.
- */
+/** Every turn, and the rows of the turns `span` selects, in document order. */
 export function measureTranscript(
   container: HTMLElement,
   span: RowSpan,
 ): { turns: TurnBox[]; blocks: BlockBox[]; rowTurns: Set<string> } {
-  // Content coordinate = viewport coordinate - origin.
   const origin = container.getBoundingClientRect().top - container.scrollTop;
   const turns: TurnBox[] = [];
   const blocks: BlockBox[] = [];
@@ -109,13 +86,9 @@ export function measureTranscript(
 }
 
 /**
- * Whether a turn that `turns` measured as skipped now takes a different size
- * and reaches into what `container` shows: its distance to the next turn
- * changed. A skipped turn holds its size until the browser lays it out, so
- * this is a turn laid out since, in view. Not one that holds focus out of
- * view: focus keeps a turn laid out, so it moved there since, and laid the
- * turn out without scrolling to it. Reads the turns' own boxes and the
- * container's, and the focused element's in such a turn.
+ * Whether a turn measured as skipped has since been laid out and reaches into view: its distance
+ * to the next turn changed. Not one that holds focus out of view, which lays a turn out without
+ * scrolling to it.
  */
 export function resizedSkippedTurn(turns: readonly TurnBox[], container: Element): boolean {
   let top: number | undefined; // The current top of `turns[index]`, once read.
@@ -136,7 +109,6 @@ export function resizedSkippedTurn(turns: readonly TurnBox[], container: Element
   return false;
 }
 
-/** Whether the focused element is inside `turn` but out of `view`. */
 function focusOutOfView(turn: HTMLElement, view: DOMRect): boolean {
   const focused = turn.ownerDocument.activeElement;
   if (focused === null || !turn.contains(focused)) return false;
@@ -145,18 +117,16 @@ function focusOutOfView(turn: HTMLElement, view: DOMRect): boolean {
 }
 
 /**
- * Whether a move `up` px while the composer got `shrink` px shorter is the browser
- * clamping the offset of a page that got shorter under the end: at least 1 px up,
- * and at most 1 px more than a composer shrink of at least 1 px.
+ * Whether a move `up` px while the composer got `shrink` px shorter is the browser clamping the
+ * offset; 1 px of slack for rounding.
  */
 export function composerClamp(up: number, shrink: number): boolean {
   return shrink >= 1 && up >= 1 && up <= shrink + 1;
 }
 
 /**
- * How much of what `container` shows the sticky `composer` covers. Only the
- * part that floats over the visible band hides content; on short pages the
- * composer sits in the flow and hides nothing.
+ * How much of what `container` shows the sticky `composer` covers; on short pages it sits in the
+ * flow and hides nothing.
  */
 export function composerOcclusion(container: Element, composer: Element | null): number {
   if (composer === null) return 0;

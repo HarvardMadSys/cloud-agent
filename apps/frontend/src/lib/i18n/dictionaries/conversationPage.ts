@@ -3,8 +3,6 @@ export const conversationPageEn = {
   'conversationPage.activity': 'Agent activity',
   'conversationPage.usage': 'Usage',
   'conversationPage.runUsage': 'Run usage',
-  'conversationPage.modelCalls.one': '{count} model call',
-  'conversationPage.modelCalls.other': '{count} model calls',
   'conversationPage.inputTokens': '{count} input tokens',
   'conversationPage.outputTokens': '{count} output tokens',
   'conversationPage.reportedByAgent': 'Reported by agent.',

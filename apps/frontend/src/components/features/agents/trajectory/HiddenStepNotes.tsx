@@ -1,9 +1,7 @@
 'use client';
 
-// The step inspector's notes for a selected step the list does not show: the
-// search's text or a filter chip hides it. Each note offers to take its own
-// narrowing away. The keys and a step link can select such a step, and so can
-// a chip turned on after the step was selected.
+// The step inspector's notes for a selected step the list does not show: the search or a filter
+// chip hides it. Each note offers to take its own narrowing away.
 
 import type { RefObject } from 'react';
 
@@ -31,8 +29,7 @@ function Note({
       {text}{' '}
       <button
         type="button"
-        // Taking the narrowing away takes this note away, and the button with
-        // it: focus moves to Close, as when another link in here goes.
+        // The note and its button go with the narrowing, so focus moves to Close.
         onClick={() => {
           onAction();
           focusAfter.current?.focus();

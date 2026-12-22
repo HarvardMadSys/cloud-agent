@@ -5,9 +5,8 @@ import { LiveDot, TIME_SWATCH } from './OverviewStrip';
 import { elapsedNote, useTimeBreakdown } from './useTimeBreakdown';
 
 /**
- * The runs' one length, Elapsed, over a bar of its two parts: time using tools
- * and the rest. What a total leaves out, what a — means, and that calls were
- * timed from messages, is said in the number's tooltip.
+ * The runs' one length, Elapsed, over a bar of its two parts: time using tools and the rest. What
+ * a total leaves out is said in the number's tooltip.
  */
 export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
   const t = useT();
@@ -59,7 +58,6 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
             </div>
           </dl>
           {shares ? (
-            // The parts as shares of one bar; their numbers are listed under it.
             <div
               aria-hidden="true"
               data-time-bar="true"
@@ -69,8 +67,6 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
               <span className={TIME_SWATCH.other} style={{ width: `${shares.other * 100}%` }} />
             </div>
           ) : null}
-          {/* The values are neutral: a part's colour is a swatch beside its
-              label, so a tool time is never read as a warning. */}
           <dl className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
             {parts.map(({ label, tip: partTip, value, swatch }) => (
               <div key={label} title={partTip} className="flex items-center gap-1.5">

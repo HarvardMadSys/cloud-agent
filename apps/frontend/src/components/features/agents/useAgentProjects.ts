@@ -12,11 +12,8 @@ import { projectKey } from '@/lib/temporaryWorkspace';
 export type SidebarProject = Omit<AgentProjectApi, 'repo'> & { repo: string };
 
 /**
- * The caller's projects, for the sidebar's folder tree.
- *
- * A read the server did not answer shows no error: the projects read last
- * stay, or the list is still loading, until a read is answered
- * (`serverReach.ts`).
+ * The caller's projects, for the sidebar's folder tree. A read the server did not answer shows no
+ * error; it is read again when the server answers (`serverReach.ts`).
  */
 export function useAgentProjects(
   archived = false,
@@ -24,7 +21,6 @@ export function useAgentProjects(
 ): {
   projects: SidebarProject[];
   loading: boolean;
-  /** Why the last read failed, said in the reader's language where it is shown. */
   error: Message | null;
   reload: () => void;
 } {
@@ -65,7 +61,6 @@ export function useAgentProjects(
       })
       .catch((cause: unknown) => {
         if (!current()) return;
-        // Still loading, as far as the list can say, until a read is answered.
         unanswered.current = readFailed(cause);
         if (unanswered.current) return;
         setError(failure(cause, 'sidebar.projectsFailed'));

@@ -80,7 +80,7 @@ describe('getting started on the Setting page', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Shown');
     expect(screen.getByRole('status')).toHaveFocus();
     expect(screen.queryByRole('button', { name: 'Show again' })).not.toBeInTheDocument();
-    expect(window.localStorage.getItem(SKIPPED)).toBeNull();
+    expect(window.localStorage.getItem(SKIPPED)).toBe('0');
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip guide' }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
@@ -88,7 +88,7 @@ describe('getting started on the Setting page', () => {
     press(show);
 
     expect(screen.getByRole('status')).toHaveFocus();
-    expect(window.localStorage.getItem(SKIPPED)).toBeNull();
+    expect(window.localStorage.getItem(SKIPPED)).toBe('0');
   });
 
   it('explains the guide in the row, in view and as the description of Show again', async () => {

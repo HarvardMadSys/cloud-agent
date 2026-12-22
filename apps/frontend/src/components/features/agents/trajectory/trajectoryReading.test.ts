@@ -34,7 +34,6 @@ describe('a list that gets shorter', () => {
   it('takes the view to its new end, which is no scroll of the reader', () => {
     const seen = { top: 300, max: 1000 };
     expect(clampedToEnd(seen, { top: 50, max: 50 })).toBe(true);
-    // Scrolled to the end, up in a shorter list, or not at all.
     expect(clampedToEnd(seen, { top: 1000, max: 1000 })).toBe(false);
     expect(clampedToEnd(seen, { top: 100, max: 800 })).toBe(false);
     expect(clampedToEnd(seen, { top: 300, max: 300 })).toBe(false);
@@ -63,7 +62,6 @@ describe('the row to hold', () => {
 
 describe('the new steps', () => {
   const ALL = { quiet: false, oneAgent: false };
-  /** Turning to one agent's list, and steps that then join it. */
   const TURN = { quiet: true, oneAgent: true };
   const ONE = { quiet: false, oneAgent: true };
 
@@ -87,7 +85,6 @@ describe('the new steps', () => {
   it('stay the same ones while the list shows one agent’s steps and then every agent’s', () => {
     const away = after(steps('abc'), steps('abcde'));
     const one = stepsSeen(stepsArrived(away, steps('bd'), TURN), steps('bd'));
-    // Step d was read in the agent's list; e was not.
     const all = stepsArrived(one, steps('abcde'), ALL);
     expect(newStepCount(all, steps('abcde'))).toBe(1);
     const nothing = stepsArrived(after(steps('abcde')), steps('bd'), TURN);

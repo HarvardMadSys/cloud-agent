@@ -1,9 +1,5 @@
 'use client';
 
-// A run of tool calls as the transcript draws it: its chips, and the toggle
-// that shows each call's recorded input and result. A recorded task list or
-// delegation draws as a card instead, where the presentation has room for one.
-
 import { memo, useId } from 'react';
 
 import { useT } from '@/components/providers';
@@ -17,8 +13,8 @@ import {
   callFailed,
   toolResultLabel,
   type InspectTranscriptEvent,
-  type ToolUseEvent,
 } from './ToolCallChip';
+import type { ToolUseEvent } from '../types';
 import { ToolActivityDetails } from './ToolActivityDetails';
 import { ToolChipList } from './ToolChipList';
 import { isStopNotice } from './stopNotice';
@@ -38,15 +34,12 @@ const ACTIVITY_CARDS = {
   delegation: { heading: 'subagent.badge', region: 'subagent.activity' },
 } as const satisfies Record<string, { heading: TranslationKey; region: TranslationKey }>;
 
-/** A card's result block, but for its colours. */
 const CARD_RESULT_BLOCK =
   'max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md p-3 font-mono text-xs';
 
 /**
- * A card's recorded result: its output, on red only when the call failed. A
- * result that is the runtime's message to the agent about a stop is no output
- * of the call's own; only the Detailed view shows it, under its own heading.
- * The run's details draw the same in their log (`CallLogEntry`).
+ * A stop's message to the agent is no output of the call's own, so only the Detailed view shows
+ * it.
  */
 function RecordedResult({
   event,
@@ -218,8 +211,7 @@ function RichToolActivityView({
   );
 }
 
-// A row is drawn again only when its own props change: a running turn draws
-// its list for every streamed event, and most of its rows are as they were.
+// A running turn draws its list for every streamed event, and most of its rows are as they were.
 export const RichToolActivity = memo(RichToolActivityView);
 
 function ToolActivityBody({
@@ -254,11 +246,8 @@ function ToolActivityBody({
       data-glide-row=""
       className={`my-1 min-w-0 ${!nested && tools[0]?.event.parentToolUseId ? 'ml-4' : ''}`}
     >
-      {/*
-        The chips wrap, and the toggle follows the last of them. The list takes
-        only the width its chips need, so a run whose chips fit on one row with
-        the toggle has it beside them; one that does not puts it below them.
-      */}
+      {/* The list takes only the width its chips need, so the toggle sits beside a run that
+          fits on one row. */}
       <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1.5 py-1 text-xs text-secondary">
         <ToolChipList
           items={tools}

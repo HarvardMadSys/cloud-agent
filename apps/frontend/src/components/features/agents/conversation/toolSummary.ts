@@ -1,30 +1,10 @@
-import type { AgentEvent } from '../types';
-import { parseToolActivity } from './toolActivity';
+import type { ToolUseEvent } from '../types';
+import { parseToolActivity, toolKey } from './toolActivity';
+import { callKindOf } from './toolCallReading';
 import { asParsedRecord as record, firstText as text } from '../trajectory/payload';
 
-type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
 const SUMMARY_LIMIT = 180;
 
-const COMMAND_TOOLS = [
-  'bash',
-  'shell',
-  'exec_command',
-  'shell_command',
-  'execute_command',
-  'run_command',
-];
-const FILE_TOOLS = [
-  'read',
-  'read_file',
-  'readfile',
-  'edit',
-  'edit_file',
-  'editfile',
-  'multiedit',
-  'write',
-  'write_file',
-  'writefile',
-];
 const SEARCH_TOOLS = [
   'search',
   'grep',
@@ -42,14 +22,9 @@ function compact(value: string): string {
   return line.length > SUMMARY_LIMIT ? `${line.slice(0, SUMMARY_LIMIT - 1).trimEnd()}…` : line;
 }
 
-function toolKey(tool: string): string {
-  return tool.split(/\.|__/).at(-1)?.toLowerCase() ?? '';
-}
-
 /**
- * A recorded detail, unless it is only the call's arguments written out: a
- * runtime that records no detail is given its serialized input instead, and a
- * dump of braces cut to a chip's width says nothing a reader can use.
+ * A runtime that records no detail is given its serialized input instead, which says nothing at a
+ * chip's width.
  */
 function readableDetail(detail: string): string | undefined {
   const value = detail.trim();
@@ -60,9 +35,8 @@ function readableDetail(detail: string): string | undefined {
 }
 
 /**
- * What a task-list call is about: the task it marks in progress, the one task
- * it names, or how many of its tasks it marks completed. Read only from the
- * recorded list, never from whether the call succeeded.
+ * What a task-list call is about, read only from the recorded list and never from whether the call
+ * succeeded.
  */
 function taskSubject(event: ToolUseEvent): string | undefined {
   const activity = parseToolActivity(event.tool, event.input, event.mcpServer);
@@ -93,8 +67,8 @@ function doubleQuoted(body: string): string | undefined {
 }
 
 /**
- * The text of one single-quoted shell word, or nothing if it is not one. A
- * quote inside it is written `'\''` or `'"'"'`, the two usual spellings.
+ * The text of one single-quoted shell word, or nothing if it is not one. A quote inside it is
+ * written `'\''` or `'"'"'`.
  */
 function singleQuoted(body: string): string | undefined {
   const parts = body.slice(1, -1).split(/'\\''|'"'"'/);
@@ -102,10 +76,8 @@ function singleQuoted(body: string): string | undefined {
 }
 
 /**
- * The command a shell was asked to run. Codex records each command wrapped as
- * `/bin/bash -lc '…'`; the wrapper is the same on every call and would push
- * the command itself out of a chip's width. A command that does not take
- * exactly that form reads as recorded, and the record itself keeps it whole.
+ * Codex records each command wrapped as `/bin/bash -lc '…'`, which would push the command itself
+ * out of a chip's width. Any other form reads as recorded.
  */
 export function shellCommand(command: string): string {
   const wrapped = /^(?:\/usr)?\/bin\/(?:ba|z)?sh\s+-l?c\s+([\s\S]+)$/.exec(command.trim());
@@ -123,8 +95,9 @@ function commandSubject(event: ToolUseEvent, input: Record<string, unknown>): st
 
 function subjectOf(event: ToolUseEvent, input: Record<string, unknown>): string | undefined {
   const key = toolKey(event.tool);
-  if (COMMAND_TOOLS.includes(key)) return commandSubject(event, input);
-  if (FILE_TOOLS.includes(key)) return text(input.file_path, input.path, input.filePath);
+  const kind = callKindOf(key);
+  if (kind === 'command') return commandSubject(event, input);
+  if (kind) return text(input.file_path, input.path, input.filePath);
   if (SEARCH_TOOLS.includes(key)) {
     const query = text(input.query, input.pattern, input.glob);
     const path = text(input.path, input.directory);
@@ -135,7 +108,6 @@ function subjectOf(event: ToolUseEvent, input: Record<string, unknown>): string 
   return taskSubject(event);
 }
 
-/** Describe recorded arguments only; a tool name or command never implies success. */
 export function toolSummary(event: ToolUseEvent): string {
   const input = record(event.input);
   const subject = subjectOf(event, input) ?? text(input.description, readableDetail(event.detail));
@@ -143,11 +115,7 @@ export function toolSummary(event: ToolUseEvent): string {
   return compact(subject ? `${tool}: ${subject}` : tool);
 }
 
-/**
- * What kind of work a call did, for the icon its chip shows. Read from the
- * call's name and recorded arguments; it never says how the call ended. A call
- * to an MCP server is that whatever its name, as `parseToolActivity` reads it.
- */
+/** What kind of work a call did, for its chip's icon; it never says how the call ended. */
 export type ToolKind =
   | 'read'
   | 'search'
@@ -184,7 +152,7 @@ export function toolNeedsAttention(event: ToolUseEvent): boolean {
   ) {
     return true;
   }
-  // An empty recorded output still constitutes a result. Explicit received state
-  // also records completion when a runtime omits the result body.
+  // An empty recorded output still counts as a result, and so does an explicit received state
+  // without a body.
   return event.resultState !== 'received' && event.output === undefined;
 }

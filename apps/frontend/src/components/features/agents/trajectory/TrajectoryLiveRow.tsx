@@ -1,10 +1,8 @@
 'use client';
 
-// The step in progress, at the end of the step list. A running call or a
-// streaming answer usually is the list's last row already; that row then counts
-// the time (`runningStepKey`), and this one only tells screen readers and shows
-// a call's latest output. In every other phase, such as thinking, setup or
-// finishing, this is a row of its own.
+// The step in progress, at the end of the step list. A running call or a streaming answer usually
+// is the list's last row already; that row then counts the time (`runningStepKey`), and this one
+// only tells screen readers and shows a call's latest output.
 
 import {
   ActivityTimer,
@@ -20,7 +18,6 @@ import type { TrajectoryStep } from './trajectorySteps';
 /** The newest run, while the page has one to report on. */
 export interface TrajectoryLive {
   job: AgentJob;
-  /** Where the run stands (`runState`). */
   run: RunState;
 }
 
@@ -30,7 +27,7 @@ export function trajectoryLiveStatus(live: TrajectoryLive | undefined): LiveStat
 }
 
 /** The key of the list's `last` step when it is the one `status` describes. */
-export function runningStepKey(
+function runningStepKey(
   status: LiveStatus | null,
   jobId: string | undefined,
   last: TrajectoryStep | undefined,
@@ -42,10 +39,7 @@ export function runningStepKey(
   return same ? last.key : null;
 }
 
-/**
- * The step in progress and from when its time counts, when it is the last of
- * the `shown` steps and has a row (`drawn`): in a folded section it has none.
- */
+/** The step in progress, when it is the last of the `shown` steps and has a row (`drawn`). */
 export function runningRow(
   status: LiveStatus | null,
   live: TrajectoryLive | undefined,
@@ -57,7 +51,6 @@ export function runningRow(
   return status && key !== null ? { key, startedAt: status.startedAt } : null;
 }
 
-/** Marks what is going on now. */
 export function RunningDot() {
   return (
     <span

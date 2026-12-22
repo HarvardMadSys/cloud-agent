@@ -12,9 +12,6 @@ import type { AgentEvent, AgentJob, AgentThreadMessage } from '../types';
 import { EventRow } from './ChatMessages';
 import { ThreadTurn } from './ThreadTurn';
 
-// A message sent into a running turn reads as the owner's bubble, marked with
-// the step of the turn it arrived during, as the Trajectory numbers it.
-
 afterEach(cleanup);
 
 function stored(id: number, event_type: string, payload: Record<string, unknown>) {
@@ -94,7 +91,6 @@ describe('a message sent into a running turn', () => {
       role: 'user',
       content: 'Also run the linter',
       jobId: 'ajob_1',
-      createdAt: null,
       midTurn: true,
     };
     const { rerender } = render(<ThreadTurn message={message} />);

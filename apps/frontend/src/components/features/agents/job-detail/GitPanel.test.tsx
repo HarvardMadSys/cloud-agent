@@ -15,7 +15,7 @@ import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
 import { chooseOption } from '@/components/ui/__tests__/select';
 
-// A recorded turn's panel reads nothing; a live one reads what a test answers.
+// A recorded turn's panel reads nothing.
 vi.mock('../workspace/workspaceGitCache', () => ({ loadWorkspaceGit: vi.fn() }));
 
 function diff(path: string, length: number): AgentDiffFile {
@@ -38,7 +38,6 @@ function job(diffFileDetails: AgentDiffFile[]) {
     baseSha: 'abcdef1',
     branch: 'agent/task',
     diffFileDetails,
-    // The turn's recorded diff: there is no live workspace to read.
     workspaceGitAvailable: false,
   };
 }
@@ -84,7 +83,6 @@ describe('Git panel diff length', () => {
     expect(rows[8000]).toHaveTextContent('+line 8000');
     expect(screen.queryByText(/Diff limited/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Show / })).not.toBeInTheDocument();
-    // The button pressed is gone; the keyboard stays in the diff it drew.
     expect(diffRegion('package-lock.json')).toHaveFocus();
   });
 
@@ -145,7 +143,6 @@ describe('Git panel file stack', () => {
     const lockfile = screen.getByRole('heading', { name: 'package-lock.json' });
     await waitFor(() => expect(lockfile).toHaveFocus());
     expect(scrolled.at(-1)).toContainElement(lockfile);
-    // A jump, not a choice: the selector offers every file again.
     expect(picker).toHaveTextContent('Jump to a file');
   });
 
@@ -253,7 +250,7 @@ describe('Git panel diff headers', () => {
 });
 
 describe('Git panel in Chinese', () => {
-  // Chinese loads on demand, and these tests read it synchronously.
+  // Loaded first: these tests read Chinese synchronously.
   beforeAll(async () => {
     await loadDictionary('zh-CN');
   });
@@ -274,7 +271,6 @@ describe('Git panel in Chinese', () => {
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
     ).toEqual(['差异', '审查', '提交']);
-    // No host has the workspace: the chip says so, not only that Git is unavailable.
     expect(screen.getByText('工作区未就绪')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '刷新' })).toBeInTheDocument();
     expect(screen.getAllByText('1 个改动文件')).not.toHaveLength(0);
@@ -291,7 +287,6 @@ describe('Git panel in Chinese', () => {
     expect(screen.getByText('只有在线的工作区才有提交历史。')).toBeInTheDocument();
   });
 
-  /** A live workspace's panel, in English, with a language menu to change it while open. */
   function renderLive() {
     const live = {
       id: 'job',
@@ -308,8 +303,7 @@ describe('Git panel in Chinese', () => {
     );
   }
 
-  // A change of language re-renders the panel from what it read. Reading the
-  // workspace again brought "Refreshing…" back and cleared an error on screen.
+  // Reading the workspace again brought "Refreshing…" back and cleared an error on screen.
   it('changes language without reading the workspace again', async () => {
     vi.mocked(loadWorkspaceGit).mockResolvedValue({
       available: true,

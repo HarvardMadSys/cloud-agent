@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { agentConfig, offering } from '@/test/connectionConfig';
+import { answerQueue } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -8,85 +9,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cancelAgentJob, getAgentAttemptTelemetry } from '@/lib/api/agents';
 import { uploadAttachment } from '@/lib/api/attachments';
 import { JobDetail } from './JobDetail';
-import type { AgentEvent, AgentJob } from './types';
+import type { AgentEvent } from './types';
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => '/job-running',
-}));
+answerQueue('job-running', 'running', { mid_turn_input_supported: true });
 
-vi.mock('@/lib/api/agents', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/agents')>()),
-  cancelAgentJob: vi.fn(),
-  getAgentAttemptTelemetry: vi.fn(),
-  getAgentConfig: vi.fn().mockResolvedValue(
-    agentConfig({
-      repos: ['owner/repository'],
-      runtimes: ['claude-code'],
-      ...offering(['qwen-test']),
-      github_connected: true,
-    }),
-  ),
-  getAgentJobUsage: vi.fn().mockResolvedValue(null),
-  refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
-  getAgentThreadStats: vi.fn().mockResolvedValue(null),
-  getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-}));
-
-vi.mock('@/lib/api/mcp', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn().mockResolvedValue({ invocations: [] }),
-  getMcpThreadBindings: vi.fn().mockResolvedValue({ bindings: [] }),
-  listMcpConnections: vi.fn().mockResolvedValue({ connections: [] }),
-}));
-
-vi.mock('@/lib/api/questions', () => ({
-  listThreadQuestions: vi.fn().mockResolvedValue({ questions: [], attempt_id: 1 }),
-  answerThreadQuestion: vi.fn(),
-}));
-
-vi.mock('@/lib/api/skills', () => ({ listSkills: vi.fn().mockResolvedValue([]) }));
-
-vi.mock('@/lib/api/attachments', () => ({
-  uploadAttachment: vi.fn(),
-  deleteAttachment: vi.fn().mockResolvedValue(undefined),
-}));
-
-vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/pendingMessages')>()),
-  getThreadQueue: vi.fn().mockResolvedValue({
-    thread_id: 'thread-running',
-    pending_messages: [],
-    queue_paused_reason: null,
-    latest_job_id: 'job-running',
-    latest_turn_no: 1,
-    latest_job_state: 'running',
-    mid_turn_input_supported: true,
-  }),
-}));
-
-const job: AgentJob = {
+const job = displayJob({
   id: 'job-running',
-  turnNo: 1,
   threadId: 'thread-running',
-  title: 'Current task',
-  prompt: 'Fix the issue',
   state: 'running',
-  conversationState: 'running',
-  repo: 'owner/repository',
-  baseRef: 'dev',
-  baseSha: 'abcdef1',
-  branch: 'agent/task',
-  runtime: 'claude-code',
-  model: 'qwen-test',
-  sandbox: 'container',
-  attempts: [{ no: 1, status: 'live' }],
-  currentAttemptNo: 1,
-  events: [],
-  diffFiles: [],
-  diffStat: { add: 0, del: 0 },
-  gates: [],
-};
+});
 
 beforeEach(() => {
   vi.mocked(cancelAgentJob).mockResolvedValue({
@@ -147,7 +78,6 @@ it('leaves Escape to the message box while it holds a pasted image and no text',
   fireEvent.keyDown(box, { key: 'Escape' });
   expect(cancelAgentJob).not.toHaveBeenCalled();
 
-  // With the image removed the box is empty again, and Escape stops the run.
   fireEvent.click(remove);
   fireEvent.keyDown(box, { key: 'Escape' });
   await waitFor(() => expect(cancelAgentJob).toHaveBeenCalledWith('job-running'));
@@ -241,7 +171,6 @@ it('closes the step inspector before an Escape in the empty message box stops th
 it('reads as stopping from the server, after a reload, until the turn has ended', () => {
   const view = render(<JobDetail job={{ ...job, cancelRequested: true }} />);
 
-  // Held rather than disabled, so it keeps focus; a press does nothing.
   const stopping = screen.getByRole('button', { name: 'Stopping…' });
   expect(stopping).toHaveAttribute('aria-disabled', 'true');
   fireEvent.click(stopping);

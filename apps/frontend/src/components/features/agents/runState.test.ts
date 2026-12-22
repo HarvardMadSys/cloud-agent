@@ -4,10 +4,7 @@ import { isLiveRunState, runClock, runElapsed, runState, type RunStateJob } from
 
 type Turn = Pick<RunStateJob, 'state'> & Partial<RunStateJob>;
 
-/**
- * The state of a conversation's latest turn, whose conversation's state is the
- * turn's own, as when it is the only turn.
- */
+/** The turn is its conversation's only one. */
 function latestState(job: Turn, stopping = false) {
   const conversationState =
     job.state === 'queued' || job.state === 'running' || job.state === 'failed'
@@ -24,14 +21,12 @@ describe('where a run stands', () => {
     // A host took the turn and nothing is recorded yet, or the sandbox is being set up.
     expect(latestState(running)).toBe('settingUp');
     expect(latestState({ ...running, liveStage: 'setup' })).toBe('settingUp');
-    // The sandbox is ready: the CLI starts, then the model's first response is awaited.
     expect(latestState({ ...running, liveStage: 'agent', liveNote: 'Starting agent' })).toBe(
       'starting',
     );
     expect(
       latestState({ ...running, liveStage: 'agent', liveNote: 'Waiting for first response' }),
     ).toBe('awaitingFirst');
-    // The agent has started, with or without a note yet.
     expect(latestState({ ...running, liveStage: 'agent' })).toBe('thinking');
     expect(
       latestState({ ...running, liveStage: 'agent', liveNote: 'Waiting for LLM response' }),
@@ -64,13 +59,11 @@ describe('where a run stands', () => {
     } as const;
     expect(runState(signIn, { latest: true })).toBe('signIn');
     expect(runState(signIn, { latest: true, stopping: true })).toBe('signIn');
-    // Another cause is a failure.
     expect(runState({ ...signIn, failureCause: 'site_misconfigured' }, { latest: true })).toBe(
       'failed',
     );
-    // So is this one once a later turn has started: the conversation's state
-    // is then that turn's, running, done or failed too, while the failure
-    // cause is still this turn's.
+    // Once a later turn has started, the conversation's state is that turn's; the failure cause is
+    // still this one's.
     expect(runState({ ...signIn, conversationState: 'running' }, { latest: true })).toBe('failed');
     expect(runState({ ...signIn, conversationState: 'idle' }, { latest: true })).toBe('failed');
     expect(runState(signIn, { latest: false })).toBe('failed');
@@ -125,7 +118,6 @@ describe('how long a run has taken', () => {
     };
     expect(runElapsed(job, 'done', now, observedAt)).toBe(123_000);
     expect(runElapsed({ durationMs: 90_000 }, 'stopped', now, observedAt)).toBe(90_000);
-    // Stopped before it started: no time to give.
     expect(runElapsed({ createdAt: '2026-12-21T12:00:00Z' }, 'stopped', now, observedAt)).toBe(
       undefined,
     );

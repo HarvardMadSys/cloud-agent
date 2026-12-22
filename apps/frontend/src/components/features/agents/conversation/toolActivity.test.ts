@@ -10,9 +10,7 @@ import {
 
 describe('the name a call is given', () => {
   it('is one that ToolActivityDetails has words for', () => {
-    // A type check, run by `tsc`: a name renamed or added where a call is
-    // named, here or in the overview, fails the build instead of reaching the
-    // page in English.
+    // A type check, run by `tsc`: a name renamed or added where a call is named fails the build.
     expectTypeOf<ToolActivity['title']>().toEqualTypeOf<ToolActivityTitle>();
   });
 });

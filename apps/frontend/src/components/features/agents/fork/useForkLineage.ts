@@ -17,18 +17,15 @@ import {
   type InheritedSteps,
 } from './forkLineage';
 
-/** A fork's origin, and the steps it continues from once they are asked for. */
 export interface ForkLineage {
   parent: ForkParent;
   inherited: InheritedSteps;
-  /** The fork's own rows that copy the inherited turns. */
   copiedJobIds: ReadonlySet<string>;
 }
 
 const IDLE: InheritedSteps = { status: 'idle', steps: [] };
 const LOADING: InheritedSteps = { status: 'loading', steps: [] };
 
-/** One task's events for the turns a fork inherited from it. */
 async function readTaskEvents(
   row: AgentJobApi,
   through: number,
@@ -38,11 +35,9 @@ async function readTaskEvents(
 }
 
 /**
- * Read the inherited turns' events up the chain of forks: each task's own
- * turns up to the fork point, then the turns it copied from the task before.
- * The task the fork came from must be read. An earlier task that cannot be
- * read, or one past `MAX_FORK_DEPTH`, leaves the turns read so far, and the
- * result says it is not `complete`.
+ * Read the inherited turns' events up the chain of forks. Only the task the fork came from must be
+ * readable: an earlier one that is not, or is past `MAX_FORK_DEPTH`, makes the result not
+ * `complete`.
  */
 async function readInheritedEvents(
   anchorJobId: string,
@@ -74,12 +69,7 @@ async function readInheritedEvents(
   return { events, complete };
 }
 
-/**
- * Where the shown fork came from, for its header, Context and Trajectory; null
- * for a task that is not a fork. The task it came from is read once per fork;
- * the inherited steps are read once `load` is true (the trajectory or the step
- * inspector is open).
- */
+/** Where the shown fork came from, or null. The inherited steps are read once `load` is true. */
 export function useForkLineage({
   job,
   threadJobs,
@@ -117,10 +107,8 @@ export function useForkLineage({
     };
   }, [anchorJobId]);
 
-  // Read once per fork, and kept when the trajectory closes: a copied turn
-  // never changes, and a read stopped halfway would have to start again. A
-  // read that failed is forgotten, so opening the trajectory again, or Try
-  // again (`attempt`), reads again.
+  // Kept when the trajectory closes: a copied turn never changes. A failed read is forgotten, so
+  // opening the trajectory or Try again (`attempt`) reads again.
   const started = useRef<{ anchorJobId: string; controller: AbortController } | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(
@@ -168,10 +156,6 @@ export function useForkLineage({
   }, [anchorJobId, copiedJobIds, read, steps, turnNo]);
 }
 
-/**
- * The trajectory list of a fork: its inherited steps, then its own. A list
- * narrowed to one subagent shows only that subagent's steps, as for any task.
- */
 export function useForkedTrajectory(
   steps: TrajectoryStep[],
   lineage: ForkLineage | null,
@@ -184,7 +168,6 @@ export function useForkedTrajectory(
   }, [lineage, narrowed, steps]);
 }
 
-/** The steps the step inspector can show: a fork's inherited steps too. */
 export function useInspectorSteps(
   steps: TrajectoryStep[],
   lineage: ForkLineage | null,

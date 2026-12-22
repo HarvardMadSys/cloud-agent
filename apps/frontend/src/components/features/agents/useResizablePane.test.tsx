@@ -36,11 +36,7 @@ function Harness({
   );
 }
 
-/**
- * Same harness, sized against a container whose layout width is stubbed. Reads
- * through a getter so a test can change the width mid-run, the way the shell
- * does when the task list takes a different share.
- */
+/** Reads through a getter, so a test can change the width mid-run. */
 function ContainerHarness({
   width,
   siblingMinWidth,
@@ -195,8 +191,7 @@ describe('useResizablePane', () => {
   });
 
   it('restores a stored width that did not fit the layout at mount', () => {
-    // The shell can hydrate before it has its real size; a width chosen in a
-    // wide window must not ratchet down to whatever fits that first frame.
+    // The shell can hydrate before it has its real size.
     window.localStorage.setItem(STORAGE_KEY, '460');
     window.innerWidth = 600;
 
@@ -210,7 +205,7 @@ describe('useResizablePane', () => {
   });
 
   it('announces the maximum the layout allows, and End reaches exactly it', () => {
-    window.innerWidth = 1000; // 0.6 share caps this pane at 600, under maxWidth
+    window.innerWidth = 1000; // 0.6 of the window caps this pane at 600, under maxWidth.
     render(<Harness options={{ maxWidth: 900 }} />);
 
     expect(handle()).toHaveAttribute('aria-valuemax', '600');
@@ -230,17 +225,14 @@ describe('useResizablePane', () => {
   });
 
   it('stops the drag where the pane across the seam hits its floor, and re-measures when that pane takes more room', () => {
-    // Container 900 wide with a 400 floor for the other pane: 500 is the ceiling
-    // even though maxWidth would allow 500+ and the window would allow 840.
+    // 900 wide with a 400 floor for the other pane: 500 is the ceiling.
     let containerWidth = 900;
     render(<ContainerHarness width={() => containerWidth} siblingMinWidth={400} />);
 
     drag(300, 800);
     expect(widthOf()).toBe('500px');
-    // The announced maximum is the one the drag honours, not the configured 800.
     expect(handle()).toHaveAttribute('aria-valuemax', '500');
 
-    // The task list widened: 200 less container, so this pane gives up 200 too.
     containerWidth = 700;
     act(() => announcePaneResize());
 

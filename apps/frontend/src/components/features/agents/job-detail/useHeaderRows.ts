@@ -4,46 +4,30 @@ import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { SidebarMotionSignal, type ListMotion } from '../sidebar/sidebarMotionSignal';
 
-// Whether the task header puts its title beside its controls on one row. The
-// header's own width decides. A rule on the window's width had to leave room
-// for the task list at its widest (520px) beside every control, and that
-// needed a window of about 1800px, so most screens never had the row.
-
 /**
- * The narrowest header, in rem of its content box, whose one row holds every
- * control that can show at once and a title of 12rem: the view tabs, Chat's
- * activity control, the to-dos and subagent toggles, Changes' and Stop's
- * places, the workspace toggle, the status pill at its fixed width, a fork's
- * badges and the task menu. English needs the most, 934px besides the title in
- * Inter, the app's font, and as much where the system has only DejaVu Sans,
- * which leaves a title of 13.6rem here (`steady-header.spec.ts` holds the title
- * to 10rem).
+ * The narrowest header, in rem of its content box, whose one row holds every control that can show
+ * at once and a title of 12rem, measured in English, which needs the most
+ * (`steady-header.spec.ts`).
  */
 export const ONE_ROW_FITS_REM = 72;
 /**
- * A header in two rows takes one from this width, a little more than it needs,
- * so a header that only just fits does not flip as the window or the task
- * list is resized.
+ * A little more than one row needs, so a header that only just fits does not flip as it is
+ * resized.
  */
 export const ONE_ROW_FROM_REM = 74;
 /**
- * The least a title cut short beside the controls keeps, in rem. A font wider
- * than the ones the widths above were measured in leaves the title less, and
- * the header then takes two rows whatever its width.
+ * The least a cut title keeps. A wider font than the widths above were measured in leaves it less,
+ * and the header then takes two rows.
  */
 export const TITLE_LEAST_REM = 10;
 
-export interface HeaderMeasure {
-  /** Whether the header has one row now. */
+interface HeaderMeasure {
   oneRow: boolean;
-  /** Its width inside its padding, in px. */
   width: number;
-  /** The root font size, in px. */
   rem: number;
   /**
-   * While the task list moves, how much wider the header will be once it
-   * stops, in px, or null where that is not known. Undefined while the list
-   * is still.
+   * While the task list moves, how much wider the header will be once it stops, or null where that
+   * is not known. Undefined while the list is still.
    */
   growth?: number | null;
   /** The title's width in one row where it is cut short; undefined where it shows whole. */
@@ -53,12 +37,9 @@ export interface HeaderMeasure {
 }
 
 /**
- * Whether the header has one row. While the task list moves, the header is
- * judged at the width it will have once the list stops. So it takes two rows
- * as soon as an opening list would leave the row too little room, and takes
- * one row only once a closing list has gone: the row is never squeezed beside
- * a moving list. Where the end of a motion is not known, the header keeps its
- * rows until the list stops.
+ * Whether the header has one row. While the task list moves, the header is judged at the width it
+ * will have once the list stops, and takes one row only once a closing list has gone, so the row
+ * is never squeezed beside a moving list.
  */
 export function headerRows({
   oneRow,
@@ -75,7 +56,6 @@ export function headerRows({
   return growth === undefined && settled >= Math.max(ONE_ROW_FROM_REM * rem, needs);
 }
 
-/** The header's width inside its padding, which decides its rows. */
 function contentWidth(header: HTMLElement): number {
   const style = getComputedStyle(header);
   return (
@@ -85,7 +65,7 @@ function contentWidth(header: HTMLElement): number {
   );
 }
 
-/** The title's width where it is cut short to fit, or undefined where it shows whole. */
+/** Undefined where the title shows whole. */
 function cutWidth(title: HTMLElement | null): number | undefined {
   if (!title || title.scrollWidth <= title.clientWidth) return undefined;
   return title.getBoundingClientRect().width;
@@ -94,14 +74,9 @@ function cutWidth(title: HTMLElement | null): number | undefined {
 const rootRem = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 
 /**
- * The header's rows (`headerRows`), and the elements they are measured on:
- * the header, its title, and a probe as wide as the header and 1rem tall.
- * Only the probe is observed. It resizes when the header's width or the root
- * font size changes, and not when the header changes its rows, so the
- * observer never resizes what it observes; a header that observed itself made
- * the browser report a ResizeObserver loop at every change of rows. Fonts
- * that finish loading, and the task list starting and stopping, are judged
- * too.
+ * The header's rows, and the elements they are measured on. Only `probeRef`, as wide as the header
+ * and 1rem tall, is observed: a header that observed itself made the browser report a
+ * ResizeObserver loop at every change of rows.
  */
 export function useHeaderRows() {
   const headerRef = useRef<HTMLElement>(null);
@@ -120,9 +95,8 @@ export function useHeaderRows() {
     let live = true;
     let rem = 0;
     let needs = 0;
-    // `sync` draws the change in the frame that prompted it: the observer and
-    // the fonts' event run before that frame is painted. A change made in a
-    // layout effect is drawn before the paint without it.
+    // `sync` draws the change in the frame that prompted it: the observer and the fonts' event run
+    // before that frame is painted.
     decide.current = (sync) => {
       if (!live) return;
       const { oneRow: current, motion: list } = drawn.current;
@@ -160,8 +134,7 @@ export function useHeaderRows() {
     };
   }, []);
 
-  // The rows just drawn, which a title cut too short sends back to two, and
-  // the list's motion starting or stopping.
+  // A title cut too short in the rows just drawn sends them back to two.
   useLayoutEffect(() => {
     drawn.current = { oneRow, motion };
     decide.current(false);

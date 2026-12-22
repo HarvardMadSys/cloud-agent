@@ -28,8 +28,8 @@ function row(id: number, jobId = 'a'): AgentThreadEventApi {
   };
 }
 
-// Both effects in useAgentJob depend on `ops` alone: a new identity would
-// abort and reopen the stream, and read the conversation again, on a render.
+// Both effects in useAgentJob depend on `ops` alone: a new identity would reopen the stream on a
+// render.
 it('keeps the ops object across commits and a turn switch', () => {
   const { result, rerender } = renderHook(({ jobId }) => useStreamLog(jobId), {
     initialProps: { jobId: 'a' },
@@ -61,9 +61,8 @@ it('keeps the ops object across commits and a turn switch', () => {
 
 const ids = (rows: { id: number }[]) => rows.map((item) => item.id);
 
-// The stream marks a frame read when it buffers it, so a turn switch inside
-// the window must keep it: coming back before another read would otherwise
-// resume after it and never show it.
+// The stream marks a frame read when it buffers it, so a turn switch inside the window must keep
+// it.
 it('keeps a left turn’s buffered frames for when the reader comes back', () => {
   const { result, rerender } = renderHook(({ jobId }) => useStreamLog(jobId), {
     initialProps: { jobId: 'b' },

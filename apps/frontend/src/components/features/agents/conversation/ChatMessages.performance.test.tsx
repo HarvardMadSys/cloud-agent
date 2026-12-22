@@ -58,10 +58,6 @@ function toolsFixture(count = 300) {
   return { events, serialize, joinOutput };
 }
 
-const renderEvent = (event: AgentEvent, _index: number, blockKey: string) => (
-  <EventRow event={event} blockKey={blockKey} />
-);
-
 function Conversation({
   events,
   presentation,
@@ -74,7 +70,7 @@ function Conversation({
   const [draft, setDraft] = useState('');
   return (
     <>
-      <EventList {...{ events, presentation, completed, renderEvent }} jobId="conversation" />
+      <EventList {...{ events, presentation, completed }} jobId="conversation" />
       <textarea
         aria-label="Draft"
         value={draft}
@@ -211,7 +207,7 @@ describe('transcript disclosure rendering work', () => {
     const firstInspect = vi.fn();
     const latestInspect = vi.fn();
     // Detailed lists the calls under their chips; Standard leaves them to Step details.
-    const props = { events, jobId: 'conversation', renderEvent, presentation: 'detailed' as const };
+    const props = { events, jobId: 'conversation', presentation: 'detailed' as const };
     const { rerender } = render(<EventList {...props} onInspectEvent={firstInspect} />);
     fireEvent.click(screen.getByRole('button', { name: 'Inspect Probe: inspect-file-0' }));
     expect(firstInspect).toHaveBeenCalledWith(events[0], 'conversation');
@@ -245,21 +241,7 @@ describe('transcript disclosure rendering work', () => {
     ]).flat();
     // As the job page draws its turn: a new row function on every render.
     const list = (events: AgentEvent[]) => (
-      <EventList
-        events={events}
-        jobId="job"
-        presentation="standard"
-        onInspectEvent={inspect}
-        renderEvent={(event, _index, blockKey) => (
-          <EventRow
-            event={event}
-            blockKey={blockKey}
-            jobId="job"
-            presentation="standard"
-            onInspectEvent={inspect}
-          />
-        )}
-      />
+      <EventList events={events} jobId="job" presentation="standard" onInspectEvent={inspect} />
     );
     const view = render(list(rows));
     drawn.markdown = [];
@@ -307,13 +289,7 @@ describe('transcript disclosure rendering work', () => {
       ...[4, 6, 8].map((id) => read('fe', id)),
     ];
     const list = (events: AgentEvent[]) => (
-      <EventList
-        events={events}
-        jobId="job"
-        presentation="standard"
-        showActivityDetails={false}
-        renderEvent={renderEvent}
-      />
+      <EventList events={events} jobId="job" presentation="standard" showActivityDetails={false} />
     );
     const view = render(list(rows));
     drawn.summarized.clear();

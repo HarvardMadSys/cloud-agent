@@ -1,7 +1,6 @@
 import { isValidElement, type ReactNode } from 'react';
 import { isRecord } from '../trajectory/payload';
 
-/** A plain record, such as a tool chip's `{ event, blockKey }`, compared field by field. */
 function sameRecord(left: unknown, right: unknown): boolean {
   if (left === right) return true;
   if (!isRecord(left) || !isRecord(right)) return false;
@@ -13,7 +12,6 @@ function sameRecord(left: unknown, right: unknown): boolean {
   );
 }
 
-/** A prop: the same value, or a list of the same items, one level deep. */
 function sameProp(left: unknown, right: unknown): boolean {
   return (
     left === right ||
@@ -25,13 +23,9 @@ function sameProp(left: unknown, right: unknown): boolean {
 }
 
 /**
- * Whether two rendered nodes draw the same: the same element types and keys,
- * props that are the same values (a list of records compared item by item),
- * and children compared the same way.
- *
- * A running turn draws its transcript again for every streamed event, building
- * each section's rows as new elements; a section whose rows read as they did
- * is then left as it was instead of being drawn again row by row.
+ * Whether two rendered nodes draw the same: element types, keys, props (a list of records compared
+ * item by item) and children. A running turn builds each section's rows anew for every streamed
+ * event, and this leaves an unchanged section as it was.
  */
 export function drawsSame(left: ReactNode, right: ReactNode): boolean {
   if (left === right) return true;

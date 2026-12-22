@@ -1,32 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { stored } from '@/test/storedEvents';
 import { buildTrajectorySteps } from './trajectorySteps';
 import { deriveTimeline } from './trajectoryTimeline';
 import { toSessionLog } from './trajectory';
 
-function event(
-  id: number,
-  event_type: string,
-  payload: Record<string, unknown>,
-): AgentThreadEventApi {
-  return {
-    id,
-    seq: id,
-    job_id: 'job',
-    turn_no: 1,
-    attempt_id: 1,
-    event_type,
-    payload,
-    created_at: null,
-  };
-}
+const event = (id: number, type: string, payload: Record<string, unknown>) =>
+  stored(id, type, payload, { job_id: 'job' });
 const input = {
   isAttemptActive: () => false,
   inputs: [{ jobId: 'job', turnNo: 1, text: 'Inspect the repo', at: null }],
 };
 
-// DSH's business records: one model message can contain several tool-call
-// blocks. Context is input content; usage and initialization are not messages.
+// DSH's business records: one model message can hold several tool-call blocks.
 describe('trajectory conversation semantics', () => {
   it('keeps a pure tool-calling message as one Assistant owning multiple Tools', () => {
     const events = [
@@ -90,7 +75,6 @@ describe('trajectory conversation semantics', () => {
     const steps = buildTrajectorySteps(events);
     const visible = steps.filter((step) => !step.diagnostic);
     expect(visible.map((step) => step.actor)).toEqual(['system', 'context', 'assistant']);
-    // The first lane is the user's; a system prompt or context is not.
     expect(visible.map((step) => step.lane)).toEqual(['other', 'other', 'model']);
     expect(visible[2].usage?.outputTokens).toBe(20);
     const logs = steps.filter((step) => step.diagnostic);

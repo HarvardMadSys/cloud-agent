@@ -5,14 +5,9 @@ import { useReconnecting } from '@/lib/api/serverReach';
 import { ExitGhost } from '@/lib/exitGhost';
 
 /**
- * The one place the shell says the control plane stopped answering, once it
- * has not answered for a few seconds (`serverReach.ts`). The reads that went
- * unanswered keep what they show, without an error of their own, and read
- * again once the server answers.
- *
- * It lies over the top of the page, under the header, in a place that takes
- * no height, so showing and hiding it moves nothing. The status region stays
- * in the page, so a screen reader hears it say so.
+ * The one place the shell says the control plane stopped answering (`serverReach.ts`). It takes no
+ * height, so showing it moves nothing, and the status region stays in the page so a screen reader
+ * hears it.
  */
 export function ReconnectingNotice() {
   const t = useT();
@@ -34,14 +29,8 @@ export function ReconnectingNotice() {
 }
 
 /**
- * The classes that dim what the last reads showed while the shell says it is
- * reconnecting: the task list, and the view of the open task. The header, the
- * composer and the notice keep their contrast, so the owner can still read and
- * type. The fade is instant when the owner asks for less motion.
- *
- * Dimming makes the element a stacking context: a popup inside it that is not
- * portaled is drawn at the element's level. `raised` gives the element a level
- * of its own while it is dimmed, for one whose popups reach over the page.
+ * Dims what the last reads showed while the shell is reconnecting. Dimming makes the element a
+ * stacking context, so `raised` gives a level of its own to one whose popups reach over the page.
  */
 export function useStaleFade(raised = ''): string {
   const stale = useReconnecting();

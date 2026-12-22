@@ -9,6 +9,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary, translate, type TranslationKey } from '@/lib/i18n/translate';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { deferred } from '@/test/deferred';
 import { ActionEditor } from './AccountActions';
 import { impactLines, RECOUNT_MS, stillStopping } from './AccountImpact';
 import { STATES, stateLabel } from './options';
@@ -81,14 +82,6 @@ const en = (key: TranslationKey, vars?: Record<string, string | number>) =>
   translate('en', key, vars);
 const zh = (key: TranslationKey, vars?: Record<string, string | number>) =>
   translate('zh-CN', key, vars);
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((yes) => {
-    resolve = yes;
-  });
-  return { promise, resolve };
-}
 
 /** Choose `action` and press its button once, which opens the confirmation. */
 function confirmStep(action: string): HTMLElement {

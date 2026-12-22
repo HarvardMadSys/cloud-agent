@@ -1,34 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AgentThreadEventApi } from '@/lib/api/agents';
+import { stored } from '@/test/storedEvents';
 import { asRecord } from './payload';
 import type { StoredEvent, TurnContext } from './trajectorySteps';
 import { addEvent, createStepBuild, pushUser, type StepBuild } from './trajectoryStepHandlers';
 import { indexCalls } from './trajectoryStepPasses';
 
-function stored(
-  id: number,
-  event_type: string,
-  payload: Record<string, unknown>,
-  over: Partial<AgentThreadEventApi> = {},
-): AgentThreadEventApi {
-  return {
-    id,
-    job_id: 'job-1',
-    turn_no: 1,
-    attempt_id: 1,
-    seq: id,
-    event_type,
-    payload,
-    created_at: null,
-    ...over,
-  };
-}
-
 const idle: TurnContext = { isAttemptActive: () => false };
 const running: TurnContext = { isAttemptActive: () => true };
 
-/** A build over the given records, with each of them added in order. */
 function built(events: StoredEvent[], context = idle): StepBuild {
   const build = createStepBuild(context, indexCalls(events));
   for (const event of events) addEvent(build, event, asRecord(event.payload), undefined);
@@ -385,7 +365,6 @@ describe("addEvent: the host's count of failed calls", () => {
       isError: false,
       runOutcome: { outcome: 'completed', toolErrors: 2 },
     });
-    // A step the list shows and counts, as the record was before.
     expect(step.diagnostic).toBeUndefined();
     expect(step.sourceEvents.map((event) => event.id)).toEqual([7]);
   });

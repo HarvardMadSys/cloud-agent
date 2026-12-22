@@ -15,13 +15,11 @@ function job(events: AgentEvent[], overrides: Partial<AgentJob> = {}): AgentJob 
     branch: 'agent/task',
     runtime: 'claude-code',
     model: 'qwen-test',
-    sandbox: 'container',
     attempts: [{ no: 1, status: 'live' }],
     currentAttemptNo: 1,
     turnNo: 1,
     events,
     diffFiles: [],
-    gates: [],
     ...overrides,
   };
 }

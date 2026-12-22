@@ -1,15 +1,8 @@
 'use client';
 
-// The pane docked beside the conversation that lists the shown turn's to-dos
-// or its subagents, one list at a time: whether it shows, how it opens and
-// closes, Escape inside it, and the pane itself.
-//
-// It shows only when the reader asks for it, from the header or the status
-// line above the composer, and each task starts with it closed. From 1024px it
-// sits beside the conversation; below that it is a sheet over the page.
-// Leaving Chat closes it. It is one of the panes of the right-hand region: the
-// workspace, the inspector and the subagent pane take it while they are open,
-// and opening this pane closes them.
+// The pane docked beside the conversation that lists the shown turn's to-dos or its subagents, one
+// list at a time. It shows only when the reader asks for it; the workspace, the inspector and the
+// subagent pane share its region. Below 1024px it is a sheet over the page.
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useT } from '@/components/providers';
@@ -22,32 +15,26 @@ import { SheetScrim, sheetRole, useNarrowLayout, useSheet } from './narrowSheet'
 import type { JobDetailPanels } from './useJobDetailPanels';
 import type { OpenSubagent } from './useOpenSubagent';
 
-/** The pane's element, which the header's toggles and the status line's to-dos control. */
 export const ACTIVITY_PANE_ID = 'job-activity-window';
 
-/** Which of the two lists the pane shows: they are never shown together. */
 export type ActivityKind = 'todos' | 'subagents';
 
 /**
- * Whether the pane has anything to show and shows it. Opening it closes the
- * workspace and the inspector, and the subagent pane gives way to it; closing
- * it returns focus to the toggle of the list it showed. Both lists belong to
- * Chat: no other view offers them. Subagents are listed here only where the
- * subagent pane beside Chat cannot show them, so they have one place at a time.
+ * Opening the pane closes the workspace and the inspector; closing it returns focus to the toggle
+ * of the list it showed. Subagents are listed here only where the subagent pane beside Chat cannot
+ * show them.
  */
 export function useActivityPane({
   panels,
   overview,
 }: {
   panels: JobDetailPanels;
-  /** The shown turn's to-dos and subagents. */
   overview: ActivityOverview;
 }) {
   const { activityOpen, setActivityOpen, activityToggleRef, tab, wideLayout } = panels;
   const { workspaceOpen, setWorkspaceOpen, inspector, setInspector, setFocusJobId } = panels;
   const [kind, setKind] = useState<ActivityKind>('todos');
-  // Leaving Chat closes the pane, so the other views have the page's width and
-  // its region. A switch to Chat keeps it: opening a subagent from it is one.
+  // Leaving Chat closes the pane. A switch to Chat keeps it: opening a subagent from it is one.
   const shownTab = useRef(tab);
   useEffect(() => {
     if (shownTab.current === tab) return;
@@ -108,7 +95,6 @@ export function useActivityPane({
     /** Whether the to-dos' toggle shows: on Chat, with or without to-dos. */
     todosShown: onChat,
     hasSubagents,
-    /** How many of the turn's to-dos are marked completed, and how many there are. */
     todosDone: tasks.filter((task) => task.status === 'completed').length,
     todosTotal: tasks.length,
     subagentCount: overview.subagents.length,
@@ -143,7 +129,6 @@ export function useActivityPaneEscape({ activityVisible, closeActivity }: Activi
   }, [activityVisible, closeActivity]);
 }
 
-/** The pane, while it shows: the shown turn's to-dos, or the subagents it started. */
 export function JobActivityPane({
   activity,
   panels,

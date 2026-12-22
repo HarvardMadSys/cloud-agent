@@ -5,10 +5,7 @@ import type { AgentJobEventApi } from '@/lib/api/agents';
 import { backgroundCommandsWithoutEnd } from './backgroundCommands';
 import { displayEvents, TranscriptFold } from './transcriptFold';
 
-// Stored events as the host records Claude Code 2.1.337's stream: a `Bash`
-// result's `tool_use_result` is kept as `structured_output`, and its
-// `task_notification` that a task ended as a `background_task_ended` lifecycle
-// event (`runtimes/claude/adapter.py`).
+// Stored events as the host records Claude Code 2.1.337's stream (`runtimes/claude/adapter.py`).
 
 let nextId = 0;
 function stored(
@@ -146,8 +143,6 @@ describe('commands a turn left in the background', () => {
     expect(backgroundCommandsWithoutEnd(fold.rows)).toEqual([]);
   });
 
-  // Each attempt runs its own Claude Code process, and a task id names a task
-  // of that process only.
   it('keeps a command when only another attempt recorded an end under its task id', () => {
     const rows = displayEvents([
       ...startedInBackground('toolu_loop', 'b2', LOOP, 1),

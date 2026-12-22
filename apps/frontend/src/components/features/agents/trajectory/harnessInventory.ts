@@ -1,15 +1,11 @@
-// The harness a runtime reported starting, read from its lifecycle record.
-
 import { asRecord } from './payload';
 import type { HarnessInventory, HarnessMcpServer } from './trajectorySteps';
 
-/** The tool names a report listed, in the order it listed them. */
 function harnessTools(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((name): name is string => typeof name === 'string' && name.trim().length > 0);
 }
 
-/** The MCP servers a report named, each with the status it gave that server. */
 function harnessMcpServers(value: unknown): HarnessMcpServer[] {
   if (!Array.isArray(value)) return [];
   const servers: HarnessMcpServer[] = [];
@@ -23,14 +19,10 @@ function harnessMcpServers(value: unknown): HarnessMcpServer[] {
 }
 
 /**
- * Read the harness a lifecycle event reported, if it reported one.
- *
- * An inventory is an object or it is nothing. The platform bounds an event
- * payload by replacing an oversized value with a text preview, and a preview is
- * not a record of what a session loaded, so it is refused here rather than
- * parsed for whatever names it happens to contain. An inventory that names no
- * tool, no server and no permission mode is nothing either: the tabs it would
- * open have nothing to show.
+ * Read the harness a lifecycle event reported, if it reported one. The platform replaces an
+ * oversized value with a text preview, which is no record of what a session loaded, so only an
+ * object is read. An inventory that names no tool, no server and no permission mode is nothing
+ * either.
  */
 export function harnessOf(payload: Record<string, unknown>): HarnessInventory | null {
   const reported = payload.harness;

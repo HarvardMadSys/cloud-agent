@@ -1,7 +1,5 @@
-// A task-list call read as words for its trajectory row: the to-do it added,
-// the to-do it moved, or the list it wrote. The row otherwise shows the call's
-// arguments as JSON, which a reader has to parse to see what changed. The raw
-// arguments stay in the inspector's Payload tab.
+// A task-list call read as words for its trajectory row, which would otherwise show the call's
+// arguments as JSON.
 
 import type { Translator } from '@/lib/i18n/translate';
 
@@ -12,7 +10,6 @@ import type { TrajectoryStep } from './trajectorySteps';
 /** Claude Code's acknowledgement of a created task, which names its number. */
 const CREATED = /^Task #([1-9]\d*) created successfully/;
 
-/** The statuses a task tool records, in the words the row uses. */
 const STATUS_KEY = {
   pending: 'trajectory.task.status.pending',
   in_progress: 'trajectory.task.status.inProgress',
@@ -45,8 +42,7 @@ function createdText(
   step: TrajectoryStep,
   input: Record<string, unknown>,
 ): string | null {
-  // A failed call added nothing, and one without a subject has nothing to say:
-  // both keep the recorded row.
+  // A failed call added nothing, and one without a subject has nothing to say.
   if (step.status === 'failed' || step.result?.isError) return null;
   const subject = firstText(input.subject, input.title, input.content);
   if (!subject) return null;
@@ -80,10 +76,7 @@ function listText(t: Translator, input: unknown): string | null {
   return t(key, { count: tasks.length, done });
 }
 
-/**
- * A task-list call's row text in the reader's language, or null for any
- * other step and for a call whose arguments say too little to put in words.
- */
+/** Null for any other step and for a call whose arguments say too little to put in words. */
 export function taskStepText(t: Translator, step: TrajectoryStep): string | null {
   if (step.kind !== 'tool' || !step.toolName || step.payloadValue === undefined) return null;
   const key = toolKey(step.toolName);
