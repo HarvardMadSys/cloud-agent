@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import {
   checkComputeServer,
   createComputeServer,
@@ -31,7 +32,6 @@ import { FINE_PRINT, Notice, SECTION_HEADING } from '../console';
 import {
   buttonClass,
   CHECK_ROW,
-  Field,
   FORM_ROW,
   initialFields,
   inputClass,
@@ -125,7 +125,6 @@ function SandboxStorage({
   error?: string;
   hint: string;
 }) {
-  const id = useId();
   if (prepared) {
     return (
       <Section title="Sandbox storage">
@@ -139,23 +138,19 @@ function SandboxStorage({
   }
   return (
     <Section title="Sandbox storage">
-      <Field
+      <FormField
+        layout="setting"
         label="Sandbox storage path"
-        help={
+        hint={
           <>
-            <p id={`${id}-help`} className={FINE_PRINT}>
-              Absolute path to a mount point on this server, such as a mounted data disk. Sandboxes,
-              workspaces, and session data are stored there. On a machine with one disk, bind a
-              folder onto itself in /etc/fstab.
-              {hint}
-            </p>
-            {error && (
-              <ErrorText id={`${id}-error`} role="alert" className="text-xs leading-5">
-                {error}
-              </ErrorText>
-            )}
+            Absolute path to a mount point on this server, such as a mounted data disk. Sandboxes,
+            workspaces, and session data are stored there. On a machine with one disk, bind a folder
+            onto itself in /etc/fstab.
+            {hint}
           </>
         }
+        error={error}
+        announceError
       >
         <input
           className={inputClass}
@@ -165,11 +160,9 @@ function SandboxStorage({
           placeholder="e.g. /mnt/data"
           autoComplete="off"
           spellCheck={false}
-          aria-invalid={Boolean(error) || undefined}
-          aria-describedby={[`${id}-help`, error && `${id}-error`].filter(Boolean).join(' ')}
           onChange={(event) => onChange(event.target.value)}
         />
-      </Field>
+      </FormField>
     </Section>
   );
 }
@@ -460,23 +453,15 @@ export default function AddComputeServer({
               ))}
             </fieldset>
           )}
-          <Field
-            label="Server name"
-            help={
-              <span id="server-name-help" className={`block ${FINE_PRINT}`}>
-                Name shown in your server list.
-              </span>
-            }
-          >
+          <FormField layout="setting" label="Server name" hint="Name shown in your server list.">
             <input
               className={inputClass}
               required
               value={name}
               placeholder="e.g. Research server"
-              aria-describedby="server-name-help"
               onChange={(event) => setName(event.target.value)}
             />
-          </Field>
+          </FormField>
         </div>
         {provider && cloud && (
           <CredentialPicker

@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { MENU_ACTIONS, MENU_POSITIONED, MENU_ROW, menuRowClass } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
@@ -305,19 +306,17 @@ export function ThreadActions({
               <h2 id={`${id}-title`} className="mb-4 text-base font-semibold text-foreground">
                 {t('taskActions.renameTitle')}
               </h2>
-              <label htmlFor={`${id}-input`} className="mb-2 block text-sm text-secondary">
-                {t('taskActions.title')}
-              </label>
-              <input
-                ref={input}
-                id={`${id}-input`}
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                maxLength={160}
-                required
-                readOnly={busy}
-                className="ui-input w-full"
-              />
+              <FormField label={t('taskActions.title')}>
+                <input
+                  ref={input}
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  maxLength={160}
+                  required
+                  readOnly={busy}
+                  className="ui-input w-full"
+                />
+              </FormField>
               {error && (
                 <ErrorText role="alert" className="mt-3 text-sm">
                   {say(t, error)}

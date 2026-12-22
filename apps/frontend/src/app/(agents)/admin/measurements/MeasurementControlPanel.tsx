@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { FIELD_LABEL, FormField } from '@/components/ui/FormField';
 import { getAgentRunnerHosts, type AgentRunnerHost } from '@/lib/api/admin';
 import { Select } from '@/components/ui/Select';
 import {
@@ -438,7 +439,7 @@ export function MeasurementControlPanel({
             onSubmit={submitEnable}
           >
             <fieldset>
-              <legend className="text-xs font-medium text-secondary">Measure</legend>
+              <legend className={FIELD_LABEL}>Measure</legend>
               <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-2">
                 {OPERATION_GROUPS.map(({ group, label }) => (
                   <label
@@ -457,16 +458,10 @@ export function MeasurementControlPanel({
               </div>
             </fieldset>
 
-            <div className="w-60">
-              <label
-                className="block text-xs font-medium text-secondary"
-                htmlFor="measurement-target-host"
-              >
-                Host
-              </label>
+            <FormField label="Host" className="w-60">
               <Select
                 id="measurement-target-host"
-                className={`${INPUT} mt-1`}
+                className={INPUT}
                 value={host}
                 disabled={busy}
                 onValueChange={setHost}
@@ -476,7 +471,7 @@ export function MeasurementControlPanel({
                   ...(hosts ?? []).map((option) => ({ value: option.host, label: option.host })),
                 ]}
               />
-            </div>
+            </FormField>
 
             <div className="flex items-center gap-2">
               <button className={BUTTON} type="submit" disabled={busy}>

@@ -1,5 +1,6 @@
 'use client';
 
+import { FormField } from '@/components/ui/FormField';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { Select } from '@/components/ui/Select';
@@ -26,9 +27,6 @@ const ADD_METHODS = [
   { value: 'json', label: 'JSON configuration' },
 ] as const;
 type McpAddMode = (typeof ADD_METHODS)[number]['value'];
-
-const FIELD =
-  'mt-1 w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-3 py-2 text-sm text-gray-900 dark:text-gray-100';
 
 export function McpAddDialog({
   templates,
@@ -128,8 +126,7 @@ export function McpAddDialog({
             </a>
           ) : null}
           {selected.name === 'github' ? (
-            <label className="mt-3 block text-xs font-medium text-gray-700 dark:text-gray-300">
-              Connect with
+            <FormField label="Connect with" className="mt-3">
               <Select<McpAuthKind>
                 disabled={saving}
                 value={authKind}
@@ -138,7 +135,7 @@ export function McpAddDialog({
                   setSecret('');
                   setError(null);
                 }}
-                className={FIELD}
+                className="ui-input w-full"
                 options={[
                   ...(selected.browser_sign_in_available
                     ? [{ value: 'oauth' as const, label: 'Sign in with GitHub (recommended)' }]
@@ -146,7 +143,7 @@ export function McpAddDialog({
                   { value: 'static', label: 'Personal access token' },
                 ]}
               />
-            </label>
+            </FormField>
           ) : null}
           {selected.name === 'github' && authKind === 'static' ? (
             <div className="mt-4 rounded-lg bg-gray-50 p-4 text-sm leading-6 text-gray-600 dark:bg-white/5 dark:text-gray-400">
@@ -177,8 +174,7 @@ export function McpAddDialog({
             </div>
           ) : null}
           {authKind === 'static' ? (
-            <label className="mt-3 block text-xs font-medium text-gray-700 dark:text-gray-300">
-              Access token
+            <FormField label="Access token" className="mt-3">
               <input
                 type="password"
                 autoComplete="off"
@@ -187,9 +183,9 @@ export function McpAddDialog({
                 value={secret}
                 onChange={(event) => setSecret(event.target.value)}
                 disabled={saving}
-                className={FIELD}
+                className="ui-input w-full"
               />
-            </label>
+            </FormField>
           ) : (
             <p className="mt-3 text-sm text-gray-600 dark:text-gray-400">
               {signInHint(selected, authKind)}

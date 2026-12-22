@@ -1,5 +1,6 @@
 'use client';
 
+import { FormField } from '@/components/ui/FormField';
 import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 
@@ -20,8 +21,6 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { ExitGhost } from '@/lib/exitGhost';
 import { AfterLoadingDialog } from '@/components/ui/dialogMotion';
 
-const FIELD =
-  'mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus disabled:opacity-60 dark:border-white/10 dark:text-gray-100';
 const BUTTON = 'ui-button ui-button-secondary';
 const PRIMARY = 'ui-button ui-button-primary';
 
@@ -202,8 +201,7 @@ export function CreateRepositoryDialog({
               void create();
             }}
           >
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-              {t('repositoryCreate.name')}
+            <FormField label={t('repositoryCreate.name')}>
               <input
                 name="name"
                 value={name}
@@ -213,11 +211,10 @@ export function CreateRepositoryDialog({
                 pattern="[A-Za-z0-9][A-Za-z0-9_.-]*"
                 autoComplete="off"
                 disabled={busy}
-                className={FIELD}
+                className="ui-input w-full"
               />
-            </label>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-              {t('repositoryCreate.repositoryDescription')}
+            </FormField>
+            <FormField label={t('repositoryCreate.repositoryDescription')}>
               <textarea
                 name="description"
                 value={description}
@@ -225,9 +222,9 @@ export function CreateRepositoryDialog({
                 maxLength={350}
                 rows={2}
                 disabled={busy}
-                className={FIELD}
+                className="ui-input w-full"
               />
-            </label>
+            </FormField>
             <fieldset
               disabled={busy}
               className="space-y-2 text-sm text-gray-700 dark:text-gray-200"

@@ -1,9 +1,10 @@
 'use client';
 import { useRef, useState, type FormEvent } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { forgotPassword, resendVerification } from '@/lib/api/accounts';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { AccountField, AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
+import { AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
 import { useAuthOptions } from './useAuthOptions';
 
 export function EmailRequestForm({ purpose }: { purpose: 'reset' | 'verify' }) {
@@ -41,7 +42,7 @@ export function EmailRequestForm({ purpose }: { purpose: 'reset' | 'verify' }) {
       ) : (
         <form className="space-y-4" onSubmit={submit}>
           {error && <AccountNotice error>{error}</AccountNotice>}
-          <AccountField id="email" label={t('account.email')}>
+          <FormField label={t('account.email')}>
             <input
               id="email"
               className="ui-input w-full"
@@ -53,7 +54,7 @@ export function EmailRequestForm({ purpose }: { purpose: 'reset' | 'verify' }) {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
-          </AccountField>
+          </FormField>
           <button className="ui-button ui-button-primary w-full" disabled={busy} aria-busy={busy}>
             {busy ? t('account.saving') : t('account.sendLink')}
           </button>

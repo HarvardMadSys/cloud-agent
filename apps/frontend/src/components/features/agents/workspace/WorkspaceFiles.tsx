@@ -316,7 +316,7 @@ export function WorkspaceFiles({
           maxLength={4096}
           spellCheck={false}
           autoComplete="off"
-          className="min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 py-1.5 font-mono text-xs text-foreground placeholder:text-muted focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
+          className="ui-input min-w-0 flex-1 font-mono text-xs"
         />
         <button
           type="submit"

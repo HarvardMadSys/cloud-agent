@@ -229,7 +229,6 @@ export function EnvironmentDialog({
     ),
     scripts: () => (
       <ScriptsTab
-        titleId={titleId}
         value={value}
         busy={busy}
         suggestions={suggestions}

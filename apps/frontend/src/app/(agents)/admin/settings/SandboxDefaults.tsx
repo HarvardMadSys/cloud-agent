@@ -57,8 +57,7 @@ interface Draft {
   unit: InputUnit | null;
 }
 
-const INPUT_CLASS =
-  'ui-input w-24 shrink-0 px-2 tabular-nums aria-[invalid=true]:border-status-error';
+const INPUT_CLASS = 'ui-input w-24 shrink-0 px-2 tabular-nums';
 const UNIT_CLASS = 'ui-input w-20 shrink-0 px-2';
 
 function shownValue(definition: HostSettingDefinition, value: number | null): string {

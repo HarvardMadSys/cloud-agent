@@ -2,6 +2,7 @@
 
 import { useCallback } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { summarizeProfilingRun, type ProfilingRun } from '@/lib/api/adminMeasurements';
 
@@ -54,8 +55,7 @@ export function TimingsPanel({
           Timings
         </h3>
         {runs.length > 1 || (runs.length === 1 && !run) ? (
-          <label className="flex items-center gap-2 text-xs text-secondary">
-            Run
+          <FormField layout="inline" label="Run">
             <Select
               className={`${INPUT} w-64`}
               value={runId}
@@ -65,7 +65,7 @@ export function TimingsPanel({
                 ...runs.map((entry) => ({ value: entry.run_id, label: runLabel(entry) })),
               ]}
             />
-          </label>
+          </FormField>
         ) : (
           <span className="text-sm leading-5 text-secondary" title={runId}>
             Run {run ? runLabel(run) : runId}

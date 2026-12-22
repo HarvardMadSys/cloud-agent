@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useId, useRef, type ReactNode, type Ref, type SyntheticEvent } from 'react';
+import { useEffect, useRef, type ReactNode, type Ref, type SyntheticEvent } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import type {
   BlockedReason,
   ComputeAllocation,
@@ -9,17 +10,14 @@ import type {
   ComputeOperation,
 } from '@/lib/api/compute';
 import { Select } from '@/components/ui/Select';
-import { ErrorText } from '@/components/ui/ErrorText';
 
 import { BackArrow, FINE_PRINT, SECTION_HEADING, Status, type StatusTone } from '../console';
-import { SETTING_LABEL, SETTING_ROW } from '../settings/settingRows';
 import { Time } from '../shared';
 
 /** A line a form or a panel says about itself, in the warning ink: the console's. */
 export { WARNING_TEXT } from '../console';
 
-export const inputClass =
-  'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
+export const inputClass = 'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50';
 export const buttonClass = 'ui-button ui-button-secondary';
 export const primaryClass = 'ui-button ui-button-primary';
 /** Opens the confirmation of something that can't be undone. */
@@ -182,35 +180,6 @@ export function Reasons({ reasons }: { reasons: BlockedReason[] }) {
   );
 }
 
-/**
- * A labelled field as a form row: the label on one side, the field on the
- * other, a hairline between rows. The label wraps the field, so its text names
- * it; `help` and `error` sit under the field, outside the label, and the
- * field points at them with `aria-describedby`.
- */
-export function Field({
-  label,
-  help,
-  children,
-}: {
-  label: string;
-  /** What sits under the field: its help, and its error. */
-  help?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className={`${SETTING_ROW} text-sm text-foreground`}>
-      <label className="contents">
-        <span className={`${SETTING_LABEL} sm:pt-1.5 [@media(pointer:coarse)]:sm:pt-3`}>
-          {label}
-        </span>
-        <span className="min-w-0">{children}</span>
-      </label>
-      {help ? <div className="min-w-0 sm:col-start-2">{help}</div> : null}
-    </div>
-  );
-}
-
 export function initialFields(fields: ComputeField[]): Record<string, string> {
   return Object.fromEntries(
     fields.map((field) => [
@@ -287,83 +256,50 @@ export function ProviderFields({
   onChange: (values: Record<string, string>) => void;
   errors?: Record<string, string>;
 }) {
-  const id = useId();
   return (
     <>
       {fields.map((field) => {
         const isTextArea = ['json', 'textarea', 'string_list'].includes(field.type);
         const common = {
           className: inputClass,
-          'aria-invalid': Boolean(errors[field.key]) || undefined,
-          'aria-describedby':
-            [
-              field.description && `${id}-${field.key}-help`,
-              errors[field.key] && `${id}-${field.key}-error`,
-            ]
-              .filter(Boolean)
-              .join(' ') || undefined,
           required: field.required,
           value: values[field.key] ?? '',
           onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
             onChange({ ...values, [field.key]: event.target.value }),
         };
         return (
-          <Field
+          <FormField
+            layout="setting"
             key={field.key}
             label={field.label}
-            help={
-              (field.description || errors[field.key]) && (
-                <>
-                  {field.description && (
-                    <span
-                      id={`${id}-${field.key}-help`}
-                      className="block text-xs leading-5 text-secondary"
-                    >
-                      {field.description}
-                    </span>
-                  )}
-                  {errors[field.key] && (
-                    <ErrorText
-                      as="span"
-                      id={`${id}-${field.key}-error`}
-                      role="alert"
-                      className="block text-xs leading-5"
-                    >
-                      {errors[field.key]}
-                    </ErrorText>
-                  )}
-                </>
-              )
-            }
+            hint={field.description}
+            error={errors[field.key]}
+            announceError
           >
-            <>
-              {field.type === 'select' ? (
-                <Select
-                  className={common.className}
-                  aria-invalid={common['aria-invalid']}
-                  aria-describedby={common['aria-describedby']}
-                  required={common.required}
-                  value={common.value}
-                  onValueChange={(next) => onChange({ ...values, [field.key]: next })}
-                  options={[
-                    { value: '', label: 'Select…' },
-                    ...(field.options ?? []).map(({ value, label }) => ({ value, label })),
-                  ]}
-                />
-              ) : isTextArea ? (
-                <textarea {...common} rows={4} spellCheck={false} />
-              ) : (
-                <input
-                  {...common}
-                  type={field.type === 'number' ? 'number' : 'text'}
-                  min={field.min}
-                  max={field.max}
-                  maxLength={field.max_length}
-                  autoComplete="off"
-                />
-              )}
-            </>
-          </Field>
+            {field.type === 'select' ? (
+              <Select
+                className={common.className}
+                required={common.required}
+                value={common.value}
+                onValueChange={(next) => onChange({ ...values, [field.key]: next })}
+                options={[
+                  { value: '', label: 'Select…' },
+                  ...(field.options ?? []).map(({ value, label }) => ({ value, label })),
+                ]}
+              />
+            ) : isTextArea ? (
+              <textarea {...common} rows={4} spellCheck={false} />
+            ) : (
+              <input
+                {...common}
+                type={field.type === 'number' ? 'number' : 'text'}
+                min={field.min}
+                max={field.max}
+                maxLength={field.max_length}
+                autoComplete="off"
+              />
+            )}
+          </FormField>
         );
       })}
     </>

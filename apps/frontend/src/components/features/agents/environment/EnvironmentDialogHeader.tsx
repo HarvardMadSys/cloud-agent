@@ -1,5 +1,6 @@
 'use client';
 
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { Select } from '@/components/ui/Select';
@@ -70,8 +71,7 @@ export function EnvironmentFields({
   const t = useT();
   return (
     <div className="grid gap-2 sm:grid-cols-2">
-      <label className="space-y-1 text-sm">
-        <span className="text-secondary">{t('environment.name')}</span>
+      <FormField label={t('environment.name')}>
         <input
           data-environment-name
           className="ui-input w-full"
@@ -81,10 +81,9 @@ export function EnvironmentFields({
           maxLength={80}
           onChange={(e) => change({ ...value, name: e.target.value })}
         />
-      </label>
+      </FormField>
       {isNew && !initial.repo ? (
-        <label className="space-y-1 text-sm">
-          <span className="text-secondary">{t('environment.repository')}</span>
+        <FormField label={t('environment.repository')}>
           <Select
             className="ui-input block w-full"
             value={value.repo ?? ''}
@@ -94,7 +93,7 @@ export function EnvironmentFields({
               ...repos.map((r) => ({ value: r, label: r })),
             ]}
           />
-        </label>
+        </FormField>
       ) : null}
       {isNew && teams.length ? (
         <OwnerSelect

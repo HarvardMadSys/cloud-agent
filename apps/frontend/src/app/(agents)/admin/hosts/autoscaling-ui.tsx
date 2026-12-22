@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 
-import { Field, FORM_ROW, inputClass, PanelSection } from './compute-ui';
+import { FORM_ROW, inputClass, PanelSection } from './compute-ui';
 
 /** Providers that can grow the auto-scaling pool, in the order offered. */
 export const AUTOSCALING_PROVIDERS = ['cloudlab', 'chameleon'] as const;
@@ -62,7 +63,7 @@ export function NumericField({
   onChange: (value: number) => void;
 }) {
   return (
-    <Field label={label}>
+    <FormField layout="setting" label={label}>
       <input
         className={inputClass}
         type="number"
@@ -73,7 +74,7 @@ export function NumericField({
         value={value}
         onChange={(event) => onChange(Number(event.target.value))}
       />
-    </Field>
+    </FormField>
   );
 }
 
@@ -85,7 +86,7 @@ export function NodeTypesField({
   onChange: (value: string) => void;
 }) {
   return (
-    <Field label="Preferred node types (top to bottom)">
+    <FormField layout="setting" label="Preferred node types (top to bottom)">
       <textarea
         className={`${inputClass} font-mono`}
         rows={6}
@@ -93,7 +94,7 @@ export function NodeTypesField({
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
-    </Field>
+    </FormField>
   );
 }
 

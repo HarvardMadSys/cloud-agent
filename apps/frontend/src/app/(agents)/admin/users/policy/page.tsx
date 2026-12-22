@@ -5,6 +5,7 @@
 // retention of sign-in records. The switches themselves are in
 // Admin → Settings → Accounts.
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import {
   addSignupDomain,
@@ -16,16 +17,7 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
-import {
-  DETAIL_COLUMN,
-  PAGE_STACK,
-  Section,
-  BackLink,
-  DetailHead,
-  FORM_LABEL,
-  FORM_ROW,
-  Notice,
-} from '../../console';
+import { DETAIL_COLUMN, PAGE_STACK, Section, BackLink, DetailHead, Notice } from '../../console';
 import { TypedConfirmation } from '../../TypedConfirmation';
 import { FLAT_CONFIRMATION } from '../detail';
 
@@ -161,25 +153,26 @@ function SignInRetention() {
           {message}
         </p>
       )}
-      <form className={FORM_ROW} onSubmit={ask}>
-        <label htmlFor="purge-days" className={FORM_LABEL}>
-          {t('adminAccounts.policy.olderThan')}
-        </label>
-        <span className="flex flex-wrap items-center gap-2">
-          <input
-            id="purge-days"
-            className="ui-input w-24"
-            type="number"
-            required
-            min={1}
-            max={36500}
-            value={days}
-            onChange={(e) => setDays(e.target.value)}
-          />
-          <button className="ui-button ui-button-secondary" disabled={confirming}>
-            {t('adminAccounts.policy.purge')}
-          </button>
-        </span>
+      <form onSubmit={ask}>
+        <FormField layout="row" label={t('adminAccounts.policy.olderThan')}>
+          {(control) => (
+            <span className="flex flex-wrap items-center gap-2">
+              <input
+                {...control}
+                className="ui-input w-24"
+                type="number"
+                required
+                min={1}
+                max={36500}
+                value={days}
+                onChange={(e) => setDays(e.target.value)}
+              />
+              <button className="ui-button ui-button-secondary" disabled={confirming}>
+                {t('adminAccounts.policy.purge')}
+              </button>
+            </span>
+          )}
+        </FormField>
       </form>
       {confirming && (
         // Deleted records are gone for good: the number of days, typed out

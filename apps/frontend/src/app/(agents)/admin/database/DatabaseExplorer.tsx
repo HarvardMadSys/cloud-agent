@@ -1,5 +1,6 @@
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import {
   getDatabaseTables,
   queryDatabase,
@@ -354,8 +355,7 @@ export function DatabaseExplorer({
                   />
                 </label>
                 <div className="ml-auto flex flex-wrap items-center gap-2">
-                  <label className="flex items-center gap-2 text-xs text-secondary">
-                    Rows per page
+                  <FormField layout="inline" label="Rows per page">
                     <Select
                       className={INPUT}
                       value={String(limit)}
@@ -368,7 +368,7 @@ export function DatabaseExplorer({
                         label: String(size),
                       }))}
                     />
-                  </label>
+                  </FormField>
                   <button
                     type="submit"
                     disabled={querying}

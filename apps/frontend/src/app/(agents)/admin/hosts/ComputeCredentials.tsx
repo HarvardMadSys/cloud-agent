@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import {
   saveComputeConnection,
@@ -10,7 +11,6 @@ import {
 
 import { Notice, SECTION_HEADING } from '../console';
 import {
-  Field,
   initialFields,
   inputClass,
   parseFields,
@@ -108,7 +108,7 @@ export function CredentialFields({
   const ssh = provider.id === 'existing_ssh';
   return (
     <div>
-      <Field label={ssh ? 'Key name' : 'Account name'}>
+      <FormField layout="setting" label={ssh ? 'Key name' : 'Account name'}>
         <input
           className={inputClass}
           value={value.name}
@@ -116,8 +116,8 @@ export function CredentialFields({
           placeholder={suggestedName}
           onChange={(event) => onChange({ ...value, name: event.target.value })}
         />
-      </Field>
-      <Field label={provider.secret_label ?? 'Credential'}>
+      </FormField>
+      <FormField layout="setting" label={provider.secret_label ?? 'Credential'}>
         {ssh ? (
           <textarea
             className={`${inputClass} font-mono`}
@@ -141,7 +141,7 @@ export function CredentialFields({
             placeholder={editing ? 'Leave blank to keep the current credential' : undefined}
           />
         )}
-      </Field>
+      </FormField>
       <ProviderFields
         fields={provider.connection_fields}
         values={value.values}

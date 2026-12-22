@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState, type FormEvent } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import {
   getOperatorModelUsage,
@@ -16,7 +17,7 @@ import { AccountName } from '../accountNames';
 import { number } from '../shared';
 import { isAccessDenied, providedFailure, utcDay } from './providedModelsForm';
 
-const inputClass = 'ui-input mt-1 block w-full rounded-lg';
+const inputClass = 'ui-input w-full';
 const cell = 'px-3 py-2 align-top';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -168,32 +169,24 @@ export function ProvidedModelUsage({
         onSubmit={(event) => void show(event)}
         className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
       >
-        <div>
-          <label htmlFor={`${id}-from`} className="block text-xs font-medium text-secondary">
-            {t('adminModels.usage.from')}
-          </label>
+        <FormField label={t('adminModels.usage.from')}>
           <input
-            id={`${id}-from`}
             type="date"
             className={inputClass}
             value={from}
             max={to}
             onChange={(event) => setFrom(event.target.value)}
           />
-        </div>
-        <div>
-          <label htmlFor={`${id}-to`} className="block text-xs font-medium text-secondary">
-            {t('adminModels.usage.to')}
-          </label>
+        </FormField>
+        <FormField label={t('adminModels.usage.to')}>
           <input
-            id={`${id}-to`}
             type="date"
             className={inputClass}
             value={to}
             min={from}
             onChange={(event) => setTo(event.target.value)}
           />
-        </div>
+        </FormField>
         <button
           type="submit"
           className="ui-button ui-button-secondary"

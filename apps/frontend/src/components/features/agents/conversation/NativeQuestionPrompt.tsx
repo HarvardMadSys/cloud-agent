@@ -1,5 +1,6 @@
 'use client';
 
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { Markdown } from '@/components/ui/Markdown';
@@ -200,20 +201,21 @@ function QuestionDialog({
                       </label>
                     ) : null}
                     {question.allow_custom && answer.custom ? (
-                      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">
-                        {t(
+                      <FormField
+                        label={t(
                           question.kind === 'plan_approval'
                             ? 'nativeQuestion.feedback'
                             : 'nativeQuestion.answer',
                         )}
+                      >
                         <textarea
                           value={answer.text}
                           onChange={(event) => update(index, { text: event.target.value })}
                           rows={3}
                           maxLength={10_000}
-                          className="mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:text-gray-100"
+                          className="ui-input w-full"
                         />
-                      </label>
+                      </FormField>
                     ) : null}
                   </div>
                 </fieldset>

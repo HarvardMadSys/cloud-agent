@@ -49,8 +49,7 @@ import { secretsToEnterAgain } from './settingSecrets';
 import { namedOptions, parseValue, valueLabel } from './settingValues';
 import { WEB_APP_URL, webAppUrlWarning } from './webAppUrl';
 
-const INPUT_CLASS =
-  'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
+const INPUT_CLASS = 'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50';
 const BUTTON_CLASS = 'ui-button ui-button-secondary';
 const GITHUB_APP_PRIVATE_KEY = 'github_app_private_key';
 const NOT_READ =

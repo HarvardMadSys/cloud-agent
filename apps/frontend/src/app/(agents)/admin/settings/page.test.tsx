@@ -993,7 +993,7 @@ describe('settings search', () => {
 
     await act(async () => pending.resolve({ defaults: cloudLabDefaults }));
     const input = await screen.findByLabelText('Template name');
-    await waitFor(() => expect(input.closest('label')).toHaveFocus());
+    await waitFor(() => expect(input.closest('[data-form-field]')).toHaveFocus());
     expectVisibleSetting(input);
     expect(saveCloudLabDefaults).not.toHaveBeenCalled();
   });

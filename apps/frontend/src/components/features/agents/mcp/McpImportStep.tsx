@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import {
   previewMcpImport,
   saveMcpImport,
@@ -11,9 +12,6 @@ import {
 } from '@/lib/api/mcp';
 import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
-
-const FIELD =
-  'w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-2.5 py-2 text-sm text-gray-900 dark:text-gray-100';
 
 /** A blank name shows as its card does once added. */
 function shownName(name: string): string {
@@ -262,11 +260,11 @@ export function McpImportStep({
             </div>
           ))}
           {missingSecrets.map(({ server, name }) => (
-            <label
+            <FormField
               key={JSON.stringify([server, name])}
-              className="mt-3 block text-xs font-medium text-gray-700 dark:text-gray-300"
+              label={`${shownName(server)} · Value for ${name}`}
+              className="mt-3"
             >
-              {shownName(server)} · Value for {name}
               <input
                 type="password"
                 autoComplete="off"
@@ -278,9 +276,9 @@ export function McpImportStep({
                     [server]: { ...current[server], [name]: event.target.value },
                   }))
                 }
-                className={`mt-1 ${FIELD}`}
+                className="ui-input w-full"
               />
-            </label>
+            </FormField>
           ))}
           {preview.rejected.length ? (
             <div

@@ -5,6 +5,7 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
+import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import {
@@ -27,7 +28,7 @@ import {
 import { ExitGhost } from '@/lib/exitGhost';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-const INPUT = 'ui-input mt-1 block w-full rounded-lg';
+const INPUT = 'ui-input w-full';
 const SECONDARY = 'ui-button ui-button-secondary';
 
 function Dialog({
@@ -161,65 +162,54 @@ export function CreateAdminTokenDialog({
       onClose={onClose}
     >
       <form onSubmit={(event) => void submit(event)} noValidate>
-        <label
-          htmlFor="admin-token-name"
-          className="mt-4 block text-sm font-medium text-foreground"
+        <FormField
+          label="Name"
+          hint={nameInvalid ? undefined : NAME_HINT}
+          error={nameInvalid ? NAME_HINT : undefined}
+          className="mt-4"
         >
-          Name
-        </label>
-        <input
-          id="admin-token-name"
-          className={`${INPUT} font-mono`}
-          value={name}
-          maxLength={64}
-          autoComplete="off"
-          spellCheck={false}
-          aria-invalid={nameInvalid}
-          aria-describedby="admin-token-name-hint"
-          onChange={(event) => setName(event.target.value)}
-        />
-        <p
-          id="admin-token-name-hint"
-          className={`mt-1 text-xs leading-5 ${nameInvalid ? 'text-status-error' : 'text-secondary'}`}
-        >
-          {NAME_HINT}
-        </p>
-        <label
-          htmlFor="admin-token-purpose"
-          className="mt-4 block text-sm font-medium text-foreground"
-        >
-          Purpose
-        </label>
-        <textarea
-          id="admin-token-purpose"
-          className={`${INPUT} min-h-20 py-2`}
-          value={purpose}
-          maxLength={500}
-          rows={2}
-          placeholder="What will use it, and why"
-          onChange={(event) => setPurpose(event.target.value)}
-        />
+          <input
+            id="admin-token-name"
+            className={`${INPUT} font-mono`}
+            value={name}
+            maxLength={64}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </FormField>
+        <FormField label="Purpose" className="mt-4">
+          <textarea
+            id="admin-token-purpose"
+            className={`${INPUT} min-h-20`}
+            value={purpose}
+            maxLength={500}
+            rows={2}
+            placeholder="What will use it, and why"
+            onChange={(event) => setPurpose(event.target.value)}
+          />
+        </FormField>
         <ScopeChoice value={scope} onChange={setScope} />
-        <label
-          htmlFor="admin-token-expiry"
-          className="mt-4 block text-sm font-medium text-foreground"
+        <FormField
+          label="Expires after"
+          hint={
+            <>
+              On {expiresOn(days)}. The longest is {daysLabel(maxDays)}.
+            </>
+          }
+          className="mt-4"
         >
-          Expires after
-        </label>
-        <Select
-          id="admin-token-expiry"
-          className={INPUT}
-          value={String(days)}
-          aria-describedby="admin-token-expiry-hint"
-          onValueChange={(value) => setDays(Number(value))}
-          options={expiryChoices(defaultDays, maxDays).map((choice) => ({
-            value: String(choice),
-            label: daysLabel(choice),
-          }))}
-        />
-        <p id="admin-token-expiry-hint" className="mt-1 text-xs text-secondary">
-          On {expiresOn(days)}. The longest is {daysLabel(maxDays)}.
-        </p>
+          <Select
+            id="admin-token-expiry"
+            className={INPUT}
+            value={String(days)}
+            onValueChange={(value) => setDays(Number(value))}
+            options={expiryChoices(defaultDays, maxDays).map((choice) => ({
+              value: String(choice),
+              label: daysLabel(choice),
+            }))}
+          />
+        </FormField>
         {error && (
           <ErrorText role="alert" className="mt-4 text-sm">
             {error}

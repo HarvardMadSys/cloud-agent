@@ -14,6 +14,7 @@
 // row above it only if it is laid out like one. Its left edge is the table's
 // own first-column padding, so "Capacity · box-a" sits directly under "box-a".
 
+import { FormField } from '@/components/ui/FormField';
 import type { AgentHostCapacityHistory, CapacityRange } from '@/lib/api/admin';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
@@ -93,7 +94,6 @@ export default function CapacityPanel({
     sandboxes.stale ||
     sandboxes.explanation !== null ||
     sandboxes.reasons.length > 0;
-  const switcherId = `${id}-source`;
 
   return (
     <div id={id}>
@@ -114,18 +114,14 @@ export default function CapacityPanel({
               below cannot state for themselves. */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-5">
             {sources.length > 1 ? (
-              <span className="inline-flex items-center gap-1.5">
-                <label htmlFor={switcherId} className="text-secondary">
-                  Curve source
-                </label>
+              <FormField layout="inline" label="Curve source">
                 <Select
-                  id={switcherId}
                   value={source ?? ''}
                   onValueChange={onSourceChange}
                   className="ui-input min-h-9 px-2 py-1 text-xs font-medium text-foreground [@media(pointer:coarse)]:min-h-11"
                   options={sources.map((option) => ({ value: option, label: option }))}
                 />
-              </span>
+              </FormField>
             ) : source === null ? (
               <span className="text-secondary">
                 No enrollment reports capacity for this server.

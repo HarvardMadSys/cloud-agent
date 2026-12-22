@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { FormField } from '@/components/ui/FormField';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -8,7 +9,7 @@ import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { preloadLandingPage } from '@/components/features/landing/preloadLandingPage';
 import { getWaitlist, submitApplication, type WaitlistEntry } from '@/lib/api/accounts';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { AccountField, AccountNotice } from './AccountFrame';
+import { AccountNotice } from './AccountFrame';
 
 export function WaitlistPanel() {
   const { state, refreshUser, logout } = useAuth();
@@ -106,24 +107,19 @@ export function WaitlistPanel() {
             </p>
           ) : (
             <form onSubmit={submit} className="space-y-4">
-              <AccountField
-                id="purpose"
-                label={t('waitlist.purpose', named)}
-                hint={t('waitlist.purposeHint')}
-              >
+              <FormField label={t('waitlist.purpose', named)} hint={t('waitlist.purposeHint')}>
                 <textarea
                   id="purpose"
                   className="ui-input min-h-28 w-full resize-y"
                   maxLength={2000}
                   rows={4}
-                  aria-describedby="purpose-hint"
                   value={purpose}
                   onChange={(e) => {
                     draftEdited.current = true;
                     setPurpose(e.target.value);
                   }}
                 />
-              </AccountField>
+              </FormField>
               <button className="ui-button ui-button-primary" disabled={busy} aria-busy={busy}>
                 {busy
                   ? t('account.saving')

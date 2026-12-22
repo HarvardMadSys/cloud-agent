@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { ExternalIcon } from '@/components/features/settings/icons';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { getDatabaseTools, setupPgAdmin, type DatabaseTools } from '@/lib/api/adminDatabase';
@@ -188,14 +189,12 @@ function SetupForm({
     }
   }
 
-  const inputClass = 'ui-input mt-2 block w-full';
   return (
     <form onSubmit={(event) => void submit(event)} className="mt-2 max-w-md space-y-4">
       <p className="text-sm leading-6 text-secondary">
         Set up pgAdmin for the first time. Choose the administrator account you will use to sign in.
       </p>
-      <label className="block text-sm font-medium text-foreground">
-        Administrator email
+      <FormField label="Administrator email">
         <input
           type="email"
           autoComplete="username"
@@ -204,11 +203,10 @@ function SetupForm({
           disabled={creating}
           value={email}
           onChange={(event) => setEmail(event.target.value)}
-          className={inputClass}
+          className="ui-input w-full"
         />
-      </label>
-      <label className="block text-sm font-medium text-foreground">
-        Password
+      </FormField>
+      <FormField label="Password" hint="Use at least 12 characters.">
         <input
           type="password"
           autoComplete="new-password"
@@ -218,15 +216,10 @@ function SetupForm({
           disabled={creating}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          aria-describedby="pgadmin-password-help"
-          className={inputClass}
+          className="ui-input w-full"
         />
-      </label>
-      <p id="pgadmin-password-help" className="text-xs text-secondary">
-        Use at least 12 characters.
-      </p>
-      <label className="block text-sm font-medium text-foreground">
-        Confirm password
+      </FormField>
+      <FormField label="Confirm password">
         <input
           type="password"
           autoComplete="new-password"
@@ -236,9 +229,9 @@ function SetupForm({
           disabled={creating}
           value={confirmation}
           onChange={(event) => setConfirmation(event.target.value)}
-          className={inputClass}
+          className="ui-input w-full"
         />
-      </label>
+      </FormField>
       {error && (
         <ErrorText role="alert" className="text-sm">
           {error}

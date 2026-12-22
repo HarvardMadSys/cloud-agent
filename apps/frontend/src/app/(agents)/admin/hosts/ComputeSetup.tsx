@@ -4,6 +4,7 @@ import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 
 import { TabStrip } from '@/components/ui/TabStrip';
+import { FormField } from '@/components/ui/FormField';
 import { config } from '@/config/env';
 import {
   createAutomaticComputeSetup,
@@ -19,10 +20,9 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { FINE_PRINT, Notice } from '../console';
+import { Notice } from '../console';
 import {
   buttonClass,
-  Field,
   inputClass,
   primaryClass,
   revealInvalidControl,
@@ -511,17 +511,13 @@ function AutomaticComputeSetup({
           addressMissing={addressMissing}
         />
         <div>
-          <Field
+          <FormField
+            layout="setting"
             label="Server setup capacity"
-            help={
-              <span className={`block ${FINE_PRINT}`}>
-                Two setups support one server plus a spare for replacement.
-              </span>
-            }
+            hint="Two setups support one server plus a spare for replacement."
           >
             <input
               className={inputClass}
-              aria-label="Server setup capacity"
               type="number"
               min={1}
               max={8}
@@ -529,25 +525,21 @@ function AutomaticComputeSetup({
               value={slots}
               onChange={(event) => setSlots(event.target.value)}
             />
-          </Field>
-          <Field
+          </FormField>
+          <FormField
+            layout="setting"
             label="Sandbox network pool"
-            help={
-              <span className={`block ${FINE_PRINT}`}>
-                Choose a range that does not overlap your host or site networks.
-              </span>
-            }
+            hint="Choose a range that does not overlap your host or site networks."
           >
             <input
               className={inputClass}
-              aria-label="Sandbox network pool"
               required
               value={networkPool}
               placeholder="IPv4 CIDR approved for sandbox bridges"
               onChange={(event) => setNetworkPool(event.target.value)}
             />
-          </Field>
-          <Field label="Sandbox DNS server">
+          </FormField>
+          <FormField layout="setting" label="Sandbox DNS server">
             <input
               className={inputClass}
               required
@@ -555,25 +547,21 @@ function AutomaticComputeSetup({
               placeholder="Approved IPv4 resolver"
               onChange={(event) => setDnsServer(event.target.value)}
             />
-          </Field>
-          <Field
+          </FormField>
+          <FormField
+            layout="setting"
             label="Protected infrastructure networks"
-            help={
-              <span className={`block ${FINE_PRINT}`}>
-                Include infrastructure networks that sandboxes must not reach.
-              </span>
-            }
+            hint="Include infrastructure networks that sandboxes must not reach."
           >
             <textarea
               className={inputClass}
-              aria-label="Protected infrastructure networks"
               rows={3}
               required
               value={protectedCidrs}
               placeholder="IPv4 CIDRs, separated by commas or newlines"
               onChange={(event) => setProtectedCidrs(event.target.value)}
             />
-          </Field>
+          </FormField>
         </div>
       </fieldset>
       <Notice error className="my-3">
@@ -667,7 +655,7 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
         are encrypted before storage and are never returned by the API.
       </p>
       <div>
-        <Field label="Profile ID">
+        <FormField layout="setting" label="Profile ID">
           <input
             className={inputClass}
             value={id}
@@ -676,8 +664,8 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
             placeholder="primary-kata"
             onChange={(event) => setId(event.target.value)}
           />
-        </Field>
-        <Field label="Display name">
+        </FormField>
+        <FormField layout="setting" label="Display name">
           <input
             className={inputClass}
             value={label}
@@ -685,8 +673,8 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
             placeholder="Primary Kata host"
             onChange={(event) => setLabel(event.target.value)}
           />
-        </Field>
-        <Field label="Reviewed release revision">
+        </FormField>
+        <FormField layout="setting" label="Reviewed release revision">
           <input
             className={inputClass}
             value={sha}
@@ -695,16 +683,16 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
             placeholder="40-character Git commit"
             onChange={(event) => setSha(event.target.value)}
           />
-        </Field>
-        <Field label="Remote install directory">
+        </FormField>
+        <FormField layout="setting" label="Remote install directory">
           <input
             className={inputClass}
             value={root}
             required
             onChange={(event) => setRoot(event.target.value)}
           />
-        </Field>
-        <Field label="Release bundle">
+        </FormField>
+        <FormField layout="setting" label="Release bundle">
           <input
             className={inputClass}
             type="file"
@@ -712,8 +700,8 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
             required
             onChange={(event) => setBundle(event.target.files?.[0] ?? null)}
           />
-        </Field>
-        <Field label="Host environment">
+        </FormField>
+        <FormField layout="setting" label="Host environment">
           <textarea
             className={inputClass}
             rows={14}
@@ -723,7 +711,7 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
             placeholder="Paste the completed compute-host.env template"
             onChange={(event) => setEnvironment(event.target.value)}
           />
-        </Field>
+        </FormField>
       </div>
       <Disclosure
         className="border-t border-border/60 pt-3.5"
@@ -732,7 +720,7 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
       >
         <div className="mt-1">
           {CREDENTIALS.map(([name, title]) => (
-            <Field label={title} key={name}>
+            <FormField layout="setting" label={title} key={name}>
               <textarea
                 className={inputClass}
                 rows={name.endsWith('.key') ? 7 : 4}
@@ -743,7 +731,7 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
                   setFiles((current) => ({ ...current, [name]: event.target.value }))
                 }
               />
-            </Field>
+            </FormField>
           ))}
         </div>
       </Disclosure>

@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 
 import { FILTER_ROW } from '../console';
@@ -74,8 +75,7 @@ export function SandboxFilterRow({
       />
       {/* One unit: the direction wraps with what it sorts by. */}
       <div className="flex min-w-0 items-center gap-2">
-        <label className="flex min-w-0 items-center gap-2 whitespace-nowrap text-xs text-secondary">
-          Sort by
+        <FormField layout="inline" label="Sort by">
           <Select
             aria-label="Sort sandboxes"
             value={sort.key}
@@ -88,7 +88,7 @@ export function SandboxFilterRow({
             className={`${TOOLBAR_SELECT} min-w-0`}
             options={SORT_OPTIONS.map(({ key, label }) => ({ value: key, label }))}
           />
-        </label>
+        </FormField>
         <button
           type="button"
           className={`${BUTTON} shrink-0`}

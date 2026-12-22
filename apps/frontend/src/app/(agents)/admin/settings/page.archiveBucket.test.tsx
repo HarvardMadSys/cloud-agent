@@ -136,14 +136,14 @@ describe('a refused archive bucket change', () => {
     const review = reviewAndApply(CARD);
     await waitFor(() => expect(field).toBeDisabled());
     expect(screen.queryByText(REFUSAL)).not.toBeInTheDocument();
-    expect(field).toHaveAttribute('aria-invalid', 'false');
+    expect(field).toBeValid();
 
     await act(async () => answer(new APIError('UNKNOWN_ERROR', 'Service unavailable', 503)));
     await backFromRefusal(review);
     await waitFor(() => expect(field).toBeEnabled());
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getByRole('alert')).toHaveTextContent('Service unavailable');
-    expect(field).toHaveAttribute('aria-invalid', 'false');
+    expect(field).toBeValid();
   });
 
   it('stays through a read of the same revision, and goes at a new one', async () => {
@@ -161,7 +161,7 @@ describe('a refused archive bucket change', () => {
     await readAgain();
     await waitFor(() => expect(screen.queryByText(REFUSAL)).not.toBeInTheDocument());
     expect(field).toHaveValue('other-archives');
-    expect(field).toHaveAttribute('aria-invalid', 'false');
+    expect(field).toBeValid();
     expect(screen.getByRole('alert')).toHaveTextContent(
       'These settings changed while you were editing.',
     );
@@ -182,7 +182,7 @@ describe('a refused archive bucket change', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Sandbox archive settings changed since this page loaded.',
     );
-    expect(field).toHaveAttribute('aria-invalid', 'false');
+    expect(field).toBeValid();
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
@@ -203,7 +203,7 @@ describe('a refused archive bucket change', () => {
     startEditing(CARD);
     fireEvent.change(field, { target: { value: 'other-archives' } });
     expect(screen.queryByText(REFUSAL)).not.toBeInTheDocument();
-    expect(field).toHaveAttribute('aria-invalid', 'false');
+    expect(field).toBeValid();
     expect(write).toHaveBeenCalledTimes(2);
   });
 });

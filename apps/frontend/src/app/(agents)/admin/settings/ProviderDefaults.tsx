@@ -246,12 +246,7 @@ export function DefaultField({
 } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <FieldRow label={label} hint={hint} was={was(label)}>
-      <input
-        aria-label={label}
-        className={INPUT}
-        onChange={(event) => onValue(event.target.value)}
-        {...input}
-      />
+      <input className={INPUT} onChange={(event) => onValue(event.target.value)} {...input} />
     </FieldRow>
   );
 }

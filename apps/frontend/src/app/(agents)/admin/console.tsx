@@ -283,22 +283,6 @@ export function Notice({
   );
 }
 
-/**
- * One row of a form on a detail page: its label and help on one side, its
- * control on the other, a hairline over every row but the first. The label
- * stays the control's own `<label>`, so the row is a plain block.
- */
-export const FORM_ROW =
-  'grid items-start gap-x-8 gap-y-2 border-t border-border/60 py-3.5 first:border-t-0 first:pt-1 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]';
-export const FORM_LABEL = 'block text-sm text-secondary sm:pt-2';
-/**
- * The same row where there is no room for the label beside the control, as in
- * one of two columns: the label over the control.
- */
-export const FORM_STACK =
-  'flex min-w-0 flex-col gap-1.5 border-t border-border/60 py-3.5 first:border-t-0 first:pt-1';
-export const STACK_LABEL = 'block text-sm text-secondary';
-export const FORM_HELP = 'text-xs leading-5 text-secondary';
 /** The buttons under a form's rows. */
 export const FORM_ACTIONS = 'flex flex-wrap items-center gap-2 pt-3';
 

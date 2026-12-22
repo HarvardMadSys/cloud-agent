@@ -1,7 +1,8 @@
 'use client';
 
+import { FormField } from '@/components/ui/FormField';
 import { ErrorIcon, ErrorText } from '@/components/ui/ErrorText';
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useT } from '@/components/providers';
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
 import {
@@ -32,8 +33,7 @@ import {
   type ConnectionFields,
 } from './modelConnectionChanges';
 
-const inputClass =
-  'ui-input mt-1.5 block min-h-9 w-full rounded-lg [@media(pointer:coarse)]:min-h-11';
+const inputClass = 'ui-input w-full';
 
 type Translate = ReturnType<typeof useT>;
 type Problems = Partial<Record<ConnectionField, true>>;
@@ -90,7 +90,8 @@ function actionLabel(busy: boolean, verify: boolean, t: Translate): string {
   return t(verify ? 'connections.verifySave' : 'connections.save');
 }
 
-function keyPlaceholder(needed: boolean, t: Translate): string {
+function keyPlaceholder(editing: boolean, needed: boolean, t: Translate): string | undefined {
+  if (!editing) return undefined;
   return t(needed ? 'connections.keyForChangedUrl' : 'connections.keyKept');
 }
 
@@ -108,50 +109,17 @@ async function submit(
   return operate(connection, () => updateModelConnection(connection.id, changes));
 }
 
-/** A labelled input with its field-level problem, if any. */
-function Field({
-  label,
-  problem,
-  children,
-}: {
-  label: string;
-  problem: string;
-  children: (describedBy: string | undefined, inputId: string) => ReactNode;
-}) {
-  const id = useId();
-  return (
-    <div>
-      <label
-        htmlFor={`${id}-input`}
-        className="block text-[13px] font-medium leading-5 text-secondary"
-      >
-        {label}
-      </label>
-      {children(problem ? id : undefined, `${id}-input`)}
-      {problem ? (
-        <ErrorText id={id} className="mt-1 text-[13px] leading-5">
-          {problem}
-        </ErrorText>
-      ) : null}
-    </div>
-  );
-}
-
 /**
  * What the key is for, or that it has to be typed again. The two are of a length and take the same
  * place, so the fields below stay where they are.
  */
-function KeyHint({ id, retype }: { id: string; retype: boolean }) {
+function KeyHint({ retype }: { retype: boolean }) {
   const t = useT();
   return (
-    <p
-      id={id}
-      aria-live="polite"
-      className={`-mt-2.5 text-[13px] leading-5 ${retype ? 'text-status-error' : 'text-secondary'}`}
-    >
+    <span aria-live="polite" className={retype ? 'text-status-error' : undefined}>
       {retype ? <ErrorIcon className="mr-1 align-[-0.15em]" /> : null}
       {t(retype ? 'connections.keyRetype' : 'connections.secretHint')}
-    </p>
+    </span>
   );
 }
 
@@ -180,7 +148,6 @@ export function ModelConnectionForm({
   onUnsaid: (typed: string, cause: unknown, message: string) => void;
 }) {
   const t = useT();
-  const keyHint = useId();
   const [name, setName] = useState(connection?.name ?? '');
   const [url, setUrl] = useState(connection?.base_url ?? '');
   const [key, setKey] = useState('');
@@ -271,65 +238,53 @@ export function ModelConnectionForm({
             {t(connection ? 'connections.edit' : 'connections.add')}
           </legend>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={t('connections.name')} problem={problem('name')}>
-              {(describedBy, inputId) => (
-                <input
-                  id={inputId}
-                  readOnly={busy}
-                  className={inputClass}
-                  value={name}
-                  onChange={(event) => edited(setName)(event.target.value)}
-                  maxLength={64}
-                  // The control that opened the form is gone or disabled now.
-                  autoFocus
-                  autoComplete="off"
-                  aria-invalid={describedBy ? true : undefined}
-                  aria-describedby={describedBy}
-                />
-              )}
-            </Field>
-            <Field label={t('connections.url')} problem={problem('base_url')}>
-              {(describedBy, inputId) => (
-                <input
-                  id={inputId}
-                  readOnly={busy}
-                  className={inputClass}
-                  type="url"
-                  value={url}
-                  onChange={(event) => edited(setUrl)(event.target.value)}
-                  maxLength={512}
-                  placeholder="https://api.example.com/v1"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-invalid={describedBy ? true : undefined}
-                  aria-describedby={describedBy}
-                />
-              )}
-            </Field>
-          </div>
-          <Field label={t('connections.key')} problem={problem('api_key')}>
-            {(describedBy, inputId) => (
-              <PasswordInput
-                id={inputId}
+            <FormField label={t('connections.name')} error={problem('name')}>
+              <input
                 readOnly={busy}
                 className={inputClass}
-                toggleLabels={{ show: t('connections.showKey'), hide: t('connections.hideKey') }}
-                value={key}
-                onChange={(event) => {
-                  setRetype(false);
-                  edited(setKey)(event.target.value);
-                }}
-                maxLength={4096}
-                autoComplete="new-password"
-                spellCheck={false}
-                required={needsKey}
-                placeholder={connection && keyPlaceholder(needsKey, t)}
-                aria-invalid={describedBy ? true : undefined}
-                aria-describedby={describedBy ? `${describedBy} ${keyHint}` : keyHint}
+                value={name}
+                onChange={(event) => edited(setName)(event.target.value)}
+                maxLength={64}
+                // The control that opened the form is gone or disabled now.
+                autoFocus
+                autoComplete="off"
               />
-            )}
-          </Field>
-          <KeyHint id={keyHint} retype={retype} />
+            </FormField>
+            <FormField label={t('connections.url')} error={problem('base_url')}>
+              <input
+                readOnly={busy}
+                className={inputClass}
+                type="url"
+                value={url}
+                onChange={(event) => edited(setUrl)(event.target.value)}
+                maxLength={512}
+                placeholder="https://api.example.com/v1"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </FormField>
+          </div>
+          <FormField
+            label={t('connections.key')}
+            hint={<KeyHint retype={retype} />}
+            error={problem('api_key')}
+          >
+            <PasswordInput
+              readOnly={busy}
+              className={inputClass}
+              toggleLabels={{ show: t('connections.showKey'), hide: t('connections.hideKey') }}
+              value={key}
+              onChange={(event) => {
+                setRetype(false);
+                edited(setKey)(event.target.value);
+              }}
+              maxLength={4096}
+              autoComplete="new-password"
+              spellCheck={false}
+              required={needsKey}
+              placeholder={keyPlaceholder(Boolean(connection), needsKey, t)}
+            />
+          </FormField>
           <ModelIdsField
             models={models}
             draft={draft}

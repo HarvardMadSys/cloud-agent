@@ -1,3 +1,4 @@
+import { FormField } from '@/components/ui/FormField';
 import type { CloudLabAutoscalingConfiguration, ComputeCatalog } from '@/lib/api/compute';
 
 import {
@@ -7,7 +8,7 @@ import {
   RegisteredHostKeys,
   Section,
 } from './autoscaling-ui';
-import { Field, FORM_ROW, inputClass } from './compute-ui';
+import { FORM_ROW, inputClass } from './compute-ui';
 
 type TextKey = 'image' | 'flavor' | 'network' | 'public_network' | 'ssh_username';
 
@@ -65,7 +66,7 @@ export default function ChameleonLeaseSettings({
         {TEXT_FIELDS.map(({ key, label, pattern, maxLength }) => {
           const placeholder = fieldDefault(catalog, 'chameleon', key);
           return (
-            <Field key={key} label={label}>
+            <FormField layout="setting" key={key} label={label}>
               <input
                 className={inputClass}
                 maxLength={maxLength}
@@ -77,7 +78,7 @@ export default function ChameleonLeaseSettings({
                   onConfiguration((current) => ({ ...current, [key]: event.target.value }))
                 }
               />
-            </Field>
+            </FormField>
           );
         })}
       </>

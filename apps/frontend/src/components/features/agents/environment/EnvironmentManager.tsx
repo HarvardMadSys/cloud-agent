@@ -1,5 +1,6 @@
 'use client';
 
+import { FormField } from '@/components/ui/FormField';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
@@ -367,16 +368,14 @@ export function EnvironmentManager() {
                           <div
                             className={`grid gap-3 ${teams.length ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
                           >
-                            <label className="space-y-1 text-sm">
-                              <span className="text-secondary">{t('environment.name')}</span>
+                            <FormField label={t('environment.name')}>
                               <input
                                 className="ui-input w-full"
                                 value={copyName}
                                 onChange={(e) => setCopyName(e.target.value)}
                               />
-                            </label>
-                            <label className="space-y-1 text-sm">
-                              <span className="text-secondary">{t('environment.repository')}</span>
+                            </FormField>
+                            <FormField label={t('environment.repository')}>
                               <Select
                                 className="ui-input block w-full"
                                 value={copyRepo}
@@ -386,7 +385,7 @@ export function EnvironmentManager() {
                                   label: r,
                                 }))}
                               />
-                            </label>
+                            </FormField>
                             {teams.length ? (
                               <OwnerSelect
                                 label={t('environment.copyTo')}

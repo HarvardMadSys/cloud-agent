@@ -12,7 +12,7 @@ describe('FieldRow', () => {
   it('says a field is changed and what it was, without renaming the field', () => {
     const { rerender } = render(
       <FieldRow label="Template name" hint="Name of the profile.">
-        <input aria-label="Template name" defaultValue="node" />
+        <input defaultValue="node" />
       </FieldRow>,
     );
     expect(screen.queryByText('Changed')).not.toBeInTheDocument();
@@ -20,12 +20,13 @@ describe('FieldRow', () => {
 
     rerender(
       <FieldRow label="Template name" hint="Name of the profile." was="node">
-        <input aria-label="Template name" defaultValue="node-2" />
+        <input defaultValue="node-2" />
       </FieldRow>,
     );
     expect(screen.getByText('Changed')).toBeInTheDocument();
     expect(screen.getByText('Was node.')).toBeInTheDocument();
-    const field = screen.getByRole('textbox', { name: 'Template name' });
-    expect(field.closest('label')).toHaveTextContent('Template name');
+    expect(screen.getByRole('textbox', { name: 'Template name' })).toHaveAccessibleDescription(
+      'Name of the profile. Was node.',
+    );
   });
 });

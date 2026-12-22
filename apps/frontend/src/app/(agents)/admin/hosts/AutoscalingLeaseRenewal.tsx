@@ -1,7 +1,8 @@
+import { FormField } from '@/components/ui/FormField';
 import type { CloudLabAutoscalingPolicy, RenewalPolicy } from '@/lib/api/compute';
 
 import { NumericField, Section, type AutoscalingProviderId } from './autoscaling-ui';
-import { CHECK_ROW, Field, FORM_ROW, inputClass } from './compute-ui';
+import { CHECK_ROW, FORM_ROW, inputClass } from './compute-ui';
 
 /** The renewal policy's leads, which the form shows and edits in minutes. */
 export type RenewalLeadField =
@@ -49,7 +50,7 @@ export default function AutoscalingLeaseRenewal({
           </span>
         </span>
       </label>
-      <Field label="Renewal reason">
+      <FormField layout="setting" label="Renewal reason">
         <textarea
           className={inputClass}
           required={policy.renewal_policy.enabled}
@@ -63,7 +64,7 @@ export default function AutoscalingLeaseRenewal({
             }))
           }
         />
-      </Field>
+      </FormField>
       <>
         <NumericField
           label="Request before expiry (minutes)"

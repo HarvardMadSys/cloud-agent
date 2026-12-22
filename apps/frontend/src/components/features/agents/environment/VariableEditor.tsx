@@ -2,6 +2,7 @@
 
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useState } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { CloseIcon } from '@/components/ui/DialogCloseButton';
 import { Disclosing } from '@/components/ui/Disclosing';
@@ -187,8 +188,7 @@ export function VariableEditor({
                     data-disclosure-body=""
                     className="space-y-1 rounded-md bg-surface-muted p-2"
                   >
-                    <label className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="text-secondary">{t('environment.phase')}</span>
+                    <FormField layout="inline" label={t('environment.phase')}>
                       <Select<EnvironmentPhase>
                         aria-label={`${t('environment.phase')} ${value.name}`}
                         className="ui-input"
@@ -200,7 +200,7 @@ export function VariableEditor({
                           { value: 'runtime', label: t('environment.runtimeOnly') },
                         ]}
                       />
-                    </label>
+                    </FormField>
                     <p className="text-xs text-secondary">{t('environment.phaseHelp')}</p>
                   </div>
                 ) : null}

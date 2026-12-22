@@ -6,7 +6,6 @@ import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { ExitGhost } from '@/lib/exitGhost';
 
-export const FIELD = 'ui-input mt-1 w-full';
 export const BUTTON = 'ui-button ui-button-secondary';
 export const PRIMARY = 'ui-button ui-button-primary';
 // For a button aria-disabled while what it started runs: a disabled one would lose focus.

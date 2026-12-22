@@ -2,12 +2,13 @@
 // How many turns one account may run at once: the deployment's default, no
 // limit, or a number of its own. A lower number stops nothing that runs.
 import { useId, useState } from 'react';
+import { FIELD_HINT } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Select } from '@/components/ui/Select';
 import { saveRunningTurns } from '@/lib/api/accountAdmin';
 import type { AccountEntry, RunningTurns, RunningTurnsMode } from '@/lib/api/accounts';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { Section, FORM_ACTIONS, FORM_HELP, Notice } from '../console';
+import { Section, FORM_ACTIONS, Notice } from '../console';
 
 /** As the control plane accepts. */
 const MAX_LIMIT = 10_000;
@@ -115,7 +116,7 @@ function CapForm({
           />
         )}
       </div>
-      <p id={`${id}-hint`} className={`mt-2 ${FORM_HELP}`}>
+      <p id={`${id}-hint`} className={`mt-2 ${FIELD_HINT}`}>
         {mode === 'limited' && typed !== '' && limit === null
           ? t('adminAccounts.runningTurns.range', { max: MAX_LIMIT })
           : t('adminAccounts.runningTurns.hint')}
