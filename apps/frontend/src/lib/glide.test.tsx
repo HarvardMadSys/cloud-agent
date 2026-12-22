@@ -43,6 +43,7 @@ beforeEach(() => {
       return this.isConnected && this.closest('[hidden]') === null;
     },
   });
+  HTMLElement.prototype.getAnimations = () => [];
   HTMLElement.prototype.animate = function (this: HTMLElement, frames: unknown) {
     const [first] = frames as { transform?: string }[];
     if (first.transform) animated.push({ id: this.id, from: first.transform });
@@ -59,6 +60,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   Reflect.deleteProperty(HTMLElement.prototype, 'checkVisibility');
   Reflect.deleteProperty(HTMLElement.prototype, 'animate');
+  Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations');
   document.body.innerHTML = '';
 });
 
@@ -92,6 +94,20 @@ describe('glideAround', () => {
     expect(copy.hasAttribute('inert')).toBe(true);
     expect(copy.getAttribute('aria-hidden')).toBe('true');
     expect(copy.querySelector('[data-block-key="row"]')).not.toBeNull();
+  });
+
+  it('brings in a new section with what slides above it', () => {
+    const box = page();
+    glideAround(box);
+    const added = document.createElement('p');
+    added.id = 'added';
+    document.getElementById('after')!.after(added);
+    tops.set('after', 10).set('added', 60);
+    layOut();
+    expect(animated).toEqual([
+      { id: 'after', from: 'translateY(30px)' },
+      { id: 'added', from: 'translateY(30px)' },
+    ]);
   });
 
   it('does nothing with reduced motion', () => {

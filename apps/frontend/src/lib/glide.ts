@@ -18,7 +18,7 @@ import {
  * Movement for what a change displaces. Something opens, closes, arrives or
  * leaves, the page is laid out once with the result, and everything that is
  * now somewhere else on screen slides there from where it was drawn. What the
- * change took away fades out in its old place.
+ * change took away fades out in its old place, and what it put there fades in.
  *
  * `glideAround(element)` is called just before the change, in the press that
  * makes it: it notes where the element's surroundings are, and once the
@@ -119,6 +119,14 @@ interface Part {
   box: Box;
   /** Something the change may take away: it then fades out where it was. */
   leaves: boolean;
+}
+
+interface Slide {
+  target: HTMLElement;
+  /** Where it is laid out. */
+  to: Box;
+  /** How far below that it was drawn. */
+  by: number;
 }
 
 export interface GlideOptions {
@@ -275,6 +283,37 @@ function fadeAway(parts: Part[], host: Element, view: Box) {
     .finished.then(remove, remove);
 }
 
+/** Fades in what the change put beside `element`, at each level up to `root`. */
+function bringIn(
+  element: Element,
+  root: Element,
+  known: ReadonlySet<Element>,
+  slides: readonly Slide[],
+  view: Box,
+) {
+  const added: { node: HTMLElement; box: Box }[] = [];
+  for (let node = element; node !== root && node.parentElement; node = node.parentElement) {
+    for (const sibling of node.parentElement.children) {
+      if (sibling === node || known.has(sibling) || !(sibling instanceof HTMLElement)) continue;
+      if (isInertCopy(sibling) || !drawn(sibling) || sibling.getAnimations().length) continue;
+      const box = boxOf(sibling);
+      if (box.height > 0 && inView(box, view)) added.push({ node: sibling, box });
+    }
+  }
+  for (const { node, box } of added) {
+    node.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: UI_DURATION_ENTER_MS,
+      easing: UI_EASE,
+    });
+    // It keeps its distance from what slides just above it, which would
+    // otherwise pass over it on the way up.
+    const above = slides
+      .filter(({ to }) => to.top + to.height <= box.top + 1)
+      .reduce<Slide | null>((last, one) => (last && last.to.top > one.to.top ? last : one), null);
+    if (above && !placedApart(node)) slideFrom(node, above.by);
+  }
+}
+
 /** While what is in `root` moves, nothing sliding past its end makes the page longer. */
 function clipWhileMoving(root: HTMLElement) {
   if (root.dataset.gliding !== undefined) return;
@@ -324,18 +363,21 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
     }
     // Read from where each is laid out: a glide under way is taken off, and
     // the new one starts from where that had drawn it.
-    const slides = moved.flatMap(({ target, from }) => {
+    const slides = moved.flatMap(({ target, from }): Slide[] => {
       const own = running.get(target);
       const at = boxOf(target);
       const to = own ? { ...at, top: at.top - ownShift(target) } : at;
       if (!inView(from, view) && !inView(to, view)) return [];
       // From out of view, it comes in from just past the edge.
       const start = Math.max(view.top - to.height, Math.min(from.top, view.top + view.height));
-      return Math.abs(start - to.top) >= 1 ? [{ target, by: start - to.top }] : [];
+      return Math.abs(start - to.top) >= 1 ? [{ target, to, by: start - to.top }] : [];
     });
     for (const { target, by } of slides) {
       if (!placedApart(target) && !menuOpen(target)) slideFrom(target, by);
     }
+    const known = new Set<Element>(parts.map((part) => part.element));
+    for (const { target } of moved) known.add(target);
+    bringIn(element, root, known, slides, view);
     if (slides.length) clipWhileMoving(root);
     // Beside the element, which may itself be hidden now.
     if (left.length) fadeAway(left, element.parentElement ?? root, view);
