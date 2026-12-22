@@ -1,42 +1,27 @@
 """Find the environment variables Python source reads, and how it reads them.
 
-Used by ``tests/unit/test_env_classification.py``. The scan is a syntactic
-approximation, not program analysis: it follows the spellings this repository
-uses and reports, rather than guesses, a read whose variable it cannot name.
+Used by ``tests/unit/test_env_classification.py``. A syntactic approximation
+that reports, rather than guesses, a read whose variable it cannot name. A read
+is recorded with ``via``:
 
-A read is recorded with ``via``:
-
-* ``raw`` — straight from the process environment: ``os.getenv``,
-  ``os.environ[...]``, ``.get``/``.pop``/``.setdefault``, ``in os.environ``,
-  ``map(os.environ.get, NAMES)``, or the same through a mapping bound to
-  ``os.environ`` (``source = env if env is not None else dict(os.environ)``).
+* ``raw`` — from the process environment: ``os.getenv``, ``os.environ[...]``
+  and its methods, or a mapping bound to ``os.environ``.
 * ``resolver`` — ``setting_env(...)`` or a mapping from
-  ``settings_environment()``: the adopted settings snapshot for a registered
-  name, the environment otherwise.
-* ``copy`` — the whole environment handed on (``dict(os.environ)`` given to a
-  child process, ``os.environ.items()``, ``os.environ`` passed as an argument).
-  No name is read here; the child decides.
+  ``settings_environment()``.
+* ``copy`` — the whole environment handed on, to a child process say.
 
-``names`` is ``None`` when the source does not say which variable is read.
-``argument`` then holds the expression that chose it, such as
-``setting.env``, so a caller can tell a registry loop from anything else.
+``names`` is ``None`` when the source does not say which variable is read;
+``argument`` then holds the expression that chose it.
 
-A mapping handed to a function the scan can name (``module:Class.function``,
-through an import, ``self.`` or a class) makes that parameter a mapping too,
-so ``network_from_env(source)`` reading ``source.get("X")`` is a read of
-``X``; the hand-off itself is then not a copy. A function whose parameter is
-handed straight to one of these reads is a helper: within its module,
-``helper("NAME")`` is a read of ``NAME`` at the call, and the helper's own read
-is recorded as ``helper`` rather than as an unnamed read. ``env.pop("X", None)``
-as a statement removes a variable from a child's environment and is not a
-read. Python source embedded in a string constant (a script the code runs in a
-child) is scanned too, with ``embedded`` set.
+A mapping handed to a function the scan can name makes that parameter a mapping
+too. A function that hands its parameter to one of these reads is a helper:
+``helper("NAME")`` is then a read of ``NAME``. ``env.pop("X", None)`` as a
+statement is not a read. Python source in a string constant is scanned too.
 
-Not seen: names built at runtime (``"AGENT_" + suffix``), mappings a caller
-outside the scan supplies, overridden or dynamically dispatched callees,
-``getattr(os, "environ")``, ``os.environb``, and what third-party libraries
-read for themselves. :func:`template_names` covers Compose, example env files,
-Dockerfile ``ARG`` lines and the web app; shell scripts are not read.
+Not seen: names built at runtime, mappings from outside the scan, dynamically
+dispatched callees, ``getattr(os, "environ")``, ``os.environb``, and what
+third-party libraries read. :func:`template_names` covers Compose files, example
+env files, Dockerfile ``ARG`` lines and the web app.
 """
 
 from __future__ import annotations
@@ -94,9 +79,7 @@ def string_constants(
 ) -> dict[str, tuple[str, ...]]:
     """Module-level names bound to a string, or to a tuple/list/set of strings.
 
-    A name bound to another such name (``ENV_KEY = USER_KEY``), or a tuple of
-    them, takes its strings; ``known`` supplies names bound elsewhere, such as
-    imported constants.
+    ``known`` supplies names bound elsewhere, such as imported constants.
     """
     constants: dict[str, tuple[str, ...]] = dict(known or {})
     for statement in tree.body:
@@ -875,10 +858,8 @@ def _dotted(path: Path, root: Path) -> str:
 def scan_paths(paths: list[Path], *, root: Path, package_root: Path) -> list[EnvRead]:
     """Scan ``paths``, resolving constants imported between them.
 
-    ``package_root`` is where dotted module names start (``apps/backend``), so
-    ``from cloud_agent.gateway import ENV_BASE_URL`` resolves; a re-export
-    (``from .policy import ENV_X`` in a package ``__init__``) carries the
-    constant along. Each read's module is its path relative to ``root``.
+    ``package_root`` is where dotted module names start; each read's module is
+    relative to ``root``.
     """
     sources = {path: path.read_text(encoding="utf-8") for path in paths}
     trees = {path: ast.parse(source) for path, source in sources.items()}
@@ -1045,9 +1026,8 @@ def template_names(root: Path, files: list[str]) -> list[TemplateName]:
 def python_sources(root: Path, files: list[str]) -> list[Path]:
     """The Python the scan reads: the three packages, deploy and repository scripts.
 
-    Includes the sandbox image's extensionless Python helpers
-    (``deploy/sandbox/http-agent-live-bridge``), recognised by their ``#!``
-    line. Tests are not scanned.
+    Includes the sandbox image's extensionless helpers, recognised by their
+    ``#!`` line.
     """
     paths = []
     for file in files:

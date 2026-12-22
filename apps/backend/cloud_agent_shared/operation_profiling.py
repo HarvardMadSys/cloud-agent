@@ -1,19 +1,4 @@
-"""Stable API for opt-in timing of platform operations.
-
-Producers import this module; the implementation lives in the ``profiling``
-package: ``schema`` and ``models`` define the vocabulary, ``runs`` validates
-descriptors, ``policy`` owns control and admission, ``measurement`` collects
-and freezes records, ``stages`` supplies observers, ``context`` validates
-process handoffs, and ``export`` drains a bounded queue.
-
-The default-off path allocates no collector and reads no clock. Collection
-keeps the experiment's original manifest until its end boundary; a Stop ends
-new selection, while expiry truncates already selected work. Log and JSONL
-writes happen on the export thread.
-
-Field semantics and operation boundaries are defined in ``profiling.schema`` and
-``profiling.models``.
-"""
+"""The API producers import; ``profiling/README.md`` maps the implementation behind it."""
 
 from __future__ import annotations
 
@@ -46,13 +31,12 @@ from .profiling.measurement import (
 )
 from .profiling.models import (
     ControlState as ControlState,
-    Measurement as Measurement,
+    Measurement as Measurement,  # noqa: TC001
     ProfilingRun as ProfilingRun,
 )
 from .profiling.policy import (
     active_run as active_run,
     budget_state as budget_state,
-    install_policy_provider as install_policy_provider,
     policy_store as policy_store,
     profile_mode as profile_mode,
 )
@@ -110,26 +94,16 @@ def finish(
     outcome: str,
     failure_stage: str | None = None,
 ) -> None:
-    """Emit the measurement. Safe to call twice and safe on ``None``.
-
-    Idempotent in both directions: a measurement already finalized at its end
-    boundary is emitted from those frozen values, and one that never called
-    :func:`finalize` is finalized here -- so a caller that forgets cannot make
-    a record and a response disagree, it can only move the boundary earlier.
-    """
+    """Emit the measurement, finalizing it if needed. Safe to call twice and on ``None``."""
     if measurement is None or measurement.finished:
         return
     finalize(measurement, outcome)
     outcome = measurement.frozen_outcome
     measurement.finished = True
-    # The record about to be emitted is what the reserved slot was for, so
-    # `discard` can no longer return it.
     measurement.reserved = False
     if not measurement.selected:
         return
     if measurement.run_manifest.target and not measurement.bound:
-        # A scoped run reports only attempts whose scope was proved; emitting
-        # an unbound measurement would claim a sample the run never selected.
         logger.warning(
             "operation profiling dropped an unbound measurement (run %s, operation %s)",
             measurement.run_id,
@@ -139,72 +113,3 @@ def finish(
     record = frozen_record(measurement, outcome=outcome, failure_stage=failure_stage)
     if record is not None:
         _emit(record)
-
-
-__all__ = [
-    "BOUNDARIES_BY_OPERATION",
-    "COVERAGE_HOST_STARTUP",
-    "COVERAGE_SERVER_REQUEST",
-    "ENV_PROFILING_MODE",
-    "MAX_CONTEXT_CHARS",
-    "MAX_REMOTE_STAGES",
-    "MAX_RUN_ID_CHARS",
-    "MAX_SELECTIONS",
-    "MAX_SPANS",
-    "MODE_ADMIN",
-    "MODE_DISABLED",
-    "MODE_ENVIRONMENT",
-    "PROFILING_ANSWER_CALL_ID_HEADER",
-    "PROFILING_ANSWER_OPERATION_HEADER",
-    "PROFILING_ANSWER_RECORDED_HEADER",
-    "PROFILING_ANSWER_STAGES_HEADER",
-    "PROFILING_ANSWER_TRUNCATED_HEADER",
-    "PROFILING_CONTEXT_HEADER",
-    "RUN_ID_PATTERN",
-    "SANDBOX_MANAGER_PRODUCER",
-    "SELECTION_TTL_S",
-    "SOURCE_ADMIN",
-    "STARTUP_OPERATION",
-    "TARGET_KEYS",
-    "V3_MILESTONE_FIELDS",
-    "V3_OPERATIONS",
-    "V3_OUTCOMES",
-    "V3_RECORD_FIELDS",
-    "V3_SPAN_FIELDS",
-    "V3_STAGE_FIELDS",
-    "ControlState",
-    "Measurement",
-    "ProfilingRun",
-    "StageObserver",
-    "StageRecorder",
-    "active_run",
-    "answer_from_headers",
-    "attach_selection",
-    "attributed_stage",
-    "bind",
-    "budget_state",
-    "collection_complete",
-    "context_call_id",
-    "discard",
-    "expect_fragment",
-    "finalize",
-    "finish",
-    "fragment_truncated",
-    "frozen_record",
-    "handoff_context",
-    "install_policy_provider",
-    "manifest_for_measurement",
-    "mark",
-    "measurement_context",
-    "parse_context",
-    "parse_run",
-    "policy_store",
-    "profile_mode",
-    "record_fragment",
-    "set_attributes",
-    "span",
-    "stage_observer",
-    "start_operation",
-    "start_stage_recording",
-    "substage",
-]

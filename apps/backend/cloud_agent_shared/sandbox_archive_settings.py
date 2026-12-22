@@ -1,21 +1,9 @@
 """Validated deployment-wide policy for retained-sandbox archives.
 
-The control plane stores this policy and returns it on every host heartbeat.
-The runner relays it over the authenticated sandbox-manager channel. Hosts hold
-no S3 credential: the control plane signs each archive request a host makes,
-with its own workload identity or with an AWS access key saved by an
-administrator. The key stays out of ``as_dict``, the form hosts receive and
-sandbox markers record; only the control plane's stored form keeps it.
-
-Enabled archives also capture a restorable checkpoint at each clean stop: the
-container's changes over its image, kept beside the archives. That is the
-default; ``checkpoints_enabled=False`` opts out. ``as_dict`` writes only the
-opt-out: a policy or sandbox marker without the key means the default.
-
-The bucket is part of the policy; the prefix inside it is not. Every key is
-derived from the fixed prefix, so it is the same in any bucket. A copy keeps
-the keys but not the object versions that checkpoints and snapshots are read
-back by, so those in a previous bucket are not restored.
+Hosts receive it on every heartbeat and hold no S3 credential: the control plane
+signs each archive request, with its workload identity or a saved access key.
+The key stays out of ``as_dict``, the form hosts receive and sandbox markers
+record. Only the bucket is configurable; every key has the same fixed prefix.
 """
 
 from __future__ import annotations
@@ -29,7 +17,6 @@ from cloud_agent_shared.s3_bucket_name import is_s3_bucket_name
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-#: The default destination, which a policy without ``s3_uri`` means.
 SANDBOX_ARCHIVE_S3_URI: Final = "s3://freeinference/cloud-agent/sandbox"
 SANDBOX_ARCHIVE_BUCKET: Final = "freeinference"
 SANDBOX_ARCHIVE_PREFIX: Final = "cloud-agent/sandbox"
@@ -37,10 +24,8 @@ SANDBOX_ARCHIVE_PREFIX: Final = "cloud-agent/sandbox"
 MIB: Final = 1024 * 1024
 GIB: Final = 1024 * MIB
 DEFAULT_MAX_ARCHIVE_BYTES: Final = 2 * GIB
-# Archive construction temporarily holds both the raw Docker tar streams and
-# the compressed outer object. Keep the default modest enough for an ordinary
-# host and cap operator tuning so one hostile workspace cannot consume an
-# unbounded amount of sandbox manager scratch space.
+# Archive construction holds the raw tar streams and the compressed object at
+# once, so one hostile workspace must not take unbounded scratch space.
 MAX_ARCHIVE_BYTES: Final = 4 * GIB
 DEFAULT_MULTIPART_THRESHOLD_BYTES: Final = 8 * MIB
 DEFAULT_MULTIPART_PART_BYTES: Final = 8 * MIB
@@ -63,11 +48,7 @@ class SandboxArchivePolicyError(ValueError):
 
 
 def archive_bucket(s3_uri: object) -> str:
-    """Return the bucket an archive destination names.
-
-    Only the bucket is a setting: the destination is always
-    ``s3://<bucket>/cloud-agent/sandbox``.
-    """
+    """Return the bucket an archive destination names; the rest of it is fixed."""
     suffix = f"/{SANDBOX_ARCHIVE_PREFIX}"
     if not isinstance(s3_uri, str) or not s3_uri.startswith("s3://") or not s3_uri.endswith(suffix):
         raise SandboxArchivePolicyError(f"s3_uri must be s3://<bucket>{suffix}")
@@ -98,9 +79,8 @@ class SandboxArchivePolicy:
     region: str = ""
     kms_key_arn: str = ""
     expected_bucket_owner: str = ""
-    # True when the control plane signs with a saved access key, which spares
-    # the policy the KMS key and bucket owner a workload identity needs. Hosts
-    # and markers keep this flag and never the key.
+    # The control plane signs with a saved access key, so the policy needs no
+    # KMS key or bucket owner.
     access_key_auth: bool = False
     aws_access_key_id: str = field(default="", compare=False, repr=False)
     aws_secret_access_key: str = field(default="", compare=False, repr=False)
@@ -108,8 +88,7 @@ class SandboxArchivePolicy:
     multipart_threshold_bytes: int = DEFAULT_MULTIPART_THRESHOLD_BYTES
     multipart_part_bytes: int = DEFAULT_MULTIPART_PART_BYTES
     revision: int = 0
-    # On by default; checkpoints ride on archives, so disabled archives
-    # always mean no checkpoints.
+    # Checkpoints ride on archives, so disabled archives mean no checkpoints.
     checkpoints_enabled: bool = True
 
     def __post_init__(self) -> None:
@@ -231,11 +210,7 @@ class SandboxArchivePolicy:
         return self.enabled and not self.checkpoints_enabled
 
     def equivalent(self, other: SandboxArchivePolicy) -> bool:
-        """Compare archive identity and the access key.
-
-        Equality ignores the key, so a sandbox marker matches the live policy;
-        this also notices a key that changed without a new revision.
-        """
+        """Compare the access key too, which equality ignores so that markers match the policy."""
         return (
             self == other
             and self.aws_access_key_id == other.aws_access_key_id
@@ -244,12 +219,7 @@ class SandboxArchivePolicy:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any] | None) -> SandboxArchivePolicy:
-        """Parse a database or heartbeat object.
-
-        Static credentials are optional. Session tokens and custom endpoints
-        stay rejected: an access key is the only extra credential, and the
-        destination is an AWS bucket under the fixed prefix.
-        """
+        """Parse a database or heartbeat object; session tokens and custom endpoints are refused."""
         raw = dict(value or {})
         bucket = archive_bucket(raw.pop("s3_uri", SANDBOX_ARCHIVE_S3_URI))
         allowed = {
@@ -265,9 +235,8 @@ class SandboxArchivePolicy:
             "multipart_part_bytes",
             "revision",
             "checkpoints_enabled",
-            # A response timestamp is metadata, not sandbox manager configuration.
+            # Metadata of an admin response, not configuration.
             "updated_at",
-            # Admin responses name this flag. Hosts ignore it.
             "aws_secret_access_key_configured",
         }
         unknown = sorted(set(raw) - allowed)
@@ -296,12 +265,7 @@ class SandboxArchivePolicy:
         )
 
     def as_dict(self) -> dict[str, bool | int | str]:
-        """Return the policy as hosts receive it and markers record it: without the key.
-
-        Sandbox markers are written inside the container, and hosts sign
-        nothing themselves. Keeping the access key out of this form is what
-        keeps it in the control plane.
-        """
+        """Return the policy as hosts receive it and markers record it: without the key."""
         return {
             "enabled": self.enabled,
             "s3_uri": self.s3_uri,
@@ -313,18 +277,14 @@ class SandboxArchivePolicy:
             "multipart_part_bytes": self.multipart_part_bytes,
             "revision": self.revision,
             **({"access_key_auth": True} if self.access_key_auth else {}),
-            # Only the opt-out is written. A sandbox marker records this form
-            # and is re-encoded and compared byte for byte when it is read, so
-            # changing it would make every marker already written unreadable.
+            # Only the opt-out is written. A marker is compared byte for byte
+            # with this form, so changing it would make every marker already
+            # written unreadable.
             **({"checkpoints_enabled": False} if self.checkpoints_opted_out else {}),
         }
 
     def as_storage_dict(self) -> dict[str, bool | int | str]:
-        """Return only values kept inside the JSONB policy column.
-
-        The default destination is not stored: a row without ``s3_uri`` means
-        the default bucket.
-        """
+        """Return the JSONB policy column's values; the default destination is left out."""
         values = self.as_dict()
         if self.bucket == SANDBOX_ARCHIVE_BUCKET:
             values.pop("s3_uri")
@@ -334,21 +294,3 @@ class SandboxArchivePolicy:
         if self.aws_secret_access_key:
             values["aws_secret_access_key"] = self.aws_secret_access_key
         return values
-
-
-__all__ = [
-    "DEFAULT_MAX_ARCHIVE_BYTES",
-    "DEFAULT_MULTIPART_PART_BYTES",
-    "DEFAULT_MULTIPART_THRESHOLD_BYTES",
-    "MAX_ARCHIVE_BYTES",
-    "MAX_MULTIPART_PARTS",
-    "MAX_MULTIPART_PART_BYTES",
-    "MAX_SINGLE_UPLOAD_BYTES",
-    "MIN_MULTIPART_PART_BYTES",
-    "SANDBOX_ARCHIVE_BUCKET",
-    "SANDBOX_ARCHIVE_PREFIX",
-    "SANDBOX_ARCHIVE_S3_URI",
-    "SandboxArchivePolicy",
-    "SandboxArchivePolicyError",
-    "archive_bucket",
-]

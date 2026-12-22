@@ -1,49 +1,22 @@
-"""The sandbox network: one boundary for every task.
+"""The sandbox network: one fixed rule set every group bridge is held to.
 
-Every sandbox group gets a routable bridge of its own, carved from this
-deployment's address pool, and the host enforces one fixed rule set on it:
+A group reaches public IPv4 on TCP 80 and 443, the one named resolver, its own
+relays by exact address and port, and the exact SSH servers in ``ssh_targets``;
+nothing else, and nothing reaches it. There is no second mode, and a host that
+cannot prove the rules are in place runs nothing.
 
-- public IPv4 unicast on TCP 80 and 443;
-- the one named DNS resolver, TCP/UDP 53;
-- the group's own MCP relay, by exact address and port;
-- the exact public ``IPv4:port`` of each SSH server its owner registered,
-  verified and enabled for one of the group's chats (``ssh_targets``);
-- nothing else: not the host, not private, link-local (cloud metadata), CGNAT,
-  multicast or reserved space, not another group, not other ports, not UDP 443,
-  not IPv6, and no connection started from outside.
+The rules are one host nftables table, installed before any group network exists
+(:mod:`cloud_agent_host.network.network_guard`). A drop in any base chain on a
+hook is final, so Docker's accept rules cannot undo it. Bridges are matched by
+this deployment's name prefix, so each new group is covered.
 
-Setup and the agent share it. There is no second mode to select, per phase,
-per task or per deployment, and a host that cannot prove the rules are in
-place runs nothing.
+Routed traffic crosses the ``inet`` table's hooks. Frames between a sandbox and a
+relay on the same bridge reach those only when bridge netfilter is loaded, so a
+``bridge`` table polices them directly.
 
-**The rules live on the host, not in the sandbox.** They are one table of this
-deployment's in the host's nftables, installed by a trusted helper before any
-group network exists (:mod:`cloud_agent_host.network.network_guard`). A drop in any
-base chain on a hook is final, so Docker's own accept rules cannot undo it, and
-the table never flushes or edits anyone else's. Traffic is recognised by the
-bridge interface it arrives on: every group bridge is named with this
-deployment's prefix, so the rules cover each new group without being rewritten.
-
-**Two layers, because Linux has two paths.** Routed traffic (to the internet,
-the host, another bridge) crosses the ``inet`` table's forward and input hooks.
-Frames between the sandbox and a relay on the same bridge reach those hooks
-only when the kernel's bridge netfilter is loaded, so a ``bridge`` table polices
-them directly; when bridge netfilter is loaded, the ``inet`` table applies the
-same relay exceptions and lets nothing else through.
-
-**SSH targets are per bridge.** The ``ssh_targets`` set holds
-``bridge . address . port`` elements the host writes for one group when its
-owner's SSH selection changes (:mod:`cloud_agent_shared.ssh_access`). It is
-consulted after the protected set, so an address in protected space stays
-refused even if an element names it, and before the 80/443 rule, which it does
-not widen for anyone else. The forward chain checks every packet rather than
-only new connections, so deleting an element cuts a live SSH session too.
-
-**Ports, not protocols.** TCP 80/443 is a port rule. Nothing inspects what
-travels inside, so this is not a promise that only HTTP leaves, and it does not
-stop a sandbox sending the repository or its own short-lived tokens to a public
-host. Those tokens are refused at the control plane's public entrance; that,
-not this module, is what stops their direct replay.
+``ssh_targets`` is consulted after the protected set, so an address in protected
+space stays refused, and on every packet, so deleting an element cuts a live
+session. TCP 80/443 is a port rule: nothing inspects what travels inside.
 """
 
 from __future__ import annotations
@@ -68,19 +41,10 @@ SSH_TARGET_FAMILIES: tuple[str, ...] = ("inet",)
 DNS_PORT = 53
 
 #: Every IPv4 block that is not ordinary global unicast (IANA's special-purpose
-#: registry): "this network", private and CGNAT space, loopback, link-local and
-#: with it cloud metadata, IETF protocol assignments, documentation and
-#: benchmarking ranges, deprecated 6to4 relays, multicast, and reserved space up
-#: to broadcast. A block here is refused whatever port is asked for.
-#:
-#: One provider platform service sits on an ordinary public address instead:
-#: Azure's WireServer, ``168.63.129.16``, which serves a VM its extension and
-#: provisioning data and is reached from inside the VM, so a forwarded sandbox
-#: packet would reach it too. It is protected on every host, Azure or not; an
-#: Azure host that names it as the resolver still gets DNS, which is accepted
-#: before this set is consulted. The other providers' metadata services (AWS,
-#: GCP, Azure IMDS, Oracle and the rest at ``169.254.169.254`` and its
-#: neighbours) are link-local, and Alibaba's ``100.100.100.200`` is CGNAT.
+#: registry). Azure's WireServer, ``168.63.129.16``, is an ordinary public
+#: address that serves a VM its provisioning data, so it is protected on every
+#: host. The other providers' metadata services are in link-local or CGNAT
+#: space.
 PROTECTED_IPV4: tuple[str, ...] = (
     "0.0.0.0/8",
     "10.0.0.0/8",
@@ -104,13 +68,12 @@ PROTECTED_IPV4: tuple[str, ...] = (
 GROUP_PREFIX_LENGTH = 29
 
 #: Where a deployment's group bridges may be carved from. Not ``is_private``,
-#: which also admits loopback, link-local, "this network", reserved space and
-#: the documentation and benchmarking blocks: a bridge from 169.254.169.0/24
-#: would route the host's own traffic for the metadata service into a sandbox.
+#: which admits link-local: a bridge from 169.254.169.0/24 would route the
+#: host's own metadata traffic into a sandbox.
 RFC1918_IPV4: tuple[str, ...] = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 
-#: Every table this code installs starts with this, so a deployment can find
-#: its neighbours' address pools without being told about them.
+#: Every table this code installs starts with this, so a deployment can find its
+#: neighbours' address pools.
 TABLE_PREFIX = "cloud_agent_"
 
 _INTERFACE_NAME_MAX = 15  # IFNAMSIZ less the terminating NUL.
@@ -185,19 +148,16 @@ def _ipv4_network(raw: str, *, var: str) -> ipaddress.IPv4Network:
     return network
 
 
-#: The deployment's own additions to the protected space, which every check of
-#: an address a user chose refuses as well as the hosts' rules.
+#: The deployment's own additions, which every check of an address a user chose
+#: refuses too.
 PROTECTED_CIDRS_ENV = "AGENT_EGRESS_PROTECTED_CIDRS"
 
 
 def protected_cidrs(source: Mapping[str, str] | None = None) -> tuple[ipaddress.IPv4Network, ...]:
     """The IPv4 blocks ``AGENT_EGRESS_PROTECTED_CIDRS`` adds, from ``source`` or the environment.
 
-    The one reader of the variable: the hosts' rules, and the control plane's
-    MCP, model connection and SSH server checks. A value that does not parse
-    is refused whole, as :class:`SandboxNetworkError`, rather than read in
-    part: a list that protects less than it says must not pass for one that
-    was read.
+    A value that does not parse is refused whole: a list that protects less than
+    it says must not pass for one that was read.
     """
     env = os.environ if source is None else source
     return tuple(
@@ -275,12 +235,9 @@ def network_from_env(env: dict[str, str] | None = None) -> SandboxNetwork:
     if relay := _relay(
         source.get("AGENT_SANDBOX_MODEL_RELAY_URL") or "", var="AGENT_SANDBOX_MODEL_RELAY_URL"
     ):
-        # The model relay's tunnel: where a member on a connection the
-        # deployment provides sends its model requests, with a placeholder.
         relays.append(relay)
     if (source.get("AGENT_SANDBOX_GITHUB_RELAY_CA_FILE") or "").strip():
-        # The GitHub relay's tunnel answers for both names on every bridge;
-        # git and gh reach it as GitHub itself, over TLS on 443.
+        # The GitHub relay's tunnel answers for both names, over TLS on 443.
         relays += [RelayEndpoint(host=name, port=443) for name in GITHUB_RELAY_NAMES]
     return SandboxNetwork(
         namespace=namespace,
@@ -295,11 +252,8 @@ def network_from_env(env: dict[str, str] | None = None) -> SandboxNetwork:
 def render_ruleset(network: SandboxNetwork) -> str:
     """The whole rule set as one atomic ``nft -f`` transaction.
 
-    Safe to re-run while groups are live: tables, sets and chains are declared
-    with ``add``; the chains, the protected set and the pool registration are
-    replaced wholesale; the relay sets, which change as relays attach to and
-    leave group bridges, and the SSH target set, which changes with owners'
-    selections, are left as they are.
+    Safe to re-run while groups are live: the relay and SSH target sets, which
+    change with the groups, are left as they are.
     """
     table = network.table
     bridges = f'"{network.interface_prefix}*"'
@@ -348,8 +302,8 @@ def render_ruleset(network: SandboxNetwork) -> str:
             [
                 "meta nfproto ipv6 counter drop",
                 f"ip daddr != {pool} counter drop",
-                # Path-MTU and unreachable errors for a live connection. They
-                # carry no stream of their own and may come from any router.
+                # Path-MTU and unreachable errors for a live connection may come
+                # from any router.
                 "ct state related meta l4proto icmp accept",
                 f"ip saddr {dns} ct state established accept",
                 "ip saddr @protected4 counter drop",
@@ -365,10 +319,8 @@ def render_ruleset(network: SandboxNetwork) -> str:
             "",
             [
                 "meta nfproto ipv6 counter drop",
-                # Replies to connections the host itself opened into a group.
                 "ct state established,related accept",
-                # Only reachable when the resolver listens on the host itself:
-                # input sees nothing but traffic addressed to a local address.
+                # Only reachable when the resolver listens on the host itself.
                 *dns_accept,
                 "meta l4proto tcp counter reject with tcp reset",
                 "counter reject with icmp type admin-prohibited",
@@ -423,9 +375,8 @@ def render_relay_update(
 ) -> str:
     """One transaction that swaps relay exceptions in both relay sets.
 
-    ``remove`` is per family because each set is read back separately: an
-    element one of them has already lost must not be deleted from it, or the
-    whole transaction fails.
+    ``remove`` is per family: deleting an element a set has already lost fails
+    the whole transaction.
     """
 
     def render(elements: list[tuple[str, str, int]]) -> str:
@@ -439,24 +390,3 @@ def render_relay_update(
         for family in RELAY_FAMILIES:
             lines.append(f"add element {family} {network.table} relays {{ {render(add)} }}")
     return "\n".join(lines) + ("\n" if lines else "")
-
-
-__all__ = [
-    "DNS_PORT",
-    "GROUP_PREFIX_LENGTH",
-    "PROTECTED_CIDRS_ENV",
-    "PROTECTED_IPV4",
-    "PUBLIC_TCP_PORTS",
-    "RELAY_FAMILIES",
-    "RFC1918_IPV4",
-    "SSH_TARGETS_SET",
-    "SSH_TARGET_FAMILIES",
-    "TABLE_PREFIX",
-    "RelayEndpoint",
-    "SandboxNetwork",
-    "SandboxNetworkError",
-    "network_from_env",
-    "protected_cidrs",
-    "render_relay_update",
-    "render_ruleset",
-]

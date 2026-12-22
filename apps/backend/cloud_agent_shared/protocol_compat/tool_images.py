@@ -1,14 +1,8 @@
 """Images a tool returned, carried the one way Chat Completions allows.
 
-A ``role: "tool"`` message carries text only: OpenAI's Chat Completions, and
-the providers that follow it, refuse an image part there. But a tool can
-return one -- Claude Code's ``Read`` of a screenshot, Codex's ``view_image`` --
-and dropping it would leave the model describing an image it never saw while
-the CLI believes it was sent. So each tool message keeps its text and says
-that its images follow, and the images go, in order and under the call id
-they came from, in one ``role: "user"`` message right after that run of tool
-messages. A provider that reads images sees them; one that does not refuses
-the request, which the CLI reports. Nothing is replaced by a placeholder.
+A ``tool`` message holds text only, so its images go, in order and named by call
+id, in one ``user`` message right after that run of tool messages. A provider
+that reads no images refuses the request; nothing becomes a placeholder.
 """
 
 from __future__ import annotations
@@ -69,6 +63,3 @@ def move_tool_images(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         pending.extend(images)
     flush()
     return out
-
-
-__all__ = ["move_tool_images"]

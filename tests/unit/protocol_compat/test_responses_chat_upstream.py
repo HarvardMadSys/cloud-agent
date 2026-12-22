@@ -1,9 +1,9 @@
-"""Regression tests carried over from HarvardMadSys/hybridInference.
+"""Regression tests carried over from HarvardMadSys/hybridInference (MIT).
 
-Source: ``tests/unit/serving/test_responses_translator.py`` at commit df40a9a82a6d5a39a9ffbdfebde3650f94cb5146 (MIT;
-see ``apps/backend/cloud_agent_shared/protocol_compat/NOTICE.md``). Only the
-import paths changed, and overlapping tests were merged. They guard the vendored kernel against drift
-during the refactors this repository's complexity limits required.
+Source: ``tests/unit/serving/test_responses_translator.py`` at commit
+df40a9a82a6d5a39a9ffbdfebde3650f94cb5146; see
+``apps/backend/cloud_agent_shared/protocol_compat/NOTICE.md``. They guard the
+vendored kernel, trimmed to what this repository uses, against drift.
 """
 
 from __future__ import annotations
@@ -13,10 +13,10 @@ import re
 
 import pytest
 
+from cloud_agent_shared.protocol_compat._messages import merge_leading_system_messages
 from cloud_agent_shared.protocol_compat.responses_chat import (
     ResponsesStreamTranslator,
     chat_response_to_responses,
-    merge_leading_system_messages,
     responses_input_to_messages,
     responses_request_to_chat_params,
 )
@@ -134,10 +134,7 @@ def test_merge_leading_system_preserves_extra_keys():
         {"role": "user", "content": "hi"},
     ]
 
-    # e.g. top-level `instructions` plus a "developer" item folded to
-    # system within `input` — both meant as leading context, sent as two
-    # separate system messages. Backends like sglang reject >1 system
-    # message, so they must collapse into one.
+    # Two leading system messages collapse into one: sglang rejects more.
     msgs2 = [
         {"role": "system", "content": "top-level", "name": "policy"},
         {"role": "system", "content": "be terse"},
@@ -150,10 +147,7 @@ def test_merge_leading_system_preserves_extra_keys():
 
 
 def test_merge_leading_system_hoists_mid_transcript_stray():
-    # Clients that resend the full transcript each turn (no
-    # previous_response_id) can have a stray system/developer message mid
-    # history (e.g. re-sent after a failed turn). It must be hoisted to
-    # the front, not just left in place.
+    # A stray system message mid-history is hoisted to the front.
     msgs = [
         {"role": "user", "content": "hi"},
         {"role": "assistant", "content": "hello"},
@@ -176,11 +170,7 @@ def test_input_function_call_output_non_string_serialized():
 
 
 def test_input_function_call_output_part_list_is_translated_like_message_content():
-    """The spec's array form: text and images, as Codex sends a screenshot tool's result.
-
-    Serialized as JSON, the parts reached the model as scaffolding, with the image's
-    base64 as prompt text and out of the modality check's sight.
-    """
+    """The spec's array form: text and images, as Codex sends a screenshot tool's result."""
     image = "data:image/png;base64,iVBORw0KGgo"
     msgs = responses_input_to_messages(
         [
@@ -216,7 +206,7 @@ def test_input_function_call_output_part_list_is_translated_like_message_content
 
 
 def test_params_full_mapping():
-    params, dropped = responses_request_to_chat_params(
+    params = responses_request_to_chat_params(
         {
             "max_output_tokens": 100,
             "temperature": 0.5,
@@ -245,7 +235,7 @@ def test_params_full_mapping():
     assert params["max_tokens"] == 100
     assert params["temperature"] == 0.5
     assert params["top_p"] == 0.9
-    assert params["reasoning_effort"] == "high"
+    assert "reasoning_effort" not in params
     assert params["response_format"] == {
         "type": "json_schema",
         "json_schema": {"name": "Foo", "schema": {"type": "object"}, "strict": True},
@@ -257,21 +247,20 @@ def test_params_full_mapping():
         }
     ]
     assert params["tool_choice"] == {"type": "function", "function": {"name": "f"}}
-    assert dropped == ["web_search"]
 
 
 def test_params_json_object_format():
-    params, _ = responses_request_to_chat_params({"text": {"format": {"type": "json_object"}}})
+    params = responses_request_to_chat_params({"text": {"format": {"type": "json_object"}}})
     assert params["response_format"] == {"type": "json_object"}
 
 
 def test_params_text_format_yields_no_response_format():
-    params, _ = responses_request_to_chat_params({"text": {"format": {"type": "text"}}})
+    params = responses_request_to_chat_params({"text": {"format": {"type": "text"}}})
     assert "response_format" not in params
 
 
 def test_params_tool_choice_string_passthrough():
-    params, _ = responses_request_to_chat_params({"tool_choice": "required"})
+    params = responses_request_to_chat_params({"tool_choice": "required"})
     assert params["tool_choice"] == "required"
 
 
@@ -318,7 +307,7 @@ def test_chat_response_text():
     }
 
 
-def test_stream_accumulates_reasoning_into_assistant_message():
+def test_stream_reasoning_is_not_output():
     # Each of the three field names upstreams put reasoning under.
     chunks = [
         'data: {"choices":[{"index":0,"delta":{"reasoning_content":"think "}}]}\n\n',
@@ -327,11 +316,8 @@ def test_stream_accumulates_reasoning_into_assistant_message():
         'data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n',
         'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
     ]
-    t, joined = _collect(chunks)
-    # reasoning is carried into the persisted assistant message...
-    assert t.assistant_message["reasoning_content"] == "think ponder more"
-    assert t.assistant_message["content"] == "hi"
-    # ...but is not emitted as Responses output text.
+    final, joined = _collect(chunks)
+    assert final["output"][0]["content"][0]["text"] == "hi"
     assert "think" not in joined
     assert "ponder" not in joined
 
@@ -408,11 +394,9 @@ def test_stream_translator_emits_provider_cache_usage(provider_usage, cached_tok
         + "\n\n"
     ]
 
-    translator, _joined = _collect(chunks)
+    final, _joined = _collect(chunks)
 
-    assert translator.final_response["usage"]["input_tokens_details"]["cached_tokens"] == (
-        cached_tokens
-    )
+    assert final["usage"]["input_tokens_details"]["cached_tokens"] == (cached_tokens)
 
 
 def test_chat_response_length_is_incomplete():
@@ -467,7 +451,8 @@ def _collect(chunks):
     for c in chunks:
         out.extend(t.feed(c))
     out.extend(t.finalize())
-    return t, "".join(out)
+    ended = next(e for e in reversed(out) if e.startswith("event: response."))
+    return json.loads(ended.split("data: ", 1)[1])["response"], "".join(out)
 
 
 def _output_item_added_events(joined: str) -> list[dict]:
@@ -487,7 +472,7 @@ def test_stream_text_event_sequence():
         '"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}\n\n',
         "data: [DONE]\n\n",
     ]
-    t, joined = _collect(chunks)
+    final, joined = _collect(chunks)
     for ev in (
         "response.created",
         "response.in_progress",
@@ -501,9 +486,8 @@ def test_stream_text_event_sequence():
     ):
         assert f"event: {ev}" in joined, ev
     assert '"delta": "Hel"' in joined
-    assert t.final_response["output"][0]["content"][0]["text"] == "Hello"
-    assert t.final_response["usage"]["output_tokens"] == 2
-    assert t.assistant_message == {"role": "assistant", "content": "Hello"}
+    assert final["output"][0]["content"][0]["text"] == "Hello"
+    assert final["usage"]["output_tokens"] == 2
 
 
 def test_stream_keepalive_comment_forwarded():
@@ -521,7 +505,7 @@ def test_stream_tool_call():
         '"function":{"arguments":"{\\"c\\":1}"}}]}}]}\n\n',
         'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n',
     ]
-    t, joined = _collect(chunks)
+    final, joined = _collect(chunks)
     assert '"type": "function_call"' in joined
     assert '"name": "get_weather"' in joined
     assert "event: response.function_call_arguments.delta" in joined
@@ -530,10 +514,9 @@ def test_stream_tool_call():
     added = _output_item_added_events(joined)
     assert added and added[0]["output_index"] == 0
     assert added[0]["item"]["type"] == "function_call"
-    fc = t.final_response["output"][0]
+    fc = final["output"][0]
     assert fc["type"] == "function_call"
     assert fc["arguments"] == '{"c":1}'
-    assert t.assistant_message["tool_calls"][0]["function"]["name"] == "get_weather"
 
 
 def test_stream_split_tool_name_accumulates():
@@ -544,13 +527,13 @@ def test_stream_split_tool_name_accumulates():
         '"function":{"name":"weather"}}]}}]}\n\n',
         'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n',
     ]
-    t, _ = _collect(chunks)
-    assert t.final_response["output"][0]["name"] == "get_weather"
+    final, _ = _collect(chunks)
+    assert final["output"][0]["name"] == "get_weather"
 
 
 def test_tool_choice_function_not_a_dict_does_not_raise():
     # A malformed nested tool_choice (function is a string) must not AttributeError.
-    params, _ = responses_request_to_chat_params(
+    params = responses_request_to_chat_params(
         {"tool_choice": {"type": "function", "function": "f"}}
     )
     assert "tool_choice" in params
@@ -561,24 +544,23 @@ def test_stream_length_finish_emits_incomplete_terminal():
         'data: {"choices":[{"index":0,"delta":{"content":"partial"}}]}\n\n',
         'data: {"choices":[{"index":0,"delta":{},"finish_reason":"length"}]}\n\n',
     ]
-    t, joined = _collect(chunks)
+    final, joined = _collect(chunks)
     assert "event: response.incomplete" in joined
     assert "event: response.completed" not in joined
-    assert t.final_response["status"] == "incomplete"
-    assert t.final_response["incomplete_details"] == {"reason": "max_output_tokens"}
+    assert final["status"] == "incomplete"
+    assert final["incomplete_details"] == {"reason": "max_output_tokens"}
 
 
 def test_stream_tool_before_text_orders_final_output_by_index():
-    # Tool-call delta arrives before any text: function_call takes output_index
-    # 0, the later message takes 1 — the final output must match that order.
+    # function_call takes output_index 0, and the later message 1.
     chunks = [
         'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c",'
         '"type":"function","function":{"name":"f","arguments":"{}"}}]}}]}\n\n',
         'data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n',
         'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
     ]
-    t, _ = _collect(chunks)
-    assert [o["type"] for o in t.final_response["output"]] == ["function_call", "message"]
+    final, _ = _collect(chunks)
+    assert [o["type"] for o in final["output"]] == ["function_call", "message"]
 
 
 def test_stream_text_tool_text_keeps_both_messages():
@@ -591,36 +573,33 @@ def test_stream_text_tool_text_keeps_both_messages():
         'data: {"choices":[{"index":0,"delta":{"content":"second"}}]}\n\n',
         'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
     ]
-    t, joined = _collect(chunks)
+    final, joined = _collect(chunks)
     added = _output_item_added_events(joined)
     assert [(a["output_index"], a["item"]["type"]) for a in added] == [
         (0, "message"),
         (1, "function_call"),
         (2, "message"),
     ]
-    out = t.final_response["output"]
+    out = final["output"]
     assert [o["type"] for o in out] == ["message", "function_call", "message"]
     assert out[0]["content"][0]["text"] == "first"
     assert out[2]["content"][0]["text"] == "second"
     # Distinct message item ids.
     assert out[0]["id"] != out[2]["id"]
-    # Persisted assistant content is the full concatenated text.
-    assert t.assistant_message["content"] == "firstsecond"
 
 
 def test_stream_error_emits_failed():
-    t, joined = _collect(['data: {"error":{"message":"boom","code":500}}\n\n'])
+    final, joined = _collect(['data: {"error":{"message":"boom","code":500}}\n\n'])
     assert "event: response.failed" in joined
     assert "event: error" in joined
     assert '"message": "boom"' in joined
-    assert t.failed is True
+    assert final["error"]["message"] == "boom"
 
 
 def test_stream_empty_finalizes_completed():
-    t, joined = _collect([])
-    assert t.final_response is not None
-    assert t.final_response["status"] == "completed"
-    assert t.final_response["output"] == []
+    final, joined = _collect([])
+    assert final["status"] == "completed"
+    assert final["output"] == []
     assert "event: response.completed" in joined
 
 

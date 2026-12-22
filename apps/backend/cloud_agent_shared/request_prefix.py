@@ -1,35 +1,16 @@
-"""What a model request sends ahead of the conversation, measured as it is sent.
+"""The size of what a model request sends ahead of the conversation.
 
-Every request a member's CLI makes carries, besides the conversation, a system
-prompt and the schemas of the tools it offers. No CLI reports the size of
-either and the platform stores neither, so the member's loopback service
-measures them as each request passes -- in passthrough on a direct plan
-(``cloud_agent_host.model_passthrough``), or as it translates one
-(``cloud_agent_host.protocol_translator``) -- and writes a record on its CLI's
-stderr, where the host reads it (``cloud_agent_host.request_prefixes``).
+The member's loopback service measures each request's system prompt and tool
+schemas as it passes and writes a record on the CLI's stderr, where the host
+reads it. A record holds sizes and a fingerprint, never text.
 
-A record holds sizes, never text: for the system prompt and for the tools,
-their characters and the ASCII and CJK counts the ``chars_cjk_v1`` estimate is
-made from (:mod:`cloud_agent_shared.text_tokens`); each tool's name with the
-same counts; and a fingerprint of the exact prefix. The meter
-(``cloud_agent_host.protocol_translator.PrefixMeter``) writes a whole record
-the first time it sees a fingerprint and a short repeat after that, so a long
-turn adds a line per request and a few records in all.
+The system prompt is what the CLI sends in its protocol's own place for one:
+``system`` (Anthropic Messages), ``instructions`` and the ``system`` and
+``developer`` messages that open ``input`` (Responses), or those that open
+``messages`` (Chat Completions).
 
-What counts as the system prompt is what the CLI sends in its protocol's own
-place for one, never what it puts among the conversation:
-
-- Anthropic Messages: ``system``.
-- Responses: ``instructions``, then the ``system`` and ``developer`` messages
-  that open ``input``.
-- Chat Completions: the ``system`` and ``developer`` messages that open
-  ``messages``.
-
-The tool schemas are ``tools``, each entry as the compact JSON it is sent as.
-Both are estimates of what a provider counts, which renders them its own way.
-
-Standard library only (Python 3.11): the member's loopback service imports it
-from the helper zipapp the host installs.
+Standard library only (Python 3.11): the loopback service imports it from the
+helper zipapp the host installs.
 """
 
 from __future__ import annotations
@@ -41,27 +22,24 @@ from typing import Any
 from cloud_agent_shared.protocol_compat import ANTHROPIC_MESSAGES, CHAT_COMPLETIONS, RESPONSES
 from cloud_agent_shared.text_tokens import split_counts
 
-#: The record format; a reader ignores any other.
 RECORD_VERSION = 1
-#: Every record line starts with this. The leading ASCII record separator is
-#: never the start of a line a CLI writes for a person to read.
+#: Starts every record line; no CLI writes an ASCII record separator first for a
+#: person to read.
 RECORD_MARKER = "\x1emodel-request-prefix "
-#: The longest record line a reader accepts, marker and newline included.
+#: Marker and newline included.
 MAX_RECORD_BYTES = 64 * 1024
-#: Tools one record names; the largest are kept and the rest counted.
+#: The largest tools are kept and the rest counted.
 MAX_TOOL_ENTRIES = 200
-#: The largest request body the meter reads; a larger one is not measured.
+#: A larger request body is not measured.
 MAX_MEASURED_BODY_BYTES = 16 * 1024 * 1024
-#: Characters of a tool's name in a record.
 LABEL_CHARS = 200
-#: Characters of a model id in a record.
 MODEL_CHARS = 256
-#: How the service that measured the request reached its provider.
 MODES = ("passthrough", "translated")
 PROTOCOLS = (ANTHROPIC_MESSAGES, RESPONSES, CHAT_COMPLETIONS)
 _FINGERPRINT_CHARS = 32
-#: A model POST's path ends in its protocol's endpoint. ``/messages/count_tokens``
-#: and ``/responses/compact`` do not: they are not requests the model answers.
+#: A model POST's path ends in its protocol's endpoint;
+#: ``/messages/count_tokens`` and ``/responses/compact`` are not requests the
+#: model answers.
 _PATH_PROTOCOLS = (
     ("/chat/completions", CHAT_COMPLETIONS),
     ("/responses", RESPONSES),
@@ -210,11 +188,7 @@ def _entry(value: Any) -> list[Any] | None:
 
 
 def read_record(line: str) -> dict[str, Any] | None:
-    """A record from one stderr line, checked and bounded; None for anything else.
-
-    A record that fails any check is not one: the line came from the CLI, and
-    a CLI could write anything there.
-    """
+    """A record from one stderr line, checked and bounded; None for anything else."""
     if not line.startswith(RECORD_MARKER) or len(line.encode("utf-8", "replace")) > (
         MAX_RECORD_BYTES
     ):
@@ -262,20 +236,3 @@ def _whole_record(value: dict[str, Any], fp: str) -> dict[str, Any] | None:
         "entries": checked,
         "entries_omitted": omitted,
     }
-
-
-__all__ = [
-    "MAX_MEASURED_BODY_BYTES",
-    "MAX_RECORD_BYTES",
-    "MAX_TOOL_ENTRIES",
-    "MODES",
-    "PROTOCOLS",
-    "RECORD_MARKER",
-    "RECORD_VERSION",
-    "fingerprint",
-    "measure",
-    "protocol_for_path",
-    "read_record",
-    "record_line",
-    "system_prompt",
-]

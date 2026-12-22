@@ -2,14 +2,9 @@
 
 Crosses the public boundary a fresh deployment starts from: the edge, first-run
 setup with the code from the control plane's log, the session cookie, the
-account and configuration APIs, and the refusal of a turn that has no model
-connection. Once the deployment has its administrator, first-run setup cannot
-run again: the smoke passes that step only on the server's own answer that
-setup is complete, and fails when setup is still pending and the control
-plane's log offered no code -- a stack with no administrator never passes.
-
-A local stack has no model provider: sandboxes reach public addresses only, so
-turns are exercised against a real provider with a model connection, not here.
+account and configuration APIs, and the refusal of a turn without a model
+connection. A stack with no administrator never passes. No turn runs: sandboxes
+reach only public addresses, and a local stack has no model provider.
 """
 
 from __future__ import annotations
@@ -23,7 +18,6 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-#: The account session cookie, as ``cloud_agent.accounts.config`` names it:
 #: ``__Host-`` where cookies are Secure, the plain name on a local HTTP stack.
 SESSION_COOKIES = {"__Host-cloud_agent_local_session", "cloud_agent_local_session"}
 
@@ -74,12 +68,7 @@ def _error_type(answer: dict[str, Any]) -> str | None:
 
 
 def setup_admin(client: Client, code: str) -> str:
-    """Run first-run setup, or prove it already ran; anything else fails.
-
-    Returns ``CREATED`` when setup made an administrator and signed it in, or
-    ``COMPLETE`` when the server answered that one already exists. Pending
-    setup without a code is a failure, never a pass: nothing was proven.
-    """
+    """Run first-run setup, or prove it already ran; anything else fails."""
     status, options = client.request("/api/v1/auth/options")
     require(status == 200, f"auth options answered {status}: {options}")
     pending = options.get("setup_required")
@@ -96,7 +85,7 @@ def setup_admin(client: Client, code: str) -> str:
         "/api/v1/auth/setup/admin",
         method="POST",
         body={
-            # A code the server never issued, when only its refusal is asked for.
+            # Never issued: only the server's refusal is wanted.
             "setup_code": code or "XXXX-XXXX-XXXX",
             "login_name": f"smoke-admin-{secrets.token_hex(3)}",
             "password": secrets.token_urlsafe(24),

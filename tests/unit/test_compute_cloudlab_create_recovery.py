@@ -179,14 +179,14 @@ async def test_an_experiment_that_is_not_provably_this_creates_is_never_adopted(
 
 
 @pytest.mark.parametrize(
-    ("experiments", "unresolved"),
-    [((experiment(), experiment(id=str(uuid4()))), 1), ((experiment(),), 2)],
+    ("matches", "unresolved"),
+    [(({}, {"id": str(uuid4())}), 1), (({},), 2)],
 )
 @pytest.mark.asyncio
 async def test_two_matches_or_a_late_one_after_a_second_create_go_to_an_administrator(
-    experiments, unresolved
+    matches, unresolved
 ):
-    provider = adapter(Portal(*experiments))
+    provider = adapter(Portal(*(experiment(**updates) for updates in matches)))
     with pytest.raises(ProviderError) as unknown:
         await provider.recover_acquire(intent(unresolved=unresolved))
     assert unknown.value.code == "result_unknown"

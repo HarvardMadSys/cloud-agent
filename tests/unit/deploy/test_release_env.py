@@ -1,11 +1,4 @@
-"""An artifact deployment's values come from its release, not from its host.
-
-The interesting half is the refusals: a host `.env` that names a different image
-or a different commit would let the machine being deployed choose what runs on
-it, and the exact-SHA fence would then compare a value the deployment wrote
-against a value the deployment wrote. Everything emitted is validated as shell
-input as well, because the manifest is a document that came from somewhere else.
-"""
+"""An artifact deployment's values come from its release, not from its host."""
 
 from __future__ import annotations
 
@@ -45,13 +38,7 @@ def manifest() -> dict[str, Any]:
 
 
 def full_manifest() -> dict[str, Any]:
-    """A document the published schema accepts, which the CLI now requires.
-
-    The mapping below reads four fields; a manifest has ten, and the ones it does
-    not read are what a deployment is entitled to assume. Review asked for the
-    full check at the entry point, so the CLI tests use a document that would
-    pass one.
-    """
+    """A document the published schema accepts, which the CLI requires."""
     artifacts = [
         {"role": "control", "image": image("control"), "platforms": ["linux/arm64"]},
         {
@@ -87,12 +74,7 @@ def full_manifest() -> dict[str, Any]:
 
 
 def test_the_previous_release_is_a_manifest_this_deployer_maps() -> None:
-    """A rollback may run the previous release with this release's recipe.
-
-    docs/developer/disaster-recovery.md allows a tested compatible recipe, so the
-    previous release's published manifest, byte for byte, must pass this
-    release's check and map for both stacks.
-    """
+    """A rollback may run the previous release with this release's recipe."""
     document = json.loads(PREVIOUS_RELEASE.read_text())
     re_.validate_manifest(document)
     control = re_.environment_for(document, "control-plane", "root", ambient={})
@@ -125,11 +107,7 @@ def test_a_release_from_another_repository_is_not_a_manifest(field: str, value: 
 
 
 def test_a_partial_document_is_not_a_manifest(tmp_path: Path) -> None:
-    """Four fields are enough to map and not enough to deploy.
-
-    Caught at the entry point rather than at the mapping, because the mapping
-    cannot tell "no recipe" from "no recipe field it reads".
-    """
+    """Four fields are enough to map and not enough to deploy."""
     path = tmp_path / "partial.json"
     path.write_text(json.dumps({"source_commit": COMMIT, "artifacts": manifest()["artifacts"]}))
     output = tmp_path / "release.env"
@@ -145,14 +123,7 @@ def test_a_partial_document_is_not_a_manifest(tmp_path: Path) -> None:
 def test_the_fragment_reaches_a_child_process_and_a_host_conflict_is_refused(
     tmp_path: Path,
 ) -> None:
-    """The handoff, executed: Compose's resolved values in, bash in between, environment out.
-
-    Review reproduced the gap this closes — a host that named a different SHA was
-    invisible to a helper reading `os.environ`, the fragment was sourced over the
-    top of it, and the values never reached a child process at all. A unit test
-    that passes an ambient dictionary cannot see any of that, so this one runs
-    the real thing.
-    """
+    """The handoff, executed: Compose's resolved values in, bash in between, environment out."""
     manifest_path = tmp_path / "release.json"
     manifest_path.write_text(json.dumps(full_manifest()))
     fragment = tmp_path / "release.env"
@@ -209,8 +180,7 @@ def test_the_control_stack_takes_images_and_the_commit_from_the_release() -> Non
     assert environment["AGENT_WEB_VARIANT"] == "root"
     assert "AGENT_WEB_BASE_PATH" not in environment
 
-    # An agreeing host is fine. Idempotence matters: a re-run sources the file it
-    # wrote last time.
+    # An agreeing host is fine: a re-run sources the file it wrote last time.
     ambient = {k: v.strip('"') for k, v in environment.items()}
     assert re_.environment_for(manifest(), "control-plane", "root", ambient=ambient) == environment
 
@@ -220,7 +190,7 @@ def test_the_host_fragment_is_shell_and_carries_nothing_but_the_release_s_images
     assert environment["AGENT_RUNNER_IMAGE"] == image("runner")
     assert environment["AGENT_TUNNEL_IMAGE"] == image("tunnel")
     assert environment["AGENT_SANDBOX_IMAGE"] == image("sandbox")
-    # One sandbox network: there is no proxy image left to deploy.
+    # One sandbox network: there is no proxy image to deploy.
     assert "AGENT_EGRESS_IMAGE" not in environment
     assert "AGENT_WEB_IMAGE" not in environment, "a host stack runs no console"
 
@@ -243,12 +213,7 @@ def test_the_host_fragment_is_shell_and_carries_nothing_but_the_release_s_images
     ],
 )
 def test_a_host_that_disagrees_with_the_release_is_refused(key: str, value: str) -> None:
-    """The refusal names the variable and what the release wanted.
-
-    An operator who set one of these meant something by it, and a deploy that
-    silently won is a deployment on a different release than the one that was
-    reviewed.
-    """
+    """The refusal names the variable and what the release wanted."""
     with pytest.raises(re_.ReleaseEnvError) as raised:
         re_.environment_for(manifest(), "control-plane", "root", ambient={key: value})
     assert key in str(raised.value)
@@ -257,14 +222,7 @@ def test_a_host_that_disagrees_with_the_release_is_refused(key: str, value: str)
 def test_the_resolved_value_answers_the_check_not_the_ambient_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Compose's precedence, or its opposite — the difference is a silent deploy.
-
-    A shell variable beats a `.env` entry in Compose, so the resolved value is
-    what the deployment will use. Comparing against anything else either misses a
-    host that named another image (the file said the right thing, the environment
-    said otherwise) or refuses a host that is fine (the file disagreed, the
-    environment matched).
-    """
+    """The value Compose resolved is what the deployment will use, so only it counts."""
     monkeypatch.setenv("AGENT_DEPLOYMENT_SHA", "b" * 40)
     # Compose resolved this to the release's commit, because the environment wins.
     assert (
@@ -346,12 +304,7 @@ def test_a_manifest_that_cannot_configure_a_deployment_is_refused(
 
 
 def test_a_variant_and_a_base_path_must_agree() -> None:
-    """Both halves valid, the pair wrong — and the deployment probes the wrong mount.
-
-    Caught here because this is the code that acts on it, and stated in the
-    manifest schema as well. A helper that checked each half on its own accepted
-    `root` with a retired base path.
-    """
+    """Both halves valid, the pair wrong — and the deployment probes the wrong mount."""
     document = manifest()
     root = next(a for a in document["artifacts"] if a.get("variant") == "root")
     root["base_path"] = "/agents"

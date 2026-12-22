@@ -99,29 +99,6 @@ def applied_state() -> dict[str, Any]:
     }
 
 
-def install_policy_provider() -> None:
-    """Make this sandbox manager's collector read through the pushed policy store.
-
-    Called once, when the sandbox manager application is built. Until a policy arrives
-    the store holds nothing, which reads as "not collecting" -- the safe
-    direction, and the reason a sandbox manager that starts before its runner does not
-    briefly measure for an experiment it has not been told about.
-    """
-    from cloud_agent_shared.operation_profiling import install_policy_provider as install
-
-    class _Pushed:
-        """Serves the collector from the store the policy endpoint writes."""
-
-        def snapshot(self) -> ControlState:
-            """Return the last policy this sandbox manager accepted."""
-            published = policy_store().published()
-            if published is None:
-                return ControlState(mode=MODE_ADMIN)
-            return published.state
-
-    install(_Pushed())
-
-
 def apply_received_policy(payload: dict[str, Any]) -> dict[str, Any]:
     """Apply one profiling policy this host's runner pushed.
 
@@ -195,8 +172,7 @@ def _publish(*, revision: int, run: ProfilingRun | None) -> None:
             mode=MODE_ADMIN,
             config_version=revision,
             run=run,
-        ),
-        run=run,
+        )
     )
 
 
@@ -271,5 +247,4 @@ __all__ = [
     "MAX_TARGET_FIELDS",
     "applied_state",
     "apply_received_policy",
-    "install_policy_provider",
 ]

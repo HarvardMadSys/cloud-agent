@@ -1,9 +1,7 @@
 """Dependency-free access to the release artifact catalog.
 
-The JSON document is data rather than Python so the frontend guard can consume
-the same source. This module validates the relationships consumers rely on and
-provides small projections; behavior-specific smoke checks and the published
-manifest fixture deliberately remain independent.
+JSON, so the frontend guard can read it too. Smoke checks and the manifest
+fixture stay independent of it on purpose.
 """
 
 from __future__ import annotations
@@ -21,12 +19,10 @@ if TYPE_CHECKING:  # pragma: no cover - annotations only
 
 CATALOG_PATH = Path(__file__).with_name("artifact_catalog.json")
 
-# The only runners a cell may be published from: one GitHub-hosted Ubuntu VM of
-# the cell's architecture. Publication holds the registry token and the OIDC
-# token that signs the sandbox's provenance, and the self-hosted machines run
-# other repositories' jobs and outlive their own ("Runners and forks" in
-# docs/developer/development.md). Any label of those pools would send a cell to
-# one of them, `chameleon` without `self-hosted` beside it included.
+# Publication holds the registry token and signs the sandbox's provenance, and
+# the self-hosted machines run other repositories' jobs, so every cell is
+# published from a GitHub-hosted VM ("Runners and forks" in
+# docs/developer/development.md).
 HOSTED_PUBLISH_RUNNERS = {
     "amd64": re.compile(r"ubuntu-\d{2}\.\d{2}"),
     "arm64": re.compile(r"ubuntu-\d{2}\.\d{2}-arm"),
@@ -49,11 +45,10 @@ class Artifact:
     platform: str
     architecture: str
     dockerfile: str
-    # The runner CI's matrix names. ci.yml decides per event where a cell runs:
-    # a pull request always on a hosted VM.
+    # The runner CI's matrix names; ci.yml runs a pull request's cells on a
+    # hosted VM.
     runner_labels: tuple[str, ...]
-    # The runner publication builds the cell on: a GitHub-hosted VM, never a
-    # self-hosted pool.
+    # The GitHub-hosted VM publication builds the cell on.
     publish_runner_labels: tuple[str, ...]
     smoke_key: str
     ci_scopes: tuple[str, ...]
@@ -73,11 +68,7 @@ class Artifact:
         )
 
     def matrix_cell(self, *, publish: bool = False) -> dict[str, str]:
-        """The cell in CI's image matrix, or in publication's with ``publish``.
-
-        The two are the same cell, built and started the same way; only the
-        runner it is built on differs.
-        """
+        """The cell in CI's image matrix, or in publication's with ``publish``."""
         build_args = "".join(f"{key}={value}\n" for key, value in self.build_arguments)
         labels = self.publish_runner_labels if publish else self.runner_labels
         return {
@@ -120,8 +111,7 @@ def artifact_shape_fingerprint(document: Mapping[str, Any]) -> str:
     ]
     shape = {
         "schema_version": contract["schema_version"],
-        # Scheduling order and workflow-only cell names are not published
-        # manifest shape, so neither should force a compatibility decision.
+        # Scheduling order and cell names are not published.
         "artifacts": sorted(entries, key=lambda item: json.dumps(item, sort_keys=True)),
     }
     payload = json.dumps(shape, sort_keys=True, separators=(",", ":")).encode()

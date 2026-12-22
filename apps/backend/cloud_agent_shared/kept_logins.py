@@ -1,64 +1,23 @@
 """An owner's own vendor sign-in, kept across their chats on one agent.
 
-A deployment keeps an agent's sign-in for each owner wherever it offers the
-agent on owners' own subscriptions, with no switch of its own, and only for
-an agent whose vendor does not forbid a platform storing it
-(``SubscriptionVendor.kept_login_file``). The login stays the CLI's own: the
-CLI's own login command makes it, in a chat's sandbox, and the CLI keeps it
-on its member's tmpfs. What keeping adds is that the one file holding it
-travels between the owner's chats: only a sign-in the owner made while the
-deployment kept that agent's sign-ins, and the CLI's refreshes of it.
+Kept only for an agent whose vendor allows a platform to store it
+(``SubscriptionVendor.kept_login_file``), and only that one file: it is written
+nowhere but the member's tmpfs and the control plane's encrypted row, and is
+masked in output.
 
-Beside the login, in the member's login dir, the chat's *marker*
-(:data:`KEPT_LOGIN_MARKER`) says where the login comes from:
+Beside the login, the chat's *marker* (:data:`KEPT_LOGIN_MARKER`) says where it
+comes from: a kept file's SHA-256 it descends from, :data:`KEPT_LOGIN_NEW` for a
+Terminal sign-in not given to the control plane yet, or nothing for the chat's
+own login, made where nothing was kept, which is never read or replaced.
 
-- a kept file's SHA-256: the one the chat last took from the control plane
-  or gave it, which the login descends from;
-- :data:`KEPT_LOGIN_NEW`: the owner signed in, in the chat's Terminal, where
-  the deployment kept the agent's sign-ins, and the chat has not given that
-  sign-in yet;
-- nothing: the chat's own login, made where nothing was kept, when the owner
-  was told it never leaves the sandbox. It is never read for keeping, and
-  never replaced.
-
-A sign-in in the chat's Terminal sets the marker once the CLI's login
-command succeeds: :data:`KEPT_LOGIN_NEW` where the deployment keeps the
-agent's sign-ins, none where it does not.
-
-- **Out, at once**, when the sign-in terminal's login succeeds: the control
-  plane takes a new sign-in, and only a new one, from the chat with no lease,
-  keeps it with no base, and then marks the chat with it, only while the chat
-  still holds that sign-in. What this does not reach goes at a turn's end.
-- **Out**, at the end of a turn. The host reads the file as the member, and
-  sends it only whole: a JSON object, never one its CLI is rewriting as it
-  is read. A new sign-in is sent with no base, so the latest sign-in wins; the
-  chat is marked with its SHA-256 before it is sent, so that a refresh of it
-  is never sent with no base too, even when the answer was lost. A login that
-  descends from a kept file is sent once it differs from it (the CLI
-  refreshed it), with that file as its base, and the control plane stores it
-  encrypted, one per owner and agent, unless another chat changed the stored
-  one since that base. Then the other chat's stands, and this chat takes it
-  at its next start.
-- **In**, before the CLI starts. The claim carries what is stored
-  (:class:`KeptLogin`), and the host writes the file into the chat's login dir
-  when the chat has no login, or one that descends from an older kept file
-  (:func:`kept_login_action`).
-- **Forgotten.** An owner who forgets the kept sign-in leaves a tombstone, and each chat
-  whose login descends from a kept file drops it at its CLI's next start,
-  refreshed or not. A new sign-in is still sent with no base, and kept.
-- **Off.** While the deployment does not offer the agent's subscription, a claim
-  says so: a chat drops a login that descends from a kept file, as if it
-  were forgotten, and gives nothing.
-
-A copy the control plane held before, and has since replaced or forgotten,
-changes nothing when a chat gives it again (its marker was not written once
-the control plane took it). The chat is told to mark it, and the rules above
-then restore the kept one, or drop it, at the chat's next start.
-
-Only the file is ever kept, never the rest of the CLI's state. The file is
-never written anywhere but the member's tmpfs and the control plane's
-encrypted row: a claim and an upload keep it out of every repr and log, and
-the turn's redactor masks it in output.
+- **Out**, when a Terminal sign-in succeeds and at the end of each turn. A new
+  sign-in goes with no base, so the latest wins, and the chat is marked before
+  it is sent, so a lost answer never sends a refresh with no base. A refresh
+  goes with the file it descends from as its base, and loses to another chat's
+  change since then.
+- **In**, before the CLI starts (:func:`kept_login_action`).
+- **Forgotten** by the owner, or keeping **off**: each chat drops a login that
+  descends from a kept file at its CLI's next start.
 """
 
 from __future__ import annotations
@@ -74,24 +33,18 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from cloud_agent_shared.secret_redaction import MASKED
 from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS, SubscriptionVendor
 
-#: The largest login file kept: every CLI's is a small JSON document.
+#: The largest login file kept.
 KEPT_LOGIN_MAX_BYTES = 64 * 1024
-#: That file in base64, as a claim and an upload carry it.
 KEPT_LOGIN_MAX_CHARS = 4 * ((KEPT_LOGIN_MAX_BYTES + 2) // 3)
-#: Beside the login, in the member's login dir: where the chat's login comes
-#: from, as this module says. Not a secret.
+#: Beside the login, in the member's login dir. Not a secret.
 KEPT_LOGIN_MARKER = ".kept-login"
-#: The marker of a sign-in made in the chat's Terminal where the deployment
-#: keeps the agent's sign-ins, not given to the control plane yet.
+#: The marker of a Terminal sign-in not given to the control plane yet.
 KEPT_LOGIN_NEW = "new"
-#: A login's SHA-256, as the host, the claim and the control plane compare it.
 DIGEST_PATTERN = r"^[0-9a-f]{64}$"
-#: What a chat's marker may be set to: a kept file's SHA-256, or a new sign-in.
+#: What a chat's marker may be set to.
 MARKER_PATTERN = rf"^(?:[0-9a-f]{{64}}|{KEPT_LOGIN_NEW})$"
 
-#: What the control plane holds for an owner and an agent: a sign-in, nothing
-#: yet, or a sign-in its owner forgot; ``off`` while the deployment does not
-#: keep the agent's sign-ins.
+#: What the control plane holds for an owner and an agent; ``off`` while it keeps none.
 KeptLoginState = Literal["kept", "none", "forgotten", "off"]
 #: What the host does to a chat's login before its CLI starts.
 KeptLoginAction = Literal["restore", "mark", "forget", "renew"]
@@ -119,11 +72,9 @@ def encode_login(data: bytes) -> str:
 
 
 def is_login_document(data: bytes) -> bool:
-    """Whether ``data`` is a whole login file: a JSON object, as every CLI keeps its login in.
+    """Whether ``data`` is a whole JSON object.
 
-    The host reads the file while its CLI may be rewriting it in place. A
-    file cut short, kept, would be written into every chat of its owner and
-    sign each of them out, so it is never sent: the next turn reads it again.
+    The CLI may be rewriting it, and a file cut short would sign every chat of its owner out.
     """
     try:
         document = json.loads(data)
@@ -139,14 +90,7 @@ def keepable_vendor(runtime: str) -> SubscriptionVendor | None:
 
 
 class KeptLogin(BaseModel):
-    """What the control plane holds of one owner's sign-in to one agent, as a claim carries it.
-
-    Carried by a turn on the subscription of an agent whose sign-in a
-    deployment may keep: ``off`` while this one does not keep it. ``content``
-    is the login file in base64 and ``digest`` its SHA-256, both only when a
-    sign-in is kept. The file is the owner's credential: masked in every
-    durable output of the turn and written only into the member's tmpfs.
-    """
+    """What the control plane holds of one owner's sign-in to one agent, as a claim carries it."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -182,12 +126,7 @@ class KeptLogin(BaseModel):
         return self.state != "off"
 
     def secrets(self) -> dict[str, str]:
-        """The file, as base64, as text and token by token, for the output redactor.
-
-        As text, each substantial line is masked too; in a JSON file, which
-        every CLI's is, each long string value is as well, so a command that
-        prints one token of a file written on one line shows none of it.
-        """
+        """The file, as base64, as text and token by token, for the output redactor."""
         if not self.content:
             return {}
         values = {f"kept-login:{self.runtime}": self.content}
@@ -202,21 +141,14 @@ class KeptLogin(BaseModel):
         return values
 
 
-#: The shortest string value of a login file masked on its own: tokens,
-#: refresh tokens and account ids are longer, words and flags shorter.
+#: The shortest string value of a login file masked on its own.
 _TOKEN_MIN_CHARS = 24
-#: The most values of one file masked on their own. A CLI's login holds a
-#: handful; the file comes out of a sandbox, so no file may make the redactor
-#: carry thousands.
+#: The file comes out of a sandbox, so the values masked on their own are bounded.
 _TOKEN_MAX_COUNT = 32
 
 
 def _tokens(text: str) -> list[str]:
-    """The long string values of a JSON login file, in document order, once each.
-
-    Walked without recursion: the file comes out of a sandbox, and one nested
-    deeper than the parser allows is simply not a login, never an error.
-    """
+    """The long string values of a JSON login file, once each, walked without recursion."""
     if not text.strip():
         return []
     try:
@@ -243,22 +175,10 @@ def kept_login_action(
 ) -> KeptLoginAction | None:
     """What the host does to a chat's login before its CLI starts; ``None`` is nothing.
 
-    ``current`` is the SHA-256 of the login file in the chat's login dir, or
-    ``None`` when it has none; ``marker`` is the chat's marker: a kept file's
-    SHA-256, :data:`KEPT_LOGIN_NEW`, or ``None``.
-
-    - **Kept.** The kept file is written in (``restore``) when the chat has no
-      login, or one that descends from an older kept file: one another chat's
-      refresh or sign-in has since replaced. A chat that holds the kept file
-      is only marked (``mark``). A login stays as it is when it is a refresh
-      of the kept file not given yet, a new sign-in, or the chat's own.
-    - **Forgotten**, or keeping **off**. A login that descends from a kept
-      file, refreshed or not, is removed with its marker (``forget``). A new
-      sign-in stays, and is kept at the end of a turn while keeping is on; so
-      does the chat's own, which never is.
-    - **Nothing kept** (never, or the stored copy no longer decrypts). A login
-      that descends from a kept file is kept again, as a new sign-in
-      (``renew``); a marker with no login left goes.
+    ``current`` is the SHA-256 of the chat's login file and ``marker`` its
+    marker. A new sign-in, the chat's own login and an ungiven refresh of the
+    kept file always stay. When nothing is kept, a login that descends from a
+    kept file is kept again, as a new sign-in.
     """
     if kept.state == "kept":
         if current == kept.digest:
@@ -273,22 +193,3 @@ def kept_login_action(
     if kept.state in ("forgotten", "off") or current is None:
         return "forget"
     return "renew"
-
-
-__all__ = [
-    "DIGEST_PATTERN",
-    "KEPT_LOGIN_MARKER",
-    "KEPT_LOGIN_MAX_BYTES",
-    "KEPT_LOGIN_MAX_CHARS",
-    "KEPT_LOGIN_NEW",
-    "MARKER_PATTERN",
-    "KeptLogin",
-    "KeptLoginAction",
-    "KeptLoginState",
-    "decode_login",
-    "encode_login",
-    "is_login_document",
-    "keepable_vendor",
-    "kept_login_action",
-    "login_digest",
-]

@@ -22,9 +22,8 @@ import re
 import geni.portal as portal
 import geni.rspec.pg as pg
 
-# Runs as root on every boot. Keys are regenerated once (a stock image may share
-# its host keys with other nodes); later boots report the same keys, which the
-# control plane accepts as a repeat of the same registration.
+# Runs as root on every boot. Keys are regenerated once, because a stock image
+# may share its host keys with other nodes; later boots report the same keys.
 REGISTER = r"""#!/bin/bash
 set -u
 url="$1"
@@ -126,10 +125,9 @@ pc.defineParameter(
 )
 params = pc.bindParameters()
 
-# The Portal also runs this script with the empty defaults (when the profile is
-# saved, or instantiated by hand): such a node simply does not register. Values
-# the control plane supplies end up in a shell command line, so accept only
-# plain characters.
+# The Portal also runs this with the empty defaults, and such a node does not
+# register. The values reach a shell command line, so accept only plain
+# characters.
 registering = bool(params.registrationUrl or params.registrationToken)
 if registering and not re.match(r"^https://[A-Za-z0-9.:/_-]+$", params.registrationUrl):
     pc.reportError(

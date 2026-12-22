@@ -37,22 +37,18 @@ def forget_applied_profiling_policy() -> None:
 
 
 def forget_profiling() -> None:
-    """Forget the profiling mode, the cached policy answer and the run budgets.
+    """Forget the profiling mode, the policy in force and the run budgets.
 
     The mode and a static descriptor are read once per process, so a test
     that changes either starts here. The export thread is stopped too, after
     it has written what it held.
     """
-    with policy._CACHE_LOCK:
-        policy._CACHE = None
+    policy._STORE.clear()
+    policy._STATIC = None
     with policy._MODE_LOCK:
         policy._MODE = None
-        policy._ENV_RUN = None
-        policy._ENV_RUN_READ = False
         policy._INVALID_MODE = ""
         policy._INVALID_MODE_REPORTED = False
-    with policy._STORE_LOCK:
-        policy._REFRESHED = 0
     with policy._BUDGET_LOCK:
         policy._BUDGETS.clear()
     close_profiling_sink()

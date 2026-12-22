@@ -219,8 +219,7 @@ def _run_relay_probe(
     """Run the real relay probe with only its Docker boundary stubbed."""
     source = SANDBOX_HOST.read_text()
     probe = source[
-        source.index("probe_sandbox_relay() {") : source.index("\n}\n\n# Per-replica attestation")
-        + 2
+        source.index("probe_sandbox_relay() {") : source.index("\n}\n\n# Not `local` to") + 2
     ]
     state_file = tmp_path / "relay-probe-count"
     inspect_count_file = tmp_path / "relay-inspect-count"
@@ -733,7 +732,7 @@ def test_the_attestation_cleanup_belongs_to_the_shell_that_created_it() -> None:
     """
     script = SANDBOX_HOST.read_text()
     function = script.index("check_shared_live_stack() {")
-    check = script[function : script.index("# ── Isolation")]
+    check = script[function : script.index("require_kata_host() {")]
     registered = "trap cleanup_attest_dir EXIT"
 
     # Exactly one, and inside the function. Asserting only that it is absent

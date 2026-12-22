@@ -1,9 +1,7 @@
 """The app, fixtures and request helpers the agent-jobs API tests share.
 
-Mounted on ``tests.support.fake_storage.FakeStorage``. Moved out of
-``tests/servers/test_agent_jobs_api.py`` (#809); a test module that uses the
-fixtures imports them by name, as pytest finds a fixture in the module's own
-namespace.
+Mounted on ``tests.support.fake_storage.FakeStorage``. A test module imports the
+fixtures it uses by name.
 """
 
 from __future__ import annotations
@@ -37,22 +35,15 @@ from cloud_agent.api.errors import install_domain_errors
 def _api_key_secret(monkeypatch):
     """Provide the signing secret for worker tokens and an entitled repo.
 
-    The repo allowlist is deliberately empty by default (a deployment that has
-    not been configured must refuse every job), so these tests declare the one
-    repository they use.
-
-    The secret is this service's own now (``AGENT_CONTROL_TOKEN_SECRET``); the
-    gateway's ``API_KEY_SECRET`` never appears here. There is no settings cache
-    to clear either — ``entitlement`` reads the allowlist straight from the
-    environment.
+    The repo allowlist is empty by default, so these tests declare their one
+    repository.
     """
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "api-test-secret")
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "api-test-sandbox-manager-secret")
     use_session_secret(monkeypatch)
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/name,o/n,private/repo")
-    # The key stored MCP credentials are wrapped under. Without it a deployment
-    # can hold nobody's credential, and the composer legitimately offers
-    # nothing — which would make every MCP case here pass for the wrong reason.
+    # Wraps stored MCP credentials. Without it the composer offers no
+    # connection, and every MCP case would pass for the wrong reason.
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _MCP_ENCRYPTION_KEY)
     yield
 
@@ -74,7 +65,7 @@ def _attach_shared_workspace(store: FakeStorage, job_id: str) -> str:
     return thread_id
 
 
-# Every model id the tests submit must resolve, or create fails fast by design.
+# Every model id the tests submit must resolve.
 _TEST_MODELS = ("glm-5.1", "qwen-next", "m")
 
 
@@ -88,8 +79,7 @@ class _FakeOwners:
 def _build_app(store, *, role: str = "admin", claim_auth: bool = True):
     """Build an app with the router mounted and auth stubbed to one identity.
 
-    ``claim_auth`` controls whether an enrolled-host identity is supplied to
-    ``/worker/claim``, so a test can assert that an ordinary caller is refused.
+    ``claim_auth`` controls whether ``/worker/claim`` gets an enrolled host.
     """
     from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
 
@@ -99,8 +89,7 @@ def _build_app(store, *, role: str = "admin", claim_auth: bool = True):
     app.dependency_overrides[get_storage] = lambda: store
     # Every owner request and claim is admitted on the account's permissions.
     app.dependency_overrides[get_owner_directory] = _FakeOwners
-    # No GitHub App by default — the configuration most deployments start in,
-    # and the one where a public repository still clones fine.
+    # No GitHub App, the configuration most deployments start in.
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
     identity = {"user_id": _OWNER, "role": role, "authenticated": True}
     # Override identity only; every request still exercises account admission.
@@ -178,10 +167,7 @@ async def _next_turn(
 ) -> dict[str, Any]:
     """End ``after``, then send a message, which is the next turn at once.
 
-    A message sent while a turn is live waits in the queue rather than becoming
-    a turn. Cases that need the second turn itself — to read its fields, pin it,
-    archive it — end the turn in front first, which is what the owner's page
-    waits for too.
+    Sent while a turn is live, it would wait in the queue.
     """
     store.jobs[after]["state"] = "succeeded"
     response = await _send(client, store, after, body, headers=headers)

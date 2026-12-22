@@ -13,9 +13,8 @@ publishes, and that is only safe if four properties hold:
   keep selecting until a Stop reaches the producer;
 * nothing about the previous experiment leaks into the next one.
 
-Each test here pins one of those through the same ``install_policy_provider`` /
-``policy_store`` seam the control plane uses, so the rules are stated in one
-place instead of being inferred from a worker.
+Each test here pins one of those through the ``policy_store`` the control plane
+publishes into.
 """
 
 from __future__ import annotations
@@ -33,62 +32,18 @@ from tests.support.process_state import flush_profiling_sink, forget_profiling
 
 from cloud_agent_shared import operation_profiling as profiling
 from cloud_agent_shared.profiling.measurement import to_record
-from cloud_agent_shared.profiling.policy import policy_provider, refresh_policy, reset_policy
 from cloud_agent_shared.profiling.schema import (
     ENV_PROFILING_RUN,
     ENV_PROFILING_SINK,
     PRODUCER_INSTANCE_ID,
     SOURCE_ENVIRONMENT,
     STOP_REASON_EXPIRED,
-    STOP_REASON_STOPPED,
     STOP_REASON_UNAVAILABLE,
 )
 
 RUN_A = "admin-20260921T120000Z-aaaa1111"
 RUN_B = "admin-20260921T121000Z-bbbb2222"
 ENV_RUN_ID = "env-run"
-
-
-class _FakeProvider:
-    """A control source a test drives by hand.
-
-    Synchronous because that is the seam's contract: the collector asks for a
-    snapshot on the path that decides whether a request is measured, and a
-    provider that had to await would put I/O there.
-    """
-
-    def __init__(self, state: profiling.ControlState | None = None) -> None:
-        self.state = state
-        self.reads = 0
-
-    def snapshot(self) -> profiling.ControlState:
-        """Return the state this test published, counting the read."""
-        self.reads += 1
-        if self.state is None:
-            return profiling.ControlState(mode=profiling.MODE_ADMIN)
-        return self.state
-
-
-class _BrokenProvider:
-    """A control source that cannot answer at all."""
-
-    def snapshot(self) -> profiling.ControlState:
-        """Fail, which must read as "no run" rather than as an experiment."""
-        raise RuntimeError("control source is unreachable")
-
-
-class _FlakyProvider(_FakeProvider):
-    """A control source that answers until a test breaks it."""
-
-    def __init__(self, state: profiling.ControlState | None = None) -> None:
-        super().__init__(state)
-        self.broken = False
-
-    def snapshot(self) -> profiling.ControlState:
-        """Answer, or fail once the test has broken this source."""
-        if self.broken:
-            raise RuntimeError("control source is unreachable")
-        return super().snapshot()
 
 
 @pytest.fixture(autouse=True)
@@ -98,11 +53,7 @@ def _clean_profiling_state(monkeypatch):
     monkeypatch.delenv(ENV_PROFILING_SINK, raising=False)
     monkeypatch.delenv(profiling.ENV_PROFILING_MODE, raising=False)
     forget_profiling()
-    reset_policy()
     yield
-    # The provider is process-global, so a test that installed one must not be
-    # able to answer for the next test's process.
-    profiling.install_policy_provider(None)
     forget_profiling()
 
 
@@ -158,7 +109,7 @@ def _state(
     )
 
 
-def _stopped(*, revision: int = 2, reason: str = STOP_REASON_STOPPED):
+def _stopped(*, revision: int = 2, reason: str = "stopped"):
     """Return the configuration a Stop publishes: the tombstone, and no run."""
     return profiling.ControlState(
         mode=profiling.MODE_ADMIN,
@@ -168,13 +119,11 @@ def _stopped(*, revision: int = 2, reason: str = STOP_REASON_STOPPED):
     )
 
 
-def _admin(monkeypatch, state: profiling.ControlState | None = None) -> _FakeProvider:
+def _admin(monkeypatch, state: profiling.ControlState) -> None:
     """Put this process under Admin control and publish one snapshot."""
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ADMIN)
     forget_profiling()
-    provider = _FakeProvider(state)
-    profiling.install_policy_provider(provider)
-    return provider
+    profiling.policy_store().publish(state)
 
 
 def _enable_environment(monkeypatch, **overrides) -> dict:
@@ -320,10 +269,8 @@ def test_the_mode_is_read_once_per_process(monkeypatch):
 def test_an_admin_run_is_selected_through_the_published_snapshot(monkeypatch):
     """Nothing about an admin experiment comes from this process's environment."""
     run = _run(run_id=RUN_A, operations=("terminal.open",), target={"host": "host-a"})
-    provider = _admin(monkeypatch, _state(run=run, revision=3))
+    _admin(monkeypatch, _state(run=run, revision=3))
 
-    assert provider.reads == 1
-    assert policy_provider() is provider
     assert profiling.active_run() is run
     assert acting_control_state().config_version == 3
     assert acting_control_state().mode == profiling.MODE_ADMIN
@@ -355,51 +302,13 @@ def test_bind_applies_the_published_run_target(monkeypatch):
     assert profiling.bind(mismatched, host="host-b") is False
 
 
-def test_an_installed_provider_that_was_not_read_collects_nothing(monkeypatch):
-    """There is no previous run to fall back to, which is what survives a restart."""
-    run = _run(run_id=RUN_A)
-    _admin(monkeypatch, _state(run=run, revision=1))
-    assert profiling.active_run() is run
-
-    reset_policy()
-    assert profiling.active_run() is None
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
-
-    refresh_policy()
-    assert profiling.active_run() is run
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
-
-
-def test_a_control_source_that_fails_collects_nothing(monkeypatch, caplog):
-    """An unreachable control source must never be read as an experiment."""
-    monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ADMIN)
-    forget_profiling()
-    caplog.set_level(logging.WARNING, logger=profiling.__name__)
-
-    profiling.install_policy_provider(_BrokenProvider())
-
-    assert profiling.active_run() is None
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
-    assert "control source is unavailable" in caplog.text
-
-
 def test_a_source_that_fails_after_answering_withdraws_its_run(monkeypatch):
-    """A failure after a real answer stops selection, without lowering the floor.
-
-    Regression: the failure was published as a fresh ``ControlState()`` at
-    version 0, which the store refused as older than the version already
-    applied -- so the last run stayed in force, and a continuous one has no
-    deadline that would ever end it.
-    """
-    monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ADMIN)
-    forget_profiling()
+    """A failure after a real answer stops selection, without lowering the version floor."""
     run = _run(run_id=RUN_A, continuous=True)
-    provider = _FlakyProvider(_state(run=run, revision=5))
-    profiling.install_policy_provider(provider)
+    _admin(monkeypatch, _state(run=run, revision=5))
     assert profiling.active_run() is run
 
-    provider.broken = True
-    refresh_policy()
+    profiling.policy_store().suspend()
 
     assert profiling.active_run() is None
     assert profiling.start_operation(operation="terminal.open", host="host-a") is None
@@ -409,22 +318,13 @@ def test_a_source_that_fails_after_answering_withdraws_its_run(monkeypatch):
     assert control.stop_reason == STOP_REASON_UNAVAILABLE
 
     # Still the anti-rollback floor: an older answer cannot bring the run back.
-    profiling.policy_store().publish(_state(run=run, revision=4), run=run)
+    profiling.policy_store().publish(_state(run=run, revision=4))
     assert profiling.active_run() is None
 
     # The source answering again restores what it says, at the same version.
-    provider.broken = False
-    refresh_policy()
+    profiling.policy_store().publish(_state(run=run, revision=5))
     assert profiling.active_run() is run
     assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
-
-
-def test_the_store_refuses_a_run_that_does_not_describe_its_policy():
-    """Half a snapshot is exactly the torn state the store exists to prevent."""
-    policy = _state(run=_run(run_id=RUN_A), revision=1)
-
-    with pytest.raises(ValueError):
-        profiling.policy_store().publish(policy, run=_run(run_id=RUN_B))
 
 
 # ---------------------------------------------------------------------------
@@ -722,12 +622,12 @@ def test_a_selected_operation_keeps_its_later_stages_after_a_stop(monkeypatch):
     # The switch goes off, in the sandbox manager's own store.
     profiling.policy_store().publish(_stopped(revision=2))
 
-    recorder = profiling.start_stage_recording(context, producer="sandbox_manager")
+    recorder = profiling.start_stage_recording(context)
     assert recorder is not None, "the continuation must outlive the switch"
     assert recorder.operation == "attempt.startup"
     with recorder.stage("container_start"):
         pass
-    assert recorder.names() == ["container_start"]
+    assert [item["name"] for item in recorder.stages] == ["container_start"]
     # And a *new* root operation is still refused.
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
 
@@ -753,9 +653,9 @@ def test_a_continuation_cannot_widen_the_operations_it_was_given(monkeypatch):
     widened = dict(context)
     widened["operations"] = ["files.open"]
 
-    assert profiling.start_stage_recording(widened, producer="sandbox_manager") is None
+    assert profiling.start_stage_recording(widened) is None
     # And the operation it *was* selected for still continues.
-    assert profiling.start_stage_recording(context, producer="sandbox_manager") is not None
+    assert profiling.start_stage_recording(context) is not None
 
 
 @pytest.mark.parametrize(
@@ -772,7 +672,7 @@ def test_a_malformed_inherited_manifest_fails_softly(monkeypatch, change):
     malformed["run"].update(change)
 
     assert profiling.attach_selection(malformed) is None
-    assert profiling.start_stage_recording(malformed, producer="sandbox_manager") is None
+    assert profiling.start_stage_recording(malformed) is None
 
 
 @pytest.mark.parametrize(
@@ -823,8 +723,8 @@ def test_the_sandbox_manager_bounds_string_and_integer_targets(value):
     )
 
     assert run is not None
-    assert run.target["host"] == str(value)[:MAX_DETAIL_CHARS]
-    assert len(run.target["host"]) == MAX_DETAIL_CHARS
+    assert run.manifest.target["host"] == str(value)[:MAX_DETAIL_CHARS]
+    assert len(run.manifest.target["host"]) == MAX_DETAIL_CHARS
 
 
 def _admin_context(monkeypatch) -> tuple[Any, dict[str, Any]]:
@@ -873,7 +773,7 @@ def test_a_disabled_deployment_refuses_a_continuation(monkeypatch):
 
     assert profiling.profile_mode() == profiling.MODE_DISABLED
     assert profiling.attach_selection(context) is None
-    assert profiling.start_stage_recording(context, producer="sandbox_manager") is None
+    assert profiling.start_stage_recording(context) is None
     # And through the real parser a sandbox manager route uses, not just the helpers.
     from cloud_agent_host.operation_call import open_call
 
@@ -886,16 +786,13 @@ def test_default_admin_control_continues_selected_work_without_selecting_new_wor
 
     monkeypatch.delenv(profiling.ENV_PROFILING_MODE, raising=False)
     monkeypatch.delenv(ENV_PROFILING_RUN, raising=False)
-    profiling.install_policy_provider(None)
     forget_profiling()
-
-    reset_policy()
 
     assert profiling.profile_mode() == profiling.MODE_ADMIN
     assert profiling.active_run() is None
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
     assert profiling.attach_selection(context) is not None
-    assert profiling.start_stage_recording(context, producer="sandbox_manager") is not None
+    assert profiling.start_stage_recording(context) is not None
 
 
 def test_environment_mode_still_follows_its_own_descriptor(monkeypatch):
@@ -906,7 +803,7 @@ def test_environment_mode_still_follows_its_own_descriptor(monkeypatch):
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     forget_profiling()
     assert profiling.attach_selection(context) is None
-    assert profiling.start_stage_recording(context, producer="sandbox_manager") is None
+    assert profiling.start_stage_recording(context) is None
 
     # A matching static descriptor: the ordinary inherited-environment path,
     # where the local run is the authority rather than the carried manifest.
@@ -928,7 +825,7 @@ def test_an_inherited_manifest_that_has_expired_is_refused(monkeypatch):
     stale = _retime(context, run_expires_in=-60, transport_expires_in=300)
 
     assert profiling.attach_selection(stale) is None
-    assert profiling.start_stage_recording(stale, producer="sandbox_manager") is None
+    assert profiling.start_stage_recording(stale) is None
     from cloud_agent_host.operation_call import open_call
 
     assert open_call(json.dumps(stale), operations=("attempt.startup",)).recorder is None
@@ -945,7 +842,7 @@ def test_the_earlier_of_the_two_deadlines_wins(monkeypatch):
 
     child = profiling.attach_selection(soon)
     assert child is not None
-    recorder = profiling.start_stage_recording(soon, producer="sandbox_manager")
+    recorder = profiling.start_stage_recording(soon)
     assert recorder is not None
     for deadline in (child.deadline_mono, recorder.deadline_mono):
         remaining = deadline - time.monotonic()
@@ -970,7 +867,7 @@ def test_a_context_without_a_manifest_still_needs_the_local_configuration(monkey
         "expires_at": time.time() + 60,
         "call_id": "c1",
     }
-    assert profiling.start_stage_recording(without_manifest, producer="sandbox_manager") is None
+    assert profiling.start_stage_recording(without_manifest) is None
 
 
 def test_an_admin_child_continues_only_a_selection_that_carries_its_manifest(monkeypatch):
@@ -999,7 +896,7 @@ def test_an_older_configuration_cannot_replace_a_newer_one(monkeypatch):
 
     published = profiling.policy_store().publish(_stopped(revision=4))
 
-    assert published.state.config_version == 5
+    assert published.config_version == 5
     assert profiling.active_run() is not None
     assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
 
@@ -1097,7 +994,7 @@ def test_handoff_carries_the_manifest_and_the_child_inherits_it(monkeypatch):
     assert context["run"]["control_revision"] == 5
     assert context["run"]["expires_at"] == run.manifest.expires_at.isoformat()
 
-    child = profiling.attach_selection(context, producer="runner")
+    child = profiling.attach_selection(context)
     assert child is not None
     assert child.run_id == RUN_A
     assert child.measurement_id == measurement.measurement_id
@@ -1128,9 +1025,9 @@ from cloud_agent_shared import operation_profiling
 payload = json.loads(sys.stdin.read())
 context = payload.get("_profiling")
 # What the deployment actually does: a brand-new interpreter under Admin
-# control, with no provider installed and no static descriptor. Its policy store
+# control, with no static descriptor. Its policy store
 # is empty until its own sync loop fills it -- and it must not need it.
-measurement = operation_profiling.attach_selection(context, producer="runner")
+measurement = operation_profiling.attach_selection(context)
 if measurement is None:
     print(json.dumps({"attached": False, "mode": operation_profiling.profile_mode()}))
     raise SystemExit(0)
@@ -1272,7 +1169,7 @@ def test_an_expired_selection_is_refused_however_it_arrives(monkeypatch):
 def test_continuous_collection_survives_time_and_old_sample_limit_until_disable(monkeypatch):
     """No hidden expiry or hundred-record cap may stop an Enabled deployment."""
     run = _run(continuous=True)
-    provider = _admin(monkeypatch, _state(run=run))
+    _admin(monkeypatch, _state(run=run))
     later = time.monotonic() + 86400
     monkeypatch.setattr(profiling.time, "monotonic", lambda: later)
     for _ in range(125):
@@ -1286,10 +1183,9 @@ def test_continuous_collection_survives_time_and_old_sample_limit_until_disable(
     json.dumps(context, allow_nan=False)
     assert context["expires_at"] is None
     assert context["run"]["continuous"] is True
-    provider.state = _stopped()
-    refresh_policy()
+    profiling.policy_store().publish(_stopped())
     assert profiling.start_operation(operation="terminal.open", host="host-a") is None
-    recorder = profiling.start_stage_recording(context, producer="sandbox_manager")
+    recorder = profiling.start_stage_recording(context)
     assert recorder is not None
     with recorder.stage("admission"):
         pass

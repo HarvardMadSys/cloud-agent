@@ -1,18 +1,11 @@
 """Credential behavior of the *real*, pinned claude-code CLI.
 
-Two upstream facts, both measured rather than believed:
-
-1. **In-process rotation never takes effect.** The ``apiKeyHelper`` result is
-   fetched once per process; ``CLAUDE_CODE_API_KEY_HELPER_TTL_MS`` (unset, 0
-   and 1 alike) changes nothing, and a 401 on a revoked key produces an error
-   result with no refetch and no retry. This is why a live session uses one
-   residency-lifetime credential instead of attempting per-turn rotation.
-2. **A replacement process can resume with a replacement credential.** This
-   is the recovery behavior used after a stopped container is started again;
-   it is not a one-shot platform execution path.
-
-The pinned version is read from the sandbox Dockerfile, so this suite always
-measures the CLI the image actually ships.
+1. In-process rotation never takes effect: the ``apiKeyHelper`` result is
+   fetched once per process, whatever ``CLAUDE_CODE_API_KEY_HELPER_TTL_MS`` is,
+   and a 401 leads to no refetch. So a live session uses one residency-lifetime
+   credential.
+2. A replacement process can resume with a replacement credential, the recovery
+   used after a stopped container is started again.
 """
 
 from __future__ import annotations
@@ -69,8 +62,7 @@ def _config_with_helper(base: pathlib.Path, credential_value: str) -> pathlib.Pa
 
 
 def test_in_process_rotation_never_takes_effect(tmp_path, gateway):
-    """The disproof this architecture stands on. Allowed to break only when a
-    CLI upgrade makes in-process rotation real — then reconsider live sessions."""
+    """If a CLI upgrade makes in-process rotation real, reconsider live sessions."""
     config = _config_with_helper(tmp_path, "grant-TURN-A")
     workdir = tmp_path / "ws"
     workdir.mkdir()
@@ -133,12 +125,7 @@ def test_replacement_process_resumes_with_a_replacement_grant(tmp_path, gateway)
 
 @pytest.mark.parametrize("original", ["hi", "Remember the continuity token harbor-lantern-9631."])
 def test_native_context_reaches_the_model_live_and_after_restart(tmp_path, gateway, original):
-    """An unchanged session id alone does not prove the model received history.
-
-    Inspect real CLI requests at the local protocol fixture: both a live
-    follow-up and a resumed process must send the original user and assistant
-    messages. No external inference is performed by this test.
-    """
+    """An unchanged session id alone does not prove the model received history."""
     config = tmp_path / "claude"
     config.mkdir()
     workdir = tmp_path / "ws"

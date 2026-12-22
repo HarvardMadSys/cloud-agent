@@ -1,26 +1,16 @@
 """Mid-turn input against the pinned CLIs, through the production drivers.
 
 Claude Code and Codex run from the built sandbox image (``AGENT_STEER_TEST_IMAGE``,
-or ``MCP_TEST_SANDBOX_IMAGE``) against a fake model, launched and driven exactly
-as the sandbox manager drives them: the production driver, ``docker exec -i`` as the
-member uid, one thread reading the turn's stream. The message arrives from a
-second thread through the driver's own seam, ``HarnessTurn.inject`` — the call
-the sandbox manager makes for the control plane's "send now".
+or ``MCP_TEST_SANDBOX_IMAGE``) against a fake model, driven as the sandbox
+manager drives them. A second thread sends the message through
+``HarnessTurn.inject``. The rule: the model gets it before its next tool call,
+and a turn that answers without one never gets it.
 
-What is pinned is the rule for mid-turn input — the model gets the message
-before its next tool call, and a turn that answers without one never gets it:
-
-- Claude, with a tool running: the turn's next model request carries the
-  message, the stream says where the turn took it, and the turn ends once — the
-  message did not become a turn of its own after the first one's result.
-- Claude, before the model calls a tool: the message is held, written when the
-  model does, and taken the same way.
-- Claude, answering without a tool call: nothing is written, and no turn of its
-  own follows.
-- Claude, reading one too late: the turn it opens by itself is stopped, and the
-  next turn reads only its own answer.
-- Codex: ``turn/steer`` is accepted, the stream says so, and the next request
-  of the *same* turn id carries the message.
+- Claude, before or during a tool: the turn's next model request carries the
+  message, and the turn ends once.
+- Claude, answering without a tool call: nothing is written, and no turn follows.
+- Claude, reading one too late: the turn it opens by itself is stopped.
+- Codex: ``turn/steer`` is accepted, and the same turn's next request carries it.
 
 Linux hosts set ``STEER_TEST_HOST`` to an address the container can reach (the
 docker bridge gateway, e.g. 172.17.0.1); Docker Desktop's default is

@@ -20,11 +20,9 @@ from .runs import (
     inherited_manifest as _inherited_manifest,
 )
 from .schema import (
-    BOUNDARIES_BY_OPERATION,
     CLOCK_DOMAIN_ID,
     COVERAGE_BY_OPERATION,
     DEFAULT_PRODUCER,
-    DEFAULT_ROOT_STAGE,
     MAX_ATTRIBUTE_CHARS,
     MAX_CONTEXT_CHARS,
     MAX_REMOTE_STAGES,
@@ -47,24 +45,11 @@ logger = logging.getLogger("cloud_agent_shared.operation_profiling")
 def measurement_context(
     measurement: Measurement | None, call_id: str | None = None
 ) -> dict[str, Any] | None:
-    """Return the selection a downstream producer needs to inherit.
+    """Return the selection a downstream producer inherits, or None when none is live.
 
-    The runner decides whether an operation is selected; a sandbox manager cannot make
-    that decision for itself, because it sees one call at a time and does not
-    know which attempt it belongs to. So the selected measurement travels with
-    the request: run id, operation, and an absolute wall-clock expiry, since
-    two processes share no monotonic clock.
-
-    Continuous runs carry an explicit null expiry and their immutable manifest.
-    For timed runs, the expiry is the experiment's own end. There is no shorter lease to hand
-    over, so a process that inherits this selection may keep collecting until
-    the experiment was always going to end -- which is exactly what a Stop
-    means here: stop selecting new operations, and let the ones already running
-    finish under the configuration that selected them.
-
-    The immutable manifest travels too, so the inheriting process binds to the
-    experiment that selected this measurement rather than to whatever is
-    configured where it happens to be running.
+    ``expires_at`` is wall-clock, since two processes share no monotonic clock,
+    and null for a continuous run. The manifest under ``run`` proves the
+    selection to a process that holds no configuration of its own.
     """
     if measurement is None or measurement.finished or measurement.past_deadline():
         return None
@@ -77,44 +62,18 @@ def measurement_context(
         "producer_instance_id": measurement.producer_instance_id,
         "clock_domain_id": measurement.clock_domain_id,
         "coverage_scope": measurement.coverage_scope,
-        "start_boundary": BOUNDARIES_BY_OPERATION.get(
-            measurement.operation, ("unknown", "unknown")
-        )[0],
-        "end_boundary": BOUNDARIES_BY_OPERATION.get(measurement.operation, ("unknown", "unknown"))[
-            1
-        ],
-        # The facts travel so a process that continues this selection reports
-        # the same scope its parent proved. A child that re-derived them would
-        # be stating attribution it never authenticated.
         "facts": dict(measurement.facts),
         "call_id": call_id or "",
         "expires_at": None
         if math.isinf(deadline)
         else clock().time() + max(0.0, deadline - clock().monotonic()),
-        # The parent's own start, in nanoseconds. A child on the same host
-        # shares this monotonic clock, so a turn it runs can be timed from the
-        # claim rather than from whenever the child happened to start --
-        # otherwise every sample silently loses the queueing it exists to show.
         "started_mono_ns": measurement.started_mono_ns,
-        # The candidate operations this caller says are in play. Deliberately
-        # *not* the experiment's manifest: a caller may narrow the candidates it
-        # offers, and a sandbox manager must never let that claim override what its own
-        # configuration selects. The manifest is the nested object below.
         "operations": sorted(measurement.run_manifest.operations),
-        # The immutable experiment, as one object. Its presence is what tells a
-        # downstream process that this selection was already proved by a
-        # producer that held the configuration, which is the only thing that
-        # lets a continuation outlive a Disable.
-        "run": _context_run(measurement),
+        "run": measurement.run_manifest.to_handoff_payload(
+            control_revision=measurement.control_revision
+        ),
     }
     return context
-
-
-def _context_run(measurement: Measurement) -> dict[str, Any]:
-    """Return the immutable experiment a selection was made under."""
-    return measurement.run_manifest.to_handoff_payload(
-        control_revision=measurement.control_revision
-    )
 
 
 def handoff_context(measurement: Measurement | None) -> dict[str, Any] | None:
@@ -187,25 +146,10 @@ def _restore_handoff_marks(value: Any) -> list[tuple[str, int]] | None:
 
 
 def _manifest_for_continuation(context: Mapping[str, Any]) -> RunManifest | None:
-    """Return the manifest that lets this process continue a selection.
+    """The manifest that lets this process continue a selection, only under Admin control.
 
-    The continuation arm exists because a selection may outlive the
-    configuration that made it -- a child starting after a Sync, a sandbox manager
-    answering a stage of an attempt that was chosen before a Disable. It is
-    available **only under Admin control**, which is where "the configuration
-    may change while work is in flight" is the whole point.
-
-    ``disabled`` is a different statement. It means this deployment forbids
-    collection outright, so a process configured that way must not be talked
-    into collecting by an upstream context, however well formed -- otherwise a
-    staged rollout or a deliberately silenced producer could be made to allocate
-    recorders and measurements by whoever holds the sandbox manager token. Explicit
-    disabled remains a deployment-level override.
-
-    ``environment`` follows its own static descriptor, and it is the same
-    descriptor in parent and child (the environment is inherited), so the
-    ordinary ``_load()`` path already covers it and the manifest arm is not
-    needed.
+    ``disabled`` forbids collection however well formed the context is, and ``environment`` follows
+    its own static descriptor.
     """
     if profile_mode() != MODE_ADMIN:
         return None
@@ -213,14 +157,7 @@ def _manifest_for_continuation(context: Mapping[str, Any]) -> RunManifest | None
 
 
 def _manifest_deadline(manifest: RunManifest) -> float | None:
-    """Return an inherited experiment's own end as a local monotonic deadline.
-
-    ``None`` means the experiment is already over. The manifest states an
-    absolute instant, so it is converted here -- once, against this process's
-    monotonic clock -- exactly as a locally read descriptor is. A context can
-    outlive the experiment it names, and the earlier of the two always wins: a
-    selection never buys time by travelling.
-    """
+    """An inherited experiment's end as a local monotonic deadline; None when it is over."""
     expires_at = manifest.expires_at
     if manifest.continuous and expires_at is None:
         return math.inf
@@ -233,14 +170,7 @@ def _manifest_deadline(manifest: RunManifest) -> float | None:
 
 
 def _carried_control_revision(context: Mapping[str, Any]) -> int:
-    """Return the configuration version an inherited selection was made under.
-
-    Stated in the record rather than used to decide whether to collect: the
-    selection already carries the manifest it belongs to, and this number is
-    only how a reader tells which version of the switch produced a sample. It
-    travels beside the run identity; a missing or unreadable value reads as 0,
-    the revision an environment-configured run states.
-    """
+    """The configuration version an inherited selection was made under; 0 when unreadable."""
     raw = context.get("run")
     if not isinstance(raw, Mapping):
         return 0
@@ -255,30 +185,15 @@ def _continued_run_manifest(
 ) -> RunManifest | None:
     """The run a continuation reports under, or None when it names none here."""
     if manifest is not None:
-        # A child of a selection that states its experiment. The manifest is
-        # that experiment's identity, so it is what this process reports --
-        # there is no local configuration to consult, because a new process
-        # under Admin control has none until its own sync loop runs.
         return manifest
-    if local is None:
+    if local is None or str(context.get("run_id") or "") != local.run_id:
         return None
-    # The environment path: the static descriptor is this process's own
-    # configuration, the same one its parent read, so the local run decides.
-    if str(context.get("run_id") or "") != local.run_id:
-        return None
+    # A same-host handoff keeps the parent's admission owner; the local
+    # descriptor is authoritative for every other field.
     admissions = _inherited_admissions(context, continuous=local.continuous)
     if admissions is None:
         return None
-    # A same-host handoff keeps the parent's admission owner. The local
-    # environment descriptor remains authoritative for every other field.
-    return (
-        replace(
-            local.manifest,
-            admission_instances=admissions,
-        )
-        if admissions and admissions != local.manifest.admission_instances
-        else local.manifest
-    )
+    return replace(local.manifest, admission_instances=admissions) if admissions else local.manifest
 
 
 def _attached_deadline(
@@ -308,48 +223,18 @@ def _handoff_started_mono_ns(context: Mapping[str, Any]) -> int:
         return clock().monotonic_ns()
 
 
-def attach_selection(context: Any, *, producer: str = DEFAULT_PRODUCER) -> Measurement | None:
-    """Continue measuring a selection another process already made.
+def attach_selection(context: Any) -> Measurement | None:
+    """Continue a selection a parent process made, as the host's turn child does.
 
-    This is for the one case where a root operation outlives the process that
-    selected it: the host service claims a turn, then starts a child to run it,
-    and everything worth measuring happens in the child. The claim decided
-    *whether* to measure and paid for the slot; the child only times.
-
-    It therefore does **not** claim a budget slot -- the selection carries the
-    slot its parent already holds -- and it does **not** take a fresh run
-    reading, so a run that lapsed between the claim and the child's start is
-    refused rather than quietly re-sampled. Both of those are why this is not
-    simply :func:`start_operation`: called there, the launch would spend a
-    second slot for one attempt and could extend an experiment past its
-    deadline.
-
-    The inherited deadline can only shorten the local one, exactly as it does
-    for a downstream producer.
-
-    **The context's own manifest is what this process binds to**, and it does
-    not require the child to have selected the experiment for itself. That is
-    not a relaxation: the deployment path runs the child in a *new Python
-    process*, which under Admin control has no experiment of its own -- its
-    policy store is empty until the sync loop fills it, and it never reads a
-    static descriptor. Requiring it to agree with a local run made the handoff
-    work only in the process that made it, so a real turn child silently
-    collected nothing.
-
-    What makes this safe is not a local re-check but the channel: the context
-    arrives over the parent's own pipe, produced by a process that had already
-    proved the selection against its own configuration. The child restates that
-    proof rather than repeating it, and three things are still enforced here --
-    the experiment has not expired, its operation list is well formed, and the
-    child is not given a budget slot (the parent holds it).
+    It claims no budget slot (the parent holds it) and binds to the context's
+    own manifest: under Admin control a new process has no local run. The
+    context is trusted because it arrives over the parent's own pipe.
     """
     if not isinstance(context, Mapping):
         return None
     mode = profile_mode()
     if mode == MODE_DISABLED:
         return None
-    # Admin continuations derive their authority from the carried identity, so
-    # a context without a well-formed one continues nothing.
     manifest = _inherited_manifest(context) if mode == MODE_ADMIN else None
     if mode == MODE_ADMIN and manifest is None:
         return None
@@ -363,12 +248,6 @@ def attach_selection(context: Any, *, producer: str = DEFAULT_PRODUCER) -> Measu
     inherited = _context_deadline(context, manifest=manifest)
     if inherited is None:
         return None
-    # Every ceiling applies and the earliest wins. The transport's own bound,
-    # the experiment's *configured* end from the manifest, and -- when this
-    # process happens to hold the same experiment -- its local deadline. A
-    # context whose stated bound is later than the experiment it names cannot
-    # extend that experiment, and one that names an experiment already over is
-    # refused outright rather than given the transport's remaining time.
     deadline = _attached_deadline(inherited, manifest, local, run_manifest)
     if deadline is None or clock().monotonic() > deadline:
         return None
@@ -380,15 +259,11 @@ def attach_selection(context: Any, *, producer: str = DEFAULT_PRODUCER) -> Measu
     measurement = Measurement(
         operation=operation,
         run_manifest=run_manifest,
-        # The same id the parent minted, so the child's record and the parent's
-        # selection are one measurement rather than two that look related.
         measurement_id=str(context.get("measurement_id") or f"msm_{uuid.uuid4().hex[:16]}"),
-        # The parent's start when it was handed over -- the claim it already
-        # paid for is part of the startup a user waits through.
         started_mono_ns=started_mono_ns,
         deadline_mono=deadline,
         control_revision=_carried_control_revision(context),
-        producer=str(context.get("producer") or producer),
+        producer=str(context.get("producer") or DEFAULT_PRODUCER),
         producer_instance_id=str(context.get("producer_instance_id") or PRODUCER_INSTANCE_ID),
         clock_domain_id=str(context.get("clock_domain_id") or CLOCK_DOMAIN_ID),
         coverage_scope=str(
@@ -397,8 +272,6 @@ def attach_selection(context: Any, *, producer: str = DEFAULT_PRODUCER) -> Measu
         facts={"operation": operation, "request_kind": operation},
         spans=spans,
         marks=marks,
-        # The slot belongs to the parent, so discarding this must not return
-        # one this process never took.
         reserved=False,
     )
     for key, value in (context.get("facts") or {}).items():
@@ -411,12 +284,9 @@ def attach_selection(context: Any, *, producer: str = DEFAULT_PRODUCER) -> Measu
 
 
 def _candidate_operations(context: Mapping[str, Any]) -> frozenset[str]:
-    """Return the operations a producer may file this call under.
+    """The operations a producer may file this call under; empty means not stated.
 
-    A file path is a candidate over listing and opening until the read says
-    which it was, so the context may name more than one. A context that names
-    only ``operation`` is the single-operation case, and an empty set means
-    "not stated".
+    A file path is a candidate for listing and opening until the read says which.
     """
     raw = context.get("operations")
     if isinstance(raw, (list, tuple, set, frozenset)):
@@ -431,42 +301,13 @@ def _candidate_operations(context: Mapping[str, Any]) -> frozenset[str]:
     return frozenset({single}) if single else frozenset()
 
 
-def start_stage_recording(
-    context: Any, *, producer: str = DEFAULT_PRODUCER
-) -> StageRecorder | None:
-    """Return a recorder when this process should record for that selection.
+def start_stage_recording(context: Any) -> StageRecorder | None:
+    """Return a recorder when the context carries a valid selection, else None.
 
-    Recording requires an inherited selection, never just a local switch. A
-    sandbox manager sees one call at a time and cannot tell which attempt it belongs to,
-    so on its own it cannot know whether the operation was selected -- and a
-    sandbox manager that kept measuring after the configuration moved on would report
-    time the experiment was not collecting for. ``None`` therefore means "not
-    selected" and records nothing.
-
-    **Two things can make a selection valid, and they are not the same thing.**
-
-    * A context that names an operation and no manifest is a *new* selection, and
-      the only way to honour it is for this process's configuration to name that
-      run and select that operation. This is the path a producer that read the
-      configuration for itself takes.
-    * A context that carries the immutable manifest of an experiment is a
-      *continuation*: the operation was chosen before an administrator switched
-      collection off (or moved to another experiment), and its later stages
-      still belong to it. Refusing those is what made a root operation that was
-      allowed to run to completion deliver an incomplete record -- the record
-      was kept, but the sandbox manager's stages went missing, which is worse than
-      either.
-
-    The continuation arm is safe because of the channel rather than a local
-    re-check: a manifest-bearing context is produced by a control-plane or
-    runner process that had already proved the selection, it reaches the sandbox manager
-    over the sandbox manager's own shared-token channel, and the experiment it names must
-    still be unexpired. A caller that cannot reach that channel cannot assert
-    one.
-
-    The inherited deadline can only ever shorten the local one -- the recorder
-    takes the earlier of the two -- so a caller cannot extend an experiment past
-    what this process was configured to run.
+    A context with a manifest continues work selected earlier, even after a
+    Stop; it is trusted because only a shared-token holder can send one.
+    Without a manifest it is a new selection, which this process's own run must
+    name and select. The recorder's deadline is the earliest that applies.
     """
     if not isinstance(context, Mapping):
         return None
@@ -486,23 +327,16 @@ def start_stage_recording(
             if candidates
             else manifest.operations
         )
-        # The experiment's configured end is a ceiling of its own: a context
-        # that states a later bound cannot extend it, and one that names an
-        # experiment already over is refused.
         manifest_deadline = _manifest_deadline(manifest)
         if manifest_deadline is None:
             return None
         deadline = min(inherited, manifest_deadline)
         if local is not None and local.run_id == run_id:
-            # Still the experiment in force: its own end applies too.
             deadline = min(deadline, local.deadline_mono)
         elif local is not None:
-            # The deployment moved on. The continuation is honoured anyway --
-            # that is the point -- bounded by its own stated end.
             logger.debug("operation profiling continues a selection from a previous configuration")
     elif profile_mode() == MODE_ADMIN and "run" in context:
-        # A stated but malformed identity is not a new selection. Failing soft
-        # means recording nothing, not falling back to the local run.
+        # A malformed identity must not fall back to the local run.
         return None
     elif local is not None and run_id == local.run_id:
         allowed = _resolved_operations(local, context)
@@ -513,29 +347,18 @@ def start_stage_recording(
         return None
     if clock().monotonic() > deadline:
         return None
-    # One candidate is already decided; several are narrowed after the call.
     settled = next(iter(allowed)) if len(allowed) == 1 else ""
     return StageRecorder(
         deadline_mono=deadline,
-        producer=producer,
-        root_stage=settled or DEFAULT_ROOT_STAGE,
         operation=settled,
         allowed=allowed,
     )
 
 
 def _resolved_operations(run: ProfilingRun, context: Mapping[str, Any]) -> frozenset[str]:
-    """Return the operations this context may collect under.
+    """The operations this context may collect under; empty means do not collect.
 
-    Empty means "do not collect": the context names operations, but this run
-    selects none of them. A context that names no operation at all is a caller
-    that measures whatever the run does, and is reported as the empty-string
-    operation so it can still be recorded.
-
-    More than one result is not a refusal. A file path is collected before its
-    kind is known, so several candidates are exactly the case where the
-    producer learns the answer and narrows it afterwards with
-    :meth:`StageRecorder.set_operation`.
+    A context that names no operation is recorded under the empty string.
     """
     candidates = _candidate_operations(context)
     if not candidates:
@@ -560,13 +383,10 @@ def _context_deadline(
 
 
 def expect_fragment(measurement: Measurement | None, producer: str, stage: str) -> str | None:
-    """Register one call's fragment and return the id that identifies it.
+    """Register one call's fragment and return its id, before the call is made.
 
-    Register before making the call, so a call that never returned still counts
-    as a fragment this record owed and did not get. The returned id travels
-    with the request and comes back with the answer, which is what keeps two
-    attempts at the same stage -- a failed resident call and its retry --
-    separately accountable.
+    A call that never returns then still counts as owed, and a retry is a
+    fragment of its own.
     """
     if measurement is None or measurement.finished:
         return None
@@ -584,13 +404,7 @@ def _bounded_context_str(value: Any, limit: int = MAX_ATTRIBUTE_CHARS) -> str:
 
 
 def parse_context(raw: Any) -> dict[str, Any] | None:
-    """Decode the profiling header one producer inherited from another.
-
-    The value crosses a process boundary and is not trusted: it is bounded,
-    parsed defensively, and reduced to the fields the contract names. Every
-    failure returns ``None`` -- measurement metadata must never turn a malformed
-    experiment setting into a failed file read or terminal keystroke.
-    """
+    """Decode the untrusted profiling header; malformed input returns None, never raises."""
     if isinstance(raw, Mapping):
         body = dict(raw)
     else:
@@ -624,10 +438,6 @@ def parse_context(raw: Any) -> dict[str, Any] | None:
         parsed["operations"] = [
             _bounded_context_str(item) for item in operations[:8] if _bounded_context_str(item)
         ]
-    # The immutable experiment travels as one nested object, and it is carried
-    # through the header boundary intact: a sandbox manager that received a selection it
-    # cannot identify could only refuse it. ``_inherited_manifest`` is what
-    # decides whether the object is usable, so this only bounds its size.
     run = body.get("run")
     if isinstance(run, Mapping):
         parsed["run"] = _bounded_context_run(run)
@@ -635,13 +445,7 @@ def parse_context(raw: Any) -> dict[str, Any] | None:
 
 
 def _bounded_context_run(run: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the bounded, deliberately unvalidated form of an inherited run.
-
-    Unvalidated here on purpose: two different readers want different things
-    from it -- a sandbox manager needs the operation list and the deadline, a child needs
-    the whole identity -- and each validates what it uses. This bounds the
-    values so a hostile or truncated value cannot become an unbounded record.
-    """
+    """Bound an inherited run's values; each reader validates the fields it uses."""
     bounded: dict[str, Any] = {
         "run_id": _bounded_context_str(run.get("run_id"), MAX_RUN_ID_CHARS),
         "config_version": run.get("config_version"),
@@ -681,12 +485,7 @@ def context_call_id(context: Any) -> str | None:
 
 
 def answer_from_headers(headers: Any) -> dict[str, Any] | None:
-    """Read a streamed call's answer out of response headers.
-
-    Returns ``None`` when the response does not answer a call, so a caller can
-    leave its fragment unanswered and report it as missing rather than inventing
-    an answer from a response that never carried one.
-    """
+    """Read a streamed call's answer from response headers; None when they carry none."""
     getter = getattr(headers, "get", None)
     if getter is None:
         return None

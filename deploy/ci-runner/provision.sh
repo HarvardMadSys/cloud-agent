@@ -1,17 +1,9 @@
 #!/usr/bin/env bash
 #
 # Provision a machine of the shared self-hosted CI fleet (`chameleon` runners).
-#
-# Why this exists: the organization's runners carry one label, `chameleon`,
-# and take jobs from this repository and two others of the organization.
-# GitHub gives a job to any idle runner that carries the labels it asks
-# for, so every machine must carry everything any of those jobs needs
-# from its host. A job cannot install what is missing: the runner accounts have
-# no sudo, and a machine outlives its jobs and is shared with the other
-# repositories' CI. A machine that lacks something fails whichever job lands on
-# it. In December 2026, "Candidate on real Kata" failed on the six runners
-# without the Kata shim, and the sandbox builds on three runners filled their
-# disks.
+# GitHub gives a job to any idle runner with that label, from any of the
+# organization's repositories, and a job cannot install what is missing, so
+# every machine must carry everything.
 #
 # Usage, on each runner machine, from a checkout of this repository:
 #
@@ -19,41 +11,26 @@
 #   deploy/ci-runner/provision.sh --check [--min-free-gib N]    # report only, never changes the host
 #
 # The install never restarts Docker or a runner, so it is safe while jobs run.
-# It ends with the same report as --check, and exits non-zero while anything is
-# still missing. It installs:
+# It ends with the --check report, and exits non-zero while anything is missing.
+# It installs:
 #
-#   * the tools jobs run on the host: git, make, curl, jq, zstd, unzip, gh,
-#     python3, a C toolchain, the ssh client and GnuPG;
-#   * Chromium's runtime libraries and fonts, which Playwright installs with
-#     sudo on a hosted VM and so cannot install here;
+#   * the tools jobs run on the host, and Chromium's runtime libraries and fonts;
 #   * Docker with the buildx and compose plugins, from Ubuntu's archive, or
 #     Docker's own packages where Docker CE is already installed;
 #   * the vhost modules a Kata VM needs, and Kata itself through
-#     deploy/host/setup_kata_runtime.sh, at the version that script pins;
+#     deploy/host/setup_kata_runtime.sh;
 #   * membership of the `docker` group, which makes an account root here, for
-#     the runner accounts the operator vouched for and no other: every
-#     --runner-user, and the User= of every runner service `svc.sh install`
-#     created (a runner picks the group up when it next restarts). A runner
-#     directory found under /home is no such evidence, since any account can
-#     make one: the report names its owner if that account lacks the group, to
-#     be passed with --runner-user if it really runs a runner;
-#   * the job-started hook deploy/ci-runner/job-started.sh, root's alone at
-#     /usr/local/libexec/ci-runner/job-started.sh, named as
-#     ACTIONS_RUNNER_HOOK_JOB_STARTED in the .env of every runner it finds
-#     (a runner reads its .env when it next restarts). Root never writes
-#     through a path another account can change: in a runner directory that
-#     account controls, the .env is rewritten as that account (setpriv). The
-#     hook refuses every job for a pull request from another repository: the
-#     docker group makes a job root here, and until the organization's runner
-#     groups keep fork pull requests off this fleet (issue #464), nothing else
-#     does.
+#     every --runner-user and the User= of every runner service `svc.sh install`
+#     created. A runner directory under /home is no such evidence, since any
+#     account can make one: the report only names its owner. A runner picks the
+#     group up when it next restarts;
+#   * the job-started hook deploy/ci-runner/job-started.sh, root's alone, named
+#     in the .env of every runner it finds (read when the runner next restarts).
+#     It refuses pull requests from other repositories: the docker group makes a
+#     job root here, and nothing else keeps them off this fleet (issue #464).
 #
-# Deliberately left alone: Node, Python versions and uv come from the setup
-# actions into each runner's own tool cache, and one of the other repositories
-# refuses a tool cache shared between runners, so nothing here sets
-# RUNNER_TOOL_CACHE. Disk is not something a script can add: the report shows
-# each filesystem's free space and what Docker holds, and fails below the
-# minimum.
+# Node, Python versions and uv come from the setup actions; nothing here sets
+# RUNNER_TOOL_CACHE, because another repository refuses a shared one.
 #
 # Override, optional:
 #   CI_RUNNER_ROOT  root the host's files are read from and written to
@@ -66,14 +43,12 @@ ROOT="${ROOT%/}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KATA_SETUP="${SCRIPT_DIR%/*}/host/setup_kata_runtime.sh"
 
-# The free space the report holds each filesystem to (--min-free-gib changes
-# it). A sandbox image build keeps up to 20 GB of builder cache beside the image
-# it loads, and the Kata check then builds the sandbox and runner images again
-# on the daemon's own builder.
+# A sandbox image build keeps up to 20 GB of builder cache beside the image, and
+# the Kata check then builds the sandbox and runner images again.
 MIN_FREE_GIB=40
 
-# Docker resolves the `--runtime io.containerd.kata.v2` the Kata check passes
-# to the shim on its PATH from 22.06 on; 23.0 is the first stable release.
+# The first stable release that resolves `--runtime io.containerd.kata.v2` to
+# the shim on its PATH.
 MIN_DOCKER_MAJOR=23
 
 # What jobs run on the host, by the evidence in each repository's workflows:
@@ -94,10 +69,8 @@ BASE_PACKAGES=(
 # The commands the report looks for, one per need above.
 BASE_COMMANDS=(git ssh make python3 gcc pkg-config curl gpg jq unzip xz zstd tar gh)
 
-# What `playwright install --with-deps chromium` installs on a hosted VM:
-# cloud-agent's browser regressions need it, and "only disposable hosted
-# runners may install OS packages". Ubuntu 24.04 renamed several of these with
-# a t64 suffix; `package_name` picks whichever this release has.
+# What `playwright install --with-deps chromium` installs on a hosted VM. Ubuntu
+# 24.04 gave several a t64 suffix; `package_name` picks this release's name.
 CHROMIUM_PACKAGES=(
   libasound2 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libcairo2 libcups2
   libdbus-1-3 libdrm2 libgbm1 libglib2.0-0 libnspr4 libnss3 libpango-1.0-0
@@ -108,17 +81,15 @@ CHROMIUM_PACKAGES=(
   fonts-wqy-zenhei fonts-tlwg-loma-otf fonts-freefont-ttf
 )
 
-# vhost_vsock carries the Kata runtime's channel to the agent in its VM, and
-# vhost_net the VM's network. Loading them now, and at every boot, turns a
-# missing module into an install error rather than a failed CI job.
+# vhost_vsock carries the Kata runtime's channel to its VM, vhost_net the VM's
+# network. Loaded at install, so a missing module fails here and not in a CI
+# job.
 KATA_MODULES=(vhost_vsock vhost_net)
 MODULES_FILE="${ROOT}/etc/modules-load.d/ci-runner-kata.conf"
 KVM_DEVICE="${ROOT}/dev/kvm"
 VSOCK_DEVICE="${ROOT}/dev/vhost-vsock"
 
-# The job-started hook: its source here, where the install puts it, and the
-# .env setting that names it to a runner. Outside every runner's directory, as
-# GitHub asks, and root's alone, so no job can change it.
+# Outside every runner's directory and root's alone, so no job can change it.
 HOOK_SOURCE="${SCRIPT_DIR}/job-started.sh"
 HOOK_PATH=/usr/local/libexec/ci-runner/job-started.sh
 HOOK_FILE="${ROOT}${HOOK_PATH}"
@@ -155,8 +126,8 @@ os_field() {
   ' "$file"
 }
 
-# Ubuntu 22.04 or later on x86_64: the fleet's label is X64, the Kata pin is
-# the amd64 build, and the package names below are Ubuntu's.
+# The fleet's label is X64, the Kata pin is amd64, and the package names are
+# Ubuntu's.
 host_problem() {
   local id version
   [[ "$(uname -s)" == "Linux" ]] || {
@@ -192,8 +163,7 @@ package_installed() {
   [[ "$(dpkg-query -s "$1" 2>/dev/null || true)" == *"Status: install ok installed"* ]]
 }
 
-# Where this machine's Docker came from, which decides where its plugins come
-# from: Ubuntu's docker.io and Docker's docker-ce ship conflicting plugin files.
+# Ubuntu's docker.io and Docker's docker-ce ship conflicting plugin files.
 docker_source() {
   if package_installed docker-ce; then
     printf 'docker-ce'
@@ -206,9 +176,8 @@ docker_source() {
   fi
 }
 
-# Runner accounts the operator vouched for, the only ones granted the docker
-# group: every --runner-user, and the account of every service `svc.sh install`
-# created, which took root to create. Root reaches Docker without the group.
+# The accounts granted the docker group: every --runner-user, and the account of
+# every runner service, which took root to create.
 runner_users() {
   local unit user
   {
@@ -222,9 +191,8 @@ runner_users() {
   } | awk 'NF && $0 != "root" && !seen[$0]++'
 }
 
-# The owners of the runner directories under /home that no account above
-# accounts for. Any account can make such a directory, so the report names
-# these and the install never grants them anything.
+# Owners of runner directories under /home that no account above accounts for.
+# Any account can make one, so they are reported and granted nothing.
 found_runner_owners() {
   local marker
   for marker in "${ROOT}"/home/*/actions-runner*/.runner "${ROOT}"/home/*/*/actions-runner*/.runner; do
@@ -241,10 +209,9 @@ in_docker_group() {
   [[ " $(id -nG "$1") " == *" docker "* ]]
 }
 
-# Runner directories, each with the .env its runner reads when it starts: the
-# working directory of every runner service, and every configured runner (a
-# directory with a .runner file) under /home or in a --runner-user's home.
-# Root's runners count here: the hook matters most there.
+# Every runner service's working directory, and every directory with a .runner
+# file under /home or in a --runner-user's home. Root's runners count too: the
+# hook matters most there.
 runner_dirs() {
   local unit dir user home marker
   {
@@ -273,9 +240,8 @@ runner_dirs() {
   } | awk 'NF && !seen[$0]++'
 }
 
-# The hook a runner's .env names, as the runner reads it: it sets each line's
-# variable in turn, named by the text before the line's first `=` and not
-# trimmed, so the last line for the hook wins, and an empty value unsets it.
+# The hook a runner's .env names, read as the runner does: the name is
+# untrimmed, the last line wins, and an empty value unsets it.
 hook_setting() {
   [[ -f "$1" ]] || return 0
   awk -v name="$HOOK_SETTING" '
@@ -344,8 +310,6 @@ install_docker() {
       apt-get install -y -q --no-install-recommends docker-buildx docker-compose-v2
       ;;
     docker-ce)
-      # Docker CE's packages come from Docker's repository, which is
-      # configured wherever docker-ce was installed from it.
       apt-get install -y -q --no-install-recommends docker-buildx-plugin docker-compose-plugin
       ;;
     other)
@@ -353,8 +317,8 @@ install_docker() {
       return 0
       ;;
   esac
-  # Starts a stopped daemon and enables it at boot. A running daemon is left
-  # running: restarting it would kill the jobs on this machine.
+  # A running daemon is left alone: restarting it would kill this machine's
+  # jobs.
   systemctl enable --now docker
 }
 
@@ -418,12 +382,11 @@ name_hook_in_env() {
   printf 'named %s\n' "$previous"
 }
 
-# name_hook_in_env for runner directory $2 as account $1, the one
-# path_account names. Root writes only where no other account can change what
-# a path leads to: elsewhere a symlink swapped in between two of its steps
-# would have root write into, and chown to that account, any file on the
-# machine. So in a directory a runner account controls, that account rewrites
-# its own .env, through setpriv, running nothing of root's but the code above.
+# name_hook_in_env for runner directory $2 as account $1, the one path_account
+# names. Root writes only where no other account can change what a path leads
+# to: a symlink swapped in between two steps would have it write into, and
+# chown, any file. Elsewhere that account rewrites its own .env, through
+# setpriv.
 name_hook_as() {
   local account="$1" runner="$2" gid
   if [[ "$account" == root ]]; then
@@ -702,8 +665,8 @@ cmd_check() {
 
 # ── Arguments ────────────────────────────────────────────────────────────
 
-# Lines 2-60 are the header above `set -Eeuo pipefail`.
-usage() { sed -n '2,60p' "$0"; }
+# The header, up to the first line that is no comment.
+usage() { awk 'NR > 1 { if (!/^#/) exit; print }' "$0"; }
 
 MODE=install
 while (($#)); do

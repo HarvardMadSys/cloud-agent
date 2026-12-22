@@ -60,9 +60,6 @@ def test_a_failure_after_the_heartbeat_started_stops_it_too(service, monkeypatch
         def __init__(self, **_kwargs: Any) -> None:
             """Take what the real sync takes."""
 
-        def install(self) -> None:
-            """Install nothing."""
-
         def start(self) -> None:
             """Start no thread."""
 

@@ -1,62 +1,30 @@
 #!/usr/bin/env python3
 """Fail when a translated docs page has silently reverted to English.
 
-A translation does not break loudly. Sphinx falls back to the English source
-for any string it cannot translate, so a stale catalog, a missing catalog or a
-translation Sphinx refuses to apply all produce a page that builds clean under
-``-W`` and reads as English. Nothing else in CI notices.
-
-Five checks, each aimed at one way that happens, and a sixth on the search
-index:
+Sphinx falls back to English for any string it cannot translate, so the build
+stays clean under ``-W``. The checks:
 
 ``fuzzy``
-    Editing an English sentence changes its ``msgid``, which is the lookup key,
-    so gettext marks the old translation ``fuzzy`` and Sphinx stops using it.
-    That paragraph reverts to English. Any fuzzy entry is a defect: either
-    update the translation or delete it.
-
+    The English sentence, its lookup key, changed, and Sphinx no longer uses the
+    old translation. Update the entry or delete it.
 ``missing catalog``
-    A page added without running ``make docs-translate`` has no catalog at all,
-    so the whole page is English in every language.
-
+    A page was added without running ``make docs-translate``.
 ``stale``
-    The commonest one, and the quietest: editing an English sentence without
-    running ``make docs-translate``. The ``msgid`` is the lookup key, so the
-    edited sentence no longer matches any entry and renders in English -- with
-    no ``fuzzy`` marker anywhere, because nothing re-merged the catalog. Caught
-    by comparing the freshly extracted ``.pot`` templates against the catalogs.
-
+    An English sentence was edited without running ``make docs-translate``.
+    Found by comparing the fresh ``.pot`` templates with the catalogs.
 ``block start``
-    Sphinx re-parses each ``msgstr``. One that opens with an unescaped block
-    marker -- ``1. ``, ``- ``, ``# ``, ``> `` -- parses as a list or a heading
-    instead of the inline text the source had, the structures no longer match,
-    and Sphinx drops the translation without a warning. A numbered heading is
-    the common case; escape the marker (``1\\. ``) to keep it.
-
+    A ``msgstr`` that opens with an unescaped ``1. ``, ``- ``, ``# `` or ``> ``
+    parses as a list or a heading, and Sphinx drops it. Escape the marker
+    (``1\\. ``).
 ``structure``
-    Markup that survives in English but not in the translation -- an emphasis
-    run that stopped being recognised next to CJK punctuation, a heading Sphinx
-    dropped because the translation re-parsed as a list, a link target someone
-    translated along with its label. The rendered structure diverges while the
-    build stays green, so compare the built trees directly.
-
+    Markup lost in translation: emphasis next to CJK punctuation, a dropped
+    heading, a translated link target. Found by comparing the built trees.
 ``search index``
-    Sphinx's Chinese search splits text into words with jieba. Without it the
-    zh_CN index holds only the Latin-script words, the build is clean, and the
-    Chinese site's search finds nothing for a Chinese query. conf.py refuses
-    that build; this confirms the index that was published has Chinese terms,
-    and that each language's search script binds a stemmer class it defines
-    (Sphinx 9.1 binds `ChineseStemmer`, which nothing defines, and the search
-    page then throws before it runs a query).
+    The zh_CN index holds Chinese terms, and each language's search script binds
+    a stemmer class it defines (Sphinx 9.1 binds one that nothing defines).
 
-**What fails and what warns.** A translation that renders wrong -- a block
-start, a structure mismatch, a broken search index -- fails on every page. A
-translation that is only *behind* its English -- fuzzy, stale or missing -- fails
-on the stable pages in :data:`STRICT_PAGES`, and is a warning elsewhere: those
-pages change with the code, the English fallback is correct, and a translator
-catches them up.
-
-Run it against the tree ``make docs`` produces::
+A translation that renders wrong fails on every page. One that is only behind
+its English fails on :data:`STRICT_PAGES` and is a warning elsewhere.
 
     python scripts/check_docs_translations.py docs/build/html docs/developer/locale \\
         --gettext-dir docs/gettext
@@ -73,18 +41,13 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-# A .po string literal, tolerating escaped quotes. Naive `"[^"]*"` splits an
-# entry that contains \" and silently mis-reads the rest of the file.
+# A .po string literal. `"[^"]*"` would split an entry that contains \".
 _PO_STRING = r'"(?:[^"\\]|\\.)*"'
 _PO_ENTRY = re.compile(rf"((?:#[^\n]*\n)*)msgid ((?:{_PO_STRING}\n)+)msgstr ((?:{_PO_STRING}\n)+)")
 
-# The rendered body, excluding the theme's chrome: the sidebar and footer carry
-# their own translated strings, and comparing them would report every page.
-#
-# Sliced by index rather than matched as a balanced element. A non-greedy
-# `<div itemprop="articleBody".*?</div>` stops at the first nested close, which
-# on these pages is a few hundred lines in — it silently compared about a
-# twelfth of each page and passed everything.
+# The rendered body, without the theme's own translated chrome. Sliced by index:
+# a non-greedy match stops at the first nested close, and once compared about a
+# twelfth of each page.
 _BODY_START = 'itemprop="articleBody"'
 _BODY_END = "<footer"
 
@@ -115,13 +78,10 @@ def _po_entries(text: str) -> list[tuple[str, str, str]]:
     return out
 
 
-# Built HTML that Sphinx generates rather than translates from a page, so it has
-# no catalog and no translated twin to compare against.
+# Pages Sphinx generates, which have no catalog.
 NON_PAGE_STEMS = {"genindex", "search", "py-modindex"}
 
-#: The pages whose translation must keep up with the English: the ones a
-#: newcomer reads first, which change rarely. Every other page's translation may
-#: trail its English, and the check reports that as a warning.
+#: The pages a newcomer reads first, whose translation must keep up.
 STRICT_PAGES = frozenset({"index", "development", "code-structure", "security", "contributing"})
 
 #: A problem tied to one page: ``(page stem, message)``.
@@ -149,8 +109,8 @@ def check_catalogs(locale_dir: Path) -> list[PageProblem]:
 def check_coverage(build_dir: Path, locale_dir: Path, languages: list[str]) -> list[PageProblem]:
     """Report pages a language has no catalog for, which render fully in English.
 
-    A language with no catalogs at all is reported against ``index``, which
-    makes it a failure: no page of that language is translated.
+    A language with no catalogs at all is reported against ``index``, a strict
+    page.
     """
     problems = []
     pages = {p.stem for p in build_dir.glob("*.html")} - NON_PAGE_STEMS
@@ -182,11 +142,9 @@ def check_block_starts(locale_dir: Path) -> list[str]:
         for _, msgid, msgstr in _po_entries(po.read_text(encoding="utf-8")):
             if not msgid or not msgstr:
                 continue
-            # No msgid exemption. A numbered heading's own msgid starts with
-            # `1. ` too -- gettext extracts the heading text verbatim -- and
-            # exempting it is exactly what lets the broken translation through.
-            # A genuine list contributes no marker to its msgid: gettext
-            # extracts the item's text, not the `- ` in front of it.
+            # Even when the msgid starts with `1. ` too, as a numbered heading's
+            # does: that is the broken case. A real list item's msgid has no
+            # marker.
             if _BLOCK_START.match(msgstr):
                 excerpt = " ".join(msgstr.split())[:60]
                 problems.append(
@@ -338,9 +296,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {args.locale_dir} does not exist", file=sys.stderr)
         return 2
 
-    # The languages the build actually published, which is what conf.py's
-    # DOCS_LANGUAGES produced. Taking them from the tree rather than from the
-    # environment keeps this honest about what was built.
+    # From the published tree, not the environment.
     languages = sorted(
         d.name
         for d in args.build_dir.iterdir()

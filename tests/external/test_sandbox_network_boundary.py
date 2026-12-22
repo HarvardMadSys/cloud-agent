@@ -1,39 +1,28 @@
 """The one sandbox network, on a real kernel with real traffic.
 
-Groups are built through the product path — ``ChatSandboxManager``, the host
-rule guard, real bridges, the guest check — and every claim is a packet:
+Groups are built through the product path, and every claim is a packet:
 
-* each refusal has a listening target, and a positive control from the host's
-  own namespace proves the target was there to refuse;
-* a restriction removed on purpose must be seen to open the path it guarded,
-  so a test that cannot tell open from closed fails instead of passing;
-* a live, two-way flow must stop when protection returns, while a control flow
-  beside it keeps going.
+* each refusal has a listening target, proven by a control from the host;
+* a restriction removed on purpose must open the path it guarded;
+* a live flow must stop when protection returns, while a control flow goes on.
 
-The private target is a routed network namespace behind a veth pair, not a
-Docker network: Docker's own inter-bridge isolation would refuse a sandbox's
-connection to another Docker network with or without these rules, and prove
-nothing about the lab LAN or a cloud metadata service, which only these rules
-stand in front of.
+The private target is a routed network namespace, not a Docker network, whose
+own inter-bridge isolation would refuse the connection without these rules.
 
-Opt-in twice — the ``external`` marker and ``CLOUD_AGENT_NETWORK_TEST=1`` —
-because it installs nftables tables on the Docker host (in a namespace of its
-own, removed afterwards) and runs a privileged helper for the routed target.
-Point it at an independent test machine, never at one serving a deployment.
+Opt-in twice, because it installs nftables tables on the Docker host and runs a
+privileged helper. Point it at an independent test machine, never at one serving
+a deployment.
 
     CLOUD_AGENT_NETWORK_TEST=1 uv run pytest -m external \\
         tests/external/test_sandbox_network_boundary.py
 
 ``CLOUD_AGENT_NETWORK_TEST_RUNTIME=io.containerd.kata.v2`` runs the sandboxes
-under Kata, which is the configuration the acceptance is about; plain runc
-evidence is not Kata evidence. ``CLOUD_AGENT_NETWORK_TEST_IMAGE`` names the
-sandbox image (default: a small image this module builds, with python3, curl
-and nft), ``CLOUD_AGENT_NETWORK_TEST_HELPER_IMAGE`` the image carrying ``nft``
-and ``ip`` for host-side helpers (default: the same), and
-``CLOUD_AGENT_NETWORK_TEST_DNS`` / ``_POOL`` / ``_ROUTED_NET`` override the
-resolver (default: the one Docker gives containers), the group pool
-(``10.243.0.0/16``) and the routed target's /30 (``10.97.254.0/30``). The
-public checks need the machine to reach the internet.
+under Kata; runc evidence is not Kata evidence. ``CLOUD_AGENT_NETWORK_TEST_IMAGE``
+names the sandbox image (default: a small one this module builds),
+``..._HELPER_IMAGE`` the one with ``nft`` and ``ip`` (default: the same), and
+``..._DNS`` / ``..._POOL`` / ``..._ROUTED_NET`` override the resolver, the group
+pool (``10.243.0.0/16``) and the routed target's /30 (``10.97.254.0/30``). The
+public checks need the internet.
 """
 
 from __future__ import annotations
@@ -128,9 +117,7 @@ for host, port, proto in json.loads(sys.argv[1]):
 print(json.dumps(verdicts))
 """
 
-# A two-way flow: one byte out and back every 100 ms, a line per tick. It
-# says "ready" once it has echoed ten in a row, so the caller changes the
-# rules while traffic is demonstrably flowing.
+# A two-way flow, a line per tick. "ready" once it has echoed ten in a row.
 FLOW = """
 import socket, sys, time
 conn = socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=4)
@@ -319,10 +306,9 @@ def lab():
             lab.containers.append(name)
         lab.relays = {"gateway": gateway, "mcp": mcp}
 
-        # The relays' own way out, as a stack's `<project>_internal` network is
-        # for its SSH tunnels. Named to sort after `freeinference-chat-net-*`,
-        # as that network does: at equal gateway priority Docker would then
-        # hand a relay's default route to the first group bridge it joined.
+        # The relays' own way out. Named to sort after
+        # `freeinference-chat-net-*`: at equal gateway priority Docker would
+        # otherwise route a relay through the first group bridge it joined.
         upstream = f"zz-{namespace}-upstream"
         _docker("network", "create", upstream)
         lab.networks.append(upstream)

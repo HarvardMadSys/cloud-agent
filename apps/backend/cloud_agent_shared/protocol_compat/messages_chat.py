@@ -1,11 +1,4 @@
-"""Anthropic Messages <-> OpenAI Chat Completions translator (reverse direction).
-
-Forward direction (OpenAI -> Anthropic) lives in serving/adapters/claude_format.py.
-This module handles the reverse direction needed when Anthropic-format requests
-arrive on the northbound surface and must be dispatched to OpenAI-style backends.
-
-Pure functions plus one stateful streaming translator. No I/O, no logging.
-"""
+"""Anthropic Messages requests and answers, as Chat Completions ones and back. No I/O."""
 
 from __future__ import annotations
 
@@ -18,26 +11,14 @@ from ._token_utils import extract_cache_tokens, usage_count
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-# ---------------------------------------------------------------------------
-# Request translation: Anthropic -> OpenAI
-# ---------------------------------------------------------------------------
-
 
 def anthropic_request_to_openai(
     body: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Translate an Anthropic Messages API request to OpenAI Chat Completions.
-
-    Returns:
-        (openai_messages, openai_params) where openai_params holds non-message
-        fields like max_tokens, temperature, tools, etc.
-    """
-    # An inline `role: "system"` message goes wherever normalize_inline_system
-    # puts it, so this path and the native passthrough place it the same way.
+    """Return a Messages request's chat messages, and its other fields as chat parameters."""
     body = normalize_inline_system(body)
     messages: list[dict[str, Any]] = []
 
-    # System prompt -> system message prepended.
     if system_text := _flatten_system(body.get("system")):
         messages.append({"role": "system", "content": system_text})
 
@@ -45,46 +26,17 @@ def anthropic_request_to_openai(
         if isinstance(msg, dict):
             messages.extend(_translate_message(msg))
 
-    params = _translate_params(body)
-    return messages, params
+    return messages, _translate_params(body)
 
 
 def normalize_inline_system(body: dict[str, Any]) -> dict[str, Any]:
     """Move every ``role: "system"`` message out of ``messages``.
 
-    Clients do put system messages inside ``messages``, even though the
-    Anthropic surface reserves a top-level field for them: Claude Code sends its
-    agent-type listing that way, and some sessions add one on every turn (a
-    remaining-token budget, an environment update). Left in place, every
-    destination breaks:
-
-    - a native Anthropic upstream is forwarded the body unchanged, and rejects
-      an inline system message outright — the role is not in its schema;
-    - an OpenAI-style upstream gets a translated body whose system message
-      sits after a user message, which strict providers refuse with
-      "System message must be at the beginning".
-
-    Where each one goes depends on what precedes it:
-
-    - before the first conversation message, it joins the top-level ``system``
-      field. Nothing has been said yet, so this moves nothing out of order;
-    - later on, it becomes a ``<system-reminder>`` text block in a neighbouring
-      user message: appended to the one just before it, or else put at the head
-      of the one just after it, behind its ``tool_result`` blocks, which must
-      come first. With no user message on either side, it becomes one.
-
-    A later one must not join the ``system`` field. Clients append these at the
-    end of the conversation, and hoisting turns that append into an insertion
-    just ahead of the first message: every turn then misses the upstream's
-    prefix cache for the entire conversation, re-prefilling hundreds of
-    thousands of tokens to add a few dozen. Kept beside the turn it was sent
-    with, it stays where the client put it and the prompt stays append-only. Its
-    block keeps its other keys, so a client's ``cache_control`` breakpoint keeps
-    marking the end of the conversation.
-
-    Normalizing once here means neither route has to know about it. Returns the
-    body unchanged (same object) when there is nothing to move, so the common
-    case costs one scan and no copy.
+    Clients send them there although the format reserves a top-level field, and
+    strict providers refuse one after a user message. Before the first message
+    it joins ``system``. A later one becomes a ``<system-reminder>`` block in the
+    user message beside it, or in one of its own: hoisted, it would change the
+    start of the prompt and miss the prefix cache for the whole conversation.
     """
     messages = body.get("messages")
     if not isinstance(messages, list) or not any(_is_system_message(m) for m in messages):
@@ -104,17 +56,11 @@ def normalize_inline_system(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _split_inline_system(messages: list[Any]) -> tuple[list[dict[str, Any]], list[Any]]:
-    """The leading system blocks to hoist, and the messages with later ones as reminders.
-
-    Cloud Agent: the loop of ``normalize_inline_system``, split out unchanged
-    in behavior.
-    """
+    """The leading system blocks to hoist, and the messages with later ones as reminders."""
     hoisted: list[dict[str, Any]] = []
     kept: list[Any] = []
     pending: list[dict[str, Any]] = []
-    # Index in `kept` of the latest message. A non-dict entry is kept as it was
-    # sent but is no message: the translator skips it, so it neither ends the
-    # leading run nor stands between a system message and its user turn.
+    # The latest message in `kept`; a non-dict entry is no message.
     previous = -1
     for message in messages:
         if not isinstance(message, dict):
@@ -149,12 +95,7 @@ def _is_system_message(message: Any) -> bool:
 
 
 def _system_text_blocks(content: Any) -> list[dict[str, Any]]:
-    """Return a system message's non-empty text as text blocks.
-
-    Only text survives: an image in a system message has nowhere to go in
-    either destination's system field. Empty text is dropped too, since
-    Anthropic rejects an empty text block.
-    """
+    """A system message's non-empty text blocks; nothing else has a place in a system field."""
     if isinstance(content, str):
         return [{"type": "text", "text": content}] if content else []
     if isinstance(content, list):
@@ -173,10 +114,8 @@ def _with_reminders(
 ) -> dict[str, Any]:
     """Return a copy of user ``message`` carrying ``reminders``.
 
-    At the end, or else ahead of its content but after any leading
-    ``tool_result`` blocks: Anthropic requires those to open the message that
-    answers a ``tool_use``, and the OpenAI translation emits them as ``tool``
-    messages that must directly follow the assistant's ``tool_calls``.
+    When not at the end, they go after any leading ``tool_result`` blocks, whose
+    ``tool`` messages must directly follow the assistant's ``tool_calls``.
     """
     content = message.get("content")
     if isinstance(content, str):
@@ -215,12 +154,10 @@ def _flatten_system(system: Any) -> str | None:
 
 
 def _normalize_tool_input(raw: Any) -> dict[str, Any]:
-    """Return an object suitable for OpenAI function-call arguments.
+    """The input as an object, or an empty one.
 
-    Anthropic requires ``tool_use.input`` to be an object, but clients can echo
-    a raw string after an upstream streaming parser emits malformed partial
-    JSON. Recover a JSON-encoded object when possible; otherwise use an empty
-    object so one poisoned historical tool call cannot wedge every later turn.
+    Clients can echo a malformed raw string, and one poisoned historical call
+    must not wedge every later turn.
     """
     if isinstance(raw, dict):
         return raw
@@ -235,11 +172,7 @@ def _normalize_tool_input(raw: Any) -> dict[str, Any]:
 
 
 def _translate_message(msg: dict[str, Any]) -> list[dict[str, Any]]:
-    """Translate a single Anthropic message.
-
-    May produce multiple OpenAI messages (tool_result blocks become separate
-    role:"tool" messages).
-    """
+    """One Anthropic message as chat messages, each ``tool_result`` as a ``tool`` one."""
     role = msg.get("role")
     content = msg.get("content")
 
@@ -249,8 +182,6 @@ def _translate_message(msg: dict[str, Any]) -> list[dict[str, Any]]:
     if not isinstance(content, list):
         return [{"role": role, "content": ""}]
 
-    # Bucket blocks: text/image -> content parts, tool_use -> tool_calls,
-    # tool_result -> separate role:"tool" messages.
     text_parts: list[dict[str, Any]] = []
     tool_calls: list[dict[str, Any]] = []
     tool_results: list[dict[str, Any]] = []
@@ -259,28 +190,15 @@ def _translate_message(msg: dict[str, Any]) -> list[dict[str, Any]]:
     for block in content:
         _bucket_block(block, text_parts, tool_calls, tool_results, text_only_buffer)
 
-    out: list[dict[str, Any]] = []
-
-    # tool_result blocks become standalone tool-role messages. OpenAI requires
-    # each tool message to directly follow the assistant tool_calls message it
-    # answers, so they must precede any user text in this same turn. Claude Code
-    # routinely appends <system-reminder> text blocks alongside tool results, so
-    # emitting the text first would produce assistant(tool_calls) -> user(text)
-    # -> tool(...), which strict upstreams reject.
-    out.extend(tool_results)
-
-    # Build the primary translated message (text + image parts + tool_calls).
+    # Tool messages must directly follow the assistant's tool_calls, so they go
+    # before any text of the same turn, such as a <system-reminder>.
+    out = tool_results
     has_image = any(p.get("type") == "image_url" for p in text_parts)
     if text_parts or tool_calls:
         primary: dict[str, Any] = {"role": role}
         if has_image:
             primary["content"] = text_parts
         else:
-            # Join separate text blocks with blank lines (matching
-            # _flatten_system) so block boundaries survive instead of fusing the
-            # user's text onto a trailing <system-reminder>. Fall back to None
-            # only when there were no text blocks at all: an all-empty buffer
-            # keeps content="" (a valid message), never None without tool_calls.
             joined = "\n\n".join(t for t in text_only_buffer if t)
             primary["content"] = joined if text_only_buffer else None
         if tool_calls:
@@ -297,23 +215,12 @@ def _bucket_block(
     tool_results: list[dict[str, Any]],
     text_only_buffer: list[str],
 ) -> None:
-    """Sort one Anthropic content block into its chat bucket.
-
-    Cloud Agent: the loop body of ``_translate_message``, split out unchanged
-    in behavior. ``gate.py`` refuses block types this ignores, except
-    thinking blocks, which Chat Completions cannot carry.
-    """
+    """Sort one content block into its chat bucket; ``gate.py`` refused what this ignores."""
     if isinstance(block, str):
-        # `content: ["hi"]` is not the documented Anthropic shape, but
-        # clients send it and the intent is unambiguous. Treating it as a
-        # text block beats 500ing on a request we can obviously satisfy.
         text_parts.append({"type": "text", "text": block})
         text_only_buffer.append(block)
         return
     if not isinstance(block, dict):
-        # Anything else (number, null, nested list) carries no content we
-        # could translate; dropping it degrades one block instead of the
-        # whole conversation. `_flatten_system` already works this way.
         return
     btype = block.get("type")
 
@@ -342,24 +249,20 @@ def _bucket_block(
         content = block.get("content")
         result_text = _flatten_tool_result_content(content)
         if block.get("is_error"):
-            # OpenAI tool messages have no error flag; prepend a marker so
-            # the model can distinguish a failed tool call from a successful
-            # one instead of treating raw stderr as a valid result.
+            # OpenAI tool messages have no error flag.
             result_text = f"[tool error]\n{result_text}" if result_text else "[tool error]"
         images = _tool_result_images(content)
         tool_results.append(
             {
                 "role": "tool",
                 "tool_call_id": block.get("tool_use_id", ""),
-                # Cloud Agent: images ride as parts, which ``tool_images``
-                # moves to the user message after this turn's tool messages.
+                # ``tool_images`` moves the parts to the user message after the
+                # tool messages.
                 "content": [{"type": "text", "text": result_text}, *images]
                 if images
                 else result_text,
             }
         )
-
-    # Unknown blocks ignored.
 
 
 def _image_block_to_url(source: dict[str, Any]) -> str | None:
@@ -374,11 +277,7 @@ def _image_block_to_url(source: dict[str, Any]) -> str | None:
 
 
 def _tool_result_images(content: Any) -> list[dict[str, Any]]:
-    """The tool result's image blocks as chat image parts, in order.
-
-    Cloud Agent: new. The upstream kernel replaced them with ``[image]``; the
-    images are kept and carried by ``tool_images.move_tool_images``.
-    """
+    """The tool result's image blocks as chat image parts, in order."""
     if not isinstance(content, list):
         return []
     parts: list[dict[str, Any]] = []
@@ -391,13 +290,7 @@ def _tool_result_images(content: Any) -> list[dict[str, Any]]:
 
 
 def _flatten_tool_result_content(content: Any) -> str:
-    """Flatten Anthropic tool_result content's text to a string.
-
-    Anthropic tool_result content can be a string or list of blocks; OpenAI tool
-    messages take a string. Text blocks are joined with newlines. Image blocks
-    are not text: Cloud Agent carries them separately (``_tool_result_images``)
-    instead of the upstream kernel's ``[image]`` placeholder.
-    """
+    """The text of an Anthropic ``tool_result``, joined with newlines."""
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -416,8 +309,6 @@ def _flatten_tool_result_content(content: Any) -> str:
 
 def _translate_params(body: dict[str, Any]) -> dict[str, Any]:
     params: dict[str, Any] = {}
-    # A null field is an unset one, as on the chat surface: passed on as None,
-    # the adapter's clamps raise TypeError before any upstream call.
     if body.get("max_tokens") is not None:
         params["max_tokens"] = body["max_tokens"]
     if body.get("temperature") is not None:
@@ -434,17 +325,6 @@ def _translate_params(body: dict[str, Any]) -> dict[str, Any]:
         tc = _translate_tool_choice(body["tool_choice"])
         if tc is not None:
             params["tool_choice"] = tc
-    metadata = body.get("metadata") or {}
-    user_id = metadata.get("user_id")
-    if user_id:
-        params["user"] = user_id
-    if "reasoning_effort" in body:
-        # Written by the Anthropic router from `output_config.effort`, already
-        # checked against the resolved model's declared domain. Transport only:
-        # the policy lives at the call site that knows which model was picked,
-        # and the adapter still gates on `supported_params` on the way out.
-        params["reasoning_effort"] = body["reasoning_effort"]
-    # thinking and other Anthropic-only top-level fields are silently dropped.
     return params
 
 
@@ -473,10 +353,6 @@ def _translate_tool(tool: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
-# Response translation: OpenAI -> Anthropic
-# ---------------------------------------------------------------------------
-
 _FINISH_REASON_MAP = {
     "stop": "end_turn",
     "length": "max_tokens",
@@ -486,14 +362,7 @@ _FINISH_REASON_MAP = {
 
 
 def _parse_tool_arguments(raw: Any) -> dict[str, Any]:
-    """Parse an OpenAI tool_call ``arguments`` field into an Anthropic input dict.
-
-    ``arguments`` is a JSON *string* per the OpenAI spec, but some vLLM/Ollama/GLM
-    deployments return an already-decoded object. Accept both: pass a dict
-    through unchanged (previously it was silently replaced with ``{}``), and
-    json-decode a string, falling back to ``{}`` only on genuinely malformed
-    input.
-    """
+    """A tool call's ``arguments`` as an object; some deployments return one already decoded."""
     if isinstance(raw, dict):
         return raw
     try:
@@ -509,10 +378,7 @@ def openai_response_to_anthropic(resp: dict[str, Any], *, model: str) -> dict[st
     message = choice.get("message") or {}
     content_blocks: list[dict[str, Any]] = []
 
-    # Reasoning models expose chain-of-thought on ``reasoning_content``. Surface
-    # it as a thinking block (before the answer) so it isn't silently dropped --
-    # otherwise a response truncated during thinking yields an empty content
-    # array even though the provider produced (and billed) reasoning output.
+    # Without it, an answer cut short while thinking would be empty.
     reasoning = message.get("reasoning_content")
     if reasoning:
         content_blocks.append({"type": "thinking", "thinking": reasoning, "signature": ""})
@@ -534,11 +400,8 @@ def openai_response_to_anthropic(resp: dict[str, Any], *, model: str) -> dict[st
 
     finish = choice.get("finish_reason") or "stop"
     stop_reason = _FINISH_REASON_MAP.get(finish, "end_turn")
-    # Some providers return tool_calls with finish_reason "stop" (the streaming
-    # path defends against this too). If tool_use blocks are present but the
-    # finish mapped to a plain end_turn, force "tool_use" so the client runs the
-    # tools. A "length"/max_tokens finish is left intact -- a tool call
-    # truncated at max_tokens must stay max_tokens, not look complete.
+    # Some providers finish a tool call with "stop". One truncated at max_tokens
+    # stays max_tokens, so it does not look complete.
     if stop_reason == "end_turn" and any(b.get("type") == "tool_use" for b in content_blocks):
         stop_reason = "tool_use"
 
@@ -553,9 +416,8 @@ def openai_response_to_anthropic(resp: dict[str, Any], *, model: str) -> dict[st
     usage_in = resp.get("usage") or {}
     cache_read, cache_write = extract_cache_tokens(usage_in)
     prompt_tokens = int(usage_in.get("prompt_tokens", 0) or 0)
-    # OpenAI prompt_tokens is cache-inclusive; Anthropic input_tokens is the
-    # non-cached remainder. Subtract cache subset and clamp to >= 0 so the
-    # translated shape stays disjoint when the upstream usage is inconsistent.
+    # OpenAI's prompt_tokens includes cached tokens; Anthropic's input_tokens
+    # does not.
     input_tokens = max(0, prompt_tokens - (cache_read or 0) - (cache_write or 0))
     anthropic_usage: dict[str, int] = {
         "input_tokens": input_tokens,
@@ -578,56 +440,26 @@ def openai_response_to_anthropic(resp: dict[str, Any], *, model: str) -> dict[st
     }
 
 
-# ---------------------------------------------------------------------------
-# Streaming translation: OpenAI SSE -> Anthropic SSE
-# ---------------------------------------------------------------------------
-
-
 class OpenAIToAnthropicStreamTranslator:
-    """Stateful translator: feed OpenAI SSE chunks, emit Anthropic SSE bytes.
+    """Feed OpenAI SSE chunks, read Anthropic SSE frames, then :meth:`finalize`.
 
-    OpenAI emits per-chunk JSON deltas. Anthropic emits a richer event sequence:
-    message_start -> content_block_start -> content_block_delta...
-    -> content_block_stop -> ... -> message_delta -> message_stop.
-
-    Caller pattern:
-        t = OpenAIToAnthropicStreamTranslator(model="m")
-        async for chunk in upstream_openai_stream:
-            for ant in t.feed(chunk):
-                yield ant
-        for ant in t.finalize():
-            yield ant
-
-    ``input_tokens_estimate`` seeds message_start.usage.input_tokens. OpenAI
-    streams report prompt tokens only in the final chunk, so message_start would
-    otherwise carry 0 -- but Anthropic clients read input usage from
-    message_start, where a 0 breaks their context/cost accounting. The estimate
-    is corrected to the exact value in the terminal message_delta once the
-    upstream reports it.
+    OpenAI reports usage only in its last chunk, so ``message_start`` carries
+    zeros and the terminal ``message_delta`` the real counts.
     """
 
-    def __init__(self, *, model: str, input_tokens_estimate: int = 0) -> None:
+    def __init__(self, *, model: str) -> None:
         self.model = model
         self._message_id = f"msg_{uuid.uuid4().hex[:24]}"
         self._started = False
         self._closed = False
         self._current_thinking_index: int | None = None
         self._current_text_index: int | None = None
-        self._tool_blocks: dict[
-            int, dict[str, Any]
-        ] = {}  # openai-tool-index -> {anthropic_index, name, id}
+        #: The open tool blocks' Anthropic index, by OpenAI tool index.
+        self._tool_blocks: dict[int, int] = {}
         self._next_index = 0
         self._finish_reason: str | None = None
-        self._usage: dict[str, int] = {
-            "input_tokens": max(0, int(input_tokens_estimate)),
-            "output_tokens": 0,
-        }
+        self._usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0}
         self._buffer = b""
-
-    @property
-    def usage(self) -> dict[str, int]:
-        """Return a copy of current usage counters."""
-        return dict(self._usage)
 
     def feed(self, chunk: bytes) -> Iterator[bytes]:
         """Consume one OpenAI SSE chunk and yield zero or more Anthropic SSE frames."""
@@ -637,49 +469,23 @@ class OpenAIToAnthropicStreamTranslator:
             yield from self._handle_frame(frame)
 
     def finalize(self) -> Iterator[bytes]:
-        """Flush any buffered state and emit the terminal message_delta / message_stop events."""
+        """Close what is open and emit the terminal message_delta and message_stop."""
         if self._closed:
             return
         if not self._started:
             yield from self._emit_message_start()
-        # Close any open content block.
-        yield from self._close_thinking()
-        if self._current_text_index is not None:
-            yield self._sse(
-                "content_block_stop",
-                {"type": "content_block_stop", "index": self._current_text_index},
-            )
-            self._current_text_index = None
-        for tb in list(self._tool_blocks.values()):
-            yield self._sse(
-                "content_block_stop", {"type": "content_block_stop", "index": tb["anthropic_index"]}
-            )
-        self._tool_blocks.clear()
-        # Emit message_delta with stop_reason + final usage. input_tokens are
-        # unknown when message_start is emitted (upstream reports usage only in
-        # its final chunk), so message_start carries 0; the client picks up the
-        # real input/cache counts from this terminal message_delta.usage.
+        yield from self._close_blocks()
         stop_reason = _FINISH_REASON_MAP.get(self._finish_reason or "stop", "end_turn")
-        delta_usage: dict[str, int] = {
-            "input_tokens": self._usage.get("input_tokens", 0),
-            "output_tokens": self._usage["output_tokens"],
-        }
-        if "cache_read_input_tokens" in self._usage:
-            delta_usage["cache_read_input_tokens"] = self._usage["cache_read_input_tokens"]
-        if "cache_creation_input_tokens" in self._usage:
-            delta_usage["cache_creation_input_tokens"] = self._usage["cache_creation_input_tokens"]
         yield self._sse(
             "message_delta",
             {
                 "type": "message_delta",
                 "delta": {"stop_reason": stop_reason, "stop_sequence": None},
-                "usage": delta_usage,
+                "usage": dict(self._usage),
             },
         )
         yield self._sse("message_stop", {"type": "message_stop"})
         self._closed = True
-
-    # -- internals --
 
     def _handle_frame(self, frame: bytes) -> Iterator[bytes]:
         for line in frame.split(b"\n"):
@@ -699,9 +505,6 @@ class OpenAIToAnthropicStreamTranslator:
         if usage:
             cache_read, cache_write = extract_cache_tokens(usage)
             prompt_tokens = usage_count(usage.get("prompt_tokens"), field="prompt_tokens")
-            # OpenAI prompt_tokens is cache-inclusive; Anthropic input_tokens
-            # is the non-cached remainder. Clamp to >= 0 if upstream usage is
-            # inconsistent.
             input_tokens = max(0, prompt_tokens - (cache_read or 0) - (cache_write or 0))
             if "prompt_tokens" in usage:
                 self._usage["input_tokens"] = input_tokens
@@ -723,11 +526,6 @@ class OpenAIToAnthropicStreamTranslator:
         if not self._started:
             yield from self._emit_message_start()
 
-        # Reasoning/thinking deltas (DeepSeek-R1, Zhipu, ...) arrive on their own
-        # field. Emit them as thinking-block frames: this both preserves the
-        # chain-of-thought for the client and keeps the stream producing bytes
-        # during a long reasoning phase, so the router's idle watchdog doesn't
-        # abort a healthy upstream that hasn't emitted visible text yet.
         reasoning = (
             delta.get("reasoning_content") or delta.get("reasoning") or delta.get("thinking")
         )
@@ -744,6 +542,30 @@ class OpenAIToAnthropicStreamTranslator:
         fr = choice.get("finish_reason")
         if fr:
             self._finish_reason = fr
+
+    def _start_block(self, index: int, block: dict[str, Any]) -> bytes:
+        payload = {"type": "content_block_start", "index": index, "content_block": block}
+        return self._sse("content_block_start", payload)
+
+    def _delta(self, index: int, delta: dict[str, Any]) -> bytes:
+        payload = {"type": "content_block_delta", "index": index, "delta": delta}
+        return self._sse("content_block_delta", payload)
+
+    def _close_blocks(self, *, tools: bool = True) -> Iterator[bytes]:
+        """Close the open thinking and text blocks; tool blocks may stay open together."""
+        indexes = [self._current_thinking_index, self._current_text_index]
+        self._current_thinking_index = self._current_text_index = None
+        if tools:
+            indexes += self._tool_blocks.values()
+            self._tool_blocks.clear()
+        for index in indexes:
+            if index is not None:
+                payload = {"type": "content_block_stop", "index": index}
+                yield self._sse("content_block_stop", payload)
+
+    def _take_index(self) -> int:
+        self._next_index += 1
+        return self._next_index - 1
 
     def _emit_message_start(self) -> Iterator[bytes]:
         self._started = True
@@ -766,139 +588,46 @@ class OpenAIToAnthropicStreamTranslator:
 
     def _emit_thinking(self, text: str) -> Iterator[bytes]:
         if self._current_thinking_index is None:
-            # Anthropic SSE allows one open block at a time. Reasoning usually
-            # precedes visible output, but with interleaved thinking it can
-            # follow text or a tool call, so close any open block first.
-            if self._current_text_index is not None:
-                yield self._sse(
-                    "content_block_stop",
-                    {"type": "content_block_stop", "index": self._current_text_index},
-                )
-                self._current_text_index = None
-            for tb in list(self._tool_blocks.values()):
-                yield self._sse(
-                    "content_block_stop",
-                    {"type": "content_block_stop", "index": tb["anthropic_index"]},
-                )
-            self._tool_blocks.clear()
-            self._current_thinking_index = self._next_index
-            self._next_index += 1
-            yield self._sse(
-                "content_block_start",
-                {
-                    "type": "content_block_start",
-                    "index": self._current_thinking_index,
-                    "content_block": {"type": "thinking", "thinking": "", "signature": ""},
-                },
+            yield from self._close_blocks()
+            self._current_thinking_index = self._take_index()
+            yield self._start_block(
+                self._current_thinking_index,
+                {"type": "thinking", "thinking": "", "signature": ""},
             )
-        yield self._sse(
-            "content_block_delta",
-            {
-                "type": "content_block_delta",
-                "index": self._current_thinking_index,
-                "delta": {"type": "thinking_delta", "thinking": text},
-            },
+        yield self._delta(
+            self._current_thinking_index, {"type": "thinking_delta", "thinking": text}
         )
-
-    def _close_thinking(self) -> Iterator[bytes]:
-        if self._current_thinking_index is not None:
-            yield self._sse(
-                "content_block_stop",
-                {"type": "content_block_stop", "index": self._current_thinking_index},
-            )
-            self._current_thinking_index = None
 
     def _emit_text(self, text: str) -> Iterator[bytes]:
         if self._current_text_index is None:
-            # A thinking block precedes visible text; close it first. Anthropic
-            # SSE requires exactly one open content block at a time.
-            yield from self._close_thinking()
-            # Close any open tool blocks first (Anthropic SSE requires one block at a time).
-            for tb in list(self._tool_blocks.values()):
-                yield self._sse(
-                    "content_block_stop",
-                    {"type": "content_block_stop", "index": tb["anthropic_index"]},
-                )
-            self._tool_blocks.clear()
-            self._current_text_index = self._next_index
-            self._next_index += 1
-            yield self._sse(
-                "content_block_start",
-                {
-                    "type": "content_block_start",
-                    "index": self._current_text_index,
-                    "content_block": {"type": "text", "text": ""},
-                },
-            )
-        yield self._sse(
-            "content_block_delta",
-            {
-                "type": "content_block_delta",
-                "index": self._current_text_index,
-                "delta": {"type": "text_delta", "text": text},
-            },
-        )
+            yield from self._close_blocks()
+            self._current_text_index = self._take_index()
+            yield self._start_block(self._current_text_index, {"type": "text", "text": ""})
+        yield self._delta(self._current_text_index, {"type": "text_delta", "text": text})
 
     def _emit_tool_call_delta(self, tc: dict[str, Any]) -> Iterator[bytes]:
         idx = tc.get("index", 0)
         fn = tc.get("function") or {}
-        # Close thinking/text blocks if open before opening a tool block
-        # (matches Anthropic ordering convention).
         if idx not in self._tool_blocks:
-            yield from self._close_thinking()
-            if self._current_text_index is not None:
-                yield self._sse(
-                    "content_block_stop",
-                    {"type": "content_block_stop", "index": self._current_text_index},
-                )
-                self._current_text_index = None
-
-        if idx not in self._tool_blocks:
-            anthropic_index = self._next_index
-            self._next_index += 1
-            self._tool_blocks[idx] = {
-                "anthropic_index": anthropic_index,
-                "id": tc.get("id", ""),
-                "name": fn.get("name", ""),
-            }
-            yield self._sse(
-                "content_block_start",
+            yield from self._close_blocks(tools=False)
+            self._tool_blocks[idx] = self._take_index()
+            yield self._start_block(
+                self._tool_blocks[idx],
                 {
-                    "type": "content_block_start",
-                    "index": anthropic_index,
-                    "content_block": {
-                        "type": "tool_use",
-                        "id": tc.get("id", ""),
-                        "name": fn.get("name", ""),
-                        "input": {},
-                    },
+                    "type": "tool_use",
+                    "id": tc.get("id", ""),
+                    "name": fn.get("name", ""),
+                    "input": {},
                 },
             )
-
-        anthropic_index = self._tool_blocks[idx]["anthropic_index"]
         partial = fn.get("arguments")
-        # partial_json must be a JSON *string* fragment. Most providers stream
-        # string fragments; some send the whole arguments object as a dict in one
-        # delta -- serialize that to a string so the client's SSE parser doesn't
-        # receive a partial_json that is an object.
+        # Some providers send the whole arguments object in one delta.
         if isinstance(partial, dict):
             partial = json.dumps(partial)
-        elif partial is not None and not isinstance(partial, str):
-            partial = None
-        if partial:
-            yield self._sse(
-                "content_block_delta",
-                {
-                    "type": "content_block_delta",
-                    "index": anthropic_index,
-                    "delta": {"type": "input_json_delta", "partial_json": partial},
-                },
+        if partial and isinstance(partial, str):
+            yield self._delta(
+                self._tool_blocks[idx], {"type": "input_json_delta", "partial_json": partial}
             )
 
     def _sse(self, event: str, payload: dict[str, Any]) -> bytes:
         return f"event: {event}\ndata: {json.dumps(payload)}\n\n".encode()
-
-
-# ---------------------------------------------------------------------------
-# Anthropic-native SSE usage extraction (moved from anthropic_proxy.py)
-# ---------------------------------------------------------------------------

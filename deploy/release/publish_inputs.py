@@ -1,23 +1,15 @@
 """Between the cells that push images and the manifest that names them.
 
-Five jobs each push one image and come back with a digest and a label map. The
-manifest generator (`release_manifest.py`) wants one document — the commit,
-every artifact, the sandbox's labels — and refuses an incomplete one. This
-module is the seam between the two, in three pieces the workflow calls in turn:
+* `record` writes what one cell pushed, and refuses a record that contradicts
+  its cell: its registry, digest, platform, or role and revision labels.
+* `assemble` turns the records into `release_manifest.py`'s `inputs.json`, and
+  refuses a set that is not the release: a missing cell, a stray file, another
+  commit.
+* `notes` renders the manifest for the release page, led by the sha256 a
+  distribution pins.
 
-* `record` writes what one cell knows, and refuses to write a record that
-  contradicts the cell it came from: an image that is not a digest under this
-  organization's registry, a platform other than the one the role is built on,
-  a role or revision label that does not match.
-* `assemble` turns the records into the generator's `inputs.json`, and refuses a
-  set that is not the release: a cell missing, a stray file, a record from
-  another commit. The generator checks the shape again on its own terms; the
-  checks here are the ones only the cells' point of view can make.
-* `notes` renders the manifest for the release page, with the one number a
-  distribution pins — the sha256 of the manifest's bytes — at the top.
-
-Records are files rather than job outputs because five cells of one matrix
-share one output namespace, and the last writer wins silently.
+Records are files, not job outputs, because a matrix's cells share one output
+namespace and the last writer silently wins.
 """
 
 from __future__ import annotations
@@ -39,8 +31,7 @@ else:  # direct execution from the release directory
 if TYPE_CHECKING:  # pragma: no cover - annotations only, and they are strings
     from collections.abc import Mapping, Sequence
 
-#: The labels a record is checked against. The same three the smoke asserts on
-#: the image before it is pushed, and the resolver checks in the registry.
+#: The labels a record is checked against.
 ROLE_LABEL = "io.hybridinference.artifact.role"
 BASE_PATH_LABEL = "io.hybridinference.artifact.base_path"
 REVISION_LABEL = "org.opencontainers.image.revision"
@@ -63,11 +54,7 @@ class Cell:
 
 
 def expected_cells() -> dict[str, Cell]:
-    """The cells a release is assembled from, by name.
-
-    Artifact identity comes from the catalog. Behavior stays independent in
-    `smoke.py`, whose coverage test refuses a catalog key without a real check.
-    """
+    """The cells a release is assembled from, by name."""
     return {
         entry.name: Cell(entry.role, entry.variant, entry.base_path, entry.platform)
         for entry in artifact_catalog.artifacts()
@@ -75,8 +62,7 @@ def expected_cells() -> dict[str, Cell]:
 
 
 def _image_pattern() -> re.Pattern[str]:
-    # The published schema's own rule, so a record this module accepts is one
-    # the manifest can carry.
+    # The published schema's own rule.
     return re.compile(rm.load_schema()["$defs"]["artifact"]["properties"]["image"]["pattern"])
 
 
@@ -151,9 +137,7 @@ def record(
 def read_cells(directory: Path) -> dict[str, dict[str, Any]]:
     """Every record in `directory`, keyed by cell name.
 
-    A file is named for its cell, and the record inside has to agree: a file
-    copied under another name would otherwise stand in for a cell that never
-    ran.
+    The record must name the cell its file is named for.
     """
     files = sorted(directory.glob("*.json"))
     if not files:

@@ -1,14 +1,6 @@
 """The image job builds every artifact, starts it where it runs, and cannot publish.
 
-One job does both halves, and it is the only place in this repository where a
-container from a pull request is started. Two properties therefore matter beyond
-coverage: that nothing in it can push, and that its matrix covers exactly the
-artifacts a release carries — a missing cell is an image that reaches production
-having never been run, which is the failure this job exists to prevent rather
-than to embody.
-
-The checks themselves are not asserted here; `test_artifact_smoke.py` covers the
-table, and the job is only the wiring that runs it.
+The checks themselves are covered by `test_artifact_smoke.py`.
 """
 
 from __future__ import annotations
@@ -74,12 +66,7 @@ def test_every_artifact_a_release_carries_is_built_and_started_once() -> None:
 
 
 def test_each_cell_runs_on_its_own_architecture() -> None:
-    """The pool label and the declared architecture have to be the same machine.
-
-    A cell that declares arm64 and queues on the x64 pool builds the wrong image
-    and passes, which is worse than failing: the verification would be about an
-    architecture the artifact is never deployed on.
-    """
+    """The pool label and the declared architecture have to be the same machine."""
     pools = {
         "linux/arm64": ("arm64", {"ARM64", "ubuntu-24.04-arm"}),
         "linux/amd64": ("amd64", {"X64", "ubuntu-24.04"}),
@@ -94,13 +81,7 @@ def test_each_cell_runs_on_its_own_architecture() -> None:
 
 
 def test_nothing_in_ci_publishes() -> None:
-    """A pull request must not be able to reach a registry, however it changes the file.
-
-    `push: true` anywhere in CI is the whole risk: the job that builds on a pull
-    request runs that pull request's Dockerfiles with whatever credentials the
-    workflow holds. The publication workflow is a separate file with its own
-    trigger, and this is what keeps the two from drifting into one.
-    """
+    """A pull request must not be able to reach a registry, however it changes the file."""
     text = CI.read_text()
     assert "push: true" not in text
     assert "push: false" in text
@@ -123,7 +104,7 @@ def test_the_start_check_runs_the_image_this_job_built() -> None:
 PARITY = "tests/external/test_resident_mcp_parity.py"
 
 # Copied verbatim from `artifacts` into `mcp`, so Kilo's cases run on the image
-# the sandbox cell builds and starts, built and freed the same way.
+# the sandbox cell builds and starts.
 SHARED_MCP_STEPS = (
     "Free unused SDKs on the hosted sandbox runner",
     "Reuse this runner's builder, or make one",
@@ -151,11 +132,8 @@ SANDBOX_CELL_SELECTION = "not kilo]"
 def test_every_event_gives_kilo_its_own_vms() -> None:
     """Every event runs all fifteen cases: twelve in the sandbox cell, Kilo's apart.
 
-    Each Kilo case needs most of the test's 180s turn timeout on a hosted VM by
-    itself, and beside another one it runs past it — the cause of most hosted
-    failures of this suite. Three cases of any other runtime take 20-40s
-    together. The sandbox cell runs on a hosted VM for every event, so every
-    event runs the other twelve there and each Kilo case on a VM of its own.
+    Each Kilo case needs most of the test's 180s turn timeout by itself, and
+    beside another one it runs past it.
     """
     jobs = workflow()["jobs"]
     in_cell = step("All five CLIs retain MCP")
@@ -172,11 +150,7 @@ def test_every_event_gives_kilo_its_own_vms() -> None:
 
 
 def _selects(expression: str, case: str) -> bool:
-    """`-k` for the two shapes used here: `<id fragment>` and `not <id fragment>`.
-
-    Each fragment ends in `]`, which only an item name can contain, so a
-    substring of the collected id is exactly what `-k` matches.
-    """
+    """`-k` for the two shapes used here: `<id fragment>` and `not <id fragment>`."""
     negated = expression.startswith("not ")
     fragment = expression.removeprefix("not ").lower()
     return (fragment in case.lower()) != negated
@@ -185,9 +159,8 @@ def _selects(expression: str, case: str) -> bool:
 def test_the_mcp_cells_partition_the_parity_suite() -> None:
     """Every case runs exactly once, on every event.
 
-    Collected from the real test file, so a runtime or policy added to its
-    parametrization and not to these selections fails here rather than silently
-    going untested.
+    Collected from the real test file, so a new parametrization cannot go
+    untested.
     """
     collected = subprocess.run(
         [sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "external", PARITY],
@@ -238,12 +211,7 @@ def test_each_mcp_cell_removes_only_what_it_started() -> None:
 
 
 def test_the_web_image_ships_the_node_major_ci_checks_the_app_with() -> None:
-    """CI lints, tests and builds the app on one Node major; the image must run that one.
-
-    Both stages stayed on node:20 after CI moved to 22, so every check ran on a
-    different runtime from the one serving traffic, and Node 20's end of life
-    on 2026-04-30 left that internet-facing server without security fixes.
-    """
+    """CI lints, tests and builds the app on one Node major; the image must run that one."""
     majors = re.findall(r"^FROM node:(\d+)\b", WEB_DOCKERFILE.read_text(), re.MULTILINE)
     stages = re.findall(r"^FROM ", WEB_DOCKERFILE.read_text(), re.MULTILINE)
     assert len(majors) == len(stages) == 2, "a builder and a runtime stage, both on Node"
@@ -297,12 +265,7 @@ def _runs_the_image_jobs(path: str) -> bool:
 
 
 def _copied_paths(dockerfile: Path) -> set[str]:
-    """Repository paths one Dockerfile COPYs out of the build context.
-
-    The full relative source, not its first component: the layouts this has to
-    survive put the shared packages at the root today and under a common parent
-    after the R5 move, and only the full path keeps the check meaningful in both.
-    """
+    """Repository paths one Dockerfile COPYs out of the build context."""
     sources = set()
     text = re.sub(r"\\\n\s*", " ", dockerfile.read_text())
     for line in text.splitlines():
@@ -327,14 +290,7 @@ def test_new_external_tests_select_image_checks() -> None:
 
 
 def test_the_default_test_tier_runs_whatever_changed() -> None:
-    """Its tests read files the classifier counts as docs or the web app.
-
-    The credential backstop scans every tracked file, the environment
-    inventory reads apps/frontend/ and ENVIRONMENT.md, and the deployment tests
-    read every Markdown file under docs/. Gated on `backend`, a docs- or
-    frontend-only change that broke one of them skipped this job, passed the
-    gate, and left the failure to the next backend change.
-    """
+    """Its tests read files the classifier counts as docs or the web app."""
     jobs = workflow()["jobs"]
     assert "if" not in jobs["test"], jobs["test"]["if"]
     assert jobs["test"]["needs"] == "changes"
@@ -377,13 +333,10 @@ def _docker_check_inputs() -> list[str]:
     inputs = tests | {f"{context}/Dockerfile" for context in contexts}
     for path in tests:
         inputs |= _imported_repository_files(path)
-    # The reason the job may skip a docs- or web-only change: no test it runs,
-    # and no test helper those tests import directly, reads a file there. The
-    # backend modules further down the imports are not scanned here; they set
-    # `backend` themselves. One of them, cloud_agent_host/member_setup/
-    # compat_helper.py, copies protocol_compat's NOTICE.md and
-    # LICENSE.hybridinference into the helper zipapp byte for byte. A change to
-    # only those two files skips the job, and none of its tests reads them.
+    # A docs- or web-only change may skip the job because no test it runs, and
+    # no helper those import directly, reads a file there. Backend modules set
+    # `backend` themselves; protocol_compat's NOTICE.md and license, which one
+    # of them packages, are read by none of the tests.
     for path in inputs:
         if path.startswith("tests/"):
             source = (REPO_ROOT / path).read_text()
@@ -401,11 +354,7 @@ def _docker_check_inputs() -> list[str]:
 
 
 def test_the_real_docker_checks_run_for_every_change_they_could_see() -> None:
-    """They run whenever `backend` does: their tests and helpers read no docs or web files.
-
-    Each input selects `backend`, alone or beside a docs or web change, and a
-    docs- or web-only change does not.
-    """
+    """They run whenever `backend` does: their tests and helpers read no docs or web files."""
     jobs = workflow()["jobs"]
     assert jobs["test-docker"]["if"] == "needs.changes.outputs.backend == 'true'"
     assert jobs["test-docker"]["needs"] == "changes"
@@ -503,10 +452,8 @@ def test_a_push_is_checked_against_the_newest_release_not_the_previous_push(
 ) -> None:
     """A docs-only push after an unreleased backend change still checks the backend.
 
-    The backend commit's own run failed, or was cancelled by the push after it,
-    so it was never released. Diffing from the previous push left its change
-    out: every job skipped, the gate passed, and publication released a commit
-    whose backend no run had checked.
+    Diffed from the previous push, the backend commit would be released
+    unchecked.
     """
     released = _commit(history, "README.md")
     _release(history, released)
@@ -518,12 +465,7 @@ def test_a_push_is_checked_against_the_newest_release_not_the_previous_push(
 
 
 def test_the_real_kata_check_runs_for_an_unreleased_runner_change(history: Path) -> None:
-    """It is skipped only while the runner and the sandbox stay as released.
-
-    A runner change whose own run was cancelled or failed still reaches the
-    check on the next push, whatever that push changed; a control-plane change
-    does not, since the images the check starts are the release's own.
-    """
+    """It is skipped only while the runner and the sandbox stay as released."""
     released = _commit(history, "README.md")
     _release(history, released)
     control = _commit(history, "apps/backend/cloud_agent/feature.py")
@@ -534,12 +476,7 @@ def test_the_real_kata_check_runs_for_an_unreleased_runner_change(history: Path)
 
 
 def test_a_file_moved_out_of_an_image_still_changes_that_image(history: Path) -> None:
-    """Git reports a rename by its destination unless told otherwise.
-
-    Moved from the runner's packages to the control plane's, the file would
-    have left only a control-plane path in the list, and the runner image it
-    no longer contains would have skipped the real-Kata check.
-    """
+    """Git reports a rename by its destination unless told otherwise."""
     released = _commit(history, "apps/backend/cloud_agent_host/helper.py")
     _release(history, released)
     (history / "apps/backend/cloud_agent").mkdir(parents=True)
@@ -592,11 +529,7 @@ def test_a_rerun_of_a_released_commit_is_not_compared_with_its_own_release(
 
 
 def test_real_upload_limits_are_checked_by_compose_ci() -> None:
-    """Static caps also need a real nginx syntax/path/body-limit regression.
-
-    On the nginx the edge runs, pinned: a floating tag would check the configs
-    against whatever that tag pointed to on the day of the run.
-    """
+    """The upload caps are checked against the pinned nginx the edge runs."""
     check = step("Upload limits match encoded attachments", job="compose")
     edge = yaml.safe_load(CONTROL_PLANE_STACK.read_text())["services"]["edge"]["image"]
     assert artifact_compose.is_pinned(edge), edge
@@ -620,14 +553,7 @@ def _check_rendered_stack(tmp_path: Path, stack: dict[str, Any]) -> subprocess.C
 
 
 def test_the_compose_job_pins_who_holds_the_docker_socket(tmp_path: Path) -> None:
-    """`:ro` does not narrow the Docker API; the holders are what CI can pin.
-
-    Whatever can connect to the socket can start a privileged container with
-    the host's root mounted. The check used to fail only a writable mount and
-    report "docker socket read-only" as the property, so a third service
-    holding the socket read-only passed. The shipped stack is the positive
-    control: its values are uninterpolated, and every comparison still holds.
-    """
+    """`:ro` does not narrow the Docker API; the holders are what CI can pin."""
     shipped = yaml.safe_load(HOST_STACK.read_text())
     passed = _check_rendered_stack(tmp_path, shipped)
     assert passed.returncode == 0, passed.stdout + passed.stderr
@@ -658,10 +584,8 @@ def test_the_compose_job_pins_who_holds_the_docker_socket(tmp_path: Path) -> Non
 def test_a_failed_run_leaves_nothing_behind() -> None:
     """On every persistent runner, whatever happened; a hosted VM is deleted whole.
 
-    Six cells of one run share a run id, an attempt — and often a Docker host.
-    A label built from the first two is identical for all of them, so the first
-    cell to finish removed the others' containers while they were still being
-    tested, until the artifact name went into the label.
+    The label names the artifact, because one run's cells often share a Docker
+    host.
     """
     naming = str(step("Name this cell")["run"])
     assert "matrix.artifact.name" in naming, (

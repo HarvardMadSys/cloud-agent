@@ -191,10 +191,9 @@ static size_t read_payload(char payload[MAX_HOOK_PAYLOAD_BYTES + 1])
     uint64_t deadline_ns;
     int flags = fcntl(STDIN_FILENO, F_GETFL, 0);
 
-    /* Claude normally writes the complete JSON document before this process
-     * gets scheduled, so the fast path below never waits. A broken producer
-     * that leaves the pipe open must cost exact-boundary coverage, not hold a
-     * tool call until Claude's outer hook timeout. */
+    /* Claude normally writes the whole document before this process runs. A
+     * producer that leaves the pipe open may cost precision, never hold up a
+     * tool call. */
     if (flags < 0 || fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK) < 0 ||
         clock_gettime(CLOCK_MONOTONIC, &started) < 0)
         return MAX_HOOK_PAYLOAD_BYTES + 1;
@@ -402,8 +401,8 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    /* A marker must never block or fail the tool call. Invalid invocation,
-     * input, clocks, or output therefore all deliberately return success. */
+    /* A marker must never block or fail the tool call, so every bad input
+     * returns success. */
     if (argc != 3)
         return 0;
     phase = argv[1];
@@ -425,9 +424,8 @@ int main(int argc, char **argv)
     if (payload_size > MAX_HOOK_PAYLOAD_BYTES ||
         !extract_tool_use_id(payload, payload_size, mark.tool_use_id))
         return 0;
-    /* Kata ignores the agent-writable mark file. If its trusted
-     * observer socket exists but is backpressured, fail open immediately
-     * instead of adding a filesystem write that cannot recover precision. */
+    /* Kata ignores the agent-writable mark file, so when its socket exists,
+     * fail open at once. */
     observer_socket_present = access(FI_TOOL_MARK_SOCKET, F_OK) == 0;
     if (!send_trusted_mark(&mark) && !observer_socket_present)
         write_file_mark(mark_path, phase, mark.tool_use_id, &wall);

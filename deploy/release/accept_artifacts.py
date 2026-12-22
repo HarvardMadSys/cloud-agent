@@ -1,29 +1,10 @@
 """The comparison a control-plane acceptance makes, without a Docker daemon.
 
-The acceptance job deploys the control-plane stack from a release manifest — in
-a directory with no source, pulling images from a registry, through the real
-deploy script and the real readiness code — and then has to answer one question:
-**is what is running what the release named?** That question is answered here, as
-pure functions, so it can be tested without a daemon and so the job itself is
-only orchestration.
-
-Two things this deliberately gets right, both of which review caught:
-
-* **A digest is not an image ID.** `docker inspect` on a container reports the
-  image ID — the local config digest — while a manifest names the *manifest*
-  digest a registry serves. They are different objects, and comparing them
-  either always fails or, worse, is quietly skipped. The comparison below takes
-  the digest from `RepoDigests`, which is the registry-side identity, and it
-  refuses when a container has none (a locally built image, which is exactly the
-  case a build-and-load job would have produced).
-* **Labels are the only way to verify a role.** The registry does not know what
-  an artifact is *for*, so `role` and the web `base_path` are checked against
-  the image's own labels, the same ones the smoke check reads and a resolver
-  will read in P4.
-
-What this module is not: it does not start anything, and it does not know how
-the host protocol is satisfied in CI. That is the job's business — see
-`deploy/release/README.md`, "Control-plane integration acceptance".
+Whether what is running is what the release manifest named, as pure functions;
+`acceptance.py` does the deploying. A container's image ID is a local config
+digest, so the comparison uses `RepoDigests`, the registry's identity, and
+refuses a container that has none (a locally built image). The registry does not
+know what an artifact is for, so roles are read from the image's labels.
 """
 
 from __future__ import annotations
@@ -33,25 +14,13 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only, and they are strings
     from collections.abc import Mapping
+    from pathlib import Path
 
-#: The images the acceptance builds and pushes. Not all five: the host stack's
-#: artifacts are started on their own architectures by the smoke check in CI
-#: already, and building them again here would measure the same thing twice.
-ACCEPTANCE_ARTIFACTS = ("control", "web-root")
 
-#: Which compose service runs which manifest role, per stack. The web service
-#: appears once per variant because a deployment serves one mount shape.
-STACK_SERVICES: dict[str, dict[str, str]] = {
-    "control-plane": {
-        "control-plane": "control",
-        "mcp-relay": "control",
-        "web": "web",
-    },
-}
+#: Which Compose service runs which manifest role.
+SERVICES = {"control-plane": "control", "mcp-relay": "control", "web": "web"}
 
-#: A repository path may carry a registry port — `localhost:5000/…` is what the
-#: acceptance itself pushes to, and a pattern that refused it would have been
-#: tested against nothing but Docker Hub.
+#: The repository may carry a registry port, as `localhost:5000/…` does.
 _DIGEST_RE = re.compile(r"^[a-z0-9][a-z0-9._:/-]*@(sha256:[0-9a-f]{64})$")
 
 
@@ -60,28 +29,15 @@ class AcceptanceError(Exception):
 
 
 def registry_digest(reference: str) -> str:
-    """The `sha256:…` a container must carry to be this artifact.
-
-    A container with no `RepoDigests` entry was built locally rather than
-    pulled, and there is nothing to compare — so its absence is a failure rather
-    than a skip. That is the difference between this acceptance and the
-    build-and-load shortcut it replaces.
-    """
+    """The `sha256:…` a container must carry to be this artifact."""
     match = _DIGEST_RE.match(reference or "")
     if not match:
         raise AcceptanceError(f"{reference!r} is not an image digest reference")
     return match.group(1)
 
 
-def expected_services(
-    manifest: Mapping[str, Any], stack: str, variant: str | None
-) -> dict[str, dict[str, str]]:
-    """What each service of `stack` must be running, from the manifest alone."""
-    if stack not in STACK_SERVICES:
-        raise AcceptanceError(f"unknown stack {stack!r}")
-    if stack == "control-plane" and variant is None:
-        raise AcceptanceError("the control-plane stack needs the variant this deployment serves")
-
+def expected_services(manifest: Mapping[str, Any], variant: str) -> dict[str, dict[str, str]]:
+    """What each control-plane service must be running, from the manifest alone."""
     by_role: dict[str, dict[str, Any]] = {}
     for artifact in manifest.get("artifacts") or ():
         role = artifact.get("role")
@@ -92,7 +48,7 @@ def expected_services(
         by_role[role] = artifact
 
     expected: dict[str, dict[str, str]] = {}
-    for service, role in STACK_SERVICES[stack].items():
+    for service, role in SERVICES.items():
         artifact = by_role.get(role)
         if artifact is None:
             raise AcceptanceError(f"the manifest carries no {role!r} artifact for this stack")
@@ -164,18 +120,11 @@ def check_running(
     return evidence
 
 
-def source_free(directory: str | Any) -> None:
+def source_free(root: Path) -> None:
     """Refuse to call a directory a recipe root if it carries the source it replaces."""
-    from pathlib import Path
-
-    root = Path(directory)
     for name in (".git", "apps", "deploy/local"):
         if (root / name).exists():
             raise AcceptanceError(
                 f"{root} contains {name}, so a deployment that works there says nothing about "
                 "a deployment that has a recipe"
             )
-
-
-if __name__ == "__main__":  # pragma: no cover - the job drives the functions
-    raise SystemExit("this module is imported by the acceptance job, not run directly")

@@ -10,14 +10,9 @@
 #   relay.pem  the relay's certificate, for the github-relay service.
 #   relay.key  its key, for the github-relay service only.
 #
-# The CA is name-constrained (critical nameConstraints) to DNS:github.com and
-# DNS:api.github.com. A DNS name constraint admits the name and every name
-# under it (RFC 5280, 4.2.1.10), so a member accepts what this CA signs for
-# github.com and any name under it, such as codeload.github.com, but for no
-# name in another domain. No constraint can admit api.github.com and refuse the
-# rest of github.com: api.github.com is one of those names. That is accepted
-# because the CA's key signs relay.pem here and nothing else. Nothing at
-# runtime needs it, so keep it offline, or delete it: rotating makes a new CA.
+# The CA is name-constrained to github.com and api.github.com, which admits
+# every name under github.com and nothing else. Its key signs relay.pem here and
+# nothing more, so keep it offline or delete it.
 # Re-run to rotate; then redeploy the relay and the hosts' CA file together.
 set -eu
 
@@ -67,9 +62,7 @@ rm -f "$out/ca.srl"
 openssl verify -CAfile "$out/ca.pem" "$out/relay.pem"
 
 # The github-relay container runs as uid 10001 (deploy/control-plane/Dockerfile)
-# and reads relay.pem and relay.key through a read-only bind mount, which keeps
-# their host owner and mode. So the directory must be traversable, and the key
-# must belong to that uid; 0600 under the operator's own uid is unreadable there.
+# and reads these through a bind mount, which keeps their owner and mode.
 relay_uid=10001
 chmod 0755 "$out"
 chmod 0644 "$out/ca.pem" "$out/relay.pem"

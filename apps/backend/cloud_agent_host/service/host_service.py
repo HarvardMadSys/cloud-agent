@@ -638,52 +638,29 @@ def _admin_settings(
 def _install_profiling_policy(
     config: _HostConfig, identity: HostIdentity, services: contextlib.ExitStack
 ) -> ProfilingPolicySync | None:
-    """Govern this process's profiling, or return ``None`` when that cannot be set up."""
-    # The policy sync is installed *before* the host starts taking work, so
-    # there is no window in which this process could select an operation
-    # without a policy to check it against. Until the first answer arrives the
-    # store holds nothing, which reads as "not collecting" -- a restart is a
-    # Stop, never an accidental continuation.
-    policy_sync: ProfilingPolicySync | None = None
+    """Sync this process's profiling policy, or ``None`` when that cannot be set up."""
     try:
-        # The sandbox manager client is the real one, built from this host's own
-        # environment. Without it the runner would know what to collect and the
-        # sandbox manager -- a separate container that shares no memory with it -- would
-        # never hear, so every file and terminal sample would arrive with its
-        # container sub-stages missing. A host that has no sandbox manager configured
-        # passes ``None`` and still syncs its own configuration.
-        try:
-            sandbox_manager_client: SandboxManagerClient | None = sandbox_manager_from_env()
-        except Exception:
-            sandbox_manager_client = None
-            logger.info(
-                "agent_profiling_sandbox_manager_unconfigured",
-                extra={"event": "agent_profiling_sandbox_manager_unconfigured"},
-            )
+        sandbox_manager_client: SandboxManagerClient | None = sandbox_manager_from_env()
+    except Exception:
+        sandbox_manager_client = None
+        logger.info(
+            "agent_profiling_sandbox_manager_unconfigured",
+            extra={"event": "agent_profiling_sandbox_manager_unconfigured"},
+        )
+    try:
         policy_sync = ProfilingPolicySync(
             base_url=config.base_url,
             credential=identity.credential,
             host=identity.host,
             sandbox_manager=sandbox_manager_client,
         )
-        policy_sync.install()
     except Exception:
-        # A host that cannot sync a *monitoring* configuration still serves
-        # turns. Reporting the failure is enough; refusing to run would make an
-        # experiment's plumbing a prerequisite for the product. What was built
-        # for it is closed: the sync owns both clients once it exists.
+        # Monitoring must not be a prerequisite for serving turns.
         logger.warning("agent_profiling_policy_unavailable", exc_info=True)
-        try:
-            if policy_sync is not None:
-                policy_sync.stop()
-            elif sandbox_manager_client is not None:
-                sandbox_manager_client.close()
-        except Exception:
-            # Nor does a close that fails: the host serves without it.
-            logger.warning("agent_profiling_policy_close_failed", exc_info=True)
-        policy_sync = None
-    if policy_sync is not None:
-        services.callback(policy_sync.stop)
+        if sandbox_manager_client is not None:
+            sandbox_manager_client.close()
+        return None
+    services.callback(policy_sync.stop)
     return policy_sync
 
 
@@ -849,10 +826,10 @@ def _start_services(
     if environment_tests is not None:
         # First to stop, so it is registered last.
         services.callback(environment_tests.close)
+    # Its own loop as well as the beat's answer: the answer only arrives
+    # when a beat does, and a Stop must not wait out the heartbeat interval
+    # to be noticed.
     if policy_sync is not None:
-        # Its own loop as well as the beat's answer: the answer only arrives
-        # when a beat does, and a Stop must not wait out the heartbeat interval
-        # to be noticed.
         policy_sync.start()
     if downloads is not None:
         downloads.start()

@@ -1,11 +1,8 @@
 """A chat moved to another host starts from its checkpoint with its files and tools.
 
-Real Docker throughout: the chat container, the Sandbox Manager's archive
-markers inside it, the stop's final-archive receipt, the checkpoint's commit,
-export and load, and the archive controller's start fence before the restored
-container first runs. Only S3 is a local file. Unit tests stand in for Docker,
-and a stand-in never commits its markers into an image: every restore on
-staging failed on exactly that (2026-10-19) while the whole suite passed.
+Real Docker throughout; only S3 is a local file. A unit double never commits the
+Sandbox Manager's markers into an image, which once failed every restore on
+staging while the suite passed.
 
 Run by hand with ``pytest -m external tests/external/test_checkpoint_restore_roundtrip.py``
 (``AGENT_RESTORE_TEST_IMAGE`` names the base image, ``python:3.12-slim`` by

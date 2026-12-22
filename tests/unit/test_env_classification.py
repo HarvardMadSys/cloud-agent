@@ -790,7 +790,8 @@ def test_a_shell_exception_nothing_needs_fails(scan: Scan) -> None:
         "SHELL_NOT_INPUTS entry ('deploy/release/artifact_env.sh', 'SHA') matches no read now"
     ]
     assert shell_problems(Scan([], [], scan.shell, scan.shell_dynamic, frozenset())) == [
-        "SHELL_HELPERS names artifact_env_value, which no script defines now"
+        f"SHELL_HELPERS names {name}, which no script defines now"
+        for name in ("env_or_dotenv", "artifact_env_value")
     ]
 
 
