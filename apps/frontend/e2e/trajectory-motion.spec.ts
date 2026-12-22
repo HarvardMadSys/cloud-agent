@@ -269,9 +269,9 @@ test('coming back to the window leaves the list where the reader scrolled it', a
 }) => {
   await configure(request, { threadEvents: { source: commands() } });
   await openTrajectory(page);
-  await row(page, 'c20').focus();
+  await row(page, 'c3').focus();
   await page.keyboard.press('Shift+Tab');
-  const step = row(page, 'c19');
+  const step = row(page, 'c2');
   await expect(step).toBeFocused();
   await step.evaluate((node) => node.scrollIntoView({ block: 'end' }));
   await page.mouse.move(600, 500);
