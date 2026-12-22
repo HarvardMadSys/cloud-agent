@@ -116,9 +116,28 @@ const DATE_FORMS = {
     timeZoneName: 'short',
   },
   day: { year: 'numeric', month: 'numeric', day: 'numeric' },
+  monthDay: { month: 'short', day: 'numeric' },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
 
 export type DateForm = keyof typeof DATE_FORMS;
+
+/**
+ * Making a formatter takes some forty times as long as using one, and a list formats several
+ * instants per row. They are kept only until the running task ends: each keeps the time zone it was
+ * made in, and the viewer's can change.
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatter(locale: string, form: DateForm, utc: boolean): Intl.DateTimeFormat {
+  const key = `${locale} ${form} ${utc}`;
+  const kept = formatters.get(key);
+  if (kept) return kept;
+  const options: Intl.DateTimeFormatOptions = DATE_FORMS[form];
+  const made = new Intl.DateTimeFormat(locale, utc ? { ...options, timeZone: 'UTC' } : options);
+  if (formatters.size === 0) queueMicrotask(() => formatters.clear());
+  formatters.set(key, made);
+  return made;
+}
 
 function readable(value: string | null | undefined): value is string {
   return Boolean(value) && Number.isFinite(Date.parse(value ?? ''));
@@ -137,8 +156,7 @@ export function dateTime(
   }: { locale?: string; form?: DateForm; utc?: boolean } = {},
 ): string {
   if (!readable(value)) return 'Unavailable';
-  const options: Intl.DateTimeFormatOptions = DATE_FORMS[form];
-  return new Date(value).toLocaleString(locale, utc ? { ...options, timeZone: 'UTC' } : options);
+  return formatter(locale, form, utc).format(new Date(value));
 }
 
 /** The exact local time, and the same instant in UTC below it. */
@@ -201,12 +219,14 @@ export function ago(value: string | null | undefined, now: number = Date.now()):
   if (hours < 24) return `${hours}h ago`;
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d ago`;
-  return new Date(time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return formatter('en-US', 'monthDay', false).format(time);
 }
+
+const ENGLISH_NUMBER = new Intl.NumberFormat('en-US');
 
 /** `1,234`, never in the browser's own locale, which would read `1.234` beside English words. */
 export function number(value: number | null | undefined): string {
   return typeof value === 'number' && Number.isFinite(value)
-    ? value.toLocaleString('en-US')
+    ? ENGLISH_NUMBER.format(value)
     : 'Unavailable';
 }

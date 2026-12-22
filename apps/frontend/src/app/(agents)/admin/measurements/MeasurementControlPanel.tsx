@@ -402,7 +402,8 @@ export function MeasurementControlPanel({
         </button>
       )}
 
-      <div className="order-1 flex basis-full flex-col gap-2 empty:hidden [&>[role=alert]]:my-0">
+      {/* A line is kept for the last or the current run, which is read after the page is drawn. */}
+      <div className="order-1 flex min-h-5 basis-full flex-col gap-2 [&>[role=alert]]:my-0">
         <RunLine
           control={control}
           active={activeRun}

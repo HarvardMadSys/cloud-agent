@@ -26,6 +26,13 @@ export interface FormattedDuration {
   exact: string | null;
 }
 
+const ONE_DECIMAL = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+const NO_DECIMALS = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+const TWO_DECIMALS = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 /** A missing value is `—`: a zero would be a claim the record never made. */
 export function duration(us: number | null | undefined): FormattedDuration {
   if (typeof us !== 'number' || !Number.isFinite(us)) return { display: '—', exact: null };
@@ -33,16 +40,11 @@ export function duration(us: number | null | undefined): FormattedDuration {
   const size = Math.abs(us);
   if (size < 1_000) return { display: exact, exact };
   if (size < 1_000_000) {
-    const ms = (us / 1_000).toLocaleString('en-US', {
-      maximumFractionDigits: size < 10_000 ? 1 : 0,
-    });
+    const ms = (size < 10_000 ? ONE_DECIMAL : NO_DECIMALS).format(us / 1_000);
     return { display: `${ms} ms`, exact };
   }
   if (size < 60_000_000) {
-    const seconds = (us / 1_000_000).toLocaleString('en-US', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
+    const seconds = TWO_DECIMALS.format(us / 1_000_000);
     return { display: `${seconds} s`, exact };
   }
   const minutes = Math.floor(size / 60_000_000);
@@ -58,7 +60,7 @@ export function shareOf(
   if (typeof part !== 'number' || !Number.isFinite(part)) return null;
   if (typeof whole !== 'number' || !Number.isFinite(whole) || whole <= 0) return null;
   const percent = (part / whole) * 100;
-  return `${percent.toLocaleString('en-US', { maximumFractionDigits: 1 })}%`;
+  return `${ONE_DECIMAL.format(percent)}%`;
 }
 
 const OPERATION_NAMES: Record<string, string> = {

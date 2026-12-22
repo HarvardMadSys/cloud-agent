@@ -16,10 +16,17 @@ import {
   TABLE_SCROLL,
 } from '../console';
 import { ErrorNotice, INPUT, number } from '../shared';
-import { RowsSkeleton } from './RowsSkeleton';
-import { MIN_PERCENTILE_SAMPLES, timingRows, type FormattedDuration } from './present';
+import {
+  LISTED_OPERATIONS,
+  MIN_PERCENTILE_SAMPLES,
+  timingRows,
+  type FormattedDuration,
+} from './present';
 import { runLabel } from './runLabel';
 import { useAdminRead } from './useAdminRead';
+
+/** As tall as the menu of runs, whether or not there is one. */
+const RUN_ROW = `${FILTER_ROW} min-h-8 [@media(pointer:coarse)]:min-h-11`;
 
 export function TimingsPanel({
   runId,
@@ -41,7 +48,7 @@ export function TimingsPanel({
 
   return (
     <section aria-labelledby="timings-heading" className="flex flex-col gap-3">
-      <div className={FILTER_ROW}>
+      <div className={RUN_ROW}>
         <h3 id="timings-heading" className="sr-only">
           Timings
         </h3>
@@ -73,7 +80,7 @@ export function TimingsPanel({
       )}
 
       {loading && !data ? (
-        <RowsSkeleton rows={2} />
+        <RowsOutline />
       ) : (
         data && (
           <>
@@ -152,6 +159,30 @@ export function TimingsPanel({
         )
       )}
     </section>
+  );
+}
+
+/** The table's height with one row per operation, as a run that measured them all has. */
+function RowsOutline() {
+  return (
+    <div aria-hidden>
+      <div className="h-9 border-b border-border" />
+      {LISTED_OPERATIONS.map((operation) => (
+        <div key={operation} className={`${DATA_TD} last:border-b-0`}>
+          <div className="h-5 animate-pulse rounded-lg bg-surface-muted" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The panel's outline while the run it is about is not known. */
+export function TimingsOutline() {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className={RUN_ROW} />
+      <RowsOutline />
+    </div>
   );
 }
 

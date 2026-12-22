@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { APIError } from '@/lib/utils/errors';
@@ -69,6 +70,26 @@ describe('useCursorPages', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.page).toEqual(page(['a'], 'c1'));
     expect(onLoading.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('renders the rows once, with the parent that keeps whether they load', async () => {
+    const first = vi.fn().mockResolvedValue(page(['a']));
+    const next = vi.fn();
+    const onDenied = vi.fn();
+    const rendered: { rows: boolean; parentLoading: boolean }[] = [];
+    renderHook(() => {
+      const [parentLoading, onLoading] = useState(true);
+      const { page: read } = useCursorPages<Page>({
+        first,
+        next,
+        merge: (_, more) => more,
+        onDenied,
+        onLoading,
+      });
+      rendered.push({ rows: read !== null, parentLoading });
+    });
+    await waitFor(() => expect(rendered.at(-1)).toEqual({ rows: true, parentLoading: false }));
+    expect(rendered.filter(({ rows }) => rows)).toHaveLength(1);
   });
 
   it("appends the next page, read from the last page's cursor", async () => {

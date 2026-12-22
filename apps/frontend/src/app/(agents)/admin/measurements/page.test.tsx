@@ -16,17 +16,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   MeasurementDetail,
-  MeasurementPage,
   MeasurementRecord,
-  MeasurementSummary,
-  MeasurementSummaryGroup,
   ProfilingControlRun,
   ProfilingControlSnapshot,
   ProfilingControlStatus,
-  ProfilingRun,
 } from '@/lib/api/adminMeasurements';
 import { APIError } from '@/lib/utils/errors';
 
+vi.mock('@/components/providers', () => ({
+  useAuth: () => ({ state: { user: { id: 'admin-1' } } }),
+}));
 vi.mock('next/navigation', async () =>
   (await import('../searchParamsTestFixtures')).navigationMock(),
 );
@@ -61,7 +60,7 @@ import {
   stopProfilingRun,
   summarizeProfilingRun,
 } from '@/lib/api/adminMeasurements';
-import { host } from './measurementTestFixtures';
+import { group, host, page, row, run } from './measurementTestFixtures';
 import AdminMeasurementsPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { runnerPool } from '@/test/runnerPool';
@@ -70,38 +69,6 @@ import { search } from '../searchParamsTestFixtures';
 
 // The page says its times in the viewer's zone; these tests view it from New York.
 inTimeZone('America/New_York');
-
-function run(overrides: Partial<ProfilingRun> = {}): ProfilingRun {
-  return {
-    run_id: 'run-1',
-    target: { host: 'host-a' },
-    created_at: '2026-09-17T10:00:00Z',
-    ...overrides,
-  };
-}
-
-function row(overrides: Partial<MeasurementSummary> = {}): MeasurementSummary {
-  return {
-    measurement_id: 'msm_1',
-    interaction_id: 'msm_1',
-    job_id: 'ajob_1',
-    thread_id: 'athr_1',
-    host_id: 'host-a',
-    operation: 'files.list',
-    request_kind: 'files.list',
-    coverage_scope: 'server_request',
-    duration_us: 2500,
-    outcome: 'completed',
-    collection_complete: true,
-    startup_path: null,
-    runtime_id: null,
-    runtime_version: null,
-    execution_profile: null,
-    observed_at: '2026-09-17T10:00:00Z',
-    received_at: '2026-09-17T10:00:01Z',
-    ...overrides,
-  };
-}
 
 function record(overrides: Partial<MeasurementRecord> = {}): MeasurementRecord {
   return {
@@ -126,34 +93,6 @@ function record(overrides: Partial<MeasurementRecord> = {}): MeasurementRecord {
 
 function detail(overrides: Partial<MeasurementDetail> = {}): MeasurementDetail {
   return { ...row(), record: record(), payload_hash: 'sha256:abc', ...overrides };
-}
-
-function group(overrides: Partial<MeasurementSummaryGroup> = {}): MeasurementSummaryGroup {
-  return {
-    group: {
-      operation: 'files.list',
-      request_kind: 'files.list',
-      boundary_version: 1,
-      coverage_scope: 'server_request',
-      startup_path: null,
-      runtime_id: null,
-      runtime_version: null,
-      execution_profile: null,
-    },
-    sample_count: 30,
-    eligible_count: 25,
-    incomplete_count: 3,
-    failed_count: 2,
-    p50_us: 2500,
-    p95_us: 9000,
-    min_us: 500,
-    max_us: 20000,
-    ...overrides,
-  };
-}
-
-function page(overrides: Partial<MeasurementPage> = {}): MeasurementPage {
-  return { measurements: [row()], count: 1, limit: 50, next_cursor: null, ...overrides };
 }
 
 function controlRun(overrides: Partial<ProfilingControlRun> = {}): ProfilingControlRun {
@@ -222,12 +161,17 @@ describe('admin measurements page', () => {
     return (await screen.findByRole('heading', { name: 'Timings' })).closest('section')!;
   }
 
+  /** The samples, which are drawn once it is known which run they are of. */
+  async function drawnSamples(): Promise<HTMLElement> {
+    return (await screen.findByRole('heading', { name: 'Samples' })).closest('section')!;
+  }
+
   function samples(): HTMLElement {
     return screen.getByRole('heading', { name: 'Samples' }).closest('section')!;
   }
 
   async function sampleButton(label: string): Promise<HTMLElement> {
-    return within(samples()).findByRole('button', { name: label });
+    return within(await drawnSamples()).findByRole('button', { name: label });
   }
 
   it('reads the newest run, its timings and its samples, says they are server-side, and counts what the summary left out', async () => {
@@ -530,7 +474,7 @@ describe('admin measurements page', () => {
     vi.mocked(getMeasurement).mockResolvedValue(detail({ measurement_id: 'msm_9' }));
     search.value = 'measurement=msm_9';
     render(<AdminMeasurementsPage />);
-    expect(await within(samples()).findByText('Sample msm_9')).toBeInTheDocument();
+    expect(await within(await drawnSamples()).findByText('Sample msm_9')).toBeInTheDocument();
     await screen.findByRole('table', { name: 'Where the time went' });
     expect(vi.mocked(getMeasurement).mock.calls[0][0]).toBe('msm_9');
 
@@ -554,7 +498,7 @@ describe('admin measurements page', () => {
       page({ measurements: [], count: 0, empty_reason: 'no stored samples match this selection' }),
     );
     render(<AdminMeasurementsPage />);
-    const empty = await within(samples()).findByText(/No samples yet\./);
+    const empty = await within(await drawnSamples()).findByText(/No samples yet\./);
     expect(empty).toHaveAttribute('title', 'no stored samples match this selection');
     expect(screen.queryByText('0 µs')).not.toBeInTheDocument();
 
