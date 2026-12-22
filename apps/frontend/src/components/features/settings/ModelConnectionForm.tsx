@@ -1,5 +1,6 @@
 'use client';
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
@@ -15,6 +16,7 @@ import {
 import { APIError } from '@/lib/utils/errors';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { ModelIdsField } from './ModelIdsField';
+import { SettingsGroup } from './layout';
 import type { Operate } from './connectionOps';
 import { useModelSuggestions } from './useModelSuggestions';
 import {
@@ -28,9 +30,9 @@ import {
   type ConnectionField,
   type ConnectionFields,
 } from './modelConnectionChanges';
-import { ErrorText } from '@/components/ui/ErrorText';
 
-const inputClass = 'ui-input mt-1 block min-h-11 w-full rounded-lg';
+const inputClass =
+  'ui-input mt-1.5 block min-h-9 w-full rounded-lg [@media(pointer:coarse)]:min-h-11';
 
 type Translate = ReturnType<typeof useT>;
 type Problems = Partial<Record<ConnectionField, true>>;
@@ -117,12 +119,15 @@ function Field({
   const id = useId();
   return (
     <div>
-      <label htmlFor={`${id}-input`} className="block text-sm font-medium">
+      <label
+        htmlFor={`${id}-input`}
+        className="block text-[13px] font-medium leading-5 text-secondary"
+      >
         {label}
       </label>
       {children(problem ? id : undefined, `${id}-input`)}
       {problem ? (
-        <ErrorText id={id} className="mt-1 text-xs leading-5">
+        <ErrorText id={id} className="mt-1 text-[13px] leading-5">
           {problem}
         </ErrorText>
       ) : null}
@@ -227,128 +232,128 @@ export function ModelConnectionForm({
   }
 
   return (
-    <form
-      onSubmit={(event) => void save(event)}
-      noValidate
-      className="mt-4 space-y-4 rounded-xl border border-border p-4"
-    >
-      {/* The fields are read-only while the connection is saved, not
+    <SettingsGroup>
+      <form onSubmit={(event) => void save(event)} noValidate className="space-y-4 p-4">
+        {/* The fields are read-only while the connection is saved, not
           disabled, and Save is only marked aria-disabled: Enter in a field
           submits the form, and a browser takes focus from a disabled control. */}
-      <fieldset className="space-y-4">
-        <legend className="sr-only">
-          {t(connection ? 'connections.edit' : 'connections.add')}
-        </legend>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t('connections.name')} problem={problem('name')}>
+        <fieldset className="space-y-4">
+          <legend className="sr-only">
+            {t(connection ? 'connections.edit' : 'connections.add')}
+          </legend>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={t('connections.name')} problem={problem('name')}>
+              {(describedBy, inputId) => (
+                <input
+                  id={inputId}
+                  readOnly={busy}
+                  className={inputClass}
+                  value={name}
+                  onChange={(event) => edited(setName)(event.target.value)}
+                  maxLength={64}
+                  // The control that opened the form is gone or disabled now.
+                  autoFocus
+                  autoComplete="off"
+                  aria-invalid={describedBy ? true : undefined}
+                  aria-describedby={describedBy}
+                />
+              )}
+            </Field>
+            <Field label={t('connections.url')} problem={problem('base_url')}>
+              {(describedBy, inputId) => (
+                <input
+                  id={inputId}
+                  readOnly={busy}
+                  className={inputClass}
+                  type="url"
+                  value={url}
+                  onChange={(event) => edited(setUrl)(event.target.value)}
+                  maxLength={512}
+                  placeholder="https://api.example.com/v1"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={describedBy ? true : undefined}
+                  aria-describedby={describedBy}
+                />
+              )}
+            </Field>
+          </div>
+          <Field label={t('connections.key')} problem={problem('api_key')}>
             {(describedBy, inputId) => (
-              <input
+              <PasswordInput
                 id={inputId}
                 readOnly={busy}
                 className={inputClass}
-                value={name}
-                onChange={(event) => edited(setName)(event.target.value)}
-                maxLength={64}
-                // The control that opened the form is gone or disabled now.
-                autoFocus
-                autoComplete="off"
-                aria-invalid={describedBy ? true : undefined}
-                aria-describedby={describedBy}
-              />
-            )}
-          </Field>
-          <Field label={t('connections.url')} problem={problem('base_url')}>
-            {(describedBy, inputId) => (
-              <input
-                id={inputId}
-                readOnly={busy}
-                className={inputClass}
-                type="url"
-                value={url}
-                onChange={(event) => edited(setUrl)(event.target.value)}
-                maxLength={512}
-                placeholder="https://api.example.com/v1"
-                autoComplete="off"
+                toggleLabels={{ show: t('connections.showKey'), hide: t('connections.hideKey') }}
+                value={key}
+                onChange={(event) => edited(setKey)(event.target.value)}
+                maxLength={4096}
+                autoComplete="new-password"
                 spellCheck={false}
+                required={needsKey}
+                placeholder={
+                  connection
+                    ? t(needsKey ? 'connections.keyForChangedUrl' : 'connections.keyKept')
+                    : undefined
+                }
                 aria-invalid={describedBy ? true : undefined}
-                aria-describedby={describedBy}
+                aria-describedby={describedBy ? `${describedBy} ${keyHint}` : keyHint}
               />
             )}
           </Field>
+          <p id={keyHint} className="-mt-2.5 text-[13px] leading-5 text-secondary">
+            {t('connections.secretHint')}
+          </p>
+          <ModelIdsField
+            models={models}
+            draft={draft}
+            max={maxModels}
+            results={results}
+            invalid={Boolean(problems.models)}
+            disabled={busy}
+            suggest={{
+              suggestions,
+              missing: 'missing' in source ? source.missing : null,
+              onLoad: () => void load(),
+            }}
+            onModels={edited(setModels)}
+            onDraft={edited(setDraft)}
+          />
+        </fieldset>
+        <div role="status" aria-live="polite">
+          {busy && verify ? (
+            <p className="text-[13px] leading-5 text-secondary">{t('connections.verifying')}</p>
+          ) : null}
         </div>
-        <Field label={t('connections.key')} problem={problem('api_key')}>
-          {(describedBy, inputId) => (
-            <PasswordInput
-              id={inputId}
-              readOnly={busy}
-              className={inputClass}
-              toggleLabels={{ show: t('connections.showKey'), hide: t('connections.hideKey') }}
-              value={key}
-              onChange={(event) => edited(setKey)(event.target.value)}
-              maxLength={4096}
-              autoComplete="new-password"
-              spellCheck={false}
-              required={needsKey}
-              placeholder={
-                connection
-                  ? t(needsKey ? 'connections.keyForChangedUrl' : 'connections.keyKept')
-                  : undefined
-              }
-              aria-invalid={describedBy ? true : undefined}
-              aria-describedby={describedBy ? `${describedBy} ${keyHint}` : keyHint}
-            />
-          )}
-        </Field>
-        <p id={keyHint} className="-mt-2 text-xs leading-5 text-secondary">
-          {t('connections.secretHint')}
-        </p>
-        <ModelIdsField
-          models={models}
-          draft={draft}
-          max={maxModels}
-          results={results}
-          invalid={Boolean(problems.models)}
-          disabled={busy}
-          suggest={{
-            suggestions,
-            missing: 'missing' in source ? source.missing : null,
-            onLoad: () => void load(),
-          }}
-          onModels={edited(setModels)}
-          onDraft={edited(setDraft)}
-        />
-      </fieldset>
-      <div role="status" aria-live="polite">
-        {busy && verify ? (
-          <p className="text-sm text-secondary">{t('connections.verifying')}</p>
+        {error ? (
+          <ErrorText role="alert" className="text-[13px] leading-5">
+            {error}
+          </ErrorText>
         ) : null}
-      </div>
-      {error ? (
-        <ErrorText role="alert" className="text-sm">
-          {error}
-        </ErrorText>
-      ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="submit"
-          disabled={!busy && incomplete(fields, connection, maxModels)}
-          aria-disabled={busy}
-          className="ui-button ui-button-primary min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-        >
-          {actionLabel(busy, verify, t)}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={busy}
-          className="ui-button ui-button-secondary min-h-11"
-        >
-          {t('connections.cancel')}
-        </button>
-      </div>
-      {verify ? (
-        <p className="text-xs leading-5 text-secondary">{t('connections.billing')}</p>
-      ) : null}
-    </form>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="submit"
+            disabled={!busy && incomplete(fields, connection, maxModels)}
+            aria-disabled={busy}
+            className="ui-button ui-button-primary min-h-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+          >
+            {actionLabel(busy, verify, t)}
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={busy}
+            className="ui-button ui-button-secondary min-h-8 [@media(pointer:coarse)]:min-h-11"
+          >
+            {t('connections.cancel')}
+          </button>
+        </div>
+        {verify ? (
+          <p className="max-w-xl text-pretty text-[13px] leading-5 text-secondary">
+            {t('connections.billing')}
+          </p>
+        ) : null}
+      </form>
+    </SettingsGroup>
   );
 }

@@ -36,7 +36,6 @@ const TEXT = {
     refused: /Not saved/,
     reason: 'The model did not call the offered tool exactly once.',
     authReason: 'The provider refused the API key (401/403).',
-    works: 'Works with',
     load: 'Load models from provider',
     pick: (model: string) => `Add ${model}`,
     model: 'Model',
@@ -57,7 +56,6 @@ const TEXT = {
     refused: /未保存/,
     reason: '模型未按要求调用工具。',
     authReason: '服务商拒绝了 API key（401/403），请检查密钥。',
-    works: '可用于',
     load: '从服务商获取模型',
     pick: (model: string) => `添加 ${model}`,
     model: '模型',
@@ -67,6 +65,8 @@ const TEXT = {
     unavailable: '不可用',
   },
 } as const;
+
+const ALL_AGENT_NAMES = 'Claude Code, Codex, Kilo Code, OpenCode, pi';
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
@@ -205,8 +205,11 @@ for (const locale of ['en', 'zh-CN'] as const) {
           models: ['chat-model', 'claude-model'],
         },
       ]);
-      await expect(card).toContainText(`${text.works} Claude Code, Codex, Kilo Code, OpenCode, pi`);
-      await expect(card).toContainText(`${text.works} Claude Code`);
+      // Each model's row names the agents it works with.
+      const rowOf = (model: string) => card.getByRole('listitem').filter({ hasText: model });
+      await expect(rowOf('chat-model')).toContainText(ALL_AGENT_NAMES);
+      await expect(rowOf('claude-model')).toContainText('Claude Code');
+      await expect(rowOf('claude-model')).not.toContainText('Codex');
       // No diagnostics on the card: no expander, no API names.
       await expect(card.locator('details, summary')).toHaveCount(0);
       await expect(card).not.toContainText(PROTOCOL_NAMES);
@@ -219,7 +222,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
       await expect(form.getByRole('alert')).toContainText(text.refused);
       await expect(form).toContainText(text.authReason);
       await form.getByRole('button', { name: text.cancel, exact: true }).click();
-      await expect(card).toContainText(`${text.works} Claude Code, Codex, Kilo Code, OpenCode, pi`);
+      await expect(rowOf('chat-model')).toContainText(ALL_AGENT_NAMES);
 
       // A rename alone saves without verifying.
       await card.getByRole('button', { name: text.edit, exact: true }).click();
@@ -391,7 +394,8 @@ test.describe('verification without a protocol menu', () => {
       });
       release();
       const card = page.getByRole('article', { name: 'Fixture provider' });
-      await expect(card.getByText(/^Works with/)).toHaveCount(2);
+      await expect(card.getByRole('listitem')).toHaveCount(2);
+      await expect(card.getByText(ALL_AGENT_NAMES, { exact: true })).toHaveCount(2);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         variant.width,
       );

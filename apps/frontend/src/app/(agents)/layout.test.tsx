@@ -599,7 +599,7 @@ describe('AgentsLayout when a sandbox starts', () => {
       </AgentsLayout>
     );
     const view = render(settingsPage(run([])));
-    const setting = screen.getByRole('checkbox', { name: 'Fold the task list when a run starts' });
+    const setting = screen.getByRole('switch', { name: 'Fold the task list when a run starts' });
     expect(setting).not.toBeChecked();
 
     fireEvent.click(setting);

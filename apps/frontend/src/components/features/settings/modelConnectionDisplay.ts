@@ -79,3 +79,44 @@ export function unavailableLines(status: ModelStatus, t: Translator): string[] {
     t('connections.notWith', { agents: connectionAgentNames(agents), checks: checks.join(' ') }),
   );
 }
+
+/** One agent's line under a model: whether it can use the model, and if not, why. */
+export interface AgentLine {
+  runtime: string;
+  name: string;
+  works: boolean;
+  /** Each API check the agent needed that did not pass, with what it found; empty when unknown. */
+  reason: string;
+}
+
+/**
+ * A model's agents, one line each: those it works with, then those it does
+ * not, each with the checks `unavailableLines` names for it.
+ */
+export function agentLines(status: ModelStatus, t: Translator): AgentLine[] {
+  const lines: AgentLine[] = status.runtimes.map((runtime) => ({
+    runtime,
+    name: connectionAgentName(runtime),
+    works: true,
+    reason: '',
+  }));
+  for (const [runtime, protocols] of Object.entries(status.unavailable ?? {})) {
+    if (status.runtimes.includes(runtime)) continue;
+    const checks = protocols
+      .filter((protocol) => Object.hasOwn(API_NAMES, protocol))
+      .filter((protocol) => status.protocols[protocol]?.status !== 'supported')
+      .map((protocol) =>
+        t('connections.checkFailed', {
+          api: API_NAMES[protocol],
+          reason: connectionReason(status.protocols[protocol]?.category, t),
+        }),
+      );
+    lines.push({
+      runtime,
+      name: connectionAgentName(runtime),
+      works: false,
+      reason: checks.join(' '),
+    });
+  }
+  return lines;
+}

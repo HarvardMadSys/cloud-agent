@@ -16,7 +16,8 @@ import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountIdentity, AuthOptions, SignInProvider } from '@/lib/api/accounts';
 import type { OwnerProof } from '@/lib/api/accountSelf';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
-import { AccountField, AccountNotice } from './AccountFrame';
+import { SettingsRow } from '@/components/features/settings/layout';
+import { AccountField } from './AccountFrame';
 import { PasswordInput } from './PasswordInput';
 import { PhoneCodeFields } from './PhoneCodeFields';
 import { ProviderSignInAgain } from './ProviderSignIn';
@@ -44,24 +45,27 @@ export interface RowProps {
   onChanged: () => void;
 }
 
-export function Badge({ ok, children }: { ok: boolean; children: ReactNode }) {
+/** What a row or its form has to say, as plain words under it. */
+export function RowNotice({ error, children }: { error?: boolean; children: ReactNode }) {
   return (
-    <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${ok ? 'bg-status-success/10 text-status-success' : 'bg-surface-muted text-muted'}`}
+    <p
+      role={error ? 'alert' : 'status'}
+      className={`max-w-lg text-pretty text-[13px] leading-5 ${error ? 'text-status-error' : 'text-secondary'}`}
     >
       {children}
-    </span>
+    </p>
   );
 }
 
 /**
  * One labelled row. With `form`, its action (short visible text, a full
- * accessible name) opens that form below the value; the form's Cancel or Esc
+ * accessible name) opens that form under the row; the form's Cancel or Esc
  * closes it, and focus returns to the action.
  */
 export function AccountRow({
   label,
   value,
+  description,
   action,
   actionName,
   danger = false,
@@ -69,7 +73,10 @@ export function AccountRow({
   form,
 }: {
   label: string;
-  value: ReactNode;
+  /** What the account has, beside the action. */
+  value?: ReactNode;
+  /** A sentence under the label. */
+  description?: ReactNode;
   action?: string;
   actionName?: string;
   danger?: boolean;
@@ -91,46 +98,44 @@ export function AccountRow({
     setNotice(message);
     setOpen(false);
   }, []);
+  const formOpen = Boolean(form && open);
   return (
-    <div className="border-b border-border px-4 py-4 last:border-b-0 sm:px-5">
-      <div className="flex items-center justify-between gap-4">
-        <div className="grid min-h-8 min-w-0 flex-1 content-center gap-1 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
-          <span className="text-sm font-medium text-foreground">{label}</span>
-          <div className="flex min-w-0 flex-wrap items-center gap-2 break-words text-sm text-secondary">
-            {value}
-          </div>
+    <SettingsRow
+      title={label}
+      description={description}
+      details={
+        notice || formOpen ? (
+          <>
+            {notice && <RowNotice>{notice}</RowNotice>}
+            {form && open && (
+              <div ref={panel} role="group" aria-label={actionName} className="max-w-md">
+                {form({ onDone: close, onCancel: () => close(null) })}
+              </div>
+            )}
+          </>
+        ) : null
+      }
+    >
+      {value ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 break-words text-[13px] leading-5 text-secondary">
+          {value}
         </div>
-        {form && action && !open && (
-          <button
-            ref={button}
-            type="button"
-            aria-label={actionName}
-            className={`ui-button ui-button-secondary shrink-0 ${danger ? 'text-red-700 dark:text-red-300' : ''}`}
-            onClick={() => {
-              setNotice(null);
-              setOpen(true);
-            }}
-          >
-            {action}
-          </button>
-        )}
-      </div>
-      {notice && (
-        <div className="mt-3 sm:pl-[11rem]">
-          <AccountNotice>{notice}</AccountNotice>
-        </div>
-      )}
-      {form && open && (
-        <div
-          ref={panel}
-          role="group"
+      ) : null}
+      {form && action && !open && (
+        <button
+          ref={button}
+          type="button"
           aria-label={actionName}
-          className="mt-4 max-w-md sm:ml-[11rem]"
+          className={`ui-button min-h-8 shrink-0 ${danger ? 'ui-button-danger' : 'ui-button-secondary'}`}
+          onClick={() => {
+            setNotice(null);
+            setOpen(true);
+          }}
         >
-          {form({ onDone: close, onCancel: () => close(null) })}
-        </div>
+          {action}
+        </button>
       )}
-    </div>
+    </SettingsRow>
   );
 }
 
@@ -287,7 +292,7 @@ export function ActionError({
   if (!error) return null;
   return (
     <>
-      <AccountNotice error>{error}</AccountNotice>
+      <RowNotice error>{error}</RowNotice>
       {code === 'proof_required' && provider && <ProviderSignInAgain name={provider.name} />}
     </>
   );

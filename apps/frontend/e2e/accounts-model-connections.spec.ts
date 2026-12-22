@@ -185,14 +185,18 @@ for (const text of variants) {
       .click();
     const run = page.getByRole('button', { name: text.run, exact: true });
     await expect(run).toBeEnabled();
-    await card.getByRole('button', { name: text.disable, exact: true }).click();
+    // Disable and Enable are in the connection's More menu, with Delete.
+    const more = card.getByRole('button', { name: text.more, exact: true });
+    await more.click();
+    await card.getByRole('menuitem', { name: text.disable, exact: true }).click();
     await card.getByRole('button', { name: text.confirm, exact: true }).click();
     await expect(run).toBeDisabled();
     // The chip names the model it holds, marked.
     await expect(chip).toContainText(text.unavailable);
-    await card.getByRole('button', { name: text.enable, exact: true }).click();
+    await more.click();
+    await card.getByRole('menuitem', { name: text.enable, exact: true }).click();
     await expect(run).toBeEnabled();
-    await card.getByRole('button', { name: text.more, exact: true }).click();
+    await more.click();
     await card.getByRole('menuitem', { name: text.remove, exact: true }).click();
     await card.getByRole('button', { name: text.confirm, exact: true }).click();
     await expect(run).toBeDisabled();

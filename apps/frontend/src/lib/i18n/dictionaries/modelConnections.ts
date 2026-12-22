@@ -85,7 +85,6 @@ export const modelConnectionsEn = {
   'connections.disable': 'Disable',
   'connections.delete': 'Delete',
   'connections.more': 'More actions for {name}',
-  'connections.details': 'Details',
   'connections.confirmDelete':
     'Delete {name}? Tasks using it will need another model connection. Keys your tasks already used stay encrypted with those workspaces’ history so their output can still be scanned for them. This does not revoke the key at your provider.',
   'connections.confirmDisable':
@@ -95,6 +94,14 @@ export const modelConnectionsEn = {
   'connections.notUsable': 'No agent can use this model. Edit the connection to fix it.',
   'connections.notWith': 'Not with {agents}: {checks}',
   'connections.checkFailed': '{api} check: {reason}',
+  // A model's row in Settings → Models: which agents it works with, in a few
+  // words, and under it one line for each agent.
+  'connections.summary.all': 'All agents',
+  'connections.summary.only': '{agents} only',
+  'connections.summary.none': 'No agents',
+  'connections.agentWorks': 'Works',
+  'connections.agentUnavailable': 'Not available',
+  'connections.modelDetails': 'Details for {model}',
   // What the composer offers each agent: Auto, then the provider's declared
   // levels that agent can send.
   'connections.effortLevels': 'Reasoning levels: {levels}',

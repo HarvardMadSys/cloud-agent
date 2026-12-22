@@ -280,7 +280,7 @@ for (const [name, viewport] of [
   });
 }
 
-test('a card keeps Delete in its More menu and the reasoning levels behind Details', async ({
+test('a connection keeps Delete in its More menu and the reasoning levels in each model’s row', async ({
   page,
 }, info) => {
   await page.setViewportSize(LAPTOP);
@@ -293,17 +293,29 @@ test('a card keeps Delete in its More menu and the reasoning levels behind Detai
   const more = card.getByRole('button', { name: 'More actions for Fixture provider' });
   await more.focus();
   await page.keyboard.press('ArrowDown');
+  await expect(card.getByRole('menuitem')).toHaveText([
+    'Refresh reasoning levels',
+    'Disable',
+    'Delete',
+  ]);
+  await expect(card.getByRole('menuitem', { name: 'Refresh reasoning levels' })).toBeFocused();
   const remove = card.getByRole('menuitem', { name: 'Delete', exact: true });
-  await expect(remove).toBeFocused();
   await expect(remove).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');
   await expect(remove).toBeHidden();
   await expect(more).toBeFocused();
 
-  const details = card.getByRole('button', { name: 'Details', exact: true });
-  await details.click();
-  await expect(details).toHaveAttribute('aria-expanded', 'true');
-  await expect(card.getByRole('button', { name: 'Refresh reasoning levels' })).toBeVisible();
+  // Each model's row opens to its agents, one line each, and its reasoning levels.
+  const rows = card.getByRole('button', { name: /^Details for / });
+  await expect(rows).toHaveCount(5);
+  for (const row of await rows.all()) {
+    await row.click();
+    await expect(row).toHaveAttribute('aria-expanded', 'true');
+  }
+  await expect(card.getByText('Works', { exact: true }).first()).toBeVisible();
   await expect(card.getByText(/^The provider does not say which reasoning levels/)).toHaveCount(5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    LAPTOP.width,
+  );
   await page.screenshot({ path: info.outputPath('connection-card-details.png'), fullPage: true });
 });

@@ -72,15 +72,16 @@ describe('getting started on the Setting page', () => {
     window.localStorage.setItem(SKIPPED, '1');
     renderSettings(0);
 
-    const section = await screen.findByRole('region', { name: 'Getting started' });
-    const first = within(section).getByRole('button', { name: 'Show again' });
+    const first = await screen.findByRole('button', { name: 'Show again' });
+    // The row it is in names the guide.
+    expect(screen.getByText('Getting started')).toBeInTheDocument();
     first.focus();
     fireEvent.click(first);
 
-    expect(within(section).getByRole('status')).toHaveTextContent('Shown');
+    expect(screen.getByRole('status')).toHaveTextContent('Shown');
     // Show again disappears, so keyboard focus moves to the confirmation in its place.
-    expect(within(section).getByRole('status')).toHaveFocus();
-    expect(within(section).queryByRole('button', { name: 'Show again' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveFocus();
+    expect(screen.queryByRole('button', { name: 'Show again' })).not.toBeInTheDocument();
     expect(window.localStorage.getItem(SKIPPED)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip guide' }));
@@ -93,17 +94,15 @@ describe('getting started on the Setting page', () => {
     expect(window.localStorage.getItem(SKIPPED)).toBeNull();
   });
 
-  it('explains the guide from the help button', async () => {
+  it('explains the guide in the row, in view and as the description of Show again', async () => {
     window.localStorage.setItem(SKIPPED, '1');
     renderSettings(0);
 
-    const help = await screen.findByRole('button', { name: 'What is getting started?' });
-    expect(help).toHaveAccessibleDescription(
+    const show = await screen.findByRole('button', { name: 'Show again' });
+    expect(show).toHaveAccessibleDescription(
       'Takes you from connecting a model to your first task.',
     );
-    expect(help).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(help);
-    expect(help).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Takes you from connecting a model to your first task.')).toBeVisible();
   });
 
   it.each([
@@ -115,7 +114,8 @@ describe('getting started on the Setting page', () => {
 
     await waitFor(() => expect(listAgentConversations).toHaveBeenCalled());
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show again' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Getting started')).not.toBeInTheDocument();
   });
 });
 
@@ -169,6 +169,9 @@ describe('the steps on the Getting started page', () => {
     }
     expect(within(steps).queryByRole('link')).not.toBeInTheDocument();
     expect(within(steps).queryByRole('button')).not.toBeInTheDocument();
+    // Each row is numbered, and says Done in view.
+    expect(within(steps).getByText('1. Connect a model')).toBeInTheDocument();
+    expect(within(steps).getAllByText('Done')).toHaveLength(4);
   });
 
   it('leaves the steps still ahead as ways to take them', async () => {
@@ -178,10 +181,11 @@ describe('the steps on the Getting started page', () => {
     expect(await within(steps).findByText('Connect a model, done')).toBeInTheDocument();
     expect(within(steps).getByRole('button', { name: 'Connect GitHub' })).toBeInTheDocument();
     expect(within(steps).getByRole('button', { name: 'Grant a repository' })).toBeInTheDocument();
-    expect(within(steps).getByRole('link', { name: 'Run your first task' })).toHaveAttribute(
-      'href',
-      '/',
-    );
+    const task = within(steps).getByRole('link', { name: 'Run your first task' });
+    expect(task).toHaveAttribute('href', '/');
+    // The control shows a short verb; the row beside it names and numbers the step.
+    expect(task).toHaveTextContent(/^Start/);
+    expect(within(steps).getByText('4. Run your first task')).toBeInTheDocument();
   });
 
   it('opens a GitHub step in place, with a named button that goes', async () => {

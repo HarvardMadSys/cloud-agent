@@ -8,11 +8,17 @@
 // unmounts the form, so nothing typed into it (a password, a code) is kept.
 // The phone and sign-in provider rows are in AccountSignInRows, and the
 // pieces every row is built from in AccountRowParts.
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { accountDisplayName } from '@/components/features/profile/accountName';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
+import {
+  SettingsBadge,
+  SettingsGroup,
+  SettingsSection,
+  StatusText,
+} from '@/components/features/settings/layout';
 import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
 import {
   changePassword,
@@ -27,7 +33,6 @@ import { AccountField, AccountNotice } from './AccountFrame';
 import {
   AccountRow,
   ActionError,
-  Badge,
   FormActions,
   OwnerProofFields,
   escapeCancels,
@@ -39,31 +44,6 @@ import { PhoneRow, ProviderRow } from './AccountSignInRows';
 import { NewPasswordFields } from './NewPasswordFields';
 import { validNewPassword } from './passwordPolicy';
 import { useAuthOptions } from './useAuthOptions';
-
-const PANEL = 'overflow-hidden rounded-xl border border-border bg-surface';
-
-/** Rows under one heading; without `heading`, the rows name themselves. */
-function Panel({
-  label,
-  heading = false,
-  children,
-}: {
-  label: string;
-  heading?: boolean;
-  children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section aria-labelledby={heading ? id : undefined} aria-label={heading ? undefined : label}>
-      {heading && (
-        <h2 id={id} className="mb-3 text-base font-medium text-foreground">
-          {label}
-        </h2>
-      )}
-      <div className={PANEL}>{children}</div>
-    </section>
-  );
-}
 
 function PasswordForm({
   account,
@@ -237,7 +217,7 @@ function AccountSummary({
   const { profile } = useUserProfile(userId);
   const name = accountDisplayName(profile, account.user_name, account.label);
   return (
-    <div className="flex items-center gap-4">
+    <div className="mt-8 flex items-center gap-3.5">
       <div
         aria-hidden="true"
         className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-muted text-lg font-medium text-foreground"
@@ -252,12 +232,12 @@ function AccountSummary({
         )}
       </div>
       <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-center gap-2 text-base font-medium text-foreground">
+        <p className="flex flex-wrap items-center gap-2 text-[15px] font-medium leading-5 text-foreground">
           <span className="min-w-0 break-all">{name}</span>
-          {isAdmin && <Badge ok={false}>{t('security.administrator')}</Badge>}
+          {isAdmin && <SettingsBadge>{t('security.administrator')}</SettingsBadge>}
         </p>
         {name !== account.label && (
-          <p className="mt-0.5 break-all text-sm text-secondary">{account.label}</p>
+          <p className="mt-0.5 break-all text-[13px] leading-5 text-secondary">{account.label}</p>
         )}
       </div>
     </div>
@@ -294,13 +274,13 @@ function EmailRow({ account, options }: Omit<RowProps, 'onChanged'>) {
         <>
           <span className="min-w-0 break-all">{account.email ?? t('security.notAdded')}</span>
           {account.email && (
-            <Badge ok={account.email_verified}>
+            <StatusText tone={account.email_verified ? 'success' : 'neutral'}>
               {account.email_verified ? t('security.verified') : t('security.unverified')}
-            </Badge>
+            </StatusText>
           )}
-          {!canChange && <span className="w-full text-xs">{t('security.emailUnavailable')}</span>}
         </>
       }
+      description={canChange ? undefined : t('security.emailUnavailable')}
       action={canChange ? (account.email ? t('security.change') : t('security.add')) : undefined}
       actionName={account.email ? t('security.changeEmail') : t('security.addEmail')}
       form={(props) => <EmailForm account={account} options={options} {...props} />}
@@ -347,30 +327,41 @@ export function AccountSecurity({
     void load();
   }, [load]);
   const reload = () => void load();
-  if (error) return <AccountNotice error>{error}</AccountNotice>;
+  if (error)
+    return (
+      <div className="mt-8">
+        <AccountNotice error>{error}</AccountNotice>
+      </div>
+    );
   if (!account) return <p role="status">{t('common.loading')}</p>;
   return (
-    <div className="mt-6 space-y-8">
+    <>
       <AccountSummary account={account} isAdmin={isAdmin} userId={userId} />
-      <Panel label={t('security.signIn')} heading>
-        {account.login_name && (
-          <AccountRow label={t('security.username')} value={account.login_name} />
-        )}
-        <EmailRow account={account} options={options} />
-        <PhoneRow account={account} options={options} onChanged={reload} />
-        <PasswordRow account={account} options={options} onChanged={reload} />
-        <ProviderRow account={account} options={options} onChanged={reload} />
-      </Panel>
-      <Panel label={t('security.dangerZone')}>
-        <AccountRow
-          label={t('security.dangerZone')}
-          value={isAdmin ? t('security.adminCannotDelete') : t('security.deleteExplanation')}
-          action={isAdmin ? undefined : t('security.deleteAction')}
-          actionName={t('security.dangerZone')}
-          danger
-          form={(props) => <DeleteForm account={account} options={options} {...props} />}
-        />
-      </Panel>
-    </div>
+      <SettingsSection title={t('security.signIn')}>
+        <SettingsGroup>
+          {account.login_name && (
+            <AccountRow label={t('security.username')} value={account.login_name} />
+          )}
+          <EmailRow account={account} options={options} />
+          <PhoneRow account={account} options={options} onChanged={reload} />
+          <PasswordRow account={account} options={options} onChanged={reload} />
+          <ProviderRow account={account} options={options} onChanged={reload} />
+        </SettingsGroup>
+      </SettingsSection>
+      <SettingsSection title={t('security.dangerZone')}>
+        <SettingsGroup>
+          <AccountRow
+            label={t('security.dangerZone')}
+            description={
+              isAdmin ? t('security.adminCannotDelete') : t('security.deleteExplanation')
+            }
+            action={isAdmin ? undefined : t('security.deleteAction')}
+            actionName={t('security.dangerZone')}
+            danger
+            form={(props) => <DeleteForm account={account} options={options} {...props} />}
+          />
+        </SettingsGroup>
+      </SettingsSection>
+    </>
   );
 }

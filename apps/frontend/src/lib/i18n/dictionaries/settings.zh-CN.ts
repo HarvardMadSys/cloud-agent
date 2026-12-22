@@ -5,6 +5,8 @@ import type { settingsEn } from './settings';
 
 export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.navigation': '设置',
+  'settings.general': '通用',
+  'settings.connections': '连接',
   'settings.resizeNavigation': '调整设置导航宽度',
   'settings.backToChats': '返回任务',
   'settings.collapseNavigation': '收起设置导航',
@@ -23,6 +25,7 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.helpEnvironment': '可选：配置仓库环境',
   'settings.title': '我的设置',
   'settings.shortcuts.title': '键盘快捷键',
+  'settings.shortcuts.navigation': '导航',
   'settings.shortcuts.description':
     '自定义导航快捷键。修改立即生效，并为当前账号保存在此浏览器中。',
   'settings.shortcuts.recordingHelp':
@@ -136,6 +139,7 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.projectMemory.noProjects': '你发起过任务的项目会出现在这里（空白项目除外）。',
   'settings.projectMemory.confirmTitle': '清除 {repo} 的记忆？',
   'settings.notifications.title': '通知',
+  'settings.notifications.browser': '浏览器通知',
   'settings.notifications.description':
     'Agent 提问或完成一次运行时接收浏览器通知。请保持应用打开以接收通知。',
   'settings.notifications.enable': '启用通知',
@@ -162,4 +166,11 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.gettingStarted.help': '带你连上模型，跑出第一个任务。',
   'settings.gettingStarted.show': '重新显示',
   'settings.gettingStarted.shown': '已显示',
+  'settings.gettingStarted.step': '{number}. {step}',
+  'settings.gettingStarted.done': '已完成',
+  'settings.gettingStarted.act.model': '连接',
+  'settings.gettingStarted.act.enable': '启用',
+  'settings.gettingStarted.act.connect': '连接',
+  'settings.gettingStarted.act.repository': '授权',
+  'settings.gettingStarted.act.task': '开始',
 };

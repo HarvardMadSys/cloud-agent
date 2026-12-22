@@ -1,7 +1,23 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useT } from '@/components/providers';
+import {
+  SettingsBadge,
+  SettingsGroup,
+  SettingsRow,
+  SettingsSection,
+  StatusText,
+  type StatusTone,
+} from '@/components/features/settings/layout';
+import {
+  MENU_ACTIONS,
+  MENU_POSITIONED,
+  MENU_ROW,
+  MENU_ROW_DESTRUCTIVE,
+} from '@/components/ui/menuStyles';
+import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import {
   createInvitation,
   decideJoinRequest,
@@ -24,13 +40,19 @@ import {
   type TeamPerson,
 } from '@/lib/api/teams';
 import { APIError } from '@/lib/utils/errors';
-import { DANGER, GHOST, INPUT, SECONDARY, formatTeamTime, teamErrorMessage } from './teamUi';
-import { ErrorText } from '@/components/ui/ErrorText';
+import {
+  DANGER,
+  DETAILS,
+  GHOST,
+  INPUT,
+  SECONDARY,
+  formatTeamTime,
+  teamErrorMessage,
+} from './teamUi';
 
-type Confirming =
-  | { kind: 'remove' | 'transfer' | 'promote' | 'demote'; userId: string }
-  | { kind: 'leave' | 'delete' }
-  | null;
+type MemberAction = 'remove' | 'transfer' | 'promote' | 'demote';
+
+type Confirming = { kind: MemberAction; userId: string } | { kind: 'leave' | 'delete' } | null;
 
 export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => void }) {
   const t = useT();
@@ -65,7 +87,7 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
       .catch((cause) => {
         if (controller.signal.aborted) return;
         setLoadFailed(true);
-        // The role or membership this card was opened with is out of date:
+        // The role or membership this team was opened with is out of date:
         // re-read the list, since a retry here would ask again as that role.
         if (
           cause instanceof APIError &&
@@ -80,9 +102,9 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
   /**
    * Run one change, then re-read this team and, when asked, the team list.
    *
-   * A change that ends the role this card reads the team with (leaving,
+   * A change that ends the role this view reads the team with (leaving,
    * deleting, handing it over) re-reads only the list: asked again as that
-   * role, the team would answer 404 or 403, and the card would show an error
+   * role, the team would answer 404 or 403, and the view would show an error
    * until the list dropped it or opened it with the new role.
    */
   const run = useCallback(
@@ -115,176 +137,154 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
 
   if (loadFailed) {
     return (
-      <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm">
-        <ErrorText as="span">{t('teams.loadFailed')}</ErrorText>
+      <ErrorText as="div" role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+        {t('teams.loadFailed')}
         <button type="button" className={SECONDARY} onClick={() => setReload((v) => v + 1)}>
           {t('teams.retry')}
         </button>
-      </div>
+      </ErrorText>
     );
   }
   if (members === null) {
     return (
-      <p role="status" className="mt-4 text-sm text-muted">
+      <p role="status" className="text-[13px] leading-5 text-muted">
         {t('teams.loading')}
       </p>
     );
   }
 
   return (
-    <div className="space-y-6 pt-4" aria-busy={busy}>
+    <div aria-busy={busy}>
       {error ? (
-        <ErrorText role="alert" className="text-sm">
+        <ErrorText role="alert" className="text-[13px] leading-5">
           {error}
         </ErrorText>
       ) : null}
 
-      {manager ? (
-        <RenameTeam
-          team={team}
-          busy={busy}
-          onRename={(name) => run(() => renameTeam(team, name), { teamChanged: true })}
-        />
-      ) : null}
-
-      <section aria-labelledby={`members-${team.id}`}>
-        <h3 id={`members-${team.id}`} className="text-sm font-medium text-foreground">
-          {t('teams.members.title')}
-        </h3>
-        <ul className="mt-2 divide-y divide-border">
-          {members.map((member) => (
-            <li key={member.user_id} className="py-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <Person person={member} />
-                <span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs text-muted">
-                  {t(`teams.role.${member.role}`)}
-                </span>
-                {member.role !== 'owner' && (owner || (manager && member.role === 'member')) ? (
-                  <div className="ml-auto flex flex-wrap gap-1">
-                    {owner ? (
-                      <>
-                        <button
-                          type="button"
-                          className={GHOST}
-                          disabled={busy}
-                          onClick={() =>
-                            setConfirming({
-                              kind: member.role === 'admin' ? 'demote' : 'promote',
-                              userId: member.user_id,
-                            })
-                          }
-                        >
-                          {t(
-                            member.role === 'admin'
-                              ? 'teams.members.revokeAdmin'
-                              : 'teams.members.makeAdmin',
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className={GHOST}
-                          disabled={busy}
-                          onClick={() =>
-                            setConfirming({ kind: 'transfer', userId: member.user_id })
-                          }
-                        >
-                          {t('teams.members.makeOwner')}
-                        </button>
-                      </>
-                    ) : null}
-                    <button
-                      type="button"
-                      className={GHOST}
-                      disabled={busy}
-                      onClick={() => setConfirming({ kind: 'remove', userId: member.user_id })}
-                    >
-                      {t('teams.members.remove')}
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-              {confirming && 'userId' in confirming && confirming.userId === member.user_id ? (
-                <Confirm
-                  title={t(MEMBER_ACTIONS[confirming.kind].title, { name: nameOf(member) })}
-                  description={t(MEMBER_ACTIONS[confirming.kind].help)}
-                  confirmLabel={t(MEMBER_ACTIONS[confirming.kind].label)}
-                  busy={busy}
-                  onCancel={() => setConfirming(null)}
-                  onConfirm={() =>
-                    run(
-                      () => {
-                        if (confirming.kind === 'transfer') {
-                          return transferOwnership(team, member.user_id);
-                        }
-                        if (confirming.kind === 'remove') {
-                          return removeMember(team.id, member.user_id);
-                        }
-                        return setTeamMemberRole(
-                          team,
-                          member.user_id,
-                          confirming.kind === 'promote' ? 'admin' : 'member',
-                        );
-                      },
-                      { teamChanged: true, ownRoleChanged: confirming.kind === 'transfer' },
-                    )
-                  }
-                />
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      {manager ? (
-        <section aria-labelledby={`requests-${team.id}`}>
-          <h3 id={`requests-${team.id}`} className="text-sm font-medium text-foreground">
-            {t('teams.requests.title')}
-          </h3>
-          {requests.length === 0 ? (
-            <p className="mt-2 text-sm text-secondary">{t('teams.requests.empty')}</p>
-          ) : (
-            <ul className="mt-2 divide-y divide-border">
-              {requests.map((request) => (
-                <li key={request.id} className="flex flex-wrap items-center gap-3 py-3">
-                  <Person person={request} />
-                  <div className="ml-auto flex gap-2">
-                    <button
-                      type="button"
-                      className={SECONDARY}
-                      disabled={busy}
-                      onClick={() =>
-                        run(() => decideJoinRequest(team.id, request.id, true), {
-                          teamChanged: true,
-                        })
+      <SettingsSection title={t('teams.members.title')} className={error ? '!mt-4' : '!mt-0'}>
+        <SettingsGroup as="ul">
+          {members.map((member) => {
+            const name = nameOf(member);
+            // The owner changes roles and hands the team over; an admin only
+            // removes ordinary members.
+            const actions: { action: MemberAction; label: string }[] = [];
+            if (member.role !== 'owner' && owner) {
+              actions.push(
+                member.role === 'admin'
+                  ? { action: 'demote', label: t('teams.members.revokeAdmin') }
+                  : { action: 'promote', label: t('teams.members.makeAdmin') },
+                { action: 'transfer', label: t('teams.members.makeOwner') },
+                { action: 'remove', label: t('teams.members.remove') },
+              );
+            }
+            const removable = !owner && manager && member.role === 'member';
+            const asked =
+              confirming && 'userId' in confirming && confirming.userId === member.user_id
+                ? confirming
+                : null;
+            return (
+              <SettingsRow
+                as="li"
+                key={member.user_id}
+                title={<Person person={member} />}
+                details={
+                  asked ? (
+                    <Confirm
+                      title={t(MEMBER_ACTIONS[asked.kind].title, { name })}
+                      description={t(MEMBER_ACTIONS[asked.kind].help)}
+                      confirmLabel={t(MEMBER_ACTIONS[asked.kind].label)}
+                      busy={busy}
+                      onCancel={() => setConfirming(null)}
+                      onConfirm={() =>
+                        run(
+                          () => {
+                            if (asked.kind === 'transfer') {
+                              return transferOwnership(team, member.user_id);
+                            }
+                            if (asked.kind === 'remove') {
+                              return removeMember(team.id, member.user_id);
+                            }
+                            return setTeamMemberRole(
+                              team,
+                              member.user_id,
+                              asked.kind === 'promote' ? 'admin' : 'member',
+                            );
+                          },
+                          { teamChanged: true, ownRoleChanged: asked.kind === 'transfer' },
+                        )
                       }
-                    >
-                      {t('teams.requests.approve')}
-                    </button>
-                    <button
-                      type="button"
-                      className={GHOST}
-                      disabled={busy}
-                      onClick={() => run(() => decideJoinRequest(team.id, request.id, false))}
-                    >
-                      {t('teams.requests.decline')}
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                    />
+                  ) : null
+                }
+              >
+                <StatusText dot={false}>{t(`teams.role.${member.role}`)}</StatusText>
+                {removable ? (
+                  <button
+                    type="button"
+                    className={GHOST}
+                    disabled={busy}
+                    onClick={() => setConfirming({ kind: 'remove', userId: member.user_id })}
+                  >
+                    {t('teams.members.remove')}
+                  </button>
+                ) : null}
+                {actions.length ? (
+                  <MemberMenu
+                    label={t('teams.members.more', { name })}
+                    actions={actions}
+                    disabled={busy}
+                    onAction={(kind) => setConfirming({ kind, userId: member.user_id })}
+                  />
+                ) : null}
+              </SettingsRow>
+            );
+          })}
+        </SettingsGroup>
+      </SettingsSection>
+
+      {manager ? (
+        <SettingsSection title={t('teams.requests.title')}>
+          <SettingsGroup as="ul">
+            {requests.length === 0 ? (
+              <SettingsRow as="li" description={t('teams.requests.empty')} />
+            ) : (
+              requests.map((request) => (
+                <SettingsRow as="li" key={request.id} title={<Person person={request} />}>
+                  <button
+                    type="button"
+                    className={GHOST}
+                    disabled={busy}
+                    onClick={() => run(() => decideJoinRequest(team.id, request.id, false))}
+                  >
+                    {t('teams.requests.decline')}
+                  </button>
+                  <button
+                    type="button"
+                    className={SECONDARY}
+                    disabled={busy}
+                    onClick={() =>
+                      run(() => decideJoinRequest(team.id, request.id, true), {
+                        teamChanged: true,
+                      })
+                    }
+                  >
+                    {t('teams.requests.approve')}
+                  </button>
+                </SettingsRow>
+              ))
+            )}
+          </SettingsGroup>
+        </SettingsSection>
       ) : null}
 
       {manager ? (
-        <section aria-labelledby={`invitations-${team.id}`}>
-          <div className="flex flex-wrap items-center gap-3">
-            <h3 id={`invitations-${team.id}`} className="text-sm font-medium text-foreground">
-              {t('teams.invitations.title')}
-            </h3>
+        <SettingsSection
+          title={t('teams.invitations.title')}
+          description={t('teams.invitations.help')}
+          action={
             <button
               type="button"
-              className={`${SECONDARY} ml-auto`}
+              className={GHOST}
               disabled={busy}
               onClick={() =>
                 run(async () => {
@@ -299,55 +299,94 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
             >
               {t('teams.invitations.create')}
             </button>
-          </div>
-          <p className="mt-1 text-xs leading-5 text-secondary">{t('teams.invitations.help')}</p>
-          {link ? <NewLink link={link} onDone={() => setLink(null)} /> : null}
+          }
+        >
+          <SettingsGroup as="ul">
+            {link ? <NewLink link={link} onDone={() => setLink(null)} /> : null}
+            <InvitationList
+              invitations={invitations}
+              busy={busy}
+              onRevoke={(invitation) => run(() => revokeInvitation(team.id, invitation.id))}
+            />
+            {!link && invitations.length === 0 ? (
+              <SettingsRow as="li" description={t('teams.invitations.empty')} />
+            ) : null}
+          </SettingsGroup>
           {linkLost ? (
-            <ErrorText role="alert" className="mt-2 text-sm">
+            <ErrorText role="alert" className="mt-2 text-[13px] leading-5">
               {t('teams.invitations.lost')}
             </ErrorText>
           ) : null}
-          <InvitationList
-            invitations={invitations}
-            busy={busy}
-            onRevoke={(invitation) => run(() => revokeInvitation(team.id, invitation.id))}
-          />
-        </section>
+        </SettingsSection>
       ) : null}
 
-      <section className="border-t border-border pt-4">
-        {confirming?.kind === 'leave' || confirming?.kind === 'delete' ? (
-          <Confirm
-            title={t(confirming.kind === 'leave' ? 'teams.leave.confirm' : 'teams.delete.confirm', {
-              team: team.name,
-            })}
-            description={t(confirming.kind === 'leave' ? 'teams.leave.help' : 'teams.delete.help')}
-            confirmLabel={t(
-              confirming.kind === 'leave' ? 'teams.leave.action' : 'teams.delete.action',
-            )}
+      <SettingsSection>
+        <SettingsGroup>
+          {manager ? (
+            <RenameTeam
+              team={team}
+              busy={busy}
+              onRename={(name) => run(() => renameTeam(team, name), { teamChanged: true })}
+            />
+          ) : null}
+          <LeaveTeam
+            team={team}
             busy={busy}
+            asked={confirming?.kind === 'leave' || confirming?.kind === 'delete'}
+            onAsk={() => setConfirming({ kind: owner ? 'delete' : 'leave' })}
             onCancel={() => setConfirming(null)}
             onConfirm={() =>
-              run(() => (confirming.kind === 'leave' ? leaveTeam(team.id) : deleteTeam(team)), {
-                ownRoleChanged: true,
-              })
+              run(() => (owner ? deleteTeam(team) : leaveTeam(team.id)), { ownRoleChanged: true })
             }
           />
-        ) : (
-          <button
-            type="button"
-            className={DANGER}
-            disabled={busy}
-            onClick={() => setConfirming({ kind: owner ? 'delete' : 'leave' })}
-          >
-            {t(owner ? 'teams.delete.action' : 'teams.leave.action')}
-          </button>
-        )}
-        {owner ? (
-          <p className="mt-2 text-xs leading-5 text-secondary">{t('teams.leave.ownerHelp')}</p>
-        ) : null}
-      </section>
+        </SettingsGroup>
+      </SettingsSection>
     </div>
+  );
+}
+
+/**
+ * The way out of a team: its owner deletes it, anyone else leaves it. The
+ * question takes the row's place once asked.
+ */
+function LeaveTeam({
+  team,
+  busy,
+  asked,
+  onAsk,
+  onCancel,
+  onConfirm,
+}: {
+  team: Team;
+  busy: boolean;
+  asked: boolean;
+  onAsk: () => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const t = useT();
+  const kind = team.role === 'owner' ? 'delete' : 'leave';
+  if (asked) {
+    return (
+      <div className="bg-surface px-4 pb-4 pt-3.5">
+        <Confirm
+          bare
+          title={t(`teams.${kind}.confirm`, { team: team.name })}
+          description={t(`teams.${kind}.help`)}
+          confirmLabel={t(`teams.${kind}.action`)}
+          busy={busy}
+          onCancel={onCancel}
+          onConfirm={onConfirm}
+        />
+      </div>
+    );
+  }
+  return (
+    <SettingsRow description={t(kind === 'delete' ? 'teams.leave.ownerHelp' : 'teams.leave.help')}>
+      <button type="button" className={DANGER} disabled={busy} onClick={onAsk}>
+        {t(`teams.${kind}.action`)}
+      </button>
+    </SettingsRow>
   );
 }
 
@@ -378,25 +417,107 @@ function nameOf(person: TeamPerson): string {
   return person.display_name || person.email || person.user_id;
 }
 
+/**
+ * A member or applicant as a row's title: the picture, then the name over the
+ * email. The row's own `description` would start under the picture.
+ */
 function Person({ person }: { person: TeamPerson & { you?: boolean } }) {
   const t = useT();
   return (
-    <div className="flex min-w-0 items-center gap-3">
+    <span className="flex min-w-0 items-center gap-3">
       {/* eslint-disable-next-line @next/next/no-img-element -- a server-generated data URL */}
       <img
         src={person.avatar_data_url}
         alt=""
-        className="h-9 w-9 shrink-0 rounded-full bg-surface-muted"
+        className="h-8 w-8 shrink-0 rounded-full bg-surface-muted"
       />
-      <div className="min-w-0">
-        <p className="truncate text-sm text-foreground">
-          {nameOf(person)}
-          {person.you ? <span className="text-secondary"> {t('teams.members.you')}</span> : null}
-        </p>
+      <span className="min-w-0">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="min-w-0 break-words">{nameOf(person)}</span>
+          {person.you ? <SettingsBadge>{t('teams.members.you')}</SettingsBadge> : null}
+        </span>
         {person.display_name && person.email && person.email !== person.display_name ? (
-          <p className="truncate text-xs text-secondary">{person.email}</p>
+          <span className="block break-words text-[13px] font-normal leading-5 text-secondary">
+            {person.email}
+          </span>
         ) : null}
-      </div>
+      </span>
+    </span>
+  );
+}
+
+/** What the owner can do with a member, behind one button per row. */
+function MemberMenu({
+  label,
+  actions,
+  disabled,
+  onAction,
+}: {
+  label: string;
+  actions: { action: MemberAction; label: string }[];
+  disabled: boolean;
+  onAction: (action: MemberAction) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const popup = usePopupMenu({
+    open,
+    onOpenChange: setOpen,
+    triggerRef: trigger,
+    menuRef: menu,
+    placement: { gap: 4, width: 192, maxWidth: 240, preferredHeight: 128, maxHeight: 320 },
+  });
+  return (
+    <div className="relative">
+      <button
+        ref={trigger}
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        disabled={disabled}
+        onClick={() => setOpen(!open)}
+        onKeyDown={popup.triggerKeyDown}
+        className="ui-icon-button ui-button-ghost [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+      >
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+          <circle cx="5" cy="12" r="1.75" />
+          <circle cx="12" cy="12" r="1.75" />
+          <circle cx="19" cy="12" r="1.75" />
+        </svg>
+      </button>
+      {open ? (
+        <div
+          id={id}
+          ref={menu}
+          role="menu"
+          aria-label={label}
+          style={popup.style}
+          className={`${MENU_ACTIONS} ${MENU_POSITIONED} w-48`}
+          onKeyDown={popup.onKeyDown}
+        >
+          {actions.map(({ action, label: text }) => (
+            <button
+              key={action}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => {
+                setOpen(false);
+                trigger.current?.focus();
+                onAction(action);
+              }}
+              className={action === 'remove' ? MENU_ROW_DESTRUCTIVE : MENU_ROW}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -411,75 +532,88 @@ function RenameTeam({
   onRename: (name: string) => Promise<boolean>;
 }) {
   const t = useT();
+  const labelId = useId();
   const [name, setName] = useState(team.name);
   useEffect(() => setName(team.name), [team.name]);
   const trimmed = name.trim();
   return (
     <form
-      className="flex flex-col gap-2 sm:flex-row sm:items-end"
       onSubmit={(event) => {
         event.preventDefault();
         if (trimmed && trimmed !== team.name) void onRename(trimmed);
       }}
     >
-      <label className="min-w-0 flex-1 text-sm text-foreground">
-        {t('teams.rename.label')}
+      <SettingsRow title={t('teams.rename.label')} titleId={labelId}>
         <input
-          className={`${INPUT} mt-1`}
+          aria-labelledby={labelId}
+          className={`${INPUT} w-56 max-w-full`}
           value={name}
           maxLength={80}
           disabled={busy}
           onChange={(event) => setName(event.target.value)}
         />
-      </label>
-      <button
-        type="submit"
-        className={SECONDARY}
-        disabled={busy || !trimmed || trimmed === team.name}
-      >
-        {t('teams.rename.save')}
-      </button>
+        <button
+          type="submit"
+          className={SECONDARY}
+          disabled={busy || !trimmed || trimmed === team.name}
+        >
+          {t('teams.rename.save')}
+        </button>
+      </SettingsRow>
     </form>
   );
 }
 
+/** A link just made: shown once, as the first row of the links. */
 function NewLink({ link, onDone }: { link: string; onDone: () => void }) {
   const t = useT();
+  const labelId = useId();
+  const helpId = useId();
   const [copied, setCopied] = useState(false);
   return (
-    <div className="mt-3 rounded-lg border border-border bg-surface-muted p-3">
-      <label className="text-sm font-medium text-foreground">
-        {t('teams.invitations.linkLabel')}
+    <SettingsRow
+      as="li"
+      title={t('teams.invitations.linkLabel')}
+      titleId={labelId}
+      description={t('teams.invitations.linkHelp')}
+      descriptionId={helpId}
+      details={
         <input
           readOnly
-          className={`${INPUT} mt-1 font-mono text-xs`}
+          aria-labelledby={labelId}
+          aria-describedby={helpId}
+          className={`${INPUT} w-full font-mono text-[13px]`}
           value={link}
           onFocus={(event) => event.target.select()}
         />
-      </label>
-      <p className="mt-1 text-xs leading-5 text-secondary">{t('teams.invitations.linkHelp')}</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <button
-          type="button"
-          className={SECONDARY}
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(link);
-              setCopied(true);
-            } catch {
-              setCopied(false);
-            }
-          }}
-        >
-          {copied ? t('teams.invitations.copied') : t('teams.invitations.copy')}
-        </button>
-        <button type="button" className={GHOST} onClick={onDone}>
-          {t('teams.invitations.done')}
-        </button>
-      </div>
-    </div>
+      }
+    >
+      <button
+        type="button"
+        className={SECONDARY}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(link);
+            setCopied(true);
+          } catch {
+            setCopied(false);
+          }
+        }}
+      >
+        {copied ? t('teams.invitations.copied') : t('teams.invitations.copy')}
+      </button>
+      <button type="button" className={GHOST} onClick={onDone}>
+        {t('teams.invitations.done')}
+      </button>
+    </SettingsRow>
   );
 }
+
+/** How a link's state reads: one waiting on the reader stands out, a used one is settled. */
+const INVITATION_TONE: Partial<Record<string, StatusTone>> = {
+  pending: 'warning',
+  approved: 'success',
+};
 
 function InvitationList({
   invitations,
@@ -492,51 +626,55 @@ function InvitationList({
 }) {
   const t = useT();
   const { locale } = useLocale();
-  if (invitations.length === 0) return null;
-  return (
-    <ul className="mt-3 divide-y divide-border">
-      {invitations.map((invitation) => {
-        const status =
-          invitation.status === 'claimed' && invitation.request_state
-            ? invitation.request_state
-            : invitation.status;
-        const revocable =
-          invitation.status === 'open' ||
-          (invitation.status === 'claimed' && invitation.request_state === 'pending');
-        const expires = formatTeamTime(locale, invitation.expires_at);
-        const expiry =
-          invitation.status === 'open' ? t('teams.invitations.expires', { expires }) : null;
-        return (
-          <li key={invitation.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
-            <span className="text-foreground">{t(`teams.invitations.status.${status}`)}</span>
-            <span className="text-xs text-muted">
-              {t('teams.invitations.created', {
-                created: formatTeamTime(locale, invitation.created_at),
-              })}
-              {expiry ? ` · ${expiry}` : ''}
-            </span>
-            {revocable ? (
-              <button
-                type="button"
-                className={`${GHOST} ml-auto`}
-                disabled={busy}
-                onClick={() => onRevoke(invitation)}
-              >
-                {t('teams.invitations.revoke')}
-              </button>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
-  );
+  return invitations.map((invitation) => {
+    const status =
+      invitation.status === 'claimed' && invitation.request_state
+        ? invitation.request_state
+        : invitation.status;
+    const revocable =
+      invitation.status === 'open' ||
+      (invitation.status === 'claimed' && invitation.request_state === 'pending');
+    const expires = formatTeamTime(locale, invitation.expires_at);
+    const expiry =
+      invitation.status === 'open' ? t('teams.invitations.expires', { expires }) : null;
+    return (
+      <SettingsRow
+        as="li"
+        key={invitation.id}
+        plain
+        title={t('teams.invitations.created', {
+          created: formatTeamTime(locale, invitation.created_at),
+        })}
+        description={expiry}
+      >
+        <StatusText tone={INVITATION_TONE[status] ?? 'neutral'}>
+          {t(`teams.invitations.status.${status}`)}
+        </StatusText>
+        {revocable ? (
+          <button
+            type="button"
+            className={GHOST}
+            disabled={busy}
+            onClick={() => onRevoke(invitation)}
+          >
+            {t('teams.invitations.revoke')}
+          </button>
+        ) : null}
+      </SettingsRow>
+    );
+  });
 }
 
+/**
+ * A question asked in place, under the row it is about. `bare` is for one that
+ * stands as a row of its own, with no row above to be set off from.
+ */
 function Confirm({
   title,
   description,
   confirmLabel,
   busy,
+  bare = false,
   onConfirm,
   onCancel,
 }: {
@@ -544,18 +682,17 @@ function Confirm({
   description: string;
   confirmLabel: string;
   busy: boolean;
+  bare?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   const t = useT();
   return (
-    <div
-      role="group"
-      aria-label={title}
-      className="mt-2 rounded-lg border border-border bg-surface-muted p-3"
-    >
-      <p className="text-sm font-medium text-foreground">{title}</p>
-      <p className="mt-1 text-xs leading-relaxed text-secondary">{description}</p>
+    <div role="group" aria-label={title} className={bare ? '' : DETAILS}>
+      <p className="text-sm font-medium leading-5 text-foreground">{title}</p>
+      <p className="mt-0.5 max-w-lg text-pretty text-[13px] leading-5 text-secondary">
+        {description}
+      </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className={DANGER} disabled={busy} onClick={onConfirm}>
           {confirmLabel}

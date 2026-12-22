@@ -124,8 +124,10 @@ test('personal connections fold beneath available models and keep a half-filled 
   // Never opened, the section has asked the server for nothing.
   expect(reads).toBe(0);
 
-  await heading.click();
-  await section.getByRole('button', { name: 'Add connection', exact: true }).click();
+  // Add connection is the page's action, in its header: pressed while the
+  // section is folded, it opens the section, reads the list, then opens the form.
+  await page.getByRole('button', { name: 'Add connection', exact: true }).click();
+  await expect(heading).toHaveAttribute('aria-expanded', 'true');
   await key.fill('browser-test-not-a-real-key');
 
   await heading.click();

@@ -14,6 +14,7 @@ import {
   type ChartDay,
   type ChartMetric,
 } from './usagePresent';
+import { SEGMENTED, segmentClass } from './UsageParts';
 
 const CHART_LABEL: Record<ChartMetric, TranslationKey> = {
   cost: 'settings.usage.chart.cost',
@@ -57,34 +58,26 @@ export function UsageChart({ days, bucket }: { days: ChartDay[]; bucket: UsageBu
   };
   const title = t(CHART_TITLE[bucket], { metric: label });
   return (
-    <section aria-label={title} className="mt-5">
+    <section aria-label={title} className="bg-surface px-4 py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="group"
-          aria-label={t('settings.usage.chartMetric')}
-          className="flex flex-wrap gap-1 rounded-lg border border-border bg-surface-muted p-1"
-        >
+        <div role="group" aria-label={t('settings.usage.chartMetric')} className={SEGMENTED}>
           {CHART_METRICS.map((item) => (
             <button
               key={item}
               type="button"
               aria-pressed={item === metric}
               onClick={() => setMetric(item)}
-              className={`ui-focus-ring min-h-8 rounded-md px-2.5 text-xs font-medium transition-colors [@media(pointer:coarse)]:min-h-11 ${
-                item === metric
-                  ? 'bg-surface text-foreground shadow-subtle'
-                  : 'text-secondary hover:bg-surface-hover hover:text-foreground'
-              }`}
+              className={segmentClass(item === metric)}
             >
               {t(CHART_LABEL[item])}
             </button>
           ))}
         </div>
-        <p aria-hidden="true" className="text-xs tabular-nums text-muted">
+        <p aria-hidden="true" className="text-[13px] leading-5 tabular-nums text-muted">
           {reading(shown)}
         </p>
       </div>
-      <div aria-hidden="true" className="relative mt-3 h-36 border-b border-border">
+      <div aria-hidden="true" className="relative mt-4 h-36 border-b border-border">
         <div className="absolute inset-x-0 top-0 border-t border-dashed border-border" />
         <span className="absolute left-0 top-1 text-[12px] tabular-nums text-muted">
           {formatDayValue(metric, peak)}
@@ -105,7 +98,7 @@ export function UsageChart({ days, bucket }: { days: ChartDay[]; bucket: UsageBu
                   <span className="block w-full max-w-8 border-t-2 border-dotted border-muted" />
                 ) : (
                   <span
-                    className={`block w-full max-w-8 rounded-t-[4px] transition-colors ${
+                    className={`block w-full max-w-8 rounded-t-[3px] transition-colors motion-reduce:transition-none ${
                       index === pointed ? 'bg-accent' : 'bg-accent/40 group-hover:bg-accent'
                     } ${day.whole ? '' : 'opacity-60'}`}
                     style={{ height: `${height}%` }}

@@ -32,7 +32,18 @@ import { ContextActivityHeatmap } from './ContextActivityHeatmap';
 import { Bar, ContextCompositionChart } from './ContextCompositionChart';
 import { ContextInsightsFilterBar, ContextProjectGroups } from './ContextInsightsFilters';
 import { NO_FILTERS, hasFilters, recordedSlices } from './contextInsightsPresent';
-import { Card, LoadError, RangeNote, Tile, errorKey, useFocusAdded } from './UsageParts';
+import { SettingsBadge, SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import {
+  FOOTNOTE,
+  LIST_ROW,
+  LoadError,
+  MORE_ROW,
+  RangeNote,
+  StatStrip,
+  Tile,
+  errorKey,
+  useFocusAdded,
+} from './UsageParts';
 import { cachedShare, compactCount, formatShare, relativeTime } from './usagePresent';
 
 /** How soon to ask again while runs are still being read. */
@@ -142,28 +153,27 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
     sort,
     filters,
   );
-  const rowList = useRef<HTMLUListElement>(null);
-  const focusAdded = useFocusAdded(rowList);
   // Only the first page is kept as `page`; later pages add rows, not charts.
   const projects = page?.projects ?? [];
   const nowMs = page ? Date.parse(page.generated_at) : 0;
-  const widest = Math.max(0, ...rows.map((row) => row.peak_prompt_tokens ?? 0));
   const controls = (
     <Select
       id="settings-context-sort"
       value={sort}
       onValueChange={setSort}
       aria-label={t('contextInsights.sort')}
-      className="ui-input min-h-9 w-44 text-sm [@media(pointer:coarse)]:min-h-11"
+      className="ui-input min-h-8 w-full text-[13px] sm:w-40 [@media(pointer:coarse)]:min-h-11"
       options={CONTEXT_SORTS.map((value) => ({ value, label: t(SORT_LABEL[value]) }))}
     />
   );
   return (
-    <Card id="settings-context-insights" title={t('contextInsights.title')} action={controls}>
-      <p className="mt-1 text-sm text-secondary">{t('contextInsights.description')}</p>
-      <RangeNote period={page?.period} bars={false} />
-      {error ? <LoadError error={error} onRetry={retry} /> : null}
+    <SettingsSection
+      id="settings-context-insights"
+      title={t('contextInsights.title')}
+      description={t('contextInsights.description')}
+    >
       <ContextInsightsFilterBar
+        sort={controls}
         filters={filters}
         projects={projects}
         grouped={grouped}
@@ -171,51 +181,94 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
         onChange={setFilters}
         onGroupedChange={setGrouped}
       />
-      <InsightsTiles page={page} loading={loading} />
-      {page?.activity ? (
-        <ContextActivityHeatmap
-          key={`${page.period.since}:${page.period.until}`}
-          since={page.period.since}
-          until={page.period.until}
-          activity={page.activity}
-          selected={filters.day}
-          onSelect={(day) => setFilters((current) => ({ ...current, day }))}
-        />
-      ) : null}
-      {page?.composition ? <ContextCompositionChart composition={page.composition} /> : null}
-      <InsightsNotes page={page} empty={rows.length === 0 && !loading} />
-      {grouped ? (
-        <ContextProjectGroups
-          projects={projects}
-          onOpen={(project) => {
-            setGrouped(false);
-            setFilters((current) => ({
-              ...current,
-              repo: project.repo,
-              temporary: project.repo === null,
-            }));
-          }}
-        />
-      ) : rows.length > 0 ? (
-        <ul ref={rowList} className="mt-3 divide-y divide-border rounded-lg border border-border">
+      <SettingsGroup>
+        {error ? <LoadError error={error} onRetry={retry} /> : null}
+        <InsightsTiles page={page} loading={loading} />
+        {page?.activity ? (
+          <ContextActivityHeatmap
+            key={`${page.period.since}:${page.period.until}`}
+            since={page.period.since}
+            until={page.period.until}
+            activity={page.activity}
+            selected={filters.day}
+            onSelect={(day) => setFilters((current) => ({ ...current, day }))}
+          />
+        ) : null}
+        {page?.composition ? <ContextCompositionChart composition={page.composition} /> : null}
+        {page && rows.length === 0 && !loading ? (
+          <SettingsRow description={t('contextInsights.empty')} />
+        ) : null}
+        {grouped ? (
+          <ContextProjectGroups
+            projects={projects}
+            onOpen={(project) => {
+              setGrouped(false);
+              setFilters((current) => ({
+                ...current,
+                repo: project.repo,
+                temporary: project.repo === null,
+              }));
+            }}
+          />
+        ) : (
+          <ConversationList
+            rows={rows}
+            nowMs={nowMs}
+            more={cursor !== null}
+            loadingMore={loadingMore}
+            onMore={showMore}
+          />
+        )}
+      </SettingsGroup>
+      <div className="mt-3 space-y-1">
+        <RangeNote period={page?.period} bars={false} />
+        <InsightsNotes page={page} />
+        <p className={FOOTNOTE}>{t('contextInsights.semantics')}</p>
+      </div>
+    </SettingsSection>
+  );
+}
+
+/** The conversations read so far, and the row that reads the next page. */
+function ConversationList({
+  rows,
+  nowMs,
+  more,
+  loadingMore,
+  onMore,
+}: {
+  rows: ConversationContext[];
+  nowMs: number;
+  more: boolean;
+  loadingMore: boolean;
+  /** Reads the next page; once the last is read, says its first row. */
+  onMore: () => Promise<string | undefined>;
+}) {
+  const { t } = useLocale();
+  const rowList = useRef<HTMLUListElement>(null);
+  const focusAdded = useFocusAdded(rowList);
+  const widest = Math.max(0, ...rows.map((row) => row.peak_prompt_tokens ?? 0));
+  return (
+    <>
+      {rows.length > 0 ? (
+        <ul ref={rowList} className="divide-y divide-border">
           <ColumnHeads />
           {rows.map((row) => (
             <ConversationRow key={row.thread_id} row={row} widest={widest} nowMs={nowMs} />
           ))}
         </ul>
       ) : null}
-      {cursor && !grouped ? (
+      {more ? (
         <button
           type="button"
-          onClick={() => void showMore().then((first) => focusAdded(first ?? null))}
+          onClick={() => void onMore().then((first) => focusAdded(first ?? null))}
           aria-disabled={loadingMore}
-          className="ui-button ui-button-secondary mt-3 min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+          className={MORE_ROW}
         >
           {t(loadingMore ? 'settings.usage.loadingMore' : 'contextInsights.showMore')}
         </button>
       ) : null}
-      <p className="mt-4 text-xs text-secondary">{t('contextInsights.semantics')}</p>
-    </Card>
+    </>
   );
 }
 
@@ -236,10 +289,7 @@ function InsightsTiles({ page, loading }: { page: ContextInsightsPage | null; lo
     subagents = t('contextInsights.requestsSubagent', { count: count(summary.subagent_requests) });
   }
   return (
-    <dl
-      aria-busy={loading}
-      className={`mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4 ${loading ? 'opacity-60' : ''}`}
-    >
+    <StatStrip busy={loading}>
       <Tile
         label={t('contextInsights.conversations')}
         value={count(summary?.conversations)}
@@ -260,12 +310,12 @@ function InsightsTiles({ page, loading }: { page: ContextInsightsPage | null; lo
         value={compactCount(summary?.peak_prompt_tokens)}
         detail={t('contextInsights.peakDetail')}
       />
-    </dl>
+    </StatStrip>
   );
 }
 
-/** Whether the ranking is complete, what is left out, and an empty range in words. */
-function InsightsNotes({ page, empty }: { page: ContextInsightsPage | null; empty: boolean }) {
+/** Under the group: whether the ranking is complete, and what is left out. */
+function InsightsNotes({ page }: { page: ContextInsightsPage | null }) {
   const { t, locale } = useLocale();
   if (!page) return null;
   const { profiling, summary } = page;
@@ -275,18 +325,17 @@ function InsightsNotes({ page, empty }: { page: ContextInsightsPage | null; empt
   return (
     <>
       {profiling.complete ? null : (
-        <p role="status" className="mt-2 text-xs text-muted">
+        <p role="status" className={FOOTNOTE}>
           {t(pendingKey, { count: profiling.pending_attempts.toLocaleString(locale) })}
         </p>
       )}
       {summary.deleted_conversation_runs > 0 ? (
-        <p className="mt-2 text-xs text-secondary">
+        <p className={FOOTNOTE}>
           {t('contextInsights.deleted', {
             count: summary.deleted_conversation_runs.toLocaleString(locale),
           })}
         </p>
       ) : null}
-      {empty ? <p className="mt-3 text-sm text-secondary">{t('contextInsights.empty')}</p> : null}
     </>
   );
 }
@@ -315,27 +364,23 @@ function ConversationRow({
     <li
       tabIndex={-1}
       data-row={row.thread_id}
-      className={`grid gap-2 px-3 py-2.5 text-sm ${ROW_GRID}`}
+      className={`grid gap-2 text-sm leading-5 ${LIST_ROW} ${ROW_GRID}`}
     >
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <Link
             href={contextHref(row.latest_job_id)}
             title={title}
-            className="ui-focus-ring min-w-0 truncate rounded font-medium text-foreground hover:underline"
+            className="ui-focus-ring min-w-0 truncate rounded text-foreground hover:underline"
           >
             {title}
           </Link>
-          {row.archived ? (
-            <span className="rounded border border-border px-1.5 text-[12px] text-muted">
-              {t('settings.usage.archived')}
-            </span>
-          ) : null}
+          {row.archived ? <SettingsBadge>{t('settings.usage.archived')}</SettingsBadge> : null}
         </div>
-        <p className="mt-0.5 truncate text-xs text-secondary">
+        <p className="mt-0.5 truncate text-[13px] text-secondary">
           {[row.repo, row.runtimes.join(', '), row.models.join(', ')].filter(Boolean).join(' · ')}
         </p>
-        <p className="text-xs text-muted">
+        <p className="text-[13px] text-muted">
           {t('contextInsights.turns', { count: row.turns.toLocaleString(locale) })} ·{' '}
           {t('contextInsights.lastTurn', { when: relativeTime(row.last_turn_at, nowMs, locale) })}
         </p>
@@ -343,7 +388,7 @@ function ConversationRow({
       </div>
       <div className="min-w-0">
         {row.peak_prompt_tokens === null ? (
-          <p className="text-xs text-muted">{t('contextInsights.notObserved')}</p>
+          <p className="text-[13px] text-muted">{t('contextInsights.notObserved')}</p>
         ) : (
           <>
             <p className="tabular-nums text-foreground">
@@ -351,7 +396,7 @@ function ConversationRow({
             </p>
             <div
               aria-hidden="true"
-              className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-surface-muted"
+              className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-surface-hover"
             >
               <span
                 className="absolute inset-y-0 left-0 rounded-full bg-accent/40"
@@ -364,7 +409,7 @@ function ConversationRow({
                 />
               ) : null}
             </div>
-            <p className="mt-0.5 text-xs text-muted">
+            <p className="mt-0.5 text-[13px] text-muted">
               {row.context_window
                 ? t('contextInsights.ofWindow', { window: compactCount(row.context_window) })
                 : t('contextInsights.windowNotReported')}
@@ -372,7 +417,7 @@ function ConversationRow({
           </>
         )}
         {row.attempts_profiled < row.attempts ? (
-          <p className="text-xs text-secondary">
+          <p className="text-[13px] text-secondary">
             {t('contextInsights.partlyProfiled', {
               profiled: row.attempts_profiled.toLocaleString(locale),
               attempts: row.attempts.toLocaleString(locale),
@@ -430,7 +475,7 @@ function ColumnHeads() {
   return (
     <li
       aria-hidden="true"
-      className={`hidden px-3 py-1.5 text-xs text-secondary sm:grid ${ROW_GRID}`}
+      className={`hidden bg-surface px-4 py-2 text-[13px] leading-5 text-secondary sm:grid ${ROW_GRID}`}
     >
       {heads.map((key, index) => (
         <span key={key} className={index > 1 ? 'text-right' : ''}>
@@ -443,7 +488,7 @@ function ColumnHeads() {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <p className="flex items-baseline justify-between gap-2 text-xs sm:block sm:text-right">
+    <p className="flex items-baseline justify-between gap-2 text-[13px] sm:block sm:text-right">
       <span className="text-secondary sm:hidden">{label}</span>
       <span className="tabular-nums text-sm text-foreground">{value}</span>
     </p>

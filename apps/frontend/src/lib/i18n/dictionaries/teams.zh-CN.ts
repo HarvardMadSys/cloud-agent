@@ -8,7 +8,6 @@ export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
   'teams.description': '邀请一起工作的人加入团队，由 Owner 或管理员审核加入申请。',
   'teams.signIn': '登录后查看你的团队。',
   'teams.pendingTitle': '等待批准',
-  'teams.pendingItem': '{team} — 等待审批，有效期至 {expires}',
   'teams.loadFailed': '团队加载失败。',
   'teams.retry': '重试',
   'teams.loading': '加载中…',
@@ -26,6 +25,7 @@ export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
   'teams.rename.save': '保存名称',
   'teams.members.title': '成员',
   'teams.members.you': '（你）',
+  'teams.members.more': '「{name}」的更多操作',
   'teams.members.makeOwner': '设为 Owner',
   'teams.members.makeAdmin': '设为管理员',
   'teams.members.revokeAdmin': '撤销管理员',
@@ -49,6 +49,7 @@ export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
   'teams.invitations.create': '创建邀请链接',
   'teams.invitations.help':
     '每个链接只能用一次，24 小时内有效。打开链接只是申请加入，仍需你在这里逐个批准。',
+  'teams.invitations.empty': '还没有邀请链接。',
   'teams.invitations.linkLabel': '新的邀请链接',
   'teams.invitations.linkHelp':
     '请现在复制并自行发送——链接只显示这一次。在有人使用之前，拿到链接的人都可以申请加入。',

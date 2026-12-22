@@ -1,16 +1,17 @@
 'use client';
 
-// The pieces every card of the Usage page is built from: the card, a metric
-// tile, a load error, the one range control the history and the context
-// insights share, and where focus goes once a list's Show more is gone.
+// The pieces every section of the Usage page is built from: the strip of
+// figures at the top of a group, a load error, the one range control the
+// history and the context insights share, the segmented control, and where
+// focus goes once a list's Show more is gone.
 
+import { ErrorText } from '@/components/ui/ErrorText';
 import { useEffect, useState, type RefObject } from 'react';
 import { useLocale } from '@/components/providers';
 import { APIError } from '@/lib/utils/errors';
 import { USAGE_RANGE_PRESETS, type UsageRange, type UsageRangePreset } from '@/lib/api/ownerUsage';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { Select } from '@/components/ui/Select';
-import { ErrorIcon } from '@/components/ui/ErrorText';
 import { rangeSpan } from './usagePresent';
 
 const RANGE_LABEL: Record<UsageRangePreset, TranslationKey> = {
@@ -46,41 +47,74 @@ export function errorKey(cause: unknown): TranslationKey {
   return cause.statusCode === 503 ? 'usage.error.unavailable' : 'settings.usage.loadError';
 }
 
-export function Card({
-  id,
-  title,
-  action,
-  children,
-}: {
-  id: string;
-  title: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
+// A hairline to the right of and under each cell, drawn in the strip's one-pixel
+// gaps. A strip with a background in the gaps would show it as a grey block
+// wherever the last row has fewer cells than columns.
+const CELL_LINES =
+  'shadow-[1px_0_0_0_rgb(var(--ui-border)),0_1px_0_0_rgb(var(--ui-border)),1px_1px_0_0_rgb(var(--ui-border))]';
+
+/** The figures at the top of a group: one row of cells, wrapping to more when narrow. */
+export function StatStrip({ busy, children }: { busy?: boolean; children: React.ReactNode }) {
   return (
-    <section aria-labelledby={id} className="ui-card mt-4 bg-surface p-3 sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id={id} className="text-base font-semibold text-foreground">
-          {title}
-        </h2>
-        {action}
-      </div>
+    <dl
+      aria-busy={busy}
+      className={`grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-px bg-surface transition-opacity motion-reduce:transition-none ${busy ? 'opacity-60' : ''}`}
+    >
       {children}
-    </section>
+    </dl>
   );
 }
 
-export function Tile({ label, value, detail }: { label: string; value: string; detail?: string }) {
+/** One figure of a strip. `words` marks a value that is a phrase, set smaller than a number. */
+export function Tile({
+  label,
+  value,
+  detail,
+  words = false,
+}: {
+  label: string;
+  value: string;
+  detail?: string;
+  words?: boolean;
+}) {
   return (
-    <div className="min-w-0 rounded-lg border border-border px-3 py-2">
-      <dt className="text-xs text-secondary">{label}</dt>
-      <dd className="mt-0.5 break-words text-base font-semibold tabular-nums text-foreground sm:text-lg">
+    <div className={`min-w-0 bg-surface px-4 py-3.5 ${CELL_LINES}`}>
+      <dt className="truncate text-[13px] leading-5 text-secondary">{label}</dt>
+      <dd
+        className={`mt-0.5 break-words leading-7 text-foreground ${
+          words
+            ? 'text-[15px] font-medium'
+            : 'text-[1.375rem] font-semibold tracking-[-0.02em] tabular-nums'
+        }`}
+      >
         {value}
       </dd>
-      {detail ? <dd className="mt-0.5 truncate text-xs text-secondary">{detail}</dd> : null}
+      {detail ? (
+        <dd title={detail} className="mt-0.5 text-pretty text-[13px] leading-5 text-secondary">
+          {detail}
+        </dd>
+      ) : null}
     </div>
   );
 }
+
+/** A group's last row when its list has more to read: the whole row is the button. */
+export const MORE_ROW =
+  'ui-focus-ring -outline-offset-2 flex min-h-11 w-full items-center bg-surface px-4 text-left text-[13px] font-medium text-muted transition-colors hover:bg-surface-hover hover:text-foreground motion-reduce:transition-none aria-disabled:cursor-not-allowed aria-disabled:opacity-60';
+
+/** A list row that takes focus by script only: see `useFocusAdded`. */
+export const LIST_ROW = 'ui-focus-ring -outline-offset-2 bg-surface px-4 py-3';
+
+/** The track and the buttons of a segmented control. */
+export const SEGMENTED = 'inline-flex flex-wrap rounded-[10px] bg-surface-hover p-0.5';
+export function segmentClass(selected: boolean): string {
+  return `ui-focus-ring min-h-7 rounded-lg px-2.5 text-[13px] font-medium transition-colors motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11 ${
+    selected ? 'bg-surface text-foreground shadow-xs' : 'text-muted hover:text-foreground'
+  }`;
+}
+
+/** A line of small print under a group. */
+export const FOOTNOTE = 'max-w-2xl text-pretty px-4 text-[13px] leading-5 text-muted';
 
 /**
  * Focus for a list read a page at a time. Its Show more is marked
@@ -103,19 +137,22 @@ export function useFocusAdded(list: RefObject<HTMLElement>) {
   return setAdded;
 }
 
-/** A failed read, from `errorKey`, in the language on screen. */
+/** A failed read, from `errorKey`, in the language on screen: a row of its group. */
 export function LoadError({ error, onRetry }: { error: TranslationKey; onRetry: () => void }) {
   const { t } = useLocale();
   return (
     <div
       role="alert"
-      className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
+      className="flex min-h-[3.25rem] flex-wrap items-center justify-between gap-x-3 gap-y-2 bg-surface px-4 py-2.5"
     >
-      <span className="min-w-0 break-words">
-        <ErrorIcon className="mr-1.5 align-[-0.15em]" />
+      <ErrorText as="span" className="min-w-0 break-words text-[13px] leading-5">
         {t(error)}
-      </span>
-      <button type="button" onClick={onRetry} className="ui-button ui-focus-ring min-h-11 shrink-0">
+      </ErrorText>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="ui-button ui-button-secondary min-h-8 shrink-0 [@media(pointer:coarse)]:min-h-11"
+      >
         {t('settings.usage.retry')}
       </button>
     </div>
@@ -139,7 +176,7 @@ export function RangeSelect({
       value={value}
       onValueChange={onChange}
       aria-label={t('usage.range.label')}
-      className="ui-input min-h-9 w-40 text-sm [@media(pointer:coarse)]:min-h-11"
+      className="ui-input min-h-8 w-40 text-[13px] [@media(pointer:coarse)]:min-h-11"
       options={USAGE_RANGE_PRESETS.map((preset) => ({
         value: preset,
         label: t(RANGE_LABEL[preset]),
@@ -171,7 +208,7 @@ export function RangeNote({
     text = t('usage.range.span', span);
   }
   return (
-    <p role="note" className="mt-2 text-xs text-secondary">
+    <p role="note" className={FOOTNOTE}>
       {bars ? `${text} ${t(BUCKET_NOTE[period.bucket])}` : text}
     </p>
   );

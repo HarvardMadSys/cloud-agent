@@ -77,7 +77,6 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.disable': '停用',
   'connections.delete': '删除',
   'connections.more': '「{name}」的更多操作',
-  'connections.details': '详情',
   'connections.confirmDelete':
     '删除 {name}？使用此连接的任务需要选择其他模型连接。任务已用过的密钥会加密保留在对应工作区的历史中，用于继续扫描其输出。此操作不会在服务商处撤销密钥。',
   'connections.confirmDisable':
@@ -87,6 +86,12 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.notUsable': '没有 Agent 能使用此模型，请编辑连接修正。',
   'connections.notWith': '不可用于 {agents}：{checks}',
   'connections.checkFailed': '{api} 检查：{reason}',
+  'connections.summary.all': '所有 Agent',
+  'connections.summary.only': '仅 {agents}',
+  'connections.summary.none': '没有可用的 Agent',
+  'connections.agentWorks': '可用',
+  'connections.agentUnavailable': '不可用',
+  'connections.modelDetails': '{model} 的详情',
   'connections.effortLevels': '推理强度：{levels}',
   'connections.effortAgents': '{agents} 的推理强度：{levels}',
   'connections.effortNone': '服务商声明不支持推理强度；任务按自动运行。',

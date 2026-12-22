@@ -91,11 +91,15 @@ export function ContextActivityHeatmap({
   const first = view.weeks[0];
   const last = view.weeks[view.weeks.length - 1];
   return (
-    <section aria-label={t('contextInsights.heatmap')} className="mt-4">
-      <h4 className="text-xs font-semibold text-foreground">{t('contextInsights.heatmap')}</h4>
-      <p className="mt-0.5 text-xs text-secondary">{t('contextInsights.heatmap.note')}</p>
+    <section aria-label={t('contextInsights.heatmap')} className="bg-surface px-4 py-4">
+      <h3 className="text-sm font-medium leading-5 text-foreground">
+        {t('contextInsights.heatmap')}
+      </h3>
+      <p className="mt-0.5 max-w-lg text-pretty text-[13px] leading-5 text-secondary">
+        {t('contextInsights.heatmap.note')}
+      </p>
       <div
-        className="mt-2 flex items-start gap-1 overflow-x-auto pb-1"
+        className="mt-3 flex items-start gap-1 overflow-x-auto pb-1"
         onPointerOver={(event) => show(event.target as Element)}
         onPointerLeave={() => setTip(null)}
       >
@@ -121,7 +125,7 @@ export function ContextActivityHeatmap({
         ))}
       </div>
       {tip ? <CellTip tip={tip} /> : null}
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[12px] text-secondary">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-secondary">
         <span className="flex items-center gap-1" aria-hidden="true">
           {t('contextInsights.heatmap.less')}
           {LEVEL_CLASS.map((className) => (

@@ -13,7 +13,7 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'usage.range.allSince': '自 {since} 起的全部记录（第一个有运行或容器的 UTC 日）。',
   'usage.range.allEmpty': '全部记录——目前还没有。',
   'usage.range.scope': '历史用量和上下文洞察的时间范围',
-  'usage.range.scopeNote': '上面的容器是实时状态，不受这个范围限制。',
+  'usage.range.scopeNote': '这个范围同样用于下面的上下文洞察。上面的容器是实时状态，不受它限制。',
   'usage.range.bucket.day': '每根柱子是一天。',
   'usage.range.bucket.week': '每根柱子是一周（周一到周日）。',
   'usage.range.bucket.month': '每根柱子是一个自然月。',

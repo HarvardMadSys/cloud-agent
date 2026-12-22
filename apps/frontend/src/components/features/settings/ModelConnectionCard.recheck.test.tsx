@@ -9,7 +9,8 @@ import { connectionList } from '@/test/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 
-// A model some agent cannot use offers Re-check on its row (#1685): its
+// A model some agent cannot use offers Re-check in its row (#1685), which
+// starts open; a row closed at first offers it once opened. Its
 // checks run again with the saved key, and the card is drawn anew for the
 // answer. The calls are mocked; the rest is real.
 
@@ -101,7 +102,14 @@ describe('Re-check', () => {
     show(saved);
     await screen.findByRole('article', { name: saved.name });
 
+    // The row says in a few words which agents work, and why not the others.
+    const row = within(card()).getByText('glm-5.4').closest('li')!;
+    expect(row).toHaveTextContent('Claude Code only');
+    expect(within(row).getByText('Codex').nextElementSibling).toHaveTextContent(
+      /^Responses check: .+ Chat Completions check: .+$/,
+    );
     expect(within(card()).getByRole('button', { name: 'Re-check glm-5.4' })).toBeEnabled();
+    fireEvent.click(within(card()).getByRole('button', { name: 'Details for qwen3.6-35b' }));
     expect(within(card()).queryByRole('button', { name: 'Re-check qwen3.6-35b' })).toBeNull();
   });
 
@@ -118,6 +126,11 @@ describe('Re-check', () => {
     };
     show({ ...saved, models: ['glm-5.3-flash'], model_status: [translated] });
     await screen.findByRole('article', { name: saved.name });
+
+    // Every agent works, so the row starts closed and says so.
+    const row = within(card()).getByText('glm-5.3-flash').closest('li')!;
+    expect(row).toHaveTextContent('All agents');
+    fireEvent.click(within(card()).getByRole('button', { name: 'Details for glm-5.3-flash' }));
 
     expect(within(card()).getByRole('button', { name: 'Re-check glm-5.3-flash' })).toBeEnabled();
   });
@@ -153,9 +166,8 @@ describe('Re-check', () => {
       }),
     );
 
-    expect(
-      within(card()).getAllByText('Works with Claude Code, Codex, Kilo Code, OpenCode, pi'),
-    ).toHaveLength(2);
+    expect(within(card()).getAllByText('All agents')).toHaveLength(2);
+    expect(within(card()).queryByText('Claude Code only')).toBeNull();
     expect(within(card()).queryByRole('button', { name: /^Re-check/ })).toBeNull();
     expect(within(card()).getByRole('status')).toHaveTextContent(
       'Checked again. A check that still could not finish kept what it found before.',

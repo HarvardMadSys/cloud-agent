@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useT } from '@/components/providers';
 import { KeptSignInsCard } from './KeptSignInsCard';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
@@ -15,20 +16,26 @@ import { SettingsPage } from './SettingsPage';
  * too long is treated as none, so the owner is never kept from their own
  * connections, and arriving late it adds the list without folding anything.
  * Below them, the agents whose sign-in the deployment keeps for the owner's
- * chats, where there are any, each with Forget.
+ * chats, where there are any, each with Forget. Add connection is the page's
+ * one action, in its header: the connections section draws it there.
  */
 export function ModelsSettingsView() {
   const t = useT();
   const provided = useProvidedSources();
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
   return (
-    <SettingsPage title={t('settings.models.title')} description={t('settings.models.description')}>
+    <SettingsPage
+      title={t('settings.models.title')}
+      description={t('settings.models.description')}
+      action={<div ref={setActionSlot} className="contents" />}
+    >
       {provided ? (
         <>
           <ProvidedModelsCard sources={provided} />
-          <ModelConnectionsSettings folded={provided.length > 0} />
+          <ModelConnectionsSettings folded={provided.length > 0} actionSlot={actionSlot} />
         </>
       ) : (
-        <p role="status" className="mt-4 text-sm text-muted">
+        <p role="status" className="mt-10 text-[13px] leading-5 text-muted">
           {t('common.loading')}
         </p>
       )}

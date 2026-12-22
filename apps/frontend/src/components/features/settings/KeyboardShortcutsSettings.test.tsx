@@ -131,7 +131,17 @@ describe('keyboard shortcut settings', () => {
     onPlatform('MacIntel');
     const view = renderSettings();
     expect(screen.getByText(/press Command with a letter/)).toBeInTheDocument();
-    expect(screen.getByText('⌘ + Enter')).toBeInTheDocument();
+    // One keycap per key; the plus signs between them are read, not drawn.
+    expect(screen.getByText(/^Send now/).closest('li')).toHaveTextContent('⌘ + Enter');
+    expect(
+      Array.from(
+        screen
+          .getByText(/^Send now/)
+          .closest('li')!
+          .querySelectorAll('kbd'),
+        (key) => key.textContent,
+      ),
+    ).toEqual(['⌘', 'Enter']);
     const input = record();
     fireEvent.keyDown(input, { key: 'g', ctrlKey: true });
     expect(screen.getByRole('alert')).toHaveTextContent('Use Command with a letter');
@@ -179,16 +189,17 @@ describe('keyboard shortcut settings', () => {
   it('provides Chinese labels and built-in chat shortcuts', () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
     renderSettings();
-    expect(screen.getByRole('region', { name: '键盘快捷键' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '导航' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '修改“搜索任务”的快捷键' })).toBeInTheDocument();
-    expect(screen.getByText('Shift + Enter')).toBeInTheDocument();
-    expect(screen.getByText('内置快捷键')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: '内置快捷键' })).toHaveTextContent('Shift + Enter');
     // The Trajectory's single keys, as its own list names them.
-    expect(screen.getByText('在“轨迹”标签页中，焦点不在文本框时')).toBeInTheDocument();
-    expect(screen.getByText('下一个失败的步骤').closest('div')).toHaveTextContent(
+    expect(
+      screen.getByRole('region', { name: '在“轨迹”标签页中，焦点不在文本框时' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('下一个失败的步骤').closest('li')).toHaveTextContent(
       '下一个失败的步骤e',
     );
-    expect(screen.getByText('显示这些快捷键').closest('div')).toHaveTextContent('显示这些快捷键?');
+    expect(screen.getByText('显示这些快捷键').closest('li')).toHaveTextContent('显示这些快捷键?');
   });
 
   it('disables editing without an account', () => {
