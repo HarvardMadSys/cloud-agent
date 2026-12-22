@@ -23,5 +23,11 @@ class CommandExecutionQueries(Protocol):
         cursor: str | None = None,
         limit: int = 50,
     ) -> dict[str, Any] | None:
-        """One page of the caller's conversation; None when it is not theirs."""
+        """The caller's conversation's command executions, filtered and paged.
+
+        ``None`` when the conversation is not the caller's or is deleted.
+
+        Raises:
+            ValueError: the cursor is malformed or belongs to another list.
+        """
         ...

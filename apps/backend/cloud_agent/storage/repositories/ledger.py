@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.ports.ledger import LedgerRepository
 from cloud_agent.storage._sql.attempt_rollups import read_job_rollups, store_attempt_rollups
 from cloud_agent.storage._sql.ledger import fetch_snapshot_version
 
@@ -16,26 +17,15 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-class PostgresLedgerRepository:
+class PostgresLedgerRepository(LedgerRepository):
     """A job's reported usage, read from one snapshot."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     async def job_usage_reads(self, *, job_id: str, user_id: str) -> dict[str, Any] | None:
-        """Everything an owner's read of a job's usage is made of, from one snapshot.
-
-        ``job``, its attempts' thread-stats ``rollups``, and the snapshot's
-        ``version``: of two reads of a job's usage, the one whose version is
-        greater saw everything the other did. ``None`` when the job is not
-        this owner's, or its conversation was deleted.
-
-        A stale rollup is advanced inside the snapshot from the events after
-        its stored state, and stored once the snapshot ends, so that the next
-        read (a usage push follows every model call) and the thread statistics
-        resume from there.
-        """
         async with self._pool.acquire() as conn:
             async with conn.transaction(isolation="repeatable_read", readonly=True):
                 job = await conn.fetchrow(

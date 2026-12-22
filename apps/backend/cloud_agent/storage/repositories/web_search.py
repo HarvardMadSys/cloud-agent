@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
-from cloud_agent.ports.web_search import WebSearchAdmission, WebSearchAdmissionReason
+from cloud_agent.ports.web_search import (
+    WebSearchAdmission,
+    WebSearchAdmissionReason,
+    WebSearchRepository,
+)
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.mcp_residency import lock_mcp_residency
 
@@ -25,13 +29,14 @@ WEB_SEARCH_LEASE_SECONDS = 30
 _ADMISSION_LOCK = "agent-web-search-admission"
 
 
-class PostgresWebSearchRepository:
+class PostgresWebSearchRepository(WebSearchRepository):
     """Coordinate provider capacity and rate receipts in Postgres."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""
         self._pool = pool
 
+    @override
     async def acquire_web_search(
         self,
         *,
@@ -40,14 +45,11 @@ class PostgresWebSearchRepository:
         lease_generation: int,
         residency_generation: int | None = None,
     ) -> WebSearchAdmission:
-        """Admit one search under a fresh attempt fence and shared limits.
-
-        One transaction-scoped advisory lock makes pruning, counting and
-        inserting a single decision across all replicas. The live attempt and
-        its job are then locked in the repository's attempt-before-job order,
-        so neither can cross its terminal boundary between validation and the
-        admission receipt.
-        """
+        # One transaction-scoped advisory lock makes pruning, counting and
+        # inserting a single decision across all replicas. The live attempt and
+        # its job are then locked in the repository's attempt-before-job order,
+        # so neither can cross its terminal boundary between validation and the
+        # admission receipt.
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
@@ -147,8 +149,8 @@ class PostgresWebSearchRepository:
             )
             return WebSearchAdmission(call_id=call_id, reason="admitted")
 
+    @override
     async def release_web_search(self, call_id: str) -> bool:
-        """Shorten one live concurrency lease without erasing its rate receipt."""
         async with self._pool.acquire() as conn:
             released = await conn.fetchval(
                 """

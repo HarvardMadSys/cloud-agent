@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.context.command_executions import (
     DEFAULT_COMMAND_PAGE,
@@ -24,6 +24,7 @@ from cloud_agent.context.command_executions import (
     command_executions_page,
     poll_tool_names,
 )
+from cloud_agent.ports.command_executions import CommandExecutionQueries
 from cloud_agent.storage._sql.command_executions import (
     CALLS_SQL,
     POLLS_SQL,
@@ -49,13 +50,14 @@ RESULTS_BATCH_LIMIT = 1_000
 COMMAND_READ_TIMEOUT_S = 15.0
 
 
-class PostgresCommandExecutionQueries:
+class PostgresCommandExecutionQueries(CommandExecutionQueries):
     """The Command Executions read behind one conversation."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Share the existing pool."""
         self._pool = pool
 
+    @override
     async def command_executions(
         self,
         *,
@@ -68,13 +70,6 @@ class PostgresCommandExecutionQueries:
         cursor: str | None = None,
         limit: int = DEFAULT_COMMAND_PAGE,
     ) -> dict[str, Any] | None:
-        """The caller's conversation's command executions, filtered and paged.
-
-        ``None`` when the conversation is not the caller's or is deleted.
-
-        Raises:
-            ValueError: the cursor is malformed or belongs to another list.
-        """
         # The deadline covers acquisition and every statement, not each one
         # separately; the LOCAL timeout is the database's backstop and cannot
         # leak to the pooled connection's next user.

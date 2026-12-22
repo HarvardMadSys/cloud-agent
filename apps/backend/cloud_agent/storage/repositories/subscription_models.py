@@ -9,8 +9,9 @@ that runs on that agent's subscription
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
+from cloud_agent.ports.subscription_models import SubscriptionModelRepository
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent_shared.subscriptions import subscription_source_id
@@ -21,12 +22,13 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-class PostgresSubscriptionModelRepository:
+class PostgresSubscriptionModelRepository(SubscriptionModelRepository):
     """Listed models in ``agent_subscription_models``."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         self._pool = pool
 
+    @override
     async def record_listed_models(
         self,
         *,
@@ -36,7 +38,6 @@ class PostgresSubscriptionModelRepository:
         runtime: str,
         models: Sequence[str],
     ) -> bool:
-        """Replace the job owner's list for ``runtime`` from its live attempt's report."""
         async with self._pool.acquire() as conn:
             recorded = await conn.fetchval(
                 f"""
@@ -62,8 +63,8 @@ class PostgresSubscriptionModelRepository:
             )
         return bool(recorded)
 
+    @override
     async def listed_models(self, *, user_id: str) -> dict[str, tuple[str, ...]]:
-        """The owner's lists, by runtime."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT runtime, models FROM agent_subscription_models WHERE user_id = $1",
