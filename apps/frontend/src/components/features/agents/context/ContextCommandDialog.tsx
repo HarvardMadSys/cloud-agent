@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
+import { ExitGhost } from '@/lib/exitGhost';
 
 const CONTEXT_INSIGHTS_HREF = '/settings/usage#settings-context-insights';
 
@@ -19,14 +20,14 @@ function ContextCommandDialog({ onClose }: { onClose: () => void }) {
   const bodyId = useId();
   useModalDialog(panel, { onClose, initialFocus: 'button[data-close]' });
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/25 p-4 dark:bg-black/50">
+    <div className="ui-scrim fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/25 p-4 dark:bg-black/50">
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={bodyId}
-        className="ui-card w-full max-w-md p-5"
+        className="ui-dialog-panel ui-card w-full max-w-md p-5"
       >
         <h2 id={titleId} className="text-base font-semibold text-foreground">
           {t('context.command.title')}
@@ -53,6 +54,7 @@ function ContextCommandDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
       </div>
+      <ExitGhost />
     </div>
   );
 }

@@ -176,7 +176,7 @@ export function AddWorkspace({
                 type="button"
                 onClick={close}
                 aria-label={t('sidebar.closeWorkspacePicker')}
-                className="ui-focus-ring rounded px-1.5 text-muted hover:bg-surface-hover hover:text-foreground"
+                className="ui-focus-ring rounded px-1.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
               >
                 ×
               </button>

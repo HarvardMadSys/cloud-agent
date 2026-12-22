@@ -14,6 +14,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { TermsBody, TermsDates, termsLang, type TextTerms } from './TermsDocument';
 import { parseTerms, type ShownTerms } from './termsContent';
+import { ExitGhost } from '@/lib/exitGhost';
 
 type TermsConsentStatus = 'pending' | 'agreed' | 'declined' | 'changed';
 
@@ -172,7 +173,7 @@ function TermsDialog({ consent, scroll }: { consent: TermsConsentState; scroll: 
         tabIndex={-1}
         aria-label={t('terms.close')}
         onClick={consent.close}
-        className="absolute inset-0 cursor-default bg-gray-900/30 backdrop-blur-[2px] dark:bg-black/60"
+        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/30 backdrop-blur-[2px] dark:bg-black/60"
       />
       <div
         ref={panel}
@@ -180,7 +181,7 @@ function TermsDialog({ consent, scroll }: { consent: TermsConsentState; scroll: 
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-hint`}
-        className="relative flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-card"
+        className="ui-dialog-panel relative flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-card"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 pb-4 pt-5 sm:px-8 sm:pt-6 [@media(max-height:32rem)]:py-2.5">
           <h2
@@ -245,6 +246,7 @@ function TermsDialog({ consent, scroll }: { consent: TermsConsentState; scroll: 
           </div>
         </div>
       </div>
+      <ExitGhost />
     </div>,
     document.body,
   );

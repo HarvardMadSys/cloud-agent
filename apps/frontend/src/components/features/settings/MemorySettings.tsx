@@ -51,7 +51,7 @@ export function MemorySettings() {
               setSelected(TABS[nextIndex].id);
               tabButtons.current[nextIndex]?.focus();
             }}
-            className={`ui-focus-ring min-h-8 rounded-lg px-3 text-[13px] font-medium transition-colors motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11 ${
+            className={`ui-focus-ring ui-press min-h-8 rounded-lg px-3 text-[13px] font-medium motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11 ${
               selected === id
                 ? 'bg-surface text-foreground shadow-xs'
                 : 'text-secondary hover:text-foreground'

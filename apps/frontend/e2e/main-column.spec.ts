@@ -1,4 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 // The task page's main column with what sits beside and around it, as a
@@ -303,6 +304,7 @@ test.describe('the to-dos and subagents pane', () => {
 
     await page.getByRole('button', { name: 'Show to-dos' }).click();
     await expect(sheet).toBeVisible();
+    await settled(sheet);
     const found = await box(sheet);
     expect(found.x).toBeGreaterThanOrEqual(0);
     expect(found.x + found.width).toBeLessThanOrEqual(404.5);

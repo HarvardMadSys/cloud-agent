@@ -17,6 +17,7 @@ import {
 import { basename, useWorkspaceImage } from '../workspace/WorkspaceImage';
 import { hasSettledTurn } from './recordedTurnOutputs';
 import type { AgentJob } from '../types';
+import { ExitGhost } from '@/lib/exitGhost';
 
 /** How long one conversation's listing serves every turn that shows it. */
 const LISTING_TTL_MS = 20_000;
@@ -168,13 +169,13 @@ function ScreenshotDialog({
   // Drawn at the document's root: a stored turn is contained (see
   // `JobTranscript`), and would confine a fixed overlay to its own box.
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/60 p-4 dark:bg-black/70">
+    <div className="ui-scrim fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/60 p-4 dark:bg-black/70">
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="ui-card flex max-h-full w-full max-w-5xl flex-col gap-3 p-4"
+        className="ui-dialog-panel ui-card flex max-h-full w-full max-w-5xl flex-col gap-3 p-4"
       >
         <div className="flex items-center gap-3">
           <h2 id={titleId} className="min-w-0 flex-1 truncate font-mono text-xs text-secondary">
@@ -198,6 +199,7 @@ function ScreenshotDialog({
           />
         </div>
       </div>
+      <ExitGhost />
     </div>,
     document.body,
   );

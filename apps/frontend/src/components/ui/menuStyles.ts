@@ -13,8 +13,8 @@
 export const MENU_SURFACE =
   'flex flex-col overflow-hidden rounded-xl border border-border bg-surface-raised text-foreground shadow-card';
 
-/** A panel placed with `useAnchoredPopover`. */
-export const MENU_POSITIONED = 'fixed z-[100] m-0';
+/** A panel placed with `useAnchoredPopover`, which grows from its trigger as it arrives. */
+export const MENU_POSITIONED = 'ui-pop fixed z-[100] m-0';
 
 /**
  * A panel holding only action rows: it scrolls as a whole, because those rows
@@ -59,9 +59,12 @@ export const MENU_EMPTY = 'px-2.5 py-5 text-center text-[13px] text-secondary';
 /** An empty/status note aligned with left-aligned explanatory copy. */
 export const MENU_EMPTY_START = 'px-2.5 py-5 text-left text-[13px] text-secondary';
 
-/** A footer action in a menu, such as Refresh or Configure. */
+/**
+ * A footer action in a menu, such as Refresh or Configure. Pressed, it takes
+ * the tint one step past its hover, as a row does.
+ */
 const MENU_FOOTER_ACTION_BASE =
-  'flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none [@media(pointer:coarse)]:min-h-11';
+  'flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none active:bg-border [@media(pointer:coarse)]:min-h-11';
 
 export const MENU_FOOTER_ACTION = `${MENU_FOOTER_ACTION_BASE} text-foreground`;
 
@@ -75,7 +78,7 @@ export const MENU_FOOTER_ACTION_ACCENT = `${MENU_FOOTER_ACTION_BASE} text-accent
  * controls and rows that announce `aria-disabled` opt back out of both.
  */
 const SUPPRESS_HIGHLIGHT =
-  'disabled:hover:bg-transparent disabled:focus:bg-transparent aria-disabled:hover:bg-transparent aria-disabled:focus:bg-transparent disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
+  'disabled:hover:bg-transparent disabled:focus:bg-transparent disabled:active:bg-transparent aria-disabled:hover:bg-transparent aria-disabled:focus:bg-transparent aria-disabled:active:bg-transparent disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
 
 export function menuRowClass({
   selected = false,
@@ -107,13 +110,16 @@ export function menuRowClass({
   }`;
   if (disabled) return `${base} cursor-not-allowed text-muted opacity-50`;
   // Each state names its own hover/focus background, so the selected and
-  // destructive treatments never fall back to the ordinary row tint.
+  // destructive treatments never fall back to the ordinary row tint. A press
+  // answers with the tint one step past the hover, in the same family: a row
+  // is too wide to scale, and it already sits under the pointer's hover tint,
+  // so without a step of its own a click would show nothing.
   const hover = interactive
     ? destructive
-      ? 'hover:bg-status-error/10 focus:bg-status-error/10 '
+      ? 'hover:bg-status-error/10 focus:bg-status-error/10 active:bg-status-error/20 '
       : selected
-        ? 'hover:bg-accent-subtle focus:bg-accent-subtle '
-        : 'hover:bg-surface-hover focus:bg-surface-hover '
+        ? 'hover:bg-accent-subtle focus:bg-accent-subtle active:bg-accent/20 '
+        : 'hover:bg-surface-hover focus:bg-surface-hover active:bg-border '
     : '';
   if (destructive) return `${base} cursor-pointer text-status-error ${hover}${SUPPRESS_HIGHLIGHT}`;
   if (selected)

@@ -5,6 +5,8 @@ import { useModalDialog } from '@/components/ui/useModalDialog';
 import { useId, useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ExitGhost } from '@/lib/exitGhost';
+import { AfterLoadingDialog } from '@/components/ui/dialogMotion';
 
 export const SKILL_FIELD =
   'mt-1 w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-3 py-2 text-sm text-gray-900 dark:text-gray-100 disabled:opacity-60';
@@ -58,11 +60,11 @@ export function SkillSwitch({
       onClick={() => {
         if (!busy) onChange(!checked);
       }}
-      className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${SKILL_BUSY} ${checked ? 'bg-gray-900 dark:bg-gray-100' : 'bg-gray-200 dark:bg-gray-700'}`}
+      className={`group/switch inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${SKILL_BUSY} ${checked ? 'bg-gray-900 dark:bg-gray-100' : 'bg-gray-200 dark:bg-gray-700'}`}
     >
       <span
         aria-hidden="true"
-        className={`h-4 w-4 rounded-full bg-white shadow-sm transition-transform dark:bg-gray-900 ${checked ? 'translate-x-4' : ''}`}
+        className={`h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-snappy ease-spring-snappy group-[:active:not(:disabled):not([aria-disabled=true])]/switch:scale-90 dark:bg-gray-900 ${checked ? 'translate-x-4' : ''}`}
       />
     </button>
   );
@@ -106,7 +108,7 @@ export function SkillDialog({
         aria-label={dismissLabel}
         disabled={busy}
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
       />
       <div
         ref={panel}
@@ -114,7 +116,7 @@ export function SkillDialog({
         lang={lang}
         aria-modal="true"
         aria-labelledby={id}
-        className="relative flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-card dark:border-white/10 dark:bg-gray-900"
+        className="ui-dialog-panel relative flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-card dark:border-white/10 dark:bg-gray-900"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 px-6 pt-5 pb-4">
           <div className="min-w-0">
@@ -144,6 +146,8 @@ export function SkillDialog({
           </div>
         ) : null}
       </div>
+      <AfterLoadingDialog />
+      <ExitGhost />
     </div>,
     document.body,
   );

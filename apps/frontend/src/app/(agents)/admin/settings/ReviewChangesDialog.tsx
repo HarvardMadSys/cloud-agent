@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 
 import { SettingsIcon } from './SettingsIcon';
+import { ExitGhost } from '@/lib/exitGhost';
 
 const BUTTON_CLASS = 'ui-button ui-button-secondary min-h-11';
 
@@ -74,7 +75,7 @@ export function ReviewChangesDialog({
   return createPortal(
     <div
       lang="en"
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
+      className="ui-scrim fixed inset-0 z-[100] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
     >
       <div
         ref={panel}
@@ -82,7 +83,7 @@ export function ReviewChangesDialog({
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-description`}
-        className="ui-card max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl p-0 shadow-2xl"
+        className="ui-dialog-panel ui-card max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl p-0 shadow-2xl"
       >
         <div className="flex items-center gap-3 px-5 pt-5 sm:px-6 sm:pt-6">
           <span
@@ -132,6 +133,7 @@ export function ReviewChangesDialog({
           </button>
         </div>
       </div>
+      <ExitGhost />
     </div>,
     document.body,
   );

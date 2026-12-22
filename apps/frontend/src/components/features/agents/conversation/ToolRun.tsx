@@ -89,30 +89,41 @@ function CardCallDetails({
   event,
   expanded,
   onExpandedChange,
+  arrive,
   detailed,
 }: {
   event: ToolUseEvent;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
+  /** The reader opened it here, so what it shows arrives. */
+  arrive: boolean;
   detailed: boolean;
 }) {
   const t = useT();
+  const arriving = arrive ? 'ui-arrive' : '';
   return (
     <details
-      className="group"
+      className="group/call"
       open={expanded}
-      onToggle={(toggle) => onExpandedChange(toggle.currentTarget.open)}
+      // A browser also reports the state a disclosure is drawn in, which is
+      // no press of the reader's.
+      onToggle={(toggle) => {
+        if (toggle.currentTarget.open !== expanded) onExpandedChange(toggle.currentTarget.open);
+      }}
     >
-      <summary className="cursor-pointer text-xs text-secondary">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs text-secondary [&::-webkit-details-marker]:hidden">
+        <Chevron className="transition-transform duration-snappy ease-spring-snappy group-open/call:rotate-90" />
         {t('transcript.callDetails')}
       </summary>
       {expanded ? (
         <>
-          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-gray-950 p-3 font-mono text-xs text-gray-200">
+          <pre
+            className={`mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-gray-950 p-3 font-mono text-xs text-gray-200 ${arriving}`}
+          >
             {event.input === undefined ? event.detail : JSON.stringify(event.input, null, 2)}
           </pre>
           {event.output !== undefined ? (
-            <div className="mt-2">
+            <div className={`mt-2 ${arriving}`}>
               <RecordedResult event={event} output={event.output} detailed={detailed} />
             </div>
           ) : null}
@@ -137,7 +148,7 @@ function RichToolActivityView({
 }) {
   const t = useT();
   const disclosureId = useId();
-  const [detailsExpanded, setDetailsExpanded] = useToolDisclosure(
+  const [detailsExpanded, setDetailsExpanded, detailsArrive] = useToolDisclosure(
     `call:${blockKey ?? disclosureId}`,
     presentation,
   );
@@ -195,6 +206,7 @@ function RichToolActivityView({
             event={event}
             expanded={detailsExpanded}
             onExpandedChange={setDetailsExpanded}
+            arrive={detailsArrive}
             detailed={presentation === 'detailed'}
           />
         </div>
@@ -227,7 +239,7 @@ function ToolActivityBody({
   const t = useT();
   const detailsId = useId();
   const run = tools[0]?.blockKey ?? detailsId;
-  const [expanded, setExpanded] = useToolDisclosure(`tools:${run}`, presentation);
+  const [expanded, setExpanded, arrive] = useToolDisclosure(`tools:${run}`, presentation);
   const [allChips, setAllChips] = useToolDisclosure(`chips:${run}`, presentation);
   const calls = tools.length === 1 ? 'one' : 'other';
 
@@ -259,14 +271,18 @@ function ToolActivityBody({
           onClick={() => setExpanded((value) => !value)}
           className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-focus dark:hover:bg-white/10 dark:hover:text-gray-100"
         >
-          <Chevron className={`transition-transform ${expanded ? 'rotate-90' : ''}`} />
+          <Chevron
+            className={`transition-transform duration-snappy ease-spring-snappy ${expanded ? 'rotate-90' : ''}`}
+          />
           {t(expanded ? `transcript.hideCalls.${calls}` : `transcript.showCalls.${calls}`)}
         </button>
       </div>
       <div
         id={detailsId}
         hidden={!expanded}
-        className="mt-1 divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white px-3 py-1 dark:divide-gray-800 dark:border-gray-700 dark:bg-gray-900/60"
+        className={`mt-1 divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white px-3 py-1 dark:divide-gray-800 dark:border-gray-700 dark:bg-gray-900/60 ${
+          arrive ? 'ui-arrive' : ''
+        }`}
       >
         {expanded &&
           tools.map(({ event, blockKey }, index) => (

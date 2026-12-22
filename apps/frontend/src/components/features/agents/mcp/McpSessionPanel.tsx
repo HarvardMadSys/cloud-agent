@@ -700,10 +700,10 @@ function McpSessionPanelContent({ jobId, threadId, active }: McpSessionPanelProp
                   aria-label={`Use ${binding.connection_label} in this task`}
                   aria-checked={binding.enabled}
                   onClick={() => toggle(binding)}
-                  className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${binding.enabled ? 'bg-gray-900 dark:bg-gray-100' : 'bg-gray-200 dark:bg-white/20'}`}
+                  className={`group/switch relative h-6 w-11 shrink-0 rounded-full transition-colors ${binding.enabled ? 'bg-gray-900 dark:bg-gray-100' : 'bg-gray-200 dark:bg-white/20'}`}
                 >
                   <span
-                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform dark:bg-gray-900 ${binding.enabled ? 'left-0.5 translate-x-5' : 'left-0.5'}`}
+                    className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-snappy ease-spring-snappy group-[:active:not(:disabled):not([aria-disabled=true])]/switch:scale-90 dark:bg-gray-900 ${binding.enabled ? 'left-0.5 translate-x-5' : 'left-0.5'}`}
                   />
                 </button>
               </div>

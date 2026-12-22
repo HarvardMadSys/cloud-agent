@@ -16,6 +16,8 @@ import {
 } from '@/lib/api/agents';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ExitGhost } from '@/lib/exitGhost';
+import { AfterLoadingDialog } from '@/components/ui/dialogMotion';
 
 const FIELD =
   'mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus disabled:opacity-60 dark:border-white/10 dark:text-gray-100';
@@ -134,7 +136,7 @@ export function CreateRepositoryDialog({
         aria-label={t('repositoryCreate.close')}
         disabled={busy}
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
       />
       <div
         ref={panel}
@@ -144,7 +146,7 @@ export function CreateRepositoryDialog({
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-description`}
         aria-busy={busy}
-        className="relative max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-gray-200 bg-white p-6 shadow-card dark:border-white/10 dark:bg-gray-900"
+        className="ui-dialog-panel relative max-h-full w-full max-w-lg overflow-y-auto rounded-2xl border border-gray-200 bg-white p-6 shadow-card dark:border-white/10 dark:bg-gray-900"
       >
         <div className="flex items-start justify-between gap-4">
           <h2 id={`${id}-title`} className="text-lg font-semibold text-gray-900 dark:text-gray-100">
@@ -284,6 +286,8 @@ export function CreateRepositoryDialog({
           </ErrorText>
         ) : null}
       </div>
+      <AfterLoadingDialog />
+      <ExitGhost />
     </div>,
     document.body,
   );

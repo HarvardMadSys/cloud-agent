@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatBytes } from '@/lib/attachmentLimits';
 import { useT } from '@/components/providers';
+import { useAddedFade } from '../conversation/useArrivals';
 import type { Translator } from '@/lib/i18n/translate';
 import type { AttachmentEntry } from './useAttachments';
 import { useCollapseHeight } from './useCollapseHeight';
@@ -154,6 +155,7 @@ function FileChip({
   const uploading = group.members.some((member) => member.status === 'uploading');
   return (
     <li
+      data-attachment-key={group.key}
       className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 ${
         rejected
           ? 'border-amber-300 bg-amber-50 dark:border-amber-500/40 dark:bg-amber-500/10'
@@ -222,7 +224,10 @@ function ImageThumb({
   const entry = group.members[0]!;
   const uploading = entry.status === 'uploading';
   return (
-    <li className="relative h-28 w-28 shrink-0 overflow-hidden rounded-xl border border-border bg-surface-muted sm:h-32 sm:w-32">
+    <li
+      data-attachment-key={group.key}
+      className="relative h-28 w-28 shrink-0 overflow-hidden rounded-xl border border-border bg-surface-muted sm:h-32 sm:w-32"
+    >
       {/* The picture is named by its upload path, as its remove button is. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
@@ -278,7 +283,7 @@ export function AttachmentStrip({
   );
   // Pictures first, as one row of their own, then everything else as chips:
   // mixing a short chip into a row of tall pictures leaves both ragged.
-  const groups = groupAttachments(entries);
+  const groups = useMemo(() => groupAttachments(entries), [entries]);
   const shown = (group: Group) => previewable(group) && !broken.has(group.key);
   const pictures = groups.filter(shown);
   const files = groups.filter((group) => !shown(group));
@@ -290,6 +295,10 @@ export function AttachmentStrip({
   // is added, lands, is refused or removed, or all are cleared.
   const drawnFrom = useMemo(() => ({ entries, broken }), [entries, broken]);
   const { frameRef, contentRef, mounted } = useCollapseHeight(groups.length, drawnFrom);
+  // A file added to the message fades in as its room opens; one that was
+  // there when the composer was drawn, such as a restored draft's, does not.
+  const groupKeys = useMemo(() => groups.map((group) => group.key), [groups]);
+  useAddedFade(contentRef, 'data-attachment-key', groupKeys);
 
   useEffect(() => {
     const next = pending.current;

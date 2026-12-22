@@ -1,9 +1,10 @@
 /**
  * The chevron a disclosure turns, in place of the browser's own triangle: it
- * points right while closed and down while open, turning in the short motion
- * time (`--ui-duration-fast`, 160ms). Inside a `<summary>` it follows its
- * `<details>`; elsewhere `open` says which way it points. Where the reader
- * asked for reduced motion it turns at once (`globals.css`).
+ * points right while closed and down while open, turning on the snappy spring
+ * (`--ui-duration-snappy`, 260ms), as a control answering a press does.
+ * Inside a `<summary>` it follows its `<details>`; elsewhere `open` says which
+ * way it points. Where the reader asked for reduced motion it turns at once
+ * (`globals.css`).
  */
 export function DisclosureChevron({
   open,
@@ -22,7 +23,7 @@ export function DisclosureChevron({
       fill="none"
       stroke="currentColor"
       strokeWidth={1.75}
-      className={`h-3.5 w-3.5 shrink-0 transition-transform ${turn} ${className}`}
+      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-snappy ease-spring-snappy ${turn} ${className}`}
     >
       <path strokeLinecap="round" strokeLinejoin="round" d="m6 4 4 4-4 4" />
     </svg>

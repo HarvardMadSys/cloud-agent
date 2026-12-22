@@ -33,7 +33,7 @@ export function SearchControls({
   const t = useT();
   const currentOnly = scope === 'current';
   const chipClass = (selected: boolean) =>
-    `ui-focus-ring inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors disabled:cursor-default ${
+    `ui-focus-ring ui-press inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs disabled:cursor-default ${
       selected
         ? 'bg-crimson/[0.08] text-crimson-dark hover:bg-crimson/15 dark:bg-crimson/20 dark:text-rose-300 dark:hover:bg-crimson/30'
         : 'text-muted hover:bg-surface-hover hover:text-foreground disabled:hover:bg-transparent disabled:hover:text-muted'
@@ -78,7 +78,7 @@ export function SearchControls({
               type="button"
               onClick={onClose}
               aria-label={t('sidebar.closeSearch')}
-              className="ui-focus-ring flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
+              className="ui-focus-ring ui-press flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-hover hover:text-foreground"
             >
               <svg
                 className="h-3.5 w-3.5"

@@ -472,7 +472,7 @@ function ArchivedSection({
             <DisclosureChevron open={open} />
           </button>
           {open ? (
-            <p className="max-w-lg text-pretty px-4 pb-3 pt-1 text-[13px] leading-5 text-secondary">
+            <p className="ui-arrive max-w-lg text-pretty px-4 pb-3 pt-1 text-[13px] leading-5 text-secondary">
               {t('settings.memory.archivedHint')}
             </p>
           ) : null}
@@ -486,6 +486,7 @@ function ArchivedSection({
               key={memory.id}
               as="li"
               plain
+              className="ui-enter"
               title={<span className="whitespace-pre-wrap text-secondary">{memory.content}</span>}
             >
               <button

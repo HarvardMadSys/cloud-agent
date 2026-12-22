@@ -369,7 +369,12 @@ function AgentsShell({
           <div
             ref={sidebarFrame}
             {...quietPointerFocus}
-            className={`flex min-h-0 shrink-0 ${mobileSidebarOpen ? 'max-md:w-full max-md:[&>aside]:!w-full max-md:[&>[role=separator]]:hidden' : ''}`}
+            // A phone's list slides in from the left as it opens, whichever
+            // list it is (tasks, settings or admin sections). The class is
+            // here only while the list is open and leaves no transform once
+            // the entrance is over, so the menus of its rows, which are fixed
+            // and measured, are placed against the window.
+            className={`flex min-h-0 shrink-0 ${mobileSidebarOpen ? 'max-md:ui-drawer-enter max-md:w-full max-md:[&>aside]:!w-full max-md:[&>[role=separator]]:hidden' : ''}`}
             onClick={(event) => {
               if (mobileSidebarOpen && (event.target as HTMLElement).closest('a[href]'))
                 onSidebarNavigate();

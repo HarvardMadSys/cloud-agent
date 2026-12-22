@@ -26,7 +26,7 @@ import {
 // under the box lists every step, and the row leaves the next one to it.
 
 const ROW =
-  'ui-focus-ring group mt-2 flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-surface-hover [@media(pointer:coarse)]:min-h-11';
+  'ui-focus-ring group mt-2 flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-surface-hover active:bg-border [@media(pointer:coarse)]:min-h-11';
 // Under the step's label: past the row's padding, its icon and the gap after it.
 const ROW_PANEL = 'pb-1 pl-[2.125rem] pr-2';
 

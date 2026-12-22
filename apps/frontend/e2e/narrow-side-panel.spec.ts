@@ -1,4 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 // Only a browser lays the page out, so where the workspace goes on a narrow
@@ -35,14 +36,16 @@ async function topAt(page: Page, locator: Locator) {
 /**
  * How many elements the page made inert, leaving out the header's hidden
  * controls, which are inert of their own while they are not shown
- * (`HeaderSlot`).
+ * (`HeaderSlot`), and the copy a closed overlay fades out as (`exitGhost`).
  */
 function madeInert(page: Page) {
   return page.evaluate(
     () =>
       [...document.querySelectorAll('[inert]')].filter(
         (element) =>
-          !element.parentElement?.matches('.agent-conversation-slot[data-shown="false"]'),
+          !element.parentElement?.matches('.agent-conversation-slot[data-shown="false"]') &&
+          // The closed scrim's fading copy, which takes no input while it lasts.
+          !element.hasAttribute('data-exit-ghost'),
       ).length,
   );
 }
@@ -66,6 +69,8 @@ async function openWorkspace(page: Page) {
   await toggle.click();
   const sheet = page.getByRole('dialog', { name: 'Task workspace' });
   await expect(sheet).toBeVisible();
+  // It slides in from the window's edge; its box is read once it is there.
+  await settled(sheet);
   return { toggle, sheet };
 }
 

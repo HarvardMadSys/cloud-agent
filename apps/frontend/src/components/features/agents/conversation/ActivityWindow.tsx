@@ -80,7 +80,11 @@ function TodoMark({ status }: { status?: string }) {
 function TodoDetail({ id, task }: { id: string; task: ActivityTask }) {
   const t = useT();
   return (
-    <div id={id} className="space-y-1 pb-2 pl-[2.375rem] pr-8 text-xs leading-5 text-secondary">
+    // Drawn only once the reader opens the to-do, so it always arrives.
+    <div
+      id={id}
+      className="ui-arrive space-y-1 pb-2 pl-[2.375rem] pr-8 text-xs leading-5 text-secondary"
+    >
       {task.description ? (
         <p className="whitespace-pre-wrap break-words">
           <span className="sr-only">{t('toolActivity.description')}: </span>
@@ -143,7 +147,7 @@ function TodoRow({ task }: { task: ActivityTask }) {
           fill="none"
           stroke="currentColor"
           strokeWidth={1.4}
-          className={`mt-[5px] h-2.5 w-2.5 shrink-0 text-muted transition-transform motion-reduce:transition-none ${
+          className={`mt-[5px] h-2.5 w-2.5 shrink-0 text-muted transition-transform duration-snappy ease-spring-snappy motion-reduce:transition-none ${
             open ? 'rotate-90' : ''
           }`}
         >

@@ -11,6 +11,7 @@ import {
   type RunState,
   type RunTimeJob,
 } from '../runState';
+import { useChanged } from '../conversation/useArrivals';
 import { RUN_STATE_TONES, TONE_FILL } from '../stateTones';
 
 /**
@@ -38,6 +39,9 @@ export function RunStatusPill({ job, run }: { job: RunTimeJob & { id: string }; 
   const elapsed = runElapsed(job, run, now, observed.at);
   const label = t(RUN_STATE_LABELS[run]);
   const clock = elapsed === undefined ? undefined : runClock(elapsed);
+  // A state the run moves to fades in, and the dot's colour eases to it; the
+  // state the page opens on is simply there. The time beside it is left alone.
+  const moved = useChanged(run);
   return (
     <span
       role="group"
@@ -47,11 +51,20 @@ export function RunStatusPill({ job, run }: { job: RunTimeJob & { id: string }; 
     >
       <span
         aria-hidden="true"
-        className={`h-2 w-2 shrink-0 rounded-full ${TONE_FILL[RUN_STATE_TONES[run]]} ${
+        className={`h-2 w-2 shrink-0 rounded-full transition-colors duration-gentle ${TONE_FILL[RUN_STATE_TONES[run]]} ${
           live ? 'ui-pulse motion-reduce:animate-none' : ''
         }`}
       />
-      <span className={live && clock ? 'agent-conversation-label' : undefined}>{label}</span>
+      <span
+        key={run}
+        className={
+          [live && clock ? 'agent-conversation-label' : '', moved ? 'ui-enter' : '']
+            .filter(Boolean)
+            .join(' ') || undefined
+        }
+      >
+        {label}
+      </span>
       {clock ? (
         <>
           {/* Below 42rem only one of the two shows, so the dot between them goes too. */}

@@ -17,8 +17,10 @@ import {
 } from 'react';
 
 import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
+import { fadeIn } from '../conversation/useArrivals';
 import type { TodoSection } from './planSections';
 import {
+  arrivedStepKeys,
   atListEnd,
   clampedToEnd,
   leftListEnd,
@@ -371,7 +373,12 @@ export function useTrajectoryScroll({
     before.current = { narrowed, live, selectedKey, source };
     const hadRows = rows.current.all.length > 0;
     rows.current = rowsOf(section, selectedKey);
+    const known = news.current;
     arrive(steps, loading, source, source !== was.source);
+    // What the run just added fades in. Opacity only: a row is placed by its top.
+    const arrived = new Set(arrivedStepKeys(known, news.current, steps));
+    if (arrived.size > 0)
+      fadeIn(rows.current.all.filter((row) => arrived.has(row.dataset.stepKey ?? '')));
     const scroller = section && scrollerOf(section);
     if (!section || !scroller || scroller.clientHeight === 0) return;
     noteMoved(scroller);

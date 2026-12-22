@@ -56,7 +56,7 @@ export function AccountTools() {
           fill="none"
           stroke="currentColor"
           strokeWidth={1.6}
-          className={`h-3.5 w-3.5 text-muted transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`h-3.5 w-3.5 text-muted transition-transform duration-snappy ease-spring-snappy ${open ? 'rotate-180' : ''}`}
         >
           <path d="m4 6 4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>

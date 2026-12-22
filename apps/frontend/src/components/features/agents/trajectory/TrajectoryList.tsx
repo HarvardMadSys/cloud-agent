@@ -4,7 +4,7 @@
 // to-do under one header that folds them, and in a run with to-dos the
 // checklist below its prompt and the outcome below its last step.
 
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 
 import type { AgentJobApi } from '@/lib/api/agents';
 import type {
@@ -69,6 +69,10 @@ function SectionItem({
   const t = useT();
   const { focused, narrowed, liveKey, onToggle } = list;
   const inside = focused && section.steps.some((step) => focused.has(step.key));
+  // The reader opened the section with a press, so its rows fade in. One that
+  // starts open, or that a run or a selected step opens, draws as it is. No
+  // more than a fade: the list holds its place by its rows' tops.
+  const [pressed, setPressed] = useState(false);
   return (
     <div data-section="">
       <SectionHeader
@@ -78,14 +82,17 @@ function SectionItem({
         ongoing={section.key === liveKey}
         tone={rows.every((row) => row.tone) ? rows[0].tone : ''}
         range={focused === null ? undefined : inside ? 'inside' : 'outside'}
-        onToggle={() => onToggle(section)}
+        onToggle={() => {
+          setPressed(!open);
+          onToggle(section);
+        }}
       />
       {open ? (
         <div
           id={sectionRowsId(section)}
           role="group"
           aria-label={todoName(t, section)}
-          className="ml-[15px] border-l border-border"
+          className={`ml-[15px] border-l border-border ${pressed ? 'ui-enter' : ''}`}
         >
           {children}
         </div>

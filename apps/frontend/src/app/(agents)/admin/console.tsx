@@ -127,7 +127,7 @@ export const VIEW_TAB =
 
 /** A quiet filter chip, for a quick view with its count. Pressed when chosen. */
 export const QUICK_VIEW =
-  'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-secondary transition-colors hover:bg-surface-hover hover:text-foreground aria-pressed:bg-surface-muted aria-pressed:font-medium aria-pressed:text-foreground';
+  'ui-press inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-secondary hover:bg-surface-hover hover:text-foreground aria-pressed:bg-surface-muted aria-pressed:font-medium aria-pressed:text-foreground';
 
 // A detail page (one account, one sandbox, one turn) is drawn the same way: a
 // head row with the thing's name, its state and its actions; its facts as

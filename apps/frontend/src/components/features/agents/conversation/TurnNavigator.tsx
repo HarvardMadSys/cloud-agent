@@ -11,6 +11,7 @@
 
 import { memo, useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 
+import { ExitGhost } from '@/lib/exitGhost';
 import { useT } from '@/components/providers';
 
 import type { ConversationTurnNavigationEntry } from './conversationTurnNavigation';
@@ -360,7 +361,7 @@ function TurnRailRail({
                 >
                   <span
                     aria-hidden="true"
-                    className={`block h-0.5 rounded-full transition-all motion-reduce:transition-none ${
+                    className={`block h-0.5 rounded-full transition-[width,background-color] motion-reduce:transition-none ${
                       active
                         ? 'bg-gray-900 dark:bg-gray-100'
                         : previewing
@@ -382,7 +383,7 @@ function TurnRailRail({
           // Flush with the rail and padded on the side facing it: the padding
           // is a bridge the pointer can cross, where a positional gap belongs
           // to neither the rail nor the card and ends the preview in transit.
-          className="pointer-events-auto absolute"
+          className="ui-enter pointer-events-auto absolute"
           style={{
             right: '100%',
             top: previewOffset(previewIndex, scrollTop, railHeight),
@@ -395,6 +396,7 @@ function TurnRailRail({
           >
             <TurnPreview entry={preview} />
           </div>
+          <ExitGhost />
         </div>
       )}
     </nav>
@@ -436,7 +438,7 @@ export function BackToBottom({
       onClick={onReturn}
       aria-label={label}
       title={label}
-      className="pointer-events-auto relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-700 shadow-md transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-x-1 [@media(pointer:coarse)]:before:-inset-y-1.5 [@media(pointer:coarse)]:before:content-['']"
+      className="pointer-events-auto relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-700 shadow-md ui-press hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:border-white/10 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700 [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-x-1 [@media(pointer:coarse)]:before:-inset-y-1.5 [@media(pointer:coarse)]:before:content-['']"
     >
       {hasNewContent ? (
         // The button's name already says it; the tooltip names the dot alone.

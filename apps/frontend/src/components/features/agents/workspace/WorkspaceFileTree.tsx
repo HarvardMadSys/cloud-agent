@@ -26,7 +26,7 @@ function Caret({ open }: { open: boolean }) {
       fill="none"
       stroke="currentColor"
       strokeWidth={2.4}
-      className={`h-3 w-3 shrink-0 text-gray-500 dark:text-gray-400 transition-transform ${open ? 'rotate-90' : ''}`}
+      className={`h-3 w-3 shrink-0 text-gray-500 dark:text-gray-400 transition-transform duration-snappy ease-spring-snappy ${open ? 'rotate-90' : ''}`}
     >
       <path strokeLinecap="round" strokeLinejoin="round" d="m9 18 6-6-6-6" />
     </svg>

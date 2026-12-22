@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { ForkIcon, RewindIcon } from '../conversation/messageIcons';
+import { ExitGhost } from '@/lib/exitGhost';
 
 /** What the owner asked for: a Fork, or an Edit & rewind that carries a message. */
 export type ForkKind = 'fork' | 'rewind';
@@ -35,7 +36,7 @@ export function ForkConfirmDialog({
         tabIndex={-1}
         aria-label={t('fork.dialog.cancel')}
         onClick={onCancel}
-        className="absolute inset-0 cursor-default bg-gray-900/25 dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 dark:bg-black/50"
       />
       <div
         ref={panel}
@@ -43,7 +44,7 @@ export function ForkConfirmDialog({
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-body`}
-        className="ui-card relative max-h-full w-full max-w-md overflow-y-auto p-5"
+        className="ui-dialog-panel ui-card relative max-h-full w-full max-w-md overflow-y-auto p-5"
       >
         <h2
           id={`${id}-title`}
@@ -73,6 +74,7 @@ export function ForkConfirmDialog({
           </button>
         </div>
       </div>
+      <ExitGhost />
     </div>,
     document.body,
   );

@@ -26,6 +26,7 @@ import {
   OUT_OF_REACH,
   SCOPES,
 } from './adminTokenText';
+import { ExitGhost } from '@/lib/exitGhost';
 
 const INPUT = 'ui-input mt-1 block min-h-11 w-full rounded-lg';
 const SECONDARY = 'ui-button ui-button-secondary min-h-11';
@@ -53,7 +54,7 @@ function Dialog({
   return createPortal(
     <div
       lang="en"
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
+      className="ui-scrim fixed inset-0 z-[100] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
     >
       <div
         ref={panel}
@@ -61,7 +62,7 @@ function Dialog({
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-description`}
-        className="ui-card max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl p-5 shadow-2xl sm:p-6"
+        className="ui-dialog-panel ui-card max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl p-5 shadow-2xl sm:p-6"
       >
         <h2 id={`${id}-title`} className="text-lg font-semibold tracking-tight text-foreground">
           {title}
@@ -71,6 +72,7 @@ function Dialog({
         </div>
         {children}
       </div>
+      <ExitGhost />
     </div>,
     document.body,
   );

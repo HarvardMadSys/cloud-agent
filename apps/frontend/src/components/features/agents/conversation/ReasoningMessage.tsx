@@ -24,6 +24,9 @@ export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; bl
   const details = useRef<HTMLDetailsElement | null>(null);
   const disclosureKey = `reasoning:${blockKey ?? event.sourceEventId ?? 'group'}`;
   const [open, setOpen] = useState(() => states?.get(disclosureKey)?.expanded === true);
+  // The reader opened it with a press, so its text arrives. One drawn open as
+  // they left it, or opened by finding a word in the page, is simply there.
+  const [arrive, setArrive] = useState(false);
   const rememberDetails = useCallback(
     (element: HTMLDetailsElement | null) => {
       if (element === null && details.current) {
@@ -46,11 +49,20 @@ export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; bl
         aria-label={t('transcript.reasoningLabel')}
         className="group my-2 w-fit max-w-full rounded-lg border border-gray-200 bg-gray-50 transition-colors hover:border-gray-300 open:w-full dark:border-white/10 dark:bg-white/[0.025] dark:hover:border-white/20"
       >
-        <summary className="flex cursor-pointer list-none items-center gap-2 py-1.5 pl-2.5 pr-3 text-[13px] text-secondary hover:text-foreground">
-          <Chevron className="transition-transform group-open:rotate-90" />
+        <summary
+          // Said before the browser opens it, so the text is never drawn
+          // once at rest and then again from the start of its entrance.
+          onClick={() => setArrive(details.current?.open === false)}
+          className="flex cursor-pointer list-none items-center gap-2 py-1.5 pl-2.5 pr-3 text-[13px] text-secondary hover:text-foreground"
+        >
+          <Chevron className="transition-transform duration-snappy ease-spring-snappy group-open:rotate-90" />
           {t('transcript.reasoning')}
         </summary>
-        <div className="space-y-3 border-t border-gray-200 px-3 py-3 text-gray-600 dark:border-white/10 dark:text-gray-400">
+        <div
+          className={`space-y-3 border-t border-gray-200 px-3 py-3 text-gray-600 dark:border-white/10 dark:text-gray-400 ${
+            arrive ? 'ui-arrive' : ''
+          }`}
+        >
           {blocks.map((block, index) => (
             <div key={`${block.channel ?? 'text'}:${index}`}>
               {blocks.length > 1 && block.channel ? (
@@ -81,7 +93,7 @@ export function ReasoningMessage({ event, blockKey }: { event: ThinkingEvent; bl
       aria-label={t('transcript.reasoningLabel')}
       className="flex items-center gap-2.5 py-2 text-[13px] text-secondary"
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-gray-300 dark:bg-gray-600" />
+      <span className="ui-pulse h-1.5 w-1.5 rounded-full bg-gray-300 motion-reduce:animate-none dark:bg-gray-600" />
       {t('transcript.reasoningLive')}
     </div>
   );

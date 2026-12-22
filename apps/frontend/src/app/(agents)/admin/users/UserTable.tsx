@@ -14,6 +14,7 @@ import { Fragment, type MouseEvent, type ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { Tooltip } from '@/components/ui/Tooltip';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
+import { useOpenedAfterMount } from '@/lib/useOpenedAfterMount';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import {
@@ -193,7 +194,7 @@ function Chevron({ open, className }: { open: boolean; className: string }) {
       aria-hidden="true"
       viewBox="0 0 20 20"
       fill="currentColor"
-      className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-90' : ''} ${className}`}
+      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-snappy ease-spring-snappy ${open ? 'rotate-90' : ''} ${className}`}
     >
       <path
         fillRule="evenodd"
@@ -592,6 +593,8 @@ export function UserTable({
   detail: (account: AccountEntry) => ReactNode;
 }) {
   const t = useT();
+  // False for the row a link opened with the page, which is simply there.
+  const opened = useOpenedAfterMount(openId);
   return (
     // `container-type` lets an open row's detail size itself to the visible
     // width (100cqw) rather than the scrolled table's, so on a phone it can be
@@ -638,7 +641,14 @@ export function UserTable({
                       colSpan={COLUMNS.length + 1}
                       className="border-b border-border/60 bg-surface-muted p-0"
                     >
-                      <div className="sticky left-0 w-[100cqw] p-3 sm:p-4">{detail(account)}</div>
+                      {/* An account the reader opens fades in. Opacity only:
+                          the detail is pinned to the scrolling table's left
+                          edge, and holds menus placed on the viewport. */}
+                      <div
+                        className={`sticky left-0 w-[100cqw] p-3 sm:p-4 ${opened ? 'ui-enter' : ''}`}
+                      >
+                        {detail(account)}
+                      </div>
                     </td>
                   </tr>
                 )}

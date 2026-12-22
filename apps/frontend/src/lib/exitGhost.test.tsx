@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import { render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ExitGhost, leaveGhost } from '@/lib/exitGhost';
+import { UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion';
+
+/** A browser that runs Web Animations and whose reader wants motion, or not. */
+function browser({ reduced = false } = {}) {
+  let finish: () => void = () => {};
+  const animate = vi.fn(() => ({
+    finished: new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  }));
+  Element.prototype.animate = animate as unknown as Element['animate'];
+  window.matchMedia = vi.fn(() => ({ matches: reduced })) as unknown as typeof window.matchMedia;
+  return { animate, finish: () => finish() };
+}
+
+const settle = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+const ghosts = () => [...document.querySelectorAll('[data-exit-ghost]')];
+
+function Menu({ open }: { open: boolean }) {
+  if (!open) return null;
+  return (
+    <div id="menu" role="menu" aria-label="Actions" data-testid="menu" className="ui-pop">
+      <button id="first" role="menuitem">
+        Rename
+      </button>
+      <ExitGhost />
+    </div>
+  );
+}
+
+describe('ExitGhost', () => {
+  const original = Element.prototype.animate;
+  const originalMatchMedia = window.matchMedia;
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  afterEach(() => {
+    Element.prototype.animate = original;
+    window.matchMedia = originalMatchMedia;
+  });
+
+  it('removes the surface at once and fades a copy that is not a control', async () => {
+    const { animate, finish } = browser();
+    const { rerender } = render(<Menu open />);
+    rerender(<Menu open={false} />);
+    // The menu itself is gone in the same update.
+    expect(document.getElementById('menu')).toBeNull();
+    await settle();
+
+    const [ghost] = ghosts();
+    expect(ghost).toBeDefined();
+    expect(ghost.textContent).toContain('Rename');
+    expect(ghost.hasAttribute('inert')).toBe(true);
+    expect(ghost.getAttribute('aria-hidden')).toBe('true');
+    expect(ghost.getAttribute('role')).toBeNull();
+    expect(ghost.getAttribute('aria-label')).toBeNull();
+    expect(ghost.getAttribute('data-testid')).toBeNull();
+    expect(ghost.querySelector('[id], [role]')).toBeNull();
+    expect((ghost as HTMLElement).style.animation).toBe('none');
+    expect((ghost as HTMLElement).style.pointerEvents).toBe('none');
+
+    const [frames, timing] = animate.mock.calls[0] as unknown as [
+      Keyframe[],
+      KeyframeEffectOptions,
+    ];
+    expect(frames[1].opacity).toBe(0);
+    expect(timing).toMatchObject({ duration: UI_DURATION_EXIT_MS, easing: UI_EASE });
+
+    finish();
+    await settle();
+    await settle();
+    expect(ghosts()).toEqual([]);
+  });
+
+  it('draws no copy with reduced motion', async () => {
+    browser({ reduced: true });
+    const { rerender } = render(<Menu open />);
+    rerender(<Menu open={false} />);
+    await settle();
+    expect(ghosts()).toEqual([]);
+  });
+
+  it('draws no copy where the browser has no Web Animations', async () => {
+    const { rerender } = render(<Menu open />);
+    rerender(<Menu open={false} />);
+    await settle();
+    expect(ghosts()).toEqual([]);
+  });
+
+  it('draws no copy of a surface that is still in the page', async () => {
+    browser();
+    const surface = document.createElement('div');
+    document.body.append(surface);
+    // A cleanup that ran with nothing removed, as a development build does.
+    leaveGhost(surface);
+    await settle();
+    expect(ghosts()).toEqual([]);
+  });
+
+  it('copies a surface already out of the page into the parent it had', async () => {
+    browser();
+    const surface = document.createElement('div');
+    surface.textContent = 'Models';
+    document.body.append(surface);
+    const parent = surface.parentNode;
+    surface.remove();
+    leaveGhost(surface, { parent, arrived: 0.5 });
+    await settle();
+    const [ghost] = ghosts();
+    expect(ghost.parentNode).toBe(document.body);
+    expect(ghost.textContent).toBe('Models');
+  });
+
+  it('never copies a copy', async () => {
+    browser();
+    const surface = document.createElement('div');
+    surface.setAttribute('data-exit-ghost', '');
+    document.body.append(surface);
+    const parent = surface.parentNode;
+    surface.remove();
+    leaveGhost(surface, { parent });
+    await settle();
+    expect(document.body.children).toHaveLength(0);
+  });
+});

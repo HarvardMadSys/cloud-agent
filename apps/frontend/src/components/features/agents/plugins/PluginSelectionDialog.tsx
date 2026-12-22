@@ -17,6 +17,8 @@ import {
   validPluginName,
 } from '@/lib/pluginConfiguration';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ExitGhost } from '@/lib/exitGhost';
+import { AfterLoadingDialog } from '@/components/ui/dialogMotion';
 
 export function PluginSelectionDialog({
   selected,
@@ -103,7 +105,7 @@ export function PluginSelectionDialog({
         tabIndex={-1}
         aria-label={t('plugins.dismiss')}
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
       />
       <div
         ref={panel}
@@ -111,7 +113,7 @@ export function PluginSelectionDialog({
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-description`}
-        className="relative flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card"
+        className="ui-dialog-panel relative flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card"
       >
         <div className="shrink-0 px-6 pb-4 pt-5">
           <h2 id={`${id}-title`} className="text-lg font-semibold text-foreground">
@@ -232,6 +234,8 @@ export function PluginSelectionDialog({
           </button>
         </div>
       </div>
+      <AfterLoadingDialog />
+      <ExitGhost />
     </div>,
     document.body,
   );

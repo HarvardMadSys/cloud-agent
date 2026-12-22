@@ -19,6 +19,7 @@ import { ForkMenuItem } from '../fork/ForkMenuItem';
 import { DownloadIcon, saveTaskLog } from '../trajectory/taskLog';
 import type { AgentJob } from '../types';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ExitGhost } from '@/lib/exitGhost';
 
 /** Conversation actions, with Escape reserved for dismissing their own overlays. */
 export function ThreadActions({
@@ -273,7 +274,7 @@ export function ThreadActions({
       {renaming &&
         createPortal(
           <div
-            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/30 p-6"
+            className="ui-scrim fixed inset-0 z-[80] flex items-center justify-center bg-black/30 p-6"
             onPointerDown={(event) => {
               if (event.target === event.currentTarget && !busy) close();
             }}
@@ -284,7 +285,7 @@ export function ThreadActions({
               aria-modal="true"
               aria-labelledby={`${id}-title`}
               aria-busy={busy}
-              className="ui-card w-full max-w-md p-6 shadow-xl"
+              className="ui-dialog-panel ui-card w-full max-w-md p-6 shadow-xl"
               onSubmit={(event) => {
                 event.preventDefault();
                 void saveTitle();
@@ -346,6 +347,7 @@ export function ThreadActions({
                 </button>
               </div>
             </form>
+            <ExitGhost />
           </div>,
           document.body,
         )}

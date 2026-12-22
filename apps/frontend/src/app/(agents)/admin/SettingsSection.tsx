@@ -85,7 +85,7 @@ export function AdvancedSettings({
           strokeWidth="1.6"
           strokeLinecap="round"
           strokeLinejoin="round"
-          className="h-3.5 w-3.5 shrink-0 text-muted transition-transform group-open/advanced:rotate-90"
+          className="h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-snappy ease-spring-snappy group-open/advanced:rotate-90"
         >
           <path d="m8 5 5 5-5 5" />
         </svg>

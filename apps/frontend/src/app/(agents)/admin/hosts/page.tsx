@@ -636,8 +636,11 @@ function HostsView() {
                       {open && openServer && openFacts && (
                         // The band is the detail surface, and the panel draws
                         // on it directly.
+                        // It fades in: a band opens only on a press here. The
+                        // cell takes the fade, not the row, and nothing moves:
+                        // a transform on a table row is unreliable.
                         <tr>
-                          <td colSpan={8} className="pb-6 pt-4">
+                          <td colSpan={8} className="ui-enter pb-6 pt-4">
                             <CapacityPanel
                               id={panelId}
                               name={name}

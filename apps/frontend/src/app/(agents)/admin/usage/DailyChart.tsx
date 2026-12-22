@@ -7,6 +7,11 @@
 import Link from 'next/link';
 import { useState } from 'react';
 
+import {
+  SLIDING_INDICATOR,
+  SLIDING_STRIP,
+  useSlidingIndicator,
+} from '@/components/ui/useSlidingIndicator';
 import type { AdminUsageDay, AdminUsageFilters } from '@/lib/api/adminUsage';
 
 import { FINE_PRINT, VIEW_TAB } from '../console';
@@ -29,7 +34,9 @@ const CHART_METRICS: { metric: UsageMetric; label: string }[] = [
 ];
 
 //: A view tab that is a pressed button: the chart's metrics are one group of toggles.
-const METRIC_TAB = `${VIEW_TAB} aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus`;
+//: Its underline is one rule that slides between them (`useSlidingIndicator`),
+//: and the tab's own until that is placed.
+const METRIC_TAB = `${VIEW_TAB} aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group-data-[sliding]/strip:aria-pressed:border-b-transparent`;
 
 export function DailyChart({
   days,
@@ -40,6 +47,8 @@ export function DailyChart({
 }) {
   const [metric, setMetric] = useState<UsageMetric>('tokens_in');
   const [pointed, setPointed] = useState<number | null>(null);
+  // `days.length === 0` because the tabs are not drawn without a day.
+  const rule = useSlidingIndicator<HTMLDivElement>(metric, days.length === 0);
   if (days.length === 0) return null;
   const values = days.map((day) => metricValue(day.usage, metric));
   const peak = Math.max(0, ...values.map((value) => value ?? 0));
@@ -50,7 +59,12 @@ export function DailyChart({
   return (
     <section aria-label={`${label} by day`}>
       <div className="flex flex-wrap items-center gap-x-5 border-b border-border">
-        <div role="group" aria-label="Chart" className="flex flex-wrap gap-x-5">
+        <div
+          ref={rule.strip}
+          role="group"
+          aria-label="Chart"
+          className={`flex flex-wrap gap-x-5 ${SLIDING_STRIP}`}
+        >
           {CHART_METRICS.map((item) => (
             <button
               key={item.metric}
@@ -62,6 +76,11 @@ export function DailyChart({
               {item.label}
             </button>
           ))}
+          <span
+            ref={rule.indicator}
+            aria-hidden="true"
+            className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-foreground`}
+          />
         </div>
         <p className="ml-auto py-2 text-xs leading-5 tabular-nums text-foreground">
           {dayReading(days[shown], metric)}

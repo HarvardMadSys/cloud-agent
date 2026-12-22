@@ -62,7 +62,7 @@ export function RunningDot() {
   return (
     <span
       aria-hidden="true"
-      className="inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-blue-500 motion-reduce:animate-none"
+      className="inline-block h-1.5 w-1.5 shrink-0 ui-pulse rounded-full bg-blue-500 motion-reduce:animate-none"
     />
   );
 }

@@ -1,12 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers/LocaleProvider';
 import { formatBytes } from '@/lib/attachmentLimits';
 import type { PendingMessageApi } from '@/lib/api/pendingMessages';
 
+import { useAddedFade } from '../conversation/useArrivals';
 import { isComposerSubmit } from './composerKeys';
 import { sameChoice, turnChoice } from './modelSource';
 import type { PendingQueue } from './usePendingMessages';
@@ -130,6 +131,8 @@ function useFold(compact: boolean) {
   const shut = chosen ?? compact;
   return {
     shut,
+    /** The reader opened the list here, so it arrives; one drawn open is simply there. */
+    opened: chosen === false,
     toggle: () => setChosen(!shut),
     listHeight: compact ? 'max-h-32' : 'max-h-60',
   };
@@ -339,6 +342,15 @@ export function PendingMessageQueue({
     return () => clearTimeout(timer);
   }, [notes]);
 
+  // A message that joins a queue already read fades in; one that is sent or
+  // removed just goes.
+  const list = useRef<HTMLUListElement>(null);
+  const messageIds = useMemo(
+    () => queue.messages.map((message) => String(message.id)),
+    [queue.messages],
+  );
+  useAddedFade(list, 'data-message-id', messageIds, { ready: queue.loaded });
+
   if (!queue.messages.length && !orphans.length && !queue.pausedReason && !queue.refreshError)
     return null;
 
@@ -372,7 +384,7 @@ export function PendingMessageQueue({
             >
               <QueueIcon
                 name="chevron"
-                className={`h-3 w-3 transition-transform ${fold.shut ? '-rotate-90' : ''}`}
+                className={`h-3 w-3 transition-transform duration-snappy ease-spring-snappy ${fold.shut ? '-rotate-90' : ''}`}
               />
               {count === 1 ? t('queue.countOne') : t('queue.countMany', { count: String(count) })}
             </button>
@@ -398,7 +410,11 @@ export function PendingMessageQueue({
         ) : null}
       </div>
       {listed && !fold.shut ? (
-        <ul id={listId} className={`${fold.listHeight} overflow-y-auto px-1.5 pb-1.5`}>
+        <ul
+          ref={list}
+          id={listId}
+          className={`${fold.listHeight} overflow-y-auto px-1.5 pb-1.5 ${fold.opened ? 'ui-arrive' : ''}`}
+        >
           {queue.messages.map((message) => {
             const editor = editors[message.id];
             const refused = isRefused(message);

@@ -1,4 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 import { agentConfig, offers } from './modelConnectionFixtures';
 
@@ -190,6 +191,8 @@ for (const [clarify, width] of [
     }
     const trigger = page.getByRole('button', { name: 'Improve prompt' });
     await expect(trigger).toBeEnabled();
+    // The options popover grows as it opens, and the checkbox in it with it.
+    await settled(page.locator('body'));
     const before = await layout(page, trigger);
 
     await trigger.click();
@@ -204,10 +207,12 @@ for (const [clarify, width] of [
     await expect(cancel).toBeVisible();
     // The button keeps its width, the checkbox its place, and Run below its
     // height, even with Cancel added to the row.
+    await settled(page.locator('body'));
     expect(await layout(page, busy)).toEqual(before);
 
     await cancel.click();
     await expect(trigger).toBeEnabled();
+    await settled(page.locator('body'));
     expect(await layout(page, trigger)).toEqual(before);
     answer();
   });

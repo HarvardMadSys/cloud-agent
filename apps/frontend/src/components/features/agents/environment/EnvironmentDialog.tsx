@@ -28,6 +28,7 @@ import { HistoryTab } from './HistoryTab';
 import { ScriptsTab, type ScriptSuggestion } from './ScriptsTab';
 import { TestTab } from './TestTab';
 import { VariablesTab, type ImportPreview } from './VariablesTab';
+import { ExitGhost } from '@/lib/exitGhost';
 
 // The one place an environment is edited. Settings, the new-task picker and a
 // conversation's Environment panel all open this dialog rather than each
@@ -286,14 +287,14 @@ export function EnvironmentDialog({
         tabIndex={-1}
         aria-label={t('environment.close')}
         onClick={requestClose}
-        className="absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
       />
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`relative flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card ${
+        className={`ui-dialog-panel relative flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card ${
           // A fixed height, so moving between sections does not resize the dialog.
           tabs.length > 1 ? 'h-[min(46rem,100%)]' : ''
         }`}
@@ -403,6 +404,7 @@ export function EnvironmentDialog({
           perform={perform}
         />
       </div>
+      <ExitGhost />
     </div>,
     document.body,
   );

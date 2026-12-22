@@ -197,6 +197,10 @@ export function StatusText({
  * A button with `role="switch"`: name it with `aria-label` or
  * `aria-labelledby` (a row's `titleId`). `busy` keeps it focusable while a
  * change is being saved, and ignores presses until then.
+ *
+ * The thumb gives a little under a press and slides across on the snappy
+ * spring, which a second press turns round from where the thumb is. The
+ * press is a scale of the thumb alone, so nothing around the switch moves.
  */
 export function Switch({
   checked,
@@ -224,14 +228,14 @@ export function Switch({
       onClick={() => {
         if (!busy) onChange(!checked);
       }}
-      className="ui-focus-ring group relative inline-flex h-8 w-9 shrink-0 items-center rounded-full disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:justify-center"
+      className="ui-focus-ring group group/switch relative inline-flex h-8 w-9 shrink-0 items-center rounded-full disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:justify-center"
     >
       <span
         aria-hidden="true"
         className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors motion-reduce:transition-none ${checked ? 'bg-foreground' : 'bg-border-strong'}`}
       >
         <span
-          className={`h-4 w-4 rounded-full bg-surface shadow-xs transition-transform motion-reduce:transition-none ${checked ? 'translate-x-4' : ''}`}
+          className={`h-4 w-4 rounded-full bg-surface shadow-xs transition-transform duration-snappy ease-spring-snappy motion-reduce:transition-none group-[:active:not(:disabled):not([aria-disabled=true])]/switch:scale-90 ${checked ? 'translate-x-4' : ''}`}
         />
       </span>
     </button>
@@ -249,7 +253,7 @@ export function DisclosureChevron({ open }: { open: boolean }) {
       strokeWidth={1.4}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={`h-3 w-3 shrink-0 text-muted transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+      className={`h-3 w-3 shrink-0 text-muted transition-transform duration-snappy ease-spring-snappy motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
     >
       <path d="m3 4.5 3 3 3-3" />
     </svg>

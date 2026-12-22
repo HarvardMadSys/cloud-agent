@@ -10,6 +10,7 @@ import {
   COMPOSER_MENU_ROW,
   COMPOSER_MENU_DETAIL,
 } from './composerMenuStyles';
+import { ExitGhost } from '@/lib/exitGhost';
 
 // The commands the composer offers, drawn above the box while one is being
 // chosen. The reference is the plus menu's own sheet, because this is the same
@@ -65,7 +66,13 @@ export function ComposerCommandMenu({
   useActiveRowShown(panel, active ? `${id}-${active.name}` : undefined);
   if (entries.length === 0) return null;
   return (
-    <div ref={panel} className={COMPOSER_MENU_SURFACE} style={menuStyle}>
+    <div
+      ref={panel}
+      // It grows from the edge of the box it hangs off: the lower edge above
+      // the box, the upper edge where the layout puts it below.
+      className={`${COMPOSER_MENU_SURFACE} ui-pop ${menuStyle?.top ? 'origin-top' : 'origin-bottom'}`}
+      style={menuStyle}
+    >
       <p className={COMPOSER_MENU_HEADING}>{t('commands.title')}</p>
       <div role="listbox" id={id} aria-label={t('commands.title')}>
         {entries.map((entry, index) => {
@@ -99,6 +106,7 @@ export function ComposerCommandMenu({
           );
         })}
       </div>
+      <ExitGhost />
     </div>
   );
 }

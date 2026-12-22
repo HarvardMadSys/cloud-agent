@@ -388,7 +388,8 @@ export function AgentsSidebar({
         id={active ? 'agents-sidebar' : undefined}
         hidden={!active}
         style={{ width: pane.width }}
-        className={`${active ? 'ui-enter flex' : 'hidden'} min-h-0 shrink-0 flex-col bg-surface-muted ${stale}`}
+        // A phone's list arrives with its frame instead (`AgentsShell`).
+        className={`${active ? 'md:ui-enter flex' : 'hidden'} min-h-0 shrink-0 flex-col bg-surface-muted ${stale}`}
       >
         <SidebarBrand action={active && headerAction} />
         {/* Under a phone's header the list has no top row of its own, so it
@@ -400,7 +401,7 @@ export function AgentsSidebar({
           <Link
             href="/"
             aria-current={pathname === '/' ? 'page' : undefined}
-            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md bg-surface-raised px-2 text-[13.5px] font-medium leading-5 text-foreground shadow-xs ring-1 ring-inset ring-border transition-shadow hover:ring-border-control [@media(pointer:coarse)]:min-h-11"
+            className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md bg-surface-raised px-2 text-[13.5px] font-medium leading-5 text-foreground shadow-xs ring-1 ring-inset ring-border transition-[background-color,box-shadow] hover:ring-border-control active:bg-surface-hover [@media(pointer:coarse)]:min-h-11"
           >
             <NewTaskIcon />
             {t('sidebar.newTask')}
@@ -641,8 +642,8 @@ export function AgentsSidebar({
             aria-current={pathname === '/archived' ? 'page' : undefined}
             className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
               pathname === '/archived'
-                ? 'bg-surface-hover font-medium text-foreground'
-                : 'text-secondary hover:bg-surface-hover hover:text-foreground'
+                ? 'bg-surface-hover font-medium text-foreground active:bg-border'
+                : 'text-secondary hover:bg-surface-hover hover:text-foreground active:bg-border'
             }`}
           >
             <svg

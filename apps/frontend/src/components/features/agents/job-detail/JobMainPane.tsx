@@ -5,6 +5,7 @@ import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/a
 import { useStaleFade } from '../ReconnectingNotice';
 import { SubagentConversation } from '../conversation/SubagentConversation';
 import { SubagentLinks } from '../conversation/SubagentSwitch';
+import { EventsRead } from '../conversation/useArrivals';
 import type { RecordedTurnOutputs } from '../conversation/recordedTurnOutputs';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
 import type { RunState } from '../runState';
@@ -101,7 +102,11 @@ export function JobMainPane({
         onInspectEvent={events.length > 0 ? panels.inspectTranscriptEvent : undefined}
       />
     ) : (
-      <SubagentLinks.Provider value={subagentOfCall}>{transcript}</SubagentLinks.Provider>
+      // Rows that appear while the events are still being read are history,
+      // which the transcript draws without an entrance.
+      <EventsRead.Provider value={!eventsLoading}>
+        <SubagentLinks.Provider value={subagentOfCall}>{transcript}</SubagentLinks.Provider>
+      </EventsRead.Provider>
     );
   // Each view but Context fills the height above the composer, as it did as a
   // child of the column this sits in.

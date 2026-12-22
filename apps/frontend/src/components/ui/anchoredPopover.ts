@@ -1,6 +1,8 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { leaveGhost } from '@/lib/exitGhost';
+import { UI_DURATION_ENTER_MS } from '@/lib/motion';
 
 function sameStyle(a: CSSProperties, b: CSSProperties): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof CSSProperties>;
@@ -98,13 +100,44 @@ function leftEdge(
   return Math.max(edges.left, Math.min(trigger.left, right - width));
 }
 
+/**
+ * Where the popup's box is without the transform of an animation running on
+ * it. A popup grows from 96% as it arrives (`ui-pop`), and its drawn box is
+ * then smaller than, and offset from, the box its `left` and `top` give it.
+ * For a scale and a translate about the transform origin,
+ * `drawn = laid out + origin * (1 - scale) + translate`, which this undoes.
+ */
+function laidOutCorner(element: HTMLElement): { left: number; top: number } {
+  const drawn = element.getBoundingClientRect();
+  if (typeof element.getAnimations !== 'function' || element.getAnimations().length === 0) {
+    return drawn;
+  }
+  const computed = getComputedStyle(element);
+  if (!computed.transform || computed.transform === 'none') return drawn;
+  if (typeof DOMMatrixReadOnly === 'undefined') return drawn;
+  const matrix = new DOMMatrixReadOnly(computed.transform);
+  const [originX = 0, originY = 0] = computed.transformOrigin.split(' ').map(Number.parseFloat);
+  return {
+    left: drawn.left - originX * (1 - matrix.a) - matrix.e,
+    top: drawn.top - originY * (1 - matrix.d) - matrix.f,
+  };
+}
+
 /** Write a placement to the live element before React's next commit. */
 function paint(
   element: HTMLElement,
   next: CSSProperties,
-  geometry: { minWidth: number; maxW: number; height: number; width?: number },
+  geometry: {
+    minWidth: number;
+    maxW: number;
+    height: number;
+    width?: number;
+    /** The point the popup grows from as it arrives: its trigger's side. */
+    growsFrom: { x: number; below: boolean };
+  },
 ) {
-  const { minWidth, maxW, height, width } = geometry;
+  const { minWidth, maxW, height, width, growsFrom } = geometry;
+  element.style.transformOrigin = `${Math.round(growsFrom.x)}px ${growsFrom.below ? 'top' : 'bottom'}`;
   element.style.position = 'fixed';
   element.style.left = `${next.left as number}px`;
   element.style.top = `${next.top as number}px`;
@@ -145,6 +178,9 @@ export function useAnchoredPopover(
   /** An open popup that left `keepClear` for its trigger stays on its trigger. */
   const onTrigger = useRef(false);
 
+  /** Whether the popup is open as far as the last effect knows. */
+  const shown = useRef(false);
+
   useLayoutEffect(() => {
     if (!open) {
       side.current = null;
@@ -164,7 +200,7 @@ export function useAnchoredPopover(
     const origin = () => {
       const element = popoverRef.current;
       if (!element) return { x: 0, y: 0 };
-      const landed = element.getBoundingClientRect();
+      const landed = laidOutCorner(element);
       return {
         x: landed.left - (Number.parseFloat(element.style.left) || 0),
         y: landed.top - (Number.parseFloat(element.style.top) || 0),
@@ -228,16 +264,31 @@ export function useAnchoredPopover(
       // React state update commits in a later task; writing the same values to
       // the live element closes that one-frame follow lag without a loop. The
       // state below keeps React's model identical, so later renders are no-ops.
-      paint(element, next, { minWidth, maxW, height, width });
+      const growsFrom = {
+        x: Math.max(0, Math.min(actual, rect.left + rect.width / 2 - intendedLeft)),
+        below: placeBelow,
+      };
+      paint(element, next, { minWidth, maxW, height, width, growsFrom });
       setStyle((current) => (sameStyle(current, next) ? current : next));
     };
     // The page or a container scrolling moves the trigger; the popup's own
     // list scrolling does not, and re-placing then would only churn.
+    const scrolled = new Map<Element, [number, number]>();
     const onScroll = (event: Event) => {
-      if (event.target instanceof Node && popoverRef.current?.contains(event.target)) return;
+      if (event.target instanceof Element && popoverRef.current?.contains(event.target)) {
+        scrolled.set(event.target, [event.target.scrollTop, event.target.scrollLeft]);
+        return;
+      }
       place();
     };
     place();
+    // What the popup's exit needs, kept while it is open: by the time this
+    // effect is cleaned up React may already have taken the popup out of the
+    // page (`leaveGhost`).
+    const popup = popoverRef.current;
+    const parent = popup?.parentNode ?? null;
+    const openedAt = typeof performance === 'undefined' ? 0 : performance.now();
+    shown.current = true;
     // Async options, a late search field or a wrapping label change the
     // popup's size after it opens; follow it so the height stays bounded.
     const observer =
@@ -249,7 +300,26 @@ export function useAnchoredPopover(
     window.addEventListener('scroll', onScroll, true);
     window.visualViewport?.addEventListener('resize', place);
     window.visualViewport?.addEventListener('scroll', place);
+    // A dialog's panel is a containing block for the popup only while its own
+    // entrance moves it, so a popup opened during that is placed again once
+    // any entrance on the page has finished.
+    const onSettled = (event: Event) => {
+      if (event.target !== popoverRef.current) place();
+    };
+    document.addEventListener('animationend', onSettled, true);
     return () => {
+      shown.current = false;
+      if (popup) {
+        // The popup fades out as a copy, unless this effect only ran again
+        // with the popup still open.
+        leaveGhost(popup, {
+          parent,
+          scrolled,
+          arrived: (performance.now() - openedAt) / UI_DURATION_ENTER_MS,
+          when: () => !shown.current || !popup.isConnected,
+        });
+      }
+      document.removeEventListener('animationend', onSettled, true);
       observer?.disconnect();
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', onScroll, true);

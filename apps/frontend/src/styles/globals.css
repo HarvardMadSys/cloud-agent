@@ -57,6 +57,77 @@
     --ui-duration-enter: 240ms;
     --ui-duration-exit: 170ms;
     --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    /* Springs, for things that move: a transform takes one of three presets.
+       `snappy` is a control answering a press (a button released, a switch's
+       thumb, a chevron, a tab's marker) and overshoots by about 4%. `smooth`
+       is a surface arriving (a menu, a dialog, a sheet, a pane) and does not
+       overshoot. `gentle` is the same curve over a longer time, for an
+       agent's state changing and for what a live run adds to the page. Each
+       curve is a damped spring sampled into `linear()`, so a transition that
+       is interrupted starts again from where the element is. Colour and
+       opacity keep `--ui-ease`: an overshoot there reads as a flicker. */
+    --ui-duration-snappy: 260ms;
+    --ui-duration-smooth: 360ms;
+    --ui-duration-gentle: 560ms;
+    --ui-spring-snappy: linear(
+      0,
+      0.101,
+      0.31,
+      0.535,
+      0.726,
+      0.867,
+      0.959,
+      1.011,
+      1.033,
+      1.038,
+      1.034,
+      1.026,
+      1.017,
+      1.01,
+      1.005,
+      1.001,
+      0.999,
+      0.999,
+      1
+    );
+    --ui-spring-smooth: linear(
+      0,
+      0.1,
+      0.287,
+      0.473,
+      0.627,
+      0.743,
+      0.827,
+      0.886,
+      0.925,
+      0.952,
+      0.969,
+      0.98,
+      0.987,
+      0.992,
+      0.995,
+      0.997,
+      1
+    );
+    --ui-spring-gentle: linear(
+      0,
+      0.1,
+      0.287,
+      0.473,
+      0.627,
+      0.743,
+      0.827,
+      0.886,
+      0.925,
+      0.952,
+      0.969,
+      0.98,
+      0.987,
+      0.992,
+      0.995,
+      0.997,
+      1
+    );
     /* The faintest a live state's pulse gets (`ui-pulse`). */
     --ui-pulse-dim: 0.7;
     /* Elevation, lowest first. `card` is the floating level: menus, popovers
@@ -185,15 +256,37 @@
 
   .ui-button,
   .ui-icon-button {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors;
-    transition-property: color, background-color, border-color, box-shadow, transform, opacity;
-    transition-duration: var(--ui-duration-fast);
-    transition-timing-function: var(--ui-ease);
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md text-sm font-medium;
+    transition:
+      color var(--ui-duration-fast) var(--ui-ease),
+      background-color var(--ui-duration-fast) var(--ui-ease),
+      border-color var(--ui-duration-fast) var(--ui-ease),
+      box-shadow var(--ui-duration-fast) var(--ui-ease),
+      opacity var(--ui-duration-fast) var(--ui-ease),
+      transform var(--ui-duration-snappy) var(--ui-spring-snappy);
   }
 
+  /* A press goes down fast and springs back on release: the pressed state
+     shortens the transition, and leaving it restores the spring. A press let
+     go half way turns round from where the control is. */
   .ui-button:active:not(:disabled),
-  .ui-icon-button:active:not(:disabled) {
+  .ui-icon-button:active:not(:disabled),
+  .ui-press:active:not(:disabled, [aria-disabled='true']) {
     transform: scale(0.97);
+    transition-duration: var(--ui-duration-fast);
+  }
+
+  /* The same press for a control that is not a `ui-button`: a sidebar's icon
+     button, a chip, a segment. It adds the transform to whatever colours the
+     control already eases, so it replaces `transition-colors` there. */
+  .ui-press {
+    transition:
+      color var(--ui-duration-fast) var(--ui-ease),
+      background-color var(--ui-duration-fast) var(--ui-ease),
+      border-color var(--ui-duration-fast) var(--ui-ease),
+      box-shadow var(--ui-duration-fast) var(--ui-ease),
+      opacity var(--ui-duration-fast) var(--ui-ease),
+      transform var(--ui-duration-snappy) var(--ui-spring-snappy);
   }
 
   .ui-button {
@@ -496,6 +589,81 @@
     animation: ui-fade-in var(--ui-duration-enter) var(--ui-ease);
   }
 
+  /* A menu or popover arriving: it fades in and grows the last few percent
+     from the control that opened it. `useAnchoredPopover` names that point
+     (`transform-origin`) when it places the popup, and reads the popup's box
+     without this transform, so a placement made while it grows is exact. The
+     fill is backwards only: nothing is left on the popup at rest, where a
+     transform would become the containing block of a menu opened inside it. */
+  .ui-pop {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-pop-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
+  }
+
+  /* A modal's scrim fades in, with its blur, and its panel rises into place. */
+  .ui-scrim {
+    animation: ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards;
+  }
+
+  .ui-dialog-panel {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-dialog-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
+  }
+
+  /* A sheet drawn over the page from its right edge slides in from there. */
+  .ui-sheet-enter {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-sheet-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
+  }
+
+  /* A phone's task list, which takes the page's place from the left edge. */
+  .ui-drawer-enter {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-drawer-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
+  }
+
+  /* What a live run adds to the page (a message, a tool call, a step) and the
+     body a disclosure opens: it fades in and settles the last few pixels. */
+  .ui-arrive {
+    animation:
+      ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
+      ui-arrive-in var(--ui-duration-gentle) var(--ui-spring-gentle) backwards;
+  }
+
+  @keyframes ui-pop-in {
+    from {
+      transform: scale(0.96);
+    }
+  }
+
+  @keyframes ui-dialog-in {
+    from {
+      transform: translateY(8px) scale(0.98);
+    }
+  }
+
+  @keyframes ui-sheet-in {
+    from {
+      transform: translateX(24px);
+    }
+  }
+
+  @keyframes ui-drawer-in {
+    from {
+      transform: translateX(-24px);
+    }
+  }
+
+  @keyframes ui-arrive-in {
+    from {
+      transform: translateY(4px);
+    }
+  }
+
   /* The new-task page's column: 45rem at most, in the middle of its pane. Its
      left edge is rounded down to a whole pixel, where the browser supports
      it: in a pane an odd number of pixels wider, `auto` margins put every
@@ -616,8 +784,36 @@
   }
 
   .ui-button:active:not(:disabled),
-  .ui-icon-button:active:not(:disabled) {
+  .ui-icon-button:active:not(:disabled),
+  .ui-press:active:not(:disabled, [aria-disabled='true']) {
     transform: none;
+  }
+
+  /* A surface arriving over the page still fades, quickly and without
+     moving: with no motion at all a menu or a dialog is simply there, and the
+     eye has to find what changed. `ui-enter`, which is content arriving in
+     the page, stays off: that is there at once. */
+  .ui-pop,
+  .ui-scrim,
+  .ui-dialog-panel,
+  .ui-sheet-enter,
+  .ui-drawer-enter,
+  .ui-arrive,
+  .backdrop\:ui-scrim::backdrop {
+    animation: ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards !important;
+  }
+
+  /* The same behind a breakpoint, which the selectors above do not match. */
+  @media (max-width: 1023.98px) {
+    .max-lg\:ui-sheet-enter {
+      animation: ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards !important;
+    }
+  }
+
+  @media (max-width: 767.98px) {
+    .max-md\:ui-drawer-enter {
+      animation: ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards !important;
+    }
   }
 
   /* A standing dinosaur, rather than one with both strides drawn at once. */

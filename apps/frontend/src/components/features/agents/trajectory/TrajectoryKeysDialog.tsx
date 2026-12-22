@@ -12,6 +12,7 @@ import { KeyCaps } from '@/components/ui/KeyCaps';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
 import { TRAJECTORY_KEYS, TRAJECTORY_KEY_LABELS } from '@/lib/keyboardShortcuts';
+import { ExitGhost } from '@/lib/exitGhost';
 
 function KeysPanel({ singleKeys, onClose }: { singleKeys: boolean; onClose: () => void }) {
   const t = useT();
@@ -25,14 +26,14 @@ function KeysPanel({ singleKeys, onClose }: { singleKeys: boolean; onClose: () =
         tabIndex={-1}
         aria-label={t('trajectory.keys.close')}
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-gray-900/25 dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 dark:bg-black/50"
       />
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="ui-card relative max-h-full w-full max-w-sm overflow-y-auto p-5"
+        className="ui-dialog-panel ui-card relative max-h-full w-full max-w-sm overflow-y-auto p-5"
       >
         <h2 id={titleId} className="text-base font-semibold text-foreground">
           {t('trajectory.keys.title')}
@@ -74,6 +75,7 @@ function KeysPanel({ singleKeys, onClose }: { singleKeys: boolean; onClose: () =
           </button>
         </div>
       </div>
+      <ExitGhost />
     </div>,
     document.body,
   );

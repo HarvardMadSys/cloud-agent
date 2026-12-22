@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom';
 import type { AgentQuestionRequestApi } from '@/lib/api/questions';
 import { QUESTION_GONE, useNativeQuestions } from './useNativeQuestions';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ExitGhost } from '@/lib/exitGhost';
 
 interface QuestionAnswer {
   selected: string[];
@@ -82,14 +83,14 @@ function QuestionDialog({
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50" />
+      <div className="ui-scrim absolute inset-0 bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50" />
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-card dark:border-white/10 dark:bg-gray-900"
+        className="ui-dialog-panel relative flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-card dark:border-white/10 dark:bg-gray-900"
       >
         <div className="shrink-0 border-b border-gray-200 px-6 py-4 dark:border-white/10">
           <h2 id={titleId} className="text-lg font-semibold text-gray-900 dark:text-gray-100">
@@ -262,6 +263,7 @@ function QuestionDialog({
           </div>
         </form>
       </div>
+      <ExitGhost />
     </div>,
     document.body,
   );

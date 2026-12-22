@@ -170,7 +170,8 @@ test('the command menu keeps the highlighted command in view and the page still'
   await expect(menu.getByRole('option')).toHaveText([/^Stop/]);
   await box.press('Enter');
   await expect(menu).toBeHidden();
-  await expect(page.getByText('Nothing is running.', { exact: true })).toBeVisible();
+  // By role: the closed menu's fading copy still shows the command's note.
+  await expect(page.getByRole('status').filter({ hasText: 'Nothing is running.' })).toBeVisible();
   await expect(box).toHaveValue('');
   await expect(box).toBeFocused();
 });
