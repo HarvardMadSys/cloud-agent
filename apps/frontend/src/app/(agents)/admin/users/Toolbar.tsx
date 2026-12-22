@@ -1,14 +1,15 @@
 'use client';
 
-// The tinted head of the People list, as HybridInference's users toolbar: the
-// quick views as pills with the account state beside them, then the search,
-// the application status and the order, a way back to every account, and the
-// row density. The filters live in the address bar.
+// The head of the People list, in two rows on the page itself: the search with
+// the quick views beside it, then the filters, a way back to every account,
+// the number of accounts, the row density and Refresh. The filters live in the
+// address bar.
 
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { Select } from '@/components/ui/Select';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { FILTER_ROW, QUICK_VIEW } from '../console';
 import type { Density } from './density';
 import { filtersFromQuery, queryFromFilters, type FilterChange, type UserFilters } from './filters';
 import { COUNT_VIEWS, FILTERS, SORTS, STATES, translated } from './options';
@@ -16,12 +17,12 @@ import { COUNT_VIEWS, FILTERS, SORTS, STATES, translated } from './options';
 /** How long typing pauses before it searches, as HybridInference's filter bar. */
 const SEARCH_DELAY_MS = 300;
 /** A filter's select: sharing the row on a phone, its own width beside the search. */
-const SELECT = 'ui-input h-8 min-w-[8.5rem] flex-1 text-[13px] sm:flex-none';
+const SELECT = 'ui-input h-9 min-w-[8.5rem] flex-1 text-sm sm:flex-none';
 /** The account state's select, as small as the view pills it sits beside. */
-const STATE_SELECT = 'ui-input h-[26px] min-h-0 rounded-full px-3 py-0 text-[12px] font-medium';
+const STATE_SELECT = 'ui-input h-9 min-h-0 rounded-lg px-3 py-0 text-sm';
 /** The list's small outlined buttons: Refresh, Previous and Next. */
 export const SMALL_BUTTON =
-  'ui-focus-ring h-8 rounded-md border border-border bg-surface px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50';
+  'ui-focus-ring h-9 rounded-lg border border-border-control bg-surface px-3 text-sm text-foreground transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50';
 const DENSITIES: { value: Density; label: TranslationKey }[] = [
   { value: 'compact', label: 'adminAccounts.density.compact' },
   { value: 'comfortable', label: 'adminAccounts.density.comfortable' },
@@ -43,14 +44,11 @@ function Views({
 }) {
   const t = useT();
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <span
-        aria-hidden
-        className="mr-1 text-[12px] font-medium uppercase tracking-wide text-secondary"
-      >
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span aria-hidden className="text-xs text-muted">
         {t('adminAccounts.viewsLabel')}
       </span>
-      <div role="group" aria-label={t('adminAccounts.counts')} className="flex flex-wrap gap-1.5">
+      <div role="group" aria-label={t('adminAccounts.counts')} className="flex flex-wrap gap-0.5">
         {COUNT_VIEWS.map((view) => {
           const active = filters.status === view.status && filters.state === view.state;
           const count = counts ? (counts[view.key] ?? 0) : undefined;
@@ -64,17 +62,15 @@ function Views({
               onClick={() =>
                 onChange((current) => ({ ...current, status: view.status, state: view.state }))
               }
-              className={`ui-focus-ring inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium transition-colors ${
-                active
-                  ? 'border-foreground bg-foreground text-surface'
-                  : 'border-border bg-surface text-secondary hover:border-border-strong hover:text-foreground'
-              }`}
+              className={`ui-focus-ring ${QUICK_VIEW}`}
             >
               {t(view.label)}
               {count !== undefined && (
                 <span
                   className={
-                    waiting ? 'font-semibold tabular-nums text-status-info' : 'tabular-nums'
+                    waiting
+                      ? 'font-semibold tabular-nums text-status-info'
+                      : 'font-normal tabular-nums text-muted'
                   }
                 >
                   {count}
@@ -104,26 +100,18 @@ function DensityToggle({
 }) {
   const t = useT();
   return (
-    <div className="flex items-center gap-2 text-[12px] text-secondary">
-      <span aria-hidden className="hidden sm:inline">
+    <div className="flex items-center gap-2">
+      <span aria-hidden className="hidden text-xs text-muted sm:inline">
         {t('adminAccounts.density')}
       </span>
-      <div
-        role="group"
-        aria-label={t('adminAccounts.density')}
-        className="inline-flex rounded-md border border-border bg-surface-muted p-0.5"
-      >
+      <div role="group" aria-label={t('adminAccounts.density')} className="inline-flex gap-0.5">
         {DENSITIES.map((option) => (
           <button
             key={option.value}
             type="button"
             aria-pressed={density === option.value}
             onClick={() => onDensity(option.value)}
-            className={`ui-focus-ring rounded px-2.5 py-1 font-medium transition-colors ${
-              density === option.value
-                ? 'bg-surface text-foreground shadow-subtle'
-                : 'text-secondary hover:text-foreground'
-            }`}
+            className={`ui-focus-ring ${QUICK_VIEW}`}
           >
             {t(option.label)}
           </button>
@@ -194,13 +182,12 @@ export function Toolbar({
     onChange(filtersFromQuery(''));
   };
   return (
-    <div className="space-y-2.5 border-b border-border bg-surface-muted/50 p-3">
-      <Views counts={counts} filters={filters} onChange={onChange} />
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-80">
+    <div className="flex flex-col gap-3">
+      <div className={`${FILTER_ROW} gap-x-4`}>
+        <div className="relative w-full sm:w-72">
           <SearchIcon />
           <input
-            className="ui-input h-8 w-full pl-8 text-[13px]"
+            className="ui-input h-9 w-full pl-8 text-sm"
             type="search"
             aria-label={t('adminAccounts.search')}
             placeholder={t('adminAccounts.searchPlaceholder')}
@@ -209,6 +196,9 @@ export function Toolbar({
             onChange={(e) => type(e.target.value)}
           />
         </div>
+        <Views counts={counts} filters={filters} onChange={onChange} />
+      </div>
+      <div className={FILTER_ROW}>
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <Select
             className={SELECT}
@@ -229,13 +219,13 @@ export function Toolbar({
           <button
             type="button"
             onClick={clear}
-            className="ui-focus-ring h-8 rounded-md px-2 text-[12px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground"
+            className="ui-focus-ring h-9 rounded-lg px-2.5 text-sm text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
           >
             {t('adminAccounts.clearFilters')}
           </button>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-          <span className="text-[12px] tabular-nums text-muted">
+          <span className="text-xs tabular-nums text-muted">
             {t(total === 1 ? 'adminAccounts.totalOne' : 'adminAccounts.total', { count: total })}
           </span>
           <DensityToggle density={density} onDensity={onDensity} />

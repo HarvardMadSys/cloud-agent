@@ -1,7 +1,7 @@
 'use client';
 // Admin → Users → People: every account in one table, with its access, its
-// state and the teams it is in. The counts heading the list are its quick
-// views, and the filters stay in the address bar.
+// state and the teams it is in, drawn on the page itself. The counts beside
+// the search are its quick views, and the filters stay in the address bar.
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -11,6 +11,7 @@ import type { ErasureResult } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import { HEAD_ACTIONS, PAGE_HEAD, PAGE_STACK } from '../console';
 import { ErasureSummary, SUMMARY } from './AccountActions';
 import { AccountPanel } from './AccountPanel';
 import { AccountTools } from './AccountTools';
@@ -80,8 +81,8 @@ function Pages({
   const t = useT();
   if (offset === 0 && total <= PAGE_SIZE) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2">
-      <span className="text-[13px] tabular-nums text-muted">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+      <span className="text-xs tabular-nums text-muted">
         {t('adminAccounts.page', {
           from: Math.min(offset + 1, total),
           to: Math.min(offset + PAGE_SIZE, total),
@@ -125,22 +126,18 @@ function Rows({
   const t = useT();
   if (error)
     return (
-      <div className="p-4">
+      <div className="py-2">
         <AccountNotice error>{error}</AccountNotice>
       </div>
     );
   if (loading)
     return (
-      <p role="status" className="px-4 py-12 text-center text-[13px] text-muted">
+      <p role="status" className="px-4 py-12 text-center text-sm text-muted">
         {t('adminAccounts.loading')}
       </p>
     );
   if (accounts.length === 0)
-    return (
-      <p className="px-4 py-12 text-center text-[13px] text-secondary">
-        {t('adminAccounts.empty')}
-      </p>
-    );
+    return <p className="px-4 py-12 text-center text-sm text-muted">{t('adminAccounts.empty')}</p>;
   return table;
 }
 
@@ -183,18 +180,24 @@ function PeopleView() {
     />
   );
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section={t('adminAccounts.section')}
-          description={t('adminAccounts.description')}
-        />
+    // The list is drawn on the page, so the page is the surface a card used to be.
+    <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
+      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
+        <div className={PAGE_HEAD}>
+          <div className="min-w-0 flex-1 basis-80">
+            <AdminPageHeader
+              section={t('adminAccounts.section')}
+              description={t('adminAccounts.description')}
+            />
+          </div>
+          <div className={HEAD_ACTIONS}>
+            <AccountTools />
+          </div>
+        </div>
         <AdminNavigation current="users" />
-        <UsersTabs current="people">
-          <AccountTools />
-        </UsersTabs>
+        <UsersTabs current="people" />
         {erasure && (
-          <div role="status" className={`${SUMMARY} mt-4`}>
+          <div role="status" className={SUMMARY}>
             <p className="font-medium break-all">{erasure.label}</p>
             <ErasureSummary result={erasure.result} />
             <button className="ui-button ui-button-ghost mt-2" onClick={() => setErasure(null)}>
@@ -202,25 +205,25 @@ function PeopleView() {
             </button>
           </div>
         )}
-        <div className="mt-4 overflow-hidden rounded-lg border border-border bg-surface">
-          <Toolbar
-            filters={filters}
-            onChange={setFilters}
-            counts={counts}
-            total={total}
-            loading={loading}
-            onRefresh={refresh}
-            density={density}
-            onDensity={setDensity}
-          />
+        <Toolbar
+          filters={filters}
+          onChange={setFilters}
+          counts={counts}
+          total={total}
+          loading={loading}
+          onRefresh={refresh}
+          density={density}
+          onDensity={setDensity}
+        />
+        <div className="flex min-w-0 flex-col gap-3">
           {filters.team && (
-            <p className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-[13px]">
-              <span className="rounded-md border border-border bg-surface-muted px-2 py-0.5 text-foreground">
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span className="font-semibold text-foreground">
                 {t('adminAccounts.teamFilter', { team: teamName(accounts, filters.team) })}
               </span>
               <button
                 type="button"
-                className="ui-focus-ring rounded font-medium text-accent hover:underline"
+                className="ui-focus-ring rounded text-accent hover:underline"
                 onClick={() => setFilters((current) => ({ ...current, team: '' }))}
               >
                 {t('adminAccounts.clearTeamFilter')}

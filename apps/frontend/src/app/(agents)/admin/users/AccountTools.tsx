@@ -1,6 +1,6 @@
 'use client';
 
-// The People view's own tools, behind one menu beside the views: the sign-up
+// The People view's own tools, behind one menu at the end of the page head: the sign-up
 // rules (email domains approved automatically, and clearing old sign-in
 // records) and email announcements to accounts. Each opens its own page.
 
@@ -47,7 +47,7 @@ export function AccountTools() {
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}
         onKeyDown={popup.triggerKeyDown}
-        className="ui-focus-ring inline-flex min-h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 text-[13px] font-medium text-foreground transition-colors hover:bg-surface-hover"
+        className="ui-focus-ring inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border-control bg-surface px-3 py-1 text-sm text-foreground transition-colors hover:bg-surface-hover"
       >
         {t('adminAccounts.tools')}
         <svg

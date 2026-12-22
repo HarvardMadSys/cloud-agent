@@ -1,12 +1,13 @@
 'use client';
 
-// Admin → Users → People: one row per account, as HybridInference's users
-// table. The identity column stays in view when the table scrolls sideways,
-// and its chevron (or a click anywhere else on the row) opens the rest of the
-// account, and its decisions and records, under the row. Its name opens the
-// same on the account's own page, an address an administrator can share, which
-// goes back to the view it was opened from. An application waiting says for how
-// long and offers Review; a team opens that team.
+// Admin → Users → People: one row per account, in a table drawn on the page
+// with a hairline under each row. The identity column stays in view when the
+// table scrolls sideways, and its chevron (or a click anywhere else on the
+// row) opens the rest of the account, and its decisions and records, under the
+// row. Its name opens the same on the account's own page, an address an
+// administrator can share, which goes back to the view it was opened from. An
+// application waiting says for how long and offers Review; a team opens that
+// team.
 
 import Link from 'next/link';
 import { Fragment, type MouseEvent, type ReactNode } from 'react';
@@ -15,6 +16,16 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import {
+  DATA_ROW,
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  NUMERIC,
+  Status,
+  TABLE_SCROLL,
+  type StatusTone,
+} from '../console';
 import { dateTime, Time } from '../shared';
 import type { Density } from './density';
 import { accountLabel, accountName, signInLabel } from './naming';
@@ -26,47 +37,33 @@ import { AccountName, ListedAccountName } from '../accountNames';
  * The columns after the user's. One whose value needs explaining says what it
  * counts on hover and on keyboard focus, and to a screen reader.
  */
-const COLUMNS: { label: TranslationKey; hint?: TranslationKey }[] = [
+const COLUMNS: { label: TranslationKey; hint?: TranslationKey; day?: boolean }[] = [
   { label: 'adminAccounts.column.access' },
   { label: 'adminAccounts.column.account' },
   { label: 'adminAccounts.column.teams' },
-  { label: 'adminAccounts.column.lastSignIn' },
-  { label: 'adminAccounts.column.lastActive', hint: 'adminAccounts.lastActiveHint' },
-  { label: 'adminAccounts.column.joined' },
+  { label: 'adminAccounts.column.lastSignIn', day: true },
+  { label: 'adminAccounts.column.lastActive', hint: 'adminAccounts.lastActiveHint', day: true },
+  { label: 'adminAccounts.column.joined', day: true },
 ];
 const TEAM_ROLES: Partial<Record<AccountTeam['role'], TranslationKey>> = {
   owner: 'adminAccounts.team.owner',
   admin: 'adminAccounts.team.admin',
 };
 
-type Tone = 'info' | 'warning' | 'error' | 'neutral';
-/** A pill per tone, over the theme's status colors so dark mode follows. */
-const PILLS: Record<Tone, { pill: string; dot: string }> = {
-  info: { pill: 'bg-status-info/10 text-status-info ring-status-info/25', dot: 'bg-status-info' },
-  warning: {
-    pill: 'bg-status-warning/10 text-status-warning ring-status-warning/25',
-    dot: 'bg-status-warning',
-  },
-  error: {
-    pill: 'bg-status-error/10 text-status-error ring-status-error/25',
-    dot: 'bg-status-error',
-  },
-  neutral: { pill: 'bg-surface-muted text-muted ring-border', dot: 'bg-border-strong' },
-};
 /**
- * The access an application has led to. Approved is the normal state and stays
- * plain; the others are pills, waiting the one that asks for something.
+ * The access an application has led to, in words with a dot. Approved is the
+ * normal state and has no dot; waiting is the one that asks for something.
  */
-const ACCESS_TONES: Partial<Record<string, Tone>> = {
-  pending: 'info',
-  rejected: 'error',
-  revoked: 'error',
-  not_applied: 'neutral',
+const ACCESS_TONES: Partial<Record<string, StatusTone>> = {
+  pending: 'active',
+  rejected: 'bad',
+  revoked: 'bad',
+  not_applied: 'off',
 };
-/** The account's own state; active is the normal one and stays plain. */
-const STATE_TONES: Partial<Record<string, Tone>> = {
+/** The account's own state; active is the normal one and has no dot. */
+const STATE_TONES: Partial<Record<string, StatusTone>> = {
   suspended: 'warning',
-  deleted: 'neutral',
+  deleted: 'off',
 };
 /**
  * The interactive parts of a row, whose clicks are their own and not the
@@ -74,8 +71,15 @@ const STATE_TONES: Partial<Record<string, Tone>> = {
  */
 const OWN_CLICKS =
   'a, button, input, textarea, select, label, [role="combobox"], [data-account-card]';
-const CELL = 'whitespace-nowrap px-2.5 py-1.5';
-const DATE = `${CELL} text-[12px] tabular-nums text-muted`;
+const CELL = `${DATA_TD} whitespace-nowrap`;
+const DATE = `${CELL} ${NUMERIC} text-muted`;
+/**
+ * The identity cell stays in view when the table scrolls sideways, so it is
+ * opaque: the page's colour, with the row's tint over it under the pointer.
+ */
+const STICKY = 'sticky left-0 z-10 shadow-[inset_-1px_0_0_rgb(var(--ui-border))]';
+const STICKY_TINT =
+  'bg-surface group-hover:bg-[linear-gradient(rgb(var(--ui-surface-muted)/0.5),rgb(var(--ui-surface-muted)/0.5))]';
 
 /**
  * A day in the administrator's language, as the words around it are, not the
@@ -122,17 +126,6 @@ function waiting(account: AccountEntry): boolean {
   return account.waitlist.status === 'pending';
 }
 
-function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-medium ring-1 ring-inset ${PILLS[tone].pill}`}
-    >
-      <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${PILLS[tone].dot}`} />
-      {children}
-    </span>
-  );
-}
-
 /**
  * A column header whose meaning shows beside it on hover and on keyboard
  * focus, underlined with dots to say it has one. The meaning is also the
@@ -143,7 +136,7 @@ function Hinted({ hint, children }: { hint: string; children: ReactNode }) {
     <Tooltip content={hint}>
       <button
         type="button"
-        className="ui-focus-ring cursor-help rounded uppercase tracking-wide underline decoration-dotted underline-offset-2"
+        className="ui-focus-ring cursor-help rounded underline decoration-dotted underline-offset-2"
       >
         {children}
       </button>
@@ -163,7 +156,7 @@ function Waited({ account }: { account: AccountEntry }) {
   return (
     <span
       title={t('adminAccounts.waitingSince', { date: sent })}
-      className="shrink-0 rounded-md border border-border px-1.5 py-px text-[12px] tabular-nums text-muted"
+      className="shrink-0 text-xs tabular-nums text-muted"
     >
       {label}
     </span>
@@ -176,16 +169,16 @@ function AccessState({ account }: { account: AccountEntry }) {
   const status = account.waitlist.status;
   return (
     <>
-      <Status tone={ACCESS_TONES[status]} label={stateLabel(FILTERS, status, t)} />
+      <State tone={ACCESS_TONES[status]} label={stateLabel(FILTERS, status, t)} />
       {waiting(account) && <Waited account={account} />}
     </>
   );
 }
 
-/** A state as a pill when it has a tone, as quiet text when it is the normal one. */
-function Status({ tone, label }: { tone: Tone | undefined; label: string }) {
-  if (tone) return <StatusPill tone={tone}>{label}</StatusPill>;
-  return <span className="text-[13px] text-secondary">{label}</span>;
+/** A state in words: with a dot when it has a tone, plain when it is the normal one. */
+function State({ tone, label }: { tone: StatusTone | undefined; label: string }) {
+  if (tone) return <Status tone={tone}>{label}</Status>;
+  return <span className="text-foreground">{label}</span>;
 }
 
 function Chevron({ open, className }: { open: boolean; className: string }) {
@@ -256,7 +249,7 @@ function Identity({
         aria-controls={open ? controls : undefined}
         aria-label={t('adminAccounts.detailsOf', { label: accountLabel(account, t) })}
         onClick={onToggle}
-        className="ui-focus-ring -ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:bg-surface-hover hover:text-foreground"
+        className="ui-focus-ring -my-0.5 -ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:bg-surface-hover hover:text-foreground"
       >
         <Chevron open={open} className={open ? 'text-foreground' : ''} />
       </button>
@@ -286,12 +279,10 @@ function Identity({
             // Unnamed users' links would all read the same, so theirs also say
             // how the account signs in.
             nameLabel={name ? undefined : t('adminAccounts.unnamedWithId', { id: label })}
-            nameClassName={`text-[13px] hover:underline ${name ? 'font-medium text-foreground' : 'text-muted'}`}
+            nameClassName={`text-sm hover:underline ${name ? 'font-medium text-foreground' : 'text-muted'}`}
             badge={
               account.is_admin && (
-                <span className="shrink-0 rounded bg-foreground px-1.5 py-px text-[12px] font-semibold uppercase tracking-wide text-surface">
-                  {t('adminAccounts.adminBadge')}
-                </span>
+                <span className="shrink-0 text-xs text-muted">{t('adminAccounts.adminBadge')}</span>
               )
             }
           >
@@ -299,7 +290,7 @@ function Identity({
           </ListedAccountName>
         </div>
         {!compact && (
-          <div className="flex min-w-0 items-center gap-2 text-[12px] text-secondary">
+          <div className="flex min-w-0 items-center gap-2 text-xs text-muted">
             <span className={labelClass} title={label}>
               {label}
             </span>
@@ -324,7 +315,7 @@ function Access({
 }) {
   const t = useT();
   return (
-    <div className="inline-flex items-center gap-1.5">
+    <div className="inline-flex items-center gap-2">
       <AccessState account={account} />
       {waiting(account) && (
         <button
@@ -333,7 +324,7 @@ function Access({
           aria-controls={open ? controls : undefined}
           aria-label={t('adminAccounts.reviewOf', { label: accountLabel(account, t) })}
           onClick={onToggle}
-          className="ui-focus-ring rounded-md border border-border-strong bg-surface px-2 py-0.5 text-[12px] font-semibold text-foreground transition-colors hover:bg-surface-hover"
+          className="ui-focus-ring -my-0.5 rounded-md border border-border-strong bg-surface px-2 py-0.5 text-xs font-semibold text-foreground transition-colors hover:bg-surface-hover"
         >
           {t('adminAccounts.review')}
         </button>
@@ -353,10 +344,9 @@ function TeamsCell({
   wrap?: boolean;
 }) {
   const t = useT();
-  if (teams.length === 0)
-    return <span className="text-[13px] text-muted">{t('adminAccounts.noTeams')}</span>;
+  if (teams.length === 0) return <span className="text-muted">{t('adminAccounts.noTeams')}</span>;
   return (
-    <ul className={`flex items-center gap-1 ${wrap ? 'flex-wrap' : ''}`}>
+    <ul className={`flex items-center gap-x-3 gap-y-1 ${wrap ? 'flex-wrap' : ''}`}>
       {teams.slice(0, shown).map((team) => {
         const role = TEAM_ROLES[team.role];
         return (
@@ -365,16 +355,16 @@ function TeamsCell({
               href={`/admin/users/teams/${encodeURIComponent(team.id)}`}
               aria-label={role ? `${team.name} (${t(role)})` : team.name}
               title={team.name}
-              className="ui-focus-ring inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-surface px-1.5 py-px text-[12px] text-foreground hover:bg-surface-hover"
+              className="ui-focus-ring inline-flex max-w-full items-baseline gap-1.5 rounded text-foreground hover:underline"
             >
               <span className="truncate">{team.name}</span>
-              {role && <span className="shrink-0 text-secondary">{t(role)}</span>}
+              {role && <span className="shrink-0 text-xs text-muted">{t(role)}</span>}
             </Link>
           </li>
         );
       })}
       {teams.length > shown && (
-        <li className="shrink-0 text-[12px] text-muted">
+        <li className="shrink-0 text-xs text-muted">
           {t('adminAccounts.moreTeams', { count: teams.length - shown })}
         </li>
       )}
@@ -406,20 +396,16 @@ function UserRow({
     if (window.getSelection()?.toString()) return;
     onToggle();
   };
-  // The identity cell stays in view when the table scrolls, so it needs an
-  // opaque background that follows the row's.
-  const sticky = open ? 'bg-surface-muted' : 'bg-surface group-hover:bg-surface-hover';
+  const sticky = open ? 'bg-surface-muted' : STICKY_TINT;
   return (
     <tr
       onClick={click}
-      className={`group cursor-pointer border-b border-border transition-colors ${
-        compact ? 'h-10' : 'h-14'
-      } ${open ? 'bg-surface-muted' : 'hover:bg-surface-hover'}`}
+      className={`group cursor-pointer ${compact ? 'h-10' : 'h-14'} ${
+        open ? 'bg-surface-muted' : DATA_ROW
+      }`}
     >
       {/* Above the sticky cells of the rows under it while its account's card is open. */}
-      <td
-        className={`sticky left-0 z-10 py-1.5 pl-3 pr-2.5 shadow-[inset_-1px_0_0_rgb(var(--ui-border))] has-[[data-account-card]]:z-20 ${sticky}`}
-      >
+      <td className={`${DATA_TD} ${STICKY} has-[[data-account-card]]:z-20 ${sticky}`}>
         <Identity
           account={account}
           open={open}
@@ -433,14 +419,14 @@ function UserRow({
         <Access account={account} open={open} controls={controls} onToggle={onToggle} />
       </td>
       <td className={CELL}>
-        <Status tone={STATE_TONES[account.status]} label={stateLabel(STATES, account.status, t)} />
+        <State tone={STATE_TONES[account.status]} label={stateLabel(STATES, account.status, t)} />
       </td>
       <td className={CELL}>
         <TeamsCell teams={account.teams ?? []} shown={compact ? 2 : 3} />
       </td>
       <td className={DATE}>{date(account.last_login_at, t, locale)}</td>
       <td className={DATE}>{lastActive(account, t, locale)}</td>
-      <td className={`${DATE} pr-4`}>{date(account.created_at, t, locale)}</td>
+      <td className={DATE}>{date(account.created_at, t, locale)}</td>
     </tr>
   );
 }
@@ -535,7 +521,7 @@ export function AccountSummary({ account }: { account: AccountEntry }) {
     {
       label: 'adminAccounts.column.account',
       value: (
-        <Status tone={STATE_TONES[account.status]} label={stateLabel(STATES, account.status, t)} />
+        <State tone={STATE_TONES[account.status]} label={stateLabel(STATES, account.status, t)} />
       ),
     },
     {
@@ -584,24 +570,23 @@ export function UserTable({
   detail: (account: AccountEntry) => ReactNode;
 }) {
   const t = useT();
-  const head =
-    'whitespace-nowrap px-2.5 py-2 text-left text-[12px] font-medium uppercase tracking-wide';
   return (
     // `container-type` lets an open row's detail size itself to the visible
     // width (100cqw) rather than the scrolled table's, so on a phone it can be
     // read and used without panning across every column.
-    <SideScroll className="overflow-x-auto [container-type:inline-size]">
-      <table className="min-w-full text-sm [&>tbody>tr:last-child]:border-b-0">
-        <thead className="border-b border-border bg-surface-muted text-secondary">
+    <SideScroll className={`${TABLE_SCROLL} [container-type:inline-size]`}>
+      <table className={DATA_TABLE}>
+        <thead>
           <tr>
-            <th
-              scope="col"
-              className={`${head} sticky left-0 z-10 bg-surface-muted pl-10 shadow-[inset_-1px_0_0_rgb(var(--ui-border))]`}
-            >
+            <th scope="col" className={`${DATA_TH} ${STICKY} bg-surface pl-10`}>
               {t('adminAccounts.column.user')}
             </th>
             {COLUMNS.map((column) => (
-              <th key={column.label} scope="col" className={`${head} last:pr-4`}>
+              <th
+                key={column.label}
+                scope="col"
+                className={column.day ? `${DATA_TH} text-right` : DATA_TH}
+              >
                 {column.hint ? (
                   <Hinted hint={t(column.hint)}>{t(column.label)}</Hinted>
                 ) : (
@@ -626,8 +611,11 @@ export function UserTable({
                   onToggle={() => onToggle(account)}
                 />
                 {open && (
-                  <tr id={controls} className="border-b border-border">
-                    <td colSpan={COLUMNS.length + 1} className="bg-surface-muted p-0">
+                  <tr id={controls} className="[&:last-child>*]:border-b-0">
+                    <td
+                      colSpan={COLUMNS.length + 1}
+                      className="border-b border-border/60 bg-surface-muted p-0"
+                    >
                       <div className="sticky left-0 w-[100cqw] p-3 sm:p-4">{detail(account)}</div>
                     </td>
                   </tr>

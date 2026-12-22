@@ -168,7 +168,12 @@ describe('Admin → Teams', () => {
     const ownerCell = async (name: string) =>
       within((await screen.findByRole('link', { name })).closest('tr')!).getAllByRole('cell')[1];
 
-    expect(within(await ownerCell('Platform')).getByText('Suspended')).toHaveAttribute(
+    // The standing is words with a dot; the hover text is on what holds both.
+    expect(
+      within(await ownerCell('Platform'))
+        .getByText('Suspended')
+        .closest('[title]'),
+    ).toHaveAttribute(
       'title',
       'The owner cannot use Agent. Only the owner can appoint or remove admins, transfer ownership or delete the team.',
     );

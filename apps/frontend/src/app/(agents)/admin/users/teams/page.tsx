@@ -23,10 +23,23 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { AccountName } from '../../accountNames';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
+import {
+  DATA_ROW,
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  FILTER_ROW,
+  NUMERIC,
+  PAGE_HEAD,
+  PAGE_STACK,
+  QUICK_VIEW,
+  Status,
+  TABLE_SCROLL,
+} from '../../console';
 import { useQueryFilters } from '../filters';
 import { UsersTabs } from '../UsersTabs';
-import { OWNER_HINT, OwnerStanding } from './standing';
-import { accessDenied, AdminRequired, BUTTON, CARD, ErrorNotice, INPUT, Time } from '../../shared';
+import { cannotAct, OWNER_HINT, STANDING_LABELS } from './standing';
+import { accessDenied, AdminRequired, BUTTON, ErrorNotice, INPUT, Time } from '../../shared';
 
 const STATES: { key: AdminTeamStateFilter; label: string }[] = [
   { key: 'active', label: 'Active' },
@@ -63,8 +76,8 @@ function nothingFound(state: AdminTeamStateFilter, query: string): string {
 
 /**
  * A team's owner, as every admin page names an account. An owner who cannot
- * use Agent, of a team still active, says why beside the name; the owner of a
- * deleted team shows the account's own state.
+ * use Agent, of a team still active, says why beside the name, in words with
+ * a dot; the owner of a deleted team shows the account's own state.
  */
 function Owner({ team }: { team: AdminTeamSummary }) {
   const owner = team.owner;
@@ -75,7 +88,11 @@ function Owner({ team }: { team: AdminTeamSummary }) {
         recorded={personName(owner) ?? owner.email}
         withState={team.state !== 'active'}
       />
-      <OwnerStanding team={team} title={OWNER_HINT} />
+      {team.state === 'active' && cannotAct(team.owner_standing) && (
+        <span title={OWNER_HINT} className="shrink-0">
+          <Status tone="warning">{STANDING_LABELS[team.owner_standing]}</Status>
+        </span>
+      )}
     </div>
   );
 }
@@ -133,20 +150,25 @@ function AdminTeams() {
   if (denied) return <AdminRequired />;
 
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section="Users"
-          description="Every team on the platform, who is in it, and what changed."
-          details="Owners and admins manage their teams from Settings."
-        />
+    // The list is drawn on the page, so the page is the surface a card used to be.
+    <div lang="en" className="min-w-0 flex-1 overflow-y-auto bg-surface">
+      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
+        <div className={PAGE_HEAD}>
+          <div className="min-w-0 flex-1 basis-80">
+            <AdminPageHeader
+              section="Users"
+              description="Every team on the platform, who is in it, and what changed."
+              details="Owners and admins manage their teams from Settings."
+            />
+          </div>
+        </div>
         <AdminNavigation current="users" />
         <UsersTabs current="teams" />
 
-        <div className="mt-6 flex flex-wrap items-center gap-3">
+        <div className={`${FILTER_ROW} gap-x-4`}>
           <form
             role="search"
-            className="flex min-w-0 flex-1 gap-2 sm:max-w-md"
+            className="flex min-w-0 flex-1 basis-64 gap-2 sm:max-w-md"
             onSubmit={(event) => {
               event.preventDefault();
               const q = draft.trim();
@@ -169,22 +191,14 @@ function AdminTeams() {
               Search
             </button>
           </form>
-          <div
-            role="group"
-            aria-label="Show"
-            className="inline-flex gap-1 rounded-xl border border-border bg-surface-muted p-1"
-          >
+          <div role="group" aria-label="Show" className="flex flex-wrap gap-0.5">
             {STATES.map((item) => (
               <button
                 key={item.key}
                 type="button"
                 aria-pressed={item.key === state}
                 onClick={() => setFilters((current) => ({ ...current, state: item.key }))}
-                className={`ui-focus-ring min-h-9 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-                  item.key === state
-                    ? 'bg-surface text-foreground shadow-subtle'
-                    : 'text-secondary hover:bg-surface-hover hover:text-foreground'
-                }`}
+                className={`ui-focus-ring ${QUICK_VIEW}`}
               >
                 {item.label}
               </button>
@@ -193,72 +207,68 @@ function AdminTeams() {
         </div>
 
         {error && (
-          <div className="mt-6">
-            <ErrorNotice>
-              {error}{' '}
-              <button
-                type="button"
-                className="font-medium underline"
-                onClick={() => void load(null)}
-              >
-                Retry
-              </button>
-            </ErrorNotice>
-          </div>
+          <ErrorNotice>
+            {error}{' '}
+            <button type="button" className="font-medium underline" onClick={() => void load(null)}>
+              Retry
+            </button>
+          </ErrorNotice>
         )}
 
         {teams === null ? (
-          <p role="status" className="mt-8 text-sm text-muted">
+          <p role="status" className="text-sm text-muted">
             Loading…
           </p>
         ) : teams.length === 0 ? (
-          !error && <p className="mt-8 text-sm text-secondary">{nothingFound(state, query)}</p>
+          !error && <p className="text-sm text-muted">{nothingFound(state, query)}</p>
         ) : (
-          <div className={`${CARD} mt-6 overflow-x-auto`}>
-            <table className="w-full min-w-[720px] text-left text-sm">
-              <thead className="border-b border-border text-xs text-secondary">
+          <div className={TABLE_SCROLL}>
+            <table className={`${DATA_TABLE} min-w-[720px]`}>
+              <thead>
                 <tr>
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className={DATA_TH}>
                     Team
                   </th>
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className={DATA_TH}>
                     Owner
                   </th>
-                  <th scope="col" className="px-4 py-3 text-right font-medium">
+                  <th scope="col" className={`${DATA_TH} text-right`}>
                     Members
                   </th>
-                  <th scope="col" className="px-4 py-3 text-right font-medium">
+                  <th scope="col" className={`${DATA_TH} text-right`}>
                     Admins
                   </th>
-                  <th scope="col" className="px-4 py-3 text-right font-medium">
+                  <th scope="col" className={`${DATA_TH} text-right`}>
                     Waiting
                   </th>
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className={`${DATA_TH} text-right`}>
                     Created
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody>
                 {teams.map((team) => (
-                  <tr key={team.id} className="hover:bg-surface-hover/50">
-                    <td className="px-4 py-3">
-                      <Link
-                        href={`/admin/users/teams/${encodeURIComponent(team.id)}`}
-                        className="ui-focus-ring rounded font-medium text-foreground hover:underline"
-                      >
-                        {team.name}
-                      </Link>
-                      {team.state === 'deleted' && (
-                        <span className="ml-2 rounded-full bg-surface-muted px-2 py-0.5 text-xs text-muted">
-                          Deleted
-                        </span>
-                      )}
+                  <tr key={team.id} className={DATA_ROW}>
+                    <td className={DATA_TD}>
+                      <div className="flex flex-wrap items-center gap-x-3">
+                        <Link
+                          href={`/admin/users/teams/${encodeURIComponent(team.id)}`}
+                          className="ui-focus-ring rounded font-medium text-foreground hover:underline"
+                        >
+                          {team.name}
+                        </Link>
+                        {team.state === 'deleted' && (
+                          <span className="text-xs">
+                            <Status tone="off">Deleted</Status>
+                          </span>
+                        )}
+                      </div>
                       <div className="font-mono text-xs text-muted">{team.id}</div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className={DATA_TD}>
                       <Owner team={team} />
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
+                    <td className={`${DATA_TD} ${NUMERIC}`}>
                       <Link
                         href={`/admin/users?team=${encodeURIComponent(team.id)}`}
                         aria-label={`${team.member_count} ${team.member_count === 1 ? 'member' : 'members'} of ${team.name}`}
@@ -267,11 +277,9 @@ function AdminTeams() {
                         {team.member_count}
                       </Link>
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums">{team.admin_count}</td>
-                    <td className="px-4 py-3 text-right tabular-nums">
-                      {team.pending_request_count}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-muted">
+                    <td className={`${DATA_TD} ${NUMERIC}`}>{team.admin_count}</td>
+                    <td className={`${DATA_TD} ${NUMERIC}`}>{team.pending_request_count}</td>
+                    <td className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`}>
                       <Time value={team.created_at} />
                     </td>
                   </tr>
@@ -286,7 +294,7 @@ function AdminTeams() {
             type="button"
             disabled={loadingMore}
             onClick={() => void load(nextBefore)}
-            className={`${BUTTON} mt-4`}
+            className={`${BUTTON} self-start`}
           >
             {loadingMore ? 'Loading…' : 'Show more'}
           </button>
