@@ -6,6 +6,7 @@ import type { AdminRunFilters } from '@/lib/api/adminRuns';
 
 import { windowFilters, windowOfLength, type ActivitySelection } from './filters';
 import { UserFilter } from './UserFilter';
+import { FILTER_ROW } from '../console';
 import { shortDay } from '../usage/dashboard';
 import { presetKey } from '../usage/present';
 import { dateTime, ICON_BUTTON, TOOLBAR_SELECT } from '../shared';
@@ -62,7 +63,13 @@ export function ActivityFilters({
   view,
   select,
   loading,
+  note,
 }: {
+  /**
+   * The identities a usage link arrived with that no control here shows
+   * (repository, agent, model, host), stated after the controls.
+   */
+  note?: string;
   view: ActivitySelection;
   select: (change: SelectionChange) => void;
   loading: boolean;
@@ -73,7 +80,7 @@ export function ActivityFilters({
   // Custom, and changing Status must not re-anchor it to seven days.
   const windowDays = presetKey(filters);
   return (
-    <div role="group" aria-label="Filters" className="ml-auto flex flex-wrap items-center gap-2">
+    <div role="group" aria-label="Filters" className={FILTER_ROW}>
       <UserFilter
         userId={filters.user_id}
         onChange={(userId) =>
@@ -81,7 +88,7 @@ export function ActivityFilters({
         }
       />
       {windowDays === 'custom' && (
-        <span className="text-xs text-gray-500 dark:text-gray-400" title={windowTitle(filters)}>
+        <span className="text-xs text-muted" title={windowTitle(filters)}>
           {shortDay(filters.since)} – {shortDay(filters.until)} UTC
         </span>
       )}
@@ -122,8 +129,13 @@ export function ActivityFilters({
         }
         options={resultOptions(view.level)}
       />
+      {note && (
+        <span className="min-w-0 truncate text-xs text-secondary" title={note}>
+          {note}
+        </span>
+      )}
       <button
-        className={ICON_BUTTON}
+        className={`${ICON_BUTTON} ml-auto`}
         type="button"
         aria-label="Refresh"
         title="Refresh"

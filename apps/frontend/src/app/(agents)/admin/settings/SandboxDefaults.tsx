@@ -9,6 +9,7 @@ import { useRef, useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import type { HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
 
+import { FINE_PRINT, SECTION_HEADING } from '../console';
 import {
   AdvancedSettings,
   usePendingEditors,
@@ -29,7 +30,17 @@ import {
 import { CHANGED_SINCE_REVIEW, type ReviewOutcome, type ReviewRow } from './ReviewChangesDialog';
 import { EditButton, EditingBadge, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
 import { SettingHelp } from './SettingHelp';
-import { SettingsIcon } from './SettingsIcon';
+import {
+  ChangedMark,
+  GROUP_HEAD,
+  SAVED_VALUE,
+  SETTING_GROUP,
+  SETTING_HELP,
+  SETTING_LABEL,
+  SETTING_ROW,
+  SUBGROUP_HEADING,
+  WasValue,
+} from './settingRows';
 
 /** What a save sends: a value per setting, or null for the deployment default. */
 export type SandboxDefaultChanges = Record<string, number | null>;
@@ -123,12 +134,12 @@ export default function SandboxDefaults({
   const advanced = sections.filter((section) => section.advanced);
   const shared = { values, servers, busy, onSave, onDiscard };
   return (
-    <div className="ui-card mt-6 p-4 sm:p-6">
-      <h2 className="text-lg font-semibold tracking-tight text-foreground">Sandbox defaults</h2>
-      <p className="mt-2 text-sm leading-6 text-secondary">
+    <div className={SETTING_GROUP}>
+      <h2 className={SECTION_HEADING}>Sandbox defaults</h2>
+      <p className={FINE_PRINT}>
         Defaults for every server. Individual servers can override these values.
       </p>
-      <div className="mt-4">
+      <div className="mt-5">
         {sections
           .filter((section) => !section.advanced)
           .map((section) => (
@@ -239,15 +250,10 @@ function SectionEditor({
   };
 
   return (
-    <div
-      className={`mt-4 rounded-xl border bg-surface first:mt-0 ${editing ? 'border-accent/30 shadow-[0_0_0_3px_rgb(var(--ui-accent)/0.04)]' : 'border-border'}`}
-    >
-      <div className="flex min-h-14 items-center justify-between gap-4 rounded-t-xl border-b border-border/70 bg-surface-muted/45 px-4 py-2 sm:px-5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted">
-            <SettingsIcon kind="settings" />
-          </span>
-          <h3 id={headingId} className="text-sm font-semibold text-foreground">
+    <div className="mt-7 first:mt-0">
+      <div className={GROUP_HEAD}>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-2.5">
+          <h3 id={headingId} className={SECTION_HEADING}>
             {section.title}
           </h3>
           {editing && <EditingBadge />}
@@ -272,12 +278,10 @@ function SectionEditor({
           if (!busy && changed.length) prepare();
         }}
       >
-        <p className="px-4 pt-3 text-xs leading-5 text-secondary sm:px-5">{section.description}</p>
+        <p className={`pt-2 ${FINE_PRINT}`}>{section.description}</p>
         {section.groups.map((group) => (
           <div key={group.title}>
-            <h4 className="px-4 pt-4 text-sm font-semibold text-foreground sm:px-5">
-              {group.title}
-            </h4>
+            <h4 className={SUBGROUP_HEADING}>{group.title}</h4>
             {group.definitions.map((definition) => (
               <DefaultRow
                 key={definition.key}
@@ -287,6 +291,7 @@ function SectionEditor({
                 editing={editing}
                 busy={busy}
                 draft={drafts[definition.key] ?? startDraft(definition, saved(definition.key))}
+                changed={changed.includes(definition)}
                 error={errors[definition.key]}
                 onDraft={(draft) => {
                   setDrafts((previous) => ({ ...previous, [definition.key]: draft }));
@@ -329,6 +334,7 @@ function DefaultRow({
   editing,
   busy,
   draft,
+  changed,
   error,
   onDraft,
 }: {
@@ -338,6 +344,8 @@ function DefaultRow({
   editing: boolean;
   busy: boolean;
   draft: Draft;
+  /** Whether the draft is another value than the saved one. */
+  changed: boolean;
   error: string | undefined;
   onDraft: (draft: Draft) => void;
 }) {
@@ -351,19 +359,21 @@ function DefaultRow({
     (host) => names.get(host.host) ?? host.host,
   );
   return (
-    <div className="grid items-start gap-3 border-b border-border/60 px-4 py-4 last:border-b-0 sm:px-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-8">
+    <div className={`${SETTING_ROW} first:border-t`}>
       <div className="min-w-0">
-        <p id={`${id}-label`} className="text-sm font-medium text-foreground">
-          {definition.label}
+        <p className={SETTING_LABEL}>
+          <span id={`${id}-label`}>{definition.label}</span>
+          <ChangedMark changed={changed} />
         </p>
         <SettingHelp
           id={`${id}-help`}
           text={definition.description}
           guide={definition.guide}
           about={definition.label}
-          className="mt-1 break-words text-xs leading-5 text-secondary"
+          className={SETTING_HELP}
         />
-        <p className="mt-1 text-xs leading-5 text-secondary">{rollout}</p>
+        <WasValue was={changed ? shownValue(definition, saved) : null} />
+        <p className="text-xs leading-5 text-secondary">{rollout}</p>
       </div>
       <div className="min-w-0">
         {editing ? (
@@ -382,7 +392,7 @@ function DefaultRow({
             tabIndex={-1}
             aria-labelledby={`${id}-label`}
             aria-describedby={definition.description ? `${id}-help` : undefined}
-            className="ui-focus-ring rounded-lg bg-surface-muted/70 px-3 py-2 text-[13px] leading-6 tabular-nums text-foreground"
+            className={`${SAVED_VALUE} tabular-nums`}
           >
             {shownValue(definition, saved)}
           </div>

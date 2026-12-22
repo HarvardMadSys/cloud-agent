@@ -126,7 +126,7 @@ function DeleteControl({ actionState, pendingAction, busy, loading, onAction }: 
   const { stopBlocked, deleteBlocked, controlsBlocked, forceDelete, deletionRetryExhausted } =
     actionState;
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-4 dark:border-white/10">
+    <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-4">
       <button
         type="button"
         className={DANGER_BUTTON}

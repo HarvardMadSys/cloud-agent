@@ -10,7 +10,8 @@ import { listProfilingRuns, type ProfilingRunCatalogue } from '@/lib/api/adminMe
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { AdminRequired, BUTTON, CARD, ErrorNotice } from '../shared';
+import { FINE_PRINT, PAGE_HEAD, PAGE_STACK } from '../console';
+import { AdminRequired, BUTTON, ErrorNotice } from '../shared';
 import { MeasurementControlPanel } from './MeasurementControlPanel';
 import { SamplesPanel } from './SamplesPanel';
 import { TimingsPanel } from './TimingsPanel';
@@ -101,76 +102,91 @@ function MeasurementsView() {
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section="Measurements"
-          description="Explore operation timings and investigate slow sandbox interactions."
-        />
-        <AdminNavigation current="measurements" />
-
-        <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 className="sr-only">Measurements</h2>
-            <p className="max-w-2xl text-sm leading-6 text-secondary">
-              How long sandbox startup, terminal opening and file access take,{' '}
-              <span
-                className="cursor-help underline decoration-dotted underline-offset-2"
-                title={SERVER_SIDE_NOTE}
-              >
-                timed on the server
-              </span>
-              .
-            </p>
-          </div>
+        {/* The heading's row: the control puts its state and its button at
+            the far end, Refresh follows them, and what the control has to say
+            takes the full width under the row. */}
+        <div className={PAGE_HEAD}>
+          <AdminPageHeader
+            section="Measurements"
+            description="Explore operation timings and investigate slow sandbox interactions."
+          />
+          {!linkError && <MeasurementControlPanel onDenied={onDenied} refreshKey={refreshKey} />}
+          {/* Alone after the heading, Refresh takes the far end itself. */}
           <button
-            className={BUTTON}
+            className={`${BUTTON} sm:[header+&]:ml-auto`}
             type="button"
             onClick={() => setRefreshKey((value) => value + 1)}
           >
             Refresh
           </button>
         </div>
+        <AdminNavigation current="measurements" />
 
-        {linkError ? (
-          <ErrorNotice>
-            {linkError} Nothing was read.{' '}
-            <Link className="underline" href={MEASUREMENTS_PATH}>
-              Show all measurements
-            </Link>
-          </ErrorNotice>
-        ) : (
-          <>
-            <MeasurementControlPanel onDenied={onDenied} refreshKey={refreshKey} />
-            <WriterLoss onDenied={onDenied} refreshKey={refreshKey} />
-            {runs.error && (
-              <ErrorNotice>
-                {runs.error}{' '}
-                {runs.stale
-                  ? 'Couldn’t refresh the list of runs; showing the previous one.'
-                  : 'The list of runs could not be read, so samples are shown from every run.'}
-              </ErrorNotice>
-            )}
-            {runId && (
-              <TimingsPanel
-                key={runId}
+        <div className={`mt-6 ${PAGE_STACK} [&_[role=alert]]:my-0`}>
+          <div className="flex flex-col gap-1">
+            <ServerSideLine />
+            {!linkError && <WriterLoss onDenied={onDenied} refreshKey={refreshKey} />}
+          </div>
+
+          {linkError ? (
+            <ErrorNotice>
+              {linkError} Nothing was read.{' '}
+              <Link className="underline" href={MEASUREMENTS_PATH}>
+                Show all measurements
+              </Link>
+            </ErrorNotice>
+          ) : (
+            <>
+              {runs.error && (
+                <ErrorNotice>
+                  {runs.error}{' '}
+                  {runs.stale
+                    ? 'Couldn’t refresh the list of runs; showing the previous one.'
+                    : 'The list of runs could not be read, so samples are shown from every run.'}
+                </ErrorNotice>
+              )}
+              {runId && (
+                <TimingsPanel
+                  key={runId}
+                  runId={runId}
+                  runs={runs.data?.runs ?? []}
+                  onPick={(run) => update({ run, measurement: null })}
+                  onDenied={onDenied}
+                  refreshKey={refreshKey}
+                />
+              )}
+              <SamplesPanel
+                selection={selection}
                 runId={runId}
-                runs={runs.data?.runs ?? []}
-                onPick={(run) => update({ run, measurement: null })}
+                ready={runKnown}
+                update={update}
                 onDenied={onDenied}
                 refreshKey={refreshKey}
               />
-            )}
-            <SamplesPanel
-              selection={selection}
-              runId={runId}
-              ready={runKnown}
-              update={update}
-              onDenied={onDenied}
-              refreshKey={refreshKey}
-            />
-          </>
-        )}
+            </>
+          )}
+        </div>
       </section>
     </div>
+  );
+}
+
+/** What the page measures, and that the server does the timing. */
+function ServerSideLine() {
+  return (
+    <>
+      <h2 className="sr-only">Measurements</h2>
+      <p className={FINE_PRINT}>
+        How long sandbox startup, terminal opening and file access take,{' '}
+        <span
+          className="cursor-help underline decoration-dotted underline-offset-2"
+          title={SERVER_SIDE_NOTE}
+        >
+          timed on the server
+        </span>
+        .
+      </p>
+    </>
   );
 }
 
@@ -182,9 +198,9 @@ function MeasurementsSkeleton() {
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        <div className={`${CARD} mt-6 h-14 animate-pulse`} />
-        <div className={`${CARD} mt-8 h-32 animate-pulse`} />
-        <div className={`${CARD} mt-8 h-64 animate-pulse`} />
+        <div className="mt-6 h-14 animate-pulse rounded-lg bg-surface-muted" />
+        <div className="mt-6 h-32 animate-pulse rounded-lg bg-surface-muted" />
+        <div className="mt-6 h-64 animate-pulse rounded-lg bg-surface-muted" />
       </section>
     </div>
   );

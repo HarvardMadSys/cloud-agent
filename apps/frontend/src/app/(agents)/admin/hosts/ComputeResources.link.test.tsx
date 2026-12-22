@@ -59,6 +59,6 @@ it('opens the server a link names once the inventory arrives', async () => {
 it('opens nothing for a link to a server the inventory does not hold', async () => {
   window.history.replaceState(null, '', '/admin/hosts?server=gone');
   render(<ComputeResources onHostsChanged={vi.fn()} />);
-  await screen.findByRole('list', { name: 'Server inventory' });
+  await screen.findByRole('table', { name: 'Server inventory' });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });

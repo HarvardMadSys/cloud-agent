@@ -13,7 +13,16 @@ import {
 } from '@/lib/api/adminMeasurements';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { accessDenied, BUTTON, CARD, dateTime, ErrorNotice, timeTitle } from '../shared';
+import {
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  NUMERIC,
+  SECTION_HEADING,
+  Status,
+  TABLE_SCROLL,
+} from '../console';
+import { accessDenied, BUTTON, dateTime, ErrorNotice, timeTitle } from '../shared';
 import { RowsSkeleton } from './RowsSkeleton';
 import { SampleBreakdown } from './SampleBreakdown';
 import {
@@ -135,12 +144,9 @@ export function SamplesPanel({
   const narrowed = chips.length > 0 || selection.operation.length > 0;
 
   return (
-    <section aria-labelledby="samples-heading" className="mt-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3
-          id="samples-heading"
-          className="text-base font-semibold text-gray-900 dark:text-gray-50"
-        >
+    <section aria-labelledby="samples-heading" className="mt-3 flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 id="samples-heading" className={`${SECTION_HEADING} flex-1`}>
           Samples
         </h3>
         <Select
@@ -166,17 +172,17 @@ export function SamplesPanel({
       </div>
 
       {chips.length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-secondary">{runId ? 'Only' : 'From every run, only'}</span>
           {chips.map((chip) => (
             <span
               key={chip.label}
-              className="inline-flex max-w-full items-center gap-1 rounded-full bg-gray-100 py-0.5 pl-2.5 pr-1 text-gray-700 dark:bg-white/5 dark:text-gray-300"
+              className="inline-flex max-w-full items-center gap-1 rounded-full bg-surface-muted py-0.5 pl-2.5 pr-1 text-foreground"
             >
               <span className="truncate">{chip.label}</span>
               <button
                 type="button"
-                className="rounded-full px-1 text-muted hover:bg-gray-200 hover:text-gray-700 dark:hover:bg-white/10 dark:hover:text-gray-200"
+                className="rounded-full px-1 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
                 aria-label={`Remove filter: ${chip.label}`}
                 onClick={() => update({ ...chip.clear, measurement: null })}
               >
@@ -195,14 +201,12 @@ export function SamplesPanel({
       )}
 
       {openElsewhere && open && (
-        <div className={`${CARD} mt-3 px-5 py-4`}>
+        <div className="border-y border-border py-4">
           <div className="mb-3 flex items-center justify-between gap-3">
-            <p className="truncate text-sm font-medium text-gray-900 dark:text-gray-100">
-              Sample {open}
-            </p>
+            <p className="truncate text-sm font-medium text-foreground">Sample {open}</p>
             <button
               type="button"
-              className="text-xs text-secondary hover:text-foreground"
+              className="text-xs text-secondary transition-colors hover:text-foreground"
               onClick={() => update({ measurement: null })}
             >
               Close
@@ -219,30 +223,39 @@ export function SamplesPanel({
       )}
 
       {(loading || !ready) && !data ? (
-        <div className={`${CARD} mt-3`}>
-          <RowsSkeleton rows={4} />
-        </div>
+        <RowsSkeleton rows={4} />
       ) : (
         data && (
           <>
-            <div className={`${CARD} mt-3 overflow-x-auto`}>
-              {rows.length === 0 ? (
-                <p className="px-5 py-5 text-sm text-secondary" title={data.empty_reason}>
-                  {narrowed
-                    ? 'No samples match these filters.'
-                    : 'No samples yet. Turn measurement on, then use a sandbox, open a terminal or browse files.'}
-                </p>
-              ) : (
-                <table className="w-full min-w-[720px] text-left text-sm">
-                  <thead className="border-b border-gray-100 bg-gray-50/70 text-xs uppercase text-secondary dark:border-white/5 dark:bg-white/[0.02]">
+            {rows.length === 0 ? (
+              <p className="text-sm text-secondary" title={data.empty_reason}>
+                {narrowed
+                  ? 'No samples match these filters.'
+                  : 'No samples yet. Turn measurement on, then use a sandbox, open a terminal or browse files.'}
+              </p>
+            ) : (
+              <div className={TABLE_SCROLL}>
+                <table className={`${DATA_TABLE} min-w-[680px]`}>
+                  <thead>
                     <tr>
-                      <th className="px-5 py-3 font-medium">Operation</th>
-                      <th className="px-5 py-3 text-right font-medium">Duration</th>
-                      <th className="px-5 py-3 font-medium">Result</th>
-                      <th className="px-5 py-3 font-medium">Time</th>
+                      <th scope="col" className={`${DATA_TH} w-[34%]`}>
+                        Operation
+                      </th>
+                      <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
+                        Duration
+                      </th>
+                      <th scope="col" className={DATA_TH}>
+                        Result
+                      </th>
+                      <th scope="col" className={DATA_TH}>
+                        Host
+                      </th>
+                      <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
+                        Time
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-white/5">
+                  <tbody>
                     {rows.map((row) => (
                       <SampleRow
                         key={row.measurement_id}
@@ -256,20 +269,18 @@ export function SamplesPanel({
                     ))}
                   </tbody>
                 </table>
-              )}
-            </div>
+              </div>
+            )}
             {moreError && <ErrorNotice>{moreError}</ErrorNotice>}
             {next && (
-              <div className="mt-5 flex justify-center">
-                <button
-                  type="button"
-                  className={BUTTON}
-                  disabled={moreLoading}
-                  onClick={() => void loadMore()}
-                >
-                  {moreLoading ? 'Loading…' : 'Load more samples'}
-                </button>
-              </div>
+              <button
+                type="button"
+                className={`${BUTTON} self-start`}
+                disabled={moreLoading}
+                onClick={() => void loadMore()}
+              >
+                {moreLoading ? 'Loading…' : 'Load more samples'}
+              </button>
             )}
           </>
         )
@@ -278,11 +289,13 @@ export function SamplesPanel({
   );
 }
 
-const RESULT_TONE = {
-  ok: 'text-gray-500 dark:text-gray-400',
-  warn: 'text-amber-700 dark:text-amber-400',
-  bad: 'text-red-600 dark:text-red-400',
-} as const;
+/** A result in words; one that is not plain success has a dot in front. */
+function SampleResultWords({ row }: { row: MeasurementSummary }) {
+  const result = sampleResult(row);
+  const words = <span title={result.title}>{result.label}</span>;
+  if (result.tone === 'ok') return <span className="text-secondary">{words}</span>;
+  return <Status tone={result.tone === 'warn' ? 'warning' : 'bad'}>{words}</Status>;
+}
 
 function SampleRow({
   row,
@@ -300,43 +313,41 @@ function SampleRow({
   refreshKey: number;
 }) {
   const measured = duration(row.duration_us);
-  const result = sampleResult(row);
   const toggle = () => update({ measurement: open ? null : row.measurement_id });
+  const cell = `${DATA_TD} whitespace-nowrap ${open ? 'border-b-0' : ''}`;
   return (
     <>
       <tr
-        className={`cursor-pointer transition-colors hover:bg-gray-50/70 dark:hover:bg-white/[0.03] ${
-          open ? 'bg-gray-50/70 dark:bg-white/[0.03]' : ''
+        className={`cursor-pointer transition-colors hover:bg-surface-muted/50 ${
+          open ? 'bg-surface-muted/50' : ''
         }`}
         onClick={toggle}
       >
-        <th scope="row" className="px-5 py-3 font-normal">
+        <th scope="row" className={`${cell.replace('py-2.5', 'py-0')} font-normal`}>
           {/* The button is the keyboard's way in; its click reaches the row. */}
           <button
             type="button"
             aria-expanded={open}
-            className="flex items-center gap-2 text-left font-medium text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson dark:text-gray-100"
+            className="ui-focus-ring flex min-h-11 items-center gap-2 rounded-sm text-left font-medium text-foreground"
           >
             <span
               aria-hidden
-              className={`text-[10px] text-muted transition-transform ${open ? 'rotate-90' : ''}`}
+              className={`text-xs text-muted transition-transform ${open ? 'rotate-90' : ''}`}
             >
               ▶
             </span>
             {operationLabel(row)}
           </button>
         </th>
-        <td
-          className="whitespace-nowrap px-5 py-3 text-right tabular-nums text-gray-900 dark:text-gray-100"
-          title={measured.exact ?? undefined}
-        >
+        <td className={`${cell} ${NUMERIC} text-foreground`} title={measured.exact ?? undefined}>
           {measured.display}
         </td>
-        <td className={`whitespace-nowrap px-5 py-3 text-xs ${RESULT_TONE[result.tone]}`}>
-          <span title={result.title}>{result.label}</span>
+        <td className={cell}>
+          <SampleResultWords row={row} />
         </td>
+        <td className={`${cell} text-muted`}>{row.host_id}</td>
         <td
-          className="whitespace-nowrap px-5 py-3 text-xs text-gray-500 dark:text-gray-400"
+          className={`${cell} ${NUMERIC} text-muted`}
           title={`${timeTitle(row.observed_at) ?? ''}\nReceived ${dateTime(row.received_at)}`}
         >
           {dateTime(row.observed_at)}
@@ -344,7 +355,7 @@ function SampleRow({
       </tr>
       {open && (
         <tr>
-          <td colSpan={4} className="bg-gray-50/70 px-5 pb-5 pt-2 dark:bg-white/[0.03]">
+          <td colSpan={5} className="border-b border-border/60 bg-surface-muted/50 px-3 pb-5 pt-2">
             {/* Zero intrinsic width: the breakdown fills the row without
                 reflowing the columns above it. */}
             <div className="w-0 min-w-full">

@@ -18,8 +18,10 @@ import ComputeSetup from '../hosts/ComputeSetup';
 import SavedConnections from '../hosts/SavedConnections';
 import { ErrorNotice } from '../hosts/compute-ui';
 import { accessDenied } from '../shared';
+import { FINE_PRINT, SECTION_HEADING } from '../console';
 import ChameleonSettings from './ChameleonSettings';
 import CloudLabSettings from './CloudLabSettings';
+import { SETTING_GROUP } from './settingRows';
 import SshKeySetting from './SshKeySetting';
 import { ACCOUNTS_SECTION, SETUP_SECTION, SSH_KEY_SECTION } from '../hosts/ComputeCredentials';
 
@@ -84,11 +86,11 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section id={id} aria-label={label} className="ui-card mt-6 scroll-mt-6 space-y-4 p-4 sm:p-6">
+    <section id={id} aria-label={label} className={`${SETTING_GROUP} scroll-mt-6 space-y-4`}>
       {title && (
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">{title}</h2>
-          {description && <p className="mt-1 text-sm text-secondary">{description}</p>}
+        <div className="border-b border-border pb-3">
+          <h2 className={SECTION_HEADING}>{title}</h2>
+          {description && <p className={FINE_PRINT}>{description}</p>}
         </div>
       )}
       {children}
@@ -158,7 +160,7 @@ export default function ComputeSettings({
                 onSaved={accountsChanged}
               />
             ) : (
-              <p className="text-sm text-gray-500 dark:text-gray-400">Loading SSH keys…</p>
+              <p className="text-sm text-muted">Loading SSH keys…</p>
             )}
           </Section>
           <Section
@@ -176,7 +178,7 @@ export default function ComputeSettings({
               }}
             />
             {setupSaved && (
-              <p role="status" className="text-sm text-gray-600 dark:text-gray-300">
+              <p role="status" className="text-sm text-secondary">
                 Server setup is saved. Add servers under{' '}
                 <Link href="/admin/hosts" className="underline underline-offset-2">
                   Admin → Servers

@@ -13,6 +13,7 @@ import type {
 } from '@/lib/api/adminUsage';
 import { formatUsd } from '@/lib/money';
 
+import { Stat, StatStrip } from '../console';
 import { number } from '../shared';
 import {
   cachedShare,
@@ -76,7 +77,7 @@ export function Headline({
 }) {
   const earlier = previousLabel(filters);
   return (
-    <dl className="mt-8 grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-3 lg:grid-cols-5">
+    <StatStrip label="Totals">
       {HEADLINE.map(({ metric, label, hint }) => {
         const shown = metricDisplay(summary, metric);
         const cached = metric === 'tokens_in' ? cachedShare(summary) : null;
@@ -111,7 +112,7 @@ export function Headline({
           notes={['provided models', 'whole UTC days']}
         />
       )}
-    </dl>
+    </StatStrip>
   );
 }
 
@@ -145,36 +146,31 @@ function Tile({
   const relative = change?.absolute && change.relative ? ` (${change.relative})` : '';
   const named = days ? `${earlier}, ${days}` : earlier;
   return (
-    <div className="min-w-0">
-      <dt className="text-xs text-secondary" title={hint}>
-        {label}
-      </dt>
-      <dd
-        className="mt-1 truncate text-2xl font-semibold tabular-nums tracking-tight text-gray-900 dark:text-gray-50"
-        title={exact !== null && exact !== display ? exact : undefined}
-      >
-        {display}
-      </dd>
-      {/* A note goes under the change where the two do not fit on one line. */}
-      <dd className="mt-0.5 flex min-h-4 flex-wrap gap-x-2 text-xs leading-4 tabular-nums text-secondary">
-        {change && before !== null && (
-          <span title={`${capitalize(named)}: ${before}${relative}`}>
-            {change.text}
-            {/* The window the change is from, so that +315% says what it compares. */}
-            <span>
-              {change.absolute ? ' in the ' : ' from the '}
-              <span className="whitespace-nowrap">{earlier}</span>
-              {days && <span className="sr-only">, {days}</span>}
+    <Stat
+      label={<span title={hint}>{label}</span>}
+      value={<span title={exact !== null && exact !== display ? exact : undefined}>{display}</span>}
+      note={
+        // A note goes under the change where the two do not fit on one line.
+        <span className="flex min-h-5 flex-wrap gap-x-2 tabular-nums">
+          {change && before !== null && (
+            <span title={`${capitalize(named)}: ${before}${relative}`}>
+              {change.text}
+              {/* The window the change is from, so that +315% says what it compares. */}
+              <span>
+                {change.absolute ? ' in the ' : ' from the '}
+                <span className="whitespace-nowrap">{earlier}</span>
+                {days && <span className="sr-only">, {days}</span>}
+              </span>
             </span>
-          </span>
-        )}
-        {notes.map((note) => (
-          <span key={note} className="whitespace-nowrap">
-            {note}
-          </span>
-        ))}
-      </dd>
-    </div>
+          )}
+          {notes.map((note) => (
+            <span key={note} className="whitespace-nowrap">
+              {note}
+            </span>
+          ))}
+        </span>
+      }
+    />
   );
 }
 

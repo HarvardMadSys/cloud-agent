@@ -8,15 +8,12 @@ import { AccountName } from '../accountNames';
 export function SandboxMembers({ members }: { members: AdminSandboxMember[] }) {
   return (
     <>
-      <ul
-        aria-label="Sandbox sessions"
-        className="mt-3 divide-y divide-gray-200 dark:divide-white/10"
-      >
+      <ul aria-label="Sandbox sessions" className="mt-3 divide-y divide-border">
         {members.map((member) => (
           <li key={member.thread_id} className="py-2 text-xs text-secondary">
             <Link
               href={conversationHref(member.thread_id)}
-              className="font-medium text-gray-900 hover:underline dark:text-gray-100"
+              className="font-medium text-foreground hover:underline"
             >
               {member.title ?? member.thread_id}
             </Link>

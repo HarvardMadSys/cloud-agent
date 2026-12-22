@@ -149,7 +149,7 @@ test.describe('at the width an administrator reads it', () => {
 
     // The change opens as its fields, the raw JSON one click further.
     await page.getByRole('button', { name: /Set Turn time limit/ }).click();
-    const changed = page.getByRole('row', { name: /Turn time limit/ });
+    const changed = page.getByRole('row', { name: /^Turn time limit/ });
     await expect(changed).toContainText('1 h');
     await expect(changed).toContainText('2 h');
     await expect(page.getByText('"agent_timeout_s": 7200')).toBeHidden();
@@ -175,22 +175,32 @@ test.describe('on a phone', () => {
     await asAdministrator(page, []);
     await page.goto('/admin/audit');
     await page.getByRole('button', { name: /Set Turn time limit/ }).click();
-    await expect(page.getByRole('table')).toBeVisible();
+    // The log is a table that scrolls sideways in its own box; the change it
+    // opens is a table inside it, held to the width of the screen.
+    const changed = page.getByRole('row', { name: /^Turn time limit/ });
+    await expect(changed).toBeVisible();
 
     const overflow = await page.evaluate(() => {
       const workspace = document.getElementById('agents-workspace')!;
       const form = document.querySelector('form[role="search"]')!.getBoundingClientRect();
-      const table = document.querySelector('table')!.getBoundingClientRect();
+      const [log, changes] = document.querySelectorAll('table');
+      const box = log.parentElement!;
       return {
         page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         workspace: workspace.scrollWidth - workspace.clientWidth,
         formRight: form.right - window.innerWidth,
-        tableRight: table.right - window.innerWidth,
+        boxRight: box.getBoundingClientRect().right - window.innerWidth,
+        logScrolls: box.scrollWidth > box.clientWidth,
+        changesLeft: changes.getBoundingClientRect().left,
+        changesRight: changes.getBoundingClientRect().right - window.innerWidth,
       };
     });
     expect(overflow.page).toBeLessThanOrEqual(0);
     expect(overflow.workspace).toBeLessThanOrEqual(0);
     expect(overflow.formRight).toBeLessThanOrEqual(0);
-    expect(overflow.tableRight).toBeLessThanOrEqual(0);
+    expect(overflow.boxRight).toBeLessThanOrEqual(0);
+    expect(overflow.logScrolls).toBe(true);
+    expect(overflow.changesLeft).toBeGreaterThanOrEqual(0);
+    expect(overflow.changesRight).toBeLessThanOrEqual(0);
   });
 });

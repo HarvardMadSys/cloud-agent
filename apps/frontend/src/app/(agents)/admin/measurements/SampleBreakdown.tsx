@@ -53,7 +53,7 @@ export function SampleBreakdown({
   );
 }
 
-const LINK = 'text-crimson hover:underline dark:text-crimson-light';
+const LINK = 'text-accent hover:underline';
 
 function BreakdownBody({
   detail,
@@ -115,7 +115,7 @@ function BreakdownBody({
       {reasons.length > 0 && (
         <div
           role="alert"
-          className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200"
+          className="rounded-lg bg-status-warning/10 px-3 py-2 text-xs text-foreground"
         >
           <ul className="list-disc space-y-0.5 pl-4">
             {reasons.map((reason) => (
@@ -127,7 +127,7 @@ function BreakdownBody({
 
       <div>
         <p className="text-xs text-secondary">
-          <span className="font-medium text-gray-700 dark:text-gray-300">Where the time went</span>
+          <span className="font-medium text-foreground">Where the time went</span>
           {between && (
             <>
               {' · '}
@@ -144,7 +144,7 @@ function BreakdownBody({
         <summary className="cursor-pointer select-none text-secondary hover:text-foreground">
           Raw record
         </summary>
-        <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-white p-3 font-mono text-[12px] leading-relaxed text-gray-700 ring-1 ring-inset ring-gray-200 dark:bg-gray-950 dark:text-gray-300 dark:ring-white/10">
+        <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-surface p-3 font-mono text-xs leading-relaxed text-foreground ring-1 ring-inset ring-border">
           {JSON.stringify(detail, null, 2)}
         </pre>
       </details>

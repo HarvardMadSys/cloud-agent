@@ -193,11 +193,17 @@ async function loaded() {
   await screen.findByRole('group', { name: 'Chart' });
 }
 
-/** The value a headline shows for one label. */
+/** The value a headline shows for one label; the line under it is its next sibling. */
 function headline(label: string): HTMLElement {
   const term = screen.getAllByRole('term').find((element) => element.textContent === label);
-  if (!term?.nextElementSibling) throw new Error(`no headline ${label}`);
-  return term.nextElementSibling as HTMLElement;
+  const value = term?.nextElementSibling?.firstElementChild;
+  if (!value) throw new Error(`no headline ${label}`);
+  return value as HTMLElement;
+}
+
+/** A ranking's rows, without its heading row. */
+function ranked(ranking: HTMLElement): HTMLElement[] {
+  return within(ranking).getAllByRole('row').slice(1);
 }
 
 function params(href: string | null): Record<string, string> {
@@ -487,13 +493,13 @@ describe('admin usage page', () => {
       '/admin/users/owner-one',
     );
     const suspended = within(users).getByText('Suspended');
-    expect(suspended.closest('li')).toHaveAttribute(
+    expect(suspended.closest('tr')).toHaveAttribute(
       'title',
       expect.stringMatching(/^one@example\.edu\nowner-one\nSuspended\n3 turns/),
     );
     expect(within(users).queryByRole('link', { name: /^Open the account of/ })).toBeNull();
     // An owner with no account here has neither a status nor a link to one.
-    const [, second] = within(users).getAllByRole('listitem');
+    const [, second] = ranked(users);
     expect(second).not.toHaveTextContent('Suspended');
     expect(second.querySelector('a[href^="/admin/users/"]')).toBeNull();
   });
@@ -506,7 +512,7 @@ describe('admin usage page', () => {
     await loaded();
     const users = screen.getByRole('region', { name: 'Users' });
     const named = await within(users).findByRole('button', { name: 'Show only one@example.edu' });
-    expect(named.closest('li')).toHaveAttribute(
+    expect(named.closest('tr')).toHaveAttribute(
       'title',
       expect.stringMatching(/^one@example\.edu\nowner-one\n3 turns · 30,413 tokens reported/),
     );
@@ -536,7 +542,7 @@ describe('admin usage page', () => {
     const users = screen.getByRole('region', { name: 'Users' });
     const name = await within(users).findByRole('link', { name: 'Owner One one@example.edu' });
     expect(name).toHaveAttribute('href', '/admin/users/owner-one');
-    // The status shows once, as the ranking's pill.
+    // The status shows once, as the ranking's own.
     expect(within(users).getAllByText('Suspended')).toHaveLength(1);
     fireEvent.click(within(users).getByRole('button', { name: 'Show only one@example.edu' }));
     await waitFor(() => expect(reads()).toHaveLength(2));
@@ -668,7 +674,7 @@ describe('admin usage page', () => {
     );
     const users = screen.getByRole('region', { name: 'Users' });
     expect(within(users).getByText('Est. cost')).toBeInTheDocument();
-    const [first, second] = within(users).getAllByRole('listitem');
+    const [first, second] = ranked(users);
     expect(first).toHaveTextContent('$1.0000');
     // Nothing the relay recorded for this owner: no cost to show.
     expect(second).toHaveTextContent('—');

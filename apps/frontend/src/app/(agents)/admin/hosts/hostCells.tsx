@@ -1,33 +1,24 @@
 'use client';
 
-// The small pieces a server row's cells are made of: the status badge, a
+// The small pieces a server row's cells are made of: the status in words, a
 // measured reading with its bar, and the toggle that opens the row's details.
 
 import type { AgentRunnerHost } from '@/lib/api/admin';
 
+import { Status, type StatusTone } from '../console';
 import type { CapacityCell } from './capacity';
 import { hostStatusLabel } from './format';
 
-const STATUS_STYLES: Record<string, string> = {
-  online:
-    'bg-emerald-50 dark:bg-emerald-500/10 text-status-success ring-emerald-600/20 dark:ring-emerald-500/25',
-  draining:
-    'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 ring-amber-600/20 dark:ring-amber-500/25',
-  enrolling:
-    'bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400 ring-blue-600/20 dark:ring-blue-500/25',
-  disabled:
-    'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400 ring-gray-500/20 dark:ring-white/15',
+const STATUS_TONES: Record<string, StatusTone> = {
+  online: 'good',
+  draining: 'warning',
+  enrolling: 'active',
+  disabled: 'off',
 };
 
+/** The host's status in words, with a dot that repeats it in colour. */
 export function StatusBadge({ host }: { host: AgentRunnerHost }) {
-  const style = STATUS_STYLES[host.status] ?? STATUS_STYLES.disabled;
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-medium ring-1 ring-inset ${style}`}
-    >
-      {hostStatusLabel(host)}
-    </span>
-  );
+  return <Status tone={STATUS_TONES[host.status] ?? 'off'}>{hostStatusLabel(host)}</Status>;
 }
 
 /**
@@ -42,14 +33,9 @@ export function StatusBadge({ host }: { host: AgentRunnerHost }) {
 function Meter({ value, muted }: { value: number; muted: boolean }) {
   const width = Math.min(100, Math.max(0, value));
   return (
-    <span
-      aria-hidden
-      className="mt-1.5 block h-1 w-16 overflow-hidden rounded-full bg-gray-200/80 dark:bg-white/10"
-    >
+    <span aria-hidden className="mt-1.5 block h-1 w-16 overflow-hidden rounded-full bg-border">
       <span
-        className={`block h-full rounded-full ${
-          muted ? 'bg-gray-400 dark:bg-gray-500' : 'bg-crimson/60 dark:bg-crimson-light/60'
-        }`}
+        className={`block h-full rounded-full ${muted ? 'bg-border-strong' : 'bg-muted'}`}
         style={{ width: `${width}%` }}
       />
     </span>
@@ -70,15 +56,13 @@ export function CapabilityCell({
     <div
       // A stale observation keeps its number and loses its confidence; the
       // muted value reinforces the explicit warning under Status.
-      className={muted ? 'text-gray-500 dark:text-gray-400' : 'text-gray-800 dark:text-gray-200'}
+      className={muted ? 'text-muted' : 'text-foreground'}
       title={cell.title ?? undefined}
     >
       <span className="block whitespace-nowrap tabular-nums">{cell.text}</span>
       {meter !== null && <Meter value={meter} muted={muted} />}
       {cell.note !== null && (
-        <span className="mt-0.5 block whitespace-nowrap text-[12px] text-secondary">
-          {cell.note}
-        </span>
+        <span className="mt-0.5 block whitespace-nowrap text-xs text-secondary">{cell.note}</span>
       )}
     </div>
   );

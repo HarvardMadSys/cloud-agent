@@ -1,10 +1,11 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
+import { Status } from '../console';
 import { deletionStatus } from './present';
 
 const DELETION_NOTES = {
-  pending: { label: 'Deletion pending', className: 'text-amber-700 dark:text-amber-400' },
-  failed: { label: 'Deletion failed', className: 'text-red-700 dark:text-red-400' },
+  pending: { label: 'Deletion pending', tone: 'warning' },
+  failed: { label: 'Deletion failed', tone: 'bad' },
 } as const;
 
 /** A row's lifecycle. A finished deletion is shown in place of the lost state it leaves. */
@@ -14,7 +15,7 @@ export function SandboxStatus({ sandbox }: { sandbox: AdminSandbox }) {
   const executing = sandbox.active_attempt_count > 0;
   return (
     <>
-      <span className={executing ? 'text-blue-700 dark:text-blue-400' : 'text-secondary'}>
+      <Status tone={executing ? 'active' : 'off'}>
         {deletion === 'deleted'
           ? 'deleted'
           : sandbox.state !== 'running'
@@ -22,10 +23,14 @@ export function SandboxStatus({ sandbox }: { sandbox: AdminSandbox }) {
             : executing
               ? 'Executing'
               : 'Retained'}
-      </span>
-      {note && <span className={`mt-1 block ${note.className}`}>{note.label}</span>}
+      </Status>
+      {note && (
+        <span className="block text-xs">
+          <Status tone={note.tone}>{note.label}</Status>
+        </span>
+      )}
       {executing && (
-        <span className="mt-1 block tabular-nums text-gray-500 dark:text-gray-400">
+        <span className="block text-xs tabular-nums text-muted">
           {sandbox.active_attempt_count} active{' '}
           {sandbox.active_attempt_count === 1 ? 'turn' : 'turns'}
         </span>

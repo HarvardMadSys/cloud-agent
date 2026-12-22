@@ -9,7 +9,7 @@ import { Time } from '../shared';
 /** Said above the table while it shows an older read, with when that read was. */
 export function StaleReadNote({ observedAt }: { observedAt: string | null | undefined }) {
   return (
-    <p aria-live="polite" className="mt-3 text-xs text-amber-700 dark:text-amber-300">
+    <p aria-live="polite" className="mt-3 text-xs text-status-warning">
       Refresh failed — showing the last successful read
       {observedAt && (
         <>
@@ -42,21 +42,21 @@ export function HostTableHead({ className }: { className: string }) {
 /** Two placeholder rows in the table's own shape, not a spinner over it. */
 export function TableSkeleton() {
   return (
-    <div className="mt-4 overflow-hidden rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shadow-sm">
+    <div className="mt-4 overflow-hidden border-y border-border">
       <table className="min-w-[1120px] w-full text-left text-sm">
-        <HostTableHead className="border-b border-gray-100 dark:border-white/5 text-xs text-gray-500 dark:text-gray-400" />
-        <tbody aria-hidden className="divide-y divide-gray-100 dark:divide-white/5">
+        <HostTableHead className="border-b border-border text-xs text-muted" />
+        <tbody aria-hidden className="divide-y divide-border">
           {[0, 1].map((row) => (
             <tr key={row}>
               <td className="px-6 py-4">
-                <div className="h-4 w-28 animate-pulse rounded bg-gray-100 dark:bg-white/5" />
+                <div className="h-4 w-28 animate-pulse rounded bg-surface-muted" />
               </td>
               <td className="px-3 py-4">
-                <div className="h-5 w-16 animate-pulse rounded-full bg-gray-100 dark:bg-white/5" />
+                <div className="h-5 w-16 animate-pulse rounded-full bg-surface-muted" />
               </td>
               {[0, 1, 2, 3, 4, 5].map((cell) => (
                 <td key={cell} className="px-3 py-4">
-                  <div className="h-4 w-20 animate-pulse rounded bg-gray-100 dark:bg-white/5" />
+                  <div className="h-4 w-20 animate-pulse rounded bg-surface-muted" />
                 </td>
               ))}
             </tr>

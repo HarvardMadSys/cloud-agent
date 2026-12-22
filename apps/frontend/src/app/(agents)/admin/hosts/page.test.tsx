@@ -77,27 +77,26 @@ import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__
 vi.mock('./ComputeResources', async () => {
   const { useEffect } = await vi.importActual<typeof import('react')>('react');
 
-  function MockComputeResources({
-    renderHostControls,
-    serverGroups,
-    placementControl,
-    onInventory,
-  }: {
-    placementControl?: ReactNode;
+  type Props = Partial<Record<'header' | 'banners' | 'footer' | 'placementControl', ReactNode>> & {
     renderHostControls: (hosts: string[]) => ReactNode;
     serverGroups?: { members: { host: string }[] }[];
     onInventory?: (snapshot: Record<string, unknown>) => void;
-  }) {
+  };
+  function MockComputeResources(props: Props) {
+    const { renderHostControls, serverGroups, onInventory } = props;
     const inventorySnapshot = computeServerInventory.current;
     useEffect(() => {
       if (inventorySnapshot !== null) onInventory?.(inventorySnapshot);
     }, [inventorySnapshot, onInventory]);
     return (
       <section aria-label="Servers">
-        {placementControl}
+        {props.header}
+        {props.banners}
+        {props.placementControl}
         {renderHostControls(
           (serverGroups ?? []).flatMap((server) => server.members.map((host) => host.host)),
         )}
+        {props.footer}
       </section>
     );
   }

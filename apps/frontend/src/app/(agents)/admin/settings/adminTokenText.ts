@@ -3,6 +3,8 @@
 
 import type { AdminToken, AdminTokenScope } from '@/lib/api/adminTokens';
 
+import type { StatusTone } from '../console';
+
 /** Each scope as the Create dialog offers it: what a token with it may do. */
 export const SCOPES: { value: AdminTokenScope; label: string; description: string }[] = [
   {
@@ -57,26 +59,26 @@ export function day(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
 }
 
-const BADGES: Record<string, { label: string; tone: string }> = {
-  active: { label: 'Active', tone: 'bg-status-success/10 text-status-success' },
-  expired: { label: 'Expired', tone: 'bg-surface-muted text-muted' },
-  revoked: { label: 'Revoked', tone: 'bg-surface-muted text-muted' },
+const BADGES: Record<string, { label: string; tone: StatusTone }> = {
+  active: { label: 'Active', tone: 'good' },
+  expired: { label: 'Expired', tone: 'off' },
+  revoked: { label: 'Revoked', tone: 'off' },
   key_rotated: {
     label: 'Ended: the session secret was rotated',
-    tone: 'bg-surface-muted text-muted',
+    tone: 'off',
   },
   owner_not_admin: {
     label: 'Owner is not an admin',
-    tone: 'bg-status-warning/10 text-status-warning',
+    tone: 'warning',
   },
 };
 
-/** Where a token stands, as its badge says it, and the badge's colour. */
-export function stateBadge(token: AdminToken): { label: string; tone: string } {
+/** Where a token stands, in words, and the tone of the dot in front of them. */
+export function stateBadge(token: AdminToken): { label: string; tone: StatusTone } {
   return (
     (token.state && BADGES[token.state]) ?? {
       label: 'State unknown',
-      tone: 'bg-surface-muted text-muted',
+      tone: 'off',
     }
   );
 }

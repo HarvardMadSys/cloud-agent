@@ -22,10 +22,11 @@ import ConfirmNothingCreated from './ConfirmNothingCreated';
 import RemoveComputeServer from './RemoveComputeServer';
 import ServerAccess from './ServerAccess';
 import ServerActions from './ServerActions';
+import ServersHead from './ServersHead';
 import { OperationTime, ServerActivity, SetupNeedsAttention } from './ServerOperations';
 import ComputeResourcePanel from './ComputeResourcePanel';
 import ComputeServerList, { type ComputeServerGroup } from './ComputeServerList';
-import { addServerBlocked, InventoryActions, NO_SECRET_STORE } from './InventoryActions';
+import { addServerBlocked, NO_SECRET_STORE } from './InventoryActions';
 import {
   buttonClass,
   dangerClass,
@@ -35,7 +36,9 @@ import {
   OperationDetails,
   Panel,
 } from './compute-ui';
+import { PAGE_STACK } from '../console';
 import { accessDenied, Time } from '../shared';
+import type { ServerLoad } from './serverLoad';
 
 type OpenPanel =
   | { kind: 'add' }
@@ -69,6 +72,10 @@ export default function ComputeResources({
   hostNotice,
   activeHost,
   serverGroups,
+  header,
+  banners,
+  footer,
+  loadOf,
 }: {
   onHostsChanged: () => void;
   onInventory?: (inventory: ComputeServerSnapshot) => void;
@@ -81,6 +88,13 @@ export default function ComputeResources({
   hostNotice?: string | null;
   activeHost?: string | null;
   serverGroups?: ComputeServerGroup[];
+  /** The page's heading, which the actions share a row with. */
+  header?: ReactNode;
+  /** The page's own notices, shown under the heading row. */
+  banners?: ReactNode;
+  /** What the page adds under the inventory. */
+  footer?: ReactNode;
+  loadOf?: (hosts: string[]) => ServerLoad | null;
 }) {
   const [catalog, setCatalog] = useState<ComputeCatalog | null>(null);
   // Whether the latest read of the providers failed, which leaves the catalog out of date.
@@ -228,7 +242,7 @@ export default function ComputeResources({
     panel?.kind === 'resource' ? allocations.find((item) => item.id === panel.id) : undefined;
   const selectedHost = activeHost === undefined ? (distribution?.active_host ?? null) : activeHost;
   const hostFeedback = hostNotice ? (
-    <p role="status" className="mb-4 rounded-lg bg-gray-50 px-3 py-2 text-sm dark:bg-white/5">
+    <p role="status" className="mb-4 rounded-lg bg-surface-muted px-3 py-2 text-sm">
       {hostNotice}
     </p>
   ) : null;
@@ -259,7 +273,7 @@ export default function ComputeResources({
   // server itself and not only in its actions menu.
   function removalControls(hint: string, release?: { label: string; onSelect: () => void }) {
     return (
-      <div className="mt-6 space-y-3 border-t border-gray-200 pt-5 dark:border-white/10">
+      <div className="mt-6 space-y-3 border-t border-border pt-5">
         <h3 className="text-sm font-semibold">Remove from inventory</h3>
         <p className="text-sm text-secondary">{hint}</p>
         <div className="flex flex-wrap gap-2">
@@ -311,27 +325,25 @@ export default function ComputeResources({
     );
 
   return (
-    <section className="mt-6" aria-label="Servers">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-foreground">Server inventory</h2>
-        <InventoryActions
-          active={pending.length}
-          blocked={addServerBlocked(catalog, providersFailed)}
-          onActivity={() => setPanel({ kind: 'operations' })}
-          onAdd={() => setPanel({ kind: 'add' })}
-        />
-      </div>
-      {placementControl}
+    <section className={PAGE_STACK} aria-label="Servers">
+      <ServersHead
+        header={header}
+        active={pending.length}
+        blocked={addServerBlocked(catalog, providersFailed)}
+        onActivity={() => setPanel({ kind: 'operations' })}
+        onAdd={() => setPanel({ kind: 'add' })}
+      />
+      {banners}
       {removalNotice && (
-        <p role="status" className="mb-4 rounded-lg bg-surface-muted px-3 py-2 text-sm">
+        <p role="status" className="rounded-lg bg-surface-muted px-3 py-2 text-sm">
           {removalNotice}
         </p>
       )}
       {catalog && !catalog.secret_store_configured && (
-        <p className="mb-3 text-sm text-amber-800 dark:text-amber-300">{NO_SECRET_STORE}</p>
+        <p className="text-sm text-status-warning">{NO_SECRET_STORE}</p>
       )}
       {error && (
-        <div className="mb-4 rounded-xl border border-amber-200 p-4 dark:border-amber-500/25">
+        <div className="rounded-lg border border-status-warning/30 p-4">
           <ErrorNotice error={error} />
           <p className="text-xs text-secondary">
             Last updated <Time value={readAt} fallback="Not observed" />. Displayed data may be
@@ -348,6 +360,8 @@ export default function ComputeResources({
         inventory={distribution}
         catalog={catalog}
         activeHost={selectedHost}
+        placement={placementControl}
+        loadOf={loadOf}
         onManage={openResource}
         onManageHosts={(hosts, name) => {
           onHostControlsClosed?.();
@@ -355,10 +369,11 @@ export default function ComputeResources({
           setPanel({ kind: 'host', hosts, name });
         }}
       />
+      {footer}
       {panel?.kind === 'operations' && (
         <Panel title="Server activity" onClose={() => setPanel(null)}>
           <div className="mb-4 flex items-center justify-between gap-3 text-sm">
-            <span className="text-gray-500 dark:text-gray-400">{pending.length} active</span>
+            <span className="text-muted">{pending.length} active</span>
             <button
               type="button"
               className="underline underline-offset-4"
@@ -372,12 +387,12 @@ export default function ComputeResources({
               No {showAllOperations ? 'recent' : 'active'} operations.
             </p>
           )}
-          <ul className="divide-y divide-gray-100 dark:divide-white/10">
+          <ul className="divide-y divide-border">
             {shownOperations.map((operation) => (
               <li key={operation.id}>
                 <button
                   type="button"
-                  className="w-full rounded-lg px-3 py-4 text-left text-sm hover:bg-gray-50 dark:hover:bg-white/5"
+                  className="w-full rounded-lg px-3 py-4 text-left text-sm hover:bg-surface-hover"
                   onClick={() => openOperation(operation.id)}
                 >
                   {operation.kind} ·{' '}
@@ -442,10 +457,7 @@ export default function ComputeResources({
           actions={<ServerActions items={resourceActions} />}
         >
           {hostFeedback}
-          <nav
-            className="mb-5 flex gap-1 border-b border-gray-200 dark:border-white/10"
-            aria-label="Server sections"
-          >
+          <nav className="mb-5 flex gap-1 border-b border-border" aria-label="Server sections">
             {(['overview', 'lease', 'activity'] as const)
               .filter(
                 (tab) =>
@@ -622,7 +634,7 @@ export default function ComputeResources({
               onConfirmed={(operation) => receiveOperation(operation)}
             />
           )}
-          <p className="mt-3 break-all text-xs text-gray-500 dark:text-gray-400">
+          <p className="mt-3 break-all text-xs text-muted">
             Request: {currentOperation.request_id}
           </p>
           <div className="mt-4 flex gap-2">

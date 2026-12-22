@@ -13,6 +13,7 @@ import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { SuggestionInput } from '@/components/ui/SuggestionInput';
 import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 
+import { SECTION_HEADING, Status } from '../console';
 import { useReportPending } from '../SettingsSection';
 import type { ApplicationSettingsState } from './ApplicationSettings';
 import {
@@ -34,7 +35,16 @@ import {
   useProviderLinks,
 } from './IssuerChangeImpact';
 import { SettingHelp } from './SettingHelp';
-import { SettingsIcon } from './SettingsIcon';
+import {
+  ChangedMark,
+  GROUP_HEAD,
+  SAVED_VALUE,
+  SETTING_GROUP,
+  SETTING_HELP,
+  SETTING_LABEL,
+  SETTING_ROW,
+  WasValue,
+} from './settingRows';
 import { secretsToEnterAgain } from './settingSecrets';
 import { namedOptions, parseValue, valueLabel } from './settingValues';
 import { WEB_APP_URL, webAppUrlWarning } from './webAppUrl';
@@ -261,6 +271,18 @@ function offersMultiline(field: AdminSettingDefinition, showInput: boolean): boo
   );
 }
 
+/** What a changed field still has saved, as its row says it; null for an unchanged field. */
+function savedIfChanged(
+  field: AdminSettingDefinition,
+  changed: AdminSettingDefinition[],
+  saved: string,
+  configured: boolean,
+): string | null {
+  if (!changed.includes(field)) return null;
+  if (field.secret) return configured ? 'configured' : 'not configured';
+  return valueLabel(field.key, saved) || '(empty)';
+}
+
 export function ApplicationSettingGroup({
   title,
   fields,
@@ -399,24 +421,10 @@ export function ApplicationSettingGroup({
   };
 
   return (
-    <div
-      hidden={!shown.length}
-      className={`mt-4 rounded-xl border bg-surface first:mt-0 ${editing ? 'border-accent/30 shadow-[0_0_0_3px_rgb(var(--ui-accent)/0.04)]' : 'border-border'}`}
-    >
-      <div className="flex min-h-14 items-center justify-between gap-4 rounded-t-xl border-b border-border/70 bg-surface-muted/45 px-4 py-2 sm:px-5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface text-muted">
-            <SettingsIcon
-              kind={
-                fields.some((field) => field.secret)
-                  ? 'lock'
-                  : fields.some((field) => /url|uri/.test(field.key))
-                    ? 'link'
-                    : 'settings'
-              }
-            />
-          </span>
-          <h4 id={groupId} className="text-sm font-semibold text-foreground">
+    <div hidden={!shown.length} className={SETTING_GROUP}>
+      <div className={GROUP_HEAD}>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-2.5">
+          <h4 id={groupId} className={SECTION_HEADING}>
             {title}
           </h4>
           {editing && <EditingBadge />}
@@ -460,6 +468,7 @@ export function ApplicationSettingGroup({
           const help = `${field.description}${keySourceNote(key, configured)}`.trim();
           // Said beside the value as saved, and as typed while editing.
           const warning = fieldWarning(key, value);
+          const was = savedIfChanged(field, changed, incoming(field), configured);
           const change = (next: string) => {
             setDrafts((previous) => {
               const updated = { ...previous };
@@ -488,27 +497,26 @@ export function ApplicationSettingGroup({
               change(event.target.value),
           };
           return (
-            <div
-              key={key}
-              className="grid items-start gap-3 border-b border-border/60 px-4 py-4 last:border-b-0 sm:px-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:gap-8"
-            >
+            <div key={key} className={SETTING_ROW}>
               <div className="min-w-0">
                 <label
                   id={`${id}-label`}
                   htmlFor={showInput ? id : undefined}
-                  className="text-sm font-medium text-foreground"
+                  className={SETTING_LABEL}
                 >
                   {field.label}
                 </label>
+                <ChangedMark changed={was !== null} />
                 <SettingHelp
                   id={`${id}-help`}
                   text={help}
                   guide={field.guide}
                   about={field.label}
-                  className="mt-1 break-words text-xs leading-5 text-secondary"
+                  className={SETTING_HELP}
                 />
+                <WasValue was={was} />
                 {editable && !field.secret && (
-                  <p className="mt-2 break-words text-xs text-secondary">
+                  <p className="break-words text-xs leading-5 text-secondary">
                     Default: {valueLabel(key, field.default) || '(empty)'}
                   </p>
                 )}
@@ -522,18 +530,12 @@ export function ApplicationSettingGroup({
                         tabIndex={-1}
                         aria-labelledby={`${id}-label`}
                         aria-describedby={describedBy(id, help, error, warning)}
-                        className={`ui-focus-ring whitespace-pre-wrap break-words rounded-lg text-[13px] leading-6 text-foreground [overflow-wrap:anywhere] ${field.secret ? 'py-1' : 'bg-surface-muted/70 px-3 py-2 font-mono'}`}
+                        className={SAVED_VALUE}
                       >
                         {field.secret ? (
-                          <span
-                            className={`inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-xs font-medium ${configured ? 'bg-status-success/10 text-status-success' : 'bg-surface-muted text-muted'}`}
-                          >
-                            <span
-                              aria-hidden="true"
-                              className="h-1.5 w-1.5 rounded-full bg-current"
-                            />
+                          <Status tone={configured ? 'good' : 'off'}>
                             {configured ? 'Configured · value hidden' : 'Not configured'}
-                          </span>
+                          </Status>
                         ) : (
                           valueLabel(key, snapshot?.values[key] ?? field.default) || (
                             <span className="text-muted">Not set</span>
@@ -636,11 +638,7 @@ export function ApplicationSettingGroup({
           );
         })}
         {groupRefusals.map(({ key, message }) => (
-          <p
-            key={key}
-            role="alert"
-            className="break-words px-4 py-3 text-sm text-status-error sm:px-5"
-          >
+          <p key={key} role="alert" className="break-words py-3 text-sm text-status-error">
             {message}
           </p>
         ))}
