@@ -9,8 +9,8 @@ export const ADMIN_PAGE = 'mx-auto w-full max-w-[1440px] px-4 py-4 sm:px-5 lg:px
 
 /**
  * The header keeps one height whatever a page says: a description longer than its line is cut, and
- * an (i) beside it opens all of it, with `details`. `min-w-0` lets it
- * shrink in a page's head row, where the uncut line would otherwise widen the page.
+ * an (i) beside it opens all of it, with `details`. `min-w-0` lets it shrink in a page's head row,
+ * where the uncut line would otherwise widen the page.
  */
 export function AdminPageHeader({
   section,

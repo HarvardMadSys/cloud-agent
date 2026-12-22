@@ -56,10 +56,10 @@ function Load({ cell, stale }: { cell: LoadCell | undefined; stale: boolean }) {
   }
   return (
     <span
-      className={`inline-flex items-center gap-2 whitespace-nowrap tabular-nums ${stale ? QUIET : ''}`}
+      className={`inline-flex items-baseline gap-2 whitespace-nowrap tabular-nums ${stale ? QUIET : ''}`}
       title={cell.title ?? undefined}
     >
-      <Meter share={cell.share} />
+      <Meter share={cell.share} className="w-14 self-center" />
       {cell.text}
     </span>
   );

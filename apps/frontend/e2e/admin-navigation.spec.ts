@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
 import { noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
@@ -276,6 +277,53 @@ test.describe('at 1,440px', () => {
     await expect(table.getByRole('columnheader', { name: 'Latest agent / model' })).toBeVisible();
     await expect(table.getByRole('cell', { name: `claude-code · ${MODELS[0]}` })).toBeVisible();
     expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  });
+
+  test("a server's status and load are level with the figures beside them", async ({ page }) => {
+    await page.route('**/api/admin/agent/servers', (route) =>
+      route.fulfill({
+        json: {
+          allocations: [],
+          hosts: [
+            {
+              host: 'lab-box',
+              compute_node_id: null,
+              allocation_id: null,
+              retained_groups: 1,
+              status: 'online',
+            },
+          ],
+          active_host: null,
+          observed_at: iso(now),
+        },
+      }),
+    );
+    await page.route('**/api/admin/agent/runner-hosts', (route) =>
+      route.fulfill({
+        json: {
+          hosts: [host({ host: 'lab-box' })],
+          active_host: null,
+          execution_profile: 'untrusted-kata-v1',
+          host_settings: {},
+          host_setting_definitions: [],
+          runtime_versions: {},
+          observed_at: iso(now),
+        },
+      }),
+    );
+    await page.goto('/admin/hosts');
+    const row = page.getByRole('table', { name: 'Server inventory' }).getByRole('row').nth(1);
+    await expect(row).toContainText('33%');
+    const tops = await row.evaluate((element) =>
+      ['Online', '2 / 3', '37%', '33%'].map((text) => {
+        const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        while (words.nextNode() && words.currentNode.textContent !== text);
+        const range = document.createRange();
+        range.selectNodeContents(words.currentNode);
+        return range.getBoundingClientRect().top;
+      }),
+    );
+    expect(Math.max(...tops) - Math.min(...tops), JSON.stringify(tops)).toBeLessThan(0.5);
   });
 
   test('Usage ranks users and models side by side, names whole', async ({ page }) => {

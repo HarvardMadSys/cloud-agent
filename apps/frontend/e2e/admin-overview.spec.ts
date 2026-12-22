@@ -298,6 +298,29 @@ test.describe('beside the task list at 1,100px', () => {
     expect(await spill(page)).toBe(0);
   });
 
+  test("a status's words share a baseline with the text beside them", async ({ page }) => {
+    await page.goto('/admin');
+    const rows = [
+      page.getByRole('region', { name: 'Needs attention' }).getByRole('listitem'),
+      page.getByRole('list', { name: 'Security checks' }).getByRole('listitem'),
+    ];
+    for (const row of rows) {
+      await expect(row.first()).toBeVisible();
+      for (const item of await row.all()) {
+        // Every piece is 14px on a 20px line, so equal tops are equal baselines.
+        const tops = await item.evaluate((element) => {
+          const words = element.querySelector('[aria-hidden="true"]')!.nextSibling!;
+          return [words, element.querySelector('a, p')!].map((node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return range.getClientRects()[0].top;
+          });
+        });
+        expect(Math.abs(tops[0] - tops[1])).toBeLessThan(0.5);
+      }
+    }
+  });
+
   test("each check's status, line and link sit on one row", async ({ page }) => {
     await page.goto('/admin');
     const checks = page

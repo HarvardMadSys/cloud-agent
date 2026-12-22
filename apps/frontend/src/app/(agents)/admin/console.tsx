@@ -50,12 +50,16 @@ export type StatusTone = keyof typeof DOT_INK;
 
 /**
  * A state in words, with a dot in front that repeats it in colour. The words
- * carry the state; the dot is hidden from a screen reader.
+ * carry the state; the dot is hidden from a screen reader, and out of the
+ * baseline, so the words line up with the text beside them.
  */
 export function Status({ tone, children }: { tone: StatusTone; children: ReactNode }) {
   return (
-    <span className={`inline-flex items-center gap-2 ${tone === 'off' ? 'text-secondary' : ''}`}>
-      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_INK[tone]}`} />
+    <span className={`inline-flex items-baseline gap-2 ${tone === 'off' ? 'text-secondary' : ''}`}>
+      <span
+        aria-hidden="true"
+        className={`h-1.5 w-1.5 shrink-0 self-center rounded-full ${DOT_INK[tone]}`}
+      />
       {children}
     </span>
   );
