@@ -1407,19 +1407,9 @@ async def test_the_runner_sets_the_sandbox_managers_runtime_settings_over_its_ow
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="sandbox-manager-secret",
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
-        terminal_idle_ttl_s=1800,
-        terminal_hard_ttl_s=28800,
-        terminal_max_sessions=64,
-        session_idle_timeout_s=1800,
     )
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
-    own = {
-        **default_values(SANDBOX_MANAGER_SETTING_KEYS),
-        "terminal_idle_ttl_s": 1800,
-        "terminal_hard_ttl_s": 28800,
-        "terminal_max_sessions": 64,
-        "chat_idle_timeout_s": 1800,
-    }
+    own = default_values(SANDBOX_MANAGER_SETTING_KEYS)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
     ) as client:

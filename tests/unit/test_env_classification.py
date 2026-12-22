@@ -652,7 +652,7 @@ def test_a_new_caller_of_a_host_setting_reader_fails(reader: str) -> None:
 def test_an_unnamed_read_or_copy_fails_outside_its_exceptions() -> None:
     loop = (
         "import os\n"
-        "def create_app():\n"
+        "def _local_settings():\n"
         "    for definition in HOST_SETTINGS:\n"
         "        os.environ.get(definition.env)\n"
     )
