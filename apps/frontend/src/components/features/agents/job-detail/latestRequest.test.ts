@@ -1,0 +1,272 @@
+import { describe, expect, it } from 'vitest';
+
+import type { StoredEvent } from '../trajectory/trajectorySteps';
+import { readLatestRequest, type RunRow } from './latestRequest';
+
+// The latest request as each agent's stored events report it. The cases follow
+// the server's own (`tests/unit/test_context_profile.py`), whose view the
+// Context tab shows: the header must name the same request, size and window.
+
+type Row = [
+  event_type: string,
+  payload: Record<string, unknown>,
+  attempt_id?: number,
+  job_id?: string,
+];
+
+function events(...rows: Row[]): StoredEvent[] {
+  return rows.map(([event_type, payload, attempt_id = 1, job_id = 'job-a'], index) => ({
+    id: index + 1,
+    seq: index + 1,
+    attempt_id,
+    event_type,
+    payload,
+    created_at: null,
+    job_id,
+    turn_no: 1,
+  }));
+}
+
+const claude = (usage_id: string, input: number, read: number, write: number) => ({
+  usage_id,
+  usage: {
+    input_tokens: input,
+    cache_read_input_tokens: read,
+    cache_creation_input_tokens: write,
+    output_tokens: 1,
+  },
+});
+
+const codex = (inputTokens: number, window: number | null = 258_400) => ({
+  protocol: 'codex-app-server',
+  notification: {
+    method: 'thread/tokenUsage/updated',
+    params: {
+      tokenUsage: {
+        total: { inputTokens: inputTokens * 2 },
+        last: { inputTokens, cachedInputTokens: 900, outputTokens: 5 },
+        modelContextWindow: window,
+      },
+    },
+  },
+});
+
+const bridge = (event: Record<string, unknown>) => ({ text: JSON.stringify({ event }) });
+
+describe('readLatestRequest', () => {
+  it('sums Claude Code’s uncached input, cache reads and cache writes', () => {
+    const log = events(
+      ['thinking', claude('msg_1', 10, 1000, 200)],
+      ['tool_result', {}],
+      ['message', claude('msg_2', 5, 1300, 50)],
+    );
+    expect(readLatestRequest(log)).toEqual({
+      tokens: 1355,
+      window: null,
+      windowFromEarlierRun: false,
+      compactedAfter: false,
+      tools: null,
+    });
+  });
+
+  it('takes the window of the agent’s own model once the turn reports it', () => {
+    const log = events(
+      ['lifecycle', { phase: 'init', model: 'claude-sonnet' }],
+      ['message', claude('msg_1', 10, 1000, 200)],
+      [
+        'lifecycle',
+        {
+          phase: 'result',
+          usage: { input_tokens: 999 },
+          usage_scope: 'attempt',
+          context_windows: { 'claude-haiku': 100_000, 'claude-sonnet': 200_000 },
+        },
+      ],
+    );
+    expect(readLatestRequest(log)).toMatchObject({ tokens: 1210, window: 200_000 });
+  });
+
+  it('names no window when several were reported and none is the agent’s model', () => {
+    const log = events(
+      ['message', claude('msg_1', 10, 0, 0)],
+      ['lifecycle', { phase: 'result', context_windows: { a: 100_000, b: 200_000 } }],
+    );
+    expect(readLatestRequest(log)?.window).toBeNull();
+  });
+
+  describe('before the attempt has reported a window', () => {
+    const jobs = (...rows: [id: string, runtime: string, model: string][]): RunRow[] =>
+      rows.map(([id, runtime, model]) => ({ id, runtime, model }));
+    /** A finished run of `model`, and its window. */
+    const run = (attempt: number, job: string, model: string | null, window: number): Row[] => [
+      ['lifecycle', { phase: 'init', model }, attempt, job],
+      ['message', claude(`msg_${attempt}`, 10, 0, 0), attempt, job],
+      ['lifecycle', { phase: 'result', context_windows: { w: window } }, attempt, job],
+    ];
+    const running = (model: string | null): Row[] => [
+      ['lifecycle', { phase: 'init', model }, 9, 'job-z'],
+      ['message', claude('msg_z', 20, 0, 0), 9, 'job-z'],
+    ];
+    const read = (rows: Row[], turns: RunRow[]) => readLatestRequest(events(...rows), turns);
+
+    it('takes the one last reported for the same agent and model', () => {
+      const turns = jobs(
+        ['job-a', 'claude', 'sonnet'],
+        ['job-b', 'claude', 'sonnet'],
+        ['job-c', 'claude', 'opus'],
+        ['job-z', 'claude', 'sonnet'],
+      );
+      const rows = [
+        ...run(1, 'job-a', 'sonnet', 100_000),
+        ...run(2, 'job-b', 'sonnet', 200_000),
+        ...run(3, 'job-c', 'opus', 1_000_000),
+        ...running('sonnet'),
+      ];
+      expect(read(rows, turns)).toMatchObject({
+        tokens: 20,
+        window: 200_000,
+        windowFromEarlierRun: true,
+      });
+      // Its own, once reported, replaces it.
+      const done: Row = [
+        'lifecycle',
+        { phase: 'result', context_windows: { sonnet: 300_000 } },
+        9,
+        'job-z',
+      ];
+      expect(read([...rows, done], turns)).toMatchObject({
+        window: 300_000,
+        windowFromEarlierRun: false,
+      });
+    });
+
+    it('takes none across a change of model or agent, or from a run of an unknown model', () => {
+      const earlier = run(1, 'job-a', 'opus', 100_000);
+      const same = jobs(['job-a', 'claude', 'sonnet'], ['job-z', 'claude', 'sonnet']);
+      // The models the runs reported count, not only the ones asked for.
+      expect(read([...earlier, ...running('sonnet')], same)?.window).toBeNull();
+      const sonnet = run(1, 'job-a', 'sonnet', 100_000);
+      const other = jobs(['job-a', 'pi', 'sonnet'], ['job-z', 'claude', 'sonnet']);
+      expect(read([...sonnet, ...running('sonnet')], other)?.window).toBeNull();
+      const unknown = run(1, 'job-a', null, 100_000);
+      const unnamed = jobs(['job-a', 'claude', ''], ['job-z', 'claude', '']);
+      expect(read([...unknown, ...running('sonnet')], unnamed)?.window).toBeNull();
+      expect(read([...unknown, ...running(null)], unnamed)?.window).toBeNull();
+      // No turn row says which agent ran.
+      expect(read([...sonnet, ...running('sonnet')], [])?.window).toBeNull();
+    });
+
+    it('uses the turn’s model for an agent that reports none', () => {
+      const turns = jobs(['job-a', 'pi', 'kimi'], ['job-z', 'pi', 'kimi']);
+      const rows = [...run(1, 'job-a', null, 128_000), ...running(null)];
+      expect(read(rows, turns)?.window).toBe(128_000);
+    });
+  });
+
+  it('does not carry a window over without knowing what the runs used', () => {
+    const log = events(
+      ['message', claude('msg_1', 10, 0, 0)],
+      ['lifecycle', { phase: 'result', context_windows: { a: 100_000 } }],
+      ['message', claude('msg_2', 20, 0, 0), 2],
+    );
+    expect(readLatestRequest(log)).toMatchObject({ tokens: 20, window: null });
+  });
+
+  it('leaves out subagents’ requests and a turn’s own total', () => {
+    const log = events(
+      ['message', claude('main', 10, 0, 0)],
+      ['message', { ...claude('sub', 50_000, 0, 0), parent_tool_use_id: 'toolu_1' }],
+      ['raw', { ...codex(70_000), agent_thread_id: 'child' }],
+      ['usage', { usage_scope: 'attempt', usage: { input_tokens: 90_000 } }],
+    );
+    expect(readLatestRequest(log)?.tokens).toBe(10);
+  });
+
+  it('reads Codex’s input, which holds the cache, with its window', () => {
+    expect(readLatestRequest(events(['raw', codex(1000)], ['raw', codex(38_800)]))).toMatchObject({
+      tokens: 38_800,
+      window: 258_400,
+    });
+    expect(readLatestRequest(events(['raw', codex(1000, null)]))?.window).toBeNull();
+  });
+
+  it('takes Codex’s repeated totals for the request they repeat', () => {
+    const compacted = {
+      protocol: 'codex-app-server',
+      notification: { method: 'thread/compacted', params: {} },
+    };
+    const log = events(['raw', codex(90_000)], ['raw', compacted], ['raw', codex(90_000)]);
+    expect(readLatestRequest(log)).toMatchObject({ tokens: 90_000, compactedAfter: true });
+    // Changed totals are a request of the compacted conversation.
+    const next = events(['raw', codex(90_000)], ['raw', compacted], ['raw', codex(8_000)]);
+    expect(readLatestRequest(next)).toMatchObject({ tokens: 8_000, compactedAfter: false });
+  });
+
+  it('reads pi’s usage event and the window of its snapshot', () => {
+    const log = events(
+      [
+        'lifecycle',
+        { phase: 'context_snapshot', snapshot: { status: 'ok', context_window: 128_000 } },
+      ],
+      ['usage', { input_tokens: 100, cache_read_tokens: 20, cache_write_tokens: 3 }],
+    );
+    expect(readLatestRequest(log)).toMatchObject({ tokens: 123, window: 128_000 });
+  });
+
+  it('reads the finished step in an OpenCode raw line, which has no window', () => {
+    const part = {
+      id: 'part_1',
+      type: 'step-finish',
+      tokens: { input: 100, output: 9, cache: { read: 2000, write: 0 } },
+    };
+    const log = events(
+      ['raw', bridge({ type: 'message.part.updated', properties: { part } })],
+      ['raw', { text: 'a clipped line with step-finish in it {' }],
+    );
+    expect(readLatestRequest(log)).toMatchObject({ tokens: 2100, window: null });
+  });
+
+  it('says when the agent compacted the conversation after the request', () => {
+    const request: Row = ['message', claude('msg_1', 10, 90_000, 0)];
+    const after = (row: Row) => readLatestRequest(events(request, row))?.compactedAfter;
+    expect(after(['lifecycle', { phase: 'compact_boundary' }])).toBe(true);
+    expect(after(['lifecycle', { phase: 'compact_boundary', completed: false }])).toBe(false);
+    expect(after(['raw', bridge({ type: 'session.compacted' })])).toBe(true);
+    const params = { item: { type: 'contextCompaction' } };
+    expect(
+      after([
+        'raw',
+        { protocol: 'codex-app-server', notification: { method: 'item/completed', params } },
+      ]),
+    ).toBe(true);
+    // A later request is the compacted conversation's own.
+    const next = events(
+      request,
+      ['lifecycle', { phase: 'compact_boundary' }],
+      ['message', claude('msg_2', 10, 9_000, 0)],
+    );
+    expect(readLatestRequest(next)).toMatchObject({ tokens: 9010, compactedAfter: false });
+  });
+
+  it('sizes the tool schemas the request’s own attempt sent, as the server estimates them', () => {
+    const prefix = (tools: Record<string, number>) => ({
+      phase: 'request_prefix',
+      prefix: { fp: 'a', system: { chars: 40, ascii: 40, cjk: 0 }, tools },
+    });
+    const log = events(
+      ['lifecycle', prefix({ count: 0, chars: 0, ascii: 0, cjk: 0 })],
+      ['lifecycle', prefix({ count: 34, chars: 112, ascii: 101, cjk: 6 })],
+      ['lifecycle', prefix({ count: 3, chars: 9000, ascii: 9000, cjk: 0 })],
+      ['message', claude('msg_1', 10, 0, 0)],
+    );
+    // ceil(101 / 4) + 6 + ceil(5 / 2)
+    expect(readLatestRequest(log)?.tools).toEqual({ count: 34, tokens: 35 });
+  });
+
+  it('is null when no event reports a request', () => {
+    expect(readLatestRequest([])).toBeNull();
+    expect(
+      readLatestRequest(events(['lifecycle', { phase: 'started' }], ['message', { text: 'Hi' }])),
+    ).toBeNull();
+  });
+});

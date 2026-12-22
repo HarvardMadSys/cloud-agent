@@ -55,6 +55,7 @@ import type { usePendingMessages } from '../composer/usePendingMessages';
 import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
 import { ComposerStatusLine, type ComposerTodosControl } from './ComposerStatusLine';
 import { composerBox, restingView, useComposerRest } from './composerRest';
+import { FollowUpContextBar } from './FollowUpContextBar';
 import { SkillSelectionDialog } from './LazyPanels';
 import { ContinueInNewTask, SandboxAsleepNote } from './TaskContinuity';
 import type { useJobComposerSettings } from './useJobComposerSettings';
@@ -454,6 +455,18 @@ export function JobComposer({
                 aria-label={t('composer.followUp')}
                 aria-describedby={`${noteId}-asleep ${noteId}-note ${noteId}-queued`}
                 className={`block max-h-[40vh] w-full border-0 bg-transparent px-4 text-sm leading-6 text-foreground placeholder:text-muted focus:outline-none focus:ring-0 ${AUTO_GROW_CLASS} ${box.className}`}
+              />
+              <FollowUpContextBar
+                draft={followUp}
+                skills={selectedSkills}
+                sentSkills={job.skills}
+                onOpenSkills={() => setSkillsOpen(true)}
+                mcp={mcp}
+                mcpBlocked={mcpBlockedReason !== undefined}
+                ssh={ssh}
+                disabled={submitting}
+                hidden={rest.resting}
+                returnFocus={followUpBox}
               />
               {/* One surface with the box: no rule between them. One row from
                   the `sm` width up, however narrow the column beside the

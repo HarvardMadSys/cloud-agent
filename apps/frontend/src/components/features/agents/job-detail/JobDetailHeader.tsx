@@ -28,6 +28,7 @@ import {
   ViewTabs,
   WorkspaceToggle,
 } from './HeaderControls';
+import { ContextMeter } from './ContextMeter';
 import { RunStatusPill } from './RunStatusPill';
 import { useHeaderRows } from './useHeaderRows';
 
@@ -147,6 +148,7 @@ export function JobDetailHeader({
             <ForkedFrom source={job.forkedFrom} />
             <SharedWorkspaceBadge shared={Boolean(job.workspaceShared)} />
           </div>
+          <ContextMeter onOpen={() => setTab('context')} />
           <RunStatusPill job={job} run={run} />
           <ThreadActions
             key={job.threadId}

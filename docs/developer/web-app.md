@@ -422,6 +422,41 @@ ends, while the platform saves the workspace. **Stop** is a secondary button
 with a square for its icon, so it does not compete with the message box's send
 button, and it stays until the run has ended.
 
+Left of the pill, the context meter shows the input size of the main agent's
+latest finished request, such as `38.8k / 200k · 19%`, and opens the Context
+tab (`ContextMeter.tsx`). The window and the share show only when the agent
+reported a window. Claude Code reports its windows when a turn ends, so until
+then a run takes the window last reported in the conversation by a run of the
+same agent on the same model, and the tooltip says that an earlier run
+reported it. A window is never carried across a change of agent or model, or
+from a run whose model is unknown, so a task's first run has a size alone
+until it ends. OpenCode and Kilo report no window. From 70% of the window the
+meter is amber and says **High**, and from 90% it is red and says **Nearly
+full**. After the agent has compacted the conversation it keeps the size
+without the warning, and its tooltip says so, until the next request finishes.
+Its name and tooltip say that it is the latest request and not what the window
+holds now, which no agent reports. The meter keeps one width, also while
+nothing is recorded. Below 42rem it shows the size and the share, with a
+triangle in place of **High** and a filled octagon in place of **Nearly
+full**, and the rest is in its name. Below 22.5rem, as on a 320px phone, the
+header has no meter, so the title stays readable.
+
+Where the header is one row, the meter shows what fits in the room the controls
+leave beside a title of 10rem, so it never sends the header to two rows. With
+42.5rem of that room it shows everything. From 36rem it shows the size, the
+share and the mark, and from 32.5rem the share and the mark alone, or the size
+when no window was reported. A header that takes one row leaves at least that.
+Below 32.5rem, as in one that keeps its one row while it is narrowed to 72rem,
+there is no meter.
+
+The meter reads the usage records in the events the page already holds and
+streams (`latestRequest.ts`), so it follows the run with no request of its
+own. It stays empty until the whole history has been read once, also when a
+read of it failed part-way. It does not read the Context tab's endpoint, which
+derives a running attempt's profile again on every read. The two follow the
+same rules for each agent, so a change to `context_profile.py`'s reading of
+usage also belongs in `latestRequest.ts`.
+
 ### The width of Chat
 
 Chat's transcript and its message box share one column, 48rem (768px) wide
@@ -488,6 +523,23 @@ rows.
 The message box starts at one line, grows to eight and then scrolls. The **+**
 menu and **Prompt options** open as popovers here too, the menu above its
 button and the options above the composer.
+
+Between the message box and that row, one line of chips names what is selected
+for the message besides its text (`ContextBar.tsx`). In a new task these are
+the MCP servers, SSH servers and plugins turned on, a goal typed with `/goal`,
+an environment other than the project's default, and the skills. In a
+follow-up they are the MCP servers, the SSH servers and the skills. The page
+reads a conversation's SSH servers when the **+** menu opens, so their chips
+come after that. A follow-up's `/goal` sets the goal and sends nothing else,
+so its line has the goal alone. The line shows only once something differs
+from a default message: a follow-up with the last turn's skills and no server
+has none. A server's chip turns it off, and the others open the dialog where
+they are chosen, which gives focus back to the message box. Files keep their
+own chips above the text. The line never wraps; it scrolls sideways. It gives
+no token total, because nothing has measured the message before it is sent. A
+follow-up's line ends with the size of the tool schemas in the latest
+request's run, when the request meter measured them. Its tooltip says that the
+size is estimated.
 
 On the Trajectory and Context tabs the composer is one line high, with no
 controls, until it is used. Focus, a draft, an attachment or open prompt options keep it

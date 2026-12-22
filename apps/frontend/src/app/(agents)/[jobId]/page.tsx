@@ -107,6 +107,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
         events={events}
         threadJobs={threadJobs}
         eventsLoading={loading}
+        eventsFailed={Boolean(error)}
         onReload={reload}
       />
     </>
