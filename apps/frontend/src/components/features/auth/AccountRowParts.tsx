@@ -72,7 +72,8 @@ export function AccountRow({
   initialNotice,
   form,
 }: {
-  label: string;
+  /** Left out where the section's own heading already says it. */
+  label?: string;
   /** What the account has, beside the action. */
   value?: ReactNode;
   /** A sentence under the label. */

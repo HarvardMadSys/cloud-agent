@@ -527,6 +527,10 @@ describe('account security', () => {
     vi.mocked(self.deleteOwnAccount).mockResolvedValue({ ok: true });
     const { unmount } = render(<AccountSecurity />);
     await open('Delete account');
+    // The section's heading says it; the row under it does not say it again.
+    expect(screen.getAllByText('Delete account')).toEqual([
+      screen.getByRole('heading', { name: 'Delete account' }),
+    ]);
     const button = screen.getByRole('button', { name: 'Delete my account' });
     expect(button).toBeDisabled();
     fill('Type me@example.edu to confirm', 'ME@example.edu');

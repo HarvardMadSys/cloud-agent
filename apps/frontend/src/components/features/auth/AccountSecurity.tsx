@@ -351,8 +351,8 @@ export function AccountSecurity({
       </SettingsSection>
       <SettingsSection title={t('security.dangerZone')}>
         <SettingsGroup>
+          {/* The section's heading names the row. */}
           <AccountRow
-            label={t('security.dangerZone')}
             description={
               isAdmin ? t('security.adminCannotDelete') : t('security.deleteExplanation')
             }
