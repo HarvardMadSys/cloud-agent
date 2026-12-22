@@ -159,7 +159,9 @@ def _run_turn(
     supervisor.settle_shared.return_value = {"native_session_id": "native-1"}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     monkeypatch.setattr(
-        shared_live_attempt, "_stream_shared_agent_turn", lambda **_kwargs: (0, "", [], None, None)
+        shared_live_attempt,
+        "_stream_shared_agent_turn",
+        lambda **_kwargs: shared_live_attempt._TurnOutcome(0, "", [], None, None),
     )
     if configure is not None:
         configure(manager, supervisor)
