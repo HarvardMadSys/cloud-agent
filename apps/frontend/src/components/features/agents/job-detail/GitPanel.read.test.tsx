@@ -15,7 +15,10 @@ import { GitPanel } from './GitPanel';
 
 // "No changes yet." is said only once a read of the workspace found none.
 
-vi.mock('../workspace/workspaceGitCache', () => ({ loadWorkspaceGit: vi.fn() }));
+vi.mock('../workspace/workspaceGitCache', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../workspace/workspaceGitCache')>()),
+  loadWorkspaceGit: vi.fn(),
+}));
 
 /** The host's answer when the workspace's Git output passes its bound. */
 const TOO_LARGE = new APIError(
@@ -127,6 +130,43 @@ describe('Git panel without a file to draw', () => {
     await screen.findByText('These changes are too large to preview here.');
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    expect(await screen.findByText('No changes yet.')).toBeInTheDocument();
+    expect(screen.queryByText('These changes are too large to preview here.')).toBeNull();
+  });
+});
+
+describe('Git panel for changes the status read found too large', () => {
+  const large = (revision: string) => ({
+    ...job(),
+    workspaceGitRevision: revision,
+    workspaceGitTooLarge: true,
+  });
+
+  it('says so in its first render, without asking for them', () => {
+    render(<GitPanel job={large('r1')} active />);
+
+    expect(screen.getByText('These changes are too large to preview here.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading changes…')).not.toBeInTheDocument();
+    expect(loadWorkspaceGit).not.toHaveBeenCalled();
+  });
+
+  it('asks for them on Refresh', async () => {
+    vi.mocked(loadWorkspaceGit).mockResolvedValue(EMPTY);
+    render(<GitPanel job={large('r1')} active />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    expect(await screen.findByText('No changes yet.')).toBeInTheDocument();
+    expect(loadWorkspaceGit).toHaveBeenCalledTimes(1);
+    expect(loadWorkspaceGit).toHaveBeenCalledWith(expect.anything(), { refresh: true });
+  });
+
+  it('reads them once the workspace has changed and they fit', async () => {
+    vi.mocked(loadWorkspaceGit).mockResolvedValue(EMPTY);
+    const { rerender } = render(<GitPanel job={large('r1')} active />);
+
+    rerender(<GitPanel job={{ ...job(), workspaceGitRevision: 'r2' }} active />);
 
     expect(await screen.findByText('No changes yet.')).toBeInTheDocument();
     expect(screen.queryByText('These changes are too large to preview here.')).toBeNull();

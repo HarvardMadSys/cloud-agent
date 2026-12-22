@@ -366,7 +366,14 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
         None,
         (),
     ),
-    ("GET", "/workspaces/{workspace_id}/git", "git", _ANY, None, ("base_sha", "metadata")),
+    (
+        "GET",
+        "/workspaces/{workspace_id}/git",
+        "git",
+        _ANY,
+        None,
+        ("base_sha", "metadata", "changes_limit"),
+    ),
 )
 
 

@@ -1625,20 +1625,25 @@ listed or counted as changes, and the line about the workspace says so
 ([Temporary workspaces](operations.md#temporary-workspaces)).
 
 The Git tab says there are no changes only after a read of the workspace found
-none. While its first read is on the way it says it is loading. When the
-turn's workspace cannot be read yet, as before a host takes the turn, it says
+none. While its first read is on the way it says it is loading. When the turn's
+workspace cannot be read yet, as before a host takes the turn, it says
 **Workspace not ready** and that the changes show once it is ready. The host
 returns at most 2 MiB of a Git read (the **Command output size limit** host
-setting). A larger diff, such as thousands of generated files or one very
-large file, is answered with 413, and the tab says the changes are too large
-to preview there. It offers **Open Files**, whose **Changes** list names every
-changed file, and, without a repository, points to **Download workspace**
+setting). A larger diff, such as thousands of generated files or one very large
+file, is answered with 413, and the tab says the changes are too large to
+preview there. It offers **Open Files**, whose **Changes** list names every
+changed file unless the names alone pass that limit, and, without a repository,
+points to **Download workspace**
 ([`GitReadState.tsx`](../../apps/frontend/src/components/features/agents/job-detail/GitReadState.tsx)).
-The header's **Changes** count and the Git tab's count come from the lighter
-status read, which leaves out the same ignored files as the diff. From 1,000
-files on they are rounded down to two figures with a plus, such as 2.4K+ in
-English and 2400+ in Chinese, and the **Changes** tooltip gives the exact
-count
+When the status read below already found the diff too large, the tab says so at
+once without asking for it; **Refresh** reads it. The header's **Changes**
+count and the Git tab's count come from the lighter status read, which leaves
+out the same ignored files as the diff. Until it answers, the header's badge is
+empty, and its tooltip says that the files are being counted, or that they
+could not be counted. The status read names up to 200 changed files; a longer
+**Changes** list in Files is read when it is shown. From 1,000 files on the
+counts are rounded down to two figures with a plus, such as 2.4K+ in English
+and 2400+ in Chinese, and the **Changes** tooltip gives the exact count
 ([`changeCount.ts`](../../apps/frontend/src/components/features/agents/workspace/changeCount.ts)).
 
 Git's diffs, and a turn's recorded diffs, show only the hunks. Git's header

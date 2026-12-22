@@ -556,8 +556,10 @@ with one empty commit, the same on every host
 (`77bbec2039abcd5c7663078db4f90f3c860a751a`), which becomes the job's base. Its
 `.git/info/exclude` ignores Python bytecode, `.pytest_cache`, `.mypy_cache`,
 `.ruff_cache`, `.venv` and `node_modules`, as a repository's `.gitignore`
-would, so the Git view and the changed-file counts leave them out; build
-output such as `dist/` is still listed. A
+would. The Git view and the changed-file counts apply the same rule themselves,
+so they leave these out even when the agent has replaced `.git`; a file that is
+committed or added, or that a `.gitignore` in the workspace takes back, is
+listed, and so is build output such as `dist/`. A
 request that also names `base_ref`, `base_sha` or `environment_id` is refused.
 The GitHub relay sends the agent's requests without credentials and records no
 pull request. Everything else (archive, delete, Fork, Side chat, goals, MCP,

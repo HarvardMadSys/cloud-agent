@@ -47,6 +47,7 @@ import {
 } from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
+import { changedFileCount } from '../workspace/workspaceGitMetadata';
 import { OutgoingArrival, outgoingTurnParts, type OutgoingMessageView } from './OutgoingMessage';
 import { QueueWaitNotice } from './QueueWaitNotice';
 import { OutcomeCard, StoredTurnActions, offersDownload, type OutcomeSignIn } from './RunOutcome';
@@ -381,7 +382,7 @@ export function JobTranscript({
     [],
   );
   const openStoredDiff = useCallback(() => storedTurnActions.current.openWorkspace('git'), []);
-  const workspaceChanges = job.diffFiles.length > 0;
+  const workspaceChanges = changedFileCount(job) > 0;
   const workspaceDownload = offersDownload(job);
   const threadMessages = currentTurn.messages;
   const visibleEvents = useMemo(

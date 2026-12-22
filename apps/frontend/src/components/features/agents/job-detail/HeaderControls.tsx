@@ -29,7 +29,7 @@ import { usePrepareView } from './viewPreparation';
 
 // The controls of the task header's second row. Each has a place that keeps its width whether the
 // control shows or not, so nothing in the row moves under the pointer. The to-dos' toggle and
-// Changes show from the start with a count of zero, so Chat's row has no empty place.
+// Changes show from the start, so Chat's row has no empty place.
 
 const VIEW_LABELS = {
   chat: 'jobPage.view.chat',
@@ -187,15 +187,28 @@ const CHANGES_COUNT = 'ml-1 rounded bg-gray-100 dark:bg-white/5 px-1.5 py-0.5 te
 /** The widest count of hundreds, which the place is kept for. */
 const WIDE_CHANGE_COUNT = 999;
 
+/** The count's place before there is one: as wide as a zero, which it often turns into. */
+const CHANGES_UNCOUNTED = `${CHANGES_COUNT} before:invisible before:content-['0']`;
+
 /**
- * Changes opens the workspace's Git tab. It shows from the start, with a count of zero until the
- * turn changes a file. Its place fits a count of hundreds; a wider count widens the place. Below
+ * Changes opens the workspace's Git tab. It shows from the start, with an empty badge until
+ * `count` is known. Its place fits a count of hundreds; a wider count widens the place. Below
  * 34rem its place comes with the first changed file and is as wide as its count.
  */
-export function ChangesSlot({ count, onOpen }: { count: number; onOpen: () => void }) {
+export function ChangesSlot({
+  count,
+  failed = false,
+  onOpen,
+}: {
+  count: number | undefined;
+  /** The read that would have counted the files failed. */
+  failed?: boolean;
+  onOpen: () => void;
+}) {
   const t = useT();
   const { locale } = useLocale();
-  const changes = useChangeCount(count);
+  const changes = useChangeCount(count ?? 0);
+  const known = count !== undefined;
   const sizes = [
     <span key="wide" className={`agent-conversation-changes-size ${CHANGES_BUTTON}`}>
       {t('jobPage.changes')}
@@ -207,14 +220,22 @@ export function ChangesSlot({ count, onOpen }: { count: number; onOpen: () => vo
   return (
     <HeaderSlot
       shown
-      empty={count === 0}
+      empty={!count}
       sizes={sizes}
       className="agent-conversation-changes-slot hidden sm:grid"
     >
-      <Tooltip content={changes.title}>
+      <Tooltip
+        content={
+          known ? changes.title : t(failed ? 'jobPage.changesUncounted' : 'jobPage.countingChanges')
+        }
+      >
         <button type="button" onClick={onOpen} className={CHANGES_BUTTON}>
           {t('jobPage.changes')}
-          <span className={CHANGES_COUNT}>{changes.label}</span>
+          {known ? (
+            <span className={CHANGES_COUNT}>{changes.label}</span>
+          ) : (
+            <span aria-hidden="true" className={CHANGES_UNCOUNTED} />
+          )}
         </button>
       </Tooltip>
     </HeaderSlot>

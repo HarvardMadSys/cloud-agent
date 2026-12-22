@@ -3,6 +3,7 @@
 import { useId, type ReactNode } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
+import { changedFileCount } from '../workspace/workspaceGitMetadata';
 import { useT } from '@/components/providers';
 import { siteMisconfiguredReason } from '../adapt/jobState';
 import { TurnActionRow } from '../conversation/TurnActionRow';
@@ -19,7 +20,9 @@ import type { RunRecovery } from './runRecovery';
 import { RunRecoveryActions } from './RunRecoveryActions';
 
 /** Whether a turn offers the workspace's files: a chat stopped before it ran has none. */
-export function offersDownload(job: Pick<AgentJob, 'repo' | 'sandboxId' | 'diffFiles'>): boolean {
+export function offersDownload(
+  job: Pick<AgentJob, 'repo' | 'sandboxId' | 'diffFiles' | 'workspaceChangeCount'>,
+): boolean {
   return isTemporaryWorkspace(job.repo) && workspaceStarted(job);
 }
 
@@ -116,7 +119,7 @@ function ViewChangesButton({
 }
 
 function hasRunActions(job: AgentJob): boolean {
-  return job.diffFiles.length > 0 || Boolean(turnPullRequestUrl(job)) || offersDownload(job);
+  return changedFileCount(job) > 0 || Boolean(turnPullRequestUrl(job)) || offersDownload(job);
 }
 
 /** Says that the Git view and the download show the workspace now, not as this turn left it. */
@@ -149,7 +152,7 @@ function RunActions({
   const t = useT();
   const noteId = useId();
   const prUrl = turnPullRequestUrl(job);
-  const changes = job.diffFiles.length > 0;
+  const changes = changedFileCount(job) > 0;
   const download = offersDownload(job);
   const note = laterTurn && (changes || download);
   return (
@@ -342,7 +345,7 @@ function StoppedOutcome({
       <RunGuidance job={job} laterTurn={laterTurn} />
       {recovery ? <RunRecoveryActions recovery={recovery} /> : null}
       {/* Under an earlier turn the footer's own note says it (`WorkspaceNowNote`). */}
-      {job.diffFiles.length > 0 && !laterTurn ? (
+      {changedFileCount(job) > 0 && !laterTurn ? (
         <p className="mt-2 text-xs text-secondary">{t('outcome.wholeWorkspace')}</p>
       ) : null}
     </div>

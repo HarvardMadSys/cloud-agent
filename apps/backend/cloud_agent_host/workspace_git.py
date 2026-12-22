@@ -2,13 +2,16 @@
 
 The lightweight view fingerprints names, Git object identities and filesystem metadata, so
 the browser can invalidate its on-demand full view without paying for the patch and log.
+
+Neither view is kept here. Any process in the sandbox can change a file at any time, and the walk
+that would show nothing did is what the lightweight view costs.
 """
 
 from __future__ import annotations
 
-import hashlib
 import re
 import secrets
+import shlex
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
@@ -18,13 +21,19 @@ from cloud_agent_host.manager_api.workspace_commands import (
     MAX_COMMAND_OUTPUT_BYTES,
     _run_sandbox,
 )
+from cloud_agent_shared.git.temporary_workspace import (
+    TEMPORARY_WORKSPACE_BASE_SHA,
+    TEMPORARY_WORKSPACE_IGNORES,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from cloud_agent_host.container.sandbox import SandboxBackend
 
 COMMIT_SHA = re.compile(r"^[0-9a-fA-F]{7,64}$")
+_REVISION = re.compile(r"[0-9a-f]{64}")
 
 # Git reads the member-writable repository configuration. These overrides disable every
 # configured command the read-only views do not need.
@@ -103,43 +112,127 @@ def _raw_changes(raw_text: str) -> list[dict[str, str]]:
     return changes
 
 
-def _revision_commands(target: str, separator: str) -> str:
-    """Write a content-sensitive but patch-free fingerprint transcript."""
+#: The scripts' working files, private to the reader. They go with the shell; a read stopped at its
+#: output limit is killed and leaves them, for a later read to remove.
+_SCRATCH = (
+    'find "${TMPDIR:-/tmp}" -maxdepth 1 -name "cloud-agent-git-view.*" -mmin +30 '
+    "-exec rm -rf -- {} + 2>/dev/null; "
+    'views=$(mktemp -d "${TMPDIR:-/tmp}/cloud-agent-git-view.XXXXXXXXXX") || exit 1; '
+    "trap 'rm -rf \"$views\"' EXIT; "
+)
+
+#: Print a ``status -z`` transcript's paths, or only its untracked or its other ones, and a
+#: ``diff --raw -z`` transcript's. A rename's original path is left out: a status names it after the
+#: new one, a diff before it.
+_STATUS_PATHS = "LC_ALL=C sed -z -n -E '1d; /^(R.|.R|C.|.C) /{s/^...//p; n; d}; s/^...//p'"
+_UNTRACKED_PATHS = "LC_ALL=C sed -z -n -E '1d; /^(R.|.R|C.|.C) /{n; d}; s/^\\?\\? //p'"
+_TRACKED_PATHS = (
+    "LC_ALL=C sed -z -n -E '1d; /^(R.|.R|C.|.C) /{s/^...//p; n; d}; /^\\?\\? /d; s/^...//p'"
+)
+_RAW_PATHS = "LC_ALL=C sed -z -n -E '/ [RC][0-9]*$/{n; n; p; d}; n; p'"
+
+#: ``patch_passes LIMIT``: whether the patch is known to be larger. It holds every line of a new text
+#: file, so their sizes add up to a size it cannot be smaller than. Left out are a path the base or
+#: the index also has, whose patch may be empty, and a file whose attributes make Git show something
+#: else than its text. A file is opened only once the sizes of all of them pass LIMIT, and only its
+#: first block is read. It fails when it does not know. Only a repository that lowers
+#: ``core.bigFileThreshold``, so that Git compresses text, can have a smaller patch than this says.
+_PATCH_PASSES = (
+    "sizes_pass() { xargs -0 -r stat --printf='%s\\n' -- 2>/dev/null | { sum=0; "
+    'while read -r size; do sum=$((sum + size)); [ "$sum" -le "$1" ] || exit 0; done; exit 1; }; }; '
+    "patch_passes() { "
+    f'{_UNTRACKED_PATHS} "$views/status" | LC_ALL=C sort -z > "$views/untracked"; '
+    f'{{ {_TRACKED_PATHS} "$views/status"; {_RAW_PATHS} "$views/raw"; }} | '
+    'LC_ALL=C sort -z > "$views/tracked"; '
+    'LC_ALL=C comm -z -23 "$views/untracked" "$views/tracked" > "$views/new"; '
+    'sizes_pass "$1" < "$views/new" || return 1; '
+    'git check-attr -z --stdin filter diff < "$views/new" | '
+    # Records of path, attribute, value, path, attribute, value.
+    "LC_ALL=C sed -z -n 'h; n; n; /^unspecified$/!{n; n; n; d}; "
+    "n; n; n; /^unspecified$/{g; p}' | "
+    "LC_ALL=C xargs -0 -r grep -D skip -d skip -I -l -Z -e '' -- 2>/dev/null | "
+    'sizes_pass "$1"; }; '
+)
+
+
+def _ignore_commands(target: str) -> str:
+    """Leave caches and installed packages out of a temporary workspace's views.
+
+    The workspace's own ``.git/info/exclude`` does not settle it: the agent can replace ``.git``,
+    and a workspace can be older than the rule. As ``core.excludesFile`` the rule always applies,
+    after the workspace's own ignore files, and never to a file Git tracks.
+    """
+    if target != TEMPORARY_WORKSPACE_BASE_SHA:
+        return ""
     return (
-        "git rev-parse --verify HEAD; revision_status=$?; "
-        'revision_index="${TMPDIR:-/tmp}/hyi-browser-revision-index.$$"; '
-        'rm -f "$revision_index"; '
-        f'GIT_INDEX_FILE="$revision_index" git read-tree {target}; read_tree_status=$?; '
-        '[ "$revision_status" -eq 0 ] && revision_status=$read_tree_status; '
-        f"{separator}"
-        f'GIT_INDEX_FILE="$revision_index" git --no-pager diff --raw -z '
-        f"--no-ext-diff --no-textconv --ignore-submodules=dirty --submodule=short {target} HEAD; "
-        "raw_status=$?; "
-        '[ "$revision_status" -eq 0 ] && revision_status=$raw_status; '
-        f"{separator}"
-        'GIT_INDEX_FILE="$revision_index" git ls-files -m -o --exclude-standard -z | '
-        "xargs -0 -r stat --printf='%n\\0%s\\0%y\\0%z\\0%i\\0%f\\0' -- 2>/dev/null || :; "
-        'rm -f "$revision_index"; '
+        "ignores=$(git config --type=path --get core.excludesFile) || "
+        'ignores="${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore"; '
+        f"printf '%s\\n' {shlex.join(TEMPORARY_WORKSPACE_IGNORES)} > \"$views/ignores\"; "
+        '[ -f "$ignores" ] && head -c 1048576 -- "$ignores" >> "$views/ignores"; '
+        'export "GIT_CONFIG_KEY_$GIT_CONFIG_COUNT=core.excludesFile" '
+        '"GIT_CONFIG_VALUE_$GIT_CONFIG_COUNT=$views/ignores"; '
+        "GIT_CONFIG_COUNT=$((GIT_CONFIG_COUNT + 1)); "
+    )
+
+
+def _state_commands(target: str) -> str:
+    """Read the status and the base-relative changes, and fingerprint them.
+
+    The fingerprint covers HEAD, the committed changes' object ids, and the filesystem metadata of
+    every file that the target, HEAD or the status names, so it follows content without reading any.
+    It names HEAD's and the target's files itself: the status trusts the workspace's index, where
+    the agent can mark a file it edited as unchanged.
+    """
+    return (
+        "git --no-pager status --porcelain=v1 --branch -z --untracked-files=all "
+        '--ignore-submodules=dirty > "$views/status"; overall_status=$?; '
+        'git rev-parse --verify HEAD > "$views/head" || overall_status=$?; '
+        "git --no-pager diff --raw -z --no-ext-diff --no-textconv --ignore-submodules=dirty "
+        f'--submodule=short {target} HEAD > "$views/raw" || overall_status=$?; '
+        f'{_STATUS_PATHS} "$views/status" > "$views/paths"; '
+        f'{{ cat "$views/paths"; for tree in HEAD {target}; do '
+        'git ls-tree -r -z --name-only "$tree" || echo failed > "$views/failed"; done; } | '
+        "LC_ALL=C sort -z -u | "
+        "xargs -0 -r stat --printf='%n\\0%s\\0%y\\0%z\\0%i\\0%f\\0' -- "
+        '> "$views/files" 2>/dev/null; [ ! -e "$views/failed" ] || overall_status=1; '
+        'revision=$( (cd "$views" && sha256sum status head raw files) | sha256sum); '
+    )
+
+
+def _summary_commands(separator: str, changes_limit: int | None, max_output_bytes: int) -> str:
+    """Write the branch, the count, whether the patch passes the limit, and the listed changes."""
+    changes = f'cat "$views/status"; {separator}cat "$views/raw"; '
+    large = ""
+    if changes_limit is not None:
+        changes = f'if [ "$count" -le {changes_limit} ]; then {changes}else {separator}fi; '
+        large = f"{_PATCH_PASSES}patch_passes {max_output_bytes} && echo large; "
+    return (
+        f'count=$({{ cat "$views/paths"; {_RAW_PATHS} "$views/raw"; }} | '
+        "LC_ALL=C sort -z -u | tr -cd '\\0' | wc -c); "
+        f'sed -z 1q "$views/status"; {separator}'
+        f'echo "$count"; {separator}{large}{separator}{changes}'
     )
 
 
 def _patch_commands(target: str, separator: str) -> str:
-    """Write the base-relative patch, then the recent commits."""
+    """Write the status, the base-relative patch, and the recent commits.
+
+    The patch comes from an index of its own, so Git reads every tracked file. The workspace's index
+    would spare it that, but the agent can write there that a file it edited is unchanged.
+    """
     return (
-        f"{separator}"
-        'index_path="${TMPDIR:-/tmp}/hyi-browser-index.$$"; '
-        'rm -f "$index_path"; trap \'rm -f "$index_path"\' EXIT; '
-        f'GIT_INDEX_FILE="$index_path" git read-tree {target} && '
-        "{ printf '.\\0'; GIT_INDEX_FILE=\"$index_path\" git ls-files -z --stage | "
+        f'cat "$views/status"; {separator}'
+        f'export GIT_INDEX_FILE="$views/index"; git read-tree {target} && '
+        "{ printf '.\\0'; git ls-files -z --stage | "
         "sed -z -n 's/^160000 [0-9a-f]* [0-3]\\t/:(exclude,literal)/p'; } | "
-        'GIT_INDEX_FILE="$index_path" git add -A -N --pathspec-from-file=- '
-        "--pathspec-file-nul >/dev/null 2>&1 && "
-        f'GIT_INDEX_FILE="$index_path" git --no-pager diff --no-ext-diff --no-textconv '
+        "git add -A -N --pathspec-from-file=- --pathspec-file-nul >/dev/null 2>&1 && "
+        "git --no-pager diff --no-ext-diff --no-textconv "
         "--no-color --src-prefix=a/ --dst-prefix=b/ --unified=3 "
-        f"--ignore-submodules=dirty --submodule=short --binary {target}; diff_status=$?; "
+        f"--ignore-submodules=dirty --submodule=short --binary {target} || overall_status=$?; "
+        "unset GIT_INDEX_FILE; "
         f"{separator}"
-        "git --no-pager log -20 --pretty=format:'%H%x09%h%x09%s%x09%an%x09%aI'; "
-        "log_status=$?; "
+        "git --no-pager log -20 --pretty=format:'%H%x09%h%x09%s%x09%an%x09%aI' || "
+        "overall_status=$?; "
     )
 
 
@@ -147,32 +240,26 @@ def _inspect(
     backend: SandboxBackend,
     workdir: Path | str,
     base_sha: str | None,
+    commands: Callable[[str, str], str],
     *,
-    patch: bool,
+    sections: int,
     timeout_s: float,
     max_output_bytes: int,
-) -> list[str]:
-    """The transcript's sections: status, HEAD, raw diff and file metadata, then the patch's."""
+) -> tuple[str, list[str]]:
+    """The workspace's revision, and the ``sections`` that ``commands`` write for the target."""
     if base_sha and not COMMIT_SHA.fullmatch(base_sha):
         raise HTTPException(status_code=400, detail="base SHA is not a commit hash")
     target = base_sha or "HEAD"
     # Random, so no workspace content can forge a section.
     tag = f"__HYI_{secrets.token_hex(16)}__"
     separator = f"printf '\n{tag}\n'; "
-    statuses = ["revision_status"]
-    commands = _revision_commands(target, separator)
-    if patch:
-        statuses += ["diff_status", "log_status"]
-        commands += _patch_commands(target, separator)
     script = (
         NEUTRALIZE_GIT_FILTERS
-        + "git --no-pager status --porcelain=v1 --branch -z "
-        + "--untracked-files=all --ignore-submodules=dirty; overall_status=$?; "
-        + separator
-        + commands
-        + "".join(
-            f'[ "$overall_status" -eq 0 ] && overall_status=${status}; ' for status in statuses
-        )
+        + _SCRATCH
+        + _ignore_commands(target)
+        + _state_commands(target)
+        + f"printf '%.64s' \"$revision\"; {separator}"
+        + commands(target, separator)
         + separator
         + "printf '%s\n' \"$overall_status\""
     )
@@ -184,14 +271,10 @@ def _inspect(
         timeout_s=timeout_s,
         max_output_bytes=max_output_bytes,
     )
-    *sections, git_status = stdout.split(f"\n{tag}\n")
-    if len(sections) != (6 if patch else 4) or git_status.strip() != "0":
+    revision, *shown, git_status = stdout.split(f"\n{tag}\n")
+    if len(shown) != sections or git_status.strip() != "0" or not _REVISION.fullmatch(revision):
         raise HTTPException(status_code=502, detail=stderr or "git workspace inspection failed")
-    return sections
-
-
-def _revision(sections: list[str]) -> str:
-    return hashlib.sha256("\0".join(sections[:4]).encode()).hexdigest()
+    return revision, shown
 
 
 def run_git_metadata(
@@ -199,29 +282,41 @@ def run_git_metadata(
     workdir: Path | str,
     base_sha: str | None = None,
     *,
+    changes_limit: int | None = None,
     timeout_s: float = DEFAULT_COMMAND_TIMEOUT_S,
     max_output_bytes: int = MAX_COMMAND_OUTPUT_BYTES,
 ) -> dict[str, Any]:
-    """Read branch/change names and a revision without constructing a patch."""
-    sections = _inspect(
+    """Read branch/change names and a revision without constructing a patch.
+
+    ``changes_limit`` asks for a short answer: more changes than that are counted and left out of
+    ``changes`` (``changes_omitted``), and ``too_large`` says that the full view is known not to fit
+    its output limit.
+    """
+    revision, (header, count, large, status_text, raw_text) = _inspect(
         backend,
         workdir,
         base_sha,
-        patch=False,
+        lambda _target, separator: _summary_commands(separator, changes_limit, max_output_bytes),
+        sections=5,
         timeout_s=timeout_s,
         max_output_bytes=max_output_bytes,
     )
-    branch, worktree_changes = _status_view(sections[0])
-    changes_by_path = {change["path"]: change for change in _raw_changes(sections[2])}
+    branch, _ = _status_view(header)
+    _, worktree_changes = _status_view(status_text)
+    changes_by_path = {change["path"]: change for change in _raw_changes(raw_text)}
     changes_by_path.update({change["path"]: change for change in worktree_changes})
     changes = sorted(changes_by_path.values(), key=lambda change: change["path"])
-    return {
+    view = {
         "available": True,
-        "revision": _revision(sections),
+        "revision": revision,
         "branch": branch,
         "changes": changes,
-        "change_count": len(changes),
+        "change_count": int(count),
     }
+    if changes_limit is not None:
+        view["changes_omitted"] = int(count) > changes_limit
+        view["too_large"] = bool(large)
+    return view
 
 
 def run_git(
@@ -233,27 +328,28 @@ def run_git(
     max_output_bytes: int = MAX_COMMAND_OUTPUT_BYTES,
 ) -> dict[str, Any]:
     """Read status, a revision, the base-relative patch, and recent commits."""
-    sections = _inspect(
+    revision, (status_text, patch, log) = _inspect(
         backend,
         workdir,
         base_sha,
-        patch=True,
+        _patch_commands,
+        sections=3,
         timeout_s=timeout_s,
         max_output_bytes=max_output_bytes,
     )
-    branch, changes = _status_view(sections[0])
+    branch, changes = _status_view(status_text)
     fields = ("sha", "short_sha", "subject", "author", "authored_at")
     commits = [
         dict(zip(fields, parts, strict=True))
-        for line in sections[5].splitlines()
+        for line in log.splitlines()
         if len(parts := line.split("\t", 4)) == len(fields)
     ]
     return {
         "available": True,
-        "revision": _revision(sections),
+        "revision": revision,
         "branch": branch,
         "changes": changes,
         "change_count": len(changes),
-        "patch": sections[4],
+        "patch": patch,
         "commits": commits,
     }

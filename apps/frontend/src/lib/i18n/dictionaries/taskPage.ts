@@ -231,6 +231,8 @@ export const taskPageEn = english({
   'workspaceFiles.allFiles': 'All files',
   'workspaceFiles.noFileOpen': 'No file open',
   'workspaceFiles.noChanges': 'This run changed no files.',
+  'workspaceFiles.changesFailed': 'Could not load the changed files',
+  'workspaceFiles.changesTooMany': 'Too many files changed to list them here.',
   'workspaceFiles.filePreview': 'File preview',
   'workspaceFiles.loadingFile': 'Loading file…',
   'workspaceFiles.deleted': 'This file was deleted by the run.',

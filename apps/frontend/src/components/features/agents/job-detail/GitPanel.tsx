@@ -11,7 +11,7 @@ import { DiffFileFacts } from '../workspace/DiffFileFacts';
 import { useChangeCount } from '../workspace/changeCount';
 import { diffDisplay } from '../workspace/diffDisplay';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
-import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
+import { knownTooLarge, loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { ChangedFilesStack, LineCounts } from './ChangedFilesStack';
 import {
   GitReadChip,
@@ -168,6 +168,7 @@ export function GitPanel({
     | 'workspaceGitRevision'
     | 'workspaceGitMetadataPending'
     | 'workspaceGitAvailable'
+    | 'workspaceGitTooLarge'
   >;
   active: boolean;
   onReview?: () => void;
@@ -181,9 +182,12 @@ export function GitPanel({
   const [view, setView] = useState<GitView>(views[0]);
   const gitId = useId();
   const [live, setLive] = useState<AgentGitWorkspaceApi | null>(null);
-  const [loading, setLoading] = useState(true);
+  // What the status read already says of the full one is there from the first frame.
+  const [loading, setLoading] = useState(() => !knownTooLarge(job));
   // Translated as it is shown, so a change of language does not read the workspace again.
-  const [error, setError] = useState<GitReadFailure | null>(null);
+  const [error, setError] = useState<GitReadFailure | null>(() =>
+    knownTooLarge(job) ? 'too-large' : null,
+  );
   const [refreshKey, setRefreshKey] = useState(0);
   const appliedRefresh = useRef(0);
   const gitTarget = useMemo(
@@ -192,8 +196,9 @@ export function GitPanel({
       sandboxId: job.sandboxId,
       threadId: job.threadId,
       workspaceGitRevision: job.workspaceGitRevision,
+      workspaceGitTooLarge: job.workspaceGitTooLarge,
     }),
-    [job.id, job.sandboxId, job.threadId, job.workspaceGitRevision],
+    [job.id, job.sandboxId, job.threadId, job.workspaceGitRevision, job.workspaceGitTooLarge],
   );
   useEffect(() => {
     if (!active || job.workspaceGitMetadataPending) return undefined;
@@ -214,6 +219,12 @@ export function GitPanel({
     let cancelled = false;
     const refresh = refreshKey > appliedRefresh.current;
     if (refresh) appliedRefresh.current = refreshKey;
+    if (!refresh && knownTooLarge(gitTarget)) {
+      setLive(null);
+      setLoading(false);
+      setError('too-large');
+      return undefined;
+    }
     setLoading(true);
     setError(null);
     loadWorkspaceGit(gitTarget, { refresh })

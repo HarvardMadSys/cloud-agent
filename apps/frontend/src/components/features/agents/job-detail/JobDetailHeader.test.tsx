@@ -176,6 +176,33 @@ it('rounds a count of thousands of changes, and gives the exact count as its des
   ).toHaveAccessibleDescription('2,464 个改动文件');
 });
 
+it('leaves the count empty until a read has answered, and says when it failed', () => {
+  const uncounted = { ...job, diffFiles: [] };
+  const { rerender } = render(
+    header('Fix the issue', { ...uncounted, workspaceGitMetadataPending: true }),
+  );
+
+  const changes = screen.getByRole('button', { name: 'Changes' });
+  expect(changes.textContent).toBe('Changes');
+  expect(changes).toHaveAccessibleDescription('Counting changed files…');
+
+  rerender(header('Fix the issue', { ...uncounted, workspaceGitMetadataFailed: true }));
+  expect(changes.textContent).toBe('Changes');
+  expect(changes).toHaveAccessibleDescription('Changed files could not be counted');
+
+  rerender(header('Fix the issue', uncounted));
+  expect(changes.textContent).toBe('Changes0');
+  expect(changes).toHaveAccessibleDescription('0 changed files');
+});
+
+it('gives the count of a list the read left out', () => {
+  render(header('Fix the issue', { ...job, diffFiles: [], workspaceChangeCount: 250 }));
+
+  expect(screen.getByRole('button', { name: /^Changes\s*250$/ })).toHaveAccessibleDescription(
+    '250 changed files',
+  );
+});
+
 it('gives a count under a thousand as it is', () => {
   render(header());
 

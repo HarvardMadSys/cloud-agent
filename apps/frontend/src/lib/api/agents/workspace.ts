@@ -92,6 +92,10 @@ export interface AgentGitWorkspaceMetadataApi {
   branch: string;
   changes: Array<{ code: string; path: string }>;
   change_count?: number;
+  /** More files changed than the read asked to list: `change_count` counts them. */
+  changes_omitted?: boolean;
+  /** The full view is known to be larger than the host returns. */
+  too_large?: boolean;
 }
 
 export interface AgentGitWorkspaceApi extends AgentGitWorkspaceMetadataApi {
@@ -105,7 +109,18 @@ export interface AgentGitWorkspaceApi extends AgentGitWorkspaceMetadataApi {
   }>;
 }
 
+/** The most changed files a status read lists. A longer list is read when it is shown. */
+const LISTED_CHANGES = 200;
+
+/** How many files changed, and which while they are few. */
 export async function getAgentJobGitMetadata(jobId: string): Promise<AgentGitWorkspaceMetadataApi> {
+  return requestJson(
+    `/v1/agent/jobs/${encodeURIComponent(jobId)}/git/metadata?changes_limit=${LISTED_CHANGES}`,
+  );
+}
+
+/** Every changed file, however many. */
+export async function listAgentJobGitChanges(jobId: string): Promise<AgentGitWorkspaceMetadataApi> {
   return requestJson(`/v1/agent/jobs/${encodeURIComponent(jobId)}/git/metadata`);
 }
 

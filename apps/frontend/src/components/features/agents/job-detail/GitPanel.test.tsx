@@ -16,7 +16,10 @@ import { GitPanel } from './GitPanel';
 import { chooseOption } from '@/components/ui/__tests__/select';
 
 // A recorded turn's panel reads nothing.
-vi.mock('../workspace/workspaceGitCache', () => ({ loadWorkspaceGit: vi.fn() }));
+vi.mock('../workspace/workspaceGitCache', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../workspace/workspaceGitCache')>()),
+  loadWorkspaceGit: vi.fn(),
+}));
 
 function diff(path: string, length: number): AgentDiffFile {
   return {

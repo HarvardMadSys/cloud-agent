@@ -492,8 +492,11 @@ async def test_git_metadata_uses_the_bounded_private_git_route() -> None:
         client = SandboxManagerClient("http://manager.test", "token", client=http)
         await client.git_metadata("athr_one", base_sha="a" * 40)
 
+        await client.git_metadata("athr_one", changes_limit=0)
+
     assert requests[0].url.path == "/workspaces/athr_one/git"
     assert dict(requests[0].url.params) == {"metadata": "true", "base_sha": "a" * 40}
+    assert dict(requests[1].url.params) == {"metadata": "true", "changes_limit": "0"}
 
 
 @pytest.mark.asyncio

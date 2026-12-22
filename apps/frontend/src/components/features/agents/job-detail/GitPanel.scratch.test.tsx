@@ -13,7 +13,10 @@ import { APIError } from '@/lib/utils/errors';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
 
-vi.mock('../workspace/workspaceGitCache', () => ({ loadWorkspaceGit: vi.fn() }));
+vi.mock('../workspace/workspaceGitCache', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../workspace/workspaceGitCache')>()),
+  loadWorkspaceGit: vi.fn(),
+}));
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   getAgentJobFiles: vi.fn(),

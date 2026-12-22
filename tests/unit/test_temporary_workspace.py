@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
 import subprocess
 import tarfile
 from dataclasses import replace
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock
@@ -37,6 +38,14 @@ from cloud_agent_shared.git.temporary_workspace import (
 )
 
 _TEMPORARY_JOB = replace(_JOB, repo=None, base_sha=TEMPORARY_WORKSPACE_BASE_SHA)
+
+
+_AGENT = {
+    "GIT_AUTHOR_NAME": "Agent",
+    "GIT_AUTHOR_EMAIL": "agent@example.com",
+    "GIT_COMMITTER_NAME": "Agent",
+    "GIT_COMMITTER_EMAIL": "agent@example.com",
+}
 
 
 def _git(workdir: str, *args: str, env: dict[str, str] | None = None) -> str:
@@ -108,6 +117,87 @@ def test_the_changes_leave_out_caches_and_installed_dependencies(tmp_path, monke
     assert sorted(_git(str(workspace), "ls-files", "-o", "--exclude-standard").split()) == sorted(
         written
     )
+
+
+def _older_than_the_rule(workspace: Path) -> None:
+    """A workspace started before the host wrote the rule into new ones."""
+    (workspace / ".git" / "info" / "exclude").write_text("")
+
+
+def _repository_replaced_by_the_agent(workspace: Path) -> None:
+    """``rm -rf .git && git init``; the next turn brings the base commit back, not the rule."""
+    shutil.rmtree(workspace / ".git")
+    _git(str(workspace), "init", "--quiet", "-b", "main", ".")
+    _git(str(workspace), "commit", "--quiet", "--allow-empty", "-m", "mine", env=_AGENT)
+    spare = workspace.parent / "spare"
+    spare.mkdir()
+    prepare_temporary_worktree(workdir=str(spare))
+    _git(str(workspace), "fetch", "--quiet", str(spare), "main")
+
+
+@pytest.mark.parametrize("lose", [_older_than_the_rule, _repository_replaced_by_the_agent])
+def test_the_changes_leave_them_out_where_the_exclude_file_lacks_the_rule(
+    tmp_path, monkeypatch, lose
+) -> None:
+    """The panel says caches and packages are not listed for every temporary workspace.
+
+    The rule used to be written into ``.git/info/exclude`` once, as the workspace began, and Git
+    lists a project's whole ``.venv`` wherever that file is without it.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    prepare_temporary_worktree(workdir=str(workspace))
+    lose(workspace)
+    for name in ("project/app.py", "project/.venv/lib/python3.12/site-packages/pip/main.py"):
+        (workspace / name).parent.mkdir(parents=True, exist_ok=True)
+        (workspace / name).write_text("x\n")
+    backend = ProcessBackend(acknowledged_unsafe=True)
+    assert ".venv/lib" in _git(str(workspace), "status", "--porcelain", "--untracked-files=all")
+
+    metadata = run_git_metadata(backend, workspace, TEMPORARY_WORKSPACE_BASE_SHA)
+    view = run_git(backend, workspace, TEMPORARY_WORKSPACE_BASE_SHA)
+
+    only_the_work = [{"code": "??", "path": "project/app.py"}]
+    assert metadata["changes"] == view["changes"] == only_the_work
+    assert metadata["change_count"] == 1
+    assert metadata["revision"] == view["revision"]
+    assert "site-packages" not in view["patch"]
+
+
+def test_the_rule_hides_no_tracked_file_and_yields_to_the_workspaces_own_ignores(
+    tmp_path, monkeypatch
+) -> None:
+    """A committed or added file stays listed, and so does one a ``.gitignore`` takes back."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "ignored-by-me").write_text("*.log\n")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    prepare_temporary_worktree(workdir=str(workspace))
+    _git(str(workspace), "config", "core.excludesFile", str(tmp_path / "ignored-by-me"))
+    for name in (
+        "committed/.venv/a.py",
+        "added/node_modules/b.js",
+        "kept/.venv/c.py",
+        "left-out/.venv/d.py",
+        "run.log",
+    ):
+        (workspace / name).parent.mkdir(parents=True, exist_ok=True)
+        (workspace / name).write_text("x\n")
+    _git(str(workspace), "add", "--force", "committed")
+    _git(str(workspace), "commit", "--quiet", "-m", "keep the environment", env=_AGENT)
+    _git(str(workspace), "add", "--force", "added")
+    (workspace / "kept" / ".gitignore").write_text("!.venv/\n")
+    backend = ProcessBackend(acknowledged_unsafe=True)
+
+    metadata = run_git_metadata(backend, workspace, TEMPORARY_WORKSPACE_BASE_SHA)
+
+    assert [change["path"] for change in metadata["changes"]] == [
+        "added/node_modules/b.js",
+        "committed/.venv/a.py",
+        "kept/.gitignore",
+        "kept/.venv/c.py",
+    ]
 
 
 def test_the_runner_builds_a_temporary_workspace_instead_of_cloning(monkeypatch) -> None:

@@ -8,6 +8,11 @@ export function isMissing(cause: unknown): boolean {
   return cause instanceof APIError && cause.statusCode === 404;
 }
 
+/** Whether the host stopped the read at its output limit and answered 413. */
+export function isTooLarge(cause: unknown): boolean {
+  return cause instanceof APIError && cause.statusCode === 413;
+}
+
 /**
  * A failed read of the turn on screen in words, or `null` for a turn that is not there, which no
  * retry could read.

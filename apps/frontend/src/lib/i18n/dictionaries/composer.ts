@@ -59,6 +59,8 @@ export const composerEn = {
   'jobPage.showActivity': 'Show {name}',
   'jobPage.hideActivity': 'Hide {name}',
   'jobPage.changes': 'Changes',
+  'jobPage.countingChanges': 'Counting changed files…',
+  'jobPage.changesUncounted': 'Changed files could not be counted',
   'jobPage.stop': 'Stop',
   'jobPage.stopping': 'Stopping…',
   'jobPage.stopTitle': 'Stop run (Esc)',

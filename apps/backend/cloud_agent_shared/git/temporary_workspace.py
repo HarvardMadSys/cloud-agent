@@ -18,6 +18,20 @@ TEMPORARY_WORKSPACE_BRANCH = "main"
 
 TEMPORARY_WORKSPACE_COMMIT_MESSAGE = "Start temporary workspace"
 
+#: Caches and installed dependencies, which a temporary workspace has no ``.gitignore`` to keep out
+#: of its changes. Its ``.git/info/exclude`` lists them for the agent's own Git, and the host's Git
+#: view applies them whatever that file holds. Build output such as ``dist/`` may be the work
+#: itself, so it stays listed.
+TEMPORARY_WORKSPACE_IGNORES = (
+    "__pycache__/",
+    "*.py[cod]",
+    ".pytest_cache/",
+    ".mypy_cache/",
+    ".ruff_cache/",
+    ".venv/",
+    "node_modules/",
+)
+
 _NAME = "Cloud Agent"
 _EMAIL = "cloud-agent@localhost"
 # 2026-10-14T00:00:00Z; any fixed instant would do.
