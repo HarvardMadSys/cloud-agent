@@ -107,7 +107,7 @@ export function OpeningShell({
     if (opening) opening.current.drawn = true;
   }, [opening]);
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
+    <div className="ui-opening fixed inset-0 z-50 flex flex-col bg-surface-muted">
       <ShellHeader
         className={hasList ? 'md:hidden' : ''}
         toggle={hasList ? <SidebarToggleGhost /> : null}
@@ -129,6 +129,8 @@ export function OpeningShell({
       ) : (
         <Spinner />
       )}
+      {/* Last, so that the frame shows once all of it has arrived. */}
+      <span hidden className="ui-opening-end" />
     </div>
   );
 }

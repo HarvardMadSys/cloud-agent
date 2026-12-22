@@ -745,6 +745,15 @@
   }
 
   /*
+   * The frame in the server's HTML (`OpeningShell`) shows in one paint. A browser may paint while the
+   * HTML is still arriving, and what is centred or stands at the foot of the frame would move with
+   * each part that is added after it.
+   */
+  .ui-opening:not(:has(> .ui-opening-end)) {
+    visibility: hidden;
+  }
+
+  /*
    * The same place `NewTaskFrame` gives the column (`roomOver`), before it can measure the pane: the
    * room left is shared over and under it, after 14% of the pane, at least 32px, is kept under. A
    * percentage here is of the pane less the padding over the column, so that padding's share is
