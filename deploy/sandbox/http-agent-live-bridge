@@ -1249,19 +1249,25 @@ class Bridge:
                     else frozenset()
                 )
                 admitted_ms = time.time() * 1000 - 1
+                body: dict[str, Any] = {
+                    "model": {
+                        "providerID": "freeinference",
+                        "modelID": self.model,
+                    },
+                    "parts": [{"type": "text", "text": prompt}],
+                }
+                if self.runtime == "kilo":
+                    # Kilo otherwise stops a turn whose first snapshot takes over
+                    # 10 s to ask whether to keep snapshots, and its "disable"
+                    # answer writes .kilo/kilo.json into the user's repository.
+                    body["snapshotInitialization"] = "wait"
                 try:
                     # Held through admission: a concurrent stream loss waits here
                     # and then aborts this turn.
                     self.request(
                         "POST",
                         f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/prompt_async",
-                        {
-                            "model": {
-                                "providerID": "freeinference",
-                                "modelID": self.model,
-                            },
-                            "parts": [{"type": "text", "text": prompt}],
-                        },
+                        body,
                     )
                 except Exception:
                     self._turn_id = None
