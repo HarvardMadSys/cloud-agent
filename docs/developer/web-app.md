@@ -448,7 +448,7 @@ with a square for its icon, so it does not compete with the message box's send
 button, and it stays until the run has ended.
 
 Left of the pill, the context meter shows the input size of the main agent's
-latest finished request, such as `38.8k / 200k · 19%`, and opens the Context
+latest finished request, such as `38.8K / 200K · 19%`, and opens the Context
 tab (`ContextMeter.tsx`). The window and the share show only when the agent
 reported a window. Claude Code reports its windows when a turn ends, so until
 then a run takes the window last reported in the conversation by a run of the
@@ -1206,8 +1206,8 @@ says what it counts and names the other view's number where the two differ:
 | A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
 
 Token counts are written by `formatTokens` in
-[`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): lowercase k,
-uppercase M and B, and at most one decimal (`523.3k`, `5.8M`). An estimate is
+[`metricFormat.ts`](../../apps/frontend/src/lib/metricFormat.ts): uppercase K,
+M and B, and at most one decimal (`523.3K`, `5.8M`). An estimate is
 written the same way: no number carries an approximation or lower-bound sign.
 Durations are written by `formatDuration` in the same file. The tool-call count is taken from the
 trajectory's projection. While a turn runs it is counted at most once every 15
@@ -1614,7 +1614,7 @@ parent's model and connection together, and marks the selection unavailable
 rather than switch to another source with the same model name.
 
 Under a provided model, one line gives the context size and the input and output
-prices its provider lists (*200k context · $0.30 in / $1.20 out per 1M
+prices its provider lists (*200K context · $0.30 in / $1.20 out per 1M
 tokens*). A part the provider does not list is left out, and a listed price of
 zero reads *$0.00*; prices whose unit is in doubt are left out
 ([operations](operations.md#provided-models)). While a row shows either, a note under the last row says
