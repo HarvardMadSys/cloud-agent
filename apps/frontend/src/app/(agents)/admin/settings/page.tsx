@@ -34,7 +34,12 @@ import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { SettingsSearch } from './SettingsSearchPanel';
 import { useRuntimeUpgrades } from './useRuntimeUpgrades';
 import { useRuntimeVersions } from './useRuntimeVersions';
-import { HOSTED_CATEGORIES, applicationCategoryTab, categoryTabKey } from './settingsOrganization';
+import {
+  EXPECTED_CATEGORIES,
+  HOSTED_CATEGORIES,
+  applicationCategoryTab,
+  categoryTabKey,
+} from './settingsOrganization';
 import { orderSettingsTabs } from './settingsSections';
 import { SettingsSectionHeader, SettingsSectionNav } from './SettingsSectionNav';
 import {
@@ -54,6 +59,7 @@ import { PAGE_HEAD } from '../console';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import type { NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
+import { Below } from '../outlines';
 import { accessDenied, AdminRequired } from '../shared';
 
 const OTHER_SETTINGS_TABS = [
@@ -62,6 +68,14 @@ const OTHER_SETTINGS_TABS = [
   { id: 'versions', label: 'Agent versions' },
   { id: 'admin-tokens', label: 'Admin tokens' },
 ] as const;
+
+/** The tabs an address may ask for before the settings are read. */
+const EXPECTED_TABS = new Set<string | null>([
+  null,
+  'models',
+  ...OTHER_SETTINGS_TABS.map(({ id }) => id),
+  ...EXPECTED_CATEGORIES.map(categoryTabKey),
+]);
 
 type SaveTab = 'versions' | 'sandbox';
 
@@ -108,6 +122,35 @@ function hostedCategories(settings: ApplicationSettingsState, tab: string): stri
   return [...HOSTED_CATEGORIES]
     .filter(([category, place]) => place.tab === tab && settings.groups.has(category))
     .map(([category]) => category);
+}
+
+/**
+ * The categories with a tab of their own. Until the settings are read, those every registry has
+ * stand for them. An address that asks for another waits on one Application tab, since only the
+ * answer can say what it is.
+ */
+function categoriesShown(
+  { snapshot, groups }: ApplicationSettingsState,
+  queryTab: string | null,
+): readonly string[] {
+  if (!snapshot && EXPECTED_TABS.has(queryTab)) return EXPECTED_CATEGORIES;
+  return [...groups.keys()].filter((category) => !HOSTED_CATEGORIES.has(category));
+}
+
+/** Whether a tab with its own cards shows application settings too, or will once they are read. */
+function hostsApplicationSettings(settings: ApplicationSettingsState, tab: string): boolean {
+  if (settings.snapshot) return hostedCategories(settings, tab).length > 0;
+  return [...HOSTED_CATEGORIES.values()].some((place) => place.tab === tab);
+}
+
+/** Where a tab's own cards go, while they are read. */
+function CardsLoading({ when }: { when: boolean }) {
+  if (!when) return null;
+  return (
+    <p role="status" className={NOTICE_MUTED}>
+      Loading settings…
+    </p>
+  );
 }
 
 /** The application settings a tab shows beside its own cards. */
@@ -194,9 +237,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
     onAccessDenied: fail,
     onRevealCategory: revealCategory,
   });
-  const applicationCategories = [...applicationSettings.groups.keys()].filter(
-    (category) => !HOSTED_CATEGORIES.has(category),
-  );
+  const applicationCategories = categoriesShown(applicationSettings, queryTab);
   const categoryTabs = applicationCategories.length
     ? applicationCategories.map((category) => ({ id: categoryTabKey(category), label: category }))
     : [{ id: 'application', label: 'Application' }];
@@ -223,7 +264,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   const showApplication = selectedTab === 'application' || activeCategory !== undefined;
   const selectedTabIndex = settingsTabs.findIndex(({ id }) => id === selectedTab);
   const showsApplicationSettings =
-    showApplication || hostedCategories(applicationSettings, selectedTab).length > 0;
+    showApplication || hostsApplicationSettings(applicationSettings, selectedTab);
 
   useLayoutEffect(() => {
     if (focusedTab.current && !focusedTab.current.isConnected) {
@@ -485,11 +526,6 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                 {notice.message}
               </p>
             )}
-            {showHostStatus && loading && (
-              <p role="status" className={NOTICE_MUTED}>
-                Loading settings…
-              </p>
-            )}
             {/* Keep inactive panels mounted so switching tabs preserves unsaved edits. */}
             <div
               role={applicationCategories.length ? undefined : 'tabpanel'}
@@ -515,12 +551,14 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                     {category === GITHUB_APP_CATEGORY && (
                       <GitHubAppSetupCard snapshot={applicationSettings.snapshot} />
                     )}
-                    <ApplicationSettingsCategory
-                      settings={applicationSettings}
-                      category={category}
-                      active={selectedTab === id}
-                      showHeading={false}
-                    />
+                    {applicationSettings.snapshot && (
+                      <ApplicationSettingsCategory
+                        settings={applicationSettings}
+                        category={category}
+                        active={selectedTab === id}
+                        showHeading={false}
+                      />
+                    )}
                   </div>
                 );
               })}
@@ -535,6 +573,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               hidden={selectedTab !== 'versions'}
               tabIndex={0}
             >
+              <CardsLoading when={loading} />
               {pool && (
                 <AgentVersions
                   menu={versionMenu}
@@ -565,11 +604,13 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                   }
                 />
               )}
-              <HostedApplicationSettings
-                settings={applicationSettings}
-                tab="versions"
-                selected={selectedTab === 'versions'}
-              />
+              <Below ready={!loading} className={SETTING_GROUP}>
+                <HostedApplicationSettings
+                  settings={applicationSettings}
+                  tab="versions"
+                  selected={selectedTab === 'versions'}
+                />
+              </Below>
             </div>
             <div
               role="tabpanel"
@@ -583,60 +624,64 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                 tab="sandbox"
                 selected={selectedTab === 'sandbox'}
               />
-              {pool &&
-                (definitions.length > 0 ? (
-                  <SandboxDefaults
-                    definitions={definitions}
-                    values={pool.host_settings}
-                    servers={servers}
+              <CardsLoading when={applicationSettings.loading} />
+              <Below ready={!applicationSettings.loading} className={SETTING_GROUP}>
+                <CardsLoading when={loading} />
+                {pool &&
+                  (definitions.length > 0 ? (
+                    <SandboxDefaults
+                      definitions={definitions}
+                      values={pool.host_settings}
+                      servers={servers}
+                      busy={busy}
+                      // No notice: each setting's own line says how far a saved value has reached.
+                      onSave={(changes, section) =>
+                        save(
+                          'sandbox',
+                          `defaults:${section}`,
+                          () => setAgentHostSettings(changes),
+                          setPool,
+                          null,
+                        )
+                      }
+                      onDiscard={(section) =>
+                        forgetRefusal(saveSubject('sandbox', `defaults:${section}`))
+                      }
+                    />
+                  ) : (
+                    <p className={NOTICE_MUTED}>No sandbox settings are available.</p>
+                  ))}
+                {archiveSettings && (
+                  <SandboxArchiveSettingsCard
+                    key={archiveEditorReset}
+                    settings={archiveSettings}
+                    hosts={servers.map(({ host }) => host)}
                     busy={busy}
-                    // No notice: each setting's own line says how far a saved value has reached.
-                    onSave={(changes, section) =>
+                    refusal={refusals[ARCHIVE_SAVE]?.bucket ?? null}
+                    focusEditOnMount={archiveEditorReset > 0}
+                    onSave={(update) =>
                       save(
                         'sandbox',
-                        `defaults:${section}`,
-                        () => setAgentHostSettings(changes),
-                        setPool,
-                        null,
+                        'archive',
+                        () => updateSandboxArchiveSettings(update),
+                        (next) => {
+                          setArchiveSettings(next);
+                          // A successful idempotent retry may keep the same revision, so the editor
+                          // is reset explicitly, not by a revision key.
+                          setArchiveEditorReset((current) => current + 1);
+                        },
+                        update.enabled !== archiveSettings.enabled
+                          ? update.enabled
+                            ? 'Sandbox archives enabled.'
+                            : 'Sandbox archives disabled.'
+                          : 'Sandbox archive settings saved.',
+                        (cause) => archiveBucketRefusal(cause, update),
                       )
                     }
-                    onDiscard={(section) =>
-                      forgetRefusal(saveSubject('sandbox', `defaults:${section}`))
-                    }
+                    onDiscard={() => forgetRefusal(ARCHIVE_SAVE)}
                   />
-                ) : (
-                  <p className={NOTICE_MUTED}>No sandbox settings are available.</p>
-                ))}
-              {archiveSettings && (
-                <SandboxArchiveSettingsCard
-                  key={archiveEditorReset}
-                  settings={archiveSettings}
-                  hosts={servers.map(({ host }) => host)}
-                  busy={busy}
-                  refusal={refusals[ARCHIVE_SAVE]?.bucket ?? null}
-                  focusEditOnMount={archiveEditorReset > 0}
-                  onSave={(update) =>
-                    save(
-                      'sandbox',
-                      'archive',
-                      () => updateSandboxArchiveSettings(update),
-                      (next) => {
-                        setArchiveSettings(next);
-                        // A successful idempotent retry may keep the same revision, so the editor
-                        // is reset explicitly, not by a revision key.
-                        setArchiveEditorReset((current) => current + 1);
-                      },
-                      update.enabled !== archiveSettings.enabled
-                        ? update.enabled
-                          ? 'Sandbox archives enabled.'
-                          : 'Sandbox archives disabled.'
-                        : 'Sandbox archive settings saved.',
-                      (cause) => archiveBucketRefusal(cause, update),
-                    )
-                  }
-                  onDiscard={() => forgetRefusal(ARCHIVE_SAVE)}
-                />
-              )}
+                )}
+              </Below>
             </div>
             <AdminTokensPanel selected={selectedTab === 'admin-tokens'} onAccessDenied={fail} />
             <ProvidedModelsPanel selected={selectedTab === 'models'} onAccessDenied={fail}>

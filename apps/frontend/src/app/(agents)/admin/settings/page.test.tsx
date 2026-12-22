@@ -542,7 +542,7 @@ describe('application category tabs', () => {
     const pending = deferred<AgentAdminSettings>();
     vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
     renderSettings();
-    screen.getByRole('tab', { name: 'Application' }).focus();
+    screen.getByRole('tab', { name: 'General' }).focus();
     const outside = document.body.appendChild(document.createElement('button'));
     outside.focus();
     await act(async () => pending.resolve(applicationSnapshot()));
@@ -554,9 +554,9 @@ describe('application category tabs', () => {
   it('moves focus to the first remaining category when polling removes the focused tab', async () => {
     vi.useFakeTimers();
     renderSettings();
-    await vi.waitFor(() => expect(screen.getByRole('tab', { name: 'General' })).toBeVisible());
-    selectSettingsTab('Future / category ✓');
-    const removedTab = screen.getByRole('tab', { name: 'Future / category ✓' });
+    const name = 'Future / category ✓';
+    const removedTab = await vi.waitFor(() => screen.getByRole('tab', { name }));
+    selectSettingsTab(name);
     removedTab.focus();
     const current = applicationSnapshot();
     vi.mocked(getAgentAdminSettings).mockResolvedValueOnce({

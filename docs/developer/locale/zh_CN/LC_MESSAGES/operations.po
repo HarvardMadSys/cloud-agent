@@ -476,10 +476,10 @@ msgid ""
 "The response never holds a secret. For a secret setting it says only "
 "whether it is set; for a short credential, only its name. Required setup "
 "that is missing, such as the sandbox manager credential, is not repeated "
-"here: the setup notice above every admin page names it."
+"here: the setup notice at the foot of every admin page names it."
 msgstr ""
 "响应中从不包含密钥。对密钥类设置，只说明是否已设置；对过短的凭据，只给出名称。缺少的必需配置（例如 Sandbox Manager "
-"凭据）不在这里重复：每个管理页面上方的设置提示已经列出。"
+"凭据）不在这里重复：每个管理页面底部的设置提示已经列出。"
 
 #: ../developer/operations.md:105
 msgid "Admin Settings"

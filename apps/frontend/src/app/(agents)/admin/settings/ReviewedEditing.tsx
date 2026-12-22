@@ -89,7 +89,7 @@ export function CardHeading({
  * of a long group.
  */
 export const REVIEW_BAR =
-  'sticky bottom-4 z-10 mt-4 rounded-xl border border-border bg-surface-raised py-2 pl-4 pr-2 shadow-card';
+  'sticky bottom-4 z-[26] mt-4 rounded-xl border border-border bg-surface-raised py-2 pl-4 pr-2 shadow-card';
 
 export function ReviewFooter({
   subject,

@@ -27,8 +27,11 @@ export const SECTION_HEADING = 'text-sm font-semibold leading-6 text-foreground'
 /** A line of small print under a table or a figure. */
 export const FINE_PRINT = 'text-xs leading-5 text-secondary';
 
-/** The box a wide table scrolls sideways in, so the page never does. */
-export const TABLE_SCROLL = 'overflow-x-auto';
+/**
+ * The box a wide table scrolls sideways in, so the page never does. It is positioned, so that a
+ * label for screen readers in a column out of view is cut with that column.
+ */
+export const TABLE_SCROLL = 'relative overflow-x-auto';
 
 /** A table drawn on the page: no frame, a hairline under each row. */
 export const DATA_TABLE = 'w-full border-separate border-spacing-0 text-left text-sm leading-5';
@@ -83,8 +86,8 @@ export function Meter({ share, className = 'w-14' }: { share: number; className?
   );
 }
 
-/** A strip of headline figures, divided by hairlines, with no frame. */
-export function StatStrip({ label, children }: { label: string; children: ReactNode }) {
+/** A strip of headline figures, divided by hairlines, with no frame. Its outline has no label. */
+export function StatStrip({ label, children }: { label?: string; children: ReactNode }) {
   return (
     <div className={styles.strip}>
       <dl

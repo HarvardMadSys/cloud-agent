@@ -17,6 +17,7 @@ import {
   Status,
   TABLE_SCROLL,
 } from '../console';
+import { Bone, Outlined, TableOutline } from '../outlines';
 import { timeTitle } from '../shared';
 import { SideScroll } from '../SideScroll';
 import { buttonClass, inputClass, remainingTime } from './compute-ui';
@@ -246,7 +247,33 @@ function ReleasedToggle({
   );
 }
 
+/** Where new sandboxes go and a short table, while the servers are read. */
+function ServerListOutline() {
+  return (
+    <div className="flex flex-col gap-4">
+      <Bone className="h-8 w-72 max-w-full !rounded-lg [@media(pointer:coarse)]:h-11" />
+      <TableOutline
+        className="min-w-[880px]"
+        rows={3}
+        row="h-[53px] last:h-[52px]"
+        columns={[
+          { label: 'Server', bone: 'w-44' },
+          { label: 'Status', bone: 'w-14' },
+          { label: 'Slots', bone: 'w-8', end: true },
+          { label: 'CPU', bone: 'w-20' },
+          { label: 'Memory', bone: 'w-20' },
+          { label: 'Sandboxes', bone: 'w-6', end: true },
+          { label: 'Lease', bone: 'w-16', end: true },
+          { bone: 'w-5' },
+        ]}
+      />
+    </div>
+  );
+}
+
 export default function ComputeServerList({
+  loading = false,
+  footer,
   allocations,
   inventory,
   catalog,
@@ -257,6 +284,10 @@ export default function ComputeServerList({
   placement,
   loadOf,
 }: {
+  /** A read the list is drawn from is still on its way. */
+  loading?: boolean;
+  /** What the page adds under the list. */
+  footer?: ReactNode;
   allocations: ComputeAllocation[];
   inventory: ComputeServerSnapshot | null;
   catalog: ComputeCatalog | null;
@@ -299,7 +330,13 @@ export default function ComputeServerList({
     Boolean(search || providerFilter);
 
   return (
-    <div className="flex flex-col gap-4">
+    <Outlined
+      name="admin:servers"
+      loading={loading || (!inventory && !serverGroups)}
+      label="Loading servers…"
+      outline={<ServerListOutline />}
+      className="flex flex-col gap-4"
+    >
       <ListControls placement={placement}>
         {filtered && (
           <>
@@ -322,11 +359,7 @@ export default function ComputeServerList({
           </>
         )}
       </ListControls>
-      {!inventory && !serverGroups ? (
-        <p className="border-y border-border/60 py-10 text-center text-sm text-muted">
-          Loading servers…
-        </p>
-      ) : shownAllocations.length + shownExisting.length === 0 ? (
+      {shownAllocations.length + shownExisting.length === 0 ? (
         <p className="border-y border-border/60 py-10 text-center text-sm text-secondary">
           {search || providerFilter
             ? 'No matching servers.'
@@ -395,6 +428,7 @@ export default function ComputeServerList({
         A server’s name opens its details: slot setting, capacity history, per-server sandbox
         settings, lease, access and removal.
       </p>
-    </div>
+      <div className="mt-2 empty:hidden">{footer}</div>
+    </Outlined>
   );
 }

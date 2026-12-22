@@ -52,7 +52,12 @@ export function InventoryActions({
   onAdd: () => void;
 }) {
   return (
-    <div role="group" aria-label="Server inventory actions" className={HEAD_ACTIONS}>
+    // Wide enough for the count, which is read last: the heading beside it must not wrap again.
+    <div
+      role="group"
+      aria-label="Server inventory actions"
+      className={`${HEAD_ACTIONS} min-w-[min(100%,20rem)] justify-end`}
+    >
       {/* Server setup, accounts, SSH keys and auto-scaling are all set up in one place. */}
       <Link className={buttonClass} href={CREDENTIALS_SETUP}>
         Setup

@@ -400,6 +400,14 @@ export function categoryTabKey(category: string): string {
   return !key || PAGE_TABS.has(key) ? `${key || 'other'}-category` : key;
 }
 
+/**
+ * The categories with a tab of their own that every registry has. They stand in the section list
+ * while the settings load, so it does not grow under the reader.
+ */
+export const EXPECTED_CATEGORIES: readonly string[] = CATEGORY_ORDER.filter(
+  (category) => !HOSTED_CATEGORIES.has(category),
+);
+
 export function applicationCategoryTab(category: string): string {
   return HOSTED_CATEGORIES.get(category)?.tab ?? categoryTabKey(category);
 }
