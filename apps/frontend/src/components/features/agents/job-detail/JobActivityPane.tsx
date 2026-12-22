@@ -64,7 +64,8 @@ export function useActivityPane({
   const hasTodos = onChat && tasks.length > 0;
   const hasSubagents = onChat && !wideLayout && overview.subagents.length > 0;
   const hasActivity = hasTodos || hasSubagents;
-  const has = kind === 'todos' ? hasTodos : hasSubagents;
+  // The to-dos' list opens before the turn has any, and says so.
+  const has = kind === 'todos' ? onChat : hasSubagents;
   const activityVisible = activityOpen && has && !workspaceOpen && inspector === null;
   const closeActivity = useCallback(() => {
     setActivityOpen(false);
@@ -104,6 +105,8 @@ export function useActivityPane({
     overview,
     hasActivity,
     hasTodos,
+    /** Whether the to-dos' toggle shows: on Chat, with or without to-dos. */
+    todosShown: onChat,
     hasSubagents,
     /** How many of the turn's to-dos are marked completed, and how many there are. */
     todosDone: tasks.filter((task) => task.status === 'completed').length,

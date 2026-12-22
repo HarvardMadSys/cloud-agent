@@ -2590,6 +2590,7 @@ describe('JobDetail', () => {
 
   describe('the to-dos and subagents pane', () => {
     const [WINDOW, SUBAGENTS] = [{ name: 'To-dos pane' }, { name: 'Subagents pane' }];
+    const NO_TODOS = 'The agent has not listed any to-dos in this run.';
     const open = (list: 'to-dos' | 'subagents' = 'to-dos') =>
       fireEvent.click(screen.getByRole('button', { name: `Show ${list}` }));
     function activityEvents(
@@ -2667,13 +2668,12 @@ describe('JobDetail', () => {
       expect(screen.getByRole('region', WINDOW)).toBeVisible();
       expect(screen.queryByRole('button', { name: /^(Show|Hide) subagents$/ })).toBeNull();
       view.rerender(<JobDetail job={makeJob({ events: activityEvents().slice(1) })} />);
-      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /^(Show|Hide) to-dos$/ })).toBeNull();
+      expect(screen.getByRole('region', WINDOW)).toHaveTextContent(NO_TODOS);
       open('subagents');
       expect(screen.getByRole('region', SUBAGENTS)).toBeVisible();
     });
 
-    it('omits the toggle and window when recorded activity is empty', () => {
+    it('shows the to-dos toggle at zero, and no subagents toggle, when recorded activity is empty', () => {
       const job = makeJob({
         events: [
           {
@@ -2697,21 +2697,21 @@ describe('JobDetail', () => {
       const view = render(<JobDetail job={job} />);
 
       expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole('button', { name: /^(Show|Hide) (to-dos|subagents)$/ }),
-      ).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Show to-dos' })).toHaveTextContent('0/0');
+      expect(screen.queryByRole('button', { name: /^(Show|Hide) subagents$/ })).toBeNull();
+      open();
+      expect(screen.getByRole('region', WINDOW)).toHaveTextContent(NO_TODOS);
+      fireEvent.click(screen.getByRole('button', { name: 'Hide to-dos' }));
 
       view.rerender(<JobDetail job={{ ...job, events: activityEvents() }} />);
       // Activity that arrives does not open the pane over the transcript.
       expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
       open();
       expect(screen.getByRole('region', WINDOW)).toBeVisible();
-
+      // The open pane stays when the to-dos go, with the toggle back at zero.
       view.rerender(<JobDetail job={job} />);
-      expect(screen.queryByRole('region', WINDOW)).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole('button', { name: /^(Show|Hide) (to-dos|subagents)$/ }),
-      ).not.toBeInTheDocument();
+      expect(screen.getByRole('region', WINDOW)).toHaveTextContent(NO_TODOS);
+      expect(screen.getByRole('button', { name: 'Hide to-dos' })).toHaveTextContent('0/0');
     });
 
     it('closes, reopens, and returns focus without stopping the task', () => {

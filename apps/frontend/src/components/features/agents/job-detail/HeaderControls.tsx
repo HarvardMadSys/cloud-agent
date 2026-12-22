@@ -20,7 +20,8 @@ import type { JobDetailPanels } from './useJobDetailPanels';
 // The controls of the task header's second row. Each has a place of its own
 // that keeps its width whether the control shows or not, so nothing in the row
 // moves under the pointer as the reader changes tabs or the run starts, makes
-// changes and ends.
+// changes and ends. The to-dos' toggle and Changes show from the start, with a
+// count of zero, so the row has no empty place between two controls on Chat.
 
 const VIEW_LABELS = {
   chat: 'jobPage.view.chat',
@@ -77,6 +78,12 @@ export function ViewTabs({ tab, setTab }: Pick<JobDetailPanels, 'tab' | 'setTab'
 const FOCUSABLE =
   'button:not(:disabled), a[href], input:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
+/** Whether a narrow header gives the control's place no room, so it cannot take focus. */
+function placeless(control: HTMLElement): boolean {
+  const slot = control.closest('.agent-conversation-slot');
+  return slot !== null && getComputedStyle(slot).display === 'none';
+}
+
 /**
  * The control a place hands focus to when its own goes: the nearest one after
  * it in the header that shows, else the nearest one before it.
@@ -85,7 +92,10 @@ function neighbour(place: HTMLElement): HTMLElement | undefined {
   const header = place.closest('header') ?? place.parentElement;
   if (!header) return undefined;
   const controls = [...header.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-    (control) => !place.contains(control) && !control.closest('[inert], [aria-hidden="true"]'),
+    (control) =>
+      !place.contains(control) &&
+      !control.closest('[inert], [aria-hidden="true"]') &&
+      !placeless(control),
   );
   const after = (control: HTMLElement) =>
     Boolean(place.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -120,15 +130,19 @@ function useHiddenPlace(shown: boolean) {
  * sits at the place's end and fades in or out over `--ui-duration-fast`, the
  * transition's default, with `--ui-ease`. A hidden one takes no pointer and is
  * `inert` at once (`useHiddenPlace`). A header too narrow to keep the place
- * gives a hidden control none (`agent-conversation-slot` in `globals.css`).
+ * gives none to a hidden control or an `empty` one, which is `data-shown`
+ * false for both (`agent-conversation-slot` in `globals.css`).
  */
 export function HeaderSlot({
   shown,
+  empty = false,
   sizes = [],
   className = 'grid',
   children,
 }: {
   shown: boolean;
+  /** A shown control with nothing to count yet: a narrow header gives it no place. */
+  empty?: boolean;
   /** Stand-ins for the widest the control gets, drawn invisibly. */
   sizes?: ReactNode[];
   /** How the place is displayed, and when it is kept: `grid` by default. */
@@ -139,7 +153,7 @@ export function HeaderSlot({
   return (
     <div
       ref={place}
-      data-shown={shown}
+      data-shown={shown && !empty}
       className={`agent-conversation-slot ${className} shrink-0 items-center [&>*]:col-start-1 [&>*]:row-start-1`}
     >
       {sizes.map((size, index) => (
@@ -163,38 +177,35 @@ export function HeaderSlot({
 const CHANGES_BUTTON =
   'ui-focus-ring inline-flex min-h-9 items-center whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-gray-600 dark:text-gray-400 transition-colors hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11';
 const CHANGES_COUNT = 'ml-1 rounded bg-gray-100 dark:bg-white/5 px-1.5 py-0.5 text-[12px]';
-/** A count of thousands: its rounded label ("2.4K+") is as wide as a badge's gets. */
-const WIDE_CHANGE_COUNT = 2464;
-/** The widest count of hundreds, which a narrow header keeps a place for. */
-const NARROW_CHANGE_COUNT = 999;
+/** The widest count of hundreds, which the place is kept for. */
+const WIDE_CHANGE_COUNT = 999;
 
 /**
- * Changes, once the turn has changed a file: it opens the workspace's Git tab.
- * Its place is kept from the start, as wide as a rounded count of thousands,
- * so the controls before it stay put when the first file changes and as the
- * count grows. Below 42rem the place is as wide as a count of hundreds
- * (`agent-conversation-changes-size`): beside Stop and the to-dos' and
- * subagents' toggles, a count of thousands would wrap the row. Below 640px the header has no room
- * for it, and a header below 34rem none to keep for it
- * (`agent-conversation-changes-slot`).
+ * Changes opens the workspace's Git tab. It shows from the start, with a count
+ * of zero until the turn changes a file: a kept place with nothing in it read
+ * as a hole in the row. Its place is as wide as a count of hundreds, so the
+ * controls before it stay put when the first file changes and as the count
+ * grows. A place for a rounded count of thousands ("2.4K+") left a gap before
+ * the word for every task with fewer; such a count widens the place instead.
+ * Below 640px the header has no room for it, and a header below 34rem none to
+ * keep for it before a file has changed (`agent-conversation-changes-slot`).
  */
 export function ChangesSlot({ count, onOpen }: { count: number; onOpen: () => void }) {
   const t = useT();
   const { locale } = useLocale();
   const changes = useChangeCount(count);
-  const size = (sample: number, className = '') => (
-    <span className={`${className} ${CHANGES_BUTTON}`}>
-      {t('jobPage.changes')}
-      <span className={CHANGES_COUNT}>{changeCountLabel(sample, LOCALE_HTML_LANG[locale])}</span>
-    </span>
-  );
   const sizes = [
-    size(WIDE_CHANGE_COUNT, 'agent-conversation-changes-size'),
-    size(NARROW_CHANGE_COUNT),
+    <span key="wide" className={CHANGES_BUTTON}>
+      {t('jobPage.changes')}
+      <span className={CHANGES_COUNT}>
+        {changeCountLabel(WIDE_CHANGE_COUNT, LOCALE_HTML_LANG[locale])}
+      </span>
+    </span>,
   ];
   return (
     <HeaderSlot
-      shown={count > 0}
+      shown
+      empty={count === 0}
       sizes={sizes}
       className="agent-conversation-changes-slot hidden sm:grid"
     >
@@ -323,14 +334,24 @@ export function ActivityToggle({
 }
 
 /**
- * The to-dos' toggle, on Chat once the turn has to-dos. Its place is kept for
+ * The to-dos' toggle, on Chat from the start: "0/0" until the turn has
+ * to-dos, when its list says there are none yet. Its place is kept for
  * counts of up to two digits ("88/88"), so the controls before it stay put
  * when the first to-do comes and on the other tabs. A count of three digits
  * widens the place by a few pixels, which moves nothing after it, since the
- * row keeps to its end, and can wrap a narrow row. A header below 42rem keeps
- * no place for it (`agent-conversation-list-slot` in `globals.css`).
+ * row keeps to its end, and can wrap a narrow row. A header below 42rem
+ * gives it no place until the turn has to-dos, and then puts it before Stop,
+ * so nothing after it moves (`agent-conversation-list-slot` in `globals.css`).
  */
-export function TodosSlot({ shown, children }: { shown: boolean; children: ReactNode }) {
+export function TodosSlot({
+  shown,
+  empty,
+  children,
+}: {
+  shown: boolean;
+  empty: boolean;
+  children: ReactNode;
+}) {
   const size = (
     <span className={COUNT_TOGGLE}>
       <ActivityIcon />
@@ -338,7 +359,12 @@ export function TodosSlot({ shown, children }: { shown: boolean; children: React
     </span>
   );
   return (
-    <HeaderSlot shown={shown} sizes={[size]} className="agent-conversation-list-slot grid">
+    <HeaderSlot
+      shown={shown}
+      empty={empty}
+      sizes={[size]}
+      className="agent-conversation-list-slot grid"
+    >
       {children}
     </HeaderSlot>
   );
@@ -348,7 +374,7 @@ export function TodosSlot({ shown, children }: { shown: boolean; children: React
  * The subagents' toggle, on Chat once the turn has subagents: the subagent
  * pane's beside a wide Chat, which has a border, and the list's elsewhere.
  * Its place is kept for either with a count of up to two digits, except in a
- * header below 42rem, as the to-dos' is.
+ * header below 42rem, which gives it none until the turn has subagents.
  */
 export function SubagentsSlot({ shown, children }: { shown: boolean; children: ReactNode }) {
   const size = (

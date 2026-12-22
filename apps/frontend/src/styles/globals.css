@@ -848,7 +848,7 @@
 }
 
 /* Beside the controls the title stays on one line, so the header keeps its
-   height when Changes and Stop appear. The repository name gives up its width
+   height when Stop appears. The repository name gives up its width
    before the title does. */
 .agent-conversation-header[data-rows='one'] .agent-conversation-title {
   flex-wrap: nowrap;
@@ -917,9 +917,11 @@
 /* Below this width the controls' row cannot hold every place beside the view
    tabs, and it wrapped onto a second row. Stop drops its Esc hint, which its
    tooltip still gives. Stop's place holds Stop alone, not the wider
-   Stopping…, and Changes' place a count of hundreds, not a rounded count of
-   thousands (`HeaderControls.tsx`). The to-dos' and subagents' toggles take
-   no room before the turn has to-dos or subagents. The context meter keeps its
+   Stopping… (`HeaderControls.tsx`). The to-dos' and subagents' toggles take
+   no room before the turn has to-dos or subagents: the to-dos' toggle, which
+   a wider header shows with a count of zero, is left out until then. The two
+   toggles lead the row here, before Stop, so the first to-do or subagent of
+   a run moves no control after its toggle. The context meter keeps its
    size and share, shows a mark in place of its word, and leaves the window to
    its name and tooltip. The status pill shows the time while the run is live
    and the state once it has ended, at the width of the longer of the two, but
@@ -929,14 +931,17 @@
     @apply sr-only;
   }
 
+  .agent-conversation-list-slot {
+    order: -1;
+  }
+
   .agent-conversation-list-slot[data-shown='false'] {
     display: none;
   }
 
   .agent-conversation-shortcut,
   .agent-conversation-meter-detail,
-  .agent-conversation-stopping-size,
-  .agent-conversation-changes-size {
+  .agent-conversation-stopping-size {
     display: none;
   }
 
@@ -949,10 +954,11 @@
   }
 }
 
-/* A narrow header has no room to keep for a control that is not shown
-   (`HeaderControls.tsx`): kept, its place would wrap the controls' row onto a
+/* A narrow header has no room to keep for a control that is not shown or
+   counts nothing yet (`HeaderControls.tsx`): kept, its place would wrap the controls' row onto a
    second for every task. Below 34rem, a tablet's beside the open sidebar,
-   Changes takes none before the turn has changed a file. Below 22.5rem, a
+   Changes, which a wider header shows with a count of zero, takes none
+   before the turn has changed a file. Below 22.5rem, a
    phone's narrower than 384px, neither do Chat's activity control on another
    tab nor Stop between runs, and the row wraps when Stop comes. There
    the context meter is left out, shown or not, because it would leave the

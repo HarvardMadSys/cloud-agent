@@ -112,6 +112,9 @@ const pill = (page: Page) => page.getByRole('group', { name: 'Run status', exact
 const activity = (page: Page) => page.getByRole('button', { name: /^Activity: / });
 const changes = (page: Page) => page.getByRole('button', { name: /^Changes/ });
 const stop = (page: Page) => page.getByRole('button', { name: /^Stop/ });
+const todosToggle = (page: Page) => page.getByRole('button', { name: 'Show to-dos' });
+/** Changes' place, which keeps its width as the count changes. */
+const changesPlace = (page: Page) => page.locator('.agent-conversation-changes-slot');
 const workspace = (page: Page) => page.locator('button[aria-controls="job-workspace-pane"]');
 
 async function pick(page: Page, view: string) {
@@ -146,9 +149,11 @@ test.afterEach(async ({ request }) => {
 
 // A 1680px window, where the header beside the open task list has one row; a
 // 1084px one, where it has two; an 884px one, where the header keeps no place
-// for the to-dos toggle and Changes still shows; and a phone's, without
+// for a to-dos toggle at zero and Changes still shows; and a phone's, without
 // Changes. A phone's row has no room for the to-dos toggle too, and wraps once
-// it comes, as it did before every control had its place.
+// it comes, as it did before every control had its place. Changes and, in the
+// two wider windows, the to-dos toggle show from the start with a count of
+// zero, and stay where they are when the count comes.
 for (const width of [1680, 1084, 884, 404]) {
   test(`at ${width}px every control keeps its place as the tab and the run change`, async ({
     page,
@@ -163,32 +168,52 @@ for (const width of [1680, 1084, 884, 404]) {
     const shownActivity = await place(activity(page));
     const shownWorkspace = await place(workspace(page));
     await expect(stop(page)).toHaveCount(0);
-    await expect(changes(page)).toHaveCount(0);
+    // Before the turn has changed a file or listed a to-do, Changes and the
+    // to-dos toggle show a count of zero. A header below 42rem gives a toggle
+    // at zero no place, and a phone has no Changes.
+    const wide = width >= 640;
+    const keepsTodos = width >= 1084;
+    if (wide) await expect(changes(page)).toHaveText('Changes0');
+    else await expect(changes(page)).toHaveCount(0);
+    if (keepsTodos) await expect(todosToggle(page)).toHaveText('0/0');
+    else await expect(todosToggle(page)).toHaveCount(0);
+    const zeroChanges = wide ? await place(changesPlace(page)) : null;
+    const zeroTodos = keepsTodos ? await place(todosToggle(page)) : null;
 
-    // The activity control is Chat's: the other tabs keep its place, and no tab
-    // changes width.
+    // The activity control and the to-dos toggle are Chat's: the other tabs
+    // keep their places, and no tab changes width. The Context tab reads the
+    // turn's context while it is open, which the fixture does not serve.
+    await page.route('**/thread/context**', (route) => route.fulfill({ status: 404, json: {} }));
     for (const view of ['trajectory', 'context']) {
       await pick(page, view);
       await expect(activity(page)).toHaveCount(0);
+      await expect(todosToggle(page)).toHaveCount(0);
       expect(await place(workspace(page))).toEqual(shownWorkspace);
+      if (zeroChanges) expect(await place(changesPlace(page))).toEqual(zeroChanges);
       expect(await tabs(page)).toEqual(chat);
     }
     await pick(page, 'chat');
     await expect(activity(page)).toBeVisible();
     expect(await place(activity(page))).toEqual(shownActivity);
+    if (zeroTodos) expect(await place(todosToggle(page))).toEqual(zeroTodos);
 
-    // A run that wrote its to-dos and changed a file: Stop, Changes and the
-    // to-dos toggle take the places that were kept for them. A header too
-    // narrow to keep the toggle's place has it lead the row, so nothing after
-    // it moves.
-    const wide = width >= 640;
+    // A run that wrote its to-dos and changed a file: Stop takes the place
+    // that was kept for it, and Changes and the to-dos toggle count in theirs.
+    // A header too narrow to keep the toggle's place has it lead the row, so
+    // nothing after it moves.
     await run(request, [{ code: 'M', path: 'src/app.ts' }], wide);
     await page.goto('/source');
     await expect(stop(page)).toBeVisible();
     if (wide) {
-      await expect(changes(page)).toBeVisible();
-      const todos = page.getByRole('button', { name: 'Show to-dos' });
-      expect((await box(todos)).x).toBeLessThan(shownActivity[0]);
+      await expect(changes(page)).toHaveText('Changes1');
+      expect(await place(changesPlace(page))).toEqual(zeroChanges);
+      await expect(todosToggle(page)).toHaveText('0/2');
+      expect((await box(todosToggle(page))).x).toBeLessThan(shownActivity[0]);
+      if (zeroTodos) {
+        expect(await place(todosToggle(page))).toEqual(zeroTodos);
+        // Stop, which comes and goes, is before the controls that stay.
+        expect((await box(stop(page))).x).toBeLessThan(zeroTodos[0]);
+      }
     }
     expect(await place(activity(page))).toEqual(shownActivity);
     expect(await place(workspace(page))).toEqual(shownWorkspace);
@@ -214,9 +239,9 @@ for (const width of [1680, 1084, 884, 404]) {
   });
 }
 
-// Below 42rem the header keeps no place for the to-dos toggle, so the first
+// Below 42rem the header gives a to-dos toggle at zero no place, so the first
 // to-do of a run, which comes while the reader watches, brings the toggle to
-// the start of the row, and nothing after it moves sideways. In a 700px window
+// the start of the row, before Stop, and nothing after it moves sideways. In a 700px window
 // the row has room for it. On a 404px phone it has not: the controls after the
 // view tabs wrap onto a second row, once, and keep their order and their
 // distance from the row's end.
@@ -724,7 +749,23 @@ test('Stop pressed from the keyboard keeps focus while it stops, and leaves it b
   await finish(page, request, 'cancelled');
   await expect(stop(page)).toHaveCount(0);
   // Focus moves to the control after Stop's place, not to the page.
-  await expect(workspace(page)).toBeFocused();
+  await expect(todosToggle(page)).toBeFocused();
+});
+
+// Below 42rem a to-dos toggle at zero has no place, and cannot take focus.
+test('in a narrow header focus leaves Stop for the next control that has a place', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 700, height: 685 });
+  await run(request, [], false);
+  await page.goto('/source');
+  await expect(todosToggle(page)).toHaveCount(0);
+  await stop(page).focus();
+
+  await finish(page, request);
+  await expect(stop(page)).toHaveCount(0);
+  await expect(activity(page)).toBeFocused();
 });
 
 test.describe('with forced colours', () => {

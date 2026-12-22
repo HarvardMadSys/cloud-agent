@@ -82,6 +82,8 @@ function header(
         onPresentationChange={vi.fn()}
         activity={{
           hasTodos: true,
+          // The to-dos' toggle shows on Chat, with or without to-dos.
+          todosShown: tab === 'chat',
           hasSubagents: false,
           todosDone: 0,
           todosTotal: 1,
@@ -188,11 +190,11 @@ it('gives a count under a thousand as it is', () => {
   );
 });
 
-it('keeps the places of Activity, Changes and Stop where none of them applies', () => {
+it('keeps the places of Activity, the to-dos toggle and Stop where none of them applies', () => {
   const { rerender } = render(header(undefined, { ...job, diffFiles: [] }, 'done', 'trajectory'));
 
-  // Activity is Chat's, the turn has changed nothing, and its run has ended.
-  const controls = [/^Activity/, /^Changes/, /^Stop/];
+  // Activity and the to-dos' toggle are Chat's, and the run has ended.
+  const controls = [/^Activity/, /^Show to-dos/, /^Stop/];
   for (const name of controls) {
     expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     // The control stays in its place, unseen, untouchable and unread, so the
@@ -214,6 +216,47 @@ it('keeps the places of Activity, Changes and Stop where none of them applies', 
   }
 });
 
+it('shows Changes and the to-dos toggle with a count of zero', () => {
+  const none = { activity: { hasTodos: false, todosDone: 0, todosTotal: 0 } };
+  const { rerender } = render(
+    header(undefined, { ...job, diffFiles: [] }, 'done', 'chat', false, vi.fn(), none),
+  );
+
+  const changes = screen.getByRole('button', { name: /^Changes\s*0$/ });
+  const todos = screen.getByRole('button', { name: 'Show to-dos' });
+  expect(todos).toHaveTextContent('0/0');
+  for (const control of [changes, todos]) {
+    const place = control.closest('[data-shown]')!;
+    expect(place.lastElementChild).not.toHaveAttribute('aria-hidden');
+    expect(place.lastElementChild).not.toHaveAttribute('inert');
+    expect(place.lastElementChild).toHaveClass('opacity-100');
+    // Marked as not shown, which a narrow header reads to give the place no
+    // room (`globals.css`).
+    expect(place).toHaveAttribute('data-shown', 'false');
+  }
+
+  // Changes belongs to every tab, and shows at zero on each.
+  rerender(
+    header(undefined, { ...job, diffFiles: [] }, 'done', 'trajectory', false, vi.fn(), none),
+  );
+  expect(screen.getByRole('button', { name: /^Changes\s*0$/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Show to-dos' })).not.toBeInTheDocument();
+});
+
+it('puts the controls that come and go first: subagents, Stop, to-dos, Activity, Changes, workspace', () => {
+  render(header(undefined, job, 'thinking'));
+
+  const row = screen.getByRole('button', { name: 'Stop' }).closest('[data-shown]')!.parentElement!;
+  const names = within(row)
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+  expect(names[0]).toMatch(/^Show subagents/);
+  expect(names[1]).toMatch(/^Stop/);
+  expect(names[2]).toBe('Show to-dos');
+  expect(names.at(-2)).toMatch(/^Changes/);
+  expect(names.at(-1)).toBe('Open workspace');
+});
+
 it('holds Stop’s place for the wider of Stop and Stopping…, and Changes’ for a rounded count', () => {
   render(header());
 
@@ -226,17 +269,19 @@ it('holds Stop’s place for the wider of Stop and Stopping…, and Changes’ f
   // Below 42rem, where Stop drops its Esc hint, its place holds Stop alone.
   expect(stop[1].firstElementChild).toHaveClass('agent-conversation-stopping-size');
   const changes = standIns(screen.getByRole('button', { name: /^Changes/ }));
-  expect(changes.map((standIn) => standIn.textContent)).toEqual(['Changes2.4K+', 'Changes999']);
-  // Below 42rem it holds a count of hundreds.
-  expect(changes[0].firstElementChild).toHaveClass('agent-conversation-changes-size');
+  // A count of hundreds: a place for thousands left a gap before the word.
+  expect(changes.map((standIn) => standIn.textContent)).toEqual(['Changes999']);
 });
 
 it('keeps the places of the to-dos and subagent toggles, for counts of two digits', () => {
   const none = {
-    activity: { hasTodos: false, hasSubagents: false },
+    activity: { hasTodos: false, todosShown: false, hasSubagents: false },
     subagentPane: { count: 0 },
   };
-  const { rerender } = render(header(undefined, job, 'thinking', 'chat', false, vi.fn(), none));
+  // On another tab neither toggle shows.
+  const { rerender } = render(
+    header(undefined, job, 'thinking', 'trajectory', false, vi.fn(), none),
+  );
   const places = () => [
     ...screen.getByRole('banner').querySelectorAll<HTMLElement>('.agent-conversation-list-slot'),
   ];
@@ -249,11 +294,11 @@ it('keeps the places of the to-dos and subagent toggles, for counts of two digit
   // all, and the subagent pane's toggle, which has a border.
   const standIn = (place: HTMLElement) =>
     place.querySelector(':scope > [aria-hidden="true"].invisible')!;
-  expect(places().map((place) => standIn(place).textContent)).toEqual(['88/88', '88']);
-  expect(standIn(places()[1]).firstElementChild).toHaveClass('border');
+  expect(places().map((place) => standIn(place).textContent)).toEqual(['88', '88/88']);
+  expect(standIn(places()[0]).firstElementChild).toHaveClass('border');
 
   // To-dos come, and subagents in a window too narrow for their pane: each
-  // takes its place, the to-dos' first.
+  // takes its place, the subagents' first.
   const narrow = {
     wideLayout: false,
     activity: { hasTodos: true, todosDone: 1, todosTotal: 3, hasSubagents: true, subagentCount: 4 },
@@ -265,8 +310,8 @@ it('keeps the places of the to-dos and subagent toggles, for counts of two digit
   const subagents = screen.getByRole('button', { name: 'Show subagents' });
   expect(todos).toHaveTextContent('1/3');
   expect(subagents).toHaveTextContent('4');
-  expect(places()[0]).toContainElement(todos);
-  expect(places()[1]).toContainElement(subagents);
+  expect(places()[0]).toContainElement(subagents);
+  expect(places()[1]).toContainElement(todos);
   expect(subagents).toHaveAttribute('data-activity-toggle', 'subagents');
   // Borderless, filled only while its list shows.
   expect(subagents).not.toHaveClass('border');
@@ -295,7 +340,22 @@ it('moves focus from a control as it goes to the next control that shows, not to
 
   // Focus left before the place became inert, so it never sat in a hidden one.
   expect(stop.parentElement).toHaveAttribute('inert');
-  expect(screen.getByRole('button', { name: 'Open workspace' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Show to-dos' })).toHaveFocus();
+});
+
+it('passes over a control whose place a narrow header gives no room', () => {
+  const none = { activity: { hasTodos: false, todosDone: 0, todosTotal: 0 } };
+  const { rerender } = render(header(undefined, job, 'thinking', 'chat', false, vi.fn(), none));
+  // As a header below 42rem does with an empty to-dos toggle (`globals.css`).
+  const todos = screen.getByRole('button', { name: 'Show to-dos' });
+  todos.closest<HTMLElement>('[data-shown]')!.style.display = 'none';
+  screen.getByRole('button', { name: 'Stop' }).focus();
+
+  rerender(header(undefined, job, 'done', 'chat', false, vi.fn(), none));
+
+  expect(todos).not.toHaveFocus();
+  expect(document.body).not.toHaveFocus();
+  expect(document.activeElement).toHaveAccessibleName(/^Activity/);
 });
 
 it('holds Stop while it stops, keeping its focus, and ignores it until Stop goes', () => {
@@ -314,7 +374,7 @@ it('holds Stop while it stops, keeping its focus, and ignores it until Stop goes
   expect(onStop).not.toHaveBeenCalled();
 
   rerender(header(undefined, job, 'stopped', 'chat', false, onStop));
-  expect(screen.getByRole('button', { name: 'Open workspace' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Show to-dos' })).toHaveFocus();
 });
 
 it('leaves focus the reader took elsewhere where it is when a control goes', () => {
