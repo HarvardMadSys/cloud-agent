@@ -21,6 +21,7 @@ import { AgentReadProvider } from '@/components/features/agents/AgentReadProvide
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
 import { useAuth, useT } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
+import { showsAdminSections, sidebarNavigation } from './sidebarNavigation';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { AboutProvider } from '@/components/AboutDialog';
 import { BrandMark } from '@/components/BrandMark';
@@ -220,18 +221,6 @@ function CollapsedRail({
   );
 }
 
-/**
- * Whether the admin sections replace the task list: on an admin page, for an
- * administrator. Anyone else at an admin address is told they need access,
- * beside their tasks.
- */
-function showsAdminSections(
-  pathname: string,
-  access: Parameters<typeof hasAgentPermission>[0],
-): boolean {
-  return areaOf(pathname) === 'admin' && hasAgentPermission(access, 'agent.admin');
-}
-
 /** What every drawing of the list's toggle shares. */
 type ToggleProps = {
   shortcut: ShortcutBinding | null;
@@ -405,20 +394,6 @@ function AgentsShell({
       </AgentReadProvider>
     </FirstRunProvider>
   );
-}
-
-/**
- * What stands in the task list's place: the settings navigation on a settings
- * page, the admin sections on an admin page, and nothing anywhere else. Each
- * leads back to the task the reader left.
- */
-function sidebarNavigation(
-  on: { settings: boolean; admin: boolean },
-  backHref: string,
-): { settingsNavigation?: { backHref: string }; adminNavigation?: { backHref: string } } {
-  if (on.settings) return { settingsNavigation: { backHref } };
-  if (on.admin) return { adminNavigation: { backHref } };
-  return {};
 }
 
 export default function AgentsLayout({ children }: { children: React.ReactNode }) {

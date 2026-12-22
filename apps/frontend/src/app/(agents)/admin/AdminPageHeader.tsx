@@ -10,8 +10,8 @@ export const ADMIN_PAGE = 'mx-auto w-full max-w-[1440px] px-4 py-4 sm:px-5 lg:px
 /**
  * An admin page's name, and what it is for on one line. The header keeps one
  * height whatever a page says: a description longer than its line is cut, and
- * an (i) beside it opens all of it. `details` is what a page says about itself beyond that line; the
- * (i) opens it too.
+ * an (i) beside it opens all of it. `details` is what a page says about itself
+ * beyond that line; the (i) opens it too.
  */
 export function AdminPageHeader({
   section,

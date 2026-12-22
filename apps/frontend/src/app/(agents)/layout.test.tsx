@@ -136,12 +136,10 @@ vi.mock('@/components/features/agents/sidebar/AgentsSidebar', () => ({
     collapsed,
     headerAction,
     settingsNavigation,
-    adminNavigation,
   }: {
     collapsed?: boolean;
     headerAction?: React.ReactNode;
     settingsNavigation?: { backHref: string };
-    adminNavigation?: { backHref: string };
   }) =>
     collapsed ? null : settingsNavigation ? (
       <aside id="agents-sidebar" data-testid="settings-sidebar-stub">
@@ -154,7 +152,7 @@ vi.mock('@/components/features/agents/sidebar/AgentsSidebar', () => ({
         </Link>
       </aside>
     ) : (
-      <aside id="agents-sidebar" data-testid={adminNavigation ? 'admin-stub' : 'sidebar-stub'}>
+      <aside id="agents-sidebar" data-testid="sidebar-stub">
         tasks
         {headerAction}
         <Link href="/" onClick={(event) => event.preventDefault()}>
@@ -366,9 +364,7 @@ describe('AgentsLayout sidebar collapse', () => {
       };
       const view = render(page('/job-1'));
       const listToggle = () =>
-        screen.getByRole('button', {
-          name: /^(Collapse|Expand) (task list|settings navigation|admin sections)$/,
-        });
+        screen.getByRole('button', { name: /^(Collapse|Expand) (task list|(set|adm)\w+ \w+)$/ });
       for (const route of ['/job-1', '/admin/hosts', '/settings/plugins', '/admin/users', '/']) {
         view.rerender(page(route));
         const list = document.getElementById('agents-sidebar');
@@ -991,9 +987,7 @@ describe('AgentsLayout areas', () => {
 
       renderLayout();
       fireEvent.click(
-        screen.getByRole('button', {
-          name: /^Collapse (task list|settings navigation|admin sections)$/,
-        }),
+        screen.getByRole('button', { name: /^Collapse (task list|(settings|admin) \w+)$/ }),
       );
 
       expect(screen.queryByRole('navigation', { name: 'Product navigation' })).toBeNull();
@@ -1119,15 +1113,6 @@ describe('AgentsLayout permissions', () => {
     );
     expect(screen.getByText('private workspace')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument();
-  });
-  it.each([
-    [['agent.use', 'agent.admin'], 'admin-stub', 'Collapse admin sections'],
-    [['agent.use'], 'sidebar-stub', 'Collapse task list'],
-  ])('beside an admin address, %j shows %s', (permissions, stub, toggle) => {
-    access = { allowed: true, permissions } as AgentAccessApi;
-    pathname = '/admin/users';
-    render(<AgentsLayout>page</AgentsLayout>);
-    expect(within(screen.getByTestId(stub)).getByRole('button', { name: toggle })).toBeVisible();
   });
 
   it.each([undefined, { allowed: false, permissions: [] }] as const)(
