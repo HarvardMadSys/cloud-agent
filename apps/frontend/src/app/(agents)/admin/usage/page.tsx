@@ -27,6 +27,7 @@ import {
   TOOLBAR_SELECT,
 } from '../shared';
 import {
+  dayBarClass,
   formatMetric,
   IDENTITY_LABELS,
   isPartialDay,
@@ -220,7 +221,8 @@ function UsageView({
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Usage"
-          description="Review the token usage agents reported across users, sessions, and agent turns. Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."
+          description="Review the token usage agents reported across users, sessions, and agent turns."
+          details="Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."
         />
         <AdminNavigation current="usage" />
 
@@ -414,7 +416,7 @@ function DailyChart({ days, filters }: { days: AdminUsageDay[]; filters: AdminUs
               type="button"
               aria-pressed={item.metric === metric}
               onClick={() => setMetric(item.metric)}
-              className={`rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson ${
+              className={`rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus ${
                 item.metric === metric
                   ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-800 dark:text-gray-50'
                   : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'
@@ -461,11 +463,12 @@ function DailyChart({ days, filters }: { days: AdminUsageDay[]; filters: AdminUs
                   <span className="block w-full max-w-10 border-t-2 border-dotted border-gray-400 dark:border-gray-500" />
                 ) : (
                   <span
-                    className={`block w-full max-w-10 rounded-t-sm transition-colors group-focus-visible:ring-2 group-focus-visible:ring-crimson ${
-                      index === pointed
-                        ? 'bg-gray-500 dark:bg-white/50'
-                        : 'bg-gray-300 group-hover:bg-gray-500 dark:bg-white/20 dark:group-hover:bg-white/50'
-                    } ${isPartialDay(day) ? 'opacity-60' : ''}`}
+                    data-shown={index === shown || undefined}
+                    className={`block w-full max-w-10 rounded-t-sm transition-colors group-focus-visible:ring-2 group-focus-visible:ring-focus ${dayBarClass(
+                      index === shown,
+                      isPartialDay(day),
+                      height,
+                    )}`}
                     style={{ height: `${height}%` }}
                   />
                 )}

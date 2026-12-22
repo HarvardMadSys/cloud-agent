@@ -68,6 +68,8 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.unnamedWithId': '未命名用户（{id}）',
   'adminAccounts.identityVerified': '身份已验证',
   'adminAccounts.emailUnverified': '邮箱未验证',
+  'adminAccounts.moreColumns': '显示其余的列',
+  'adminAccounts.firstColumns': '回到前面的列',
   'adminAccounts.counts': '账号数量',
   'adminAccounts.count.all': '全部',
   'adminAccounts.count.waiting': '等待中',

@@ -1,8 +1,9 @@
 'use client';
 
 // The tinted head of the People list, as HybridInference's users toolbar: the
-// quick views as pills, then the search and filters, a way back to every
-// account, and the row density. The filters live in the address bar.
+// quick views as pills with the account state beside them, then the search,
+// the application status and the order, a way back to every account, and the
+// row density. The filters live in the address bar.
 
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -16,6 +17,8 @@ import { COUNT_VIEWS, FILTERS, SORTS, STATES, translated } from './options';
 const SEARCH_DELAY_MS = 300;
 /** A filter's select: sharing the row on a phone, its own width beside the search. */
 const SELECT = 'ui-input h-8 min-w-[8.5rem] flex-1 text-[13px] sm:flex-none';
+/** The account state's select, as small as the view pills it sits beside. */
+const STATE_SELECT = 'ui-input h-[26px] min-h-0 rounded-full px-3 py-0 text-[12px] font-medium';
 /** The list's small outlined buttons: Refresh, Previous and Next. */
 export const SMALL_BUTTON =
   'ui-focus-ring h-8 rounded-md border border-border bg-surface px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50';
@@ -24,7 +27,11 @@ const DENSITIES: { value: Density; label: TranslationKey }[] = [
   { value: 'comfortable', label: 'adminAccounts.density.comfortable' },
 ];
 
-/** The quick views, each with the accounts it counts; one may be the view shown. */
+/**
+ * The quick views, each with the accounts it counts; one may be the view shown.
+ * The account state ends the row: a view sets it with the application status,
+ * and the select changes it alone, so every status and state can be combined.
+ */
 function Views({
   counts,
   filters,
@@ -74,6 +81,13 @@ function Views({
           );
         })}
       </div>
+      <Select
+        className={STATE_SELECT}
+        aria-label={t('adminAccounts.accountState')}
+        value={filters.state}
+        onValueChange={(state) => onChange((current) => ({ ...current, state }))}
+        options={translated(STATES, t)}
+      />
     </div>
   );
 }
@@ -199,13 +213,6 @@ export function Toolbar({
             value={filters.status}
             onValueChange={(status) => onChange((current) => ({ ...current, status }))}
             options={translated(FILTERS, t)}
-          />
-          <Select
-            className={SELECT}
-            aria-label={t('adminAccounts.accountState')}
-            value={filters.state}
-            onValueChange={(state) => onChange((current) => ({ ...current, state }))}
-            options={translated(STATES, t)}
           />
           <Select
             className={SELECT}

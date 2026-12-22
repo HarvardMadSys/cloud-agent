@@ -564,6 +564,75 @@ describe('admin usage page', () => {
     expect(headline('Turns').nextElementSibling).toHaveTextContent('0%');
   });
 
+  it('names the window a change is from beside it, where everyone reads it', async () => {
+    answer(usage({ summary: reporting(160_000) }), usage({ summary: reporting(40_000) }));
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const change = () => headline('Input tokens').nextElementSibling as HTMLElement;
+    await waitFor(() => expect(change()).toHaveTextContent('+300% from the previous 7 days'));
+    expect(within(change()).getByText('previous 7 days').closest('.sr-only')).toBeNull();
+  });
+
+  /** A day of the chart's fixture, covering `hours` of it, with this many input tokens. */
+  const chartDay = (date: string, input: number, hours = 24) => ({
+    date,
+    since: `${date}T00:00:00Z`,
+    until: new Date(Date.parse(`${date}T00:00:00Z`) + hours * 3_600_000).toISOString(),
+    usage: reporting(input, { run_count: 1 }),
+  });
+  /** A day's bar in the chart, found by the start of its name. */
+  const bar = (name: RegExp) =>
+    within(screen.getByRole('region', { name: 'Input tokens by day' })).getByRole('link', { name })
+      .firstElementChild as HTMLElement;
+
+  it('draws each day in a legible ink, and the day read out above the chart in its own', async () => {
+    answer(
+      usage({ days: [chartDay('2026-09-03', 40_000), chartDay('2026-09-04', 20_000, 9)] }),
+      usage(),
+    );
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const chart = screen.getByRole('region', { name: 'Input tokens by day' });
+    const shown = () =>
+      within(chart)
+        .getAllByRole('link')
+        .filter((link) => link.firstElementChild?.hasAttribute('data-shown'))
+        .map((link) => link.getAttribute('aria-label'));
+    // The latest day is read out until another is pointed at. It is only part
+    // of a day so far, so it is outlined in its ink.
+    expect(bar(/^Sep 4 \(part of the day\)/)).toHaveClass('outline-2', 'outline-foreground');
+    expect(shown()).toEqual([expect.stringMatching(/^Sep 4/)]);
+    expect(bar(/^Sep 3/)).toHaveClass('bg-muted');
+    fireEvent.mouseEnter(within(chart).getByRole('link', { name: /^Sep 3/ }));
+    expect(shown()).toEqual([expect.stringMatching(/^Sep 3/)]);
+    expect(bar(/^Sep 3/)).toHaveClass('bg-foreground');
+    expect(bar(/^Sep 4/)).toHaveClass('outline-2', 'outline-muted');
+  });
+
+  it('draws no bar for a part of a day without tokens, and a bar for one with a few', async () => {
+    answer(
+      usage({
+        days: [
+          // The window starts late on Sep 2 and ends early on Sep 4.
+          { ...chartDay('2026-09-02', 500, 24), since: '2026-09-02T20:00:00Z' },
+          chartDay('2026-09-03', 1_000_000),
+          chartDay('2026-09-04', 0, 9),
+        ],
+      }),
+      usage(),
+    );
+    render(<AdminUsagePageComponent />);
+    await loaded();
+    const empty = bar(/^Sep 4 \(part of the day\)/);
+    expect(empty.style.height).toBe('0%');
+    expect(empty.className).not.toMatch(/(?:^|\s)(?:bg|outline|border)-(?:muted|foreground)/);
+    // A few tokens still draw the smallest bar, its outline inside its edge.
+    const few = bar(/^Sep 2 \(part of the day\)/);
+    expect(few.style.height).toBe('2%');
+    expect(few).toHaveClass('outline-2', '-outline-offset-2', 'outline-muted');
+    expect(few.className).not.toMatch(/(?:^|\s)border/);
+  });
+
   it('estimates what provided models cost, and says it is an estimate of those alone', async () => {
     const cost = (microusd: number, before: number): AdminUsageProvidedCost => ({
       first_day: '2026-09-03',

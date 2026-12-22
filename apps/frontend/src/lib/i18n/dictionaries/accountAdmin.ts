@@ -68,6 +68,8 @@ export const accountAdminEn = {
   'adminAccounts.unnamedWithId': 'Unnamed user ({id})',
   'adminAccounts.identityVerified': 'Identity verified',
   'adminAccounts.emailUnverified': 'Email unverified',
+  'adminAccounts.moreColumns': 'Show the remaining columns',
+  'adminAccounts.firstColumns': 'Back to the first columns',
   'adminAccounts.counts': 'Account counts',
   'adminAccounts.count.all': 'All',
   'adminAccounts.count.waiting': 'Waiting',

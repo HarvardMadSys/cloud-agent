@@ -502,7 +502,8 @@ function SettingsView() {
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Settings"
-          description="Configure the workspace, its integrations, and the servers its agents run on. Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models and the GitHub App are saved when you add or change them."
+          description="Configure the workspace, its integrations, and the servers its agents run on."
+          details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models and the GitHub App are saved when you add or change them."
         />
         <AdminNavigation current="settings" />
         {/* Search comes first on narrow screens; on wide ones it heads the content. */}

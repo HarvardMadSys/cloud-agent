@@ -6,6 +6,8 @@ import * as api from '@/lib/api/accounts';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { APIError } from '@/lib/utils/errors';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { accountAdminEn } from '@/lib/i18n/dictionaries/accountAdmin';
+import { COUNT_VIEWS, FILTERS, STATES } from './options';
 import AccountsPage from './page';
 const auth = vi.hoisted(() => ({
   state: { user: { id: 'admin' } },
@@ -357,6 +359,80 @@ describe('the people table', () => {
     await act(() => vi.advanceTimersByTimeAsync(400));
     expect(window.location.search).toBe('');
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+  });
+});
+
+/** Every application status with every account state, as the address names them. */
+const COMBINATIONS = FILTERS.flatMap((status) =>
+  STATES.map((state) => [status.value, state.value] as const),
+);
+const statusName = (value: string) =>
+  accountAdminEn[FILTERS.find((option) => option.value === value)!.label];
+const stateName = (value: string) =>
+  accountAdminEn[STATES.find((option) => option.value === value)!.label];
+
+describe('filtering by application status and account state', () => {
+  it.each(COMBINATIONS)(
+    'opens status "%s" with state "%s" from an address, on those accounts, as chosen',
+    async (status, state) => {
+      const query = new URLSearchParams({
+        ...(status && { status }),
+        ...(state && { state }),
+      }).toString();
+      window.history.replaceState(null, '', `/admin/users${query && `?${query}`}`);
+      render(<AccountsPage />);
+      await waitFor(() =>
+        expect(api.listAccounts).toHaveBeenCalledWith(
+          status,
+          0,
+          expect.any(AbortSignal),
+          expect.objectContaining({ accountStatus: state }),
+        ),
+      );
+      expect(window.location.search).toBe(query && `?${query}`);
+      expect(screen.getByRole('combobox', { name: 'Application status' })).toHaveTextContent(
+        statusName(status),
+      );
+      expect(screen.getByRole('combobox', { name: 'Account state' })).toHaveTextContent(
+        stateName(state),
+      );
+      // A view is marked only when it is exactly what is applied.
+      const view = COUNT_VIEWS.find((item) => item.status === status && item.state === state);
+      const counts = screen.getByRole('group', { name: 'Account counts' });
+      expect(
+        within(counts)
+          .queryAllByRole('button', { pressed: true })
+          .map((button) => button.textContent),
+      ).toEqual(view ? [accountAdminEn[view.label as keyof typeof accountAdminEn]] : []);
+    },
+  );
+
+  it('reaches every status with every state from its two controls, each leaving the other', async () => {
+    render(<AccountsPage />);
+    const status = await screen.findByRole('combobox', { name: 'Application status' });
+    const state = screen.getByRole('combobox', { name: 'Account state' });
+    for (const [chosenStatus, chosenState] of COMBINATIONS) {
+      chooseOption(status, statusName(chosenStatus));
+      chooseOption(state, stateName(chosenState));
+      await waitFor(() =>
+        expect(api.listAccounts).toHaveBeenLastCalledWith(
+          chosenStatus,
+          0,
+          expect.any(AbortSignal),
+          expect.objectContaining({ accountStatus: chosenState }),
+        ),
+      );
+      expect(status).toHaveTextContent(statusName(chosenStatus));
+      expect(state).toHaveTextContent(stateName(chosenState));
+    }
+  });
+
+  it('keeps the account state in the row of views', async () => {
+    render(<AccountsPage />);
+    const counts = await screen.findByRole('group', { name: 'Account counts' });
+    expect(counts.parentElement).toContainElement(
+      screen.getByRole('combobox', { name: 'Account state' }),
+    );
   });
 });
 describe('rows', () => {

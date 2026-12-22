@@ -202,6 +202,104 @@ test("an account's page lists what it connected, without widening the page", asy
   expect(overflow.workspace).toBeLessThanOrEqual(0);
 });
 
+test.describe('beside the task list at 1,084px', () => {
+  test.use({ viewport: { width: 1084, height: 685 } });
+
+  /** The header text the scroll button covers where the card shows it, which should be none. */
+  const covered = (page: Page) =>
+    page.evaluate(() => {
+      const button = document
+        .querySelector('[data-testid="columns-strip"] button')!
+        .getBoundingClientRect();
+      const card = document.querySelector('table')!.parentElement!.getBoundingClientRect();
+      const hits: string[] = [];
+      for (const cell of document.querySelectorAll('thead th')) {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        for (const text of range.getClientRects()) {
+          const left = Math.max(text.left, card.left);
+          const right = Math.min(text.right, card.right);
+          const across = left < button.right && right > button.left && right > left;
+          if (across && text.top < button.bottom && text.bottom > button.top) {
+            hits.push(cell.textContent ?? '');
+          }
+        }
+      }
+      return hits;
+    });
+
+  test('the columns past the card are faded at its edge, and a button beside the header scrolls to them', async ({
+    page,
+  }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/users');
+    const scroller = page.locator('table').locator('..');
+    const joined = page.getByRole('columnheader', { name: 'Joined' });
+    await expect(joined).toBeAttached();
+    const inView = async () => {
+      const card = (await scroller.boundingBox())!;
+      const header = (await joined.boundingBox())!;
+      // A pixel of slack for the fractions of one a layout leaves.
+      return header.x + header.width <= card.x + card.width + 1;
+    };
+    expect(await inView()).toBe(false);
+    const fade = page.getByTestId('more-columns-fade');
+    await expect(fade).toBeVisible();
+    // The button's strip carries the header row on: as tall, and level with it.
+    const head = (await page.locator('thead').boundingBox())!;
+    const strip = (await page.getByTestId('columns-strip').boundingBox())!;
+    expect(Math.abs(strip.y - head.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(strip.height - head.height)).toBeLessThanOrEqual(1);
+    expect(await covered(page)).toEqual([]);
+
+    // Halfway, headers pass the end of the card, and none goes under the button.
+    await scroller.evaluate((element) => {
+      element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2;
+    });
+    expect(await covered(page)).toEqual([]);
+
+    await page.getByRole('button', { name: 'Show the remaining columns' }).click();
+    await expect.poll(inView).toBe(true);
+    await expect(fade).toBeHidden();
+    expect(await covered(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Back to the first columns' }).click();
+    await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(0);
+    await expect(fade).toBeVisible();
+  });
+
+  test('the account state sits in the row of views, and combines with any status', async ({
+    page,
+  }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/users');
+    const views = page.getByRole('group', { name: 'Account counts' });
+    const state = page.getByRole('combobox', { name: 'Account state' });
+    await expect(state).toHaveText('Any state');
+    // On the same line as the views, inside the card.
+    const first = (await views.getByRole('button').first().boundingBox())!;
+    const box = (await state.boundingBox())!;
+    expect(Math.abs(box.y + box.height / 2 - (first.y + first.height / 2))).toBeLessThanOrEqual(1);
+    // The table's scroller with the button's strip beside it spans the card.
+    const card = (await page.locator('table').locator('xpath=../../..').boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
+
+    await views.getByRole('button', { name: /^Approved/ }).click();
+    await state.click();
+    await page.getByRole('option', { name: 'Suspended' }).click();
+    await expect(page).toHaveURL(/\/admin\/users\?status=approved&state=suspended$/);
+    await expect(state).toHaveText('Suspended');
+    await expect(views.getByRole('button', { pressed: true })).toHaveCount(0);
+
+    // An address from before keeps what it asked for.
+    await page.goto('/admin/users?status=revoked');
+    await expect(page.getByRole('combobox', { name: 'Application status' })).toHaveText(
+      'Access withdrawn',
+    );
+    await expect(state).toHaveText('Any state');
+    await expect(views.getByRole('button', { pressed: true })).toHaveCount(0);
+  });
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 

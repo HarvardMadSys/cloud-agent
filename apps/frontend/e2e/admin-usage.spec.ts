@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { type Page } from '@playwright/test';
 import { expect, test } from './network-change';
-import { asUsageAdministrator, USAGE_USERS } from './adminUsageFixtures';
+import { asUsageAdministrator, routeAdminUsage, USAGE_USERS } from './adminUsageFixtures';
 
 // The admin Usage page in the production build: an account's status beside
 // its usage, the provided models' estimated cost, a change from a near-zero
@@ -119,6 +119,44 @@ test.describe('beside the task list at 1,100px', () => {
         name: 'Download models as CSV',
       }),
     ).toBeVisible();
+  });
+
+  test('a part of a day is outlined inside its bar: none without tokens, a short bar with a few', async ({
+    page,
+  }) => {
+    await routeAdminUsage(page, (answer, previous) => {
+      if (previous) return;
+      const first = answer.days[0];
+      const last = answer.days[answer.days.length - 1];
+      // The window starts late on its first day and ends early on its last.
+      first.since = new Date(Date.parse(first.since) + 20 * 3_600_000).toISOString();
+      first.usage.totals.tokens_in = 500;
+      last.until = new Date(Date.parse(last.since) + 9 * 3_600_000).toISOString();
+      last.usage.totals.tokens_in = 0;
+    });
+    await page.goto('/admin/usage');
+    const days = page.getByRole('region', { name: 'Input tokens by day' }).getByRole('link');
+    await expect(days.first()).toHaveAccessibleName(/\(part of the day\)/);
+    await expect(days.last()).toHaveAccessibleName(/\(part of the day\)/);
+    const drawn = (day: typeof days) =>
+      day.locator('span').evaluate((bar) => {
+        const style = getComputedStyle(bar);
+        return {
+          height: bar.getBoundingClientRect().height,
+          room: bar.parentElement!.getBoundingClientRect().height,
+          outline: style.outlineStyle,
+          fill: style.backgroundColor,
+        };
+      });
+    const none = await drawn(days.last());
+    expect(none.height).toBe(0);
+    expect(none.outline).toBe('none');
+    expect(none.fill).toBe('rgba(0, 0, 0, 0)');
+    // The smallest bar, 2% of the chart, its outline adding nothing to it.
+    const few = await drawn(days.first());
+    expect(few.outline).toBe('solid');
+    expect(few.height).toBeGreaterThan(2);
+    expect(Math.abs(few.height - few.room * 0.02)).toBeLessThanOrEqual(0.5);
   });
 });
 
