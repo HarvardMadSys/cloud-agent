@@ -375,6 +375,24 @@ it('gives up the room of Stopping… once Stop has faded', () => {
   }
 });
 
+it('keeps saying Stopping… for as long as a late fade still runs', async () => {
+  vi.useFakeTimers();
+  let end = () => {};
+  const finished = new Promise<void>((resolve) => (end = resolve));
+  try {
+    const { rerender } = render(header(undefined, job, 'stopping', 'chat', true));
+    const stop = screen.getByRole('button', { name: 'Stopping…' });
+    stop.parentElement!.getAnimations = () => [{ finished } as unknown as Animation];
+    rerender(header(undefined, job, 'stopped', 'chat', false));
+    await act(() => vi.advanceTimersByTimeAsync(2 * UI_DURATION_ENTER_MS));
+    expect(stop).toHaveTextContent('Stopping…');
+    await act(async () => end());
+    expect(stop).not.toHaveTextContent('Stopping…');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('keeps saying Stopping… while Stop fades, and says Stop for the next run', () => {
   const { container, rerender } = render(header(undefined, job, 'stopping', 'chat', true));
   const stop = screen.getByRole('button', { name: 'Stopping…' });

@@ -248,11 +248,23 @@ export function StopSlot({
   const [said, setSaid] = useState(stopping);
   if (live && said !== stopping) setSaid(stopping);
   const held = live ? stopping : said;
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (live || !said) return undefined;
-    // Longer than the fade.
-    const faded = setTimeout(() => setSaid(false), UI_DURATION_ENTER_MS);
-    return () => clearTimeout(faded);
+    let shownAgain = false;
+    const forget = () => {
+      if (!shownAgain) setSaid(false);
+    };
+    // Longer than the fade, unless a busy page was late to draw the frame that started it.
+    const timer = setTimeout(() => {
+      const fades = button.current?.parentElement?.getAnimations?.() ?? [];
+      if (fades.length === 0) forget();
+      else void Promise.allSettled(fades.map((fade) => fade.finished)).then(forget);
+    }, UI_DURATION_ENTER_MS);
+    return () => {
+      shownAgain = true;
+      clearTimeout(timer);
+    };
   }, [live, said]);
   const sizes = [
     <span key="stop" className={STOP_BUTTON}>
@@ -266,6 +278,7 @@ export function StopSlot({
     <HeaderSlot shown={live} sizes={sizes}>
       {/* Held while it stops, not disabled: a browser takes focus from a disabled control. */}
       <button
+        ref={button}
         type="button"
         onClick={held ? undefined : onStop}
         aria-disabled={held || undefined}
