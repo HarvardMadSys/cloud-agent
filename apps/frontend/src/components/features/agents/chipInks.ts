@@ -11,7 +11,8 @@
  * read. Its dark tint is the 400 at 20%: slate's 500 at 15% hardly shows on
  * the dark grey surfaces.
  *
- * Each entry is written out in full so that Tailwind finds its classes.
+ * Each entry is written out in full so that Tailwind finds its classes, and
+ * so that the ink test reads each ink beside its own tint.
  */
 export const CHIP = {
   sky: 'bg-sky-500/15 text-sky-800 dark:text-sky-300',
@@ -21,4 +22,19 @@ export const CHIP = {
   emerald: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300',
   teal: 'bg-teal-500/15 text-teal-800 dark:text-teal-300',
   slate: 'bg-slate-500/15 text-slate-800 dark:bg-slate-400/20 dark:text-slate-300',
+} as const;
+
+/**
+ * A chip's ink without its tint, for a figure in a chip's hue drawn on a
+ * surface, such as the command summary's total time and background count:
+ * one hue, one shade. The same ink as `CHIP`'s entry, as the test checks.
+ */
+export const CHIP_INK = {
+  sky: 'text-sky-800 dark:text-sky-300',
+  amber: 'text-amber-800 dark:text-amber-300',
+  violet: 'text-violet-800 dark:text-violet-300',
+  pink: 'text-pink-800 dark:text-pink-300',
+  emerald: 'text-emerald-800 dark:text-emerald-300',
+  teal: 'text-teal-800 dark:text-teal-300',
+  slate: 'text-slate-800 dark:text-slate-300',
 } as const;

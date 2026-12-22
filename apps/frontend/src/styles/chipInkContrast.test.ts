@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHIP } from '@/components/features/agents/chipInks';
+import { CHIP, CHIP_INK } from '@/components/features/agents/chipInks';
 import { inkExpressions, inksUnderAA, splitClass } from './colorTestSupport';
 
 /**
@@ -72,11 +72,14 @@ describe('inks on a tint', () => {
   it('keeps every chip on one rule, at AA on every surface', () => {
     for (const [hue, chip] of Object.entries(CHIP)) {
       const classes = chip.split(' ');
-      expect(classes, hue).toEqual(
-        expect.arrayContaining([`bg-${hue}-500/15`, `text-${hue}-800`, `dark:text-${hue}-300`]),
-      );
+      const ink = CHIP_INK[hue as keyof typeof CHIP_INK];
+      expect(ink.split(' '), hue).toEqual([`text-${hue}-800`, `dark:text-${hue}-300`]);
+      expect(classes, hue).toEqual(expect.arrayContaining([`bg-${hue}-500/15`, ...ink.split(' ')]));
       expect(underAA(classes), hue).toEqual([]);
     }
+    expect(Object.keys(CHIP_INK)).toEqual(Object.keys(CHIP));
+    // Slate's dark tint is its 400 at 20%: its 500 at 15% hardly shows on a dark ground.
+    expect(CHIP.slate.split(' ')).toContain('dark:bg-slate-400/20');
   });
 
   it('finds the chips that fell short before', () => {
@@ -114,16 +117,22 @@ describe('inks on a tint', () => {
  * unsettled operations and its capped-scan note (2.8:1 to 3.2:1), and the
  * command list's rose-600 failed figure, failed mark and load error (4.43:1
  * on the muted tile, 4.13:1 on a hovered row). They now take the warning and
- * error tokens. The rest of the app's amber and rose text is not read here
+ * error tokens. The rest of the app's amber and rose text is not held to AA
  * yet: many class expressions elsewhere, the admin pages' among them, still
- * fall short, and are left to a change of their own.
+ * fall short, and are left to a change of their own. Their number is held to
+ * `STATUS_ELSEWHERE`, a maximum that only goes down, so a new one fails.
  */
 const STATUS_INK = /^text-((?:(?:amber|yellow|orange|rose)-\d+|status-[a-z]+)(?:\/.+)?)$/;
 /** The Context view's sections, where status words are read. */
 const CONTEXT = 'components/features/agents/context/';
+/**
+ * How many class expressions outside the Context view set a status ink under
+ * AA. It only goes down: lower it when a change fixes some, and never raise it.
+ */
+const STATUS_ELSEWHERE = 75;
 
-describe('status words in the Context view', () => {
-  it('reads every status ink at AA on the grounds it is set on, in both themes', () => {
+describe('status words', () => {
+  it('reads every status ink in the Context view at AA on the grounds it is set on, in both themes', () => {
     const context = inkExpressions(STATUS_INK).filter(({ where }) => where.startsWith(CONTEXT));
     // The file activity's and the commands' status words, and the dashboard's.
     expect(context.length).toBeGreaterThan(8);
@@ -134,7 +143,21 @@ describe('status words in the Context view', () => {
     ).toEqual([]);
   });
 
-  it('finds the status words that fell short before', () => {
+  it('lets no more status inks outside the Context view fall under AA', () => {
+    const under = new Set(
+      inkExpressions(STATUS_INK)
+        .filter(
+          ({ where, classes }) =>
+            !where.startsWith(CONTEXT) && inksUnderAA(classes, STATUS_INK).length,
+        )
+        .map(({ where }) => where),
+    );
+    // An empty set means a broken walk: much amber text elsewhere falls short today.
+    expect(under.size).toBeGreaterThan(0);
+    expect(under.size).toBeLessThanOrEqual(STATUS_ELSEWHERE);
+  });
+
+  it('finds the status words in the Context view that fell short before', () => {
     const at = (classes: string) => inksUnderAA(classes.split(' '), STATUS_INK);
     expect(at('text-amber-600 dark:text-amber-400')).toEqual([
       'light: text-amber-600 on surface, 3.19:1',

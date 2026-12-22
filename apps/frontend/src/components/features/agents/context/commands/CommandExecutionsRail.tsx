@@ -8,6 +8,7 @@
 import { useLocale } from '@/components/providers';
 import type { ThreadCommandsApi } from '@/lib/api/agents';
 import { formatShare } from '@/components/features/settings/usagePresent';
+import { CHIP_INK } from '@/components/features/agents/chipInks';
 import { clip, durationLabel } from './commandsPresent';
 import { ForkParentLink } from '../../fork/ForkParent';
 
@@ -86,9 +87,9 @@ function Fact({
     tone === 'danger'
       ? 'text-status-error'
       : tone === 'time'
-        ? 'text-sky-700 dark:text-sky-300'
+        ? CHIP_INK.sky
         : tone === 'background'
-          ? 'text-teal-700 dark:text-teal-300'
+          ? CHIP_INK.teal
           : 'text-foreground';
   return (
     <div className="min-w-0 rounded-md bg-surface-muted px-1.5 py-1" title={title}>
