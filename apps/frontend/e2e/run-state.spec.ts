@@ -135,7 +135,7 @@ test.describe('in a 1084px window', () => {
       { id: 7, event_type: 'job_finished', state: 'succeeded', published_pr_url: null },
     ]);
     await expect(pill(page)).toHaveText(/^Done·1m \d+s$/);
-    await expect(transcript(page).getByText('Agent finished', { exact: true })).toBeVisible();
+    await expect(page.getByText('Agent finished', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('status', { name: 'Agent status' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0);
     await expect(sidebarIcon(page)).toHaveAccessibleName(/^Done/);

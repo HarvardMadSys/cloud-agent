@@ -775,8 +775,8 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   is hidden while a setup row says the same. From there to the agent's first
   output it names two steps, described below. From the agent's closing
   `result` record until the job ends it reads **Finishing…**, and after Stop
-  **Stopping…**. Outside the **Detailed** view, which lists every record, the
-  **Agent finished** row stays hidden until the job ends. Its timer counts from the recorded start of the named call or of the
+  **Stopping…**. Only the **Detailed** view, which lists every record, shows
+  the **Agent finished** row. The line's timer counts from the recorded start of the named call or of the
   step it names, during setup from the run's start, and
   otherwise from when the page first showed the line. While a Codex command
   runs, the line shows the last three lines of the command's output in a box
