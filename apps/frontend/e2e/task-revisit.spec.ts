@@ -386,10 +386,12 @@ test('moving down the list reads nothing; resting reads one task, and the open n
 }) => {
   await write(request);
   await configure(request, { changesLive: true });
+  const api = recordApi(page);
   await page.goto('/source');
   await shows(page, 'source');
-  const api = recordApi(page);
-  await expect.poll(() => api).toContain('GET /api/v1/agent/jobs/source?include_resources=false');
+  // The page's own read, and the one after the change stream's first word, which may come first.
+  const read = 'GET /api/v1/agent/jobs/source?include_resources=false';
+  await expect.poll(() => api.filter((line) => line === read).length).toBeGreaterThan(1);
   const reads = () => api.filter((line) => line.includes('/jobs/other')).sort();
 
   const bounds = (await row(page, 'other').boundingBox())!;
