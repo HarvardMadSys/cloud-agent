@@ -1256,6 +1256,8 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
             "expected_deployment_sha": "deployment-under-test",
             "max_running_turns_per_user": 4,
             "running_turn_exceptions": True,
+            # The setting starts off.
+            "personal_machines": False,
             "claim_attestation": {
                 "sandbox_runtime": "io.containerd.kata.v2",
                 "sandbox_image_digest": None,
