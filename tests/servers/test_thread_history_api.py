@@ -80,3 +80,24 @@ async def test_a_copied_conversation_names_where_it_came_from(client, store):
         "thread_id": original["thread_id"],
         "title": original["title"],
     }
+
+
+@pytest.mark.parametrize("source", ["athr_source", None])
+async def test_a_listed_conversation_names_the_one_it_was_copied_from(
+    client, store, monkeypatch, source
+):
+    job = await store.get_job(await _create_job(client))
+    row = {
+        "job": job,
+        "title": "Copy",
+        "archived": False,
+        "last_activity_at": job["updated_at"],
+        "forked_from_thread_id": source,
+    }
+    page = AsyncMock(return_value={"conversations": [row], "next_cursor": None})
+    monkeypatch.setattr(store, "list_conversations", page, raising=False)
+
+    response = await client.get("/v1/agent/conversations")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["conversations"][0]["forked_from_thread_id"] == source
