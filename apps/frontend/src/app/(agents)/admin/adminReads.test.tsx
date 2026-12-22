@@ -16,7 +16,14 @@ import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 
 import { AdminNavigation } from './AdminNavigation';
-import { ADMIN_QUEUE_REFRESH_MS, ADMIN_SETTINGS_REFRESH_MS, settingsChanged } from './adminReads';
+import {
+  ADMIN_QUEUE_REFRESH_MS,
+  ADMIN_READ_LIMIT_MS,
+  ADMIN_SETTINGS_REFRESH_MS,
+  ADMIN_UNANSWERED_CHANGE_MS,
+  adminSettingsQuery,
+  settingsChanged,
+} from './adminReads';
 import AdminLayout from './layout';
 import ApplicationSettings from './settings/ApplicationSettings';
 import { applicationSnapshot } from './settings/settingsTestFixtures';
@@ -159,6 +166,18 @@ describe('the reads every admin page shares', () => {
     expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument();
   });
 
+  it('gives up a read that never ends, and reads again in its turn', async () => {
+    vi.useFakeTimers();
+    readQueue.mockReturnValueOnce(new Promise(() => {}));
+    render(admin(overview));
+    await pass(ADMIN_READ_LIMIT_MS);
+    expect(readQueue).toHaveBeenCalledOnce();
+    expect(readQueue.mock.calls[0][0]?.aborted).toBe(true);
+    await pass(ADMIN_QUEUE_REFRESH_MS);
+    expect(readQueue).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/1 turn waiting/)).toBeVisible();
+  });
+
   it('empties both when the account may no longer administer', async () => {
     const { rerender } = render(admin(overview));
     await setupNotice();
@@ -230,6 +249,45 @@ describe('the settings editor beside them', () => {
     expect(saveSettings).not.toHaveBeenCalled();
   });
 
+  it('applies no review of an older answer while its own read fails', async () => {
+    const { rerender } = render(admin(overview));
+    await setupNotice();
+    readSettings.mockRejectedValue(new APIError('INTERNAL_ERROR', 'Settings unavailable', 503));
+    rerender(admin(settingsPage));
+    const retry = await screen.findByRole('button', { name: 'Retry application settings' });
+
+    const review = editName('New name');
+    expect(review.getByRole('button', { name: 'Apply changes' })).toBeDisabled();
+    expect(review.getByRole('alert')).toHaveTextContent('could not be read');
+    fireEvent.click(review.getByRole('button', { name: 'Back to editing' }));
+
+    readSettings.mockResolvedValue(settings('Sign-in'));
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Review/ }));
+    const apply = within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply changes' });
+    expect(apply).toBeEnabled();
+  });
+
+  it('reads again when a change made elsewhere drops its own read', async () => {
+    const { rerender } = render(admin(overview));
+    await setupNotice();
+    readSettings.mockReturnValue(new Promise(() => {}));
+    rerender(admin(settingsPage));
+    const review = editName('New name');
+    const after = deferred<AgentAdminSettings>();
+    readSettings.mockReturnValue(after.promise);
+    // As when a pgAdmin setup ends that its page has left.
+    await act(async () => settingsChanged('admin-a'));
+    expect(review.getByRole('button', { name: 'Apply changes' })).toBeDisabled();
+
+    await act(async () => after.resolve(settings('Sign-in')));
+    await waitFor(() =>
+      expect(review.getByRole('button', { name: 'Apply changes' })).toBeEnabled(),
+    );
+    expect(readSettings).toHaveBeenCalledTimes(3);
+  });
+
   it('shares a save at once, and no read from before it lands after it', async () => {
     const { rerender } = render(admin(settingsPage));
     await screen.findByText('Cloud Agent');
@@ -246,19 +304,81 @@ describe('the settings editor beside them', () => {
     expect(readSettings).toHaveBeenCalledTimes(2);
   });
 
-  it('reads again on the next page after a save whose outcome it does not know', async () => {
-    const { rerender } = render(admin(settingsPage));
-    await screen.findByText('Cloud Agent');
-    saveSettings.mockReturnValue(new Promise(() => {}));
-    fireEvent.click(editName('New name').getByRole('button', { name: 'Apply changes' }));
-    readSettings.mockResolvedValue(settings(null, { revision: 2 }));
+  it.each(['left its page', 'lost its connection'])(
+    'reads again later after a save that %s, whose outcome it does not know',
+    async (ending) => {
+      vi.useFakeTimers();
+      const { rerender } = render(admin(settingsPage));
+      await settle();
+      const save = deferred<AgentAdminSettings>();
+      saveSettings.mockImplementation((_changes, _revision, signal) => {
+        signal?.addEventListener('abort', () => save.reject(signal.reason));
+        return save.promise;
+      });
+      fireEvent.click(editName('New name').getByRole('button', { name: 'Apply changes' }));
+      await settle();
 
-    rerender(admin(users));
-    expect(saveSettings.mock.calls[0][2]?.aborted).toBe(true);
-    await waitFor(() => expect(readSettings).toHaveBeenCalledTimes(2));
+      // The server is still saving, so the read of the next page returns the values from before.
+      const left = ending === 'left its page';
+      if (left) rerender(admin(users));
+      else await act(async () => save.reject(new APIError('NETWORK_ERROR', 'Connection lost')));
+      await settle();
+      expect(saveSettings.mock.calls[0][2]?.aborted).toBe(left);
+      const reads = left ? 2 : 1;
+      expect(readSettings).toHaveBeenCalledTimes(reads);
+      expect(screen.getByText(/Administrator setup required/)).toBeVisible();
+
+      readSettings.mockResolvedValue(settings(null, { revision: 2 }));
+      await pass(ADMIN_UNANSWERED_CHANGE_MS);
+      expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument();
+      expect(readSettings).toHaveBeenCalledTimes(reads + 1);
+    },
+  );
+
+  it('does not keep a read answered during a save that then fails', async () => {
+    render(admin(settingsPage));
+    await screen.findByText('Cloud Agent');
+    const save = deferred<AgentAdminSettings>();
+    saveSettings.mockReturnValue(save.promise);
+    fireEvent.click(editName('New name').getByRole('button', { name: 'Apply changes' }));
+    const query = adminSettingsQuery('admin-a');
+    await act(async () => {
+      await appQueryClient.query({ ...query, staleTime: 0 });
+    });
+    expect(appQueryClient.getQueryState(query.queryKey)?.isInvalidated).toBe(false);
+
+    readSettings.mockResolvedValue(settings(null, { revision: 2 }));
+    await act(async () => save.reject(new APIError('INTERNAL_ERROR', 'Not saved', 500)));
     await waitFor(() =>
       expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument(),
     );
+  });
+
+  it('keeps nothing of a save that ends after its session did', async () => {
+    render(admin(settingsPage));
+    await screen.findByText('Cloud Agent');
+    const save = deferred<AgentAdminSettings>();
+    saveSettings.mockReturnValue(save.promise);
+    fireEvent.click(editName('New name').getByRole('button', { name: 'Apply changes' }));
+    cleanup();
+    clearAccountResources();
+    await act(async () => save.resolve(settings(null, { revision: 2 })));
+    expect(appQueryClient.getQueryCache().getAll()).toEqual([]);
+  });
+
+  it('empties both answers when a save is refused', async () => {
+    const { rerender } = render(admin(settingsPage));
+    await screen.findByText('Cloud Agent');
+    expect(await screen.findByText(/Sign-in/)).toBeVisible();
+    saveSettings.mockRejectedValue(new APIError('FORBIDDEN', 'Admins only', 403));
+    fireEvent.click(editName('New name').getByRole('button', { name: 'Apply changes' }));
+    expect(await screen.findByText('Admin access required.')).toBeVisible();
+
+    readSettings.mockReturnValue(new Promise(() => {}));
+    readQueue.mockReturnValue(new Promise(() => {}));
+    rerender(admin(users));
+    expect(screen.queryByText(/Administrator setup required/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/1 turn waiting/)).not.toBeInTheDocument();
   });
 
   it('keeps what a recovery token read out of the shared answers', async () => {

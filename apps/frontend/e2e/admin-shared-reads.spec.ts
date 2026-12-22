@@ -33,9 +33,12 @@ const settings = (revision: number, name: string, missing: string[]) => ({
 /** Every settings and queue read, in order, and what a settings read is answered with. */
 let reads: string[] = [];
 let answerSettings: (route: Route) => Promise<void>;
+/** When a save is answered. */
+let saving: Promise<void>;
 
 test.beforeEach(async ({ page }) => {
   reads = [];
+  saving = Promise.resolve();
   answerSettings = (route) => route.fulfill({ json: settings(1, 'Cloud Agent', ['Sign-in']) });
   await page.route('**/api/admin/**', (route) =>
     route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
@@ -63,6 +66,7 @@ test.beforeEach(async ({ page }) => {
     const { settings: changes } = route.request().postDataJSON() as {
       settings: Record<string, string>;
     };
+    await saving;
     return route.fulfill({ json: settings(2, changes['site.app_name'], []) });
   });
 });
@@ -126,4 +130,28 @@ test('Settings opens on the shared answer, and a read that lands keeps the edit'
   await expect(queueNotice(page)).toBeVisible();
   await expect(setupNotice(page)).toHaveCount(0);
   expect(reads.filter((read) => read === 'settings')).toHaveLength(before);
+});
+
+test('a save the page was left during shows once the server has made it', async ({ page }) => {
+  await page.goto('/admin');
+  await expect(setupNotice(page)).toBeVisible();
+  await open(page, 'Settings');
+  await page.getByRole('button', { name: 'Edit Branding settings' }).click();
+  await page.getByRole('textbox', { name: 'Application name' }).fill('Team Agent');
+  await page.getByRole('button', { name: 'Review Branding changes' }).click();
+  saving = new Promise(() => {});
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply changes' }).click();
+  await expect(page.getByRole('button', { name: 'Applying…' })).toBeVisible();
+
+  // The review covers the page, so it is left as the browser's Back button leaves it.
+  const before = reads.filter((read) => read === 'settings').length;
+  const dropped = page.waitForEvent('requestfailed', (request) => request.method() === 'PUT');
+  await page.evaluate(() => window.history.back());
+  await dropped;
+  await expect(page).toHaveURL(/\/admin$/);
+  // This read still returns the settings from before the save.
+  await expect.poll(() => reads.filter((read) => read === 'settings').length).toBe(before + 1);
+  await expect(setupNotice(page)).toBeVisible();
+  answerSettings = (route) => route.fulfill({ json: settings(2, 'Team Agent', []) });
+  await expect(setupNotice(page)).toHaveCount(0, { timeout: 15_000 });
 });

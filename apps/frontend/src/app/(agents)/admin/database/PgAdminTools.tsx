@@ -4,7 +4,7 @@ import { ExternalIcon } from '@/components/features/settings/icons';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { getDatabaseTools, setupPgAdmin, type DatabaseTools } from '@/lib/api/adminDatabase';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
-import { settingsChanged } from '../adminReads';
+import { settingsChanged, settingsChangeFailed } from '../adminReads';
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { accessDenied } from '../shared';
 
@@ -166,11 +166,15 @@ function SetupForm({
     setError(null);
     try {
       const next = await setupPgAdmin(email, password, controller.signal);
+      // The server saves pgAdmin's address in the settings.
+      settingsChanged(account);
       if (controller.signal.aborted) return;
       setPassword('');
       setConfirmation('');
       onCreated(next);
     } catch (cause: unknown) {
+      // It saves the address before the steps that can fail.
+      settingsChangeFailed(account, controller.signal, cause);
       if (controller.signal.aborted) return;
       if (accessDenied(cause)) {
         onDenied();
@@ -180,8 +184,6 @@ function SetupForm({
         setError(getErrorMessage(cause));
       }
     } finally {
-      // The server saves pgAdmin's address in the settings, even when what follows fails.
-      settingsChanged(account);
       if (request.current === controller) request.current = null;
       if (!controller.signal.aborted) setCreating(false);
     }

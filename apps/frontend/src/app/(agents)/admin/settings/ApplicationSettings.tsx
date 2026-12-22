@@ -12,7 +12,7 @@ import {
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
-import { adminSettingsQuery, saveAdminSettings } from '../adminReads';
+import { adminSettingsQuery, readAdminSettings, saveAdminSettings } from '../adminReads';
 import { AdvancedSettings, usePendingEditors } from '../SettingsSection';
 import { accessDenied } from '../shared';
 import { ApplicationSettingGroup } from './ApplicationSettingGroup';
@@ -56,8 +56,10 @@ export function useApplicationSettings({
   );
   // `load` does every read: the shared answer shows at once, and opening the editor reads again.
   const { data: snapshot = null } = useQuery({ ...settingsQuery, enabled: false }, client);
-  // Until this editor's own first read is answered or has failed.
   const [loading, setLoading] = useState(true);
+  // Whether a read made for this editor has answered. Until then the values shown may be old ones
+  // that another page read, and no review of them is applied.
+  const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
   // Only a failed read is the page's to show, with Retry. A refused save is its group's, beside the
@@ -93,8 +95,9 @@ export function useApplicationSettings({
     const controller = new AbortController();
     request.current = controller;
     try {
-      await client.query({ ...settingsQuery, staleTime: 0 });
+      await readAdminSettings(client, account, controller.signal, recoveryToken);
       if (controller.signal.aborted) return;
+      setConfirmed(true);
       setLoadError(null);
     } catch (cause) {
       // The session ended, and the page goes with it.
@@ -106,7 +109,7 @@ export function useApplicationSettings({
         setLoading(false);
       }
     }
-  }, [revokedBy, client, settingsQuery]);
+  }, [revokedBy, client, account, recoveryToken, settingsQuery]);
 
   useEffect(() => {
     if (denied) return;
@@ -241,6 +244,7 @@ export function useApplicationSettings({
 
   return {
     snapshot,
+    confirmed,
     loading,
     busy,
     denied,

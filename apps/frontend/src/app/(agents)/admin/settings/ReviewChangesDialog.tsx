@@ -53,7 +53,7 @@ export function ReviewChangesDialog({
   returnFocus: RefObject<HTMLElement>;
   title?: string;
   description: string;
-  /** Why the review can no longer be applied: what it shows as current has changed since. */
+  /** Why the review cannot be applied: what it shows as current has changed, or may have. */
   stale?: string | null;
   refusal?: string | null;
   reset?: boolean;

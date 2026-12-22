@@ -17,7 +17,7 @@ import {
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { adminSettingsQuery, settingsChanged } from '../../adminReads';
+import { readAdminSettings, settingsChanged } from '../../adminReads';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
 import { DETAIL_COLUMN, PAGE_STACK, Section } from '../../console';
 import { BUTTON } from '../../shared';
@@ -63,10 +63,9 @@ function CreateForm() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let left = false;
+    const controller = new AbortController();
     // Read again, not taken as another page read them: they say whether an App is replaced.
-    appQueryClient
-      .query({ ...adminSettingsQuery(account), staleTime: 0 })
+    readAdminSettings(appQueryClient, account, controller.signal)
       .then((snapshot) => {
         const text = (key: string) => String(snapshot.values[key] ?? '').trim();
         const next = {
@@ -78,11 +77,9 @@ function CreateForm() {
         setName((value) => value || next.defaultName);
       })
       .catch((cause: unknown) => {
-        if (!left) setError(getErrorMessage(cause));
+        if (!controller.signal.aborted) setError(getErrorMessage(cause));
       });
-    return () => {
-      left = true;
-    };
+    return () => controller.abort();
   }, [account]);
 
   const submit = async (event: FormEvent) => {

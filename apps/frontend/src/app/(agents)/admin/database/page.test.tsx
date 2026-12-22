@@ -13,7 +13,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { APIError } from '@/lib/utils/errors';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 
@@ -33,6 +33,9 @@ import {
   queryDatabase,
   type DatabaseQueryResult,
 } from '@/lib/api/adminDatabase';
+import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import { appQueryClient } from '@/lib/query/appQueryClient';
+import { ADMIN_UNANSWERED_CHANGE_MS, adminSettingsQuery, forgetAdminReads } from '../adminReads';
 import AdminDatabasePage from './page';
 
 const load = vi.mocked(getDatabaseTools);
@@ -443,5 +446,31 @@ describe('Admin Database', () => {
     fillSetup();
     view.unmount();
     expect(setup.mock.calls[0][2]?.aborted).toBe(true);
+  });
+
+  it('has the shared settings read again after the server had time to end a setup left', async () => {
+    load.mockResolvedValue(waiting);
+    setup.mockImplementationOnce(
+      (_email, _password, signal) =>
+        new Promise((_, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason));
+        }),
+    );
+    const view = render(<AdminDatabasePage />);
+    await screen.findByLabelText('Administrator email');
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+      forgetAdminReads();
+    });
+    fillSetup();
+    view.unmount();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    // Read while the server was still at work, so perhaps from before it saved the address.
+    const { queryKey } = adminSettingsQuery(undefined);
+    appQueryClient.setQueryData(queryKey, { revision: 1 } as AgentAdminSettings);
+    expect(appQueryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
+    await act(async () => vi.advanceTimersByTimeAsync(ADMIN_UNANSWERED_CHANGE_MS));
+    expect(appQueryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
   });
 });
