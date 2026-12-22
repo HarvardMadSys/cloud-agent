@@ -38,18 +38,44 @@ function cutNode(node: CutNode, source: string, end: number): CutNode | null {
     const children = cutNodes(node.children, source, end);
     return children.length > 0 ? { ...node, children } : null;
   }
-  const value = cutValue(node, source.slice(from, end));
+  const value = cutValue(node, source.slice(from, to), end - from);
   if (value === undefined) return node;
   // An empty code block is still a box; any other node without text shows nothing.
   return value === '' && node.type !== 'code' ? null : { ...node, value };
 }
 
-/** The part of a node's own text that `source`, the start of its Markdown, holds. */
-function cutValue({ type, value = '' }: CutNode, source: string): string | undefined {
-  if (type === 'text') return value.slice(0, source.length);
-  if (type === 'inlineCode') return value.slice(0, source.length - 1); // Less its backtick.
+const REFERENCE = /&(?:#\d{1,7}|#x[\da-f]{1,6}|[a-z][\da-z]{1,31});/iy;
+
+/**
+ * How much of `value` the first `end` characters of its Markdown `source` write. The Markdown can
+ * be longer: by the backslash of `\*`, by a reference such as `&amp;`, or by the `>` or the indent
+ * in front of a continued line.
+ */
+function written(value: string, source: string, end: number): number {
+  let at = 0;
+  for (let index = 0; index < end && at < value.length; index += 1) {
+    REFERENCE.lastIndex = index;
+    const reference = REFERENCE.exec(source)?.[0];
+    if (reference !== undefined && !value.startsWith(reference, at)) {
+      at += value.codePointAt(at)! > 0xffff ? 2 : 1;
+      index += reference.length - 1;
+    } else if (source[index] === value[at]) {
+      at += 1;
+    }
+  }
+  return at;
+}
+
+/** The part of a node's own text that the first `end` characters of its `source` write. */
+function cutValue({ type, value = '' }: CutNode, source: string, end: number): string | undefined {
+  if (type === 'text') return value.slice(0, written(value, source, end));
+  if (type === 'inlineCode') {
+    const fence = source.search(/[^`]/);
+    return value.slice(0, written(value, source.slice(fence), end - fence));
+  }
   if (type === 'code') {
-    const begun = source.split('\n').length - (/^(?:`{3}|~{3})/.test(source) ? 1 : 0);
+    const open = /^(?:`{3}|~{3})/.test(source) ? 1 : 0;
+    const begun = source.slice(0, end).split('\n').length - open;
     return value.split('\n').slice(0, Math.max(1, begun)).join('\n');
   }
   // A table's row, an image, a break or raw HTML is drawn whole.
@@ -66,7 +92,8 @@ export function revealedBlocks(
   for (const block of blocks) {
     if (block.key >= shown) break;
     const { tree, origin } = block;
-    // Without its tree a block is drawn whole: it settled before the newest piece came.
+    // Without its tree a block is drawn whole. Either all of it was drawn when the newest piece
+    // came, or the text is one block, as with a reference link or a footnote.
     if (tree === undefined || origin === undefined) {
       drawn.push(block);
       continue;

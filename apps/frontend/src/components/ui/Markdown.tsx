@@ -236,9 +236,9 @@ export function Markdown({
   // the text extends it, so a discarded render leaves nothing wrong in the ref.
   const outline = useRef<MarkdownOutline | null>(null);
   const parsed = useMemo(() => {
-    outline.current = outlineMarkdown(outline.current, text);
+    outline.current = outlineMarkdown(outline.current, text, shown);
     return outline.current;
-  }, [text]);
+  }, [shown, text]);
   const blocks = revealedBlocks(parsed, shown);
   return (
     <div

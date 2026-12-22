@@ -98,6 +98,61 @@ it('draws code by the line and a table by the row', () => {
   expect([...rows]).toEqual(['', 'ab', 'ab|onetwo']);
 });
 
+it('goes on from the same place in a block that the last piece settled', () => {
+  const first = 'Intro. ';
+  const second = `${first}The rest of paragraph one is rather long, with many words in it.\n\nPara two.\n`;
+  const third = `${second}More.`;
+  const { container, rerender } = render(<Markdown text={first} />);
+  rerender(<Markdown text={second} shown={20} />);
+  expect(container.textContent).toBe('Intro. The rest of p');
+  for (let shown = 20; shown < third.indexOf('\n'); shown += 1) {
+    rerender(<Markdown text={third} shown={shown} />);
+    expect(container.textContent).toBe(third.slice(0, shown));
+  }
+});
+
+it('ends at the same word where the Markdown is longer than what it writes', () => {
+  const lead = 'Read:\n\n';
+  const text = [
+    `${lead}> Q&amp;A \\*one\\* &lt;two&gt; three`,
+    '> four &foo; five &#128512; \u{1f600} six',
+    '> seven `a b',
+    '> c &amp; d` eight',
+    '',
+    `- nine &amp;&nbsp;ten ${'\u{1f600}'.repeat(9)} eleven`,
+    '  twelve ``one ` two`` thirteen',
+    '',
+    'End.',
+  ].join('\n');
+  const whole = render(<Markdown text={text} />).container.textContent!;
+  const { container, rerender } = render(<Markdown text={lead} />);
+  const ends = [...text.matchAll(/(?<=\w|;|\*|`|\p{Emoji_Presentation})(?=\s)/gu)].map(
+    ({ index }) => index,
+  );
+  const last: string[] = [];
+  for (const shown of ends.filter((end) => end > lead.length)) {
+    rerender(<Markdown text={text} shown={shown} />);
+    const drawn = container.textContent!.trimEnd();
+    expect(whole.startsWith(drawn)).toBe(true);
+    expect(whole.slice(drawn.length), drawn).toMatch(/^(?:\s|$)/);
+    last.push(drawn.split(/\s/).at(-1)!);
+  }
+  expect(last.join(' ')).toBe(
+    'Q&A *one* <two> three four &foo; five \u{1f600} \u{1f600} six seven a b c &amp; d eight ' +
+      `nine ten ${'\u{1f600}'.repeat(9)} eleven twelve one \` two thirteen`,
+  );
+});
+
+it('draws a text that defines a reference link or a footnote whole', () => {
+  for (const definition of ['[x]: https://x.test', '[^x]: A note.']) {
+    const lead = 'See [x] and [^x].\n\n';
+    const { container, rerender } = render(<Markdown text={lead} />);
+    rerender(<Markdown text={`${lead}${definition}\n\nMore words.`} shown={lead.length + 1} />);
+    expect(container.textContent).toContain('More words.');
+    cleanup();
+  }
+});
+
 it('takes back nothing of a block that the last piece cut', () => {
   const text = '```ts\nconst first = 1;\n\nconst second = 2;\n```\n\n- one two\n- three four\n';
   for (const size of [4, 11, 25]) {

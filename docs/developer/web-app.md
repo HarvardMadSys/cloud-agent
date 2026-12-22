@@ -767,8 +767,10 @@ at a time. A piece is parsed once, when it arrives, and the place reached is
 cut out of the parsed text (`markdownReveal.ts`); a line of code and a table's
 row are drawn whole. **Copy** takes all the text that has arrived. The complete
 message is drawn at once, and so is every piece with reduced motion, on a
-hidden page, and where more than 2,000 characters arrive together. Where frames
-come late, the words are drawn in fewer steps.
+hidden page, and where more than 2,000 characters arrive together. A reply that
+defines a reference link or a footnote is parsed as one block, so from the piece
+with the definition on, each piece is drawn at once. Where frames come later
+than the screen usually draws them, the words are drawn in fewer steps.
 [`streamed-reply.spec.ts`](../../apps/frontend/e2e/streamed-reply.spec.ts)
 checks both in a browser.
 

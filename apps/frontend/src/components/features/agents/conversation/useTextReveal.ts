@@ -17,8 +17,11 @@ const MOST_GAP_MS = 400;
 /** The least time between two steps, every other frame at 60 a second, and the most. */
 const STEP_MS = 30;
 const MOST_STEP_MS = 120;
-/** A frame later than this after the last one says that the page has too much to do. */
-const LATE_FRAME_MS = 24;
+/** The time between two frames until it has been seen, and the least it is taken for. */
+const USUAL_FRAME_MS = 33;
+const LEAST_FRAME_MS = 16;
+/** A frame that takes this many times the usual says that the page has too much to do. */
+const LATE = 1.5;
 /** How far the newest gap moves the estimate. */
 const GAP_WEIGHT = 0.3;
 /** Longer than this is not a piece of an answer being written. */
@@ -61,23 +64,32 @@ export function useTextReveal(text: string, streaming: boolean): number {
     from = shown;
     setDrawn({ text, from, shown });
   }
-  const pace = useRef({ arrivedAt: Number.NaN, gap: USUAL_GAP_MS, step: STEP_MS });
+  const pace = useRef({
+    arrivedAt: Number.NaN,
+    gap: USUAL_GAP_MS,
+    step: STEP_MS,
+    usual: USUAL_FRAME_MS,
+  });
 
   useEffect(() => {
     if (!streaming) return undefined;
     const start = performance.now();
     const seen = start - pace.current.arrivedAt;
-    let { gap, step } = pace.current;
+    let { gap, step, usual } = pace.current;
     if (seen >= 0) gap += GAP_WEIGHT * (clamp(seen, LEAST_GAP_MS, MOST_GAP_MS) - gap);
-    pace.current = { arrivedAt: start, gap, step };
+    pace.current = { arrivedAt: start, gap, step, usual };
     if (from >= text.length) return undefined;
 
     let last = from;
     let lastAt = start;
-    let frameAt = start;
+    let frameAt = Number.NaN; // Only the second frame tells how long one takes.
     let frame = requestAnimationFrame(function draw(now) {
+      const passed = now - frameAt;
+      // A frame after one that drew nothing shows how often the screen is drawn, which is 30 times
+      // a second in some low power modes. One long frame raises the measure by half at most.
+      if (frameAt > lastAt) usual = clamp(passed, LEAST_FRAME_MS, usual * LATE);
       // Where frames come late, steps are fewer and draw more each, to leave the page its time.
-      step = clamp(step * (now - frameAt > LATE_FRAME_MS ? 2 : 0.95), STEP_MS, MOST_STEP_MS);
+      step = clamp(step * (passed > usual * LATE ? 2 : 0.95), STEP_MS, MOST_STEP_MS);
       frameAt = now;
       const part = clamp((now - start) / gap, 0, 1);
       const next = wordEnd(text, from + Math.floor((text.length - from) * part));
@@ -93,7 +105,7 @@ export function useTextReveal(text: string, streaming: boolean): number {
     });
     return () => {
       cancelAnimationFrame(frame);
-      pace.current.step = step;
+      Object.assign(pace.current, { step, usual });
     };
   }, [from, streaming, text]);
 

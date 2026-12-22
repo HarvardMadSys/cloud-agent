@@ -433,6 +433,22 @@ describe('what is parsed again', () => {
     expect(second.blocks[0].tree).toBeUndefined();
   });
 
+  it('keeps the tree of a settled block until all of it is drawn', () => {
+    const paragraphs = Array.from({ length: 20 }, (_, index) => `Paragraph ${index}.\n\n`);
+    let outline = outlineMarkdown(null, 'P');
+    for (let count = 2; count <= paragraphs.length; count += 1) {
+      const text = paragraphs.slice(0, count).join('');
+      const shown = text.length - 50;
+      outline = outlineMarkdown(outline, text, shown);
+      const kept = outline.blocks.slice(0, outline.settledBlocks).filter((block) => block.tree);
+      expect(kept.length).toBeLessThanOrEqual(4);
+      for (const { key, source, tree } of outline.blocks) {
+        if (key + source.trimEnd().length > shown) expect(tree).toBeDefined();
+      }
+    }
+    expect(outline.settledBlocks).toBeGreaterThan(15);
+  });
+
   it('settles nothing behind a line that could still continue the block before it', () => {
     const listed = outlineMarkdown(outlineMarkdown(null, '1. a'), '1. a\n\n1');
     expect(listed.settledBlocks).toBe(0);

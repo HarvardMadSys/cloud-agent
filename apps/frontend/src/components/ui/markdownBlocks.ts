@@ -25,7 +25,10 @@ export interface MarkdownBlock {
   source: string;
   /** Where the parsed text starts in the whole text: what the tree's positions count from. */
   origin?: number;
-  /** The parsed block. Without it react-markdown parses `source`. */
+  /**
+   * The parsed block. Without it react-markdown parses `source`, and no part of the block can be
+   * drawn (`markdownReveal.ts`).
+   */
   tree?: MarkdownTree;
 }
 
@@ -93,9 +96,12 @@ function wholeText(text: string, whole: boolean): MarkdownOutline {
   return { text, blocks: [{ key: 0, source: text }], settledBlocks: 0, settledLength: 0, whole };
 }
 
-/** A settled block keeps its text, not its tree. */
-function settled(block: MarkdownBlock): MarkdownBlock {
-  return block.tree === undefined ? block : { key: block.key, source: block.source };
+/** A settled block keeps its text, and its tree only until all of it is within the `shown` text. */
+function settled(block: MarkdownBlock, shown: number): MarkdownBlock {
+  const { key, source, origin, tree } = block;
+  if (tree === undefined || origin === undefined) return block;
+  const end = tree.children.at(-1)?.position?.end.offset ?? 0;
+  return origin + end > shown ? block : { key, source };
 }
 
 /** The first node that may still change and where its line starts; 0 and 0 when all may. */
@@ -133,9 +139,13 @@ function tailBlocks(
 
 /**
  * Split `text` into blocks, keeping what `previous` settled when `text` only extends it. A text
- * seen for the first time, or replaced, is one block.
+ * seen for the first time, or replaced, is one block. `shown` is how much of it is drawn.
  */
-export function outlineMarkdown(previous: MarkdownOutline | null, text: string): MarkdownOutline {
+export function outlineMarkdown(
+  previous: MarkdownOutline | null,
+  text: string,
+  shown = text.length,
+): MarkdownOutline {
   if (previous?.text === text) return previous;
   const grew = previous !== null && text.startsWith(previous.text);
   if (!grew || previous.whole) return wholeText(text, grew);
@@ -153,7 +163,7 @@ export function outlineMarkdown(previous: MarkdownOutline | null, text: string):
   return {
     text,
     blocks: [
-      ...previous.blocks.slice(0, previous.settledBlocks).map(settled),
+      ...previous.blocks.slice(0, previous.settledBlocks).map((block) => settled(block, shown)),
       ...tailBlocks(tail, offset, tree.children, starts as number[], grouped),
     ],
     settledBlocks: previous.settledBlocks + (grouped > 0 ? 1 : cut),

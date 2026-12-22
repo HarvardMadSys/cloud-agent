@@ -76,6 +76,89 @@ it('draws text without spaces a few characters at a time', () => {
   expect(drawn()).toBe(text);
 });
 
+/** Lets a test say how long each frame takes: the function it returns ends one after `ms`. */
+function framesByHand() {
+  let waiting: FrameRequestCallback | null = null;
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    waiting = callback;
+    return 1;
+  });
+  vi.stubGlobal('cancelAnimationFrame', () => (waiting = null));
+  return (ms: number) =>
+    act(() => {
+      vi.advanceTimersByTime(ms);
+      const callback = waiting;
+      waiting = null;
+      callback?.(performance.now());
+    });
+}
+
+/** How often the text changes while each of six pieces is drawn, in frames of `length` ms. */
+function stepsPerPiece(length: (drew: boolean) => number) {
+  const frame = framesByHand();
+  const { drawn, pass, show } = start();
+  pass(250);
+  return Array.from({ length: 6 }, (_, index) => {
+    show(FIRST + PIECE.repeat(index + 1));
+    let steps = 0;
+    let drew = false;
+    for (let at = 0; at < 250; ) {
+      const before = drawn();
+      const ms = length(drew);
+      frame(ms);
+      at += ms;
+      drew = drawn() !== before;
+      if (drew) steps += 1;
+    }
+    return steps;
+  });
+}
+
+it('takes as many steps on a screen that draws 30 frames a second', () => {
+  for (const steps of stepsPerPiece(() => 1000 / 30)) expect(steps).toBeGreaterThan(4);
+});
+
+it('takes fewer steps where drawing them holds up the frames', () => {
+  for (const held of [34, 50, 80]) {
+    const steps = stepsPerPiece((drew) => (drew ? held : 1000 / 60));
+    for (const count of steps.slice(2)) expect(count).toBeLessThan(4);
+    cleanup();
+  }
+});
+
+it('cuts no word where the Markdown is longer than what it writes', () => {
+  const { drawn, pass, show } = start();
+  pass(250);
+  const text = `${FIRST}Q&amp;A \\*one\\* and\n\n> ${'quoted words &amp; more\n> '.repeat(4)}end`;
+  show(text);
+  pass(1000);
+  const whole = drawn();
+  show(FIRST);
+  show(text);
+  const steps = new Set<string>();
+  for (let at = 0; at < 260; at += 16) {
+    pass(16);
+    const now = drawn().trimEnd();
+    expect(whole.startsWith(now)).toBe(true);
+    expect(whole.slice(now.length)).toMatch(/^(?:\s|$)/);
+    steps.add(now);
+  }
+  expect(steps.size).toBeGreaterThan(4);
+});
+
+it('cuts no character in two, in Markdown longer than what it writes and without spaces', () => {
+  const { drawn, pass, show } = start();
+  pass(250);
+  show(`${FIRST}\\*${'\u{1f600}'.repeat(60)}`);
+  const steps = new Set<string>();
+  for (let at = 0; at < 260; at += 16) {
+    pass(16);
+    expect(drawn()).not.toMatch(/\p{Surrogate}/u);
+    steps.add(drawn());
+  }
+  expect(steps.size).toBeGreaterThan(4);
+});
+
 it('goes on from where it is when the next piece comes early', () => {
   const { drawn, pass, show } = start();
   pass(250);
