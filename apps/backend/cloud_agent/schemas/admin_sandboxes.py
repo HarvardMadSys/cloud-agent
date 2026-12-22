@@ -8,6 +8,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.domain.cursors import cursor_scope
+from cloud_agent_shared.host_settings import MAX_SANDBOX_DISK_MIB
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
 
 SANDBOX_TRAJECTORY_MEMBER_LIMIT = 128
@@ -112,7 +113,7 @@ class AdminSandbox(BaseModel):
     deleted_at: datetime | None = None
     memory_limit: str
     cpu_limit: str
-    disk_limit_mib: int = Field(0, ge=0, le=16777216, strict=True)
+    disk_limit_mib: int = Field(0, ge=0, le=MAX_SANDBOX_DISK_MIB, strict=True)
     member_count: int = Field(ge=0)
     active_attempt_count: int = Field(ge=0)
     resident_slot_capacity: int = Field(8, ge=1)

@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_shared.environment_snapshots import SNAPSHOT_LABEL
 from cloud_agent_shared.errors import SandboxError
-from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS, MIN_RESIDENT_SLOTS
+from cloud_agent_shared.host_settings import (
+    MAX_RESIDENT_SLOTS,
+    MAX_SANDBOX_DISK_MIB,
+    MIN_RESIDENT_SLOTS,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -204,9 +208,11 @@ class ChatSandboxSpec:
         if (
             not isinstance(self.disk_limit_mib, int)
             or isinstance(self.disk_limit_mib, bool)
-            or not 0 <= self.disk_limit_mib <= 16777216
+            or not 0 <= self.disk_limit_mib <= MAX_SANDBOX_DISK_MIB
         ):
-            raise ValueError("disk_limit_mib must be a whole number between 0 and 16777216")
+            raise ValueError(
+                f"disk_limit_mib must be a whole number between 0 and {MAX_SANDBOX_DISK_MIB}"
+            )
         if not MIN_RESIDENT_SLOTS <= self.resident_slot_capacity <= MAX_RESIDENT_SLOTS:
             raise ValueError(
                 "resident_slot_capacity must be between "

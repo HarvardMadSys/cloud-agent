@@ -18,6 +18,11 @@ from cloud_agent.schemas._host_reports import (
     _HostReportVersion,
     _HostVersionMenu,
 )
+from cloud_agent_shared.host_settings import (
+    MAX_RESIDENT_SLOTS,
+    MAX_SANDBOX_DISK_MIB,
+    MIN_RESIDENT_SLOTS,
+)
 from cloud_agent_shared.kept_logins import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     KeptLogin,
 )
@@ -65,7 +70,7 @@ class WorkerClaimAttestation(BaseModel):
     host_kernel: str | None = Field(None, max_length=256)
     guest_kernel: str | None = Field(None, max_length=256)
     #: The writable-layer quota a group this claim creates would get; 0 is none.
-    sandbox_disk_limit_mib: StrictInt | None = Field(None, ge=0, le=16777216)
+    sandbox_disk_limit_mib: StrictInt | None = Field(None, ge=0, le=MAX_SANDBOX_DISK_MIB)
 
 
 class WorkerClaimRequest(BaseModel):
@@ -157,7 +162,7 @@ class WorkerThreadSandbox(BaseModel):
     execution_profile: str
     memory_limit: str = "4g"
     cpu_limit: str = "2"
-    disk_limit_mib: int = Field(0, ge=0, le=16777216, strict=True)
+    disk_limit_mib: int = Field(0, ge=0, le=MAX_SANDBOX_DISK_MIB, strict=True)
     stop_timeout_seconds: int = 10
     state: Literal[
         "provisioning", "starting", "running", "stopping", "stopped", "lost", "cold", "restoring"
@@ -172,7 +177,7 @@ class WorkerThreadSandbox(BaseModel):
     resident_state: Literal["stopped", "starting", "live", "restarting", "lost"] = "stopped"
     residency_generation: int = 0
     resident_slot_id: int | None = None
-    resident_slot_capacity: int = Field(8, ge=2, le=128)
+    resident_slot_capacity: int = Field(8, ge=MIN_RESIDENT_SLOTS, le=MAX_RESIDENT_SLOTS)
     group_members: list[WorkerSandboxMember] = Field(default_factory=list)
     # Starts the control plane has fenced for this group.
     start_seq: int = Field(0, ge=0)
@@ -304,10 +309,10 @@ class WorkerSandboxReserveRequest(BaseModel):
     sandbox_image_digest: str | None = Field(None, max_length=512)
     execution_profile: ExecutionProfile
     host: str = Field(..., min_length=1, max_length=253)
-    resident_slot_capacity: int = Field(8, ge=2, le=128)
+    resident_slot_capacity: int = Field(8, ge=MIN_RESIDENT_SLOTS, le=MAX_RESIDENT_SLOTS)
     memory_limit: str = Field("4g", min_length=1, max_length=32)
     cpu_limit: str = Field("2", min_length=1, max_length=32)
-    disk_limit_mib: int = Field(0, ge=0, le=16777216, strict=True)
+    disk_limit_mib: int = Field(0, ge=0, le=MAX_SANDBOX_DISK_MIB, strict=True)
     stop_timeout_seconds: int = Field(10, ge=1, le=300)
     #: The image's claude-session-fork helper version, which native Fork asks of the group.
     fork_helper_version: str | None = Field(None, max_length=32)
