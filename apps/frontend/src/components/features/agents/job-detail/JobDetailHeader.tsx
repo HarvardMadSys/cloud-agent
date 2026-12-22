@@ -157,7 +157,7 @@ export function JobDetailHeader({
         </div>
         <div className="agent-conversation-controls flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pb-1.5">
           <ViewTabs tab={tab} setTab={setTab} />
-          <div className="ml-auto flex max-w-full flex-wrap items-center gap-1">
+          <div className="agent-conversation-actions ml-auto flex max-w-full flex-wrap items-center gap-1">
             {/* The controls that come and go lead the row, so an empty kept place is at its start.
                 In a wide window the subagents have a pane of their own beside Chat. */}
             <SubagentsSlot shown={subagentPane.count > 0 || activity.hasSubagents}>
@@ -178,7 +178,11 @@ export function JobDetailHeader({
             </SubagentsSlot>
             <StopSlot live={isLiveRunState(run)} stopping={stopping} onStop={onStop} />
             {/* A header below 42rem draws the to-dos' toggle before Stop (`globals.css`). */}
-            <TodosSlot shown={activity.todosShown} empty={!activity.hasTodos}>
+            <TodosSlot
+              shown={activity.todosShown}
+              empty={!activity.hasTodos}
+              onComposer={!panels.subagent}
+            >
               <ActivityToggle
                 kind="todos"
                 open={activity.shownKind === 'todos'}

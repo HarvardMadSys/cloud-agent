@@ -52,6 +52,7 @@ const job: AgentJob = {
 
 interface Lists {
   wideLayout?: boolean;
+  subagent?: JobDetailPanels['subagent'];
   activity?: Partial<ComponentProps<typeof JobDetailHeader>['activity']>;
   subagentPane?: { count: number };
 }
@@ -68,7 +69,7 @@ function header(
   return (
     <LocaleProvider>
       <JobDetailHeader
-        panels={panelsOn(tab, lists.wideLayout)}
+        panels={{ ...panelsOn(tab, lists.wideLayout), subagent: lists.subagent ?? null }}
         job={shown}
         title={title}
         forkBlocked="fork.blocked.workspace"
@@ -298,6 +299,18 @@ it('keeps the places of the to-dos and subagent toggles, for counts of two digit
   expect(subagents).toHaveAttribute('data-activity-toggle', 'subagents');
   expect(subagents).not.toHaveClass('border');
   expect(subagents).toHaveClass('text-muted');
+});
+
+it('leaves the to-dos’ toggle to the message box in a narrow header, unless a subagent hides that box', () => {
+  const { rerender } = render(header(undefined, job, 'thinking'));
+  const place = () =>
+    screen.getByRole('button', { name: 'Show to-dos' }).closest('.agent-conversation-slot');
+  // `globals.css` gives a place with this mark no room below 34rem.
+  expect(place()).toHaveAttribute('data-on-composer', 'true');
+
+  const subagent = { jobId: job.id, key: 'agent_1' };
+  rerender(header(undefined, job, 'thinking', 'chat', false, vi.fn(), { subagent }));
+  expect(place()).not.toHaveAttribute('data-on-composer');
 });
 
 it('draws every view tab in the regular weight, the current one too', () => {

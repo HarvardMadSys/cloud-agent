@@ -444,23 +444,33 @@ pane from 1024px and the to-dos window's list of subagents below, show on Chat
 once the turn has to-dos or subagents, each with its count, in places as wide
 as counts of two digits. **Changes** keeps its place before the turn has
 changed a file, as wide as a rounded count of thousands, and **Stop** keeps its
-place while no run is live, as wide as the wider of **Stop** and
-**Stopping…**. A control that comes or goes fades in or out over 160 ms. A
-hidden control is inert. When the control that has focus goes, focus moves to
-the next control in the header that shows, not to the page. While the run
-stops, **Stop** is marked unavailable rather than disabled, so it keeps focus,
-and a press or Esc does nothing more. The header is a size container
-(`conversation-header` in `globals.css`), so the sidebar beside it narrows it
-too. Below 42rem **Stop** drops its Esc hint, which its tooltip still gives;
-there Stop's place keeps the width of **Stop** alone, and Changes' place the
-width of a count of hundreds. A narrow header keeps no place for a control that
-is not shown. Below 42rem the to-dos and subagent toggles take no room before
-the turn has to-dos or subagents; they lead the row, so the controls after them
-stay put when they come. Below 34rem, as beside the open sidebar on a 768px
-screen, **Changes** takes no room before the turn has changed a file, and below
-22rem, as on a 320px phone, neither do the activity control on another tab
-nor **Stop** between runs. Where the controls that show do not fit, they wrap
-onto a second row.
+place while no run is live, as wide as the wider of **Stop** and **Stopping…**.
+A control that comes or goes fades in or out over 160 ms. A hidden control is
+inert. When the control that has focus goes, focus moves to the next control in
+the header that shows, not to the page. While the run stops, **Stop** is marked
+unavailable rather than disabled, so it keeps focus, and a press or Esc does
+nothing more. The header is a size container (`conversation-header` in
+`globals.css`), so the sidebar beside it narrows it too. Below 42rem **Stop**
+drops its Esc hint, which its tooltip still gives; there Stop's place keeps the
+width of **Stop** alone, and Changes' place the width of a count of hundreds. A
+narrow header keeps no place for a control that is not shown. Below 42rem the
+to-dos and subagent toggles take no room before the turn has to-dos or
+subagents; they lead the row, so the controls after them stay put when they
+come. Below 34rem, as beside the open sidebar on a 768px screen, **Changes**
+takes no room before the turn has changed a file, and below 22rem, as on a
+320px phone, neither do the activity control on another tab nor **Stop**
+between runs. Below 38rem the controls keep one row whatever the task records,
+so the header takes no second row of controls as a task's data arrives, and the
+outline shown while it loads needs no more than that row. The view tabs give up
+the width the controls need: first the space between them, then the ends of
+**Trajectory** and **Context**. Below 34rem **Stop** shows its square alone,
+with its name for a screen reader and in its tooltip, **Changes** comes before
+**Stop** and is as wide as its own count, and the to-dos toggle is left to the
+line on the message box, which has the same one; while a subagent's
+conversation is shown there is no message box, so the header keeps the toggle,
+and the controls wrap onto a second row where the whole tabs do not fit beside
+them. Otherwise they wrap only in a header so narrow that they would leave the
+tabs less than 5rem.
 
 The title row ends with one status pill for the shown turn's run
 (`RunStatusPill.tsx`). It reads **Queued**, **Setting up**, **Starting agent**,
