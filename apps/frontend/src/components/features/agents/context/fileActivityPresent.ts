@@ -144,7 +144,7 @@ export const KIND_MARK: Record<string, string> = {
   data: 'bg-amber-500/15 text-amber-600 dark:text-amber-300',
   markup: 'bg-violet-500/15 text-violet-600 dark:text-violet-300',
   image: 'bg-pink-500/15 text-pink-600 dark:text-pink-300',
-  shell: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
+  shell: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300',
   text: 'bg-slate-500/15 text-slate-600 dark:bg-slate-400/20 dark:text-slate-300',
   other: 'bg-slate-500/10 text-muted dark:bg-slate-400/15',
 };

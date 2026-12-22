@@ -103,7 +103,7 @@ function TaskMark({ status }: { status?: string }) {
       aria-hidden="true"
       className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[10px] ${
         done
-          ? 'border-emerald-300 text-emerald-600 dark:border-emerald-500/40 dark:text-emerald-400'
+          ? 'border-emerald-300 text-status-success dark:border-emerald-500/40'
           : 'border-gray-300 text-muted dark:border-gray-600'
       }`}
     >
