@@ -5,6 +5,7 @@ import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
 import { ToolCallRowText } from '../conversation/ToolCallReadingView';
 import { ActivityTimer } from '../conversation/LiveAgentStatus';
+import { InlineCode } from './inlineCode';
 import { SteerBadge } from './SteerBadge';
 import { taskStepText } from './taskStepText';
 import { rowResultText, rowShowsResult, stepReading } from './toolStepReading';
@@ -69,11 +70,19 @@ function rowTone(step: TrajectoryStep, open: boolean): string {
  */
 function RowText({ step, wrap }: { step: TrajectoryStep; wrap: boolean }) {
   const t = useT();
-  if (wrap && step.inputText?.trim()) return <>{step.inputText}</>;
+  if (wrap && step.inputText?.trim()) return <InlineCode text={step.inputText} />;
   const task = taskStepText(t, step);
-  if (task) return <span className="font-sans text-gray-700 dark:text-gray-300">{task}</span>;
+  if (task) {
+    return (
+      <span className="font-sans text-gray-700 dark:text-gray-300">
+        <InlineCode text={task} />
+      </span>
+    );
+  }
   const detail = stepDetail(t, step);
-  if (detail) return <>{detail}</>;
+  // A call's arguments and a platform record are data, shown as recorded.
+  const prose = step.kind === 'user' || step.kind === 'assistant';
+  if (detail) return prose ? <InlineCode text={detail} /> : <>{detail}</>;
   if (step.kind === 'user') return <>{t('trajectory.noText')}</>;
   if (step.kind !== 'assistant') return null;
   const calls = step.toolKeys?.length ?? 0;

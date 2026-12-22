@@ -890,7 +890,9 @@ Claude Code's, OpenCode's, Kilo's and pi's command, read, write and edit tools,
 Codex's commands, and an ACP agent's call whose recorded `kind` is `execute`,
 `read` or `edit`. An MCP call and any other tool show their arguments as JSON.
 A trajectory row stays one line. A command's row ends with the last line of
-its output, and a file call's row shows its result only when the call failed.
+its output that has a letter or a digit, and a file call's row shows its result
+only when the call failed. A message or a to-do shows its inline code in the
+code font, without the backticks (`inlineCode.tsx`).
 The inspector and the **Detailed** view show a write or an edit as
 a diff of up to 200 lines, and a command's exit code when the runtime recorded
 one: Codex's `exit_code`, or the `Exit code N` line that starts a failed Claude

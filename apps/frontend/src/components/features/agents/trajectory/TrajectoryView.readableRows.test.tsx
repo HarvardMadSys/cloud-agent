@@ -51,6 +51,40 @@ describe('a readable trajectory row', () => {
     expect(row('TodoWrite')).toHaveTextContent('Wrote 2 to-dos · 1 done');
   });
 
+  it('draws code in a message and a to-do without its backticks, and finds it as shown', () => {
+    const cut = `Check \`${'long/'.repeat(40)}name.py\``;
+    render(
+      <Harness
+        events={[
+          event({ id: 1, payload: { text: 'Open `src/a.py` and ``b`c``.', usage_id: 'm1' } }),
+          event({ id: 30, payload: { text: 'One ` alone', usage_id: 'm2' } }),
+          event({ id: 31, payload: { text: cut, usage_id: 'm3' } }),
+          ...call(
+            20,
+            'TaskCreate',
+            { subject: 'Fix `slugify`' },
+            { content: 'Task #1 created successfully: Fix `slugify`' },
+          ),
+          ...call(21, 'Grep', { pattern: '`raw`' }, { content: 'none' }),
+        ]}
+      />,
+    );
+    expect(screen.getByText('src/a.py', { selector: 'code' })).toHaveClass('font-mono');
+    expect(screen.getByText('b`c', { selector: 'code' })).toBeInTheDocument();
+    expect(row('TaskCreate')).toHaveTextContent('Added to-do #1 · Fix slugify');
+    // A mark without its pair is a character of the text, but a preview cut
+    // inside a name is still that name.
+    expect(screen.getByText('One ` alone')).toBeInTheDocument();
+    expect(screen.getByText(/^long\/long.*…$/, { selector: 'code' })).toBeInTheDocument();
+    // A call's arguments are data and keep theirs.
+    expect(row('Grep')).toHaveTextContent('{"pattern":"`raw`"}');
+
+    fireEvent.change(screen.getByLabelText('Search steps'), {
+      target: { value: 'open src/a.py and' },
+    });
+    expect(screen.getByText('1 of 5')).toBeInTheDocument();
+  });
+
   it('keeps the recorded row for a task call it cannot honestly put in words', () => {
     render(
       <Harness
