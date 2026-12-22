@@ -9,11 +9,34 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { countOf } from '../hosts/format';
 import { turnSummaryRows } from './presentTurnResources';
-import { accessDenied, BUTTON, CARD, ErrorNotice } from '../shared';
+import {
+  DATA_ROW,
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  EMPTY_VALUE,
+  FINE_PRINT,
+  NUMERIC,
+  Section,
+  SECTION_HEADING,
+  Stat,
+  StatStrip,
+  TABLE_SCROLL,
+} from '../console';
+import { accessDenied, BUTTON, ErrorNotice } from '../shared';
+import { CAVEAT, Reading, SECTION_TEXT } from './detail';
 
-function metric(value: string | null): string {
-  return value ?? 'Unavailable';
+const UNAVAILABLE = 'Unavailable';
+
+/** A table cell's figure, set quietly when there is none. */
+function Figure({ value }: { value: string | null }) {
+  return value === null ? <span className={EMPTY_VALUE}>{UNAVAILABLE}</span> : value;
 }
+
+const TIMING: Record<string, string> = {
+  exact: 'Exact · hooks',
+  message: 'Approximate · messages',
+};
 
 export function Resources({
   jobId,
@@ -50,12 +73,9 @@ export function Resources({
   }, [jobId, attemptId, revision, onAccessDenied]);
 
   return (
-    <section aria-labelledby="resources-heading" className="mt-8">
-      <h2 id="resources-heading" className="text-lg font-semibold text-gray-900 dark:text-gray-50">
-        Tools and resources
-      </h2>
+    <Section id="resources-heading" title="Tools and resources">
       {error && (
-        <div className="mt-4 flex items-center gap-3">
+        <div className="mb-4 flex flex-wrap items-center gap-3 [&_[role=alert]]:my-0">
           <ErrorNotice>{error}</ErrorNotice>
           <button
             type="button"
@@ -67,23 +87,21 @@ export function Resources({
         </div>
       )}
       {loading ? (
-        <p role="status" className="mt-4 text-sm text-gray-500 dark:text-gray-400">
+        <p role="status" className="text-sm text-muted">
           Loading resources…
         </p>
       ) : (
         telemetry &&
         (telemetry.resources ? (
-          <>
+          <div className="flex flex-col gap-7">
             <TurnResourceSummary telemetry={telemetry} />
             <ResourceReadings resources={telemetry.resources} />
-          </>
+          </div>
         ) : (
-          <p className={`${CARD} mt-4 p-5 text-sm text-secondary`}>
-            Resource measurements are unavailable for this turn.
-          </p>
+          <p className={SECTION_TEXT}>Resource measurements are unavailable for this turn.</p>
         ))
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -96,32 +114,19 @@ function eventsLost(count: number | null | undefined): string {
 function TurnResourceSummary({ telemetry }: { telemetry: AgentAttemptTelemetryApi }) {
   const summary = telemetry.resources?.turn_summary ?? null;
   if (!summary) {
-    return (
-      <p className={`${CARD} mt-4 p-5 text-sm text-secondary`}>
-        No resource measurements were recorded for this turn.
-      </p>
-    );
+    return <p className={SECTION_TEXT}>No resource measurements were recorded for this turn.</p>;
   }
   const rows = turnSummaryRows(summary);
   return (
-    <div role="group" aria-label="Resource summary" className={`${CARD} mt-4 overflow-hidden`}>
-      <p className="border-b border-gray-100 px-5 py-3 text-xs text-secondary dark:border-white/5">
+    <div role="group" aria-label="Resource summary">
+      <p className={FINE_PRINT}>
         Agent and tools
         {summary.state === 'interrupted' ? ' · Collection interrupted' : ''}
         {summary.state === 'collecting' ? ' · Still collecting' : ''}
       </p>
-      <dl className="divide-y divide-gray-100 text-sm dark:divide-white/5">
+      <dl className="mt-1 border-t border-border/60">
         {rows.map((row) => (
-          <div key={row.label} className="flex items-baseline justify-between gap-4 px-5 py-3">
-            <dt className="text-secondary">{row.label}</dt>
-            <dd
-              className="text-right tabular-nums text-gray-900 dark:text-gray-100"
-              title={row.detail ?? undefined}
-              aria-label={row.detail ? `${row.value}. ${row.detail}` : undefined}
-            >
-              {row.value}
-            </dd>
-          </div>
+          <Reading key={row.label} label={row.label} value={row.value} detail={row.detail} />
         ))}
       </dl>
     </div>
@@ -129,154 +134,198 @@ function TurnResourceSummary({ telemetry }: { telemetry: AgentAttemptTelemetryAp
 }
 
 function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
-  const tools = resources.tool_calls ?? [];
-  const processes = resources.processes ?? [];
   const observerPartial =
     Boolean(resources.process_observer) &&
     (!resources.process_observation_complete ||
       Boolean(resources.processes_truncated) ||
       (resources.process_events_lost ?? 0) > 0);
-  const sampled = resources.coverage > 0 && resources.sample_count > 0;
-  const sampleIncomplete = resources.coverage < 0.9;
 
   return (
-    <div className={`${CARD} mt-4 overflow-hidden`}>
-      <div className="space-y-2 border-b border-gray-100 p-5 text-xs text-secondary dark:border-white/5">
-        {resources.process_observer ? (
+    <>
+      <div>
+        <h3 className={SECTION_HEADING}>Tool calls</h3>
+        <div className={`mb-2 space-y-1 ${FINE_PRINT}`}>
+          {resources.process_observer ? (
+            <p>
+              Process observer: {resources.process_observer} ·{' '}
+              {observerPartial ? 'Incomplete' : 'Complete'}
+              {eventsLost(resources.process_events_lost)}
+            </p>
+          ) : (
+            <p>Process observation unavailable.</p>
+          )}
+          {observerPartial && (
+            <p className="text-status-warning">
+              Some processes were not fully observed. Attributed resource values may be lower
+              bounds.
+            </p>
+          )}
           <p>
-            Process observer: {resources.process_observer} ·{' '}
-            {observerPartial ? 'Incomplete' : 'Complete'}
-            {eventsLost(resources.process_events_lost)}
+            Tool CPU and I/O cover attributable exited processes. Memory is the largest single
+            process peak, not the tool’s combined peak.
           </p>
-        ) : (
-          <p>Process observation unavailable.</p>
-        )}
-        {observerPartial && (
-          <p className="text-amber-700 dark:text-amber-400">
-            Some processes were not fully observed. Attributed resource values may be lower bounds.
-          </p>
-        )}
-        <p>
-          Tool CPU and I/O cover attributable exited processes. Memory is the largest single process
-          peak, not the tool’s combined peak.
-        </p>
-      </div>
-      {tools.length ? (
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-left text-xs">
-            <thead className="text-secondary">
-              <tr>
-                {[
-                  'Tool',
-                  'Duration',
-                  'Timing',
-                  'Process CPU',
-                  'Largest process peak',
-                  'Read',
-                  'Write',
-                ].map((label) => (
-                  <th key={label} className="whitespace-nowrap px-4 py-3 font-medium">
-                    {label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-white/5">
-              {tools.map((tool) => (
-                <tr key={tool.call_seq} className="align-top">
-                  <th scope="row" className="max-w-52 px-4 py-3 text-left font-normal">
-                    <span className="break-all font-medium">{tool.tool_name || 'Tool'}</span>
-                    <p className="mt-1 text-secondary">
-                      Call {tool.call_seq}
-                      {tool.process_resources_partial ? ' · Incomplete' : ''}
-                    </p>
-                    <p className="mt-1 break-all font-mono text-[12px] text-muted">
-                      {tool.tool_use_id}
-                    </p>
-                  </th>
-                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                    {metric(formatDuration(tool.duration_ms))}
-                  </td>
-                  <td className="px-4 py-3">
-                    {tool.timing_source === 'exact'
-                      ? 'Exact · hooks'
-                      : tool.timing_source === 'message'
-                        ? 'Approximate · messages'
-                        : 'Unavailable'}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                    {metric(formatCpu(tool.process_cpu_usec))}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                    {metric(formatBytes(tool.process_mem_peak_bytes))}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                    {metric(formatBytes(tool.process_io_read_bytes))}
-                  </td>
-                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">
-                    {metric(formatBytes(tool.process_io_write_bytes))}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
-      ) : (
-        <p className="p-5 text-sm text-secondary">No tool resource measurements recorded.</p>
-      )}
-      {resources.tool_calls_truncated && (
-        <p className="px-5 pb-4 text-xs text-amber-700 dark:text-amber-400">
-          Tool records are truncated; this is not a complete list.
-        </p>
-      )}
-      <details className="border-t border-gray-100 p-5 dark:border-white/5">
-        <summary className="cursor-pointer text-sm font-medium">
-          Processes ({processes.length} recorded)
-        </summary>
+        <ToolCalls tools={resources.tool_calls ?? []} />
+        {resources.tool_calls_truncated && (
+          <p className={`mt-2 ${CAVEAT}`}>
+            Tool records are truncated; this is not a complete list.
+          </p>
+        )}
+      </div>
+      <Processes
+        processes={resources.processes ?? []}
+        truncated={Boolean(resources.processes_truncated)}
+      />
+      <WholeTurnSamples resources={resources} />
+    </>
+  );
+}
+
+const TOOL_COLUMNS = [
+  'Tool',
+  'Duration',
+  'Timing',
+  'Process CPU',
+  'Largest process peak',
+  'Read',
+  'Write',
+];
+const TOOL_NUMERIC = new Set(['Duration', 'Process CPU', 'Largest process peak', 'Read', 'Write']);
+
+function ToolCalls({ tools }: { tools: NonNullable<AttemptResourcesApi['tool_calls']> }) {
+  if (!tools.length) {
+    return <p className={SECTION_TEXT}>No tool resource measurements recorded.</p>;
+  }
+  const figure = `${DATA_TD} ${NUMERIC} whitespace-nowrap`;
+  return (
+    <div className={TABLE_SCROLL}>
+      <table className={DATA_TABLE}>
+        <thead>
+          <tr>
+            {TOOL_COLUMNS.map((label) => (
+              <th
+                key={label}
+                scope="col"
+                className={`${DATA_TH} ${TOOL_NUMERIC.has(label) ? 'text-right' : ''}`}
+              >
+                {label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {tools.map((tool) => (
+            <tr key={tool.call_seq} className={DATA_ROW}>
+              <th scope="row" className={`${DATA_TD} min-w-48 max-w-64 text-left font-normal`}>
+                <span className="break-all font-medium text-foreground">
+                  {tool.tool_name || 'Tool'}
+                </span>
+                <span className="block text-xs text-secondary">
+                  Call {tool.call_seq}
+                  {tool.process_resources_partial ? ' · Incomplete' : ''}
+                </span>
+                <span className="block break-all font-mono text-xs text-muted">
+                  {tool.tool_use_id}
+                </span>
+              </th>
+              <td className={figure}>
+                <Figure value={formatDuration(tool.duration_ms)} />
+              </td>
+              <td className={`${DATA_TD} whitespace-nowrap`}>
+                <Figure value={TIMING[tool.timing_source] ?? null} />
+              </td>
+              <td className={figure}>
+                <Figure value={formatCpu(tool.process_cpu_usec)} />
+              </td>
+              <td className={figure}>
+                <Figure value={formatBytes(tool.process_mem_peak_bytes)} />
+              </td>
+              <td className={figure}>
+                <Figure value={formatBytes(tool.process_io_read_bytes)} />
+              </td>
+              <td className={figure}>
+                <Figure value={formatBytes(tool.process_io_write_bytes)} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const PROCESS_COLUMNS = [
+  'Process',
+  'PID',
+  'Tool calls',
+  'CPU',
+  'Peak memory',
+  'Read / write',
+  'Exit',
+];
+const PROCESS_NUMERIC = new Set(['PID', 'CPU', 'Peak memory', 'Read / write']);
+
+function Processes({
+  processes,
+  truncated,
+}: {
+  processes: NonNullable<AttemptResourcesApi['processes']>;
+  truncated: boolean;
+}) {
+  const figure = `${DATA_TD} ${NUMERIC} whitespace-nowrap`;
+  return (
+    <details className="border-y border-border/60">
+      <summary className={`ui-focus-ring cursor-pointer rounded-sm py-2.5 ${SECTION_HEADING}`}>
+        Processes ({processes.length} recorded)
+      </summary>
+      <div className="pb-3">
         {processes.length ? (
-          <div className="mt-4 overflow-x-auto">
-            <table className="min-w-full text-left text-xs">
-              <thead className="text-secondary">
+          <div className={TABLE_SCROLL}>
+            <table className={DATA_TABLE}>
+              <thead>
                 <tr>
-                  {[
-                    'Process',
-                    'PID',
-                    'Tool calls',
-                    'CPU',
-                    'Peak memory',
-                    'Read / write',
-                    'Exit',
-                  ].map((label) => (
-                    <th key={label} className="whitespace-nowrap px-3 py-2 font-medium">
+                  {PROCESS_COLUMNS.map((label) => (
+                    <th
+                      key={label}
+                      scope="col"
+                      className={`${DATA_TH} ${PROCESS_NUMERIC.has(label) ? 'text-right' : ''}`}
+                    >
                       {label}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-white/5">
+              <tbody>
                 {processes.map((process) => (
-                  <tr key={process.process_seq}>
-                    <th scope="row" className="max-w-48 break-all px-3 py-2 text-left font-normal">
+                  <tr key={process.process_seq} className={DATA_ROW}>
+                    <th
+                      scope="row"
+                      className={`${DATA_TD} min-w-28 max-w-48 break-all text-left font-normal`}
+                    >
                       {process.comm || 'Unknown'}
                     </th>
-                    <td className="px-3 py-2 tabular-nums">{process.pid}</td>
-                    <td className="px-3 py-2">
-                      {process.tool_call_seqs.join(', ') || 'Unattributed'}
+                    <td className={figure}>{process.pid}</td>
+                    <td className={DATA_TD}>
+                      {process.tool_call_seqs.join(', ') || (
+                        <span className={EMPTY_VALUE}>Unattributed</span>
+                      )}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2">
-                      {metric(formatCpu(process.cpu_usec))}
+                    <td className={figure}>
+                      <Figure value={formatCpu(process.cpu_usec)} />
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2">
-                      {metric(formatBytes(process.mem_peak_bytes))}
+                    <td className={figure}>
+                      <Figure value={formatBytes(process.mem_peak_bytes)} />
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2">
-                      {metric(formatBytes(process.io_read_bytes))} /{' '}
-                      {metric(formatBytes(process.io_write_bytes))}
+                    <td className={figure}>
+                      <Figure value={formatBytes(process.io_read_bytes)} /> /{' '}
+                      <Figure value={formatBytes(process.io_write_bytes)} />
                     </td>
-                    <td className="px-3 py-2">
-                      {process.observed_exit
-                        ? (process.exit_code ?? 'Unavailable')
-                        : 'Not observed'}
+                    <td className={DATA_TD}>
+                      {process.observed_exit ? (
+                        (process.exit_code ?? UNAVAILABLE)
+                      ) : (
+                        <span className={EMPTY_VALUE}>Not observed</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -284,45 +333,56 @@ function ResourceReadings({ resources }: { resources: AttemptResourcesApi }) {
             </table>
           </div>
         ) : (
-          <p className="mt-3 text-xs text-secondary">No process records available.</p>
+          <p className={FINE_PRINT}>No process records available.</p>
         )}
-        {resources.processes_truncated && (
-          <p className="mt-3 text-xs text-amber-700 dark:text-amber-400">
-            Process records are truncated.
-          </p>
-        )}
-      </details>
-      <div className="border-t border-gray-100 p-5 dark:border-white/5">
-        <h3 className="text-sm font-medium">Whole-turn samples</h3>
-        {sampled ? (
-          <>
-            <p
-              className={`mt-2 text-xs ${sampleIncomplete ? 'text-amber-700 dark:text-amber-400' : 'text-secondary'}`}
-            >
-              {Math.round(resources.coverage * 100)}% of the turn sampled · {resources.sample_count}{' '}
-              samples{sampleIncomplete ? ' · Incomplete' : ''}
-            </p>
-            <dl className="mt-4 grid grid-cols-2 gap-4 text-xs sm:grid-cols-4">
-              {[
-                ['CPU', metric(formatCpu(resources.cpu_usec))],
-                ['Peak memory', metric(formatBytes(resources.mem_peak_bytes))],
-                ['Read', metric(formatBytes(resources.io_read_bytes))],
-                ['Write', metric(formatBytes(resources.io_write_bytes))],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <dt className="text-secondary">{label}</dt>
-                  <dd className="mt-1 tabular-nums">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </>
-        ) : (
-          <p className="mt-2 text-xs text-secondary">
-            Unavailable — whole-sandbox totals were not collected for this turn. Tool and process
-            values cannot substitute for them.
-          </p>
-        )}
+        {truncated && <p className={`mt-2 ${CAVEAT}`}>Process records are truncated.</p>}
       </div>
+    </details>
+  );
+}
+
+/** What the sampler read for the whole sandbox while the turn ran. */
+function WholeTurnSamples({ resources }: { resources: AttemptResourcesApi }) {
+  const sampled = resources.coverage > 0 && resources.sample_count > 0;
+  const incomplete = resources.coverage < 0.9;
+  return (
+    <div>
+      <h3 className={SECTION_HEADING}>Whole-turn samples</h3>
+      {sampled ? (
+        <>
+          <p className={incomplete ? CAVEAT : FINE_PRINT}>
+            {Math.round(resources.coverage * 100)}% of the turn sampled · {resources.sample_count}{' '}
+            samples{incomplete ? ' · Incomplete' : ''}
+          </p>
+          <div className="mt-4">
+            <StatStrip label="Whole-turn samples">
+              {[
+                ['CPU', formatCpu(resources.cpu_usec)],
+                ['Peak memory', formatBytes(resources.mem_peak_bytes)],
+                ['Read', formatBytes(resources.io_read_bytes)],
+                ['Write', formatBytes(resources.io_write_bytes)],
+              ].map(([label, value]) => (
+                <Stat
+                  key={label}
+                  label={label}
+                  value={
+                    value ?? (
+                      <span className={`text-sm font-normal tracking-normal ${EMPTY_VALUE}`}>
+                        {UNAVAILABLE}
+                      </span>
+                    )
+                  }
+                />
+              ))}
+            </StatStrip>
+          </div>
+        </>
+      ) : (
+        <p className={FINE_PRINT}>
+          Unavailable — whole-sandbox totals were not collected for this turn. Tool and process
+          values cannot substitute for them.
+        </p>
+      )}
     </div>
   );
 }

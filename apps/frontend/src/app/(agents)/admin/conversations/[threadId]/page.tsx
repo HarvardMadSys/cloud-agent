@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useMemo, useState } from 'react';
+import { Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
@@ -15,16 +15,25 @@ import type { AdminRunFilters } from '@/lib/api/adminRuns';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { CopyableId } from '../../CopyableId';
-import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
+import { ADMIN_PAGE } from '../../AdminPageHeader';
 import {
-  AdminRequired,
-  BUTTON,
-  CARD,
-  ErrorNotice,
-  RunState,
-  Time,
-  TimeWithUtc,
-} from '../../shared';
+  DATA_ROW,
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  DETAIL_COLUMN,
+  EMPTY_VALUE,
+  Fact,
+  Facts,
+  FINE_PRINT,
+  NUMERIC,
+  PAGE_STACK,
+  Section,
+  TABLE_SCROLL,
+} from '../../console';
+import { BackLink, DetailHead, SECTION_TEXT } from '../../runs/detail';
+import { RunStatus } from '../../runs/RunStatus';
+import { AdminRequired, BUTTON, ErrorNotice, Time, TimeWithUtc } from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
 import { AccountName } from '../../accountNames';
@@ -54,7 +63,7 @@ function LinkedFilters({ filters }: { filters: AdminRunFilters | null }) {
     .filter(([key]) => key !== 'since' && key !== 'until')
     .map(([key, value]) => `${key}: ${value}`);
   return (
-    <p className="mt-1 break-words text-xs text-secondary">
+    <p className={`break-words ${FINE_PRINT}`}>
       {filters?.since && (
         <>
           Turns created <Time value={filters.since} /> – <Time value={filters.until} />
@@ -91,158 +100,192 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
 
   if (denied) return <AdminRequired />;
   const context = conversationQuery(linked.filters ?? {});
-  const conversation = page?.conversation;
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section="Session details"
-          description="Inspect session activity, agent turns, and resource usage."
+      <section className={`${ADMIN_PAGE} ${PAGE_STACK} [&_[role=alert]]:my-0`}>
+        <BackLink href={`/admin/activity${context}`}>← All sessions</BackLink>
+        <SessionHead
+          conversation={page?.conversation}
+          actions={
+            <button
+              type="button"
+              className={BUTTON}
+              disabled={loading || Boolean(linked.error)}
+              onClick={reload}
+            >
+              Refresh session
+            </button>
+          }
         />
         <AdminNavigation current="activity" />
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-          <Link
-            href={`/admin/activity${context}`}
-            className="ui-focus-ring inline-flex min-h-11 items-center rounded-lg text-sm text-accent hover:underline"
-          >
-            ← All sessions
-          </Link>
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={loading || Boolean(linked.error)}
-            onClick={reload}
-          >
-            Refresh session
-          </button>
-        </div>
         {error && <ErrorNotice>{error}</ErrorNotice>}
         {loading && (
-          <p role="status" className="mt-6 text-sm text-gray-500 dark:text-gray-400">
+          <p role="status" className="text-sm text-muted">
             Loading session…
           </p>
         )}
-        {conversation && page && (
-          <>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <h2 className="break-words text-xl font-semibold text-gray-900 dark:text-gray-50">
-                {sessionHeading(conversation)}
-              </h2>
-              <RunState state={conversation.state} />
-              {(conversation.deleted_at || conversation.archived_at) && (
-                <span className="text-xs text-gray-500 dark:text-gray-400">
-                  {conversation.deleted_at ? 'Deleted by user' : 'Archived'}
-                </span>
-              )}
-            </div>
-            <CopyableId value={conversation.thread_id} name="session ID" />
-            {!conversation.title && (
-              <p className="mt-1 text-xs text-secondary">
-                Admin pages do not show titles taken from the owner&apos;s prompt.
-              </p>
-            )}
-            <dl className={`${CARD} mt-5 grid grid-cols-2 gap-5 p-5 text-sm lg:grid-cols-4`}>
-              {[
-                ['User', <AccountName key="user" id={conversation.user_id} />],
-                ['Repository', conversation.repo ?? 'None (Scratch)'],
-                ['Created', <TimeWithUtc key="created" value={conversation.created_at} />],
-                [
-                  'Last activity',
-                  <TimeWithUtc key="last-activity" value={conversation.last_activity_at} />,
-                ],
-              ].map(([label, value]) => (
-                <div key={String(label)} className="min-w-0">
-                  <dt className="text-xs text-secondary">{label}</dt>
-                  <dd className="mt-1 break-words text-gray-800 dark:text-gray-200">{value}</dd>
+        {page && (
+          <div className={DETAIL_COLUMN}>
+            <SessionFacts conversation={page.conversation} />
+            <Section
+              id="session-turns-heading"
+              title={`Turns (${page.conversation.turn_count})`}
+              note="Newest first. Open a turn to inspect its usage, resources and model requests."
+            >
+              {linked.linked && (
+                <div className="mb-3">
+                  <p className={SECTION_TEXT}>
+                    Showing the full session. Matching turns are marked for the selected filters.
+                  </p>
+                  <LinkedFilters filters={linked.filters} />
                 </div>
-              ))}
-            </dl>
-            <h3 className="mt-8 text-lg font-semibold text-gray-900 dark:text-gray-50">
-              Turns ({conversation.turn_count})
-            </h3>
-            <p className="mt-1 text-sm text-secondary">
-              Newest first. Open a turn to inspect its usage, resources and model requests.
-            </p>
-            {linked.linked && (
-              <div className="mt-3 text-sm text-gray-600 dark:text-gray-300">
-                <p>Showing the full session. Matching turns are marked for the selected filters.</p>
-                <LinkedFilters filters={linked.filters} />
-              </div>
-            )}
-            <div className={`${CARD} mt-4 overflow-x-auto`}>
-              <table className="w-full min-w-[720px] text-left text-sm">
-                <thead className="border-b border-gray-100 bg-gray-50/70 text-xs uppercase text-secondary dark:border-white/5 dark:bg-white/[0.02]">
-                  <tr>
-                    {['Turn', 'Result', 'Agent / model', 'Tool calls', 'Created'].map((label) => (
-                      <th key={label} className="px-5 py-3 font-medium">
-                        {label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-white/5">
-                  {page.turns.map((turn) => (
-                    <tr
-                      key={turn.id}
-                      className="align-top hover:bg-gray-50/70 dark:hover:bg-white/[0.03]"
-                    >
-                      <th scope="row" className="px-5 py-4 font-normal">
-                        <Link
-                          href={`/admin/runs/${encodeURIComponent(turn.id)}${context}`}
-                          className="font-medium text-crimson hover:underline dark:text-crimson-light"
-                        >
-                          Turn {turn.turn_no}
-                        </Link>
-                        <span className="mt-1 block font-mono text-xs text-gray-500 dark:text-gray-400">
-                          {turn.id}
-                        </span>
-                        {linked.linked && (
-                          <span className="mt-1 block text-xs text-secondary">
-                            {turn.matches_filters ? 'Matches filters' : 'Outside filters'}
-                          </span>
-                        )}
-                        {turn.fork_source_job_id && (
-                          <Link
-                            href={`/admin/runs/${encodeURIComponent(turn.fork_source_job_id)}`}
-                            className="mt-1 block text-xs text-crimson hover:underline dark:text-crimson-light"
-                          >
-                            Inherited · view original execution
-                          </Link>
-                        )}
-                      </th>
-                      <td className="px-5 py-4">
-                        <RunState state={turn.state} />
-                      </td>
-                      <td className="px-5 py-4 text-gray-700 dark:text-gray-200">
-                        {turn.runtime}
-                        <span className="mt-1 block text-xs text-secondary">{turn.model}</span>
-                      </td>
-                      <td className="px-5 py-4 tabular-nums text-gray-700 dark:text-gray-200">
-                        {turn.tool_calls}
-                      </td>
-                      <td className="whitespace-nowrap px-5 py-4 text-xs text-gray-500 dark:text-gray-400">
-                        <Time value={turn.created_at} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {page.next_cursor && (
-              <div className="mt-5 flex justify-center">
-                <button
-                  type="button"
-                  className={BUTTON}
-                  disabled={moreLoading}
-                  onClick={() => void loadMore()}
-                >
-                  {moreLoading ? 'Loading…' : 'Load older turns'}
-                </button>
-              </div>
-            )}
-          </>
+              )}
+              <TurnsTable turns={page.turns} context={context} linked={linked.linked} />
+              {page.next_cursor && (
+                <div className="mt-5 flex justify-center">
+                  <button
+                    type="button"
+                    className={BUTTON}
+                    disabled={moreLoading}
+                    onClick={() => void loadMore()}
+                  >
+                    {moreLoading ? 'Loading…' : 'Load older turns'}
+                  </button>
+                </div>
+              )}
+            </Section>
+          </div>
         )}
       </section>
+    </div>
+  );
+}
+
+/** The session's name, state and ID; "Session details" until it is read. */
+function SessionHead({
+  conversation,
+  actions,
+}: {
+  conversation: AdminConversationDetail['conversation'] | undefined;
+  actions: ReactNode;
+}) {
+  return (
+    <DetailHead
+      name={conversation ? sessionHeading(conversation) : 'Session details'}
+      description="Inspect session activity, agent turns, and resource usage."
+      actions={actions}
+      status={
+        conversation && (
+          <>
+            <RunStatus state={conversation.state} />
+            {(conversation.deleted_at || conversation.archived_at) && (
+              <span className="text-xs text-muted">
+                {conversation.deleted_at ? 'Deleted by user' : 'Archived'}
+              </span>
+            )}
+          </>
+        )
+      }
+    >
+      {conversation && <CopyableId value={conversation.thread_id} name="session ID" />}
+      {conversation && !conversation.title && (
+        <p className={`mt-1 ${FINE_PRINT}`}>
+          Admin pages do not show titles taken from the owner&apos;s prompt.
+        </p>
+      )}
+    </DetailHead>
+  );
+}
+
+/** Who owns the session, where it works and when it was used. */
+function SessionFacts({ conversation }: { conversation: AdminConversationDetail['conversation'] }) {
+  return (
+    <Facts columns>
+      <Fact label="User">
+        <AccountName id={conversation.user_id} />
+      </Fact>
+      <Fact label="Repository">
+        {conversation.repo ?? <span className={EMPTY_VALUE}>None (Scratch)</span>}
+      </Fact>
+      <Fact label="Created">
+        <TimeWithUtc value={conversation.created_at} />
+      </Fact>
+      <Fact label="Last activity">
+        <TimeWithUtc value={conversation.last_activity_at} />
+      </Fact>
+    </Facts>
+  );
+}
+
+const TURN_LINK = 'ui-focus-ring rounded-sm font-medium text-foreground hover:underline';
+
+/** The session's turns, newest first: each opens its own page. */
+function TurnsTable({
+  turns,
+  context,
+  linked,
+}: {
+  turns: AdminConversationDetail['turns'];
+  /** The selection the page was opened with, as a query a turn's link carries on. */
+  context: string;
+  linked: boolean;
+}) {
+  return (
+    <div className={TABLE_SCROLL}>
+      <table className={`${DATA_TABLE} min-w-[720px]`}>
+        <thead>
+          <tr>
+            {['Turn', 'Result', 'Agent / model', 'Tool calls', 'Created'].map((label) => (
+              <th
+                key={label}
+                scope="col"
+                className={`${DATA_TH} ${label === 'Tool calls' ? 'text-right' : ''}`}
+              >
+                {label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {turns.map((turn) => (
+            <tr key={turn.id} className={DATA_ROW}>
+              <th scope="row" className={`${DATA_TD} font-normal`}>
+                <Link
+                  href={`/admin/runs/${encodeURIComponent(turn.id)}${context}`}
+                  className={TURN_LINK}
+                >
+                  Turn {turn.turn_no}
+                </Link>
+                <span className="block break-all font-mono text-xs text-muted">{turn.id}</span>
+                {linked && (
+                  <span className="block text-xs text-secondary">
+                    {turn.matches_filters ? 'Matches filters' : 'Outside filters'}
+                  </span>
+                )}
+                {turn.fork_source_job_id && (
+                  <Link
+                    href={`/admin/runs/${encodeURIComponent(turn.fork_source_job_id)}`}
+                    className="ui-focus-ring block rounded-sm text-xs text-accent hover:underline"
+                  >
+                    Inherited · view original execution
+                  </Link>
+                )}
+              </th>
+              <td className={DATA_TD}>
+                <RunStatus state={turn.state} />
+              </td>
+              <td className={DATA_TD}>
+                {turn.runtime}
+                <span className="block text-xs text-secondary">{turn.model}</span>
+              </td>
+              <td className={`${DATA_TD} ${NUMERIC}`}>{turn.tool_calls}</td>
+              <td className={`${DATA_TD} whitespace-nowrap text-xs text-muted`}>
+                <Time value={turn.created_at} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

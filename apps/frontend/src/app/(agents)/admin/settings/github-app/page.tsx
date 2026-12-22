@@ -18,6 +18,9 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
+import { DETAIL_COLUMN, PAGE_STACK, Section } from '../../console';
+import { BUTTON } from '../../shared';
+import { FieldRow, SETTING_HELP, SETTING_LABEL, SETTING_ROW } from '../settingRows';
 import { INTEGRATIONS_SETTINGS } from '../githubAppLinks';
 
 /** GitHub refuses a longer App name. */
@@ -29,9 +32,14 @@ interface Current {
   defaultName: string;
 }
 
+/** What a section says under its heading, before its rows or its actions. */
+const LEAD = 'text-sm leading-6 text-secondary';
+/** A section's buttons, under a hairline. */
+const ACTIONS = 'mt-2 flex flex-wrap gap-3 border-t border-border/60 pt-4';
+
 function BackLink() {
   return (
-    <Link href={INTEGRATIONS_SETTINGS} className="ui-button ui-button-secondary min-h-11 px-5">
+    <Link href={INTEGRATIONS_SETTINGS} className={`${BUTTON} px-5`}>
       Back to Integrations settings
     </Link>
   );
@@ -99,11 +107,11 @@ function CreateForm() {
 
   if (!current) {
     return error ? (
-      <p role="alert" className="mt-6 text-sm text-status-error">
+      <p role="alert" className="text-sm text-status-error">
         {error}
       </p>
     ) : (
-      <p role="status" className="mt-6 text-sm text-muted">
+      <p role="status" className="text-sm text-muted">
         Loading settings…
       </p>
     );
@@ -112,107 +120,117 @@ function CreateForm() {
   const configured = current.appId !== '';
   const inputClass = 'ui-input min-h-11 w-full';
   return (
-    <form
-      onSubmit={(event) => void submit(event)}
-      className="mt-6 max-w-2xl border-t border-border pt-5"
-    >
-      <h2 className="text-sm font-semibold leading-6 text-foreground">Create the GitHub App</h2>
-      <p className="mt-2 text-sm leading-6 text-secondary">
-        GitHub registers the App with the permissions and callback this deployment needs, then sends
-        you back here. Its ID, OAuth client, private key and installation link are saved together;
-        nothing is copied by hand.
-      </p>
-      {configured && (
-        <div className="mt-4 border-l-2 border-status-warning pl-4 text-sm text-status-warning">
-          <p>
-            This deployment already uses GitHub App {current.appId}. Creating another replaces it:
-            every user connects GitHub and installs the new App again.
-          </p>
-          <label className="mt-3 flex items-center gap-2 font-medium">
+    <form onSubmit={(event) => void submit(event)}>
+      <Section id="github-app-create-heading" title="Create the GitHub App">
+        <p className={LEAD}>
+          GitHub registers the App with the permissions and callback this deployment needs, then
+          sends you back here. Its ID, OAuth client, private key and installation link are saved
+          together; nothing is copied by hand.
+        </p>
+        <div className="mt-2">
+          {configured && (
+            <label className={SETTING_ROW}>
+              <span className="min-w-0">
+                <span className={SETTING_LABEL}>Replace the current App</span>
+                <span className="mt-0.5 block text-xs leading-5 text-status-warning">
+                  This deployment already uses GitHub App {current.appId}. Creating another replaces
+                  it: every user connects GitHub and installs the new App again.
+                </span>
+              </span>
+              <span className="flex items-start sm:pt-1">
+                <input
+                  type="checkbox"
+                  aria-label="Replace the current App"
+                  checked={replace}
+                  onChange={(event) => setReplace(event.target.checked)}
+                />
+              </span>
+            </label>
+          )}
+          <FieldRow
+            label="App name"
+            hint="Unique on GitHub. Users see it when they connect and in agents' commits."
+          >
             <input
-              type="checkbox"
-              checked={replace}
-              onChange={(event) => setReplace(event.target.checked)}
+              id="github-app-name"
+              aria-label="App name"
+              className={inputClass}
+              value={name}
+              maxLength={MAX_NAME}
+              required
+              onChange={(event) => setName(event.target.value)}
             />
-            Replace the current App
+          </FieldRow>
+          <fieldset className={SETTING_ROW}>
+            <legend className="sr-only">Owner</legend>
+            <span aria-hidden="true" className={`${SETTING_LABEL} sm:pt-3`}>
+              Owner
+            </span>
+            <div className="min-w-0">
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="owner"
+                  checked={ownerKind === 'organization'}
+                  onChange={() => setOwnerKind('organization')}
+                />
+                An organization I manage
+              </label>
+              {ownerKind === 'organization' && (
+                <input
+                  aria-label="Organization login"
+                  className={`${inputClass} mb-1`}
+                  placeholder="my-org"
+                  value={organization}
+                  required
+                  onChange={(event) => setOrganization(event.target.value)}
+                />
+              )}
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="owner"
+                  checked={ownerKind === 'account'}
+                  onChange={() => setOwnerKind('account')}
+                />
+                My own GitHub account
+              </label>
+            </div>
+          </fieldset>
+          <label className={SETTING_ROW}>
+            <span className="min-w-0">
+              <span className={SETTING_LABEL}>Any GitHub account can install it</span>
+              <span className={`block ${SETTING_HELP}`}>
+                Needed for users to install it on their own accounts. Leave it off for an App used
+                only on the owner&apos;s repositories.
+              </span>
+            </span>
+            <span className="flex items-start sm:pt-1">
+              <input
+                type="checkbox"
+                aria-label="Any GitHub account can install it"
+                checked={isPublic}
+                onChange={(event) => setIsPublic(event.target.checked)}
+              />
+            </span>
           </label>
         </div>
-      )}
-      <label className="mt-5 block text-sm font-medium" htmlFor="github-app-name">
-        App name
-      </label>
-      <input
-        id="github-app-name"
-        className={`${inputClass} mt-1`}
-        value={name}
-        maxLength={MAX_NAME}
-        required
-        onChange={(event) => setName(event.target.value)}
-      />
-      <p className="mt-1 text-xs text-secondary">
-        Unique on GitHub. Users see it when they connect and in agents&apos; commits.
-      </p>
-      <fieldset className="mt-5">
-        <legend className="text-sm font-medium">Owner</legend>
-        <label className="mt-2 flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            name="owner"
-            checked={ownerKind === 'organization'}
-            onChange={() => setOwnerKind('organization')}
-          />
-          An organization I manage
-        </label>
-        {ownerKind === 'organization' && (
-          <input
-            aria-label="Organization login"
-            className={`${inputClass} mt-2`}
-            placeholder="my-org"
-            value={organization}
-            required
-            onChange={(event) => setOrganization(event.target.value)}
-          />
+        {error && (
+          <p role="alert" className="mt-2 text-sm text-status-error">
+            {error}
+          </p>
         )}
-        <label className="mt-2 flex items-center gap-2 text-sm">
-          <input
-            type="radio"
-            name="owner"
-            checked={ownerKind === 'account'}
-            onChange={() => setOwnerKind('account')}
-          />
-          My own GitHub account
-        </label>
-      </fieldset>
-      <label className="mt-5 flex items-start gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="mt-1"
-          checked={isPublic}
-          onChange={(event) => setIsPublic(event.target.checked)}
-        />
-        <span>
-          Any GitHub account can install it
-          <span className="block text-xs text-secondary">
-            Needed for users to install it on their own accounts. Leave it off for an App used only
-            on the owner&apos;s repositories.
-          </span>
-        </span>
-      </label>
-      {error && (
-        <p role="alert" className="mt-4 text-sm text-status-error">
-          {error}
-        </p>
-      )}
-      <div className="mt-6 flex flex-wrap gap-3">
-        <button
-          type="submit"
-          disabled={busy || (configured && !replace)}
-          className="ui-button ui-button-primary min-h-11 px-5 disabled:opacity-50"
-        >
-          {busy ? 'Opening GitHub…' : 'Continue on GitHub'}
-        </button>
-        <BackLink />
-      </div>
+        <div className={ACTIONS}>
+          <button
+            type="submit"
+            disabled={busy || (configured && !replace)}
+            className="ui-button ui-button-primary min-h-11 px-5 disabled:opacity-50"
+          >
+            {busy ? 'Opening GitHub…' : 'Continue on GitHub'}
+          </button>
+          <BackLink />
+        </div>
+      </Section>
     </form>
   );
 }
@@ -241,38 +259,37 @@ function Finish({ code, state }: { code: string; state: string }) {
 
   if (error) {
     return (
-      <div className="mt-6 max-w-2xl border-t border-border pt-5">
-        <h2 className="text-sm font-semibold leading-6 text-foreground">
-          The GitHub App was not saved
-        </h2>
-        <p role="alert" className="mt-2 text-sm text-status-error">
+      <Section
+        id="github-app-result-heading"
+        title={<span className="text-status-error">The GitHub App was not saved</span>}
+      >
+        <p role="alert" className="text-sm leading-6 text-foreground">
           {error}
         </p>
-        <div className="mt-6">
+        <div className={ACTIONS}>
           <BackLink />
         </div>
-      </div>
+      </Section>
     );
   }
   if (!created) {
     return (
-      <p role="status" className="mt-6 text-sm text-muted">
+      <p role="status" className="text-sm text-muted">
         Saving the GitHub App…
       </p>
     );
   }
   return (
-    <div className="mt-6 max-w-2xl border-t border-border pt-5">
-      <h2 className="text-sm font-semibold leading-6 text-foreground">{created.name} is set up</h2>
-      <p className="mt-2 text-sm leading-6 text-secondary">
+    <Section id="github-app-result-heading" title={`${created.name} is set up`}>
+      <p className={LEAD}>
         App {created.app_id}
         {created.owner ? `, owned by ${created.owner},` : ''} is saved with its private key and
         OAuth client. Users can now connect GitHub from Integrations.
       </p>
-      <p className="mt-2 text-sm leading-6 text-secondary">
+      <p className={`${LEAD} mt-2`}>
         Next, install it on the accounts or organizations whose repositories agents should work on.
       </p>
-      <div className="mt-6 flex flex-wrap gap-3">
+      <div className={ACTIONS}>
         <a
           href={created.install_url}
           target="_blank"
@@ -283,7 +300,7 @@ function Finish({ code, state }: { code: string; state: string }) {
         </a>
         <BackLink />
       </div>
-    </div>
+    </Section>
   );
 }
 
@@ -309,14 +326,16 @@ export default function GitHubAppSetupPage() {
   }
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
+      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <AdminPageHeader
           section="GitHub App"
           description="Let users connect GitHub and agents work on their repositories."
         />
-        <Suspense fallback={null}>
-          <SetupInner />
-        </Suspense>
+        <div className={`${DETAIL_COLUMN} max-w-[720px]`}>
+          <Suspense fallback={null}>
+            <SetupInner />
+          </Suspense>
+        </div>
       </section>
     </div>
   );

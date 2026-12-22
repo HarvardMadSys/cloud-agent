@@ -442,15 +442,26 @@ describe('admin run observation', () => {
     ).toBeVisible();
   });
 
-  it('heads a turn with its session title, or its number, and gives its ID once', async () => {
+  it('heads a turn with its number, its session title linked under it, and gives its ID once', async () => {
     render(<AdminRunPage />);
-    expect(await screen.findByRole('heading', { name: 'Inspect parser' })).toBeInTheDocument();
+    // Until the turn is read, the page is named for what it is.
+    expect(screen.getByRole('heading', { level: 1, name: 'Turn details' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Turn 2' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Inspect parser' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/admin\/sessions\/thread-1/),
+    );
+    expect(
+      screen.getByText(
+        'Inspect execution results, inference requests, and resource usage for this turn.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.getAllByText('job-1')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Copy turn ID' })).toBeInTheDocument();
     cleanup();
     vi.mocked(getAdminRun).mockResolvedValue(detail({ run: run({ title: null }) }));
     render(<AdminRunPage />);
-    expect(await screen.findByRole('heading', { name: 'Turn 2' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Turn 2' })).toBeInTheDocument();
     expect(screen.getAllByText('job-1')).toHaveLength(1);
   });
 

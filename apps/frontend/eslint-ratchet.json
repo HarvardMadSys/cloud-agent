@@ -37,7 +37,7 @@
         "src/components/features/agents/sidebar/ArchiveProjectSection.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
         "src/components/features/agents/trajectory/trajectory.ts",
-        "src/app/(agents)/admin/conversations/\\[threadId\\]/page.tsx"
+        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx"
       ],
       "rules": {
         "complexity": ["error", 16]
@@ -59,10 +59,8 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
         "src/app/(agents)/admin/conversations/filters.ts",
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
-        "src/app/(agents)/admin/runs/Resources.tsx",
         "src/components/features/settings/ProfileSettings.tsx",
         "src/components/features/agents/sidebar/AddWorkspace.tsx"
       ],

@@ -6,12 +6,16 @@ import type { AdminAttempt, AdminRunDetail } from '@/lib/api/adminRuns';
 import { AccountName } from '../accountNames';
 import { adminSandboxHref } from '../adminLinks';
 import { ServerName } from '../serverName';
-import { CARD, TimeWithUtc } from '../shared';
+import { EMPTY_VALUE, Fact, Facts } from '../console';
+import { TimeWithUtc } from '../shared';
+import { DETAIL_LINK as LINK, ID_LINK } from './detail';
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
-const LINK = 'text-accent hover:underline';
-const ID_LINK = `font-mono text-xs ${LINK}`;
+/** A value the turn has none of, set quietly. */
+function none(text: string): ReactNode {
+  return <span className={EMPTY_VALUE}>{text}</span>;
+}
 
 /**
  * Who ran the turn, on what and where, and when. The user, session, sandbox
@@ -35,7 +39,7 @@ export function TurnFacts({
   const { run } = detail;
   const facts: [string, ReactNode][] = [
     ['User', <AccountName key="user" id={run.user_id} />],
-    ['Repository', run.repo ?? 'None (Scratch)'],
+    ['Repository', run.repo ?? none('None (Scratch)')],
     ['Agent', run.runtime],
     ['Model', run.model],
     ['Effort', run.reasoning_effort || 'Auto'],
@@ -53,7 +57,7 @@ export function TurnFacts({
       latest.host ? (
         <ServerName host={latest.host} reported={latest.physical_host} link className={LINK} />
       ) : (
-        'Unknown host'
+        none('Unknown host')
       ),
     ]);
   }
@@ -73,18 +77,17 @@ export function TurnFacts({
         {run.thread_id}
       </Link>
     ) : (
-      'Unavailable'
+      none('Unavailable')
     ),
   ]);
 
   return (
-    <dl className={`${CARD} mt-5 grid grid-cols-2 gap-5 p-5 text-sm lg:grid-cols-3`}>
+    <Facts columns>
       {facts.map(([label, value]) => (
-        <div key={label} className="min-w-0">
-          <dt className="text-xs text-secondary">{label}</dt>
-          <dd className="mt-1 break-words text-gray-800 dark:text-gray-200">{value}</dd>
-        </div>
+        <Fact key={label} label={label}>
+          {value}
+        </Fact>
       ))}
-    </dl>
+    </Facts>
   );
 }

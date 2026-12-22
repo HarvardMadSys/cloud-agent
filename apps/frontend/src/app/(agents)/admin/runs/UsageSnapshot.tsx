@@ -1,6 +1,8 @@
 import type { AgentJobUsageApi } from '@/lib/api/agents';
 
-import { CARD, number } from '../shared';
+import { DATA_ROW, DATA_TABLE, DATA_TD, NUMERIC, Section } from '../console';
+import { number } from '../shared';
+import { SECTION_TEXT } from './detail';
 
 /**
  * Pure presentation: what the turn's agent reported, and who bills it. When
@@ -19,36 +21,25 @@ export function UsageSnapshot({ usage }: { usage: AgentJobUsageApi }) {
   ];
 
   return (
-    <section aria-labelledby="token-usage-heading" className="mt-8">
-      <h2
-        id="token-usage-heading"
-        className="text-lg font-semibold text-gray-900 dark:text-gray-50"
-      >
-        Token usage
-      </h2>
+    <Section id="token-usage-heading" title="Token usage">
       {reported ? (
-        <div className={`${CARD} mt-4 overflow-hidden`}>
-          <table aria-label="Token usage totals" className="w-full text-left text-sm">
-            <tbody className="divide-y divide-gray-100 dark:divide-white/5">
-              {rows.map((row) => (
-                <tr key={row.label}>
-                  <th
-                    scope="row"
-                    className="px-5 py-2.5 font-normal text-gray-600 dark:text-gray-400"
-                  >
-                    {row.label}
-                  </th>
-                  <td className="px-5 py-2.5 text-right tabular-nums">{row.value}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <table aria-label="Token usage totals" className={DATA_TABLE}>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.label} className={DATA_ROW}>
+                <th scope="row" className={`${DATA_TD} pl-0 font-normal text-secondary`}>
+                  {row.label}
+                </th>
+                <td className={`${DATA_TD} pr-0 ${NUMERIC}`}>{row.value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       ) : (
-        <p className={`${CARD} mt-4 p-5 text-sm text-secondary`}>
+        <p className={SECTION_TEXT}>
           Unavailable: the agent reported no token usage for this turn.
         </p>
       )}
-    </section>
+    </Section>
   );
 }
