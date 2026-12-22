@@ -125,3 +125,78 @@ export const VIEW_TAB =
 /** A quiet filter chip, for a quick view with its count. Pressed when chosen. */
 export const QUICK_VIEW =
   'inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-secondary transition-colors hover:bg-surface-hover hover:text-foreground aria-pressed:bg-surface-muted aria-pressed:font-medium aria-pressed:text-foreground';
+
+// A detail page (one account, one sandbox, one turn) is drawn the same way: a
+// head row with the thing's name, its state and its actions; its facts as
+// label-and-value rows; then sections, each under a hairline.
+
+/** The column a detail page's sections sit in: wide enough for a table. */
+export const DETAIL_COLUMN = 'flex min-w-0 flex-col gap-9';
+
+/**
+ * One section of a detail page: a heading with its actions at the far end, a
+ * hairline, then its content. `aria-labelledby` names the region by its heading.
+ */
+export function Section({
+  id,
+  title,
+  note,
+  actions,
+  children,
+}: {
+  /** An id unique on the page; the heading takes it. */
+  id: string;
+  title: ReactNode;
+  /** One line under the heading that says what the section is for. */
+  note?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-labelledby={id} className="min-w-0">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border pb-2">
+        <div className="min-w-0 flex-1">
+          <h2 id={id} className={SECTION_HEADING}>
+            {title}
+          </h2>
+          {note ? <p className={FINE_PRINT}>{note}</p> : null}
+        </div>
+        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      </div>
+      <div className="pt-3">{children}</div>
+    </section>
+  );
+}
+
+/**
+ * Facts about one thing, as rows of a label and its value with a hairline
+ * between them. `columns` sets them two abreast on a wide screen.
+ */
+export function Facts({
+  label,
+  columns = false,
+  children,
+}: {
+  label?: string;
+  columns?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <dl aria-label={label} className={columns ? 'grid gap-x-12 lg:grid-cols-2' : undefined}>
+      {children}
+    </dl>
+  );
+}
+
+/** One fact: what it is, and its value. A long value wraps under its label. */
+export function Fact({ label, children }: { label: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-6 gap-y-0.5 border-b border-border/60 py-2.5 text-sm leading-5">
+      <dt className="w-40 shrink-0 text-secondary">{label}</dt>
+      <dd className="min-w-0 flex-1 basis-48 break-words text-foreground">{children}</dd>
+    </div>
+  );
+}
+
+/** A value there is none of ("None", "Never", "Not measured"), set quietly. */
+export const EMPTY_VALUE = 'text-muted';
