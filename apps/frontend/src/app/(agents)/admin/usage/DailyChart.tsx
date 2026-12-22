@@ -134,7 +134,7 @@ export function DailyChart({
           ticks.has(index) ? (
             <span
               key={day.date}
-              className="absolute top-0 whitespace-nowrap"
+              className="absolute top-0 whitespace-nowrap text-center"
               style={tickPosition(index, days.length)}
             >
               {shortDay(day.date)}
@@ -150,9 +150,11 @@ export function DailyChart({
   );
 }
 
+/** At both ends the label's box is as wide as its day, so a wider label stays inside the chart. */
 function tickPosition(index: number, total: number): React.CSSProperties {
-  if (index === 0) return { left: 0 };
-  if (index === total - 1) return { right: 0 };
+  const minWidth = `${100 / total}%`;
+  if (index === 0) return { left: 0, minWidth };
+  if (index === total - 1) return { right: 0, minWidth };
   return { left: `${((index + 0.5) / total) * 100}%`, transform: 'translateX(-50%)' };
 }
 
