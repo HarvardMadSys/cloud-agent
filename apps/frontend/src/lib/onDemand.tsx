@@ -1,38 +1,53 @@
 'use client';
 
-import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 
 type OnDemand<P> = ComponentType<P> & {
   /** Download the code before the component is needed. After a failure it may be called again. */
   load: () => Promise<void>;
 };
 
+export interface Waiting {
+  failed: boolean;
+  /** From the first failure on, so that a button for it keeps focus while the retry runs. */
+  retry?: () => void;
+}
+
 /**
  * A component whose code stays out of the page's first load. Whatever can open it calls `load`
- * ahead of time (`useLoadWhen`). It then opens at once, without the Suspense pass whose fallback
- * React keeps up for some 300 ms. `fallback` is for a reader faster than the download, and keeps
- * what the component itself keeps, such as a dialog's focus.
+ * ahead of time (`useLoadWhen`), and it then opens at once. `waiting` is for a reader faster than
+ * the download, or one it fails for, and keeps what the component itself keeps, such as a dialog's
+ * focus and its way out.
+ *
+ * Without `lazy`, which hands a failed download to the page's error screen, and whose fallback
+ * React keeps up for some 300 ms.
  */
 export function onDemand<P extends object>(
   importer: () => Promise<ComponentType<P>>,
-  fallback: (props: P) => ReactNode,
+  waiting: (props: P, state: Waiting) => ReactNode,
 ): OnDemand<P> {
-  let loaded: ComponentType<P> | undefined;
+  let Loaded: ComponentType<P> | undefined;
   const load = async () => {
-    loaded = await importer();
+    Loaded ??= await importer();
   };
-  // Made per opening: React's `lazy` keeps a failure for good.
-  const suspending = () =>
-    // Typed as what it renders; `lazy` types a component's ref apart from its other props.
-    lazy(async () => ({ default: await importer() })) as unknown as ComponentType<P>;
   function OnDemandComponent(props: P) {
-    // Kept while it is mounted: code that arrives later must not mount it anew.
-    const [{ Component }] = useState(() => ({ Component: loaded ?? suspending() }));
-    return (
-      <Suspense fallback={fallback(props)}>
-        <Component {...props} />
-      </Suspense>
-    );
+    const [ready, setReady] = useState(Loaded !== undefined);
+    const [attempt, setAttempt] = useState(1);
+    const [failures, setFailures] = useState(0);
+    useEffect(() => {
+      if (ready) return undefined;
+      let current = true;
+      load().then(
+        () => current && setReady(true),
+        () => current && setFailures(attempt),
+      );
+      return () => {
+        current = false;
+      };
+    }, [ready, attempt]);
+    if (ready && Loaded) return <Loaded {...props} />;
+    const retry = failures > 0 ? () => setAttempt(failures + 1) : undefined;
+    return <>{waiting(props, { failed: failures === attempt, retry })}</>;
   }
   return Object.assign(OnDemandComponent, { load });
 }

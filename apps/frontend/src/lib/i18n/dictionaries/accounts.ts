@@ -4,6 +4,7 @@ export const accountsEn = {
   'common.opensInNewTab': '(opens in a new tab)',
   'common.refreshFailed': 'Refresh failed — showing the last successful read.',
   'common.failed': 'Something went wrong. Try again.',
+  'common.partFailed': 'This part could not be loaded. Check your connection, or reload the page.',
   'common.networkError': 'Network error. Please check your connection.',
   // By the status of a response that is not JSON (`ERROR_MESSAGES`).
   'common.tooManyRequests': 'Too many requests. Please try again later',

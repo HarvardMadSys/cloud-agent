@@ -189,10 +189,16 @@ function layoutsAround(routeFile: string): string[] {
 
 /**
  * What `start` and the parts it loads on its own say without the dictionary. A part has what the
- * page that loads it has, so `present` goes with it. `asked` collects what was looked at.
+ * page that loads it has, so `present` goes with it. `asked` collects what was looked at, and
+ * `around` is the way to a part, so that two that load each other end.
  */
-function missing(start: string, present: ReadonlySet<string>, asked = new Set<string>()): string[] {
-  if (asked.has(start)) return [];
+function missing(
+  start: string,
+  present: ReadonlySet<string>,
+  asked = new Set<string>(),
+  around: string[] = [],
+): string[] {
+  if (around.includes(start)) return [];
   asked.add(start);
   const own = everyImport([start]);
   const there = new Set([...present, ...own]);
@@ -204,7 +210,10 @@ function missing(start: string, present: ReadonlySet<string>, asked = new Set<st
   const parts = [...own]
     .flatMap((path) => moduleAt(path).lazy)
     .filter(({ exported }) => exported === undefined || names.has(exported));
-  return [...lacks, ...parts.flatMap(({ path }) => missing(path, there, asked))];
+  return [
+    ...lacks,
+    ...parts.flatMap(({ path }) => missing(path, there, asked, [...around, start])),
+  ];
 }
 
 const routes = routeFiles(join(SRC, 'app'));

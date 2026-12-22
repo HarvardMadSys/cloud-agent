@@ -6,6 +6,7 @@ export const accountsZhCN: Record<keyof typeof accountsEn, string> = {
   'common.opensInNewTab': '（在新标签页中打开）',
   'common.refreshFailed': '刷新失败，正在显示上次成功读取的内容。',
   'common.failed': '出了点问题，请重试。',
+  'common.partFailed': '这部分内容加载失败。请检查网络连接，或重新加载页面。',
   'common.networkError': '网络错误，请检查网络连接。',
   'common.tooManyRequests': '请求过于频繁，请稍后再试。',
   'common.timedOut': '请求超时，请重试。',

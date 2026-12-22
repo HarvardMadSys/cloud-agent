@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
 import { useEffect } from 'react';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { onDemand, useLoadWhen } from './onDemand';
 
@@ -24,7 +25,14 @@ function deferred() {
         reject = fail;
       }),
   );
-  const OnDemand = onDemand<{ title: string }>(importer, ({ title }) => <p>Loading {title}</p>);
+  const OnDemand = onDemand<{ title: string }>(importer, ({ title }, { failed, retry }) => (
+    <div>
+      <p>
+        {failed ? 'No' : 'Loading'} {title}
+      </p>
+      {retry ? <button onClick={retry}>Retry</button> : null}
+    </div>
+  ));
   return {
     OnDemand,
     importer,
@@ -40,30 +48,57 @@ describe('onDemand', () => {
     await arrive();
     await loading;
     render(<OnDemand title="Environment" />);
-    expect(screen.getByText('Environment')).toBeTruthy();
+    expect(screen.getByText('Environment')).toBeInTheDocument();
     expect(importer).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the fallback until the code arrives', async () => {
-    const { OnDemand, arrive } = deferred();
-    render(<OnDemand title="Environment" />);
-    expect(screen.getByText('Loading Environment')).toBeTruthy();
+  it('waits for the code when opened before it, and opens at once from then on', async () => {
+    const { OnDemand, importer, arrive } = deferred();
+    const first = render(<OnDemand title="Environment" />);
+    expect(screen.getByText('Loading Environment')).toBeInTheDocument();
     await arrive();
-    expect(await screen.findByText('Environment')).toBeTruthy();
+    expect(screen.getByText('Environment')).toBeInTheDocument();
+    first.unmount();
+    render(<OnDemand title="Another" />);
+    expect(screen.getByText('Another')).toBeInTheDocument();
+    expect(importer).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps what is open when a later load finishes', async () => {
+  it('keeps what is open when another load finishes', async () => {
     mounted.mockClear();
     const { OnDemand, arrive } = deferred();
     const view = render(<OnDemand title="Environment" />);
     await arrive();
-    await screen.findByText('Environment');
-    const loading = OnDemand.load();
-    await arrive();
-    await loading;
+    await OnDemand.load();
     view.rerender(<OnDemand title="Another" />);
-    expect(screen.getByText('Another')).toBeTruthy();
+    expect(screen.getByText('Another')).toBeInTheDocument();
     expect(mounted).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that a download failed in its own place, and keeps focus on Retry until it is in', async () => {
+    const { OnDemand, importer, arrive, fail } = deferred();
+    render(
+      <>
+        <textarea defaultValue="A draft" />
+        <OnDemand title="Environment" />
+      </>,
+    );
+    await fail();
+    expect(screen.getByText('No Environment')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveValue('A draft');
+
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(screen.getByText('Loading Environment')).toBeInTheDocument();
+    await fail();
+    expect(screen.getByText('No Environment')).toBeInTheDocument();
+    expect(retry).toHaveFocus();
+
+    fireEvent.click(retry);
+    expect(importer).toHaveBeenCalledTimes(3);
+    await arrive();
+    expect(screen.getByText('Environment')).toBeInTheDocument();
   });
 });
 
@@ -82,6 +117,6 @@ describe('useLoadWhen', () => {
     view.rerender(<Opener reachable open />);
     expect(importer).toHaveBeenCalledTimes(2);
     await arrive();
-    expect(await screen.findByText('Environment')).toBeTruthy();
+    expect(screen.getByText('Environment')).toBeInTheDocument();
   });
 });

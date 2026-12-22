@@ -36,16 +36,22 @@ for (const [name, page, limit] of [
   });
 }
 
+/** The scripts of a part loaded on its own, without those that `/` has anyway. */
+function part(name: string): string[] {
+  const parts = manifest<Record<string, { files: string[] }>>('react-loadable-manifest.json');
+  const shared = scripts('/(agents)/page');
+  const files = Object.entries(parts)
+    .filter(([id]) => id.endsWith(`/${name}`))
+    .flatMap(([, { files }]) => files)
+    .filter((file) => file.endsWith('.js') && !shared.includes(file));
+  expect(files.length).toBeGreaterThan(0);
+  return [...new Set(files)];
+}
+
 test("a signed-in reader gets the visitors' home page with signing out, not before", async ({
   page,
 }) => {
-  const parts = manifest<Record<string, { files: string[] }>>('react-loadable-manifest.json');
-  const shared = scripts('/(agents)/page');
-  const landing = Object.entries(parts)
-    .filter(([part]) => part.endsWith('/LandingPage'))
-    .flatMap(([, { files }]) => files)
-    .filter((file) => file.endsWith('.js') && !shared.includes(file));
-  expect(landing.length).toBeGreaterThan(0);
+  const landing = part('LandingPage');
   const requested = new Set<string>();
   page.on('request', (request) => {
     const file = landing.find((name) => request.url().endsWith(name));
@@ -61,4 +67,62 @@ test("a signed-in reader gets the visitors' home page with signing out, not befo
   await page.getByRole('button', { name: /^Account menu/ }).click();
   await page.getByRole('menuitem', { name: 'Log out', exact: true }).click();
   await expect.poll(() => landing.filter((file) => !requested.has(file))).toEqual([]);
+});
+
+test('the environment editor says that its download failed, over the page, and tries again', async ({
+  page,
+}) => {
+  const editor = part('EnvironmentDialog');
+  await page.route('**/api/v1/agent/environments?**', (route) =>
+    route.fulfill({
+      json: {
+        environments: [],
+        globals: {
+          id: null,
+          name: 'Global',
+          repo: null,
+          revision: 0,
+          variables: [],
+          setup_script: '',
+          start_script: '',
+          verify_script: '',
+          actions: [],
+        },
+      },
+    }),
+  );
+  let refused = 0;
+  let offline = true;
+  await page.route('**/_next/static/chunks/**', async (route) => {
+    if (!offline || !editor.some((file) => route.request().url().endsWith(file))) {
+      return route.fallback();
+    }
+    refused += 1;
+    return route.abort('internetdisconnected');
+  });
+
+  await page.goto('/?repo=fixture%2Frepository');
+  const message = page.getByRole('textbox', { name: 'What shall we build?' });
+  await message.fill('Keep this draft');
+  await page.getByRole('button', { name: 'Add to message' }).click();
+  await page.getByRole('menuitem', { name: /^Environment/ }).click();
+  // Asked for with the picker, before anything opens the editor.
+  await expect.poll(() => refused).toBeGreaterThan(0);
+
+  const opener = page.getByRole('button', { name: 'New environment', exact: true });
+  await opener.click();
+  const failure = page.getByRole('dialog').getByRole('alert');
+  await expect(failure).toContainText('could not be loaded');
+  await expect(message).toHaveValue('Keep this draft');
+  await page.keyboard.press('Escape');
+  await expect(failure).toBeHidden();
+  await expect(opener).toBeFocused();
+
+  await opener.click();
+  await expect(failure).toBeVisible();
+  offline = false;
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'New environment' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(opener).toBeFocused();
 });

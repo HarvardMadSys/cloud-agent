@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useRef, type RefObject } from 'react';
+import { useId, useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
@@ -11,10 +11,13 @@ export function ComposerDialogLoading({
   title,
   onClose,
   returnFocus,
+  children,
 }: {
   title: string;
   onClose: () => void;
   returnFocus?: RefObject<HTMLElement>;
+  /** In place of the plain Loading line. */
+  children?: ReactNode;
 }) {
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
@@ -42,9 +45,11 @@ export function ComposerDialogLoading({
             {t('skills.cancel')}
           </button>
         </div>
-        <p role="status" className="mt-4 text-sm text-gray-500 dark:text-gray-400">
-          {t('common.loading')}
-        </p>
+        {children ?? (
+          <p role="status" className="mt-4 text-sm text-gray-500 dark:text-gray-400">
+            {t('common.loading')}
+          </p>
+        )}
       </div>
       <LoadingDialogExit />
     </div>,
