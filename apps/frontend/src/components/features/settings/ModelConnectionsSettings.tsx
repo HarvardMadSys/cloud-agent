@@ -13,6 +13,7 @@ import {
 import { ModelConnectionCard, cardFocus, type Refreshed } from './ModelConnectionCard';
 import { ModelConnectionForm } from './ModelConnectionForm';
 import { ModelSignInCard } from './ModelSignInButton';
+import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { ConnectionOps, type Operate, type Settlement } from './connectionOps';
 import {
   DisclosureChevron,
@@ -299,19 +300,21 @@ function Connections({
         editing={editing !== null}
         onChanged={() => setReload((value) => value + 1)}
       />
-      {editing && data ? (
-        <ModelConnectionForm
-          key={editing === 'new' ? 'new' : editing.id}
-          connection={editing === 'new' ? undefined : editing}
-          maxModels={data.max_models}
-          operate={operate}
-          onSaved={(connection) => {
-            if (connection) saved(connection, { created: editing === 'new' });
-            closeForm();
-          }}
-          onCancel={closeForm}
-        />
-      ) : null}
+      <DisclosingSlot>
+        {editing && data ? (
+          <ModelConnectionForm
+            key={editing === 'new' ? 'new' : editing.id}
+            connection={editing === 'new' ? undefined : editing}
+            maxModels={data.max_models}
+            operate={operate}
+            onSaved={(connection) => {
+              if (connection) saved(connection, { created: editing === 'new' });
+              closeForm();
+            }}
+            onCancel={closeForm}
+          />
+        ) : null}
+      </DisclosingSlot>
       {data?.connections.length === 0 && !editing ? (
         <SettingsGroup>
           <SettingsRow description={t('connections.empty')} />
@@ -390,7 +393,7 @@ export function ModelConnectionsSettings({
       aria-expanded={open}
       aria-controls={BODY_ID}
       onClick={toggle}
-      className="ui-focus-ring -mx-1.5 inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 text-left hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+      className="ui-focus-ring ui-press-wide -mx-1.5 inline-flex min-h-8 items-center gap-1.5 rounded-md px-1.5 text-left hover:text-foreground [@media(pointer:coarse)]:min-h-11"
     >
       {t('connections.title')}
       <DisclosureChevron open={open} />
@@ -400,18 +403,20 @@ export function ModelConnectionsSettings({
   );
   return (
     <>
-      <SettingsSection
-        id={SECTION_ID}
-        className="min-w-0 scroll-mt-4"
-        title={title}
-        description={open ? t('connections.description') : undefined}
-      >
-        <div id={BODY_ID} hidden={!open}>
-          {drawn ? (
-            <Connections actionSlot={actionSlot} adding={adding} onAdding={onAdding} />
-          ) : null}
-        </div>
-      </SettingsSection>
+      <Disclosing open={open}>
+        <SettingsSection
+          id={SECTION_ID}
+          className="min-w-0 scroll-mt-4"
+          title={title}
+          description={open ? t('connections.description') : undefined}
+        >
+          <div id={BODY_ID} data-disclosure-body="" hidden={!open}>
+            {drawn ? (
+              <Connections actionSlot={actionSlot} adding={adding} onAdding={onAdding} />
+            ) : null}
+          </div>
+        </SettingsSection>
+      </Disclosing>
       {drawn ? null : (
         <AddPlace slot={actionSlot ?? null}>
           <button type="button" className={ADD_CLASS} onClick={() => onAdding(true)}>

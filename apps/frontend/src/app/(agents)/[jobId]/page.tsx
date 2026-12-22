@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useAuth } from '@/components/providers';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -12,9 +12,10 @@ import { JobDetail } from '@/components/features/agents/JobDetail';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
 import { showTurn } from '@/components/features/agents/conversation/turnAddress';
 import { TaskOpeningView } from '@/components/features/agents/job-detail/TaskOpeningView';
-import { useShownTaskOpening } from '@/components/features/agents/taskOpening';
+import { useShownTaskOpening, type TaskOpening } from '@/components/features/agents/taskOpening';
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
 import { useAgentJob } from '@/components/features/agents/useAgentJob';
+import { useSkeleton } from '@/lib/useSkeleton';
 
 export default function AgentJobPage() {
   // `showTurn` replaces the address within this mounted conversation: usePathname follows it,
@@ -41,13 +42,32 @@ function NoSuchPage() {
   );
 }
 
+/**
+ * The outline a task's page draws until its conversation is read, and for a
+ * moment over it: `drawn` is null once there is none. A task that opens
+ * quickly has only its title drawn, and an outline that was shown stays long
+ * enough not to flash, then fades out over the conversation, which is on the
+ * page and in reach as soon as it is read. Opening another task, or leaving,
+ * ends that at once.
+ */
+function useTaskOutline(jobId: string, opening: TaskOpening | null, loading: boolean) {
+  // The load's name. The page moves from an earlier turn to the newest within
+  // one load, so the turn it opened on goes on naming it.
+  const task = useRef(jobId);
+  if (opening) task.current = opening.jobId;
+  const { phase, carried } = useSkeleton(loading, task.current);
+  // The opening is forgotten once its task is read; the outline still shows it.
+  const last = useRef(opening);
+  if (loading) last.current = opening;
+  const drawn = loading || phase !== 'gone' ? { opening: last.current, phase, carried } : null;
+  return { drawn, leaving: !loading };
+}
+
 function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) {
-  const t = useT();
   // An address can name an earlier turn; the page opens the newest one, keeping the query
   // (`?view=`).
-  const { job, events, threadJobs, history, loading, error, reload } = useAgentJob(jobId, {
-    onNewerTurn: showTurn,
-  });
+  const read = useAgentJob(jobId, { onNewerTurn: showTurn });
+  const { job, loading, error } = read;
   const firstRead = loading && !job;
   const opening = useShownTaskOpening(jobId, !firstRead);
   useDocumentTitle(opening?.title || job?.title || { key: 'pageTitle.chat' });
@@ -61,8 +81,27 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
   useFoldSidebarWhenSandboxStarts(job);
 
   // Only a task's first read, or a move to another task, draws the outline.
-  if (opening || firstRead) return <TaskOpeningView opening={opening} />;
+  const outlined = Boolean(opening) || firstRead;
+  const { drawn, leaving } = useTaskOutline(jobId, opening, outlined);
+  return (
+    <>
+      {outlined ? null : <AgentJobView jobId={jobId} userId={userId} read={read} />}
+      {drawn ? <TaskOpeningView {...drawn} leaving={leaving} /> : null}
+    </>
+  );
+}
 
+/** The conversation, or why there is none to show. */
+function AgentJobView({
+  jobId,
+  userId,
+  read: { job, events, threadJobs, history, loading, error, reload },
+}: {
+  jobId: string;
+  userId?: string;
+  read: ReturnType<typeof useAgentJob>;
+}) {
+  const t = useT();
   const failed = error && (!job || job.id !== jobId);
   if ((failed || !job) && isUnknownTaskAddress(`/${jobId}`)) return <NoSuchPage />;
   if (failed) {

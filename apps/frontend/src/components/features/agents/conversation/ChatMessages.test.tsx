@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import toast from 'react-hot-toast';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EventList, EventRow, HistoryTurn } from './ChatMessages';
@@ -49,6 +50,35 @@ describe('per-message actions', () => {
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Copy message' })).toBeEnabled();
   });
+});
+
+describe('copying a message', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it.each(['user', 'assistant'] as const)(
+    'is confirmed on the control for a %s message, and by a toast only when it fails',
+    async (role) => {
+      const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error());
+      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+      const success = vi.spyOn(toast, 'success');
+      const error = vi.spyOn(toast, 'error').mockReturnValue('id');
+      // Only the last message of a turn that has ended has Copy.
+      render(<ThreadTurn endsTurn message={{ ...ROUND, role, content: 'Copy this.' }} />);
+      const copy = screen.getByRole('button', { name: 'Copy message' });
+
+      fireEvent.click(copy);
+      await waitFor(() => expect(copy.querySelector('[data-copied]')).not.toBeNull());
+      expect(await screen.findByText('Message copied')).toHaveAttribute('role', 'status');
+      expect(success).not.toHaveBeenCalled();
+
+      fireEvent.click(copy);
+      await waitFor(() => expect(error).toHaveBeenCalledWith('Could not copy the message'));
+      expect(writeText).toHaveBeenCalledWith('Copy this.');
+    },
+  );
 });
 
 describe('an automatic round', () => {

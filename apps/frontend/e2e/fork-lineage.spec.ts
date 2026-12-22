@@ -1,4 +1,4 @@
-import { configure, noUnknownCalls } from './fixture';
+import { configure, noUnknownCalls, taskHeader } from './fixture';
 import { expect, test } from './network-change';
 
 function stored(id: number, eventType: string, payload: Record<string, unknown>) {
@@ -154,7 +154,7 @@ for (const width of [1440, 1280, 1000, 768]) {
         await route.fulfill({ response, json: { ...(await response.json()), forked_from } });
       });
       await page.goto('/source');
-      const header = page.locator('header.agent-conversation-header');
+      const header = taskHeader(page);
       await expect(header).toHaveAttribute('data-rows', 'two');
       if ('forked_from_job_id' in fields) {
         await expect(header.getByRole('note', { name: 'Shared workspace' })).toBeVisible();

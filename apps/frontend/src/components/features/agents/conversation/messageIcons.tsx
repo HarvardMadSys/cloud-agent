@@ -1,19 +1,3 @@
-export function CopyIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <rect x="9" y="9" width="11" height="11" rx="2" />
-      <path strokeLinecap="round" d="M5 15V7a2 2 0 0 1 2-2h8" />
-    </svg>
-  );
-}
-
 export function ForkIcon() {
   return (
     <svg

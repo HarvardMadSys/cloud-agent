@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { configure } from './fixture';
+import { configure, messageBox } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
@@ -525,7 +525,7 @@ test.describe('beside the conversation', () => {
     expect(grown.frame.top).toBeLessThan(short.frame.top - 20);
     expect(grown.edge.top).toBeCloseTo(grown.frame.top, 0);
     expect(grown.edge.bottom).toBeCloseTo(grown.frame.bottom, 0);
-    await expect(page.locator('.ui-composer')).not.toHaveAttribute('data-morphing');
+    await expect(messageBox(page)).not.toHaveAttribute('data-morphing');
   });
 
   test('the composer keeps its bottom edge as its controls come and go', async ({ page }) => {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useId } from 'react';
+import { Disclosing } from '@/components/ui/Disclosing';
 
 /**
  * The parts every settings page is laid out with: sections of a label and one group of rows. The
@@ -61,16 +62,19 @@ export function SettingsGroup({
   return (
     <Tag
       {...rest}
-      className="mt-3 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface"
+      className="ui-rows mt-3 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface"
     >
       {children}
     </Tag>
   );
 }
 
-/** One row of a group. `details` is drawn under the row, inside it, for what opens in place. */
+/**
+ * One row of a group. `details` is drawn under the row, inside it, for what opens in place; the
+ * rows after it slide as it comes and goes.
+ */
 export function SettingsRow({
-  as: Tag = 'div',
+  as = 'div',
   title,
   titleId,
   description,
@@ -82,6 +86,7 @@ export function SettingsRow({
   badge,
   children,
   details,
+  disclosed = false,
 }: {
   as?: 'div' | 'li';
   title?: React.ReactNode;
@@ -101,12 +106,19 @@ export function SettingsRow({
   badge?: React.ReactNode;
   children?: React.ReactNode;
   details?: React.ReactNode;
+  /** The row itself is what a control above it opens, inside a `Disclosing`. */
+  disclosed?: boolean;
 }) {
   const titleClass = mono
     ? 'font-mono text-[13px] leading-5'
     : `text-sm leading-5 ${plain ? '' : 'font-medium'}`;
   return (
-    <Tag className={`bg-surface ${className}`}>
+    <Disclosing
+      as={as}
+      open={Boolean(details)}
+      data-disclosure-body={disclosed ? '' : undefined}
+      className={`bg-surface ${className}`}
+    >
       <div className="flex min-h-[3.25rem] flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
         {/* Beside a `fill` side, whose share is 1, the title still takes the free width. */}
         <div className="min-w-0 flex-[999_1_14rem]">
@@ -135,8 +147,12 @@ export function SettingsRow({
           </div>
         ) : null}
       </div>
-      {details ? <div className="px-4 pb-4">{details}</div> : null}
-    </Tag>
+      {details ? (
+        <div data-disclosure-body="" className="px-4 pb-4">
+          {details}
+        </div>
+      ) : null}
+    </Disclosing>
   );
 }
 

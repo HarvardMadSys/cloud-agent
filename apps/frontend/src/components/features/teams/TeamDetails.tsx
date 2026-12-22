@@ -1,6 +1,9 @@
 'use client';
 
+import { useCopy } from '@/components/ui/CopyFeedback';
+import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { announce } from '@/lib/announce';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useT } from '@/components/providers';
 import {
@@ -483,7 +486,7 @@ function NewLink({ link, onDone }: { link: string; onDone: () => void }) {
   const t = useT();
   const labelId = useId();
   const helpId = useId();
-  const [copied, setCopied] = useState(false);
+  const { state, copy } = useCopy();
   return (
     <SettingsRow
       as="li"
@@ -506,15 +509,12 @@ function NewLink({ link, onDone }: { link: string; onDone: () => void }) {
         type="button"
         className={SECONDARY}
         onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(link);
-            setCopied(true);
-          } catch {
-            setCopied(false);
-          }
+          if (await copy(link)) announce(t('teams.invitations.copied'));
         }}
       >
-        {copied ? t('teams.invitations.copied') : t('teams.invitations.copy')}
+        <CrossfadeLabel id={state === 'copied' ? 'copied' : 'copy'}>
+          {state === 'copied' ? t('teams.invitations.copied') : t('teams.invitations.copy')}
+        </CrossfadeLabel>
       </button>
       <button type="button" className={`${GHOST} ui-ghost-end`} onClick={onDone}>
         {t('teams.invitations.done')}

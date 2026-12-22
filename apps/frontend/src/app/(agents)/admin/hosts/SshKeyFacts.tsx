@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-
+import { useCopy } from '@/components/ui/CopyFeedback';
+import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import type { ComputeConnection, ComputeHostKey } from '@/lib/api/compute';
 
 import { buttonClass } from './compute-ui';
@@ -58,17 +58,7 @@ export function coversHost(
 
 /** An SSH key's public half, to install where the key signs in. */
 function PublicKey({ name, value }: { name: string; value: string }) {
-  const [copied, setCopied] = useState<boolean | 'failed'>(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // No clipboard on a page served over plain HTTP, or the browser refused.
-      setCopied('failed');
-    }
-  };
+  const { state, copy } = useCopy();
   return (
     <div className="min-w-0">
       <div className="flex min-w-0 items-start gap-2">
@@ -82,12 +72,14 @@ function PublicKey({ name, value }: { name: string; value: string }) {
           type="button"
           className={buttonClass}
           aria-label={`Copy the public key of ${name}`}
-          onClick={() => void copy()}
+          onClick={() => void copy(value)}
         >
-          {copied === true ? 'Copied' : 'Copy'}
+          <CrossfadeLabel id={state === 'copied' ? 'copied' : 'copy'}>
+            {state === 'copied' ? 'Copied' : 'Copy'}
+          </CrossfadeLabel>
         </button>
       </div>
-      {copied === 'failed' && (
+      {state === 'failed' && (
         <p role="alert" className="mt-1 text-xs text-status-error">
           Could not copy. Select the key and copy it.
         </p>

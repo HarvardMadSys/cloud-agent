@@ -32,6 +32,23 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('how the avatar is generated', () => {
+  it('leaves the closed text to the browser, so find in page can open it', () => {
+    const { container } = render(
+      <LocaleProvider>
+        <AvatarGuide />
+      </LocaleProvider>,
+    );
+    const details = container.querySelector('details')!;
+    expect(details).not.toHaveAttribute('open');
+    expect(details.querySelector('[hidden]')).toBeNull();
+    // The browser opens it itself; the page keeps it open, and closes it on a press.
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+    expect(details).toHaveAttribute('open');
+    fireEvent.click(details.querySelector('summary')!);
+    expect(details).not.toHaveAttribute('open');
+  });
+
   it('is explained under My Settings › Profile, beside the image it stands in for', async () => {
     render(<ProfileSettings />);
 

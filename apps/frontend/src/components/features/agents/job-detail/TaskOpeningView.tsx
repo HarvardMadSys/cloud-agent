@@ -1,7 +1,9 @@
 'use client';
 
+import { useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import type { SkeletonPhase } from '@/lib/useSkeleton';
 import { UserMessage } from '../conversation/MessageBubbles';
 import type { TaskOpening } from '../taskOpening';
 import { CHAT_COLUMN_MAX_WIDTH, CHAT_PROSE_MEASURE } from './TranscriptOverlays';
@@ -10,19 +12,79 @@ import { useHeaderRows } from './useHeaderRows';
 const BONE = 'rounded-md bg-surface-hover motion-safe:animate-pulse';
 
 /**
+ * Over the conversation that has just been read, the outline is a picture that stands where the
+ * page stood. Its parts are inert and it is not: an inert element lets a click through, to a
+ * control the reader cannot see. The press is taken without moving the focus.
+ */
+function useLeavingPicture(leaving: boolean) {
+  const view = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const element = view.current;
+    if (!element || !leaving) return undefined;
+    // React 18 has no `inert` property.
+    for (const part of element.children) part.setAttribute('inert', '');
+    const keepFocus = (event: MouseEvent) => event.preventDefault();
+    element.addEventListener('mousedown', keepFocus);
+    const page = element.parentElement?.getBoundingClientRect();
+    if (page) {
+      const { top, left, width, height } = page;
+      Object.assign(element.style, {
+        top: `${top}px`,
+        left: `${left}px`,
+        width: `${width}px`,
+        height: `${height}px`,
+      });
+    }
+    return () => {
+      for (const part of element.children) part.removeAttribute('inert');
+      element.removeEventListener('mousedown', keepFocus);
+      element.removeAttribute('style');
+    };
+  }, [leaving]);
+  return view;
+}
+
+/** The view's own classes: the page itself, or a picture over the one that takes its place. */
+function frameClass(leaving: boolean, phase: SkeletonPhase): string {
+  const place = leaving ? 'fixed z-30 overflow-hidden' : 'h-full';
+  // Once it fades, the page shows through and takes the clicks.
+  const exit = phase === 'leaving' ? 'pointer-events-none ui-skeleton-out' : '';
+  return `flex min-h-0 flex-col bg-surface ${place} ${exit}`;
+}
+
+/**
  * A task's page while its conversation loads, laid out as `JobDetail` is, so the conversation
  * replaces it in place. `opening` is what the reader opened the task from, when the page knows it.
+ * The outline of what is not read yet waits for `phase` (`useSkeleton`); `leaving` draws the view
+ * over the conversation until `phase` has faded it out.
  */
-export function TaskOpeningView({ opening }: { opening: TaskOpening | null }) {
+export function TaskOpeningView({
+  opening,
+  phase = 'shown',
+  carried = false,
+  leaving = false,
+}: {
+  opening: TaskOpening | null;
+  phase?: SkeletonPhase;
+  /** The outline was on screen before this page was, so it does not fade in again. */
+  carried?: boolean;
+  leaving?: boolean;
+}) {
   const t = useT();
+  const view = useLeavingPicture(leaving);
+  const bone = `${BONE} ${phase === 'waiting' ? 'invisible' : ''}`;
+  const outline = phase === 'shown' && !carried ? 'ui-enter' : '';
   const repo = opening?.repo;
   // The rows the task's header will have at this width (`JobDetailHeader`).
   const { oneRow, headerRef, titleRef, probeRef } = useHeaderRows();
   return (
     <section
-      aria-busy="true"
-      data-task-opening=""
-      className="flex h-full min-h-0 flex-col bg-surface"
+      ref={view}
+      aria-busy={leaving ? undefined : true}
+      aria-hidden={leaving || undefined}
+      data-task-opening={leaving ? undefined : ''}
+      data-exit-ghost={leaving ? '' : undefined}
+      className={frameClass(leaving, phase)}
     >
       <header
         ref={headerRef}
@@ -46,7 +108,7 @@ export function TaskOpeningView({ opening }: { opening: TaskOpening | null }) {
                   {opening.title}
                 </h1>
               ) : (
-                <span aria-hidden="true" className={`h-4 w-48 max-w-full ${BONE}`} />
+                <span aria-hidden="true" className={`h-4 w-48 max-w-full ${bone} ${outline}`} />
               )}
               {repo && !isTemporaryWorkspace(repo) ? (
                 <span className="agent-conversation-repo min-w-0 truncate text-xs text-secondary">
@@ -79,16 +141,18 @@ export function TaskOpeningView({ opening }: { opening: TaskOpening | null }) {
                 <UserMessage text={opening.prompt} />
               </div>
             ) : (
-              <div aria-hidden="true" className={`my-3 ml-auto h-10 w-56 max-w-[88%] ${BONE}`} />
+              <div aria-hidden="true" className={`my-3 ml-auto h-10 w-56 max-w-[88%] ${bone}`} />
             )}
-            <div aria-hidden="true" className="mt-5 space-y-3">
-              <div className={`h-3.5 w-11/12 ${BONE}`} />
-              <div className={`h-3.5 w-4/5 ${BONE}`} />
-              <div className={`h-3.5 w-3/5 ${BONE}`} />
+            <div aria-hidden="true" className={`mt-5 space-y-3 ${outline}`}>
+              <div className={`h-3.5 w-11/12 ${bone}`} />
+              <div className={`h-3.5 w-4/5 ${bone}`} />
+              <div className={`h-3.5 w-3/5 ${bone}`} />
             </div>
-            <p role="status" className="sr-only">
-              {t('jobPage.loading')}
-            </p>
+            {leaving ? null : (
+              <p role="status" className="sr-only">
+                {t('jobPage.loading')}
+              </p>
+            )}
           </div>
           {/* The composer's place, as `JobComposer` holds it. It takes no text: that would go
               to a conversation the page has not read yet. */}
