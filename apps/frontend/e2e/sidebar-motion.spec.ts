@@ -260,24 +260,70 @@ test('a second click where an archived row was archives nothing, and Undo brings
   const at = (await action('one').boundingBox())!;
   const x = at.x + at.width / 2;
   const y = at.y + at.height / 2;
+  // Clicked again there once the next row has come to rest, timed in the page.
+  const second = page.evaluate(
+    ([left, top]) =>
+      new Promise((resolve) => {
+        const list = document.querySelector('#agents-sidebar')!;
+        const observer = new MutationObserver(() => {
+          if (list.querySelector('a[href="/one"]')) return;
+          observer.disconnect();
+          setTimeout(() => {
+            const button = document.elementFromPoint(left, top)?.closest('button');
+            button?.click();
+            resolve({ label: button?.ariaLabel, disabled: button?.disabled });
+          }, 450);
+        });
+        observer.observe(list, { childList: true, subtree: true });
+      }),
+    [x, y],
+  );
   await page.mouse.move(x, y);
   await page.mouse.click(x, y);
-  await expect(row('one')).toHaveCount(0);
-  await settled(sidebar);
-  // The next row's Archive is under the pointer, which has not moved.
-  await expect(action('two')).toBeDisabled();
-  await page.mouse.down();
-  await page.mouse.up();
-  await page.waitForTimeout(100);
+  expect(await second).toEqual({ label: 'Archive task', disabled: true });
+  // The pointer has not moved, and the button works again.
+  await expect(action('two')).toBeEnabled();
   expect([...archived]).toEqual(['one']);
   expect(page.url()).toMatch(/\/source$/);
-
-  await page.mouse.move(x + 3, y);
-  await expect(action('two')).toBeEnabled();
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(row('one')).toBeVisible();
   expect([...archived]).toEqual([]);
+});
+
+test('Undo with the mouse leaves the list where it is scrolled, and no row with its buttons showing', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await twoProjects(page);
+  const sidebar = await openTask(page);
+  await sidebar.getByRole('button', { name: /second/ }).click();
+  const row = (name: string) => sidebar.getByRole('link', { name: `Extra ${name}`, exact: true });
+  await expect(row('two')).toBeAttached();
+  await settled(sidebar);
+  await row('two').hover();
+  await row('two').locator('..').getByRole('button', { name: 'Archive task', exact: true }).click();
+  await expect(row('two')).toHaveCount(0);
+  await settled(sidebar);
+  const scroll = (to?: number) =>
+    page.locator(SECOND_ROW).evaluate((element, top) => {
+      const list = element.closest('.overflow-y-auto')!;
+      if (top !== undefined) list.scrollTop = top;
+      return list.scrollTop;
+    }, to);
+  await scroll(0);
+  await expect(row('three')).not.toBeInViewport();
+
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(row('two')).toBeAttached();
+  await settled(sidebar);
+  expect(await scroll()).toBe(0);
+  expect(
+    await page.evaluate(() => Boolean(document.activeElement?.closest('#agents-sidebar'))),
+  ).toBe(false);
+  for (const action of await sidebar.locator('[data-row-action]').all()) {
+    await expect(action).toHaveCSS('opacity', '0');
+  }
 });
 
 test('from the keyboard, Undo has focus after an archive, and Escape goes back to the list', async ({

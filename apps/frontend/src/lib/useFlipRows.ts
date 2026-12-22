@@ -164,12 +164,16 @@ function opened(was: Reading, now: Reading): [string, Place][] {
   );
 }
 
-/** Whether `joined` are the first rows of one group that was open and empty: they have loaded. */
-function fillGroup(joined: Place[], was: Reading): boolean {
+/**
+ * Whether `joined` have loaded into one group that was open: it was empty, or
+ * held the open task's row alone, and that row is still in it.
+ */
+function fillGroup(joined: Place[], was: Reading, now: Reading): boolean {
   const group = joined[0]?.group ?? null;
   if (group === null || !was.groups.has(group)) return false;
   if (joined.some((place) => place.group !== group)) return false;
-  return ![...was.rows.values()].some((place) => place.group === group);
+  const held = [...was.rows].filter(([, place]) => place.group === group);
+  return held.length <= 1 && held.every(([key]) => now.rows.get(key)?.group === group);
 }
 
 /**
@@ -218,11 +222,16 @@ function keepInView(
 }
 
 /** The rows of `joined` to fade in by themselves: none when another list has come. */
-function arriving(joined: Place[], was: Reading, open: [string, Place][] | null): Place[] {
+function arriving(
+  joined: Place[],
+  was: Reading,
+  now: Reading,
+  open: [string, Place][] | null,
+): Place[] {
   const alone = joined.filter(
     ({ element }) => !open?.some(([, group]) => group.element.contains(element)),
   );
-  return alone.length <= MOST_ARRIVING || fillGroup(alone, was) ? alone : [];
+  return alone.length <= MOST_ARRIVING || fillGroup(alone, was, now) ? alone : [];
 }
 
 export function useFlipRows(list: RefObject<HTMLElement | null>, enabled = true) {
@@ -279,7 +288,7 @@ export function useFlipRows(list: RefObject<HTMLElement | null>, enabled = true)
       for (const [element, from] of moves) {
         if (!menuOpen(element)) slide(element, from);
       }
-      for (const { element } of arriving(joined, was, toggled)) {
+      for (const { element } of arriving(joined, was, now, toggled)) {
         arriveInPlace(element, root, element.getAttribute(FLIP_KEY) ?? '', 0);
       }
       const left = gone(records, FLIP_KEY, was.rows, now.rows);

@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   projects: vi.fn(),
   archive: vi.fn(),
   restore: vi.fn(),
+  user: 'ada',
 }));
 vi.mock('./AccountMenu', () => ({ AccountMenu: () => null }));
 vi.mock('next/navigation', () => ({
@@ -24,7 +25,7 @@ vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');
   const t = (key: Parameters<typeof translate>[1], vars?: Parameters<typeof translate>[2]) =>
     translate('en', key, vars);
-  return { useAuth: () => ({ state: { user: { id: 'ada' } } }), useT: () => t };
+  return { useAuth: () => ({ state: { user: { id: api.user } } }), useT: () => t };
 });
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
@@ -62,6 +63,7 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
   localStorage.clear();
   archived = [];
+  api.user = 'ada';
   api.list.mockImplementation(async ({ pinned }: { pinned?: boolean }) => ({
     conversations: pinned
       ? []
@@ -94,13 +96,18 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+// Removed as soon as it is dismissed: the library's timer would otherwise
+// outlast a test and take the next one's toast.
+const toaster = <Toaster toastOptions={{ removeDelay: 0 }} />;
+const page = (
+  <>
+    <AgentsSidebar />
+    {toaster}
+  </>
+);
+
 async function archiveFirst() {
-  render(
-    <>
-      <AgentsSidebar />
-      <Toaster />
-    </>,
-  );
+  render(page);
   await screen.findByRole('link', { name: 'Task a' });
   chooseRowAction('Task a', 'Archive task');
   await waitFor(() => expect(screen.queryByRole('link', { name: 'Task a' })).toBeNull());
@@ -121,6 +128,64 @@ it('says when Undo failed, and tries again', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
   expect(api.restore).toHaveBeenCalledTimes(2);
   expect(await screen.findByRole('link', { name: 'Task a' })).toBeInTheDocument();
+});
+
+it('gives focus to a row when Undo and Retry are used from the keyboard, and to none after a click', async () => {
+  api.restore.mockRejectedValueOnce(new Error('refused'));
+  const undo = await archiveFirst();
+  act(() => undo.focus());
+  fireEvent.click(undo, { detail: 1 });
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  expect(document.activeElement?.closest('#agents-sidebar')).toBeNull();
+
+  act(() => retry.focus());
+  fireEvent.click(retry, { detail: 0 });
+  expect(document.activeElement?.closest('#agents-sidebar')).not.toBeNull();
+  expect(await screen.findByRole('link', { name: 'Task a' })).toBeInTheDocument();
+});
+
+it('offers each of two archives its own Undo, the next row’s menu working at once', async () => {
+  await archiveFirst();
+  const more = screen.getByRole('button', { name: 'More actions for Task b' });
+  expect(more).toBeEnabled();
+  // The buttons that came to rest under the pointer are off for a moment.
+  expect(screen.getByRole('button', { name: 'Archive task' })).toBeDisabled();
+  chooseRowAction('Task b', 'Archive task');
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(2));
+
+  // The newest is first.
+  fireEvent.click(screen.getAllByRole('button', { name: 'Undo' })[1]);
+  expect(await screen.findByRole('link', { name: 'Task a' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Task b' })).toBeNull();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Undo' })[0]);
+  expect(await screen.findByRole('link', { name: 'Task b' })).toBeInTheDocument();
+  expect(api.restore.mock.calls).toEqual([['a'], ['b']]);
+});
+
+it('takes its toast with it when another account signs in', async () => {
+  const view = render(page);
+  await screen.findByRole('link', { name: 'Task a' });
+  chooseRowAction('Task a', 'Archive task');
+  await screen.findByRole('button', { name: 'Undo' });
+  api.user = 'bob';
+  view.rerender(
+    <>
+      <AgentsSidebar />
+      {toaster}
+    </>,
+  );
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+});
+
+it('shows no toast for an archive answered after sign-out', async () => {
+  let answer = () => {};
+  api.archive.mockImplementation(() => new Promise<void>((resolve) => (answer = resolve)));
+  const view = render(page);
+  await screen.findByRole('link', { name: 'Task a' });
+  chooseRowAction('Task a', 'Archive task');
+  view.rerender(toaster);
+  await act(async () => answer());
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
 });
 
 it('keeps the rows it has read while collapsed, reads none there, and shows them at once', async () => {

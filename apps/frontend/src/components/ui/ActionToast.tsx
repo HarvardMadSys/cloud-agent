@@ -11,13 +11,18 @@ export interface ActionToastOptions {
   id: string;
   kind?: 'success' | 'error';
   message: string;
-  action: { label: string; run: () => void };
+  /** `run` is told whether the button was used from the keyboard. */
+  action: { label: string; run: (keyboard: boolean) => void };
   /**
    * The control the reader used is gone, and they used it from the keyboard:
    * focus goes to the action, unless it is somewhere else by then.
    */
   takeFocus?: boolean;
-  /** Where focus goes when the toast closes with focus on its action. */
+  /**
+   * Gives focus a place when the toast closes under a reader on the keyboard.
+   * After a click it is not called: focus would show, and scroll to, a place
+   * the reader is not at.
+   */
   returnFocus?: () => void;
 }
 
@@ -35,7 +40,7 @@ function ActionToastBody({
   /** False once it is leaving: focus moving off it then brings nothing back. */
   visible: boolean;
   takeFocus: boolean;
-  onAct: () => void;
+  onAct: (keyboard: boolean) => void;
   onHold: (held: boolean) => void;
   onClose: () => void;
 }) {
@@ -57,7 +62,8 @@ function ActionToastBody({
       <button
         ref={button}
         type="button"
-        onClick={onAct}
+        // A click made with a key, or by a screen reader, counts no presses.
+        onClick={(event) => onAct(event.detail === 0)}
         onFocus={() => visible && onHold(true)}
         onBlur={() => visible && onHold(false)}
         onKeyDown={(event) => {
@@ -78,16 +84,16 @@ function ActionToastBody({
  * Says what was done, with one button that answers it, such as Undo. It stays
  * for 8 s. The timer stops while the pointer is on the toasts, which the
  * toaster does for every toast, and while the button has focus; when focus
- * leaves, the 8 s start again. Escape on the button closes it.
+ * leaves, the 8 s start again. Escape on the button closes it. The action runs
+ * once, and not from a toast that is already leaving.
  */
 export function showActionToast(options: ActionToastOptions): void {
   const { id, kind = 'success', message, action, takeFocus = false, returnFocus } = options;
   let closed = false;
-  const close = () => {
+  const close = (keyboard: boolean) => {
     closed = true;
-    const focused = document.activeElement;
     toast.dismiss(id);
-    if (focused?.closest('[role="status"], [role="alert"]')) returnFocus?.();
+    if (keyboard) returnFocus?.();
   };
   const show = (duration: number) => {
     if (!closed) toast[kind](body, { id, duration });
@@ -98,12 +104,13 @@ export function showActionToast(options: ActionToastOptions): void {
       label={action.label}
       visible={shown.visible}
       takeFocus={takeFocus}
-      onAct={() => {
-        close();
-        action.run();
+      onAct={(keyboard) => {
+        if (closed || !shown.visible) return;
+        close(keyboard);
+        action.run(keyboard);
       }}
       onHold={(held) => show(held ? Infinity : ACTION_TOAST_MS)}
-      onClose={close}
+      onClose={() => close(true)}
     />
   );
   show(ACTION_TOAST_MS);

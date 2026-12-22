@@ -59,3 +59,13 @@ it('lets go once settled after a move made meanwhile, a tap, or a key', () => {
   act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' })));
   expect(typed.current.held).toBe(false);
 });
+
+it('lets go by itself, however still the reader is, counting from the last archive', () => {
+  const result = guard();
+  settle();
+  act(() => result.current.hold());
+  settle();
+  expect(result.current.held).toBe(true);
+  settle();
+  expect(result.current.held).toBe(false);
+});

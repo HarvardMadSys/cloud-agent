@@ -52,6 +52,35 @@ it('stays for 8 seconds, runs its action once and closes', () => {
   expect(undo()).toBeNull();
 });
 
+it('runs its action once for a double click, and not at all once it is leaving', () => {
+  const twice = show();
+  fireEvent.click(undo()!, { detail: 1 });
+  fireEvent.click(undo()!, { detail: 2 });
+  expect(twice).toHaveBeenCalledTimes(1);
+  pass(2000);
+
+  const late = show();
+  pass(8100);
+  fireEvent.click(undo()!, { detail: 1 });
+  expect(late).not.toHaveBeenCalled();
+});
+
+it('gives focus back after its button was used from the keyboard, not after a click', () => {
+  const returnFocus = vi.fn();
+  const clicked = show({ returnFocus });
+  act(() => undo()!.focus());
+  fireEvent.click(undo()!, { detail: 1 });
+  expect(clicked).toHaveBeenCalledWith(false);
+  expect(returnFocus).not.toHaveBeenCalled();
+  pass(2000);
+
+  const pressed = show({ returnFocus });
+  act(() => undo()!.focus());
+  fireEvent.click(undo()!, { detail: 0 });
+  expect(pressed).toHaveBeenCalledWith(true);
+  expect(returnFocus).toHaveBeenCalledTimes(1);
+});
+
 it('waits while its button has focus, and Escape closes it and gives focus back', () => {
   const returnFocus = vi.fn();
   show({ takeFocus: true, returnFocus });

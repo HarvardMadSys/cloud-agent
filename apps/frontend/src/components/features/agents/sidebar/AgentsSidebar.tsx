@@ -132,7 +132,7 @@ export function AgentsSidebar({
   const sessionGeneration = useRef(0);
   const [sessionRefresh, setSessionRefresh] = useState(0);
   const [hiddenThreads, setHiddenThreads] = useState<Set<string>>(new Set());
-  const actionState = useConversationActionState();
+  const actionState = useConversationActionState(userId);
   const {
     archiving,
     pinning,

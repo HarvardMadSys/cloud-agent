@@ -295,6 +295,15 @@ describe('useFlipRows', () => {
     expect(started.filter(({ frames }) => 'opacity' in frames[0])).toHaveLength(5);
     first.unmount();
 
+    // The open task's row is there before the project's rows are read.
+    started.length = 0;
+    const selected = render(<Projects open tasks={['t3']} />);
+    selected.rerender(<Projects open />);
+    await followed();
+    const faded = started.filter(({ frames }) => 'opacity' in frames[0]);
+    expect(faded.map(({ element }) => element.textContent)).toEqual(['t1', 't2', 't4', 't5']);
+    selected.unmount();
+
     const reduced = browser({ reduced: true });
     const second = render(<Projects open />);
     second.rerender(<Projects open={false} />);

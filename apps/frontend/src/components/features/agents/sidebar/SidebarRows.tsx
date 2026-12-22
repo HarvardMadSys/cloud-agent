@@ -188,21 +188,17 @@ export interface RowActions {
   pinning: string | null;
   /** The row whose permanent deletion is being confirmed or sent. */
   deleting: string | null;
-  /** Rows are still moving under the pointer after an archive (`useRowGuard`). */
+  /** Pin and Archive buttons are off: rows move under the pointer (`useRowGuard`). */
   held?: boolean;
   onArchive: (key: string, jobId: string) => void;
   onSetPinned: (key: string, jobId: string, pinned: boolean) => void;
   onDelete: (row: SidebarConversation) => void;
 }
-/** Which of a row's actions are off: while one is in flight, or rows move under the pointer. */
-function rowActionsOff(
-  row: SidebarConversation,
-  { archiving, pinning, deleting, held }: RowActions,
-) {
+/** Which of a row's actions are off, because one of them is in flight. */
+function rowActionsOff(row: SidebarConversation, { archiving, pinning, deleting }: RowActions) {
   const busy = archiving === row.key || pinning === row.key;
-  const more = busy || Boolean(held);
-  const pin = more || deleting === row.key;
-  return { busy, more, pin, archive: row.archived || pin };
+  const pin = busy || deleting === row.key;
+  return { busy, pin, archive: row.archived || pin };
 }
 export function TaskRow({
   row,
@@ -219,7 +215,7 @@ export function TaskRow({
   reorderProps?: SidebarReorderProps;
 }) {
   const t = useT();
-  const { activeKey, isUnread, onRead, onArchive, onSetPinned, onDelete } = actions;
+  const { activeKey, isUnread, onRead, held, onArchive, onSetPinned, onDelete } = actions;
   const { key, job } = row;
   const isActive = key === activeKey;
   const inProgress = isActiveConversationState(job.conversationState);
@@ -229,7 +225,7 @@ export function TaskRow({
   const [menuOpen, setMenuOpen] = useState(false);
   const off = rowActionsOff(row, actions);
   const press = useRowLongPress(() => {
-    if (!off.more) setMenuOpen(true);
+    if (!off.busy) setMenuOpen(true);
   });
   const opening = useRowOpening(row, isActive);
   useEffect(() => {
@@ -316,15 +312,15 @@ export function TaskRow({
       <div className={ROW_ACTIONS}>
         <RowQuickActions
           pinned={Boolean(job.pinnedAt)}
-          pinDisabled={off.pin}
+          pinDisabled={held || off.pin}
           onPin={pin}
-          archiveDisabled={off.archive}
+          archiveDisabled={held || off.archive}
           onArchive={archive}
         />
         <TaskRowMenu
           title={job.title}
           // Not held while its confirmation is open: focus goes back here when that closes.
-          disabled={off.more}
+          disabled={off.busy}
           open={menuOpen}
           onOpenChange={setMenuOpen}
           pinned={Boolean(job.pinnedAt)}

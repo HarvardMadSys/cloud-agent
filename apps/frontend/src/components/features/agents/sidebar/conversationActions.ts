@@ -1,5 +1,13 @@
-import { useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
-import { showActionToast } from '@/components/ui/ActionToast';
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from 'react';
+import toast from 'react-hot-toast';
+import { showActionToast, type ActionToastOptions } from '@/components/ui/ActionToast';
 import {
   archiveAgentJob,
   deleteAgentSessions,
@@ -14,7 +22,34 @@ import type { SidebarPinUpdate } from './SidebarRows';
 import type { SidebarConversation } from './useConversationList';
 import type { SelectedConversation } from './useSelectedConversation';
 
-export function useConversationActionState() {
+/**
+ * The toasts of one account's archives. They are drawn outside the sidebar, so
+ * they are taken away with it or with the account, and a request answered
+ * after that shows none.
+ */
+function accountToasts() {
+  const ids = new Set<string>();
+  let present = false;
+  return {
+    show(options: ActionToastOptions) {
+      if (!present) return;
+      ids.add(options.id);
+      showActionToast(options);
+    },
+    attend() {
+      present = true;
+      return () => {
+        present = false;
+        for (const id of ids) toast.dismiss(id);
+        ids.clear();
+      };
+    },
+  };
+}
+
+export function useConversationActionState(userId: string | undefined) {
+  const { toasts } = useMemo(() => ({ userId, toasts: accountToasts() }), [userId]);
+  useEffect(() => toasts.attend(), [toasts]);
   const [archiving, setArchiving] = useState<string | null>(null);
   const [pinning, setPinning] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<SidebarConversation | null>(null);
@@ -34,6 +69,7 @@ export function useConversationActionState() {
     setDeleteError,
     actionError,
     setActionError,
+    showToast: toasts.show,
   };
 }
 
@@ -70,6 +106,7 @@ export function conversationActions(
     setDeletingBusy,
     setDeleteError,
     setActionError,
+    showToast,
   }: ReturnType<typeof useConversationActionState>,
   {
     activeKey,
@@ -104,15 +141,25 @@ export function conversationActions(
 ) {
   // Unarchiving is announced to every list (`agentSessionEvents.ts`), which
   // read again and show the row where it was.
-  async function undoArchive(key: string, jobId: string) {
+  async function undoArchive(
+    key: string,
+    jobId: string,
+    returnFocus: () => void,
+    keyboard: boolean,
+  ) {
     try {
       await restoreAgentJob(jobId);
     } catch (cause) {
-      showActionToast({
+      showToast({
         id: `archived:${key}`,
         kind: 'error',
         message: say(t, failure(cause, 'sessionArchive.restoreFailed')),
-        action: { label: t('sidebar.retry'), run: () => void undoArchive(key, jobId) },
+        action: {
+          label: t('sidebar.retry'),
+          run: (again) => void undoArchive(key, jobId, returnFocus, again),
+        },
+        takeFocus: keyboard,
+        returnFocus,
       });
     }
   }
@@ -128,10 +175,13 @@ export function conversationActions(
       reload();
       reloadProjects();
       if (activeKey === key) router.replace('/');
-      showActionToast({
+      showToast({
         id: `archived:${key}`,
         message: t('sidebar.taskArchived'),
-        action: { label: t('sidebar.undoArchive'), run: () => void undoArchive(key, jobId) },
+        action: {
+          label: t('sidebar.undoArchive'),
+          run: (again) => void undoArchive(key, jobId, returnFocus, again),
+        },
         takeFocus: keyboard,
         returnFocus,
       });
