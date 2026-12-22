@@ -222,6 +222,18 @@ describe('conversation navigation queries', () => {
       expect.any(AbortSignal),
     );
   });
+  it('keeps the source of a fork through a pushed title and a rename', async () => {
+    const fork = { ...row('fork', 'Main task (fork)'), forked_from_thread_id: 'main' };
+    api.list.mockResolvedValue({ conversations: [fork], next_cursor: null });
+    const { result } = renderHook(() => useConversationList({ managedRefresh: true }));
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    act(() =>
+      receiveThreadChange({ id: 'fork', revision: 2, title: 'Mine', title_source: 'manual' }),
+    );
+    expect(result.current.rows[0]).toMatchObject({ forkedFrom: 'main', forked: true });
+    act(() => announceAgentSessionsChanged({ threadIds: ['fork'], title: 'Mine now' }));
+    expect(result.current.rows[0]).toMatchObject({ forkedFrom: 'main', forked: true });
+  });
   it('drops the Fork mark once a pushed rename gives the copy a title of its own', async () => {
     const fork = row('fork', 'Main task (fork)');
     fork.job.title_source = 'inherited';

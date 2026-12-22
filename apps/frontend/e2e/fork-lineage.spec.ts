@@ -44,7 +44,10 @@ test('Fork asks first, opens the new task, and the fork shows where it came from
   ).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open fork', exact: true })).toBeVisible();
   await expect(
-    page.getByRole('link', { name: 'Source conversation (fork)', exact: true }),
+    page.getByRole('link', {
+      name: 'Source conversation (fork), a fork of Source conversation',
+      exact: true,
+    }),
   ).toBeVisible();
 
   const badge = page.getByRole('note', { name: 'Shared workspace', exact: true });

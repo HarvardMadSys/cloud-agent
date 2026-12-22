@@ -73,6 +73,8 @@ export interface AgentConversationApi {
   title: string;
   archived: boolean;
   last_activity_at: string | null;
+  /** The conversation this one was copied from, while its owner still has it. */
+  forked_from_thread_id?: string | null;
 }
 
 /** A longer `q` is refused (422). */

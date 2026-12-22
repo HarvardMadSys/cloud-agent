@@ -129,6 +129,21 @@ function Projects({
   );
 }
 
+/** A row with rows under it, all in one list, as tasks and their forks are. */
+function Tree({ rows }: { rows: [key: string, under?: string][] }) {
+  const list = useRef<HTMLDivElement>(null);
+  useFlipRows(list);
+  return (
+    <div ref={list}>
+      {rows.map(([key, under]) => (
+        <div key={key} data-flip-key={key} data-flip-under={under}>
+          {key}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 describe('useFlipRows', () => {
   const animate = Element.prototype.animate;
   const matchMedia = window.matchMedia;
@@ -257,6 +272,37 @@ describe('useFlipRows', () => {
     expect(copy.style.top).toBe('30px');
     expect(copy.querySelector('[data-flip-key]')).toBeNull();
     expect(slides(started)).toEqual(['p2 translateY(150px)']);
+  });
+
+  it('fades every row one fold hides or shows, and none of as many that are unrelated', async () => {
+    const faded = (started: Started[]) =>
+      started
+        .filter(({ frames }) => 'opacity' in frames[0])
+        .map(({ element }) => element.textContent);
+    const forks: [string, string][] = [
+      ['f1', 'top'],
+      ['f2', 'f1'],
+      ['f3', 'f2'],
+      ['f4', 'top'],
+    ];
+    const started = browser();
+    const { rerender } = render(<Tree rows={[['top'], ...forks, ['below']]} />);
+    rerender(<Tree rows={[['top'], ['below']]} />);
+    await followed();
+    expect(faded(started)).toEqual(['f1', 'f2', 'f3', 'f4']);
+    expect(slides(started)).toEqual(['below translateY(120px)']);
+
+    started.length = 0;
+    rerender(<Tree rows={[['top'], ...forks, ['below']]} />);
+    await followed();
+    expect(faded(started)).toEqual(['f1', 'f2', 'f3', 'f4']);
+    expect(slides(started)).toEqual(['below translateY(-120px)']);
+
+    started.length = 0;
+    rerender(<Tree rows={[['top'], ['f1', 'top'], ['f2', 'f1'], ['f4', 'below'], ['below']]} />);
+    rerender(<Tree rows={[['top'], ...forks, ['n1'], ['n2'], ['n3'], ['n4'], ['below']]} />);
+    await followed();
+    expect(faded(started)).toEqual([]);
   });
 
   it('slides everything down with a list that got shorter while scrolled to its end', async () => {

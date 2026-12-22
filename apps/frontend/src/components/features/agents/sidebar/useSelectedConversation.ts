@@ -5,6 +5,21 @@ import type { SidebarPreferences } from './sidebarPreferences';
 import { reconcileSidebarPins, type SidebarPinUpdate } from './SidebarRows';
 import { conversationRow, type SidebarConversation } from './useConversationList';
 
+const OTHER_PAGES = [
+  'archived',
+  'integrations',
+  'settings',
+  'connected',
+  'admin',
+  'login',
+  'setup',
+];
+/** The turn whose page an address is; undefined for any other page. */
+export function taskOfAddress(pathname: string): string | undefined {
+  const id = /^\/([^/]+)$/.exec(pathname)?.[1];
+  return id && !OTHER_PAGES.includes(id) ? id : undefined;
+}
+
 /** The conversation read for a route, kept until the user or the route changes. */
 export interface SelectedConversation {
   path: string;
@@ -79,12 +94,8 @@ export function useSelectedConversation({
     const generation = sessionGeneration.current;
     if (!active) return;
     setSelected(null);
-    const id = /^\/([^/]+)$/.exec(pathname)?.[1];
-    if (
-      !id ||
-      ['archived', 'integrations', 'settings', 'connected', 'admin', 'login', 'setup'].includes(id)
-    )
-      return;
+    const id = taskOfAddress(pathname);
+    if (!id) return;
     readConversationSelection(reads, id)
       .then(({ job, thread, latest }) => {
         if (cancelled || generation !== sessionGeneration.current) return;
@@ -93,6 +104,7 @@ export function useSelectedConversation({
           title: thread?.title ?? job.title ?? job.task_prompt.split('\n')[0],
           archived: Boolean(thread?.archived_at),
           last_activity_at: thread?.updated_at ?? latest.created_at ?? null,
+          forked_from_thread_id: thread?.forked_from?.thread_id,
         });
         row.jobIds = [...new Set([id, ...(thread?.jobs.map((turn) => turn.id) ?? [])])];
         knownRows.set(row.key, row);

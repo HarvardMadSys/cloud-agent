@@ -147,16 +147,16 @@ async def test_conversation_search_forwards_owner_filters_and_shapes_latest_job(
 ):
     """Search returns the canonical title separately from the latest prompt."""
     job_id = await _create_job(client)
-    job = store.jobs[job_id]
-    job["updated_at"] = datetime(2026, 9, 10, tzinfo=UTC)
+    job = await store.get_job(job_id) | {"updated_at": datetime(2026, 9, 10, tzinfo=UTC)}
     search = AsyncMock(
         return_value={
             "conversations": [
                 {
-                    "job": await store.get_job(job_id),
+                    "job": job,
                     "title": "Original conversation title",
                     "archived": True,
                     "last_activity_at": job["updated_at"],
+                    "forked_from_thread_id": None,
                 }
             ],
             "next_cursor": "opaque-page-boundary",

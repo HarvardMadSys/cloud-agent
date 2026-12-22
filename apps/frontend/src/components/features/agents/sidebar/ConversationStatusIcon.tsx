@@ -20,6 +20,15 @@ const ROW_STATUS_KEYS = {
   idle: 'conversation.state.idle',
 } as const;
 
+/** What a row's folded forks are doing, when it shows that in place of its own state. */
+type ForksStatus = 'review' | 'running' | 'queued';
+
+const FORKS_STATUS_KEYS = {
+  review: 'sidebar.forkWaiting',
+  running: 'sidebar.forkRunning',
+  queued: 'sidebar.forkQueued',
+} as const;
+
 /**
  * What a sidebar row's mark says: the conversation's activity and, for one at rest, how its latest
  * turn ended. `needs_review` is done as well, and waiting for the owner's sign-in is not a failure.
@@ -69,8 +78,19 @@ function ring(inside: React.ReactNode, className = TONE_TEXT.quiet) {
   );
 }
 
+/** The mark of a run that waits for an answer. */
+export const REVIEW_MARK = (
+  <span
+    aria-hidden="true"
+    className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-status-warning/10 text-[10px] font-bold text-status-warning"
+  >
+    !
+  </span>
+);
+
 /** The colours are the header pill's (`stateTones`). */
-const GLYPHS: Record<Exclude<RowStatus, 'idle'>, React.ReactNode> = {
+const GLYPHS: Record<Exclude<RowStatus, 'idle'> | ForksStatus, React.ReactNode> = {
+  review: REVIEW_MARK,
   done: stroke('M2.5 6.5 5 9l4.5-5.5', TONE_TEXT.success),
   failed: stroke('m3 3 6 6m0-6-6 6', TONE_TEXT.error),
   running: ring(<circle cx="6" cy="6" r="2.1" fill="currentColor" />, TONE_TEXT.live),
@@ -111,17 +131,31 @@ export function ConversationStatusIcon({
   job,
   since,
   id,
+  forks,
+  forksUnread = false,
 }: {
   job: ShownRun;
   /** When the conversation last moved; the label leaves the time out when unknown. */
   since?: string | null;
   id?: string;
+  /** Shown in place of the row's own state, which the label then adds. */
+  forks?: ForksStatus;
+  /** Whether a folded fork has a result to read, which the label says. */
+  forksUnread?: boolean;
 }) {
   const t = useT();
-  const status = useRowStatus(job);
-  const state = t(ROW_STATUS_KEYS[status]);
+  const own = useRowStatus(job);
+  const status = forks ?? own;
+  const state = t(ROW_STATUS_KEYS[own]);
   const time = activityLabel(since, Date.now(), t, 'ago');
-  const label = time ? t('sidebar.statusAt', { state, time }) : state;
+  const ownLabel = time ? t('sidebar.statusAt', { state, time }) : state;
+  const label = [
+    ...(forks ? [t(FORKS_STATUS_KEYS[forks])] : []),
+    ...(forksUnread ? [t('sidebar.forkUnread')] : []),
+  ].reduceRight(
+    (rest, forksLabel) => t('sidebar.forkStatusThen', { forks: forksLabel, rest }),
+    forks || forksUnread ? t('sidebar.ownStatus', { own: ownLabel }) : ownLabel,
+  );
   if (status === 'idle') {
     return (
       <span id={id} className="sr-only">

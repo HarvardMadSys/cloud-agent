@@ -14,6 +14,7 @@
         "src/app/(agents)/admin/settings/settingValues.ts",
         "src/app/(agents)/admin/users/teams/\\[teamId\\]/page.tsx",
         "src/components/features/agents/sidebar/ArchiveProjectSection.tsx",
+        "src/components/features/agents/sidebar/SidebarRows.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
         "src/lib/pluginConfiguration.ts"
       ],
@@ -24,7 +25,6 @@
         "src/app/(agents)/admin/database/PgAdminTools.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
         "src/components/features/agents/conversation/useNativeQuestions.ts",
-        "src/components/features/agents/sidebar/SidebarRows.tsx",
         "src/components/features/agents/workspace/TerminalWorkspace.tsx"
       ],
       "rules": { "complexity": ["error", 17] }
