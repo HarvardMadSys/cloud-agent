@@ -7,7 +7,7 @@ import { useKeyboardShortcuts } from '@/components/features/settings/keyboardSho
 import { SettingsSidebar } from '@/components/features/settings/SettingsSidebar';
 import { useSidebarScroll } from './useSidebarScroll';
 import { AccountMenu } from './AccountMenu';
-import { SidebarBrand, SIDEBAR_SECTION_LABEL } from './SidebarBrand';
+import { NewTaskIcon, SidebarBrand, SIDEBAR_SECTION_LABEL } from './SidebarBrand';
 import { SidebarSearchButton } from './SidebarSearchButton';
 import { say } from '@/lib/i18n/translate';
 import { useAgentReads } from '../AgentReadProvider';
@@ -35,7 +35,7 @@ import {
   type SelectedConversation,
 } from './useSelectedConversation';
 import { flatListRows, pinnedListRows, visibleRows } from './sidebarListRows';
-import { SidebarViewMenu } from './SidebarViewMenu';
+import { SidebarViewMenu, viewChanged } from './SidebarViewMenu';
 import { SearchControls } from './SearchControls';
 import { AddWorkspace } from './AddWorkspace';
 import { useActiveRowKey } from './useActiveRowKey';
@@ -387,18 +387,7 @@ export function AgentsSidebar({
             aria-current={pathname === '/' ? 'page' : undefined}
             className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md bg-surface-raised px-2 text-[13.5px] font-medium leading-5 text-foreground shadow-xs ring-1 ring-inset ring-border transition-shadow hover:ring-border-control [@media(pointer:coarse)]:min-h-11"
           >
-            <svg
-              aria-hidden="true"
-              className="h-[15px] w-[15px] shrink-0 text-accent"
-              fill="none"
-              viewBox="0 0 16 16"
-              stroke="currentColor"
-              strokeWidth={1.4}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M11 2.5 13.5 5 5.5 13H3v-2.5l8-8Z" />
-            </svg>
+            <NewTaskIcon />
             {t('sidebar.newTask')}
           </Link>
 
@@ -435,22 +424,13 @@ export function AgentsSidebar({
             </section>
           )}
 
-          <div className="group/head mt-5 flex min-h-8 flex-wrap items-center justify-between gap-x-2 pl-2">
+          <div className="mt-5 flex min-h-8 flex-wrap items-center justify-between gap-x-2 pl-2">
             <span className={SIDEBAR_SECTION_LABEL}>{t('sidebar.projects')}</span>
             <div className="ml-auto flex items-center">
-              {/* First, so the place it leaves while out of sight is not a gap
-                  between the other two. */}
-              <SidebarViewMenu
-                value={preferences}
-                onChange={(field, value) =>
-                  updatePreferences((old) =>
-                    withViewOption(old, field, value, knownRows, baseFolders),
-                  )
-                }
-              />
               <SidebarSearchButton
                 buttonRef={searchButton}
                 open={searchOpen}
+                viewChanged={viewChanged(preferences)}
                 shortcut={shortcuts.search}
                 onClick={() => {
                   if (searchOpen) closeSearch();
@@ -486,6 +466,16 @@ export function AgentsSidebar({
               includeArchived={includeArchived}
               onIncludeArchivedChange={setIncludeArchived}
               onClose={closeSearch}
+              viewMenu={
+                <SidebarViewMenu
+                  value={preferences}
+                  onChange={(field, value) =>
+                    updatePreferences((old) =>
+                      withViewOption(old, field, value, knownRows, baseFolders),
+                    )
+                  }
+                />
+              }
               onInputKeyDown={(event) => {
                 if (['ArrowDown', 'Enter'].includes(event.key)) {
                   event.preventDefault();

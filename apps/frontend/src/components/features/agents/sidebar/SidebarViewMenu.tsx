@@ -15,12 +15,15 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 import { DEFAULT_PREFERENCES, type SidebarPreferences } from './sidebarPreferences';
 
+/** Whether the list's grouping or order is not the default one. */
+export function viewChanged(value: SidebarPreferences): boolean {
+  return value.group !== DEFAULT_PREFERENCES.group || value.order !== DEFAULT_PREFERENCES.order;
+}
+
 /**
  * The list's grouping and order. Most readers set them once, so the button
- * stays out of sight until the pointer or the keyboard is on the section's
- * header (`group/head`). It always shows where there is no hover (a touch
- * screen), while its menu is open, and while the view is not the default one,
- * so a choice in effect is never hidden.
+ * sits in the search panel, beside the field, and not in the section's header.
+ * It is drawn in the foreground ink while the view is not the default one.
  */
 export function SidebarViewMenu({
   value,
@@ -34,8 +37,7 @@ export function SidebarViewMenu({
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const changed =
-    value.group !== DEFAULT_PREFERENCES.group || value.order !== DEFAULT_PREFERENCES.order;
+  const changed = viewChanged(value);
   const popup = usePopupMenu({
     open,
     onOpenChange: setOpen,
@@ -54,11 +56,7 @@ export function SidebarViewMenu({
           aria-haspopup="menu"
           aria-expanded={open}
           aria-controls={open ? id : undefined}
-          className={`${SIDEBAR_ICON_BUTTON} transition-[color,background-color,opacity] ${
-            changed
-              ? 'text-foreground'
-              : 'opacity-0 focus-visible:opacity-100 group-focus-within/head:opacity-100 group-hover/head:opacity-100 aria-expanded:opacity-100 [@media(pointer:coarse)]:opacity-100'
-          }`}
+          className={`${SIDEBAR_ICON_BUTTON} ${changed ? 'text-foreground' : ''}`}
           onClick={() => setOpen((current) => !current)}
           onKeyDown={popup.triggerKeyDown}
         >

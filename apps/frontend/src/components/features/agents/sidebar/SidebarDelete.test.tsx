@@ -195,7 +195,7 @@ it('keeps the confirmation open with the reason when deletion is refused', async
 it('keeps the arrow keys in a search result’s menu, away from the result list', async () => {
   render(<AgentsSidebar />);
   await screen.findByText('Task a');
-  fireEvent.click(screen.getByRole('button', { name: 'Search tasks' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Search and filter tasks' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), {
     target: { value: 'Task' },
   });

@@ -125,6 +125,8 @@ for (const variant of variants) {
     await expect(accountMenu).toHaveCount(0);
     await expect(account).toBeFocused();
 
+    // View options sits beside the search field.
+    await page.getByRole('button', { name: 'Search and filter tasks', exact: true }).click();
     await page.getByRole('button', { name: 'View options', exact: true }).click();
     const viewMenu = page.getByRole('menu', { name: 'View options' });
     await expect(viewMenu).toBeVisible();

@@ -24,6 +24,7 @@ export const sidebarZhCN: Record<keyof typeof sidebarEn, string> = {
   'sidebar.searchAllProjects': '搜索所有项目',
   'sidebar.searchCurrentProject': '仅搜索 {repo}',
   'sidebar.search': '搜索任务',
+  'sidebar.searchAndFilter': '搜索和筛选任务',
   'sidebar.searchPlaceholder': '搜索任务标题或仓库…',
   'sidebar.allProjects': '所有项目',
   'sidebar.currentProject': '当前项目',

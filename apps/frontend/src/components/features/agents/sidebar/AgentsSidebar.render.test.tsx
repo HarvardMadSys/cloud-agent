@@ -174,34 +174,50 @@ describe('AgentsSidebar layout', () => {
     expect(sidebar.getAllByRole('link')[0]).toHaveAccessibleName('New task');
   });
 
-  it('labels its sections in sentence case and keeps the view menu out of sight until it is wanted', async () => {
+  it('labels its sections in sentence case and puts the view menu beside the search field', async () => {
     const view = render(<AgentsSidebar />);
     const label = screen.getByText('Projects');
     expect(label).toHaveClass('text-[12px]', 'font-medium', 'text-muted');
     expect(label).not.toHaveClass('uppercase', 'ui-section-label');
 
-    // Out of sight at rest; shown on the header's hover or focus, on a touch
-    // screen, and while its menu is open.
-    const options = () => screen.getByRole('button', { name: 'View options' });
-    expect(label.parentElement).toHaveClass('group/head');
-    expect(label.parentElement).toContainElement(options());
-    expect(options()).toHaveClass(
-      'opacity-0',
-      'group-hover/head:opacity-100',
-      'group-focus-within/head:opacity-100',
-      'aria-expanded:opacity-100',
-      '[@media(pointer:coarse)]:opacity-100',
-    );
-    for (const name of ['View options', 'Search tasks', 'New project'])
+    // The header has one button for search and for the view, and New project.
+    const header = label.parentElement!;
+    const search = () => screen.getByRole('button', { name: 'Search and filter tasks' });
+    expect(
+      within(header)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual(['Search and filter tasks', 'New project']);
+    expect(screen.queryByRole('button', { name: 'View options' })).not.toBeInTheDocument();
+    for (const name of ['Search and filter tasks', 'New project'])
       expect(screen.getByRole('button', { name })).toHaveClass('h-8', 'w-8');
+    expect(search()).toHaveAttribute('aria-expanded', 'false');
+    expect(search()).not.toHaveClass('text-foreground');
 
-    // A view that is not the default one keeps the button in sight.
+    // With search open the view menu is beside the field, in sight at rest.
+    fireEvent.click(search());
+    expect(search()).toHaveAttribute('aria-expanded', 'true');
+    const options = () => screen.getByRole('button', { name: 'View options' });
+    const field = screen.getByRole('textbox', { name: 'Search tasks' });
+    expect(header).not.toContainElement(options());
+    expect(field.parentElement!.parentElement).toContainElement(options());
+    expect(field.parentElement).not.toContainElement(options());
+    expect(options()).toHaveClass('h-8', 'w-8');
+    expect(options().className).not.toMatch(/opacity-0/);
+    expect(options()).not.toHaveClass('text-foreground');
+
+    // A view that is not the default one draws both buttons in the foreground
+    // ink, and the search button keeps it while the panel is closed.
     fireEvent.click(options());
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'In one list' }));
-    expect(options()).not.toHaveClass('opacity-0');
+    expect(options()).toHaveClass('text-foreground');
+    expect(search()).toHaveClass('text-foreground');
+    fireEvent.click(search());
+    expect(screen.queryByRole('button', { name: 'View options' })).not.toBeInTheDocument();
+    expect(search()).toHaveClass('text-foreground');
     view.unmount();
     render(<AgentsSidebar />);
-    expect(options()).not.toHaveClass('opacity-0');
+    expect(search()).toHaveClass('text-foreground');
   });
 
   it('says the projects did not load, with a space before Retry, when the server refused', async () => {

@@ -168,7 +168,7 @@ async function openAboutFromTaskList() {
   return dialog;
 }
 
-it("stays open when a run's sandbox starts and folds the task list, then hands focus to the header's account button", async () => {
+it("stays open when a run's sandbox starts and folds the task list, then hands focus to the rail's account button", async () => {
   // The fold on a run's start is the owner's choice in My Settings, off by default.
   localStorage.setItem(sidebarFoldStorageKey('ada'), '1');
   const view = render(page(run([])));
@@ -182,9 +182,9 @@ it("stays open when a run's sandbox starts and folds the task list, then hands f
 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  const header = await accountButton();
-  expect(screen.getByRole('banner')).toContainElement(header);
-  expect(header).toHaveFocus();
+  const inRail = await accountButton();
+  expect(document.getElementById('agents-rail')).toContainElement(inRail);
+  expect(inRail).toHaveFocus();
 });
 
 it("stays open when the window narrows to a phone's width, then hands focus to the header's account button", async () => {

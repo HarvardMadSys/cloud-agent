@@ -17,9 +17,25 @@ new-task page's **Project** picker offers Scratch and every repository the App
 can reach. Pinned conversations share one manual order across both groupings
 and appear once, outside the project folders.
 
+At a laptop's width the app has no top bar. The open sidebar's first row holds
+the app's mark and name, which link to the new-task page, and the sidebar's
+toggle; its last row is the account menu. A deployment that names its
+organisation shows that name on a second, muted line under the app's name,
+linking to the organisation's site in a new tab when it has an address
+(`SidebarBrand.tsx`); the About dialog names it too. A closed sidebar leaves a
+48 px rail beside the page with the toggle, **New task** and the account menu,
+so the page keeps the window's full height. On a phone the task list is a
+drawer under a 52 px header with the toggle, the name and, while the drawer is
+closed, the account menu. An account that has no task list gets that header
+at every width.
+
 Search (Command+K on a Mac, Ctrl+K elsewhere) matches titles and full
 repository names across the whole history; a result opens the conversation's
-latest turn. A completed turn shows an unread dot until it is opened. Read
+latest turn. One button beside the **Projects** heading, **Search and filter
+tasks**, opens the search field. **View options**, the list's grouping and
+order, sits beside the field. While the view is not the default one the button
+is drawn in the foreground ink, so a choice in effect shows while the field is
+closed. A completed turn shows an unread dot until it is opened. Read
 receipts are saved to the account, and open tabs sync them on focus, on
 reconnection and every 30 seconds while visible.
 
@@ -49,9 +65,9 @@ the toggle and its shortcut set (`sidebarFold.ts`, `sidebarFoldPreference.ts`).
 
 Opening or closing the sidebar beside the page, with the toggle, its shortcut
 or the fold, animates its width: opening takes 240 ms, the app's entrance
-duration, and closing 170 ms, its exit duration. The header's toggle and account
-menu, which show only while the sidebar is closed, take or give back their
-places at the same pace, so the page and the header move with the sidebar. A
+duration, and closing 170 ms, its exit duration. The rail, which shows only
+while the sidebar is closed, takes or gives back its width at the same pace, so
+the page moves with the sidebar. A
 closing sidebar stays drawn, but inert, until it has shrunk away. With reduced motion,
 and on a phone, where the open list covers the page, the change is immediate
 (`sidebarMotion.ts`).
@@ -72,19 +88,23 @@ page. With reduced motion the change is immediate (`pageEntrance.ts`).
 Tasks, Admin and **My settings** share this shell. Whether the sidebar is open
 is one remembered choice for all three, so its toggle and the account menu stay
 in the same places as the reader moves between them; in **My settings** the
-sidebar holds the settings navigation instead of the task list. The header's
-switch has an item for each area, Admin only for administrators, and lights the
-one the page is in. Its `aria-current` is `page` on the page the item links to
-and `true` elsewhere in that area (`app/(agents)/layout.tsx`).
+sidebar holds the settings navigation instead of the task list. The account
+menu lists **My settings**, Admin for administrators only, and Status where the
+deployment has a status page, and marks the area the page is in. An item's
+`aria-current` is `page` on the page it opens and `true` elsewhere in that area
+(`AccountMenu.tsx`).
 
 ### Deleting a conversation
 
-A row has one action button, More, whose menu holds Pin (or Unpin), Archive
-and permanent deletion. With a mouse, More appears on hover or focus over the
-row's time and unread dot, which keep their places hidden, so the title keeps
-its width and fades out where it runs under More. On a touch screen and in the
-narrow drawer (below 768px) More always shows, touch-sized, beside the title,
-and a long press on the row opens its menu. Permanent deletion is never a
+A row's actions are Pin (or Unpin), Archive and More, whose menu holds the
+same two and permanent deletion. With a mouse, the three buttons appear on
+hover or focus over the row's time and unread dot, which keep their places
+hidden, so the title keeps its width and fades out where it runs under them.
+Pin and Archive are for the pointer only and are not tab stops: the keyboard
+reaches both through More, so a row stays two tab stops. On a touch screen and
+in the narrow drawer (below 768px) there is room for one button: More always
+shows, touch-sized, beside the title, and a long press on the row opens its
+menu. Permanent deletion is never a
 button of the row, and it opens a confirmation that names the conversation;
 nothing is sent (`POST /v1/agent/sessions/delete`) until the owner confirms
 there. The **Archived** page offers its bulk delete only while its last read

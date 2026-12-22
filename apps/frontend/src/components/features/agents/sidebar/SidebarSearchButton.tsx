@@ -7,15 +7,24 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { shortcutAriaLabel, shortcutKeys, type ShortcutBinding } from '@/lib/keyboardShortcuts';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 
-/** The task list's Search button. Its tooltip adds the shortcut in a keycap, when there is one. */
+/**
+ * The task list's one button for search and for the list's view. It opens the
+ * search field, with the view options beside it. Its tooltip adds the shortcut
+ * in a keycap, when there is one. While the view is not the default one the
+ * button is drawn in the foreground ink, so a choice in effect shows while the
+ * panel is closed.
+ */
 export function SidebarSearchButton({
   buttonRef,
   open,
+  viewChanged = false,
   shortcut,
   onClick,
 }: {
   buttonRef: RefObject<HTMLButtonElement>;
   open: boolean;
+  /** The list's grouping or order is not the default. */
+  viewChanged?: boolean;
   shortcut: ShortcutBinding | null;
   onClick: () => void;
 }) {
@@ -23,16 +32,16 @@ export function SidebarSearchButton({
   const apple = useApplePlatform();
   return (
     <Tooltip
-      content={t('sidebar.search')}
+      content={t('sidebar.searchAndFilter')}
       shortcut={shortcut ? shortcutKeys(shortcut, apple) : undefined}
     >
       <button
         ref={buttonRef}
         type="button"
-        aria-label={t('sidebar.search')}
+        aria-label={t('sidebar.searchAndFilter')}
         aria-keyshortcuts={shortcutAriaLabel(shortcut, apple)}
         aria-expanded={open}
-        className={SIDEBAR_ICON_BUTTON}
+        className={`${SIDEBAR_ICON_BUTTON} ${viewChanged ? 'text-foreground' : ''}`}
         onClick={onClick}
       >
         <svg

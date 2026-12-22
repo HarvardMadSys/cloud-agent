@@ -49,7 +49,7 @@ test('a clicked search chip keeps no focus ring, and keyboard focus keeps its ri
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
   const sidebar = page.locator('#agents-sidebar');
-  await sidebar.getByRole('button', { name: 'Search tasks', exact: true }).click();
+  await sidebar.getByRole('button', { name: 'Search and filter tasks', exact: true }).click();
 
   for (const name of ['Search scope', 'Include archived']) {
     const chip = sidebar.getByRole('button', { name, exact: true });

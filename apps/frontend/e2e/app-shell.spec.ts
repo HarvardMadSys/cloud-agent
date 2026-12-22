@@ -55,7 +55,7 @@ const pageTop = (page: Page) =>
     .locator('#agents-workspace')
     .evaluate((main) => Math.round(main.getBoundingClientRect().top));
 
-/** Where the shell's controls are, and which of the list and the header holds them. */
+/** Where the shell's controls are, and which of the list, its rail and the header holds them. */
 async function shell(page: Page) {
   await expect(toggle(page)).toBeVisible();
   await expect(account(page)).toBeVisible();
@@ -69,6 +69,7 @@ async function shell(page: Page) {
       (candidate) => !candidate.closest('main'),
     );
     const list = document.getElementById('agents-sidebar');
+    const rail = document.getElementById('agents-rail');
     const shown = (element: Element) => element.getClientRects().length > 0;
     const toggle = document.getElementById('agents-sidebar-toggle')!;
     const account = [...document.querySelectorAll('button[aria-haspopup="menu"]')].find((button) =>
@@ -77,7 +78,13 @@ async function shell(page: Page) {
     // The app's name: the first link to the tasks' home that is on screen.
     const brand = [...document.querySelectorAll('a[href="/"]')].filter(shown)[0];
     const holder = (element: Element) =>
-      list?.contains(element) ? 'list' : header?.contains(element) ? 'header' : 'page';
+      list?.contains(element)
+        ? 'list'
+        : rail?.contains(element)
+          ? 'rail'
+          : header?.contains(element)
+            ? 'header'
+            : 'page';
     return {
       header: header ? Math.round(header.getBoundingClientRect().height) : 0,
       brand: { ...place(brand), in: holder(brand), name: brand.textContent },
@@ -136,7 +143,7 @@ test.describe('at a laptop width', () => {
     expect(marked).toEqual([[], ['Admin'], ['My settings']]);
   });
 
-  test('the folded list leaves a slim header with the toggle, the name and the account menu', async ({
+  test('the folded list leaves a rail with the toggle, New task and the account menu, and no header', async ({
     page,
   }) => {
     await asAdministrator(page);
@@ -145,23 +152,35 @@ test.describe('at a laptop width', () => {
 
     await toggle(page).click();
     await expect(page.locator('#agents-sidebar')).toHaveCount(0);
+    const rail = page.locator('#agents-rail');
+    await expect(rail).toBeVisible();
     const folded = await shell(page);
-    expect(folded.header).toBe(52);
-    expect(folded.toggle.in).toBe('header');
-    expect(folded.brand.in).toBe('header');
-    expect(folded.account.in).toBe('header');
-    // The name stays on the row it was on, and reads the same.
-    expect(folded.brand.name).toBe(open.brand.name);
-    expect(Math.abs(folded.brand.y - open.brand.y)).toBeLessThanOrEqual(1);
-    // Nothing else is in the header: the areas and Status are in the account menu.
-    const header = page.getByRole('banner');
-    await expect(header.getByRole('link')).toHaveCount(1);
-    await expect(header.getByRole('button')).toHaveCount(2);
-    await expect(header.getByRole('navigation')).toHaveCount(0);
-    // The header is the page's own row: the page starts right under it.
-    await expect.poll(() => pageTop(page)).toBe(52);
+    expect(folded.header).toBe(0);
+    expect(folded.toggle.in).toBe('rail');
+    expect(folded.account.in).toBe('rail');
+    // The way back to the tasks is New task, under the toggle.
+    expect(folded.brand.in).toBe('rail');
+    await expect(rail.getByRole('link', { name: 'New task', exact: true })).toHaveAttribute(
+      'href',
+      '/',
+    );
+    // The toggle stays on the row it was on.
+    expect(Math.abs(folded.toggle.y - open.toggle.y)).toBeLessThanOrEqual(1);
+    // Nothing else is in the rail: the areas and Status are in the account menu.
+    await expect(rail.getByRole('link')).toHaveCount(1);
+    await expect(rail.getByRole('button')).toHaveCount(2);
+    // The rail is 48px wide, as tall as the window, and the page starts at
+    // the window's top beside it.
+    const box = (await rail.boundingBox())!;
+    expect([box.x, box.y, box.width, box.height]).toEqual([0, 0, 48, 685]);
+    expect(await pageTop(page)).toBe(0);
+    expect(
+      await page
+        .locator('#agents-workspace')
+        .evaluate((main) => Math.round(main.getBoundingClientRect().left)),
+    ).toBe(48);
 
-    // Folded, every area has the same header.
+    // Folded, every area has the same rail.
     for (const [, route] of AREAS.slice(1)) {
       await page.goto(route);
       expect(await shell(page)).toEqual(folded);
@@ -169,9 +188,9 @@ test.describe('at a laptop width', () => {
 
     await toggle(page).click();
     await expect(page.locator('#agents-sidebar')).toBeVisible();
-    // The header gives its height back as the list opens.
-    await expect(page.getByRole('banner')).toHaveCount(0);
-    await expect.poll(() => pageTop(page)).toBe(0);
+    // The rail gives its width back as the list opens.
+    await expect(rail).toHaveCount(0);
+    expect(await pageTop(page)).toBe(0);
   });
 
   test('an administrator moves between Tasks, Admin and My settings in two clicks', async ({
