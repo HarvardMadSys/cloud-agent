@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.logging_utils import get_logger
+
+if TYPE_CHECKING:
+    from cloud_agent.domain.execution import JobRow
 
 logger = get_logger(__name__)
 
@@ -60,7 +63,7 @@ def thread_goal(row: Any) -> dict[str, Any] | None:
     }
 
 
-def job_row_to_dict(row: Any) -> dict[str, Any]:
+def job_row_to_dict(row: Any) -> JobRow:
     """Convert an ``agent_jobs`` row to a plain dict."""
     return {
         "id": row["id"],

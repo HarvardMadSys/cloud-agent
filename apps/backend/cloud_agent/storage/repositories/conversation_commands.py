@@ -47,6 +47,7 @@ from cloud_agent.storage.repositories.goals import new_goal_id
 from cloud_agent.task_titles import fallback_title
 
 if TYPE_CHECKING:
+    from cloud_agent.domain.execution import JobRow
     from cloud_agent.schemas.goals import GoalInput
 
 
@@ -172,7 +173,7 @@ class PostgresConversationCommands(ConversationCommands):
         client_request_fingerprint: str | None = None,
         ssh_server_ids: list[str] | None = None,
         max_queued_turns_per_user: int = 0,
-    ) -> dict[str, Any]:
+    ) -> JobRow:
         check_client_request(client_request_id, client_request_fingerprint)
         if execution_profile is None:
             execution_profile = default_execution_profile().value
@@ -303,7 +304,7 @@ class PostgresConversationCommands(ConversationCommands):
     @override
     async def replayed_submission(
         self, *, user_id: str, client_request_id: str, fingerprint: str | None
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT id, client_request_fingerprint FROM agent_jobs "
@@ -512,7 +513,7 @@ class PostgresConversationCommands(ConversationCommands):
         client_request_fingerprint: str,
         wakeup_id: str | None = None,
         max_queued_turns_per_user: int = 0,
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         existing = await conn.fetchval(
             """
             SELECT j.id FROM agent_jobs j
@@ -609,7 +610,7 @@ async def insert_follow_up(
     client_request_fingerprint: str | None = None,
     pending_message_id: str | None = None,
     max_queued_turns_per_user: int = 0,
-) -> dict[str, Any] | None:
+) -> JobRow | None:
     """Append a person's follow-up inside the caller's transaction.
 
     Follow-ups are ``queued`` until all earlier turns have finished. The thread row is locked

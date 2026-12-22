@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    from cloud_agent.domain.execution import JobRow
     from cloud_agent.schemas.goals import GoalInput
 
 
@@ -47,7 +48,7 @@ class ConversationCommands(Protocol):
         client_request_fingerprint: str | None = None,
         ssh_server_ids: list[str] | None = None,
         max_queued_turns_per_user: int = 0,
-    ) -> dict[str, Any]:
+    ) -> JobRow:
         """Create a queued job and return it.
 
         A null ``repo`` creates a temporary workspace: a conversation whose
@@ -96,7 +97,7 @@ class ConversationCommands(Protocol):
         client_request_fingerprint: str,
         wakeup_id: str | None = None,
         max_queued_turns_per_user: int = 0,
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         """Append one automatic round inside the caller's transaction.
 
         The scheduling obligation and the turn it produced commit together —
@@ -198,7 +199,7 @@ class ConversationCommands(Protocol):
 
     async def replayed_submission(
         self, *, user_id: str, client_request_id: str, fingerprint: str | None
-    ) -> dict[str, Any] | None:
+    ) -> JobRow | None:
         """The job an owner's key already made, or ``None`` for a new key.
 
         Raises ``ClientRequestConflict`` when the key named another submission.

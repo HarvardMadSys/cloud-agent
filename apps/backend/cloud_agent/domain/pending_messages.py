@@ -7,7 +7,10 @@ transcript row it became are the record. A paused queue stays paused until the o
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from cloud_agent.domain.execution import JobRow
 
 #: Waiting for the turn in front of it to end.
 PENDING_QUEUED = "queued"
@@ -60,7 +63,7 @@ class SettleOutcome:
     has as many queued turns as allowed.
     """
 
-    job: dict[str, Any] | None = None
+    job: JobRow | None = None
     message_id: str | None = None
     head: dict[str, Any] | None = None
     parent_job_id: str | None = None

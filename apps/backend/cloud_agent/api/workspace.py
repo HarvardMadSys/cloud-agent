@@ -90,6 +90,7 @@ from cloud_agent_shared.workspace_browser import WorkspacePathError, normalize_w
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
 
+    from cloud_agent.domain.execution import JobRow
     from cloud_agent.measurement.operation_measurement import Selection
     from cloud_agent.ports import (
         ConversationQueries,
@@ -136,9 +137,7 @@ def _terminal_sandbox_manager_http_error(exc: SandboxManagerError) -> HTTPExcept
     return _sandbox_manager_http_error(exc)
 
 
-async def _require_mutable_workspace_ready(
-    *, job: dict[str, Any], store: SandboxRepository
-) -> None:
+async def _require_mutable_workspace_ready(*, job: JobRow, store: SandboxRepository) -> None:
     """Fence retained mutations through the durable thread-wide barrier."""
     _require_workspace_sandbox(job)
     thread_id = job.get("thread_id")
@@ -148,7 +147,7 @@ async def _require_mutable_workspace_ready(
 
 async def _require_workspace_entitlement(
     *,
-    job: dict[str, Any],
+    job: JobRow,
     user: dict[str, Any],
     store: Any,
     app_credentials: Any | None,
@@ -181,7 +180,7 @@ async def _terminal_owner_workspace(
     require_ready: bool = False,
     recheck_entitlement: bool = True,
     recheck_team_access: bool = True,
-) -> tuple[dict[str, Any], Any]:
+) -> tuple[JobRow, Any]:
     """Authorize one terminal operation and return its private sandbox manager.
 
     Creating or attaching rechecks repository entitlement; once attached, the opaque terminal id
@@ -235,7 +234,7 @@ async def _terminal_owner_workspace(
     return job, sandbox_manager
 
 
-def _member_sign_in(job: dict[str, Any]) -> dict[str, Any]:
+def _member_sign_in(job: JobRow) -> dict[str, Any]:
     """The member a sign-in terminal runs its agent CLI's login for, or the refusal.
 
     Only a chat whose turns run on its agent's own subscription, once the agent has a place in
@@ -345,7 +344,7 @@ def _confirm_file_answer(measure: Selection, frame: str | None, body: dict[str, 
 
 def _settle_failed_file_read(
     job_store: _WorkspaceStorage,
-    job: dict[str, Any],
+    job: JobRow,
     measure: Selection | None,
     *,
     safe_path: str,
@@ -437,7 +436,7 @@ async def get_agent_job_workspace_file(
 _UNSAFE_FILENAME = re.compile(r'[\x00-\x1f\x7f/\\:*?"<>|]+')
 
 
-def _archive_filename(job: dict[str, Any]) -> tuple[str, str]:
+def _archive_filename(job: JobRow) -> tuple[str, str]:
     """The download's name: an ASCII fallback, and the conversation title in UTF-8."""
     fallback = f"workspace-{job.get('thread_id') or job['id']}.tar.gz"
     title = _UNSAFE_FILENAME.sub("-", str(job.get("title") or "")).strip(" .-")[:80]
@@ -522,7 +521,7 @@ def _image_response(body: dict[str, Any]) -> Response:
 
 
 async def _workspace_sandbox_manager(
-    job_store: Any, job: dict[str, Any], user: dict[str, Any], app_credentials: Any
+    job_store: Any, job: JobRow, user: dict[str, Any], app_credentials: Any
 ) -> Any:
     """The owning sandbox manager of a chat the caller may read the workspace of."""
     await _require_workspace_entitlement(
@@ -625,7 +624,7 @@ async def write_agent_job_workspace_file(
 async def _create_terminal(
     *,
     request: Request,
-    job: dict[str, Any],
+    job: JobRow,
     sandbox_manager: Any,
     body: AgentTerminalSessionCreateRequest,
     user: dict[str, Any],
@@ -636,11 +635,10 @@ async def _create_terminal(
     Returns the body ``POST .../terminals`` answers and, when measured, its interaction.
     """
     sign_in = _member_sign_in(job) if body.sign_in else None
+    binding_id = job.get("environment_binding_id")
     environment = (
-        await require_store(store).environments.get_environment_binding(
-            user["user_id"], job["environment_binding_id"]
-        )
-        if job.get("environment_binding_id") and sign_in is None
+        await require_store(store).environments.get_environment_binding(user["user_id"], binding_id)
+        if binding_id and sign_in is None
         else None
     )
     if environment is not None and not environment.required:
@@ -848,7 +846,7 @@ async def _relay_terminal_stream(
 async def _attach_terminal_stream(
     *,
     request: Request,
-    job: dict[str, Any],
+    job: JobRow,
     sandbox_manager: Any,
     terminal_id: str,
     after: int,

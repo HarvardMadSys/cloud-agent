@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -41,6 +41,9 @@ from cloud_agent_shared.environment import (
     parse_env,
 )
 from cloud_agent_shared.storable_text import storable_json
+
+if TYPE_CHECKING:
+    from cloud_agent.domain.execution import JobRow
 
 
 class _HostRoute(EnvironmentSensitiveRoute, HostBodyLimitRoute):
@@ -181,7 +184,7 @@ async def _entitled(store: Any, user_id: str, repo: str, credentials: Any) -> No
         raise HTTPException(403, "Repository is not available to this owner") from None
 
 
-async def _job_entitled(store: Any, user_id: str, job: dict[str, Any], credentials: Any) -> None:
+async def _job_entitled(store: Any, user_id: str, job: JobRow, credentials: Any) -> None:
     """Recheck the owner's access to a job's repository, if it has one."""
     if job["repo"] is not None:
         await _entitled(store, user_id, job["repo"], credentials)
@@ -800,7 +803,7 @@ async def _action_context(
     *,
     require_ready: bool = True,
     recheck_entitlement: bool = True,
-) -> tuple[dict[str, Any], Any, Any]:
+) -> tuple[JobRow, Any, Any]:
     from cloud_agent.api.workspace import _terminal_owner_workspace
 
     job_id = run.get("job_id")
@@ -1042,12 +1045,13 @@ async def skip_environment_start(
     store = require_store(store)
     job = await _owned_job(store.conversation_queries, job_id, user)
     await _job_entitled(store, user["user_id"], job, credentials)
-    if not job.get("environment_binding_id"):
+    binding_id = job.get("environment_binding_id")
+    if not binding_id:
         raise HTTPException(409, "Workspace has no environment binding")
     broker = await sandbox_manager_for_job(store.host_pool, job_id)
     if broker is None:
         raise HTTPException(503, "Workspace host is unavailable")
-    receipt = await broker.environment_status(str(job["thread_id"]), job["environment_binding_id"])
+    receipt = await broker.environment_status(str(job["thread_id"]), binding_id)
     if not receipt.get("setup_done") or not any(
         step.get("phase") == "start" and step.get("state") == "failed"
         for step in receipt.get("steps", [])
@@ -1055,9 +1059,7 @@ async def skip_environment_start(
         raise HTTPException(
             409, "Only a failed startup after successful installation may be skipped"
         )
-    await store.environments.request_skip_environment_start(
-        user["user_id"], job["environment_binding_id"], job_id
-    )
+    await store.environments.request_skip_environment_start(user["user_id"], binding_id, job_id)
     return {"skip_start_next_turn": True}
 
 

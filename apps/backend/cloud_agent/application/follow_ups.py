@@ -17,6 +17,7 @@ from cloud_agent.schemas.jobs import RESET_REASONING_EFFORT
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
 
 if TYPE_CHECKING:
+    from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import (
         AttachmentRepository,
         ModelConnectionRepository,
@@ -49,7 +50,7 @@ class PreparedFollowUp:
 
 
 async def _prepare_model(
-    parent: dict[str, Any],
+    parent: JobRow,
     *,
     user: dict[str, Any],
     model: str | None,
@@ -82,7 +83,7 @@ async def _prepare_model(
 
 
 async def prepare_follow_up(
-    parent: dict[str, Any],
+    parent: JobRow,
     *,
     user: dict[str, Any],
     skill_ids: list[int] | None,

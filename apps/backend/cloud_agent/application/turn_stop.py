@@ -6,7 +6,7 @@ that at its next heartbeat, so this is a best-effort shortcut.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cloud_agent.domain.execution import RUNNING
 from cloud_agent.logging_utils import get_logger
@@ -14,12 +14,13 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerErr
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_attempt
 
 if TYPE_CHECKING:
+    from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import HostPoolRepository
 
 logger = get_logger(__name__)
 
 
-async def interrupt_stopped_turn(host_pool: HostPoolRepository, job: dict[str, Any]) -> bool:
+async def interrupt_stopped_turn(host_pool: HostPoolRepository, job: JobRow) -> bool:
     """Ask the host running ``job``'s current attempt to interrupt its turn now.
 
     ``job`` is the row as read after the cancel committed. True when the host

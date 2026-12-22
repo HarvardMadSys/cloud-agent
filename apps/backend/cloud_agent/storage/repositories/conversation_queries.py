@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 
     import asyncpg
 
+    from cloud_agent.domain.execution import JobRow
+
 # Each owner's list reads are planned for that owner every time (``CUSTOM_PLANS_SQL``): with
 # 10,000 conversations the generic plan took 20 to 50 s instead of 0.4 s. ``LOCAL``, in a
 # read-only transaction, so nothing stays on the pooled connection.
@@ -139,7 +141,7 @@ class PostgresConversationQueries(ConversationQueries):
             )
 
     @override
-    async def get_job(self, job_id: str) -> dict[str, Any] | None:
+    async def get_job(self, job_id: str) -> JobRow | None:
         async with self._pool.acquire() as conn:
             return await read_job(conn, job_id)
 
@@ -209,7 +211,7 @@ class PostgresConversationQueries(ConversationQueries):
         return {"jobs": [dict(row) for row in jobs], "threads": [dict(row) for row in threads]}
 
     @override
-    async def latest_turn(self, *, thread_id: str) -> dict[str, Any] | None:
+    async def latest_turn(self, *, thread_id: str) -> JobRow | None:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
@@ -227,7 +229,7 @@ class PostgresConversationQueries(ConversationQueries):
         return None if row is None else job_row_to_dict(row)
 
     @override
-    async def get_job_for_update(self, *, conn: Any, job_id: str) -> dict[str, Any] | None:
+    async def get_job_for_update(self, *, conn: Any, job_id: str) -> JobRow | None:
         row = await conn.fetchrow(
             f"{JOB_SELECT} WHERE j.id = $1 FOR UPDATE OF j",
             job_id,
@@ -262,7 +264,7 @@ class PostgresConversationQueries(ConversationQueries):
         archived: bool = False,
         repo: str | None = None,
         temporary: bool = False,
-    ) -> list[dict[str, Any]]:
+    ) -> list[JobRow]:
         async with self._pool.acquire() as conn, conn.transaction(readonly=True):
             await conn.execute(CUSTOM_PLANS_SQL)
             rows = await conn.fetch(

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from cloud_agent.domain.execution import ClaimRow
     from cloud_agent.domain.goals import GoalReportEnvelope
 
 #: Every outcome of :meth:`AttemptCommands.record_attempt_turn_summary`.
@@ -59,12 +60,11 @@ class AttemptCommands(Protocol):
         expected_deployment_sha: str | None = None,
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
-    ) -> dict[str, Any] | None:
+    ) -> ClaimRow | None:
         """Claim the oldest queued job, creating a new fenced attempt.
 
-        Returns the job dict extended with ``attempt_id``, ``attempt_no`` and
-        ``lease_generation``, or ``None`` when the queue is empty. Concurrent
-        workers are safe via ``FOR UPDATE SKIP LOCKED``. A turn whose
+        Returns the job extended with its new attempt, or ``None`` when the queue
+        is empty. Concurrent workers are safe via ``FOR UPDATE SKIP LOCKED``. A turn whose
         conversation stays busy is passed over for the next eligible one, at
         most ``CLAIM_CANDIDATES`` in one call.
 

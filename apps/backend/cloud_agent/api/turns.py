@@ -68,6 +68,7 @@ from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI re
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Iterator
 
+    from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import (
         AttachmentRepository,
         ConversationCommands,
@@ -124,7 +125,7 @@ def _attaching_the_current_message() -> Iterator[None]:
 
 async def _owned_latest_turn(
     job_store: _TurnsStorage, thread_id: str, user: dict[str, Any]
-) -> dict[str, Any]:
+) -> JobRow:
     """The owner's conversation's newest turn, or 404 for anyone else's or a deleted one."""
     latest = await job_store.conversation_queries.latest_turn(thread_id=thread_id)
     if latest is None or latest["user_id"] != user["user_id"] or latest.get("deleted_at"):

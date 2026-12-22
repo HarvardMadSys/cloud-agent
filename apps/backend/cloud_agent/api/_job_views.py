@@ -23,6 +23,7 @@ from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from typing import Any
 
     from cloud_agent.schemas.jobs import NativeForkBlocker
@@ -96,7 +97,7 @@ def _goal_view(goal: dict[str, Any] | None) -> GoalView | None:
     return GoalView.model_validate(goal)
 
 
-def mid_turn_input_supported(job: dict[str, Any]) -> bool:
+def mid_turn_input_supported(job: Mapping[str, Any]) -> bool:
     """Whether a message can be sent into ``job``'s turn while it runs."""
     sandbox = job.get("thread_sandbox") or {}
     return sandbox.get("mid_turn_input_capable") is True
@@ -109,7 +110,9 @@ def _native_state(sandbox: dict[str, Any]) -> Any:
     return sandbox.get("native_state")
 
 
-def native_fork_blocker(job: dict[str, Any], sandbox: dict[str, Any]) -> NativeForkBlocker | None:
+def native_fork_blocker(
+    job: Mapping[str, Any], sandbox: dict[str, Any]
+) -> NativeForkBlocker | None:
     """Why ``job`` is not a Fork anchor now, or None when it is one.
 
     The first check that fails is the reason shown, so they run in the order an
@@ -143,7 +146,7 @@ def native_fork_blocker(job: dict[str, Any], sandbox: dict[str, Any]) -> NativeF
 
 
 def _job_response(
-    job: dict[str, Any],
+    job: Mapping[str, Any],
     telemetry: dict[str, Any] | None = None,
     attempt_telemetry: list[dict[str, Any]] | None = None,
 ) -> AgentJobResponse:

@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from typing import Any
 
     from cloud_agent.accounts.directory import LocalOwnerDirectory
+    from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import ConversationQueries
 
 
@@ -103,7 +104,7 @@ async def _owned_job(
     store: ConversationQueries,
     job_id: str,
     user: dict[str, Any],
-) -> dict[str, Any]:
+) -> JobRow:
     """A job the caller owns, or a 404, so ids cannot be probed across accounts."""
     job = await store.get_job(job_id)
     if job is None or job["user_id"] != user["user_id"] or job.get("deleted_at") is not None:

@@ -17,10 +17,12 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from typing import Any
 
     from fastapi import HTTPException
 
+    from cloud_agent.domain.execution import JobRow
     from cloud_agent.ports import HostPoolRepository, SandboxRepository
     from cloud_agent.ports.sandbox import TerminalControlRoute
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
@@ -54,7 +56,7 @@ def _workspace_host_removed() -> HTTPException:
     )
 
 
-async def fence_workspace_start(store: _WorkspaceAccessStorage, job: dict[str, Any]) -> int | None:
+async def fence_workspace_start(store: _WorkspaceAccessStorage, job: JobRow) -> int | None:
     """Fence a request that may start the chat's stopped container.
 
     Counting the start before the request leaves stops the last checkpoint from covering a group
@@ -79,7 +81,7 @@ async def fence_workspace_start(store: _WorkspaceAccessStorage, job: dict[str, A
 _TERMINAL_ID_PATTERN = r"^term_[A-Za-z0-9_-]{1,80}$"
 
 
-def _workspace_id(job: dict[str, Any]) -> str:
+def _workspace_id(job: Mapping[str, Any]) -> str:
     """Address the chat member inside its retained shared container."""
     thread_id = job.get("thread_id")
     if not thread_id:
@@ -89,7 +91,7 @@ def _workspace_id(job: dict[str, Any]) -> str:
 
 async def _sandbox_manager_for_job(
     store: _WorkspaceAccessStorage,
-    job: dict[str, Any],
+    job: JobRow,
 ) -> SandboxManagerClient | None:
     """Resolve the owning sandbox manager and restore shared aliases before use."""
     start_seq = await fence_workspace_start(store, job)
@@ -125,7 +127,7 @@ def _workspace_not_ready() -> HTTPException:
     )
 
 
-def _require_workspace_started(job: dict[str, Any]) -> None:
+def _require_workspace_started(job: JobRow) -> None:
     """Refuse plainly a chat that never had a sandbox and no longer waits for one.
 
     The chat's state decides, not the addressed turn's: a chat with any turn still queued is
@@ -144,7 +146,7 @@ def _require_workspace_started(job: dict[str, Any]) -> None:
         )
 
 
-def _require_workspace_sandbox(job: dict[str, Any]) -> None:
+def _require_workspace_sandbox(job: JobRow) -> None:
     """Refuse a workspace request of a chat that has no sandbox yet."""
     _require_workspace_started(job)
     if job.get("thread_sandbox") is None:

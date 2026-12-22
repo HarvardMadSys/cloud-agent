@@ -44,6 +44,8 @@ if TYPE_CHECKING:
 
     import asyncpg
 
+    from cloud_agent.domain.execution import JobRow
+
 #: The longest title a conversation keeps.
 _TITLE_LIMIT = 160
 
@@ -767,7 +769,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
             return await self._session_fork_details(conn, operation_id)
 
     @override
-    async def finalize_session_fork(self, *, operation_id: str) -> dict[str, Any] | None:
+    async def finalize_session_fork(self, *, operation_id: str) -> JobRow | None:
         anchor_id: str | None = None
         async with self._pool.acquire() as conn, conn.transaction():
             operation = await conn.fetchrow(
