@@ -15,8 +15,15 @@ import { inkExpressions, inksUnderAA, SRC } from './colorTestSupport';
  * background the same rule sets. What fell short before: the success token,
  * then emerald-700, on its own 10% and 15% tints (3.9:1 over a hovered row);
  * the file activity's emerald-600 write and shell chips on an emerald tint
- * (2.9:1); emerald-600 check marks (3.3:1 on a hovered row); and the context
- * browser's green-500 increases (2.0:1).
+ * (2.9:1); and emerald-600 check marks (3.3:1 on a hovered row).
+ *
+ * What the walk cannot see, and so does not check: an ink named through a
+ * variable, such as the git panel's added line, `${CHANGE_INK.added}` on an
+ * emerald tint (the recorded diff draws the same ink on the same tint as a
+ * literal, which is read); an arbitrary value such as `text-[#…]`; a
+ * stylesheet colour written with `color-mix()` or a bare `var()`; and a tint
+ * set on a parent element, since an expression with no fill of its own is
+ * read on the surfaces alone.
  */
 
 /** A green ink: a `green-*` or `emerald-*` step or the success token, with any opacity. */
@@ -91,6 +98,7 @@ describe('green inks', () => {
     expect(at('text-emerald-600 dark:text-emerald-400')).toContain(
       'light: text-emerald-600 on surface-hover, 3.31:1',
     );
+    // A `green-*` step is read too.
     expect(at('text-green-500')).toContain('light: text-green-500 on surface-hover, 2.00:1');
     // A stylesheet's translucent background reads as the class that paints it.
     expect(asClass('bg', 'rgb(var(--ui-status-success) / 0.1)')).toBe('bg-status-success/[0.1]');

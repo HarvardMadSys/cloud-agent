@@ -71,7 +71,7 @@ export function Status({ value }: { value?: string }) {
   const t = useT();
   const tone =
     value === 'completed'
-      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400'
+      ? 'bg-emerald-50 text-status-success dark:bg-emerald-500/10'
       : value === 'failed' || value === 'errored'
         ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400'
         : value === 'in_progress' || value === 'running'

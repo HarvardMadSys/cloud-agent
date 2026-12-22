@@ -74,7 +74,7 @@ export function ErrorNotice({ children }: { children: ReactNode }) {
 const RUN_STATE_STYLES: Record<string, { badge: string; dot: string }> = {
   succeeded: {
     badge:
-      'bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/25',
+      'bg-emerald-50 text-status-success ring-emerald-600/20 dark:bg-emerald-500/10 dark:ring-emerald-500/25',
     dot: 'bg-emerald-500',
   },
   failed: {
