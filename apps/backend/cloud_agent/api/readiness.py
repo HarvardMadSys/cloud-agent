@@ -1,0 +1,31 @@
+"""``GET /readyz``: whether the control plane can do its work now."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, Request, Response
+from pydantic import BaseModel
+
+router = APIRouter()
+
+
+class ReadinessView(BaseModel):
+    """Whether the control plane is ready, and the checks that say it is not."""
+
+    status: Literal["ready", "unavailable"]
+    failed: list[Literal["database", "background_loops"]]
+
+
+@router.get("/readyz", responses={503: {"model": ReadinessView}})
+async def readyz(request: Request, response: Response) -> ReadinessView:
+    """Readiness: the database answers and the essential background loops run.
+
+    For deployment checks and monitoring. Do not restart the control plane on
+    it: a restart does not bring back a database.
+    """
+    failed = await request.app.state.readiness.failed_checks()
+    response.headers["Cache-Control"] = "no-store"
+    if failed:
+        response.status_code = 503
+    return ReadinessView(status="unavailable" if failed else "ready", failed=list(failed))

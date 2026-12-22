@@ -287,17 +287,32 @@ class EnvironmentPreparation:
             if callback:
                 callback(dict(step))
 
-        result = run_step(
-            backend,
-            environment,
-            step,
-            script=script,
-            values="runtime" if phase == "start" else "setup",
-            timeout_s=timeout,
-            on_output=output,
-            cancel=cancel,
-            cleanup_background=phase != "start",
-        )
+        started = time.monotonic()
+        try:
+            result = run_step(
+                backend,
+                environment,
+                step,
+                script=script,
+                values="runtime" if phase == "start" else "setup",
+                timeout_s=timeout,
+                on_output=output,
+                cancel=cancel,
+                cleanup_background=phase != "start",
+            )
+        except BaseException as exc:
+            step.update(
+                state="cancelled" if cancel is not None and cancel.is_set() else "failed",
+                detail=redactor.text(str(exc) or type(exc).__name__)[-500:],
+                duration_seconds=time.monotonic() - started,
+            )
+            # Neither may hide why the script could not be run to its end.
+            with contextlib.suppress(Exception):
+                self._save(path, receipt)
+            with contextlib.suppress(Exception):
+                if callback:
+                    callback(dict(step))
+            raise
         step.update(ran=result.ran, detail=redactor.text(result.detail))
         receipt[phase + "_done"] = result.exit_code == 0
         receipt["boot_id"] = boot_id

@@ -28,7 +28,9 @@ from cloud_agent.application.owner_access import (
 )
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.pending_messages import PreparedHead, SettleOutcome
+from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
 
 if TYPE_CHECKING:
@@ -198,7 +200,11 @@ async def settle_queue(
     checks the message it is adding — so the common case checks it once.
     """
     for _ in range(_SETTLE_ROUNDS):
-        outcome = await store.pending_messages.settle_queue(thread_id=thread_id, prepared=prepared)
+        outcome = await store.pending_messages.settle_queue(
+            thread_id=thread_id,
+            prepared=prepared,
+            max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
+        )
         if outcome.head is None or outcome.parent_job_id is None:
             if outcome.job is not None:
                 logger.info(
@@ -298,34 +304,47 @@ async def settle_waiting_queues(
     Each thread is settled on its own, so one bad thread cannot stop the rest.
     A ``sweep`` carried from one pass to the next pages through the threads,
     so a page of queues that cannot move does not hide the ones after it.
+    A queue whose owner turns out to be at the limit on queued turns does not
+    count toward ``limit``. The next read leaves the owner's others out, so
+    however many there are, they do not hold up another owner's.
     Returns how many were settled.
     """
     if limit < 1:
         raise ValueError("limit must be at least 1")
     app_credentials = _app_credentials(github_app)
     settled = 0
-    page = await store.pending_messages.threads_to_settle(
-        limit=limit, after=sweep.after if sweep is not None else None
-    )
-    for thread_id in page:
-        try:
-            await _settle_with(
-                store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
-            )
-        except Exception:
-            logger.warning(
-                "agent_pending_queue_settle_failed",
-                extra={"event": "agent_pending_queue_settle_failed", "thread_id": thread_id},
-                exc_info=True,
-            )
+    after = sweep.after if sweep is not None else None
+    left = limit
+    while left:
+        page = await store.pending_messages.threads_to_settle(
+            limit=left,
+            after=after,
+            max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
+        )
+        reached_end = len(page) < left
+        for thread_id in page:
+            over_limit = False
+            try:
+                outcome = await _settle_with(
+                    store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
+                )
+                over_limit = outcome.over_limit
+                settled += 1
+            except Exception:
+                logger.warning(
+                    "agent_pending_queue_settle_failed",
+                    extra={"event": "agent_pending_queue_settle_failed", "thread_id": thread_id},
+                    exc_info=True,
+                )
+            if not over_limit:
+                left -= 1
+            after = thread_id
             if sweep is not None:
-                sweep.after = thread_id
-            continue
-        settled += 1
-        if sweep is not None:
-            sweep.after = thread_id
-    if sweep is not None and len(page) < limit:
-        sweep.after = None
+                sweep.after = after
+        if reached_end:
+            if sweep is not None:
+                sweep.after = None
+            break
     return settled
 
 

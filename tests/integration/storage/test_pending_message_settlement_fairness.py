@@ -33,15 +33,25 @@ class _SweepRepository:
         self.blocked = blocked
         self.visited: list[str] = []
 
-    async def threads_to_settle(self, *, limit: int = 50, after: str | None = None) -> list[str]:
-        return await self.repository.threads_to_settle(limit=limit, after=after)
+    async def threads_to_settle(
+        self, *, limit: int = 50, after: str | None = None, max_queued_turns_per_user: int = 0
+    ) -> list[str]:
+        return await self.repository.threads_to_settle(
+            limit=limit, after=after, max_queued_turns_per_user=max_queued_turns_per_user
+        )
 
-    async def settle_queue(self, *, thread_id: str, prepared=None):
+    async def settle_queue(
+        self, *, thread_id: str, prepared=None, max_queued_turns_per_user: int = 0
+    ):
         self.visited.append(thread_id)
         if thread_id in self.blocked:
             # As after a gateway failure: nothing moved, and it stays eligible.
             return SettleOutcome()
-        return await self.repository.settle_queue(thread_id=thread_id, prepared=prepared)
+        return await self.repository.settle_queue(
+            thread_id=thread_id,
+            prepared=prepared,
+            max_queued_turns_per_user=max_queued_turns_per_user,
+        )
 
 
 async def _waiting_threads(store, pool, count: int) -> list[str]:

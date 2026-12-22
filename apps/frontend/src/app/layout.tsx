@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import localFont from 'next/font/local';
 import { cookies, headers } from 'next/headers';
 
 import '../styles/globals.css';
@@ -45,6 +46,19 @@ import { themeBootScript } from '@/lib/theme';
 // (#1678). A request that may be signed in leaves the language to the browser,
 // as before: its page waits for the session read in any case.
 
+// The interface font, served by the app itself. Tailwind's `font-sans` names
+// Inter first, but nothing shipped it, so a reader without Inter installed saw
+// the system font and its different widths and weights. One variable file
+// covers every weight; it is preloaded, and its fallback is size-adjusted so
+// the text does not move when it arrives.
+const inter = localFont({
+  src: '../styles/fonts/inter-latin-wght-normal.woff2',
+  weight: '100 900',
+  style: 'normal',
+  display: 'swap',
+  variable: '--font-inter',
+});
+
 export async function generateMetadata(): Promise<Metadata> {
   const site = await readRuntimeSiteConfig();
   return {
@@ -69,7 +83,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     // `color-scheme` before React hydrates, so server and client markup are
     // *expected* to differ here. It applies to this element's own attributes
     // only, not to the tree beneath it.
-    <html lang={LOCALE_HTML_LANG[locale ?? 'en']} className="h-full" suppressHydrationWarning>
+    <html
+      lang={LOCALE_HTML_LANG[locale ?? 'en']}
+      className={`h-full ${inter.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         {/* Runs before first paint. Without it every load renders light and
             then flips, which for a dark-mode user is a full-screen white

@@ -669,6 +669,22 @@ def test_a_host_setting_read_outside_its_bootstrap_fails() -> None:
     )
 
 
+@pytest.mark.parametrize("reader", ["_local_number", "_local_whole_number"])
+def test_a_new_caller_of_a_host_setting_reader_fails(reader: str) -> None:
+    """The host's shared readers do not hide which function reads which variable."""
+    module = "apps/backend/cloud_agent_host/service/local_settings.py"
+    source = (REPO / module).read_text(encoding="utf-8")
+    assert resolver_bypasses(_reads(source, module)) == []
+    assert unexplained_reads(_reads(source, module)) == []
+
+    named = f'{source}\n\ndef new_reader():\n    return {reader}("AGENT_TIMEOUT_S")\n'
+    (problem,) = resolver_bypasses(_reads(named, module))
+    assert "new_reader" in problem and "AGENT_TIMEOUT_S" in problem
+    unnamed = f"{source}\n\ndef new_reader(settings):\n    return {reader}(settings.pick())\n"
+    (problem,) = unexplained_reads(_reads(unnamed, module))
+    assert "new_reader" in problem
+
+
 def test_an_unnamed_read_or_copy_fails_outside_its_exceptions() -> None:
     loop = (
         "import os\n"

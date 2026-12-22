@@ -2,8 +2,8 @@
 
 Application flows raise ``Refused`` and ``Unavailable``
 (``cloud_agent.domain.errors``) whether or not a request is behind them. The
-API answers them here: a refusal's kind picks 400, 403, 404 or 409, an outage
-is a 503, and a type with a status of its own names it in ``_STATUS_BY_TYPE``.
+API answers them here: a refusal's kind picks 400, 403, 404, 409 or 429, an
+outage is a 503, and a type with a status of its own names it in ``_STATUS_BY_TYPE``.
 The body is the ``{"error": {"type", "message"}}`` envelope every typed refusal
 uses, under FastAPI's ``detail``.
 """
@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from fastapi.exception_handlers import http_exception_handler
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from cloud_agent.domain.conversation_refusals import ConversationNotFound
 from cloud_agent.domain.errors import Refused, Unavailable
 
 if TYPE_CHECKING:
@@ -52,10 +53,16 @@ def typed_error(status_code: int, error_type: str, message: str, **headers: str)
 
 def no_such_thread_error(thread_id: str) -> HTTPException:
     """A conversation this owner does not have, answered like a missing one."""
-    return typed_error(404, "not_found", f"No such task: {thread_id}")
+    return as_http_exception(ConversationNotFound(thread_id))
 
 
-_STATUS_BY_KIND = {"invalid": 400, "forbidden": 403, "not_found": 404, "conflict": 409}
+_STATUS_BY_KIND = {
+    "invalid": 400,
+    "forbidden": 403,
+    "not_found": 404,
+    "conflict": 409,
+    "limited": 429,
+}
 
 #: The types whose status is not their kind's: the host answered a native Fork
 #: with a receipt for something else, which is a bad gateway, not an outage.

@@ -94,12 +94,16 @@ class CensusChannel:
         assert self._process.stdin is not None and self._process.stdout is not None
         self._stdin = self._process.stdin
         self._stdout = self._process.stdout
-        # A request is a few dozen bytes and only one is ever outstanding, so the
-        # pipe cannot fill: a write that would block means the helper stopped
-        # reading, which fails the request rather than waiting on it.
-        os.set_blocking(self._stdin.fileno(), False)
         self._lock = threading.Lock()
         self._ended = False
+        try:
+            # A request is a few dozen bytes and only one is ever outstanding, so
+            # the pipe cannot fill: a write that would block means the helper
+            # stopped reading, which fails the request rather than waiting on it.
+            os.set_blocking(self._stdin.fileno(), False)
+        except BaseException:
+            self._end(grace_s=0.0)
+            raise
 
     def alive(self) -> bool:
         """Whether the helper may still answer: not ended here, and not exited."""

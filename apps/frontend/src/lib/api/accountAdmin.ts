@@ -25,6 +25,16 @@ export const saveAccountNotes = (
     body: JSON.stringify({ ...notes, expected_version: account.waitlist.version }),
   });
 
+/** The account's own cap on running turns, or `default` to follow the deployment's. */
+export const saveRunningTurns = (
+  account: AccountEntry,
+  cap: { mode: 'default' | 'unlimited' } | { mode: 'limited'; limit: number },
+) =>
+  admin<AccountEntry>(`/v1/admin/accounts/${encodeURIComponent(account.id)}/running-turns`, {
+    method: 'PATCH',
+    body: JSON.stringify({ ...cap, expected_version: account.waitlist.version }),
+  });
+
 export interface LoginEvent {
   method: string;
   outcome: 'success' | 'failure';

@@ -157,16 +157,24 @@ def append_incident(path: str, kind: str, **fields: Any) -> None:
     """
     try:
         try:
-            with open(path, encoding="utf-8") as handle:
+            with open(path, encoding="utf-8", errors="replace") as handle:
                 lines = handle.read().splitlines()
         except FileNotFoundError:
             lines = []
         journal, seq = "", 0
         for line in reversed(lines):
-            with contextlib.suppress(ValueError, TypeError, KeyError):
+            with contextlib.suppress(ValueError, TypeError, KeyError, RecursionError):
                 last = json.loads(line)
-                journal, seq = str(last["journal"]), int(last["seq"])
-                break
+                name, number = last["journal"], last["seq"]
+                # Only a place the host would take a cursor from.
+                if (
+                    isinstance(name, str)
+                    and 0 < len(name) <= 64
+                    and type(number) is int
+                    and 0 <= number < 2**63 - 1
+                ):
+                    journal, seq = name, number
+                    break
         entry = {
             "journal": journal or secrets.token_hex(8),
             "seq": seq + 1,

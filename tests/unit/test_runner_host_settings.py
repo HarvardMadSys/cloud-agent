@@ -310,7 +310,9 @@ def _run_new_chat(
     supervisor.settle_shared.return_value = {"native_session_id": "native-new"}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     monkeypatch.setattr(
-        shared_live_attempt, "_stream_shared_agent_turn", lambda **_kwargs: (0, "", [], None, None)
+        shared_live_attempt,
+        "_stream_shared_agent_turn",
+        lambda **_kwargs: shared_live_attempt._TurnOutcome(0, "", [], None, None),
     )
     monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", "8")
     monkeypatch.setenv("AGENT_CHAT_IDLE_TIMEOUT_S", "1800")

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useMemo, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -97,6 +97,8 @@ describe('a readable trajectory row', () => {
         ]}
       />,
     );
+    // The other two are the steps of to-do #2, whose section starts folded.
+    fireEvent.click(screen.getByRole('button', { name: /^#2 Write analyze\.py/ }));
     expect(row('TaskCreate')).toHaveTextContent('Added to-do #2 · Write analyze.py');
     expect(row('TaskCreate')).not.toHaveTextContent('"subject"');
     expect(row('TaskUpdate')).toHaveTextContent('To-do #2 → In progress');

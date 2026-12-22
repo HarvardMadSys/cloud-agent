@@ -3,8 +3,8 @@
 Each helper writes through the compute repository the way its worker would,
 with no provider call: a resource observed ready (with a Host enrolled on it
 when given the host repository), an operation a worker has claimed and the
-fence it holds, a later observation of a machine's nodes, and an owned
-autoscale acquisition.
+fence it holds, a later observation of a machine's nodes, an owned autoscaling
+member with its slots applied, and an owned autoscale acquisition.
 """
 
 from __future__ import annotations
@@ -13,6 +13,11 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from cloud_agent.domain.host_pool import hash_secret
+
+SLOT_CAPACITY = {
+    "cpu_logical_count": 16,
+    "memory_total_bytes": 64 * 1024**3,
+}
 
 
 def node_identity(node: dict) -> dict:
@@ -83,6 +88,44 @@ async def resource(store, hosts=None, *, name="machine", provision=False):
         step="ready",
     )
     return allocation_id, node, op
+
+
+async def autoscaling_slot_member(db, store, hosts, *, name: str):
+    """An active autoscaling member on an online Host that already applies its six slots."""
+    allocation_id, _, _ = await resource(store, hosts, name=name)
+    async with db.acquire() as conn:
+        await conn.execute(
+            """UPDATE agent_cloudlab_autoscaling_policy
+               SET enabled=TRUE,min_hosts=0,max_hosts=1"""
+        )
+        await conn.execute(
+            """INSERT INTO agent_cloudlab_autoscaling_members
+               (allocation_id,deployment_profile,state)
+               VALUES ($1,$2,'active')""",
+            allocation_id,
+            name + "-route",
+        )
+        sampled_at = await conn.fetchval(
+            """UPDATE agent_runner_hosts
+               SET slots_total=6,slots_desired=6,last_heartbeat_at=NOW(),
+                   launch_error=NULL,
+                   capacity_snapshot=jsonb_build_object(
+                       'cpu_logical_count',16,
+                       'memory_total_bytes',$2::bigint
+                   ),
+                   capacity_received_at=NOW(),capacity_sampled_at=NOW()
+               WHERE host=$1 RETURNING capacity_sampled_at""",
+            name,
+            SLOT_CAPACITY["memory_total_bytes"],
+        )
+        await conn.execute(
+            """INSERT INTO agent_host_admission_holds
+               (host,allocation_id,purpose,source_id,scope)
+               VALUES ($1,$2,'autoscaling_slots',$2,'all_claims')""",
+            name,
+            allocation_id,
+        )
+    return allocation_id, sampled_at
 
 
 async def operation(repo, allocation_id, kind="retire"):

@@ -284,144 +284,159 @@ class OperationsMixin(ComputeRepositoryBase):
                 await self._release_terminal_autoscaling_reservation(conn, row["allocation_id"])
             return True
 
-    async def cancel_operation(self, operation_id: str) -> dict[str, Any]:  # noqa: C901, PLR0912 complexity baseline, #771
+    async def cancel_operation(self, operation_id: str) -> dict[str, Any]:
         """Cancel a safe pre-submit acquisition, retirement or rotation intent.
 
         A retirement only until it stops its runners; a rotation until its old node stops.
         """
         async with self._pool.acquire() as conn, conn.transaction():
-            await lock_compute_entry(conn, exclusive=True)
-            await conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended('compute-dispatch',0))"
-            )
-            row = await conn.fetchrow(
-                "SELECT * FROM agent_compute_operations WHERE id=$1 FOR UPDATE", operation_id
-            )
-            if row is None:
-                raise StorageConflict(ConflictCode.OPERATION_NOT_FOUND)
-            if row["state"] == "running":
-                raise StorageConflict(ConflictCode.OPERATION_IN_FLIGHT)
-            allocation = await conn.fetchrow(
-                """SELECT a.*,
-                          EXISTS (
-                              SELECT 1 FROM agent_cloudlab_autoscaling_members m
-                              WHERE m.allocation_id=a.id
-                          ) AS autoscaling_owned,
-                          (SELECT m.state FROM agent_cloudlab_autoscaling_members m
-                           WHERE m.allocation_id=a.id) AS autoscaling_member_state,
-                          EXISTS (
-                              SELECT 1 FROM agent_compute_nodes n
-                              WHERE n.allocation_id=a.id
-                          ) AS has_nodes
-                   FROM agent_compute_allocations a
-                   WHERE a.id=$1 FOR UPDATE OF a""",
-                row["allocation_id"],
-            )
-            if allocation is not None and allocation["release_committed_at"]:
-                raise StorageConflict(ConflictCode.RELEASE_COMMITTED)
+            row, allocation = await self._lock_for_cancellation(conn, operation_id)
             operation = _row(row)
             candidate = _row(allocation) if allocation is not None else None
             if autoscaling_retirement_needs_settlement(operation, candidate):
                 raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
             if autoscaling_operation_is_terminal(operation, candidate):
-                if (
-                    row["kind"] == "retire"
-                    and row["state"] in ("pending", "waiting", "blocked")
-                    and candidate is not None
-                    and candidate.get("autoscaling_member_state") != "released"
-                ):
-                    await conn.execute(
-                        "DELETE FROM agent_host_admission_holds WHERE allocation_id=$1 AND purpose='retirement' AND source_id=$2",
-                        row["allocation_id"],
-                        operation_id,
-                    )
-                    cancelled = _row(
-                        await conn.fetchrow(
-                            """UPDATE agent_compute_operations
-                               SET state='cancelled',
-                                   message='Retirement cancelled after terminal provider observation.',
-                                   completed_at=NOW(),updated_at=NOW()
-                               WHERE id=$1 RETURNING *""",
-                            operation_id,
-                        )
-                    )
-                    if not await self._release_terminal_autoscaling_reservation(
-                        conn, row["allocation_id"]
-                    ):
-                        raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
-                    return cancelled
-                raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
+                return await self._cancel_terminal_retirement(conn, row, candidate)
             if row["kind"] == "acquire":
-                if candidate is not None:
-                    candidate["nodes"] = [True] if candidate.pop("has_nodes") else []
-                if not autoscaling_acquire_can_cancel(operation, candidate):
-                    raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
-                cancelled = _row(
-                    await conn.fetchrow(
-                        """UPDATE agent_compute_operations
-                           SET state='cancelled',
-                               message='Acquisition cancelled before provider submission.',
-                               completed_at=NOW(),updated_at=NOW()
-                           WHERE id=$1 RETURNING *""",
-                        operation_id,
-                    )
-                )
-                await conn.execute(
-                    """UPDATE agent_compute_allocations
-                       SET desired_state='absent',observed_state='absent',
-                           scope_complete=TRUE,observation_error=NULL,observed_at=NOW(),
-                           revision=revision+1,updated_at=NOW()
-                       WHERE id=$1""",
-                    row["allocation_id"],
-                )
-                if not await self._release_terminal_autoscaling_reservation(
-                    conn, row["allocation_id"]
-                ):
-                    raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
-                return cancelled
+                return await self._cancel_acquisition(conn, row, candidate)
             if row["kind"] == "rotate":
                 return await self._cancel_rotation(conn, row)
-            if (load_json(row["result"]) or {}).get("external_pending"):
-                raise StorageConflict(ConflictCode.EXTERNAL_OPERATION_UNRESOLVED)
-            if not retirement_cancellable(row["kind"], row["state"], load_json(row["result"])):
-                raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
+            return await self._cancel_retirement(conn, row)
+
+    async def _lock_for_cancellation(self, conn: Any, operation_id: str) -> tuple[Any, Any]:
+        """Lock the operation and its allocation, refusing work in flight or a committed release."""
+        await lock_compute_entry(conn, exclusive=True)
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended('compute-dispatch',0))")
+        row = await conn.fetchrow(
+            "SELECT * FROM agent_compute_operations WHERE id=$1 FOR UPDATE", operation_id
+        )
+        if row is None:
+            raise StorageConflict(ConflictCode.OPERATION_NOT_FOUND)
+        if row["state"] == "running":
+            raise StorageConflict(ConflictCode.OPERATION_IN_FLIGHT)
+        allocation = await conn.fetchrow(
+            """SELECT a.*,
+                      EXISTS (
+                          SELECT 1 FROM agent_cloudlab_autoscaling_members m
+                          WHERE m.allocation_id=a.id
+                      ) AS autoscaling_owned,
+                      (SELECT m.state FROM agent_cloudlab_autoscaling_members m
+                       WHERE m.allocation_id=a.id) AS autoscaling_member_state,
+                      EXISTS (
+                          SELECT 1 FROM agent_compute_nodes n
+                          WHERE n.allocation_id=a.id
+                      ) AS has_nodes
+               FROM agent_compute_allocations a
+               WHERE a.id=$1 FOR UPDATE OF a""",
+            row["allocation_id"],
+        )
+        if allocation is not None and allocation["release_committed_at"]:
+            raise StorageConflict(ConflictCode.RELEASE_COMMITTED)
+        return row, allocation
+
+    async def _cancel_terminal_retirement(
+        self, conn: Any, row: Any, candidate: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """Cancel a waiting retirement of a server its provider already ended; refuse the rest."""
+        if (
+            row["kind"] == "retire"
+            and row["state"] in ("pending", "waiting", "blocked")
+            and candidate is not None
+            and candidate.get("autoscaling_member_state") != "released"
+        ):
             await conn.execute(
                 "DELETE FROM agent_host_admission_holds WHERE allocation_id=$1 AND purpose='retirement' AND source_id=$2",
                 row["allocation_id"],
-                operation_id,
+                row["id"],
             )
-            other = await conn.fetchval(
-                "SELECT 1 FROM agent_compute_operations WHERE allocation_id=$1 AND id<>$2 AND kind='retire' AND state NOT IN ('succeeded','failed','cancelled') LIMIT 1",
-                row["allocation_id"],
-                operation_id,
-            )
-            if not other:
-                await conn.execute(
-                    "UPDATE agent_compute_allocations SET desired_state='present',revision=revision+1,updated_at=NOW() WHERE id=$1",
-                    row["allocation_id"],
-                )
-                await conn.execute(
-                    """UPDATE agent_cloudlab_autoscaling_members m
-                       SET state=CASE
-                               WHEN a.observed_state='ready'
-                                AND a.desired_state='present'
-                                AND a.release_committed_at IS NULL
-                               THEN 'active'
-                               ELSE 'provisioning'
-                           END,
-                           updated_at=NOW()
-                       FROM agent_compute_allocations a
-                       WHERE a.id=m.allocation_id AND m.allocation_id=$1""",
-                    row["allocation_id"],
-                )
             cancelled = _row(
                 await conn.fetchrow(
-                    "UPDATE agent_compute_operations SET state='cancelled',completed_at=NOW(),updated_at=NOW() WHERE id=$1 RETURNING *",
-                    operation_id,
+                    """UPDATE agent_compute_operations
+                       SET state='cancelled',
+                           message='Retirement cancelled after terminal provider observation.',
+                           completed_at=NOW(),updated_at=NOW()
+                       WHERE id=$1 RETURNING *""",
+                    row["id"],
                 )
             )
-            await self._release_terminal_autoscaling_reservation(conn, row["allocation_id"])
+            if not await self._release_terminal_autoscaling_reservation(conn, row["allocation_id"]):
+                raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
             return cancelled
+        raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
+
+    async def _cancel_acquisition(
+        self, conn: Any, row: Any, candidate: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """Cancel an acquisition its provider never received, and free its deployment profile."""
+        if candidate is not None:
+            candidate["nodes"] = [True] if candidate.pop("has_nodes") else []
+        if not autoscaling_acquire_can_cancel(_row(row), candidate):
+            raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
+        cancelled = _row(
+            await conn.fetchrow(
+                """UPDATE agent_compute_operations
+                   SET state='cancelled',
+                       message='Acquisition cancelled before provider submission.',
+                       completed_at=NOW(),updated_at=NOW()
+                   WHERE id=$1 RETURNING *""",
+                row["id"],
+            )
+        )
+        await conn.execute(
+            """UPDATE agent_compute_allocations
+               SET desired_state='absent',observed_state='absent',
+                   scope_complete=TRUE,observation_error=NULL,observed_at=NOW(),
+                   revision=revision+1,updated_at=NOW()
+               WHERE id=$1""",
+            row["allocation_id"],
+        )
+        if not await self._release_terminal_autoscaling_reservation(conn, row["allocation_id"]):
+            raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
+        return cancelled
+
+    async def _cancel_retirement(self, conn: Any, row: Any) -> dict[str, Any]:
+        """Lift a waiting retirement's hold; want the server again unless another one is open."""
+        if (load_json(row["result"]) or {}).get("external_pending"):
+            raise StorageConflict(ConflictCode.EXTERNAL_OPERATION_UNRESOLVED)
+        if not retirement_cancellable(row["kind"], row["state"], load_json(row["result"])):
+            raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
+        await conn.execute(
+            "DELETE FROM agent_host_admission_holds WHERE allocation_id=$1 AND purpose='retirement' AND source_id=$2",
+            row["allocation_id"],
+            row["id"],
+        )
+        other = await conn.fetchval(
+            "SELECT 1 FROM agent_compute_operations WHERE allocation_id=$1 AND id<>$2 AND kind='retire' AND state NOT IN ('succeeded','failed','cancelled') LIMIT 1",
+            row["allocation_id"],
+            row["id"],
+        )
+        if not other:
+            await conn.execute(
+                "UPDATE agent_compute_allocations SET desired_state='present',revision=revision+1,updated_at=NOW() WHERE id=$1",
+                row["allocation_id"],
+            )
+            await conn.execute(
+                """UPDATE agent_cloudlab_autoscaling_members m
+                   SET state=CASE
+                           WHEN a.observed_state='ready'
+                            AND a.desired_state='present'
+                            AND a.release_committed_at IS NULL
+                           THEN 'active'
+                           ELSE 'provisioning'
+                       END,
+                       updated_at=NOW()
+                   FROM agent_compute_allocations a
+                   WHERE a.id=m.allocation_id AND m.allocation_id=$1""",
+                row["allocation_id"],
+            )
+        cancelled = _row(
+            await conn.fetchrow(
+                "UPDATE agent_compute_operations SET state='cancelled',completed_at=NOW(),updated_at=NOW() WHERE id=$1 RETURNING *",
+                row["id"],
+            )
+        )
+        await self._release_terminal_autoscaling_reservation(conn, row["allocation_id"])
+        return cancelled
 
     async def _cancel_rotation(self, conn: Any, row: Any) -> dict[str, Any]:
         result = load_json(row["result"]) or {}

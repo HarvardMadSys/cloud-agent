@@ -227,7 +227,7 @@ def _normalize_tool_input(raw: Any) -> dict[str, Any]:
     if isinstance(raw, str):
         try:
             parsed = json.loads(raw)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             return {}
         if isinstance(parsed, dict):
             return parsed

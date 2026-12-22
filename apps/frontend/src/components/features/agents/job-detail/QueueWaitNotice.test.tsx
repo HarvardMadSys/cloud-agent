@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getQueueStatus } from '@/lib/api/queueStatus';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 
 import { QUEUE_STATUS_POLL_MS, QueueWaitNotice } from './QueueWaitNotice';
 
@@ -26,31 +27,69 @@ afterEach(() => {
 function renderNotice(waiting: boolean) {
   return render(
     <LocaleProvider>
-      <QueueWaitNotice waiting={waiting} />
+      <QueueWaitNotice jobId="ajob_1" waiting={waiting} />
     </LocaleProvider>,
   );
 }
 
 it('stays a plain waiting line while turns start', async () => {
-  vi.mocked(getQueueStatus).mockResolvedValue({ stalled: null });
+  vi.mocked(getQueueStatus).mockResolvedValue({ stalled: null, at_running_turn_cap: false });
   renderNotice(true);
   await waitFor(() => expect(getQueueStatus).toHaveBeenCalledTimes(1));
+  expect(getQueueStatus).toHaveBeenCalledWith('ajob_1', expect.any(AbortSignal));
   expect(screen.getByText('Waiting to start')).toBeInTheDocument();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
 it('names an unconfigured deployment and where an administrator fixes it', async () => {
-  vi.mocked(getQueueStatus).mockResolvedValue({ stalled: 'execution_unconfigured' });
+  vi.mocked(getQueueStatus).mockResolvedValue({
+    stalled: 'execution_unconfigured',
+    at_running_turn_cap: false,
+  });
   renderNotice(true);
   const notice = await screen.findByRole('status');
   expect(notice).toHaveTextContent('Not starting yet.');
   expect(notice).toHaveTextContent('Admin › Settings');
+  // One of two secrets may be the missing one, and an owner is told of neither.
+  expect(notice).not.toHaveTextContent(/credential|key/i);
 });
 
 it('says no server can run the turn', async () => {
-  vi.mocked(getQueueStatus).mockResolvedValue({ stalled: 'queued_without_host' });
+  vi.mocked(getQueueStatus).mockResolvedValue({
+    stalled: 'queued_without_host',
+    at_running_turn_cap: false,
+  });
   renderNotice(true);
   expect(await screen.findByRole('status')).toHaveTextContent('No server that can run this turn');
+});
+
+it('says an owner at their limit waits for another of their tasks, as plain information', async () => {
+  vi.mocked(getQueueStatus).mockResolvedValue({ stalled: null, at_running_turn_cap: true });
+  renderNotice(true);
+  expect(
+    await screen.findByText('Waiting for one of your other tasks to finish'),
+  ).toBeInTheDocument();
+  expect(screen.queryByText('Waiting to start')).not.toBeInTheDocument();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+});
+
+it('says it in Chinese', async () => {
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+  vi.mocked(getQueueStatus).mockResolvedValue({ stalled: null, at_running_turn_cap: true });
+  renderNotice(true);
+  expect(await screen.findByText('正在等待你的某个其他任务结束')).toBeInTheDocument();
+});
+
+it('names a stall of the service before the owner limit', async () => {
+  vi.mocked(getQueueStatus).mockResolvedValue({
+    stalled: 'queued_without_host',
+    at_running_turn_cap: true,
+  });
+  renderNotice(true);
+  expect(await screen.findByRole('status')).toHaveAttribute('data-stall', 'queued_without_host');
+  expect(
+    screen.queryByText('Waiting for one of your other tasks to finish'),
+  ).not.toBeInTheDocument();
 });
 
 it('asks nothing for a turn that is not waiting', () => {
@@ -62,9 +101,9 @@ it('asks nothing for a turn that is not waiting', () => {
 it('asks again while waiting and keeps its answer when a read fails', async () => {
   vi.useFakeTimers();
   vi.mocked(getQueueStatus)
-    .mockResolvedValueOnce({ stalled: 'queue_not_starting' })
+    .mockResolvedValueOnce({ stalled: 'queue_not_starting', at_running_turn_cap: false })
     .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce({ stalled: null });
+    .mockResolvedValueOnce({ stalled: null, at_running_turn_cap: false });
   renderNotice(true);
   await act(async () => {});
   expect(screen.getByRole('status')).toHaveAttribute('data-stall', 'queue_not_starting');

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from cloud_agent.application import pending_messages
+from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.settings import integer_setting
 from cloud_agent.workers import attempts, recovery_maintenance
 
@@ -125,18 +126,21 @@ async def test_the_queue_sweep_resumes_from_its_cursor_after_a_deadline(
     resumed = asyncio.Event()
     threads = ["thread-a", "thread-b", "thread-c"]
 
-    async def threads_to_settle(*, limit: int, after: str | None) -> list[str]:
+    async def threads_to_settle(
+        *, limit: int, after: str | None, max_queued_turns_per_user: int
+    ) -> list[str]:
         after_values.append(after)
         return [thread for thread in threads if after is None or thread > after][:limit]
 
     async def settle(
         _store: object, *, thread_id: str, owners: object, app_credentials: object
-    ) -> None:
+    ) -> SettleOutcome:
         visited.append(thread_id)
         if visited == ["thread-a", "thread-b"]:
             await asyncio.Event().wait()
         if thread_id == "thread-c":
             resumed.set()
+        return SettleOutcome()
 
     monkeypatch.setattr(pending_messages, "_settle_with", settle)
     store = SimpleNamespace(pending_messages=SimpleNamespace(threads_to_settle=threads_to_settle))

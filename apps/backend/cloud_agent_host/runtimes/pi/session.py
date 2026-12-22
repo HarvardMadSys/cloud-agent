@@ -15,7 +15,9 @@ from cloud_agent_host.runtimes import (
     ERROR,
     PiRuntime,
     cut_by_runner,
+    one_of,
 )
+from cloud_agent_host.runtimes.unreadable import OPTIONAL_FLAG, OPTIONAL_TEXT, require, unreadable
 
 
 class PiRpcSession(JsonResidentSession[PiRuntime]):
@@ -57,9 +59,16 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         self, line: str, turn: JsonResidentTurn[PiRuntime]
     ) -> tuple[bool, bool, bool]:
         """Recognize Pi's response failure or terminal agent-end event."""
-        value = self._object(line)
+        value = self.read_line(line)
         if value is None:
             return False, False, False
+        require(value, "type", str)
+        if value.get("type") == "response":
+            require(value, "success", *OPTIONAL_FLAG)
+            if value.get("success") is False:
+                require(value, "id", *OPTIONAL_TEXT)  # Null as for ACP: it names none.
+        elif value.get("type") == "agent_end":
+            require(value, "willRetry", *OPTIONAL_FLAG)
         if (
             value.get("type") == "response"
             and value.get("id") == turn.protocol_turn_id
@@ -72,9 +81,43 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
             return True, self.runtime.agent_error(value) is not None, True
         return False, False, False
 
+    def unreadable_answer(
+        self, value: dict[str, Any], turn: JsonResidentTurn[PiRuntime]
+    ) -> str | None:
+        """A message's update that may be a finished block of the answer."""
+        if value.get("type") != "message_update":
+            return None
+        update = value.get("assistantMessageEvent")
+        if not isinstance(update, dict):
+            return unreadable(value, "assistantMessageEvent", dict)
+        if update.get("type") == "text_end":
+            return unreadable(update, "content", str)
+        return unreadable(update, "type", str)
+
+    #: Events that only report on the turn, the blocks of a message that do
+    #: (``text_end`` is the answer), and the messages that do (the end of an
+    #: assistant's releases its blocks).
+    _REPORTS = frozenset({"compaction_start", "compaction_end", "auto_retry_start"})
+    _REPORTED_BLOCKS = frozenset(
+        {"text_delta", "thinking_delta", "toolcall_delta", "thinking_end", "toolcall_end"}
+    )
+    _REPORTED_MESSAGES = frozenset({"toolResult", "custom"})
+
+    def line_only_reports(self, value: dict[str, Any]) -> bool:
+        """A compaction, a retry, a preview, or a finished thinking, tool call or tool result."""
+        kind = value.get("type")
+        update, message = value.get("assistantMessageEvent"), value.get("message")
+        if kind == "message_update":
+            return isinstance(update, dict) and one_of(update.get("type"), self._REPORTED_BLOCKS)
+        if kind == "message_end":
+            return isinstance(message, dict) and one_of(
+                message.get("role"), self._REPORTED_MESSAGES
+            )
+        return one_of(kind, self._REPORTS)
+
     def event_for_protocol_line(self, line: str, turn: JsonResidentTurn[PiRuntime]) -> HarnessEvent:
         """Normalize one Pi RPC protocol event for the active turn."""
-        value = self._object(line)
+        value = self.read_line(line)
         if (
             value is not None
             and value.get("type") == "response"
@@ -98,7 +141,7 @@ class PiRpcSession(JsonResidentSession[PiRuntime]):
         An assistant message's ``message_end`` releases the blocks held for its
         response id, so one line can stand for several events.
         """
-        value = self._object(line)
+        value = self.read_line(line)
         if value is not None and value.get("type") == "response":
             return [self.event_for_protocol_line(line, turn)]
         events = self.runtime.parse_events(line)

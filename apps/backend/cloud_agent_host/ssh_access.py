@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.chat_sandbox import MEMBER_TMPFS_ROOT
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
+from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.ssh_access import HOST_KEY_ALGORITHMS
 
@@ -348,7 +349,7 @@ def _newest(
     nothing in.
     """
     try:
-        verdict = json.loads(stdout)
+        verdict = load_guest_json(stdout)
         fresh = verdict["fresh"]
         revision = verdict["revision"]
         members = {

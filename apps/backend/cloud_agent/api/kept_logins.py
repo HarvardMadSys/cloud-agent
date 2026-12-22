@@ -26,7 +26,7 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute, validation_answer
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import typed_error
-from cloud_agent.api.worker import _lease_lost, _match_job, _worker_claims
+from cloud_agent.api.worker import _lease_lost, _worker_claims
 from cloud_agent.application.kept_logins import keep_chat_login, owner_kept_logins
 from cloud_agent_shared.kept_logins import DIGEST_PATTERN, KEPT_LOGIN_MAX_CHARS, keepable_vendor
 
@@ -118,8 +118,7 @@ async def worker_keep_login(
     sign-in or cannot encrypt it: the chat keeps its own, as before.
     """
     storage = require_store(store)
-    claims = _worker_claims(authorization)
-    _match_job(claims, job_id)
+    claims = _worker_claims(authorization, job_id)
     try:
         outcome = await keep_chat_login(
             storage,

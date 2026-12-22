@@ -8,7 +8,7 @@ from fastapi import HTTPException
 
 from cloud_agent_host.archive.sandbox_deletion_backup import ArchiveIdentity
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.manager_api.context import shared_spec, supervisor_error
+from cloud_agent_host.manager_api.context import shared_spec, supervised
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
     SandboxArchiveCommitRequest,
     SandboxArchiveDiscardRequest,
@@ -57,7 +57,7 @@ class ArchiveRoutes:
         archive_boundary = self._context.archive_boundary
         if archive_boundary is None:
             return {"enabled": False, "prepared": False, "stored": False}
-        try:
+        with supervised(SandboxError, ValueError, safe_detail=archive_failure_http_detail):
             return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
                 owner.capture_initial_archive,
@@ -72,11 +72,6 @@ class ArchiveRoutes:
                     members=members,
                 ),
             )
-        except (SandboxError, ValueError) as exc:
-            raise supervisor_error(
-                exc,
-                safe_detail=archive_failure_http_detail(exc),
-            ) from exc
 
     @route("POST", "/shared-sandboxes/{thread_id}/archive-initial")
     async def capture_shared_initial_archive(
@@ -91,7 +86,7 @@ class ArchiveRoutes:
         archive_boundary = self._context.archive_boundary
         if archive_boundary is None:
             return {"enabled": False, "stored": False}
-        try:
+        with supervised(SandboxError, ValueError, safe_detail=archive_failure_http_detail):
             return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
                 owner.capture_initial_archive,
@@ -108,11 +103,6 @@ class ArchiveRoutes:
                     defer_upload=body.defer_upload,
                 ),
             )
-        except (SandboxError, ValueError) as exc:
-            raise supervisor_error(
-                exc,
-                safe_detail=archive_failure_http_detail(exc),
-            ) from exc
 
     @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/prepare")
     async def prepare_sandbox_archive(
@@ -120,14 +110,12 @@ class ArchiveRoutes:
     ) -> dict[str, Any]:
         """Prepare one admin deletion's archive of the exact stopped group."""
         self._context.require_shared_supervisor()
-        try:
+        with supervised(SandboxError, ValueError):
             return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
                 self._state.sandbox_deletion_archive_service.prepare,
                 _sandbox_archive_identity(thread_id, body),
             )
-        except (SandboxError, ValueError) as exc:
-            raise supervisor_error(exc) from exc
 
     @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/upload")
     async def upload_sandbox_archive(
@@ -135,7 +123,7 @@ class ArchiveRoutes:
     ) -> dict[str, Any]:
         """Upload the prepared archive to the single object the control plane signed."""
         self._context.require_shared_supervisor()
-        try:
+        with supervised(SandboxError, ValueError):
             return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
                 self._state.sandbox_deletion_archive_service.upload,
@@ -145,8 +133,6 @@ class ArchiveRoutes:
                 upload_url=body.upload_url,
                 upload_headers=body.upload_headers,
             )
-        except (SandboxError, ValueError) as exc:
-            raise supervisor_error(exc) from exc
 
     @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/commit")
     async def commit_sandbox_archive_deletion(
@@ -154,7 +140,7 @@ class ArchiveRoutes:
     ) -> dict[str, Any]:
         """Commit an admin deletion whose stored archive the control plane verified."""
         self._context.require_shared_supervisor()
-        try:
+        with supervised(SandboxError, ValueError):
             return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
                 self._state.sandbox_deletion_archive_service.commit,
@@ -162,8 +148,6 @@ class ArchiveRoutes:
                 sha256=body.sha256,
                 size_bytes=body.size_bytes,
             )
-        except (SandboxError, ValueError) as exc:
-            raise supervisor_error(exc) from exc
 
     @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/discard")
     async def discard_sandbox_without_archive(
@@ -171,7 +155,7 @@ class ArchiveRoutes:
     ) -> dict[str, Any]:
         """Run an admin deletion that uploads no archive."""
         self._context.require_shared_supervisor()
-        try:
+        with supervised(SandboxError, ValueError):
             return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
                 self._state.sandbox_deletion_archive_service.discard,
@@ -184,8 +168,6 @@ class ArchiveRoutes:
                 ),
                 sandbox_id=body.sandbox_id,
             )
-        except (SandboxError, ValueError) as exc:
-            raise supervisor_error(exc) from exc
 
     @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/abort")
     async def abort_sandbox_archive(
@@ -193,14 +175,12 @@ class ArchiveRoutes:
     ) -> dict[str, Any]:
         """Abort one prepared admin deletion."""
         self._context.require_shared_supervisor()
-        try:
+        with supervised(SandboxError, ValueError):
             return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
                 self._state.sandbox_deletion_archive_service.abort,
                 _sandbox_archive_identity(thread_id, body),
             )
-        except (SandboxError, ValueError) as exc:
-            raise supervisor_error(exc) from exc
 
 
 __all__ = ["ArchiveRoutes"]

@@ -51,6 +51,13 @@ from tests.support.owners import on_connection
 
 from cloud_agent.application.follow_ups import PreparedFollowUp
 from cloud_agent.application.sandbox_incidents import BROWSER_NOTE
+from cloud_agent.domain.conversation_refusals import (
+    ClientRequestConflict,
+    ConversationChanged,
+    SelectedSessionForking,
+    SelectedSessionsNotFound,
+    SessionArchived,
+)
 from cloud_agent.memory import memory_tool
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent_host.observe.tool_windows import MAX_TOOL_CALLS
@@ -822,16 +829,16 @@ async def test_session_mutations_use_explicit_owner_snapshot(
 
 
 @pytest.mark.parametrize(
-    ("error", "status"),
+    ("refusal", "error", "status"),
     [
-        ("not_found", 404),
-        ("fork_in_progress", 409),
+        (SelectedSessionsNotFound, "not_found", 404),
+        (SelectedSessionForking, "fork_in_progress", 409),
     ],
 )
 async def test_session_delete_conflicts_have_actionable_types(
-    client: AsyncClient, store: FakeStorage, monkeypatch, error: str, status: int
+    client: AsyncClient, store: FakeStorage, monkeypatch, refusal: Any, error: str, status: int
 ):
-    delete = AsyncMock(return_value={"error": error})
+    delete = AsyncMock(side_effect=refusal())
     monkeypatch.setattr(store, "delete_sessions", delete, raising=False)
     response = await client.post("/v1/agent/sessions/delete", json={"thread_ids": ["athr_1"]})
     assert response.status_code == status
@@ -959,9 +966,7 @@ async def test_follow_up_rechecks_archive_at_the_atomic_store_boundary(
 ):
     """The store's locked check wins over the route's advisory read."""
     job_id = await _create_job(client)
-    monkeypatch.setattr(
-        store, "submit_message", AsyncMock(return_value={"error": "session_archived"})
-    )
+    monkeypatch.setattr(store, "submit_message", AsyncMock(side_effect=SessionArchived()))
     response = await _send(client, store, job_id, {"prompt": "continue"})
     assert response.status_code == 409
     assert response.json()["detail"]["error"]["type"] == "session_archived"
@@ -973,7 +978,7 @@ async def test_an_idle_only_message_passes_its_guard_to_the_atomic_store(
     """A stale action is refused before any queue settlement can send owner work."""
     job_id = await _create_job(client)
     store.jobs[job_id]["state"] = "succeeded"
-    submitted = AsyncMock(return_value={"error": "conversation_changed"})
+    submitted = AsyncMock(side_effect=ConversationChanged())
     settlement = AsyncMock()
     monkeypatch.setattr(store, "submit_message", submitted)
     monkeypatch.setattr(store, "settle_queue", settlement)
@@ -1181,7 +1186,7 @@ async def test_idle_guards_preserve_ordinary_message_fingerprints_and_bind_the_n
 ):
     job_id = await _create_job(client)
     store.jobs[job_id]["state"] = "succeeded"
-    submitted = AsyncMock(return_value={"error": "conversation_changed"})
+    submitted = AsyncMock(side_effect=ConversationChanged())
     monkeypatch.setattr(store, "submit_message", submitted)
     bodies = [
         {"prompt": "watch the PR"},
@@ -1218,7 +1223,7 @@ async def test_a_reused_key_under_different_content_is_a_409(
     """The store's conflict answer is the API's ``idempotency_conflict``."""
 
     async def conflict(**_kwargs: Any) -> dict[str, Any]:
-        return {"error": "client_request_conflict"}
+        raise ClientRequestConflict
 
     monkeypatch.setattr(store, "create_job", conflict)
     response = await client.post(

@@ -30,6 +30,7 @@ from tests.support.owners import residency_connection
 from tests.support.process_state import flush_profiling_sink, forget_profiling
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 from tests.support.supervisor_stand_ins import StandInManager
+from tests.support.turn_outcomes import completed_turn
 from tests.unit.test_agent_runner import (
     _JOB,
     _configure_host,
@@ -848,7 +849,7 @@ def test_a_retried_acquire_owes_the_refused_requests_fragment(monkeypatch, tmp_p
 
         def stream(**kwargs):
             operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
+            return completed_turn()
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 
@@ -1093,7 +1094,7 @@ def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
 
         def stream(**kwargs):
             operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
+            return completed_turn()
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 

@@ -740,6 +740,14 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
         "only when the saved value is empty, to report that an environment value exists "
         "which the saved setting hides (#1532); the value itself is never used"
     ),
+    (
+        "apps/backend/cloud_agent/deployment/operational_health.py",
+        "execution_configuration",
+        "AGENT_CONTROL_TOKEN_SECRET",
+    ): (
+        "only when the saved value is empty, to report that an environment value exists "
+        "which the saved setting hides; the value itself is never used"
+    ),
     **{
         ("apps/backend/cloud_agent/logging_utils.py", "configure_process_logging", name): (
             "process logging starts before the first snapshot; apply_settings replaces it "
@@ -791,7 +799,7 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
     ): "the credential the archive relay checks its one caller, the sandbox manager, against",
     (
         "apps/backend/cloud_agent_host/service/host_service.py",
-        "run_forever",
+        "_runtime_downloads",
         "AGENT_RUNTIME_REGISTRY_URL",
     ): (
         "the host's registry until the first heartbeat answer names the saved one; the "
@@ -842,10 +850,6 @@ HOST_BOOTSTRAP_READS: dict[tuple[str, str], str] = {
 #: Reads whose variable is a registry entry's ``.env`` (a loop over the
 #: registry), by (module, function), naming the registry.
 REGISTRY_READS: dict[tuple[str, str], Literal["HOST_SETTINGS"]] = {
-    (
-        "apps/backend/cloud_agent_host/service/local_settings.py",
-        "_new_sandbox_storage_error",
-    ): "HOST_SETTINGS",
     (
         "apps/backend/cloud_agent_host/service/local_settings.py",
         "sandbox_resource_setting",

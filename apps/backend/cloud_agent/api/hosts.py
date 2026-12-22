@@ -22,7 +22,12 @@ from typing import TYPE_CHECKING, Any, Protocol
 from fastapi import APIRouter, Depends, Header, HTTPException
 
 from cloud_agent.api._body_limits import HostBodyLimitRoute
-from cloud_agent.api.deps import bearer_token, get_storage
+from cloud_agent.api.deps import (
+    HOST_KEY_RETRY_AFTER_SECONDS,
+    bearer_token,
+    credentials_unverifiable,
+    get_storage,
+)
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.runtime_upgrades import configured_registry_url
 from cloud_agent.application.sandbox_incidents import record_heartbeat_incidents
@@ -47,7 +52,12 @@ from cloud_agent.schemas import (
     RetainedSandboxBeat,
     RetainedSandboxStop,
 )
-from cloud_agent.tokens import InvalidHostToken, mint_host_token, parse_host_token
+from cloud_agent.tokens import (
+    InvalidHostToken,
+    SigningKeyMissing,
+    mint_host_token,
+    parse_host_token,
+)
 from cloud_agent_shared.host_settings import merge_admin_values, reported_values
 from cloud_agent_shared.sandbox_incidents import INCIDENTS_ACCEPTED
 
@@ -116,7 +126,7 @@ async def authenticate_host(
     the token — but a token this service minted last month for a machine that
     has since been revoked is still perfectly signed, so the hash comparison
     against the live row is what revocation actually acts on. Fails closed on
-    every branch.
+    every branch; without a signing key, with a 503.
     """
     job_store = _require_store(store)
     token = bearer_token(authorization)
@@ -126,13 +136,11 @@ async def authenticate_host(
         claims = parse_host_token(token)
     except InvalidHostToken as exc:
         raise _unauthorized(f"Invalid host credential: {exc}") from exc
-    except ValueError as exc:
-        # ``AGENT_CONTROL_TOKEN_SECRET`` is unset, so nothing this service ever
-        # minted can be verified. 401 rather than the 500 the raise would
-        # produce: the credential genuinely does not authenticate here, and the
-        # operator's signal is the boot-time failure to mint, not a stack trace
-        # per heartbeat.
-        raise _unauthorized("Host credentials cannot be verified by this deployment.") from exc
+    except SigningKeyMissing as exc:
+        # The credential may be good, so this is not a 401: a host takes one as
+        # its removal and stops claiming until its runner is restarted. It
+        # keeps beating through a 503, and works again once the key is back.
+        raise credentials_unverifiable("host", retry_after=HOST_KEY_RETRY_AFTER_SECONDS) from exc
     host = await job_store.host_pool.authenticate_host(
         host=claims["host"], credential_hash=hash_secret(token)
     )
@@ -168,11 +176,11 @@ async def register_host(
 ) -> HostRegisterResponse:
     """Spend a one-time enrollment token and receive a host credential.
 
-    The token is consumed before the credential is minted, and both happen
+    The token is consumed before the credential is stored, and both happen
     before the response is written — so a machine that crashes mid-registration
     has burnt its token and needs a new one. That is the right way round: the
     alternative leaves a token that looks unused but may have already produced
-    a credential.
+    a credential that works.
 
     The host starts at ``enrolling`` and claims nothing until it heartbeats.
     A machine that registers and never comes up therefore never receives work,
@@ -191,6 +199,13 @@ async def register_host(
     # operator can correct; consuming the token first turns that typo into a
     # second privileged admin operation for no security benefit.
     sandbox_manager_url = _checked_sandbox_manager_url(body.sandbox_manager_url)
+    # Minted before the token is spent, since the key can be cleared at any
+    # moment. Only a stored hash makes it valid: below, a token that cannot be
+    # spent drops it unseen.
+    try:
+        credential = mint_host_token(host=body.name)
+    except SigningKeyMissing as exc:
+        raise credentials_unverifiable("host") from exc
     enrollment_token_hash = hash_secret(body.enroll_token)
     if not await job_store.host_pool.consume_enroll_token(
         token_hash=enrollment_token_hash, host=body.name
@@ -203,7 +218,6 @@ async def register_host(
             "unauthorized",
             "This enrollment token is not valid for this host name. Issue a new one.",
         )
-    credential = mint_host_token(host=body.name)
     try:
         host = await job_store.host_pool.register_host(
             host=body.name,

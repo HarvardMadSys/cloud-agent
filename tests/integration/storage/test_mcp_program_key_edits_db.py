@@ -1,4 +1,6 @@
-"""A program's keys survive an edit of its launch, through the real routes and PostgreSQL.
+"""A connection's keys survive an edit of its launch and go with a disconnect.
+
+Through the real routes and PostgreSQL.
 
 A program's keys are stored sealed inside its ``launch_spec`` column, which an
 edit of the launch replaces whole. The route tests pin what the code hands the
@@ -116,3 +118,61 @@ async def test_a_launch_without_the_reference_removes_the_key(job_store) -> None
     row = await job_store.mcp.get_mcp_connection(connection_id=connection["id"], user_id=_OWNER)
     assert "env_secrets" not in row["launch_spec"]
     assert await _opened_keys(job_store, connection["id"]) == {}
+
+
+async def test_disconnecting_a_program_removes_its_stored_keys(job_store) -> None:
+    """The row stays, with the command it ran, and no sealed value anywhere in it."""
+    async with _client(job_store) as client:
+        connection = await _create(client)
+        before = await job_store.mcp.get_mcp_connection(
+            connection_id=connection["id"], user_id=_OWNER
+        )
+        sealed = before["launch_spec"]["env_secrets"]["API_KEY"]
+        gone = await client.delete(f"{_PATH}/{connection['id']}")
+        shown = await client.get(f"{_PATH}/{connection['id']}")
+
+    assert gone.status_code == 204, gone.text
+    row = await job_store.mcp.get_mcp_connection(connection_id=connection["id"], user_id=_OWNER)
+    assert row["deleted_at"] is not None
+    # Compared outside the assertion, so a failure does not print the value.
+    still_stored = sealed in repr(row)
+    assert not still_stored
+    # What names the program is kept, and is not secret: the reference is a name.
+    launch = {key: value for key, value in before["launch_spec"].items() if key != "env_secrets"}
+    kept = {key: value for key, value in row["launch_spec"].items() if key != "env_secrets"}
+    assert kept == launch
+    assert set(row["launch_spec"]) == set(launch)
+    # A disconnected program still reads, and a claim would refuse to start it.
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["argv"] == ["npx", "-y", "@scope/search-mcp@1.0.0"]
+    assert await _opened_keys(job_store, connection["id"]) is None
+
+
+async def test_disconnecting_removes_the_hint_of_a_static_key(job_store) -> None:
+    """The four characters kept to recognise a key go with it; the header settings stay."""
+    async with _client(job_store) as client:
+        created = await client.post(
+            _PATH,
+            json={
+                "label": "Remote",
+                "transport": "streamable-http",
+                "location": "remote",
+                "url": "https://93.184.216.34/mcp",
+                "auth_kind": "static",
+                "secret": "static-key-0001",
+            },
+        )
+        assert created.status_code == 201, created.text
+        connection_id = created.json()["id"]
+        before = await job_store.mcp.get_mcp_connection(connection_id=connection_id)
+        gone = await client.delete(f"{_PATH}/{connection_id}")
+        shown = await client.get(f"{_PATH}/{connection_id}")
+
+    assert gone.status_code == 204, gone.text
+    assert before["auth_config"].pop("hint")
+    row = await job_store.mcp.get_mcp_connection(connection_id=connection_id)
+    assert row["auth_config"] == before["auth_config"]
+    assert row["access_token_ciphertext"] is None
+    # The disconnected connection still reads, without a hint.
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["secret_hint"] is None

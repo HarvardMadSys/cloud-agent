@@ -17,12 +17,12 @@ import os
 import re
 import subprocess
 import tempfile
-import threading
 import time
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.bounded_output import (
     OutputPump,
+    ReadyThread,
     TextTail,
     capture_bounded,
     protocol_lines,
@@ -56,6 +56,7 @@ from cloud_agent_shared.operation_profiling import StageObserver, substage
 
 if TYPE_CHECKING:
     import builtins
+    import threading
     from collections.abc import Iterator
     from typing import BinaryIO
 
@@ -218,23 +219,25 @@ class MemberExecMixin(GuestRootExec):
             user_gid=user_gid,
             container_id=current.container_id,
         )
-        process = subprocess.Popen(
-            command,
-            env=self.exec_client_env(env),
-            stdin=subprocess.PIPE if live_input else subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            bufsize=1,
-        )
-        return _RetainedExecProcess(
-            process,
-            manager=self,
-            spec=spec,
-            process_pidfile=process_pidfile,
-            user_uid=user_uid,
-            user_gid=user_gid,
-        )
+        with ReadyThread("retained-sandbox-stderr") as stderr_thread:
+            process = subprocess.Popen(
+                command,
+                env=self.exec_client_env(env),
+                stdin=subprocess.PIPE if live_input else subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
+            )
+            return _RetainedExecProcess(
+                process,
+                manager=self,
+                spec=spec,
+                process_pidfile=process_pidfile,
+                user_uid=user_uid,
+                user_gid=user_gid,
+                stderr_thread=stderr_thread,
+            )
 
     def _validate_member_pidfile(
         self,
@@ -871,6 +874,7 @@ class _RetainedExecProcess(SandboxProcess):
         process_pidfile: str | None,
         user_uid: int | None,
         user_gid: int | None,
+        stderr_thread: ReadyThread | None = None,
     ) -> None:
         self._process = process
         self._manager = manager
@@ -881,12 +885,9 @@ class _RetainedExecProcess(SandboxProcess):
         self._stderr_tail = TextTail()
         self._stderr_thread: threading.Thread | None = None
         if process.stderr is not None:
-            self._stderr_thread = threading.Thread(
-                target=self._drain_stderr,
-                daemon=True,
-                name="retained-sandbox-stderr",
+            self._stderr_thread = (stderr_thread or ReadyThread("retained-sandbox-stderr")).give(
+                self._drain_stderr
             )
-            self._stderr_thread.start()
 
     @property
     def container(self) -> str:
@@ -903,8 +904,10 @@ class _RetainedExecProcess(SandboxProcess):
         except SandboxError:
             # Docker's attached exec channels can backpressure cleanup execs.
             # Discard any remaining stdout while the scoped reaper runs.
-            drain = OutputPump(self.chunks(), name="oversized-resident-output")
-            drain.close(drain=True)
+            # Without a thread to discard it, the reaper still runs.
+            with contextlib.suppress(Exception):
+                drain = OutputPump(self.chunks(), name="oversized-resident-output")
+                drain.close(drain=True)
             self.kill()
             raise
 

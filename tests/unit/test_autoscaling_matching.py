@@ -22,3 +22,29 @@ def test_matching_respects_capacity_and_execution_profile() -> None:
     assert _maximum_compatible_jobs(jobs, [(None, 2)]) == 0
     assert _maximum_compatible_jobs(jobs, [(KATA_RUNTIME, 1)]) == 1
     assert _maximum_compatible_jobs([TRUSTED, TRUSTED], [("runc", 1), (KATA_RUNTIME, 1)]) == 2
+
+
+def test_no_waiting_turns_or_no_free_slots_match_nothing() -> None:
+    assert _maximum_compatible_jobs([], []) == 0
+    assert _maximum_compatible_jobs([], [(KATA_RUNTIME, 1)]) == 0
+    assert _maximum_compatible_jobs([TRUSTED], []) == 0
+    assert _maximum_compatible_jobs([TRUSTED], [("runc", 0), (KATA_RUNTIME, -1)]) == 0
+
+
+def test_a_host_without_free_slots_takes_nothing_from_its_shape() -> None:
+    assert _maximum_compatible_jobs([TRUSTED] * 3, [("runc", 2), ("runc", -1), ("runc", 0)]) == 2
+
+
+def test_an_unknown_execution_profile_matches_no_host() -> None:
+    assert _maximum_compatible_jobs(["other-v1"], [(KATA_RUNTIME, 1), ("runc", 1)]) == 0
+    assert _maximum_compatible_jobs(["other-v1", TRUSTED], [(KATA_RUNTIME, 2)]) == 1
+
+
+def test_matching_moves_only_as_many_trusted_turns_as_other_slots_allow() -> None:
+    # The first pass fills both Kata hosts with trusted turns. Three of them can
+    # move to the other shapes, which leaves three Kata slots for the Kata turns.
+    jobs = [TRUSTED] * 5 + [KATA] * 4
+    hosts = [(KATA_RUNTIME, 3), ("runc", 2), (KATA_RUNTIME, 2), (None, 1)]
+
+    assert _maximum_compatible_jobs(jobs, hosts) == 8
+    assert _maximum_compatible_jobs(jobs[::-1], hosts[::-1]) == 8

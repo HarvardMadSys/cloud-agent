@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
+from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS, MIN_RESIDENT_SLOTS
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
@@ -93,11 +95,11 @@ class SharedGroupIdentity(BaseModel):
     runtime_version: str | None = Field(None, max_length=128)
     sandbox_image_digest: str | None = Field(None, max_length=512)
     expected_container_id: str | None = Field(None, min_length=1, max_length=256)
-    resident_slot_capacity: int = Field(8, ge=2, le=128)
+    resident_slot_capacity: int = Field(8, ge=MIN_RESIDENT_SLOTS, le=MAX_RESIDENT_SLOTS)
     memory_limit: str = Field("4g", min_length=1, max_length=32)
     cpu_limit: str = Field("2", min_length=1, max_length=32)
     disk_limit_mib: int = Field(0, ge=0, le=16777216, strict=True)
     stop_timeout_s: int = Field(10, ge=1, le=300)
-    members: list[SharedMember] = Field(..., min_length=1, max_length=128)
+    members: list[SharedMember] = Field(..., min_length=1, max_length=MAX_RESIDENT_SLOTS)
     #: The control plane's start fence for the request; see ``_Group.start_seq``.
     start_seq: int | None = Field(None, ge=0)

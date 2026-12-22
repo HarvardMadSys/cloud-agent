@@ -21,6 +21,7 @@ import {
 import { onPlatform } from '@/lib/platformTestSupport';
 import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
 import { keyboardShortcutsStorageKey, useKeyboardShortcuts } from './keyboardShortcutPreferences';
+import { singleKeysStorageKey } from './singleKeysPreference';
 
 // Chinese loads on demand, and these tests read it synchronously.
 beforeAll(async () => {
@@ -55,6 +56,30 @@ function record(action = 'Toggle task list') {
   fireEvent.click(screen.getByRole('button', { name: `Change shortcut for ${action}` }));
   return screen.getByRole('textbox', { name: `New shortcut for ${action}` });
 }
+
+describe('single-key shortcuts', () => {
+  const box = () => screen.getByRole('switch', { name: 'Single-key shortcuts' });
+
+  it('are on until the account turns them off in this browser, and Reset turns them on', () => {
+    const view = renderSettings();
+    expect(box()).toBeChecked();
+    fireEvent.click(box());
+    expect(box()).not.toBeChecked();
+    expect(localStorage.getItem(singleKeysStorageKey(auth.userId!))).toBe('0');
+
+    view.unmount();
+    renderSettings();
+    expect(box()).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }));
+    expect(box()).toBeChecked();
+  });
+
+  it('are another account’s own choice', () => {
+    localStorage.setItem(singleKeysStorageKey('someone-else'), '0');
+    renderSettings();
+    expect(box()).toBeChecked();
+  });
+});
 
 describe('keyboard shortcut settings', () => {
   it('records a chord, updates active subscribers, persists, disables, and resets', async () => {

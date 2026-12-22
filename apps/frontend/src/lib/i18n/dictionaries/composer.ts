@@ -79,9 +79,10 @@ export const composerEn = {
   'jobPage.openWorkspace': 'Open workspace',
   'jobPage.closeWorkspace': 'Close workspace',
   'jobPage.waitingToStart': 'Waiting to start',
+  'jobPage.waitingForOwnTasks': 'Waiting for one of your other tasks to finish',
   'jobPage.queueStall.title': 'Not starting yet.',
   'jobPage.queueStall.executionUnconfigured':
-    'This service cannot hand turns to its servers until an administrator saves the sandbox manager credential in Admin › Settings. Your turn stays queued and starts once that is done.',
+    'This service cannot hand turns to its servers until an administrator completes its setup in Admin › Settings. Your turn stays queued and starts once turns can run again.',
   'jobPage.queueStall.noHost':
     'No server that can run this turn is online right now. It stays queued and starts when one is back.',
   'jobPage.queueStall.notStarting':

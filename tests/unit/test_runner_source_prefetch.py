@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
 import pytest
-from tests.unit.test_agent_runner_worktree import remote as remote
+from tests.unit.test_agent_runner_worktree import _ProbeEnds, remote as remote
 from tests.unit.test_runner_host_settings import _JOB, _stamp
 
 from cloud_agent_host import control_plane_client
@@ -159,7 +159,9 @@ def _run_turn(
     supervisor.settle_shared.return_value = {"native_session_id": "native-1"}
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     monkeypatch.setattr(
-        shared_live_attempt, "_stream_shared_agent_turn", lambda **_kwargs: (0, "", [], None, None)
+        shared_live_attempt,
+        "_stream_shared_agent_turn",
+        lambda **_kwargs: shared_live_attempt._TurnOutcome(0, "", [], None, None),
     )
     if configure is not None:
         configure(manager, supervisor)
@@ -405,3 +407,39 @@ def test_discarding_stops_a_clone_that_is_still_running(monkeypatch):
 
     assert stopped_in_time == [True]
     assert _prefetch_threads() == []
+
+
+@pytest.mark.parametrize(
+    ("second_probe", "lost"),
+    [("exec sleep 30", False), ("exit 137", False), ("exit 1", False), ("exit 128", True)],
+)
+def test_only_a_base_git_says_is_missing_after_its_import_loses_the_chat(
+    monkeypatch, second_probe, lost
+):
+    """A probe that did not finish fails the turn, and the next message can still run."""
+    sandbox = _ProbeEnds("exit 128", second_probe)
+    monkeypatch.setattr(source_preparation, "_GIT_TIMEOUT_S", 1.0)
+
+    def configure(_manager, _supervisor):
+        monkeypatch.setattr(
+            shared_live_attempt,
+            "_resident_base_ready",
+            lambda workdir, job, _backend: source_preparation._resident_base_ready(
+                workdir, job, sandbox
+            ),
+        )
+        monkeypatch.setattr(shared_live_attempt, "_import_retained_base", lambda **_kwargs: _BASE)
+
+    turn = _run_turn(
+        monkeypatch,
+        Source(),
+        has_context=True,
+        job_changes={"base_sha": _BASE},
+        configure=configure,
+    )
+
+    assert turn.result == 2
+    assert sandbox.scripts == []
+    assert turn.finish.call_args.args[0] == "failed"
+    assert turn.supervisor.abandon_shared.call_args.kwargs["lost"] is lost
+    assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is lost

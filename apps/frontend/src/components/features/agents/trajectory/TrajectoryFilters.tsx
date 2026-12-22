@@ -65,16 +65,23 @@ export function StepFilterChips({
   );
 }
 
-export function ShowKeysButton({ onShowKeys }: { onShowKeys: () => void }) {
+export function ShowKeysButton({
+  singleKeys,
+  onShowKeys,
+}: {
+  /** The account has keys pressed alone on, so `?` opens the list too. */
+  singleKeys: boolean;
+  onShowKeys: () => void;
+}) {
   const t = useT();
   const keysLabel = t('trajectory.keys.title');
   return (
-    <Tooltip content={`${keysLabel} (?)`}>
+    <Tooltip content={singleKeys ? `${keysLabel} (?)` : keysLabel}>
       <button
         type="button"
         onClick={onShowKeys}
         aria-label={keysLabel}
-        aria-keyshortcuts="?"
+        aria-keyshortcuts={singleKeys ? '?' : undefined}
         aria-haspopup="dialog"
         className={`${CHIP} shrink-0 border-gray-200 font-mono text-gray-500 hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-400 dark:hover:border-white/20 dark:hover:text-gray-100`}
       >

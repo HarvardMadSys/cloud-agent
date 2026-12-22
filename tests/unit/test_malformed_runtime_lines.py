@@ -1,0 +1,359 @@
+"""What a turn does with a line whose fields hold values of the wrong type.
+
+Every field of one well-formed line of each kind, for each runtime, is taken
+out and given a value of every JSON type, and the turn runs as the sandbox
+manager reads it. It ends as it would have, with its whole answer, or it fails.
+It never waits for an end that has already come, and never completes with its
+answer changed or cut.
+
+A field that is missing, or holds another value of its own type, is no wrong
+type: an unknown name, another turn's id, other words. The turn does with those
+what it always did, which may be to wait for another line, so only that reading
+them raises nothing is checked.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from tests.support.runtime_lines import (
+    ANSWER,
+    REMOVED,
+    REPORTS,
+    RUNTIME_IDS,
+    SESSION_ID,
+    closing_lines,
+    mutations,
+    opened_turn,
+    well_formed_lines,
+)
+
+from cloud_agent_host import drivers
+from cloud_agent_host.manager_api import turns
+from cloud_agent_host.resident_transport import ResidentTurn
+from cloud_agent_host.runtimes import RAW
+from cloud_agent_shared.event_payloads import parsed_cli_line
+
+_OWNER = SimpleNamespace(
+    take_reported_checkpoint=lambda *_args: None,
+    complete_turn=lambda *_args: None,
+    abort_turn=lambda *_args: None,
+)
+
+#: The fields that say what kind of line one is. Without them nobody can know
+#: that it only reported, so the turn fails.
+_KIND_FIELDS = {
+    ("bridge",),
+    ("event",),
+    ("event", "type"),
+    ("event", "properties"),
+    ("event", "properties", "part"),
+    ("event", "properties", "part", "type"),
+    ("method",),
+    ("params",),
+    ("params", "item"),
+    ("params", "item", "type"),
+    ("params", "update"),
+    ("params", "update", "sessionUpdate"),
+    ("type",),
+    ("assistantMessageEvent",),
+    ("assistantMessageEvent", "type"),
+    # And whose they are, or whether they count here at all: what a background
+    # task's end or a subagent's work means to the turn hangs on these.
+    ("turn_id",),
+    ("subtype",),
+    ("params", "sessionId"),
+    ("parent_tool_use_id",),
+    ("task_id",),
+    ("status",),
+}
+
+
+#: Fields that may hold a type other than the one the well-formed line shows.
+_ALSO_RIGHT = {
+    ("params", "update", "content"): list,  # An ACP content block, or a list of them.
+    ("message", "content"): list,  # A Claude user's message: text, or blocks.
+    ("parent_tool_use_id",): str,  # A subagent's line, where null is the conversation's.
+    # Null for "no", as a missing one is: a CLI may write it on every such line.
+    ("willRetry",): type(None),
+    ("isReplay",): type(None),
+}
+
+
+def _outcome(runtime_id: str, state_dir: str, lines: list[dict[str, Any]]) -> tuple[str, str]:
+    """How a turn whose process prints ``lines`` and then nothing ends, and its answer.
+
+    ``unreadable``: it failed on a line at once. ``failed``: it failed when the
+    CLI ended it. ``waiting``: it was still reading when the lines ran out.
+    """
+    process, turn = opened_turn(runtime_id, state_dir)
+    process.feed += [json.dumps(line) for line in lines]
+    frames = turns._turn_frames(
+        _OWNER,  # type: ignore[arg-type]
+        "athr_1",
+        "lease",
+        ResidentTurn(turn),
+        turns._TurnBoundary(),
+    )
+    *_, last = [json.loads(frame) for frame in frames if frame]
+    if last["kind"] == "error" and "could not be read" in last["detail"]:
+        return "unreadable", ""
+    if last["kind"] == "error" and "different native session" in last["detail"]:
+        return "another session", ""
+    if not turn._saw_result:
+        return "waiting", ""
+    assert last["kind"] == "result", last["detail"]
+    return last["status"], last["final_output"]
+
+
+def _wrong(line: dict[str, Any], path: tuple[Any, ...], value: Any) -> bool:
+    """Whether ``value`` is of another JSON type than what ``line`` holds at ``path``."""
+    held: Any = line
+    for key in path:
+        held = held[key]
+    numbers = (int, float)
+    return (
+        value is not REMOVED
+        and type(value) is not _ALSO_RIGHT.get(path)
+        and type(value) is not type(held)
+        and not (type(value) in numbers and type(held) in numbers)
+    )
+
+
+def _cases(runtime_id: str) -> list[Any]:
+    count = len(well_formed_lines(runtime_id)) + len(closing_lines(runtime_id))
+    return [pytest.param(runtime_id, at, id=f"{runtime_id}-{at}") for at in range(count)]
+
+
+@pytest.mark.parametrize(
+    ("runtime_id", "at"), [case for runtime_id in RUNTIME_IDS for case in _cases(runtime_id)]
+)
+def test_a_wrong_type_in_any_field_ends_the_turn_as_before_or_fails_it(
+    tmp_path, caplog, runtime_id, at
+):
+    lines = [*well_formed_lines(runtime_id), *closing_lines(runtime_id)]
+    whole = _outcome(runtime_id, str(tmp_path), lines)
+    assert whole[0] == "completed"
+    assert whole[1].endswith(ANSWER)
+    allowed = {whole}
+    reports = at in REPORTS[runtime_id]
+
+    silent = []
+    with caplog.at_level(logging.WARNING):
+        for path, values in mutations(lines[at]):
+            for value, line in values:
+                outcome = _outcome(runtime_id, str(tmp_path), [*lines[:at], line, *lines[at + 1 :]])
+                if not _wrong(lines[at], path, value) or outcome in allowed:
+                    continue
+                failed = outcome[0] in ("failed", "unreadable")
+                if not failed or (reports and path not in _KIND_FIELDS):
+                    silent.append((path, value, outcome))
+    assert silent == []
+    # The parsers read each such line themselves: none was left to the guard.
+    assert caplog.records == []
+
+
+def _asks(runtime_id: str, state_dir: str, line: dict[str, Any]) -> bool | None:
+    """Whether ``line`` reached the owner as a question or was answered; ``None`` if it failed."""
+    process, turn = opened_turn(runtime_id, state_dir)
+    process.feed.append(json.dumps(line))
+    sent = len(process.sent)
+    try:
+        for read in turn.raw_lines():
+            turn.events_for_line(read)
+    except Exception as exc:
+        if "could not be read" in str(exc):
+            return None
+    return bool(turn.pending_questions()) or len(process.sent) > sent
+
+
+@pytest.mark.parametrize("runtime_id", RUNTIME_IDS)
+def test_a_cli_that_asks_with_a_wrong_type_is_answered_or_its_turn_fails(tmp_path, runtime_id):
+    """The CLI waits for the answer, so a request nobody saw would hold the turn for ever."""
+    asking = [
+        line for line in well_formed_lines(runtime_id) if _asks(runtime_id, str(tmp_path), line)
+    ]
+    assert asking or runtime_id == "pi"
+
+    ignored = [
+        (path, value)
+        for line in asking
+        for path, values in mutations(line)
+        for value, mutated in values
+        if _wrong(line, path, value) and _asks(runtime_id, str(tmp_path), mutated) is False
+    ]
+    assert ignored == []
+
+
+def _claude(kind: str, **fields: Any) -> dict[str, Any]:
+    return {"type": kind, "session_id": SESSION_ID, "parent_tool_use_id": None, **fields}
+
+
+_AGENT = {"task_id": "a1", "task_type": "local_agent"}
+
+
+@pytest.mark.parametrize(
+    "tasks", [7, "x", {}, {"x": 1}, [1], [{"task_id": ["a1"]}], [{**_AGENT, "task_type": []}]]
+)
+@pytest.mark.parametrize("before", [[], [_AGENT]], ids=["none ran", "one ran"])
+def test_claude_never_settles_on_a_task_list_nobody_could_read(tmp_path, tasks, before):
+    said = _claude("assistant", message={"id": "m", "content": [{"type": "text", "text": ANSWER}]})
+    end = _claude("result", subtype="success", is_error=False)
+    lines = [
+        _claude("system", subtype="background_tasks_changed", tasks=before),
+        _claude("system", subtype="background_tasks_changed", tasks=tasks),
+        said,
+    ]
+
+    # An agent may still be at work, and may not: neither a success nor a wait.
+    assert _outcome("claude-code", str(tmp_path), [*lines, end])[0] == "unreadable"
+    # The next list Claude sends says which, and the turn goes on by it.
+    listed = _claude("system", subtype="background_tasks_changed", tasks=[])
+    assert _outcome("claude-code", str(tmp_path), [*lines, listed, end]) == ("completed", ANSWER)
+    running = _claude("system", subtype="background_tasks_changed", tasks=[_AGENT])
+    assert _outcome("claude-code", str(tmp_path), [*lines, running, end])[0] == "waiting"
+
+
+def test_claude_does_not_wait_for_a_notification_it_could_not_read(tmp_path):
+    """The echo that says Claude read a finished task's notification lets the turn end."""
+    task = {"task_id": "b1", "task_type": "local_bash"}
+    echo = _claude(
+        "user",
+        isReplay=True,
+        message={"content": "<task-notification>\n<task-id>b1</task-id>"},
+    )
+    lines = [
+        _claude("system", subtype="background_tasks_changed", tasks=[task]),
+        _claude("system", subtype="task_notification", task_id="b1", status="completed"),
+        echo,
+        _claude("assistant", message={"id": "m", "content": [{"type": "text", "text": ANSWER}]}),
+        _claude("result", subtype="success", is_error=False),
+    ]
+    whole = _outcome("claude-code", str(tmp_path), lines)
+    assert whole == ("completed", ANSWER)
+
+    for path, values in mutations(echo):
+        for value, line in values:
+            if _wrong(echo, path, value):
+                outcome = _outcome("claude-code", str(tmp_path), [*lines[:2], line, *lines[3:]])
+                assert outcome == whole or outcome[0] == "unreadable", (path, value)
+
+
+@pytest.mark.parametrize("content", [[1], ["Done."], [{"type": ["text"], "text": "Done."}]])
+def test_a_block_of_claudes_answer_nobody_could_read_fails_the_turn(tmp_path, content):
+    said = _claude("assistant", message={"id": "m", "content": content})
+    lines = [said, *closing_lines("claude-code")]
+    assert _outcome("claude-code", str(tmp_path), lines)[0] == "failed"
+
+
+@pytest.mark.parametrize("messages", [[1], [{"role": ["assistant"], "stopReason": "error"}]])
+def test_a_pi_outcome_nobody_could_read_fails_the_turn(tmp_path, messages):
+    lines = [*closing_lines("pi")[:-1], {"type": "agent_end", "messages": messages}]
+    assert _outcome("pi", str(tmp_path), lines)[0] == "failed"
+
+
+def test_a_failed_pi_prompt_with_an_unreadable_id_fails_the_turn(tmp_path):
+    line = {"type": "response", "id": ["prompt-2"], "success": False, "error": "no"}
+    assert _outcome("pi", str(tmp_path), [line])[0] == "unreadable"
+
+
+@pytest.mark.parametrize("runtime_id", ["opencode", "kilo"])
+def test_a_failed_bridge_command_with_an_unreadable_id_fails_the_turn(tmp_path, runtime_id):
+    line = {"bridge": "command_error", "id": ["turn-1"], "detail": "no"}
+    assert _outcome(runtime_id, str(tmp_path), [line])[0] == "unreadable"
+
+
+def test_text_where_codex_lists_belong_is_not_split_into_characters(tmp_path):
+    _, turn = opened_turn("codex", str(tmp_path))
+    session = turn._session
+
+    def completed(**item: Any) -> Any:
+        params = {"threadId": SESSION_ID, "turnId": turn.protocol_turn_id, "item": item}
+        return turn.event_for_line(json.dumps({"method": "item/completed", "params": params}))
+
+    event = completed(type="reasoning", id="r1", summary="First.")
+    assert event.event_type == RAW
+    assert "First." in event.payload["text"]
+
+    completed(
+        type="collabAgentToolCall", tool="spawnAgent", id="spawn-1", receiverThreadIds="child"
+    )
+    assert session._agent_calls == {}
+
+
+@pytest.mark.parametrize(
+    ("runtime_id", "path"),
+    [
+        ("codex", ("params", "threadId")),
+        ("opencode", ("event", "properties", "part", "synthetic")),
+        ("pi", ("willRetry",)),
+        ("pi", ("messages",)),
+        ("pi", ("messages", 0, "stopReason")),
+        ("grok", ("result",)),
+        ("grok", ("result", "stopReason")),
+        ("claude-code", ("is_error",)),
+        ("claude-code", ("terminal_reason",)),
+    ],
+)
+def test_null_means_none_where_that_hides_neither_an_answer_nor_an_end(tmp_path, runtime_id, path):
+    lines = closing_lines(runtime_id)
+    whole = _outcome(runtime_id, str(tmp_path), lines)
+    for line in lines:
+        held: Any = line
+        for key in path[:-1]:
+            held = held.get(key, {}) if isinstance(held, dict) else held[key]
+        if path[-1] in held or path[-1] == "synthetic":
+            held[path[-1]] = None
+
+    assert _outcome(runtime_id, str(tmp_path), lines) == whole == ("completed", ANSWER)
+
+
+@pytest.mark.parametrize("runtime_id", ["codex", "grok"])
+def test_an_error_answer_to_no_known_request_does_not_end_the_turn(tmp_path, runtime_id):
+    """JSON-RPC 2.0 gives an error the id null when its sender cannot tell what it answers."""
+    line = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
+    lines = [line, *closing_lines(runtime_id)]
+    assert _outcome(runtime_id, str(tmp_path), lines) == ("completed", ANSWER)
+    # A result always answers a request that was understood, so this may be the turn's end.
+    if runtime_id == "grok":
+        answer = {"jsonrpc": "2.0", "id": None, "result": {"stopReason": "end_turn"}}
+        assert _outcome(runtime_id, str(tmp_path), [answer])[0] == "unreadable"
+
+
+@pytest.mark.parametrize("fields", [{"id": None, "success": False}, {"success": None}])
+def test_a_pi_answer_to_no_known_request_does_not_end_the_turn(tmp_path, fields):
+    lines = [{"type": "response", "command": "parse", **fields}, *closing_lines("pi")]
+    assert _outcome("pi", str(tmp_path), lines) == ("completed", ANSWER)
+
+
+@pytest.mark.parametrize(
+    "tasks",
+    [None, [{"task_id": None, "task_type": "local_agent"}], [{"task_id": "a1", "task_type": None}]],
+)
+def test_claude_lists_no_agent_where_null_stands(tmp_path, tasks):
+    lines = [
+        _claude("system", subtype="background_tasks_changed", tasks=[_AGENT]),
+        _claude("system", subtype="background_tasks_changed", tasks=tasks),
+        _claude("assistant", message={"id": "m", "content": [{"type": "text", "text": ANSWER}]}),
+        _claude("result", subtype="success", is_error=False, origin={"kind": None}),
+    ]
+    assert _outcome("claude-code", str(tmp_path), lines) == ("completed", ANSWER)
+
+
+@pytest.mark.parametrize("runtime_id", [name for name in RUNTIME_IDS if name != "claude-code"])
+def test_a_line_is_parsed_once_for_all_that_read_it(tmp_path, monkeypatch, runtime_id):
+    """By the session: Pi's adapter, which takes the line itself, parses it once more."""
+    process, turn = opened_turn(runtime_id, str(tmp_path))
+    parsed: list[str] = []
+    monkeypatch.setattr(
+        drivers, "parsed_cli_line", lambda line: parsed.append(line) or parsed_cli_line(line)
+    )
+    lines = [json.dumps(x) for x in [*well_formed_lines(runtime_id), *closing_lines(runtime_id)]]
+    process.feed += lines
+    for line in turn.raw_lines():
+        turn.events_for_line(line)
+    assert parsed == lines

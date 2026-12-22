@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.observe.guest_observer_scripts import (
     BEGIN_SCRIPT,
     CLEANUP_SCRIPT,
@@ -767,8 +768,8 @@ def _small_json(payload: bytes, what: str) -> Any:
     if len(payload) > 64 * 1024:
         raise GuestObserverProtocolError(f"{what} is too large")
     try:
-        return json.loads(payload)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return load_guest_json(payload)
+    except ValueError as exc:
         raise GuestObserverProtocolError(f"{what} is not JSON") from exc
 
 

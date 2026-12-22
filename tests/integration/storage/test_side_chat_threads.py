@@ -16,6 +16,10 @@ from tests.support.agent_jobs import create_job, reserve_shared_chat
 from tests.support.db import settle_task, wait_for_lock_wait, waiting_on
 from tests.support.session_forks import materialized, run_turn
 
+from cloud_agent.domain.conversation_refusals import (
+    SelectedSessionForking,
+    SelectedSessionsNotFound,
+)
 from cloud_agent.storage.repositories import conversation_commands
 
 if TYPE_CHECKING:
@@ -182,10 +186,10 @@ async def test_deleting_a_conversation_deletes_its_side_chats_and_releases_them(
     # Another conversation of the same owner is untouched.
     assert (await _thread(job_pool, other["thread_id"]))["deleted_at"] is None
     # A side chat deleted with its conversation leaves nothing to select again.
-    again = await job_store.conversation_commands.delete_sessions(
-        thread_ids=[side["thread_id"]], user_id=job["user_id"]
-    )
-    assert again == {"error": "not_found"}
+    with pytest.raises(SelectedSessionsNotFound):
+        await job_store.conversation_commands.delete_sessions(
+            thread_ids=[side["thread_id"]], user_id=job["user_id"]
+        )
 
 
 async def test_a_side_chat_can_still_be_archived_or_deleted_by_itself(
@@ -328,11 +332,13 @@ async def test_a_conversation_is_not_deleted_from_under_a_side_chat_forked_meanw
     def delete() -> Awaitable[dict]:
         return commands.delete_sessions(thread_ids=[job["thread_id"]], user_id=job["user_id"])
 
-    operation, deleted = await _fork_racing(job_pool, job_store, job, delete)
+    async def refused_delete() -> None:
+        with pytest.raises(SelectedSessionForking):
+            await delete()
 
     # The Fork the delete waited for is unfinished, so the delete is refused
     # and nothing is left deleted beside a live side chat.
-    assert deleted == {"error": "fork_in_progress"}
+    operation, _ = await _fork_racing(job_pool, job_store, job, refused_delete)
     assert (await _thread(job_pool, job["thread_id"]))["deleted_at"] is None
     side = await _finished(job_store, operation)
     deleted = await delete()

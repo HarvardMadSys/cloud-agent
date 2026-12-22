@@ -1199,13 +1199,11 @@ async def test_a_revoked_credential_stops_working(client):
     ).status_code == 401
 
 
-async def test_a_deployment_with_no_signing_secret_refuses_rather_than_500s(client, monkeypatch):
+async def test_a_deployment_with_no_signing_secret_refuses_for_now(client, monkeypatch):
     """The secret is what verifies the credential; without it nothing does.
 
-    Raising out of the dependency would turn a configuration problem into a
-    stack trace on every heartbeat, and a 500 reads as "the control plane is
-    broken" rather than "this credential does not authenticate here" — which
-    is what it is.
+    Neither a stack trace on every heartbeat nor a 401: the host would take
+    that as its removal, though its credential is good once the key is back.
     """
     async_client, store = client
     credential = await _enroll(async_client, store)
@@ -1215,7 +1213,7 @@ async def test_a_deployment_with_no_signing_secret_refuses_rather_than_500s(clie
         "/v1/agent/host/heartbeat", json={}, headers={"Authorization": f"Bearer {credential}"}
     )
 
-    assert response.status_code == 401
+    assert response.status_code == 503
 
 
 async def test_another_hosts_credential_does_not_authenticate_this_one(client):
@@ -1237,9 +1235,8 @@ async def test_another_hosts_credential_does_not_authenticate_this_one(client):
 class ClaimRecorder(FakeHostPoolStore):
     """A pool store that also records what ``claim_job`` was asked for.
 
-    Returns ``None`` from the claim so the route stops there — everything after
-    it (token minting, entitlement, clone credentials) belongs to other tasks
-    and would only make this test about them.
+    Returns ``None`` from the claim so the route stops there: everything after
+    it (token minting, entitlement, clone credentials) belongs to other tasks.
     """
 
     def __init__(self) -> None:
@@ -1254,7 +1251,7 @@ class ClaimRecorder(FakeHostPoolStore):
         host: str,
         host_credential_hash: str,
         claim_attestation: dict[str, Any] | None = None,
-        expected_deployment_sha: str | None = None,
+        **options: Any,
     ):
         self.claims.append(
             {
@@ -1262,7 +1259,7 @@ class ClaimRecorder(FakeHostPoolStore):
                 "host": host,
                 "host_credential_hash": host_credential_hash,
                 "claim_attestation": claim_attestation,
-                "expected_deployment_sha": expected_deployment_sha,
+                **options,
             }
         )
         return None
@@ -1317,6 +1314,8 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
             "host": "runner-a",
             "host_credential_hash": hash_secret(credential),
             "expected_deployment_sha": "deployment-under-test",
+            "max_running_turns_per_user": 0,
+            "running_turn_exceptions": True,
             "claim_attestation": {
                 "sandbox_runtime": "io.containerd.kata.v2",
                 "sandbox_image_digest": None,
@@ -1325,8 +1324,7 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
                 # stored selection against this, and an absent key would be
                 # indistinguishable from "this host offers nothing".
                 "runtime_versions_available": {},
-                # Non-CLI helpers (currently the Claude Agent SDK fork
-                # helper) are attested separately from runtime binaries.
+                # Non-CLI helpers (the Agent SDK fork helper), apart from runtime binaries.
                 "helper_versions": {},
                 "runner_capabilities": [],
                 "sandbox_archive_settings_applied_revision": None,

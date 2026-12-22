@@ -38,7 +38,9 @@ recorded.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
+import re
 import socket
 import threading
 import time
@@ -48,6 +50,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 
+from cloud_agent_host.guest_json import load_guest_json
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.observe.resources import daemon_client
 from cloud_agent_shared.sandbox_incidents import (
@@ -89,10 +92,16 @@ MAX_MEMBER_CREDENTIALS = 4096
 #: The resident states in which a member holds its slot.
 _HOLDS_SLOT = frozenset({"starting", "live", "restarting"})
 
+#: A journal name an incident's id can hold as it is: a writer's is
+#: ``secrets.token_hex(8)``. The colon is not in it, since it parts an id.
+_JOURNAL_NAME = re.compile(r"[!-9;-~]{1,16}")
 BROWSER_JOURNAL = "/run/agent-browser/events.jsonl"
 MCP_SLOTS = "/run/agent-mcp-slots"
 #: The most one drain prints back of the journals' lines, as it prints them.
 MAX_DRAIN_BYTES = 512 * 1024
+#: Journal names remembered for each file. An honest file has one, and a new one
+#: only when its writer found no line to continue.
+MAX_JOURNAL_NAMES = 64
 #: What a drain's exec may hold of stdout: its lines, and the paths they are
 #: listed under.
 DRAIN_REPLY_MAX_BYTES = MAX_DRAIN_BYTES + 64 * 1024
@@ -102,31 +111,107 @@ DRAIN_REPLY_MAX_BYTES = MAX_DRAIN_BYTES + 64 * 1024
 #: given on stdin from their cursors and prints the newer lines, bounded. A
 #: line is charged what it takes once printed: JSON escapes a character the
 #: sandbox wrote to as many as twelve bytes, so its length alone is no bound.
+#:
+#: Whoever writes one journal must not silence the others, so each has an equal
+#: share of what is left of the budget and of the bytes read, and what one does
+#: not use goes to those after it. A line is at most 8 KiB, or an equal share
+#: if that is less: a larger one is passed over, and any other fits a share. A
+#: line that did not fit this time is read by the next drain. A file larger
+#: than its share of the bytes read is read from its end; an honest writer
+#: keeps its journal far smaller.
+#:
+#: Only a line the host can take a cursor from is printed, so each drain moves
+#: on. ``known`` gives the highest seq read of each journal name in a file. A
+#: file of more names than the host remembers has only its cursor, and is read
+#: from after the last line that is the cursor's.
 DRAIN_SCRIPT = r"""
-import json, sys
+import json, os, stat, sys
 request = json.loads(sys.stdin.read() or "{}")
+journals = request.get("journals", {})
+known = request.get("known", {})
 budget = int(request.get("budget", 524288))
-out = {}
-for path, cursor in request.get("journals", {}).items():
-    journal, seq = (cursor or ["", 0])[:2]
+scan = 16 * 1024 * 1024
+line_max = min(8192, budget // max(1, len(journals)))
+
+
+def lines_of(handle, window):
+    # Every whole line of at most line_max bytes in the file's last window bytes.
+    start = max(0, os.fstat(handle.fileno()).st_size - window)
+    # From one byte before, so that a line starting at the window is not cut.
+    handle.seek(max(0, start - 1))
+    left, passing = window + 1, start > 0
+    while left > 0:
+        raw = handle.readline(min(line_max + 1, left))
+        if not raw:
+            return
+        left -= len(raw)
+        ended = raw.endswith(b"\n")
+        if passing or (not ended and len(raw) > line_max):
+            passing = not ended
+            continue
+        if len(raw) < 20:
+            # Too short to name a journal and a seq.
+            continue
+        yield raw.decode("utf-8", "replace").rstrip("\r\n")
+
+
+def place(line):
+    # The journal and seq the host would take from the line, or None.
     try:
-        with open(path, encoding="utf-8") as handle:
-            lines = handle.read().splitlines()
+        entry = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(entry, dict):
+        return None
+    journal, seq = entry.get("journal"), entry.get("seq")
+    if not isinstance(journal, str) or not 0 < len(journal) <= 64:
+        return None
+    if type(seq) is not int or not 0 <= seq < 2**63:
+        return None
+    return journal, seq
+
+
+def newer(handle, cursor, names, share, window):
+    fresh, used, full = [], 0, False
+    for line in lines_of(handle, window):
+        at = place(line)
+        if at is None:
+            continue
+        if names is None and at == cursor:
+            # Everything up to here was read by an earlier drain.
+            fresh, used, full = [], 0, False
+            continue
+        cost = len(json.dumps(line)) + 2
+        last = names.get(at[0], -1) if names is not None else cursor[1]
+        if at[1] <= last and (names is not None or at[0] == cursor[0]):
+            continue
+        if full or cost > line_max:
+            continue
+        if used + cost > share:
+            full = True
+            continue
+        used += cost
+        fresh.append(line)
+    return fresh, used
+
+
+out = {}
+for done, (path, cursor) in enumerate(journals.items()):
+    left = len(journals) - done
+    window = scan // left
+    try:
+        # Never waits for a FIFO's writer, nor follows a link out of the directory.
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                continue
+            cursor = tuple((cursor or ["", 0])[:2])
+            out[path], used = newer(handle, cursor, known.get(path), budget // left, window)
     except OSError:
         continue
-    fresh = []
-    for line in lines:
-        try:
-            entry = json.loads(line)
-            if entry.get("journal") == journal and int(entry.get("seq", 0)) <= int(seq):
-                continue
-        except (ValueError, TypeError, AttributeError):
-            continue
-        budget -= len(json.dumps(line)) + 2
-        if budget < 0:
-            break
-        fresh.append(line)
-    out[path] = fresh
+    budget -= used
+    scan -= min(window, info.st_size)
 print(json.dumps(out))
 """
 
@@ -386,6 +471,9 @@ class SandboxIncidents:
         self._targets: dict[str, _Target] = {}
         self._by_container: dict[str, str] = {}
         self._cursors: dict[tuple[str, str], tuple[str, int]] = {}
+        #: The highest seq read of each journal name in a file; None once the
+        #: file has had more than ``MAX_JOURNAL_NAMES``.
+        self._names: dict[tuple[str, str], dict[str, int] | None] = {}
         self._killed: dict[str, float] = {}
         self._high: set[tuple[str, str]] = set()
         self._wanted: set[str] = set()
@@ -450,6 +538,7 @@ class SandboxIncidents:
             self._cursors = {
                 key: value for key, value in self._cursors.items() if key[0] in targets
             }
+            self._names = {key: value for key, value in self._names.items() if key[0] in targets}
         self.outbox.forget(set(targets))
         self.outbox.tick()
 
@@ -666,12 +755,19 @@ class SandboxIncidents:
             slots = set(target.slots) | self._members.slots(sandbox_id)
             paths = [BROWSER_JOURNAL, *(slot_journal(slot) for slot in sorted(slots))]
             cursors = {path: list(self._cursors.get((sandbox_id, path), ("", 0))) for path in paths}
-        request = json.dumps({"journals": cursors, "budget": MAX_DRAIN_BYTES}).encode()
+            known = {
+                path: dict(names)
+                for path in paths
+                if (names := self._names.get((sandbox_id, path), {})) is not None
+            }
+        request = json.dumps(
+            {"journals": cursors, "known": known, "budget": MAX_DRAIN_BYTES}
+        ).encode()
         raw = self._read_journals(sandbox_id, request)
         document = _json(raw) if raw else None
         if not isinstance(document, dict):
             return 0
-        new = 0
+        new = refused = 0
         for path, lines in document.items():
             if path not in cursors or not isinstance(lines, list):
                 continue
@@ -679,17 +775,40 @@ class SandboxIncidents:
                 entry = _json(line) if isinstance(line, str) else None
                 if entry is None:
                     continue
-                journal, seq = str(entry.get("journal") or ""), _int(entry.get("seq"))
-                if not journal or seq is None:
+                at = _place(entry)
+                if at is None or not self._advance((sandbox_id, path), *at):
                     continue
-                with self._lock:
-                    held = self._cursors.get((sandbox_id, path), ("", 0))
-                    if held[0] == journal and seq <= held[1]:
-                        continue
-                    self._cursors[(sandbox_id, path)] = (journal, seq)
-                self._journal_entry(target, path, journal, seq, entry)
+                journal, seq = at
                 new += 1
+                try:
+                    self._journal_entry(target, path, journal, seq, entry)
+                except (ArithmeticError, TypeError, ValueError):
+                    # The sandbox wrote the line. One that makes no row costs
+                    # itself, never the lines read with it.
+                    refused += 1
+        if refused:
+            logger.warning(
+                "sandbox journal lines refused",
+                extra={"event": "sandbox_incidents_lines_refused", "count": refused},
+            )
         return new
+
+    def _advance(self, key: tuple[str, str], journal: str, seq: int) -> bool:
+        """Move one file's cursor to a line; False for one already read."""
+        with self._lock:
+            names = self._names.setdefault(key, {})
+            if names is not None:
+                if seq <= names.get(journal, -1):
+                    return False
+                names[journal] = seq
+                if len(names) > MAX_JOURNAL_NAMES:
+                    self._names[key] = None
+            else:
+                held = self._cursors.get(key, ("", 0))
+                if held[0] == journal and seq <= held[1]:
+                    return False
+            self._cursors[key] = (journal, seq)
+            return True
 
     def _journal_entry(
         self, target: _Target, path: str, journal: str, seq: int, entry: Mapping[str, Any]
@@ -705,12 +824,13 @@ class SandboxIncidents:
         if (
             isinstance(at, (int, float))
             and not isinstance(at, bool)
-            and abs(at - now) <= JOURNAL_CLOCK_SLACK_S
+            # Compared, not subtracted: an integer can be too large for a float.
+            and now - JOURNAL_CLOCK_SLACK_S <= at <= now + JOURNAL_CLOCK_SLACK_S
         ):
             observed_at = float(at)
-        incident_id = f"journal:{target.container_id[:12]}:{journal[:16]}:{seq}"
-        signal = _int(entry.get("signal"))
-        exit_code = _int(entry.get("exit_code"))
+        incident_id = _journal_incident_id(target.container_id, path, journal, seq)
+        signal = _exit_number(entry.get("signal"))
+        exit_code = _exit_number(entry.get("exit_code"))
         if path == BROWSER_JOURNAL and kind == "browser_crashed":
             self.outbox.observe(
                 target.sandbox_id,
@@ -741,6 +861,40 @@ class SandboxIncidents:
         )
 
 
+def _place(entry: Mapping[str, Any]) -> tuple[str, int] | None:
+    """The journal and seq of a line, by the same rule as :data:`DRAIN_SCRIPT`'s."""
+    journal, seq = entry.get("journal"), _int(entry.get("seq"))
+    if not isinstance(journal, str) or not 0 < len(journal) <= 64:
+        return None
+    return (journal, seq) if seq is not None and 0 <= seq < 2**63 else None
+
+
+def _exit_number(value: Any) -> int | None:
+    """An exit code or signal; None for a number no process ends with."""
+    number = _int(value)
+    return number if number is not None and abs(number) < 2**32 else None
+
+
+def _journal_incident_id(container_id: str, path: str, journal: str, seq: int) -> str:
+    """One journal line's id, the same each time the line is read.
+
+    A new sandbox manager reads every journal from its start, and the control
+    plane drops the rows it has by their id. So the form must not change: a
+    browser line under a new id would be stored, and told, again. A slot's old
+    line makes no row there, whatever its id, since the credential it names is
+    of a residency that manager never admitted.
+
+    A slot's id names the slot, or a server that copied another journal's name
+    and numbers would have the other's events taken for ones already counted.
+    A name no writer makes is hashed, so none brings a colon into an id.
+    """
+    slot = _slot_of(path)
+    if not _JOURNAL_NAME.fullmatch(journal):
+        journal = "sha256-" + hashlib.sha256(json.dumps(journal).encode()).hexdigest()[:32]
+    line = f"{journal}:{seq}" if slot is None else f"slot{slot}:{journal}:{seq}"
+    return f"journal:{container_id[:12]}:{line}"
+
+
 def _slot_of(path: str) -> int | None:
     middle = path.removeprefix(f"{MCP_SLOTS}/").removesuffix("/events.jsonl")
     return int(middle) if middle.isdigit() else None
@@ -750,7 +904,7 @@ def _json(raw: str | bytes | None) -> Any:
     if not raw:
         return None
     try:
-        value = json.loads(raw)
+        value = load_guest_json(raw)
     except ValueError:
         return None
     return value if isinstance(value, dict) else None

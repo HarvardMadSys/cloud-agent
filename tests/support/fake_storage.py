@@ -18,6 +18,14 @@ from tests.support.owners import (
 )
 from tests.support.storage import AllCapabilities, EmptyAttachments, EmptySkillLibrary, NoAccounts
 
+from cloud_agent.domain.conversation_refusals import (
+    ClientRequestConflict,
+    ConversationChanged,
+    ConversationNotFound,
+    SandboxContextLost,
+    SessionArchived,
+    TurnAlreadyWaiting,
+)
 from cloud_agent.domain.execution import JobStreamState
 from cloud_agent.domain.pending_messages import SettleOutcome
 from cloud_agent.domain.thread_stats import summarize_thread
@@ -112,7 +120,11 @@ class FakeGoalWakeups:
         return row["id"]
 
     async def claim_wakeups(
-        self, *, limit: int = 1, thread_id: str | None = None
+        self,
+        *,
+        limit: int = 1,
+        thread_id: str | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> list[dict[str, Any]]:
         """Nothing is consumed here; the decision's own tests own that path."""
         return []
@@ -420,12 +432,16 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         row = await self.get_mcp_connection(connection_id=connection_id, user_id=user_id)
         if row is None or row["deleted_at"] is not None:
             return False
+        launch = row["launch_spec"]
         row.update(
             deleted_at=datetime.now(UTC),
             status="disabled",
             access_token_ciphertext=None,
             refresh_token_ciphertext=None,
             client_secret_ciphertext=None,
+            launch_spec=launch
+            and {key: value for key, value in launch.items() if key != "env_secrets"},
+            auth_config={k: v for k, v in (row["auth_config"] or {}).items() if k != "hint"},
             expires_at=None,
             authorization_epoch=row["authorization_epoch"] + 1,
             credential_version=row["credential_version"] + 1,
@@ -567,6 +583,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     # -- owner surface --
     async def create_job(self, **kwargs: Any) -> dict[str, Any]:
         kwargs.pop("attachments", None)
+        kwargs.pop("max_queued_turns_per_user", None)
         # Admission writes every turn with its connection; a fixture written
         # straight to the store is the same kind of turn.
         kwargs.setdefault("model_connection_id", CONNECTION_ID)
@@ -632,7 +649,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     async def replayed_submission(
         self, *, user_id: str, client_request_id: str, fingerprint: str | None
     ) -> dict[str, Any] | None:
-        """The job this owner's key already made, a conflict, or ``None``.
+        """The job this owner's key already made, or ``None``; a conflict is raised.
 
         The routes ask this before their mutable checks, so a fake that did
         not answer it would send every resend down an ``AttributeError``
@@ -644,7 +661,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             if job.get("client_request_id") != client_request_id:
                 continue
             if job.get("client_request_fingerprint") != fingerprint:
-                return {"error": "client_request_conflict"}
+                raise ClientRequestConflict
             return self._read(job)
         return None
 
@@ -684,7 +701,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             # by the caller: the real one asks it under the thread lock, and a
             # fake that answered from a caller-side read would pass while the
             # window it exists to close stayed open.
-            return {"error": "yielded"}
+            raise TurnAlreadyWaiting
         parent = max(
             (job for job in self.jobs.values() if job["thread_id"] == requested["thread_id"]),
             key=lambda job: job["turn_no"],
@@ -881,7 +898,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         for row in self.pending.values():
             if row["user_id"] == user_id and row["client_request_id"] == client_request_id:
                 if row["client_request_fingerprint"] != fingerprint:
-                    return {"error": "client_request_conflict"}
+                    raise ClientRequestConflict
                 return {"message": dict(row)}
         return None
 
@@ -903,10 +920,11 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         skills: list[dict[str, Any]] | None = None,
         attachments: list[dict[str, Any]] | None = None,
         model_connection_id: str | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> dict[str, Any]:
         turns = self._thread_turns(thread_id)
         if not turns or turns[-1]["user_id"] != user_id:
-            return {"error": "not_found"}
+            raise ConversationNotFound(thread_id)
         if client_request_id is not None:
             made = await self.replayed_submission(
                 user_id=user_id,
@@ -914,7 +932,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 fingerprint=client_request_fingerprint,
             )
             if made is not None:
-                return made if made.get("error") else {"job_id": made["id"]}
+                return {"job_id": made["id"]}
             waiting = await self.replayed_message(
                 user_id=user_id,
                 client_request_id=client_request_id,
@@ -923,7 +941,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             if waiting is not None:
                 return waiting
         if thread_id in self.archived_threads:
-            return {"error": "session_archived"}
+            raise SessionArchived
         if require_idle:
             sandbox = turns[-1].get("thread_sandbox") or {}
             if (
@@ -932,7 +950,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 or self._waiting(thread_id)
                 or sandbox.get("workspace_publication_state") != "published"
             ):
-                return {"error": "conversation_changed"}
+                raise ConversationChanged
             made = await self.insert_follow_up(
                 parent_job_id=expected_latest_job_id,
                 user_id=user_id,
@@ -948,9 +966,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 client_request_fingerprint=client_request_fingerprint,
             )
             if made is None:
-                return {"error": "conversation_changed"}
-            if made.get("error") is not None:
-                return made
+                raise ConversationChanged
             self.queue_paused.pop(thread_id, None)
             self.queue_settled[thread_id] = expected_latest_job_id
             return {"job_id": made["id"]}
@@ -988,7 +1004,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             "messages": [dict(row) for row in self._waiting(thread_id)],
         }
 
-    async def settle_queue(self, *, thread_id: str, prepared: Any = None) -> SettleOutcome:
+    async def settle_queue(
+        self, *, thread_id: str, prepared: Any = None, max_queued_turns_per_user: int = 0
+    ) -> SettleOutcome:
         """Mirrors the store's settlement, sending through ``insert_follow_up``."""
         turns = self._thread_turns(thread_id)
         if not turns or self._thread_live(thread_id):
@@ -1015,28 +1033,27 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         if prepared.error is not None:
             head.update(state="held", last_error=prepared.error, revision=head["revision"] + 1)
             return SettleOutcome()
-        job = await self.insert_follow_up(
-            parent_job_id=latest["id"],
-            user_id=head["user_id"],
-            prompt=head["prompt"],
-            model=prepared.model,
-            model_connection_id=prepared.model_connection_id,
-            reasoning_effort=prepared.reasoning_effort,
-            reset_reasoning_effort=prepared.reset_reasoning_effort,
-            skills=prepared.skills,
-            attachments=prepared.attachments,
-            yield_to_queued=True,
-            client_request_id=head["client_request_id"],
-            client_request_fingerprint=head["client_request_fingerprint"],
-        )
-        if job is None or job.get("error"):
-            if job is not None and job.get("error") == "sandbox_context_lost":
-                head.update(
-                    state="held",
-                    last_error="This chat's retained sandbox has an indeterminate or lost "
-                    "context and cannot safely accept another message.",
-                    revision=head["revision"] + 1,
-                )
+        try:
+            job = await self.insert_follow_up(
+                parent_job_id=latest["id"],
+                user_id=head["user_id"],
+                prompt=head["prompt"],
+                model=prepared.model,
+                model_connection_id=prepared.model_connection_id,
+                reasoning_effort=prepared.reasoning_effort,
+                reset_reasoning_effort=prepared.reset_reasoning_effort,
+                skills=prepared.skills,
+                attachments=prepared.attachments,
+                yield_to_queued=True,
+                client_request_id=head["client_request_id"],
+                client_request_fingerprint=head["client_request_fingerprint"],
+            )
+        except SandboxContextLost as exc:
+            head.update(state="held", last_error=str(exc), revision=head["revision"] + 1)
+            return SettleOutcome()
+        except (SessionArchived, TurnAlreadyWaiting):
+            return SettleOutcome()
+        if job is None:
             return SettleOutcome()
         del self.pending[head["id"]]
         return SettleOutcome(job=job, message_id=head["id"])
@@ -1766,6 +1783,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         host_credential_hash: str,
         claim_attestation: dict[str, Any] | None = None,
         expected_deployment_sha: str | None = None,
+        max_running_turns_per_user: int = 0,
+        running_turn_exceptions: bool = False,
     ) -> dict[str, Any] | None:
         queued = [
             job

@@ -298,7 +298,8 @@ export function createFixture() {
       });
     else if (api === '/v1/agent/insights')
       json(res, { avatar: null, focus_areas: [], suggestions: [] });
-    else if (api === '/v1/agent/queue-status') json(res, { stalled: null });
+    else if (api === '/v1/agent/queue-status')
+      json(res, { stalled: null, at_running_turn_cap: false });
     else if (api === '/admin/agent/queue-status')
       json(res, { alarm: '', queue: {}, checked_at: new Date().toISOString() });
     else if (api === '/v1/agent/skills') json(res, { skills: [] });

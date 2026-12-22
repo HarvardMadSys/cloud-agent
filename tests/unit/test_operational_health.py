@@ -13,8 +13,15 @@ import httpx
 import pytest
 
 from cloud_agent.deployment import operational_health as health
+from cloud_agent.tokens import ENV_SIGNING_SECRET
 
 _PUBLIC = "93.184.216.34"
+
+
+@pytest.fixture(autouse=True)
+def _signing_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set, unless a test is about its absence."""
+    monkeypatch.setenv(ENV_SIGNING_SECRET, "a-signing-key-only-this-test-uses")
 
 
 def _resolving(monkeypatch: pytest.MonkeyPatch, *answers: str) -> list[str]:
@@ -95,6 +102,46 @@ def test_a_credential_only_in_the_environment_is_named(monkeypatch):
         "sandbox_manager_credential_missing": 1,
         "sandbox_manager_credential_in_environment": 1,
     }
+
+
+def test_an_empty_signing_key_stops_execution_too(monkeypatch):
+    """Every host's claim is refused without it, whatever the sandbox manager credential is."""
+    monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "configured")
+    monkeypatch.delenv(ENV_SIGNING_SECRET)
+    missing = health.execution_configuration()
+    assert missing == {"control_signing_key_missing": 1, "control_signing_key_in_environment": 0}
+    assert health.queue_alarm({"queued": 0, "unavailable": 0, "running": 1, **missing}) == (
+        "execution_unconfigured"
+    )
+    # Cleared in Admin while the environment still has the value once imported.
+    monkeypatch.setenv(ENV_SIGNING_SECRET, "in-the-environment")
+    saved = {health.ENV_SANDBOX_MANAGER_TOKEN: "saved"}
+    monkeypatch.setattr(health, "setting_env", lambda name, default=None: saved.get(name, ""))
+    monkeypatch.setattr(health, "signing_key_configured", lambda: False)
+    assert health.execution_configuration() == {
+        "control_signing_key_missing": 1,
+        "control_signing_key_in_environment": 1,
+    }
+
+
+async def test_startup_names_the_empty_signing_key_and_where_to_save_it(monkeypatch, caplog):
+    monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "configured")
+    monkeypatch.delenv(ENV_SIGNING_SECRET)
+
+    async def stop(_):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(health, "asyncio", SimpleNamespace(sleep=stop, timeout=asyncio.timeout))
+    with pytest.raises(asyncio.CancelledError):
+        await health.monitor_queue(SimpleNamespace())
+
+    (record,) = caplog.records
+    assert record.levelname == "ERROR"
+    assert record.getMessage() == (
+        "execution_unconfigured: no agent turn can start: the host and worker signing key is "
+        "empty; save it in Admin > Settings (Host and worker signing key)"
+    )
+    assert record.control_signing_key_missing == 1
 
 
 async def test_monitor_reports_unconfigured_execution_at_once_then_alerts(monkeypatch, caplog):

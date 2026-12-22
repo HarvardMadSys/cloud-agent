@@ -28,6 +28,7 @@ from tests.support.agent_jobs import (
 from tests.support.db import due_stop, heartbeat_one, waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
 
+from cloud_agent.domain.conversation_refusals import SandboxContextLost, SelectedSessionForking
 from cloud_agent.mcp.registry import binding_from_row
 from cloud_agent.schemas import WorkerEventRequest
 from cloud_agent.storage.assembly import Storage
@@ -666,9 +667,10 @@ async def test_native_fork_finalizes_two_concurrent_members_in_one_sandbox(
     assert (
         await job_store.conversation_queries.list_sessions(user_id=job["user_id"], archived=True)
     )["sessions"][0]["delete_block_reason"] == "fork_in_progress"
-    assert await job_store.conversation_commands.delete_sessions(
-        thread_ids=[job["thread_id"]], user_id=job["user_id"]
-    ) == {"error": "fork_in_progress"}
+    with pytest.raises(SelectedSessionForking):
+        await job_store.conversation_commands.delete_sessions(
+            thread_ids=[job["thread_id"]], user_id=job["user_id"]
+        )
     await job_store.conversation_commands.set_thread_archived(
         job_id=job["id"], user_id=job["user_id"], archived=False
     )
@@ -3534,12 +3536,10 @@ async def test_invalid_context_before_admission_marks_chat_and_queued_turns_lost
     queued = await job_store.conversation_queries.get_job(child["id"])
     assert queued["state"] == "failed"
     assert "lost the retained sandbox context" in queued["detail"]
-    assert await append_follow_up(
-        job_pool,
-        parent_job_id=child["id"],
-        user_id=job["user_id"],
-        prompt="still must not be accepted",
-    ) == {"error": "sandbox_context_lost"}
+    with pytest.raises(SandboxContextLost):
+        await append_follow_up(
+            job_pool, parent_job_id=child["id"], user_id=job["user_id"], prompt="must be refused"
+        )
 
 
 async def test_failed_admitted_turn_fails_queued_follow_up(

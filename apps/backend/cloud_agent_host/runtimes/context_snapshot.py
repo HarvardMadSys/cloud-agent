@@ -21,6 +21,7 @@ stored events, never whole content.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -60,7 +61,7 @@ CATEGORIES: tuple[str, ...] = (
 def _count(value: Any) -> int | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if value != value or value < 0:
+    if value < 0 or (isinstance(value, float) and not math.isfinite(value)):
         return None
     return int(value)
 

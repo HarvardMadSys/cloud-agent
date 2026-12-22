@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
@@ -16,6 +17,8 @@ from tests.support.agent_jobs import (
 from tests.support.db import due_stop, heartbeat_one
 from tests.support.follow_ups import append_follow_up
 from tests.support.session_forks import run_turn as _run_turn
+
+from cloud_agent.domain.conversation_refusals import SandboxContextLost
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -311,9 +314,11 @@ async def test_a_follow_up_to_a_finished_turn_without_its_sandbox_is_refused(
         )
     assert members == (1 if has_group else 0)
 
-    follow_up = await append_follow_up(
-        job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="and then this"
-    )
+    follow_up = None
+    with nullcontext() if has_group else pytest.raises(SandboxContextLost):
+        follow_up = await append_follow_up(
+            job_pool, parent_job_id=parent["id"], user_id="user-1", prompt="and then this"
+        )
 
     latest = await job_store.conversation_queries.latest_turn(thread_id=parent["thread_id"])
     assert latest is not None
@@ -321,7 +326,6 @@ async def test_a_follow_up_to_a_finished_turn_without_its_sandbox_is_refused(
         assert follow_up is not None and follow_up.get("id") == latest["id"], follow_up
         assert (latest["parent_job_id"], latest["state"]) == (parent["id"], "queued")
     else:
-        assert follow_up == {"error": "sandbox_context_lost"}
         assert (latest["id"], latest["state"]) == (parent["id"], "succeeded")
 
 

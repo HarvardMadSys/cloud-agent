@@ -7,15 +7,24 @@
 // pauses while this view is shown, so the two never write to the page's one
 // scroller at the same time.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MutableRefObject,
+} from 'react';
 
 import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
+import type { TodoSection } from './planSections';
 import {
   atListEnd,
   clampedToEnd,
   leftListEnd,
   newStepCount,
   NO_NEWS,
+  sectionAnchor,
   shownAnchor,
   stepsArrived,
   stepsSeen,
@@ -41,14 +50,20 @@ function scrollerOf(section: HTMLElement): HTMLElement | null {
   return null;
 }
 
+/** The list's step rows and the headers of its to-do sections, in order. */
 interface Rows {
   all: readonly HTMLElement[];
   selected?: HTMLElement;
 }
 
+/** What a place names: a step's key, or a to-do section's for its header. */
+function placeKey(row: HTMLElement): string {
+  return row.dataset.stepKey ?? row.dataset.sectionKey ?? '';
+}
+
 function rowsOf(section: HTMLElement | null, selectedKey: string | null): Rows {
   if (!section) return { all: [] };
-  const all = [...section.querySelectorAll<HTMLElement>('[data-step-key]')];
+  const all = [...section.querySelectorAll<HTMLElement>('[data-step-key], [data-section-key]')];
   return { all, selected: all.find((row) => row.dataset.stepKey === selectedKey) };
 }
 
@@ -71,6 +86,26 @@ function dockOf(scroller: HTMLElement): HTMLElement | null {
 }
 
 /** The rows' places on screen, read before a change so it can be answered after it. */
+/** Where rows show: from the list's sticky header down to the composer. */
+function viewOf(section: HTMLElement, scroller: HTMLElement): { edge: number; foot: number } {
+  const dock = dockOf(scroller);
+  const foot = dock ? dock.getBoundingClientRect().top : scroller.getBoundingClientRect().bottom;
+  return { edge: headerBottom(section, scroller), foot };
+}
+
+/**
+ * What stays in place when a click on `target` opens or folds something in the
+ * list: what opens, from its top, or the button that folds it. A section's
+ * header is held by `holdSection`, and the list's own header does not scroll.
+ */
+function toggledBy(target: Element): HTMLElement | null {
+  const button = target.closest<HTMLElement>('[aria-expanded]');
+  if (!button || button.closest('[data-section-key], [data-trajectory-header]')) return null;
+  const opens = button.getAttribute('aria-expanded') === 'false';
+  const content = document.getElementById(button.getAttribute('aria-controls') ?? '');
+  return opens && content ? content : button;
+}
+
 interface Places {
   top: RowPlace | null;
   selected: RowPlace | null;
@@ -78,7 +113,7 @@ interface Places {
 
 function placesOf({ all: rows, selected }: Rows, edge: number): Places {
   const place = (row: HTMLElement | undefined): RowPlace | null =>
-    row ? { key: row.dataset.stepKey ?? '', offset: row.getBoundingClientRect().top - edge } : null;
+    row ? { key: placeKey(row), offset: row.getBoundingClientRect().top - edge } : null;
   return {
     top: place(
       rows[topRowIndex(rows.length, (at) => rows[at].getBoundingClientRect().bottom, edge)],
@@ -104,6 +139,19 @@ function follows(following: boolean, was: Drawn, now: Drawn, seen: ListEnd | nul
   return following || starts;
 }
 
+/** The place to hold when the list changed: the top one, or where its row went. */
+function topAnchor(
+  { all }: Rows,
+  top: RowPlace | null,
+  steps: readonly TrajectoryStep[],
+  shown: readonly TrajectoryStep[],
+  sectionOf: ReadonlyMap<string, TodoSection>,
+): RowPlace | null {
+  const drawn = new Set(all.map(placeKey));
+  const place = sectionAnchor(top, drawn, sectionOf);
+  return place && drawn.has(place.key) ? place : shownAnchor(place, steps, shown);
+}
+
 export interface TrajectoryScroll {
   /** For the section that holds the list and its sticky header. */
   sectionRef: (node: HTMLElement | null) => void;
@@ -113,6 +161,13 @@ export interface TrajectoryScroll {
   goToEnd: () => void;
   /** Bring a row or a turn's header into view, for the page rather than by the reader. */
   bringIntoView: (node: HTMLElement) => void;
+  /**
+   * Keep a section's header where it is on screen, or bring it to the nearest
+   * edge, through the fold about to be drawn.
+   */
+  holdSection: (sectionKey: string) => void;
+  /** Whether a row or a section's header shows between the list's header and the composer. */
+  isInView: (key: string) => boolean;
   /** The height the composer covers at the foot of the view. */
   dockHeight: number;
 }
@@ -120,6 +175,7 @@ export interface TrajectoryScroll {
 export function useTrajectoryScroll({
   steps,
   shown,
+  reached,
   listed,
   narrowed,
   selectedKey,
@@ -127,11 +183,15 @@ export function useTrajectoryScroll({
   loading,
   source,
   opensElsewhere,
+  sectionOf,
+  topKey,
 }: {
   /** Every step, in order. */
   steps: readonly TrajectoryStep[];
-  /** The steps with a row in the list. */
+  /** The steps with a row in the list: none folded into a section. */
   shown: readonly TrajectoryStep[];
+  /** The same, with those folded into a section, whose header counts them. */
+  reached: readonly TrajectoryStep[];
   /** The steps the search and the filter keep, without the rows shown as their context. */
   listed: readonly TrajectoryStep[];
   /** A search or a filter is on. */
@@ -145,6 +205,10 @@ export function useTrajectoryScroll({
   source: string;
   /** The page opened for a run or a linked step, which a live list must not scroll past. */
   opensElsewhere: boolean;
+  /** The to-do section of each step in one. */
+  sectionOf: ReadonlyMap<string, TodoSection>;
+  /** Told which row or section is at the top of the view. */
+  topKey: MutableRefObject<string | null>;
 }): TrajectoryScroll {
   const [section, sectionRef] = useState<HTMLElement | null>(null);
   const [newSteps, setNewSteps] = useState(0);
@@ -167,12 +231,16 @@ export function useTrajectoryScroll({
   const news = useRef<StepNews>(NO_NEWS);
   /** The sources whose list was read whole: from then on, a step that joins it is news. */
   const read = useRef(new Set<string>());
+  /** The section header to keep in place through a fold, and whether the end was followed. */
+  const pinned = useRef<{ place: RowPlace; following: boolean } | null>(null);
   /** The scroll event to come is of a write made here, or of a list that got shorter. */
   const wrote = useRef(false);
   const clamped = useRef(false);
+  /** What to keep in place through the change of height a click on a toggle is about to make. */
+  const toggled = useRef<{ node: HTMLElement; offset: number; at: number } | null>(null);
   const gestureAt = useRef(Number.NEGATIVE_INFINITY);
-  const latestShown = useRef(shown);
-  latestShown.current = shown;
+  const latestReached = useRef(reached);
+  latestReached.current = reached;
 
   const scrollTo = useCallback((scroller: HTMLElement, top: number) => {
     const from = scroller.scrollTop;
@@ -190,16 +258,20 @@ export function useTrajectoryScroll({
   }, []);
 
   /** Record where the list now stands. At its end, no step it shows is new any more. */
-  const look = useCallback((node: HTMLElement, scroller: HTMLElement) => {
-    const end = endOf(scroller);
-    seen.current = end;
-    // A search without a match says nothing about where the reader was.
-    if (rows.current.all.length === 0) return;
-    places.current = placesOf(rows.current, headerBottom(node, scroller));
-    if (!atListEnd(end)) return;
-    news.current = stepsSeen(news.current, latestShown.current);
-    setNewSteps(0);
-  }, []);
+  const look = useCallback(
+    (node: HTMLElement, scroller: HTMLElement) => {
+      const end = endOf(scroller);
+      seen.current = end;
+      // A search without a match says nothing about where the reader was.
+      if (rows.current.all.length === 0) return;
+      places.current = placesOf(rows.current, headerBottom(node, scroller));
+      topKey.current = places.current.top?.key ?? null;
+      if (!atListEnd(end)) return;
+      news.current = stepsSeen(news.current, latestReached.current);
+      setNewSteps(0);
+    },
+    [topKey],
+  );
 
   /** Go to the end if the list still follows it: something else may have scrolled away. */
   const keepEnd = useCallback(
@@ -213,7 +285,7 @@ export function useTrajectoryScroll({
 
   const restore = useCallback(
     (node: HTMLElement, scroller: HTMLElement, place: RowPlace | null) => {
-      const row = place && rows.current.all.find((item) => item.dataset.stepKey === place.key);
+      const row = place && rows.current.all.find((item) => placeKey(item) === place.key);
       if (!row || !place) return;
       const moved = row.getBoundingClientRect().top - headerBottom(node, scroller) - place.offset;
       if (Math.abs(moved) >= 1) scrollTo(scroller, scroller.scrollTop + moved);
@@ -243,6 +315,42 @@ export function useTrajectoryScroll({
       following.current &&= atListEnd(endOf(scroller));
     },
     [restore],
+  );
+
+  /**
+   * Hold `top`, or after a section opened or folded, its header; the end is
+   * then followed on only while the list still reaches it.
+   */
+  const hold = useCallback(
+    (node: HTMLElement, scroller: HTMLElement, top: RowPlace | null) => {
+      const pin = pinned.current;
+      restore(node, scroller, pin?.place ?? top);
+      if (!pin) return;
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      following.current = pin.following && atListEnd({ top: scroller.scrollTop, max });
+    },
+    [restore],
+  );
+
+  /**
+   * After a click opened or folded something inside a row or a card: hold it
+   * where it was, and follow the end on only while the list still reaches it.
+   * Whether there was such a click.
+   */
+  const holdToggled = useCallback(
+    (node: HTMLElement, scroller: HTMLElement): boolean => {
+      const held = toggled.current;
+      toggled.current = null;
+      if (!held?.node.isConnected) return false;
+      if (performance.now() - held.at >= GESTURE_WINDOW_MS) return false;
+      const moved =
+        held.node.getBoundingClientRect().top - headerBottom(node, scroller) - held.offset;
+      if (Math.abs(moved) >= 1) scrollTo(scroller, scroller.scrollTop + moved);
+      following.current &&= atListEnd(endOf(scroller));
+      placed.current = true;
+      return true;
+    },
+    [scrollTo],
   );
 
   /** The steps changed. A list's first read is not news, nor is turning to one agent's. */
@@ -275,8 +383,10 @@ export function useTrajectoryScroll({
     if (following.current && !(cleared && hadRows)) keepEnd(scroller);
     else if (cleared) restoreCleared(section, scroller, selectedKey);
     else if (placed.current) {
-      restore(section, scroller, shownAnchor(places.current.top, steps, shown));
+      const { top } = places.current;
+      hold(section, scroller, topAnchor(rows.current, top, steps, shown, sectionOf));
     }
+    pinned.current = null;
     setNewSteps(newStepCount(news.current, listed));
     look(section, scroller);
   }, [
@@ -289,7 +399,9 @@ export function useTrajectoryScroll({
     loading,
     source,
     selectedKey,
+    sectionOf,
     arrive,
+    hold,
     keepEnd,
     look,
     noteMoved,
@@ -307,13 +419,13 @@ export function useTrajectoryScroll({
       setDockHeight(dock?.offsetHeight ?? 0);
       if (scroller.clientHeight === 0) return;
       noteMoved(scroller);
-      if (following.current) keepEnd(scroller);
+      if (!holdToggled(section, scroller) && following.current) keepEnd(scroller);
       look(section, scroller);
     });
     observer.observe(scroller);
     for (const node of [scroller.firstElementChild, dock]) if (node) observer.observe(node);
     return () => observer.disconnect();
-  }, [section, keepEnd, look, noteMoved]);
+  }, [section, holdToggled, keepEnd, look, noteMoved]);
 
   useEffect(() => {
     const scroller = section && scrollerOf(section);
@@ -335,6 +447,12 @@ export function useTrajectoryScroll({
       else if (following.current && leftListEnd(seen.current, now)) following.current = false;
       look(section, scroller);
     };
+    const onClick = (event: MouseEvent) => {
+      const node = event.target instanceof Element ? toggledBy(event.target) : null;
+      if (!node) return;
+      const offset = node.getBoundingClientRect().top - headerBottom(section, scroller);
+      toggled.current = { node, offset, at: performance.now() };
+    };
     const onPointerDown = (event: PointerEvent) => {
       // A press on the scrollbar lands on the scroller itself.
       if (event.target === scroller) noteGesture();
@@ -351,6 +469,7 @@ export function useTrajectoryScroll({
     scroller.addEventListener('touchmove', noteGesture, passive);
     scroller.addEventListener('pointerdown', onPointerDown);
     scroller.addEventListener('keydown', onKeyDown);
+    section.addEventListener('click', onClick);
     return () => {
       scroller.removeEventListener('scroll', onScroll);
       scroller.removeEventListener('wheel', noteGesture);
@@ -358,6 +477,7 @@ export function useTrajectoryScroll({
       scroller.removeEventListener('touchmove', noteGesture);
       scroller.removeEventListener('pointerdown', onPointerDown);
       scroller.removeEventListener('keydown', onKeyDown);
+      section.removeEventListener('click', onClick);
     };
   }, [section, look, noteMoved]);
 
@@ -381,5 +501,33 @@ export function useTrajectoryScroll({
     [section],
   );
 
-  return { sectionRef, newSteps, goToEnd, bringIntoView, dockHeight };
+  const holdSection = useCallback(
+    (sectionKey: string) => {
+      const scroller = section && scrollerOf(section);
+      const row = rows.current.all.find((item) => placeKey(item) === sectionKey);
+      if (!section || !scroller || !row) return;
+      const { edge, foot } = viewOf(section, scroller);
+      const limit = foot - row.offsetHeight;
+      const top = Math.max(edge, Math.min(row.getBoundingClientRect().top, limit));
+      const place = { key: sectionKey, offset: top - edge };
+      pinned.current = { place, following: following.current };
+      following.current = false;
+      placed.current = true;
+    },
+    [section],
+  );
+
+  const isInView = useCallback(
+    (key: string) => {
+      const scroller = section && scrollerOf(section);
+      const row = rows.current.all.find((item) => placeKey(item) === key);
+      if (!section || !scroller || !row) return row !== undefined;
+      const { edge, foot } = viewOf(section, scroller);
+      const { top, bottom } = row.getBoundingClientRect();
+      return bottom > edge && top < foot;
+    },
+    [section],
+  );
+
+  return { sectionRef, newSteps, goToEnd, bringIntoView, holdSection, isInView, dockHeight };
 }

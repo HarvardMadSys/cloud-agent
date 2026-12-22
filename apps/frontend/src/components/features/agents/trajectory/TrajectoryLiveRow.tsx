@@ -42,6 +42,21 @@ export function runningStepKey(
   return same ? last.key : null;
 }
 
+/**
+ * The step in progress and from when its time counts, when it is the last of
+ * the `shown` steps and has a row (`drawn`): in a folded section it has none.
+ */
+export function runningRow(
+  status: LiveStatus | null,
+  live: TrajectoryLive | undefined,
+  shown: readonly TrajectoryStep[],
+  drawn: readonly TrajectoryStep[],
+): { key: string; startedAt?: string } | null {
+  const last = shown.at(-1);
+  const key = last === drawn.at(-1) ? runningStepKey(status, live?.job.id, last) : null;
+  return status && key !== null ? { key, startedAt: status.startedAt } : null;
+}
+
 /** Marks what is going on now. */
 export function RunningDot() {
   return (

@@ -9,12 +9,15 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
+from cloud_agent_host.logging_utils import get_logger
 
 if TYPE_CHECKING:
     import subprocess
     from collections.abc import Iterator
 
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
+
+logger = get_logger(__name__)
 
 ENVIRONMENT_UIDS = (30000, 30001, 30002)
 #: The identity each script phase runs as. An update script amends the
@@ -96,6 +99,10 @@ _WAIT_S = 30
 #: The least time between the starts of two guest waits, so waits that keep
 #: ending at once, failing or not, cost at most an exec a second.
 _RETRY_S = 1.0
+#: How often an abandoned phase is reaped, and how long its exec may take to
+#: end after each.
+_ABANDON_TRIES = 3
+_ABANDON_WAIT_S = 2.0
 #: A receipt: the exit status, then the count of bytes the script wrote.
 _RECEIPT = re.compile(rb"(-?[0-9]{1,10}) ([0-9]{1,19})")
 
@@ -420,6 +427,26 @@ class EnvironmentProcess(SandboxProcess):
         A guest wait still running ends with them: it runs as the same identity.
         """
         kill_identity(self.backend, self.uid)
+
+    def abandon(self) -> None:
+        """Stop this phase for a caller that is raising an error; never raises one itself.
+
+        The attached exec ends once nothing of the phase runs, so its exit
+        says the reap found all of it. One made before Docker had started the
+        helper finds nothing, and is made again. What is left after that is
+        the client, which is stopped so that nothing here waits on it.
+        """
+        for _ in range(_ABANDON_TRIES):
+            try:
+                self.kill()
+            except Exception:
+                logger.warning("environment_process_abandon_failed", exc_info=True)
+            waited_to = time.monotonic() + _ABANDON_WAIT_S
+            while time.monotonic() < waited_to:
+                if self.process.poll() is not None:
+                    return
+                time.sleep(0.05)
+        self.process.abandon()
 
     def stderr_text(self) -> str:
         """Return helper errors after foreground failure."""

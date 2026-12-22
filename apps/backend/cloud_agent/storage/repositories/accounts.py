@@ -246,6 +246,13 @@ def _audit_details(record_: AccountRecord, edit: AdmissionEdit, version: int) ->
     }
 
 
+def _cap_in_words(max_running_turns: int | None) -> int | str:
+    """An account's own cap on running turns as the audit trail records it."""
+    if max_running_turns is None:
+        return "default"
+    return max_running_turns or "no limit"
+
+
 async def _insert_identity(
     conn: Any, account_id: str, kind: str, value: str, normalized: str, *, verified_by: str | None
 ) -> None:
@@ -759,6 +766,57 @@ class PostgresLocalAccountRepository(
             )
             return await read_account(conn, account_id)
 
+    async def set_running_turns_cap(
+        self,
+        *,
+        account_id: str,
+        max_running_turns: int | None,
+        expected_version: int,
+        actor_id: str,
+        actor_account_id: str | None,
+        admin_ip: str,
+    ) -> AccountRecord:
+        """Give the account a cap on running turns of its own, or take it away (``None``).
+
+        A deleted account keeps its cap in case it is resumed; an erased one
+        keeps nothing, so it is refused.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            current = await _lock_target_and_actor(conn, account_id, actor_account_id)
+            if current.version != expected_version:
+                raise AccountVersionConflict(current.version)
+            if current.erased_at is not None:
+                raise AccountTransitionRefused("An erased account runs nothing to limit.")
+            await conn.execute(
+                "UPDATE agent_local_accounts SET max_running_turns = $2, "
+                "version = version + 1, updated_at = NOW() WHERE id = $1",
+                account_id,
+                max_running_turns,
+            )
+            await write_audit(
+                conn,
+                action="agent.local_account.set_running_turns",
+                actor_id=actor_id,
+                admin_ip=admin_ip,
+                account_id=account_id,
+                details={
+                    "from": {"running_turns": _cap_in_words(current.max_running_turns)},
+                    "to": {"running_turns": _cap_in_words(max_running_turns)},
+                    "version": current.version + 1,
+                },
+            )
+            return await read_account(conn, account_id)
+
+    async def running_turn_exceptions_exist(self) -> bool:
+        """Whether any account has a cap on running turns of its own."""
+        async with self._pool.acquire() as conn:
+            return bool(
+                await conn.fetchval(
+                    "SELECT EXISTS (SELECT 1 FROM agent_local_accounts "
+                    "WHERE max_running_turns IS NOT NULL)"
+                )
+            )
+
     async def delete_own_account(
         self, *, account_id: str, expected_version: int, admin_ip: str
     ) -> AccountRecord:
@@ -868,7 +926,7 @@ class PostgresLocalAccountRepository(
             "UPDATE agent_local_accounts SET erased_at = coalesce(erased_at, NOW()), "
             "user_name = NULL, admin_note = NULL, suspension_message = NULL, "
             "tos_accepted_at = NULL, locale = NULL, locale_chosen_at = NULL, "
-            "last_login_at = NULL, "
+            "last_login_at = NULL, max_running_turns = NULL, "
             "version = version + 1, updated_at = NOW() WHERE id = $1",
             account_id,
         )

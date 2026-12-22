@@ -19,15 +19,11 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from cloud_agent.schemas.capacity_protocol import CAPACITY_HISTORY_RETENTION_S
-
 
 class HostCapacityRepository(Protocol):
     """Port: what each machine is actually doing -- CPU, memory, containers."""
 
-    async def prune_capacity_history(
-        self, *, older_than_seconds: float = CAPACITY_HISTORY_RETENTION_S, limit: int = 2000
-    ) -> int:
+    async def prune_capacity_history(self, *, older_than_seconds: float, limit: int = 2000) -> int:
         """Delete one bounded batch of history older than the retention window.
 
         Bounded because this runs beside the reaper and the maintenance loops on the

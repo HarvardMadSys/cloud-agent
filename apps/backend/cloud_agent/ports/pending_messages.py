@@ -38,14 +38,15 @@ class PendingMessageRepository(Protocol):
         skills: list[dict[str, Any]] | None = None,
         attachments: list[dict[str, Any]] | None = None,
         model_connection_id: str | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> dict[str, Any]:
         """Put one message at the end of the owner's thread's queue.
 
         Answers ``{"message": row}``; ``{"job_id": id}`` for an idle-only turn
-        or when this key already made a turn; or ``{"error": ...}`` —
-        ``not_found``, ``session_archived``,
-        ``client_request_conflict``, ``attachments_unavailable`` or
-        ``conversation_changed``.
+        or when this key already made a turn. Raises, having written nothing,
+        ``ConversationNotFound``, ``SessionArchived``, ``ClientRequestConflict``,
+        ``AttachmentsUnavailable``, or for an idle-only action
+        ``ConversationChanged`` or ``SandboxContextLost``.
 
         An idle-only action locks its membership, then its sandbox group after
         the thread lock. It requires the expected newest turn, no live turn,
@@ -59,13 +60,21 @@ class PendingMessageRepository(Protocol):
         seen, so older waiting messages go first and this one follows them.
         Normal submissions also lock their membership then group before writing
         the queue, if present, so they cannot race an idle-only group's check.
+
+        Raises ``QueuedTurnLimitReached``, having written nothing, when the
+        message would become a turn now and the owner already has
+        ``max_queued_turns_per_user`` queued turns (0: no limit). A message
+        behind a live turn or another message is accepted and waits.
         """
         ...
 
     async def replayed_message(
         self, *, user_id: str, client_request_id: str, fingerprint: str | None
     ) -> dict[str, Any] | None:
-        """The pending message an owner's key already made, a conflict, or ``None``."""
+        """The pending message an owner's key already made, or ``None``.
+
+        Raises ``ClientRequestConflict`` when the key named another submission.
+        """
         ...
 
     async def queue_state(self, *, thread_id: str, user_id: str) -> dict[str, Any] | None:
@@ -85,9 +94,9 @@ class PendingMessageRepository(Protocol):
 
         ``changes`` holds only what the caller set: ``prompt``, ``skill_ids``,
         ``attachment_ids``, ``model``, ``reasoning_effort`` and ``state``
-        (``held`` or ``queued``). Answers ``{"message": row}`` or ``{"error":
-        ...}`` — ``not_found``, ``revision_conflict`` or ``not_editable`` with
-        the ``current`` row, or ``attachments_unavailable``.
+        (``held`` or ``queued``). Answers ``{"message": row}``. Raises, having
+        changed nothing, ``PendingMessageNotFound``, ``PendingMessageChanged``,
+        ``PendingMessageHandedOver`` or ``AttachmentsUnavailable``.
         """
         ...
 
@@ -97,15 +106,16 @@ class PendingMessageRepository(Protocol):
         """Remove a message at the revision read; its uploads return to staged.
 
         The uploads are released by the foreign key, in this statement: they go
-        back to being ordinary staged uploads, as if never attached.
+        back to being ordinary staged uploads, as if never attached. Raises what
+        :meth:`edit_message` does, except for uploads.
         """
         ...
 
     async def resume_queue(self, *, thread_id: str, user_id: str) -> dict[str, Any]:
         """Clear the owner's pause so the queue may move again.
 
-        Answers ``{"queue_paused_reason": None}``, or ``{"error": "not_found"}``
-        / ``{"error": "session_archived"}``.
+        Answers ``{"queue_paused_reason": None}``. Raises
+        ``ConversationNotFound`` or ``SessionArchived``.
         """
         ...
 
@@ -120,15 +130,16 @@ class PendingMessageRepository(Protocol):
 
         - nothing is live: this is an ordinary send, so a paused queue
           continues and ``{"idle": True}`` asks the caller to settle it;
-        - its newest turn is being stopped: ``{"error": "not_running"}``;
+        - its newest turn is being stopped: ``SendNowNotRunning`` is raised;
         - a turn is live, running or still waiting for a host: the message
           becomes ``sending``, tied to that turn, and ``{"message", "job_id",
           "attempt_id"}`` names what to hand it to. ``attempt_id`` is ``None``
           until a host has the turn.
 
-        Other refusals read like an edit's — ``not_found``, and
-        ``revision_conflict`` or ``not_editable`` with ``current`` — plus
-        ``has_attachments`` and ``session_archived``.
+        The other refusals, raised with nothing changed, are an edit's, plus
+        ``PendingMessageHeld``, ``SendNowHasAttachments``, ``SessionArchived``,
+        and ``SendNowModelMismatch`` when the message chose a model or source
+        other than the live turn's (it stays queued for its own turn).
         """
         ...
 
@@ -183,7 +194,11 @@ class PendingMessageRepository(Protocol):
         ...
 
     async def settle_queue(
-        self, *, thread_id: str, prepared: PreparedHead | None = None
+        self,
+        *,
+        thread_id: str,
+        prepared: PreparedHead | None = None,
+        max_queued_turns_per_user: int = 0,
     ) -> SettleOutcome:
         """Act on the newest turn's ending, and send the first message if it may go.
 
@@ -194,15 +209,25 @@ class PendingMessageRepository(Protocol):
         Otherwise the first message becomes the next turn — but only with a
         ``prepared`` check made for exactly that message and that turn; without
         one the outcome names the message and the turn to check.
+
+        While the owner has ``max_queued_turns_per_user`` queued turns (0: no
+        limit) the first message stays ``queued``, exactly as it was, and the
+        outcome says ``over_limit``. The periodic sweep tries it again.
         """
         ...
 
-    async def threads_to_settle(self, *, limit: int = 50, after: str | None = None) -> list[str]:
+    async def threads_to_settle(
+        self, *, limit: int = 50, after: str | None = None, max_queued_turns_per_user: int = 0
+    ) -> list[str]:
         """Threads whose queue a settlement could move or pause right now.
 
         For the periodic sweep: a turn that ended without the finish route —
         the reaper's verdict, a control plane restarted mid-request — still
         gets its queue acted on. In thread order, from past ``after`` when
         given, so a sweep can page through them all.
+
+        A thread that has only a message to send is left out while its owner
+        has ``max_queued_turns_per_user`` queued turns (0: no limit): the
+        settlement would leave it as it is.
         """
         ...

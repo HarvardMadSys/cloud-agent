@@ -153,6 +153,7 @@ _DECLARED: tuple[AuditAction, ...] = (
             "delete",
             "resume",
             "annotate",
+            "set_running_turns",
             "erase",
             "transfer_team",
             "setup_admin",

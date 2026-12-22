@@ -48,6 +48,10 @@ AdminAction = Literal[
 MAX_PURPOSE_CHARS = 2000
 MAX_REASON_CHARS = 2000
 
+#: The highest cap on one account's running turns, as the
+#: ``turns.max_running_per_user`` setting's.
+MAX_RUNNING_TURNS = 10_000
+
 #: Actions that give Agent use or administration, refused while an earlier
 #: revocation's cleanup is still open.
 ACCESS_GRANTING_ACTIONS = frozenset({"approve", "grant_admin"})
@@ -126,6 +130,10 @@ class AccountRecord:
     #: ``<issuer> <subject>`` of the identity provider account it is linked to,
     #: if any (``domain.sign_in_provider``).
     provider_key: str | None = None
+    #: This account's own cap on running turns, which replaces the
+    #: deployment's: ``None`` when it has none and the deployment's applies,
+    #: ``0`` for no limit (``storage/_sql/turn_caps.py``).
+    max_running_turns: int | None = None
 
     @property
     def label(self) -> str:
@@ -397,6 +405,7 @@ __all__ = [
     "ACCESS_GRANTING_ACTIONS",
     "MAX_PURPOSE_CHARS",
     "MAX_REASON_CHARS",
+    "MAX_RUNNING_TURNS",
     "UNDONE_BY_ADMIN_LIST",
     "AccountNotFound",
     "AccountRecord",

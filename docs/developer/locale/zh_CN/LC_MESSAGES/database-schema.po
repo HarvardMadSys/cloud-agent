@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-21 23:31+0000\n"
+"POT-Creation-Date: 2026-12-22 01:08+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -620,11 +620,14 @@ msgstr ""
 msgid ""
 "One account: its status, administrator flag, locale, how many wrong "
 "verification codes it has entered in its life "
-"(`0155_email_code_failures`), and the `version` its edits bump. Deletion "
-"marks it `deleted`, and erasure scrubs it to a tombstone."
+"(`0155_email_code_failures`), its own cap on running turns "
+"(`max_running_turns`, `0165_account_running_turns`: `NULL` follows the "
+"deployment's setting, `0` is no limit), and the `version` its edits bump."
+" Deletion marks it `deleted`, and erasure scrubs it to a tombstone."
 msgstr ""
-"一个账号：状态、管理员标志、语言区域、它一生中输错验证码的次数（`0155_email_code_failures`），以及每次编辑都会递增的 "
-"`version`。删除会把它标为 `deleted`，彻底清除则把它抹成一条墓碑记录。"
+"一个账号：状态、管理员标志、语言区域、它一生中输错验证码的次数（`0155_email_code_failures`）、它自己的同时运行轮次上限（`max_running_turns`，`0165_account_running_turns`：`NULL`"
+" 跟随部署的设置，`0` 表示不限制），以及每次编辑都会递增的 `version`。删除会把它标为 "
+"`deleted`，彻底清除则把它抹成一条墓碑记录。"
 
 #: ../developer/database-schema.md
 msgid "`baseline/accounts.py`"
@@ -918,9 +921,8 @@ msgid ""
 "conversation's archive and delete take it along."
 msgstr ""
 "某个所有者的一个对话：仓库（临时工作区没有仓库）、标题、execution profile "
-"和环境绑定，归档、置顶和删除的时间戳，目标和待发送消息队列的状态，以及最近一次活动的时间，两个部分索引按对话列表的顺序收录它。"
-"侧聊记下它旁边的那个对话（`side_chat_of`，在 `0160_side_chat_threads.py` "
-"中加入）；所有者的列表不列出侧聊，那个对话归档或删除时，侧聊也随之归档或删除。"
+"和环境绑定，归档、置顶和删除的时间戳，目标和待发送消息队列的状态，以及最近一次活动的时间，两个部分索引按对话列表的顺序收录它。侧聊记下它旁边的那个对话（`side_chat_of`，在"
+" `0160_side_chat_threads.py` 中加入）；所有者的列表不列出侧聊，那个对话归档或删除时，侧聊也随之归档或删除。"
 
 #: ../developer/database-schema.md
 msgid "`baseline/conversations.py`"
@@ -1781,12 +1783,13 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid ""
 "One MCP server an owner connected: its address or launch command, "
-"transport, kind of authorization, encrypted tokens, health, and the "
-"revisions every relay decision is checked against. Disconnecting erases "
-"the tokens and marks it deleted."
+"transport, kind of authorization, encrypted tokens, a program's encrypted"
+" keys (`env_secrets` in `launch_spec`), health, and the revisions every "
+"relay decision is checked against. Disconnecting erases the tokens and "
+"keys and marks it deleted."
 msgstr ""
-"所有者连接的一个 MCP "
-"服务器：地址或启动命令、传输方式、授权类型、加密的令牌、健康状态，以及中继的每个决定都要对照检查的版本号。断开连接会抹掉令牌，并把它标为已删除。"
+"所有者连接的一个 MCP 服务器：地址或启动命令、传输方式、授权类型、加密的令牌、程序的加密密钥（`launch_spec` 中的 "
+"`env_secrets`）、健康状态，以及中继的每个决定都要对照检查的版本号。断开连接会抹掉令牌和密钥，并把它标为已删除。"
 
 #: ../developer/database-schema.md
 msgid "`agent_mcp_oauth_flows`"
@@ -1796,9 +1799,10 @@ msgstr ""
 msgid ""
 "One OAuth sign-in for a connection, valid for 15 minutes and keyed by the"
 " hash of its `state`, with the encrypted PKCE verifier and client secret."
+" Disconnecting the connection, or changing what it reaches, deletes it."
 msgstr ""
 "某个连接的一次 OAuth 登录，有效期 15 分钟，以其 `state` 的哈希为键，并保存加密的 PKCE verifier 和 client"
-" secret。"
+" secret。断开该连接，或更改它所访问的目标，都会删除这一行。"
 
 #: ../developer/database-schema.md
 msgid "`agent_mcp_capabilities`"
@@ -2016,7 +2020,9 @@ msgid ""
 "what the administrator says about each listed model in the composer "
 "(`model_notes`, added in `0159_provided_model_notes.py`). The key never "
 "reaches a sandbox."
-msgstr "部署提供的模型的一个连接：部署自己的端点和密钥，每个获准使用的所有者都可以通过模型中继使用其中的模型；还有管理员在输入框中对每个列出的模型所写的说明（`model_notes`，在 `0159_provided_model_notes.py` 中添加）。密钥永远不会进入沙箱。"
+msgstr ""
+"部署提供的模型的一个连接：部署自己的端点和密钥，每个获准使用的所有者都可以通过模型中继使用其中的模型；还有管理员在输入框中对每个列出的模型所写的说明（`model_notes`，在"
+" `0159_provided_model_notes.py` 中添加）。密钥永远不会进入沙箱。"
 
 #: ../developer/database-schema.md
 msgid "`agent_operator_connection_residencies`"
@@ -2039,8 +2045,9 @@ msgid ""
 "in tokens (`context_length`, added in `0162_provided_model_context.py`). "
 "A model without prices has its use recorded in tokens only."
 msgstr ""
-"名字里有 limit，但并不限制任何东西：它保存服务商为部署提供的连接中某个模型列出的内容，即每百万 token 的价格和以 token 计的上下文大小"
-"（`context_length`，在 `0162_provided_model_context.py` 中添加）。没有价格的模型，用量只按 token 数记录。"
+"名字里有 limit，但并不限制任何东西：它保存服务商为部署提供的连接中某个模型列出的内容，即每百万 token 的价格和以 token "
+"计的上下文大小（`context_length`，在 `0162_provided_model_context.py` "
+"中添加）。没有价格的模型，用量只按 token 数记录。"
 
 #: ../developer/database-schema.md
 msgid "`agent_operator_model_usage`"
@@ -2067,8 +2074,20 @@ msgid "`agent_memories`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid "One memory of up to 240 characters that an agent or the owner saved, or that was imported from the notes an agent's CLI keeps in a chat's sandbox, for one repository or for all the owner's projects. An imported memory is `pending`, given to no task, until the owner approves it (since `0161_pending_native_memories.py`); at most 30 wait per repository. A scope keeps 30 active: past that, the least recently used imported memory is archived, or else the least recently used one an agent saved, and archived memories are deleted after 90 days."
-msgstr "agent 或所有者保存的一条记忆，或从 agent 的 CLI 在对话沙箱中保存的笔记导入的一条记忆，最多 240 个字符，作用于某个仓库，或所有者的全部项目。导入的记忆处于 `pending` 状态，在所有者批准之前不会交给任何任务（自 `0161_pending_native_memories.py` 起）；每个仓库最多 30 条等待批准。每个作用范围最多保留 30 条活跃记忆：超出时，归档导入的记忆中最久未用的一条，没有导入的记忆时则归档 agent 保存的记忆中最久未用的一条，归档的记忆 90 天后删除。"
+msgid ""
+"One memory of up to 240 characters that an agent or the owner saved, or "
+"that was imported from the notes an agent's CLI keeps in a chat's "
+"sandbox, for one repository or for all the owner's projects. An imported "
+"memory is `pending`, given to no task, until the owner approves it (since"
+" `0161_pending_native_memories.py`); at most 30 wait per repository. A "
+"scope keeps 30 active: past that, the least recently used imported memory"
+" is archived, or else the least recently used one an agent saved, and "
+"archived memories are deleted after 90 days."
+msgstr ""
+"agent 或所有者保存的一条记忆，或从 agent 的 CLI 在对话沙箱中保存的笔记导入的一条记忆，最多 240 "
+"个字符，作用于某个仓库，或所有者的全部项目。导入的记忆处于 `pending` 状态，在所有者批准之前不会交给任何任务（自 "
+"`0161_pending_native_memories.py` 起）；每个仓库最多 30 条等待批准。每个作用范围最多保留 30 "
+"条活跃记忆：超出时，归档导入的记忆中最久未用的一条，没有导入的记忆时则归档 agent 保存的记忆中最久未用的一条，归档的记忆 90 天后删除。"
 
 #: ../developer/database-schema.md
 msgid "`agent_memory_settings`"
@@ -2157,7 +2176,9 @@ msgid ""
 "outcome and reason, naming everything as it was at the time. Append-only."
 " The kind of actor is derived from who did it; a named admin token's is "
 "`named_token`, since `0163_admin_tokens.py`."
-msgstr "一次管理操作或账号操作：谁做的、对什么做的、结果和原因，所有名称都按当时的样子记录。只允许追加。操作者类型由操作者推导；自 `0163_admin_tokens.py` 起，具名管理令牌的类型是 `named_token`。"
+msgstr ""
+"一次管理操作或账号操作：谁做的、对什么做的、结果和原因，所有名称都按当时的样子记录。只允许追加。操作者类型由操作者推导；自 "
+"`0163_admin_tokens.py` 起，具名管理令牌的类型是 `named_token`。"
 
 #: ../developer/database-schema.md
 msgid "`agent_admin_audit_outcomes`"
@@ -2191,7 +2212,10 @@ msgid ""
 "kept, with an 8-byte fingerprint of the key that hash was made with, so a"
 " token made before `AGENT_LOCAL_SESSION_SECRET` was rotated is listed as "
 "ended. Revoked and expired tokens stay."
-msgstr "一个供调用管理 API 的自动化程序使用的具名管理令牌：它的名称、用途、所有者、范围和到期时间，谁创建和撤销了它，以及最近一次使用的时间和来源。只保存其密钥的带密钥哈希，以及生成该哈希所用密钥的 8 字节指纹，因此在 `AGENT_LOCAL_SESSION_SECRET` 轮换之前创建的令牌会被列为已结束。已撤销和已过期的令牌保留。"
+msgstr ""
+"一个供调用管理 API "
+"的自动化程序使用的具名管理令牌：它的名称、用途、所有者、范围和到期时间，谁创建和撤销了它，以及最近一次使用的时间和来源。只保存其密钥的带密钥哈希，以及生成该哈希所用密钥的"
+" 8 字节指纹，因此在 `AGENT_LOCAL_SESSION_SECRET` 轮换之前创建的令牌会被列为已结束。已撤销和已过期的令牌保留。"
 
 #: ../developer/database-schema.md
 msgid "`0163_admin_tokens.py`"
@@ -2236,11 +2260,11 @@ msgid ""
 "cursor starts again from a new snapshot."
 msgstr "变化游标能够续读的最小事务 id；更旧的游标要从一份新快照重新开始。"
 
-#: ../developer/database-schema.md:496
+#: ../developer/database-schema.md:497
 msgid "Operation profiling"
 msgstr "操作性能剖析"
 
-#: ../developer/database-schema.md:498
+#: ../developer/database-schema.md:499
 msgid ""
 "Profiling is off unless an administrator starts a run ([Shared operation "
 "profiling](code-structure.md#shared-operation-profiling)). A run selects "
@@ -2297,11 +2321,11 @@ msgid ""
 "count never scans the records."
 msgstr "某次运行在 64 个分片之一中的记录数，由触发器维护，计数时无需扫描记录本身。"
 
-#: ../developer/database-schema.md:513
+#: ../developer/database-schema.md:514
 msgid "Change the schema"
 msgstr "修改 schema"
 
-#: ../developer/database-schema.md:515
+#: ../developer/database-schema.md:516
 msgid ""
 "Add a revision to `apps/backend/migrations/versions/`, named "
 "`NNNN_<what_it_does>.py` with the next unused number, whose "
@@ -2315,14 +2339,14 @@ msgstr ""
 "head。不要修改基线或它的各个部分：已经运行过它们的数据库不会再运行一次。迁移链只有一个 "
 "head，编号也不重复（`tests/unit/test_migration_hygiene.py`）。"
 
-#: ../developer/database-schema.md:520
+#: ../developer/database-schema.md:521
 msgid ""
 "Write the SQL out with `op.execute`, and give the revision a docstring "
 "that records the design: what it adds and why, what it refuses, and what "
 "it does to existing rows."
 msgstr "用 `op.execute` 写出 SQL，并给修订写一段记录设计的 docstring：添加了什么、为什么添加，拒绝什么，以及对已有的行做了什么。"
 
-#: ../developer/database-schema.md:523
+#: ../developer/database-schema.md:524
 msgid ""
 "Make the database refuse the rows its readers cannot handle: a CHECK for "
 "a vocabulary, a composite foreign key for a pair that must belong "
@@ -2332,7 +2356,7 @@ msgstr ""
 "让数据库拒绝读取方处理不了的行：取值范围用 CHECK，必须属于同一对象的一对列用复合外键，每行都有的值用 `NOT "
 "NULL`。只靠存储代码维护的规则，只要漏掉一次检查，就会出现一行没有任何代码能读懂的数据。"
 
-#: ../developer/database-schema.md:527
+#: ../developer/database-schema.md:528
 msgid ""
 "Keep the migration compatible with the control plane it upgrades under. "
 "`deploy/control-plane/deploy.sh` migrates before it replaces the API, so "
@@ -2351,7 +2375,7 @@ msgstr ""
 "`CREATE INDEX CONCURRENTLY`，先删掉上次中断留下的残余，并对每个索引使用 `IF "
 "EXISTS`，这样再次运行迁移就能把它完成。"
 
-#: ../developer/database-schema.md:537
+#: ../developer/database-schema.md:538
 msgid ""
 "Name a new table's owner column `user_id`, so erasure finds its rows. "
 "Give the table a reader and a row on this page, and remove a dropped "
@@ -2364,7 +2388,7 @@ msgstr ""
 "Python 代码读取，或者本页没有列出某张表及创建它的文件，`tests/unit/test_migration_hygiene.py` "
 "都会失败。"
 
-#: ../developer/database-schema.md:542
+#: ../developer/database-schema.md:543
 msgid ""
 "Record the change in the [upgrade notes](upgrade-notes.md), and run `make"
 " test-db-local` ([Database tests](development.md#database-tests))."

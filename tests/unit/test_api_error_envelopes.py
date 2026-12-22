@@ -27,9 +27,11 @@ from cloud_agent.api import (
 )
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, verify_admin_access
+from cloud_agent.api.errors import as_http_exception
 from cloud_agent.api.hosts import authenticate_host
 from cloud_agent.api.workspace_errors import _sandbox_manager_http_error
 from cloud_agent.application.model_sign_in import SignInLimitReached
+from cloud_agent.domain import conversation_refusals as refusals
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
 _NO_JOBS = {"detail": "Agent jobs are not configured for this deployment."}
@@ -51,22 +53,20 @@ def _envelope(error_type: str, message: str) -> dict[str, Any]:
     ("refusal", "status", "error_type", "message"),
     [
         (
-            lambda: turns._message_refused({"error": "conversation_changed"}),
+            lambda: as_http_exception(refusals.ConversationChanged()),
             409,
             "conversation_changed",
             "A chat sharing this workspace changed or is still busy. Wait for all chats' "
             "messages to finish, then refresh and try again.",
         ),
         (
-            lambda: turns._message_refused({"error": "attachments_unavailable"}),
+            lambda: as_http_exception(refusals.AttachmentsUnavailable()),
             400,
             "invalid_attachment_selection",
             "One or more uploads are no longer available. Attach them again.",
         ),
         (
-            lambda: turns._message_refused(
-                {"error": "attachments_unavailable", "message": "One upload expired."}
-            ),
+            lambda: as_http_exception(refusals.AttachmentsUnavailable("One upload expired.")),
             400,
             "invalid_attachment_selection",
             "One upload expired.",
@@ -78,21 +78,21 @@ def _envelope(error_type: str, message: str) -> dict[str, Any]:
             "Could not reach the agent's questions. Try again.",
         ),
         (
-            lambda: turns._send_now_refused({"error": "not_running"}),
+            lambda: as_http_exception(refusals.SendNowNotRunning()),
             409,
             "not_running",
             "The turn has not started, or is stopping; the message stays in line and goes "
             "when it can.",
         ),
         (
-            lambda: turns._send_now_refused({"error": "model_mismatch"}),
+            lambda: as_http_exception(refusals.SendNowModelMismatch()),
             409,
             "send_now_model_mismatch",
             "This message chose a different model or source than the running turn; it stays "
             "in line and runs as its own turn on that choice.",
         ),
         (
-            lambda: turns._send_now_refused({"error": "has_attachments"}),
+            lambda: as_http_exception(refusals.SendNowHasAttachments()),
             409,
             "send_now_has_attachments",
             "A message with uploads starts a turn of its own; it cannot join the running one.",

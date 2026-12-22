@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import pathlib
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -21,6 +22,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from guest_serializer import run_serializer
 from guest_window_counters import run_chooser
 
+from cloud_agent_host.observe.guest_observer import GuestObserverCursor
 from cloud_agent_host.observe.member_resources import (
     EXIT_COUNTER_CPU,
     EXIT_COUNTER_IO,
@@ -33,6 +35,7 @@ from cloud_agent_host.observe.member_resources import (
     WINDOW_PSS_COMPLETE,
     WINDOW_READING_COMPLETE,
     WINDOW_STORAGE_IO,
+    CheckpointSchedule,
     MemberWindowReducer,
     ThreadExit,
     ThreadReading,
@@ -42,6 +45,7 @@ from cloud_agent_host.observe.member_resources import (
     parse_window_sample,
     parse_window_samples,
 )
+from cloud_agent_host.observe.member_window_census import MemberWindow
 
 MEASUREMENT = "00000000-0000-4000-8000-000000000001"
 BOOT = "b0b1e2d3-0000-0000-0000-000000000000"
@@ -953,6 +957,63 @@ class TestTheRunningAccumulator:
         assert window.consume(first.encode(), boot_id=BOOT, upto_offset=len(first)) == 1
 
         assert window.offset == len(first)
+
+    def test_a_slice_that_cannot_be_folded_is_skipped_once_and_reported(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Reading it again would fail again, so the window goes on past it and says so."""
+        window = self.accumulator()
+        census = MemberWindow(
+            handle=SimpleNamespace(measurement_id=self.MEAS),  # type: ignore[arg-type]
+            sampler=None,  # type: ignore[arg-type]
+            accumulator=window,
+            checkpoints=CheckpointSchedule(interval_s=15.0),
+            journal_offset=0,
+        )
+        cursor = GuestObserverCursor(uid=11001, offset=0, guest_boot_id=BOOT, available=True)
+        journal = (self.record(0, cpu_ns=1_000_000_000, offset_seconds=1) + "\n").encode()
+        offsets: list[int] = []
+
+        def read(_spec: object, scoped: GuestObserverCursor) -> tuple[bytes, int]:
+            offsets.append(scoped.offset)
+            return journal[scoped.offset :], len(journal)
+
+        def broken(_payload: bytes) -> list[ThreadExit]:
+            raise RuntimeError("cannot fold")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(window._exits, "consume", broken)
+            assert census.consume_journal(read, None, cursor) == 0
+        assert "shared_member_window_slice_skipped" in [
+            getattr(record, "event", None) for record in caplog.records
+        ]
+        skipped = len(journal)
+        assert (census.journal_offset, window.offset) == (skipped, skipped)
+
+        journal += (self.record(1, cpu_ns=2_000_000_000, offset_seconds=2) + "\n").encode()
+        assert census.consume_journal(read, None, cursor) == 1
+        assert offsets == [0, skipped]
+        snapshot = window.snapshot(state="collecting", duration_ms=30_000, report_seq=1)
+        # The slice may have held exits, so the total cannot be complete.
+        assert snapshot["cpu"]["status"] == "partial"
+
+    def test_a_read_that_fails_is_tried_again_from_the_same_offset(self) -> None:
+        """Bytes the host never saw are not skipped."""
+        census = MemberWindow(
+            handle=SimpleNamespace(measurement_id=self.MEAS),  # type: ignore[arg-type]
+            sampler=None,  # type: ignore[arg-type]
+            accumulator=self.accumulator(),
+            checkpoints=CheckpointSchedule(interval_s=15.0),
+            journal_offset=7,
+        )
+        cursor = GuestObserverCursor(uid=11001, offset=0, guest_boot_id=BOOT, available=True)
+
+        def failing(_spec: object, _cursor: GuestObserverCursor) -> tuple[bytes, int]:
+            raise OSError("no answer")
+
+        with pytest.raises(OSError, match="no answer"):
+            census.consume_journal(failing, None, cursor)
+        assert census.journal_offset == 7
 
     def test_the_checkpoint_is_what_the_final_report_will_carry(self) -> None:
         """Both read the same state, so a crash loses only the unreached tail."""
