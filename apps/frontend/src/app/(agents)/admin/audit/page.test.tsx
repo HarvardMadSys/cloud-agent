@@ -140,6 +140,9 @@ afterEach(() => {
   cleanup();
 });
 
+/** Each record's row group: its row, and the details the row opens under it. */
+const records = () => screen.getAllByRole('rowgroup').slice(1);
+
 describe('admin Audit log', () => {
   it('requires an explicit admin permission before reading anything', () => {
     auth.access = { allowed: true, permissions: ['agent.use'] };
@@ -169,8 +172,16 @@ describe('admin Audit log', () => {
     expect(
       await screen.findByText('Set Turn time limit to 2 h for all servers (was 1 h)'),
     ).toBeInTheDocument();
-    const rows = screen.getAllByRole('listitem');
+    expect(screen.getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
+      'By',
+      'What',
+      'Result',
+      'When',
+    ]);
+    const rows = records();
     expect(within(rows[0]).getByText('You')).toBeInTheDocument();
+    // Plain success is said quietly; only another result takes a dot.
+    expect(within(rows[0]).getByText('Done')).toBeInTheDocument();
     expect(within(rows[0]).getByText('2 min ago')).toBeInTheDocument();
     // The name recorded with the row and the end of the id, which tells apart
     // accounts made together; the full id is in the name's card.
@@ -260,7 +271,7 @@ describe('admin Audit log', () => {
     );
     render(<AdminAuditLogPage />);
     const row = await screen.findByRole('button', { name: /Paused new work on gpu-node-a/ });
-    const item = screen.getByRole('listitem');
+    const [item] = records();
     expect(item).toHaveTextContent(/^Admin token · deploy-bot · owned by/);
     // The owner is named as every admin page names an account, with its card.
     const owner = await within(item).findByRole('link', { name: 'ada@example.edu' });
@@ -289,7 +300,7 @@ describe('admin Audit log', () => {
     );
     render(<AdminAuditLogPage />);
     await screen.findByRole('button', { name: /Paused new work on gpu-node-a/ });
-    const item = screen.getByRole('listitem');
+    const [item] = records();
     expect(within(item).getByText('deploy-bot')).toBeInTheDocument();
     expect(within(item).getByText('ada')).toBeInTheDocument();
     expect(within(item).getByText('…EG598F')).toBeInTheDocument();
@@ -309,7 +320,7 @@ describe('admin Audit log', () => {
     );
     render(<AdminAuditLogPage />);
     const row = await screen.findByRole('button', { name: /Paused new work on gpu-node-a/ });
-    const item = screen.getByRole('listitem');
+    const [item] = records();
     expect(within(item).getByText('Shared recovery token')).toBeInTheDocument();
     expect(within(item).getByText('No person attached')).toBeInTheDocument();
 
@@ -326,7 +337,7 @@ describe('admin Audit log', () => {
       render(<AdminAuditLogPage />);
       const row = await screen.findByRole('button', { name: /Paused new work on rtx6000b/ });
       const hover = /^Oct 7, 2026, 9:00:00\sAM EDT\nOct 7, 2026, 1:00:00\sPM UTC$/;
-      expect(within(row).getByText('Oct 7')).toHaveAttribute('title', expect.stringMatching(hover));
+      expect(screen.getByText('Oct 7')).toHaveAttribute('title', expect.stringMatching(hover));
 
       fireEvent.click(row);
 
@@ -646,7 +657,7 @@ describe('admin Audit log', () => {
       ]),
     );
     render(<AdminAuditLogPage />);
-    const rows = await screen.findAllByRole('listitem');
+    const rows = (await screen.findAllByRole('rowgroup')).slice(1);
 
     expect(rows[0]).toHaveTextContent('Stale: still in progress, no update for 21 h');
     expect(within(rows[0]).getByText('Stale')).toHaveAttribute(
@@ -675,7 +686,7 @@ describe('admin Audit log', () => {
     render(<AdminAuditLogPage />);
     fireEvent.click(await screen.findByRole('button', { name: /Set Turn time limit/ }));
 
-    const table = screen.getByRole('table');
+    const table = within(records()[0]).getByRole('table');
     expect(
       within(table)
         .getAllByRole('columnheader')
@@ -708,16 +719,16 @@ describe('admin Audit log', () => {
       ]),
     );
     render(<AdminAuditLogPage />);
-    const rows = await screen.findAllByRole('listitem');
+    const rows = (await screen.findAllByRole('rowgroup')).slice(1);
 
     // The actor's name is a control of its own, beside the row's.
-    fireEvent.click(within(rows[0]).getByRole('button', { name: /ago$/ }));
+    fireEvent.click(within(rows[0]).getByRole('button', { name: /^Paused new work/ }));
     expect(within(rows[0]).getByRole('link', { name: 'Show only this actor' })).toHaveAttribute(
       'href',
       '/admin/audit?actor=admin%3Au-me',
     );
 
-    fireEvent.click(within(rows[1]).getByRole('button', { name: /ago$/ }));
+    fireEvent.click(within(rows[1]).getByRole('button', { name: /asbx_1/ }));
     expect(within(rows[1]).getByRole('link', { name: 'Show only this actor' })).toHaveAttribute(
       'href',
       '/admin/audit?actors=all&actor=sandbox-deletion-worker',

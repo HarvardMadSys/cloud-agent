@@ -40,7 +40,7 @@ export function WriterLoss({ onDenied, refreshKey }: { onDenied: () => void; ref
     .join(', ');
   return (
     <p
-      className="mt-3 text-xs text-amber-700 dark:text-amber-400"
+      className="text-xs leading-5 text-status-warning"
       title={`${breakdown}. Counted by the server process that answered this page, not across every replica.`}
     >
       {number(lost)} sample{lost === 1 ? ' was' : 's were'} lost on this server before they could be

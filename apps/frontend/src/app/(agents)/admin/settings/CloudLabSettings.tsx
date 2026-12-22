@@ -13,11 +13,13 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { providerSettingsSection } from '../hosts/ComputeCredentials';
 import { parseStringList } from '../hosts/compute-ui';
+import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { SettingsSection } from '../SettingsSection';
 import { accessDenied, RetryAlert } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
 import { changedRows, type ReviewField } from './reviewRows';
+import { FieldRow, NOTICE_MUTED, SETTING_GROUP, SETTINGS_VIEW } from './settingRows';
 
 /** The defaults in the order the card shows them, as the review names them. */
 const FIELDS: ReviewField<CloudLabDefaults>[] = [
@@ -33,9 +35,7 @@ const FIELDS: ReviewField<CloudLabDefaults>[] = [
 function AccessDenied() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
-      <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-        Admin access required
-      </h1>
+      <h1 className="text-sm font-semibold text-foreground">Admin access required</h1>
       <p className="text-sm text-secondary">CloudLab settings are visible to admins only.</p>
     </div>
   );
@@ -167,10 +167,12 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
 
   const changes = draft && saved ? changedRows(FIELDS, saved, draft) : [];
   const inputClass = 'ui-input min-h-11 w-full';
+  // What a changed field still has saved, by the label the review names it with.
+  const was = (label: string) => changes.find((row) => row.label === label)?.current;
 
   return (
     <>
-      <div id={providerSettingsSection('cloudlab')} className="mt-6 scroll-mt-6">
+      <div id={providerSettingsSection('cloudlab')} className={`${SETTING_GROUP} scroll-mt-6`}>
         <CardHeading
           editing={editing}
           canEdit={draft !== null}
@@ -184,11 +186,9 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
             );
           }}
         >
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">
-            CloudLab defaults
-          </h2>
+          <h2 className={SECTION_HEADING}>CloudLab defaults</h2>
         </CardHeading>
-        <p className="mt-1 text-sm text-secondary">
+        <p className={`pt-2 ${FINE_PRINT}`}>
           Set up CloudLab once for every new CloudLab server: its project, template, node types and
           SSH user. Add server uses these and does not ask for them again; only the initial duration
           can change per server.
@@ -196,18 +196,18 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
       </div>
       {error && <RetryAlert onRetry={draft ? undefined : () => void load()}>{error}</RetryAlert>}
       {notice && (
-        <p role="status" className="mt-6 text-sm text-gray-600 dark:text-gray-300">
+        <p role="status" className={NOTICE_MUTED}>
           {notice}
         </p>
       )}
       {loading && (
-        <p role="status" className="mt-8 text-sm text-gray-500 dark:text-gray-400">
+        <p role="status" className={NOTICE_MUTED}>
           Loading CloudLab settings…
         </p>
       )}
       {draft && (
         <form
-          className="mt-8 space-y-8"
+          className="mt-5"
           onSubmit={(event) => {
             event.preventDefault();
             prepare();
@@ -216,131 +216,131 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
           {/* Read-only until Edit: the fields show the saved defaults. */}
           <fieldset
             disabled={busy || !editing}
-            className={`space-y-8 ${editing ? '' : 'ui-settings-view'}`}
+            className={`space-y-6 ${editing ? '' : SETTINGS_VIEW}`}
           >
             <SettingsSection
               title="Allocation defaults"
               description="Choose the project, initial lifetime, and preferred hardware for new CloudLab servers."
+              className=""
             >
-              <section className="ui-card space-y-4 p-5">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="space-y-2 text-sm">
-                    <span className="font-medium">CloudLab project</span>
-                    <input
-                      id="cloudlab-setting-project"
-                      aria-label="CloudLab project"
-                      className={inputClass}
-                      maxLength={128}
-                      value={draft.project}
-                      onChange={(event) => updateDraft({ project: event.target.value })}
-                    />
-                    <span className="block text-xs text-secondary">
-                      Project that will own new experiments.
-                    </span>
-                  </label>
-                  <label className="space-y-2 text-sm">
-                    <span className="font-medium">Initial duration (hours)</span>
-                    <input
-                      id="cloudlab-setting-duration"
-                      aria-label="Initial duration (hours)"
-                      className={inputClass}
-                      type="number"
-                      min={1}
-                      max={168}
-                      step={1}
-                      required
-                      value={draft.duration}
-                      onChange={(event) => updateDraft({ duration: Number(event.target.value) })}
-                    />
-                  </label>
-                </div>
-                <label className="block space-y-2 text-sm">
-                  <span className="font-medium">Preferred node types (top to bottom)</span>
-                  <textarea
-                    aria-label="Preferred node types (top to bottom)"
-                    className={`${inputClass} font-mono`}
-                    rows={6}
-                    spellCheck={false}
-                    value={nodeTypes}
-                    onChange={(event) => {
-                      setNodeTypes(event.target.value);
-                      updateDraft({ node_types: parseStringList(event.target.value) });
-                    }}
-                  />
-                  <span className="block text-xs text-secondary">
+              <FieldRow
+                label="CloudLab project"
+                hint="Project that will own new experiments."
+                was={was('CloudLab project')}
+              >
+                <input
+                  id="cloudlab-setting-project"
+                  aria-label="CloudLab project"
+                  className={inputClass}
+                  maxLength={128}
+                  value={draft.project}
+                  onChange={(event) => updateDraft({ project: event.target.value })}
+                />
+              </FieldRow>
+              <FieldRow label="Initial duration (hours)" was={was('Initial duration (hours)')}>
+                <input
+                  id="cloudlab-setting-duration"
+                  aria-label="Initial duration (hours)"
+                  className={inputClass}
+                  type="number"
+                  min={1}
+                  max={168}
+                  step={1}
+                  required
+                  value={draft.duration}
+                  onChange={(event) => updateDraft({ duration: Number(event.target.value) })}
+                />
+              </FieldRow>
+              <FieldRow
+                label="Preferred node types (top to bottom)"
+                was={was('Preferred node types (top to bottom)')}
+                hint={
+                  <>
                     New allocations try each type from top to bottom. Put one type per line, or
                     separate with commas. The curated defaults favor newer general-purpose types
                     with more than 20 nodes in total. Leave blank to use the profile&apos;s
                     hardware.
-                  </span>
-                </label>
-              </section>
+                  </>
+                }
+              >
+                <textarea
+                  aria-label="Preferred node types (top to bottom)"
+                  className={`${inputClass} font-mono`}
+                  rows={6}
+                  spellCheck={false}
+                  value={nodeTypes}
+                  onChange={(event) => {
+                    setNodeTypes(event.target.value);
+                    updateDraft({ node_types: parseStringList(event.target.value) });
+                  }}
+                />
+              </FieldRow>
             </SettingsSection>
 
             <SettingsSection
               title="Machine template and access"
               description="Customize the machine template, and the user new servers are signed in as with the SSH key in Settings → Compute."
+              className=""
             >
-              <section className="ui-card space-y-4 p-5">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="space-y-2 text-sm">
-                    <span className="font-medium">Template project</span>
-                    <input
-                      id="cloudlab-setting-profile_project"
-                      aria-label="Template project"
-                      className={inputClass}
-                      maxLength={128}
-                      value={draft.profile_project}
-                      onChange={(event) => updateDraft({ profile_project: event.target.value })}
-                    />
-                    <span className="block text-xs text-secondary">
-                      Project that publishes the CloudLab profile.
-                    </span>
-                  </label>
-                  <label className="space-y-2 text-sm">
-                    <span className="font-medium">Template name</span>
-                    <input
-                      id="cloudlab-setting-profile_name"
-                      aria-label="Template name"
-                      className={inputClass}
-                      maxLength={128}
-                      value={draft.profile_name}
-                      onChange={(event) => updateDraft({ profile_name: event.target.value })}
-                    />
-                    <span className="block text-xs text-secondary">
-                      Name of the CloudLab profile to use.
-                    </span>
-                  </label>
-                </div>
-                <label className="block max-w-xl space-y-2 text-sm">
-                  <span className="font-medium">Node type profile parameter</span>
-                  <input
-                    aria-label="Node type profile parameter"
-                    className={inputClass}
-                    maxLength={64}
-                    pattern="[A-Za-z][A-Za-z0-9_]{0,63}"
-                    required
-                    value={draft.node_type_binding}
-                    onChange={(event) => updateDraft({ node_type_binding: event.target.value })}
-                  />
-                  <span className="block text-xs text-secondary">
+              <FieldRow
+                label="Template project"
+                hint="Project that publishes the CloudLab profile."
+                was={was('Template project')}
+              >
+                <input
+                  id="cloudlab-setting-profile_project"
+                  aria-label="Template project"
+                  className={inputClass}
+                  maxLength={128}
+                  value={draft.profile_project}
+                  onChange={(event) => updateDraft({ profile_project: event.target.value })}
+                />
+              </FieldRow>
+              <FieldRow
+                label="Template name"
+                hint="Name of the CloudLab profile to use."
+                was={was('Template name')}
+              >
+                <input
+                  id="cloudlab-setting-profile_name"
+                  aria-label="Template name"
+                  className={inputClass}
+                  maxLength={128}
+                  value={draft.profile_name}
+                  onChange={(event) => updateDraft({ profile_name: event.target.value })}
+                />
+              </FieldRow>
+              <FieldRow
+                label="Node type profile parameter"
+                was={was('Node type profile parameter')}
+                hint={
+                  <>
                     Profile parameter used to select hardware, usually phystype. An explicit value
                     in an allocation&apos;s profile parameters pins that type.
-                  </span>
-                </label>
-                <label className="block max-w-xl space-y-2 text-sm">
-                  <span className="font-medium">CloudLab SSH user</span>
-                  <input
-                    id="cloudlab-setting-ssh_username"
-                    aria-label="CloudLab SSH user"
-                    className={inputClass}
-                    maxLength={64}
-                    autoComplete="off"
-                    value={draft.ssh_username}
-                    onChange={(event) => updateDraft({ ssh_username: event.target.value })}
-                  />
-                </label>
-              </section>
+                  </>
+                }
+              >
+                <input
+                  aria-label="Node type profile parameter"
+                  className={inputClass}
+                  maxLength={64}
+                  pattern="[A-Za-z][A-Za-z0-9_]{0,63}"
+                  required
+                  value={draft.node_type_binding}
+                  onChange={(event) => updateDraft({ node_type_binding: event.target.value })}
+                />
+              </FieldRow>
+              <FieldRow label="CloudLab SSH user" was={was('CloudLab SSH user')}>
+                <input
+                  id="cloudlab-setting-ssh_username"
+                  aria-label="CloudLab SSH user"
+                  className={inputClass}
+                  maxLength={64}
+                  autoComplete="off"
+                  value={draft.ssh_username}
+                  onChange={(event) => updateDraft({ ssh_username: event.target.value })}
+                />
+              </FieldRow>
             </SettingsSection>
           </fieldset>
           {editing && (
@@ -352,7 +352,6 @@ function CloudLabSettingsForm({ onAccessDenied, onSaved }: CloudLabSettingsProps
               onReview={(button) => {
                 review.returnFocus.current = button;
               }}
-              className="border-t border-border pt-4"
             />
           )}
         </form>

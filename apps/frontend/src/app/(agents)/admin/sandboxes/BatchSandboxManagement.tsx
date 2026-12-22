@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { getAdminSandbox, type AdminSandboxDetail } from '@/lib/api/adminSandboxes';
-import { Select } from '@/components/ui/Select';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAccountNames } from '../accountNames';
+import { FILTER_ROW } from '../console';
 import { countOf } from '../hosts/format';
 import { accessDenied, BUTTON, DANGER_BUTTON } from '../shared';
 import { TypedConfirmation } from '../TypedConfirmation';
@@ -181,7 +181,7 @@ function BatchApply({
   const label = applying ? 'Applying batch…' : sandboxActionButton(kind, eligible.length, owners);
   if (kind === 'discard')
     return (
-      <div className="mt-3">
+      <div>
         <TypedConfirmation
           label="Delete without archive"
           consequence={discardSummary(eligible.length)}
@@ -198,7 +198,7 @@ function BatchApply({
   return (
     <button
       type="button"
-      className={`mt-3 ${DESTRUCTIVE.has(kind) ? DANGER_BUTTON : BUTTON}`}
+      className={`self-start ${DESTRUCTIVE.has(kind) ? DANGER_BUTTON : BUTTON}`}
       disabled={disabled || eligible.length === 0}
       onClick={onApply}
     >
@@ -222,8 +222,8 @@ export function BatchSandboxManagement({
   onCompleted: (ids: string[]) => void;
   onBusyChange: (busy: boolean) => void;
 }) {
-  // No action comes ready: the menu starts on "Choose an action…", and
-  // nothing can be reviewed or applied until the administrator picks one.
+  // No action comes ready: nothing is reviewed or applied until the
+  // administrator picks one. Picking it reads each selected sandbox again.
   const [kind, setKind] = useState<SandboxAction | ''>('');
   const [review, setReview] = useState<ReviewedSandbox[] | null>(null);
   const [results, setResults] = useState<BatchResult[]>([]);
@@ -233,7 +233,7 @@ export function BatchSandboxManagement({
 
   useEffect(() => {
     setReview(null);
-  }, [selectionKey, kind]);
+  }, [selectionKey]);
   useEffect(() => () => request.current?.abort(), []);
 
   function updateResult(id: string, status: BatchResult['status'], message: string) {
@@ -242,8 +242,9 @@ export function BatchSandboxManagement({
     );
   }
 
-  async function reviewSelected() {
-    if (request.current || selected.length === 0 || !kind) return;
+  async function reviewSelected(chosen: SandboxAction) {
+    if (request.current || selected.length === 0) return;
+    setKind(chosen);
     const controller = new AbortController();
     request.current = controller;
     setBusy('review');
@@ -345,37 +346,38 @@ export function BatchSandboxManagement({
     }
   }
 
+  // The row of actions sits under the filter row while rows are selected.
+  // What a batch found and did stays under it after its rows leave the selection.
+  if (selected.length === 0 && !review && results.length === 0) return null;
   return (
-    <section aria-label="Batch sandbox operations" className="ui-card mt-4 p-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <p className="text-sm text-gray-700 dark:text-gray-200">
-          {countOf(selected.length, 'sandbox', 'sandboxes')} selected
-        </p>
-        <Select<SandboxAction | ''>
-          aria-label="Batch sandbox action"
-          value={kind}
-          disabled={busy !== null}
-          className="ui-input min-h-11"
-          placeholder="Choose an action…"
-          onValueChange={setKind}
-          options={ACTIONS}
-        />
-        <button
-          type="button"
-          className={BUTTON}
-          disabled={busy !== null || selected.length === 0 || !kind}
-          onClick={() => void reviewSelected()}
-        >
-          {busy === 'review' ? 'Reviewing sandboxes…' : 'Review selected sandboxes'}
-        </button>
-      </div>
-      <p className="mt-2 text-xs text-secondary">
-        Select rows or all visible sandboxes, choose an action, then review their current details.
-        Each sandbox is checked separately; busy or changed sandboxes are skipped or refused.
-      </p>
+    <section aria-label="Batch sandbox operations" className="flex flex-col gap-3">
+      {selected.length > 0 && (
+        <div className={FILTER_ROW}>
+          <p className="mr-2 text-sm font-semibold text-foreground">
+            {countOf(selected.length, 'sandbox', 'sandboxes')} selected
+          </p>
+          {ACTIONS.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              className={BUTTON}
+              aria-pressed={kind === value}
+              disabled={busy !== null}
+              onClick={() => void reviewSelected(value)}
+            >
+              {label}
+            </button>
+          ))}
+          {busy === 'review' && (
+            <span role="status" className="text-xs text-secondary">
+              Reviewing sandboxes…
+            </span>
+          )}
+        </div>
+      )}
       {review && kind && (
         <>
-          <ul aria-label="Sandbox batch review" className="mt-3 space-y-1 text-xs text-secondary">
+          <ul aria-label="Sandbox batch review" className="space-y-1 text-xs text-secondary">
             {review.map((item) => (
               <li key={item.id}>
                 <SandboxName title={item.title} id={item.id} />:{' '}
@@ -395,10 +397,10 @@ export function BatchSandboxManagement({
       )}
       {results.length > 0 && (
         <>
-          <p role="status" className="mt-3 text-sm text-gray-700 dark:text-gray-200">
+          <p role="status" className="text-sm text-foreground">
             {batchStatus(busy === 'apply', results)}
           </p>
-          <ul aria-label="Sandbox batch results" className="mt-2 space-y-1 text-xs text-secondary">
+          <ul aria-label="Sandbox batch results" className="space-y-1 text-xs text-secondary">
             {results.map((item) => (
               <li key={item.id}>
                 <SandboxName title={item.title} id={item.id} />: {item.status} — {item.message}

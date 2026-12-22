@@ -14,6 +14,7 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { AdvancedSettings, usePendingEditors } from '../SettingsSection';
 import { accessDenied } from '../shared';
 import { ApplicationSettingGroup } from './ApplicationSettingGroup';
+import { NOTICE, NOTICE_ERROR, NOTICE_MUTED } from './settingRows';
 import { SettingsIcon } from './SettingsIcon';
 import {
   applicationCategory,
@@ -358,14 +359,14 @@ export function ApplicationSettingsFeedback({ settings }: { settings: Applicatio
   return (
     <>
       {loading && (
-        <p role="status" className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-muted">
+        <p role="status" className={NOTICE_MUTED}>
           Loading application settings…
         </p>
       )}
       {loadError && (
         <div
           role="alert"
-          className="mt-5 flex flex-col items-start gap-3 rounded-xl border border-status-error/20 bg-status-error/5 p-4 text-sm text-status-error sm:flex-row sm:items-center sm:justify-between"
+          className={`${NOTICE_ERROR} flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between`}
         >
           <span className="min-w-0 break-words">{loadError}</span>
           <button
@@ -379,17 +380,14 @@ export function ApplicationSettingsFeedback({ settings }: { settings: Applicatio
         </div>
       )}
       {notice && (
-        <p
-          role="status"
-          className="mt-5 break-words rounded-xl border border-status-success/20 bg-status-success/5 p-4 text-sm text-status-success"
-        >
+        <p role="status" className={`${NOTICE} text-status-success`}>
           {notice}
         </p>
       )}
       {snapshot?.setup?.required && (
         <div
           role="status"
-          className="mt-5 rounded-xl border border-status-warning/20 bg-status-warning/5 p-4 text-sm leading-6 text-status-warning"
+          className={`${NOTICE} border-l-2 border-status-warning pl-4 text-status-warning`}
         >
           <h3 className="font-semibold">Administrator setup required</h3>
           <p className="mt-1">Complete the missing settings below to enable these features.</p>
@@ -421,10 +419,7 @@ export function ApplicationSettingsFeedback({ settings }: { settings: Applicatio
         </div>
       )}
       {recoveryToken && snapshot?.setup && !snapshot.setup.required && (
-        <p
-          role="status"
-          className="mt-5 rounded-xl border border-status-success/20 bg-status-success/5 p-4 text-sm text-status-success"
-        >
+        <p role="status" className={`${NOTICE} text-status-success`}>
           Required setup is complete. You can return to sign-in.
         </p>
       )}
@@ -487,7 +482,7 @@ export function ApplicationSettingsCategory({
         </h3>
       )}
       <div className={showHeading ? 'px-4 sm:px-5' : undefined}>
-        <div className="mt-5">
+        <div className={showHeading ? 'mt-5' : undefined}>
           {!definitions?.some((field) => isSettingVisible(field.key)) && (
             <p className="py-4 text-sm text-secondary">No settings on this page.</p>
           )}

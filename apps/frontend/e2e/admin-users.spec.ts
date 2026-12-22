@@ -4,7 +4,7 @@ import { expect, test } from './network-change';
 // Admin → Users in the production build: the old Accounts address lands on it,
 // it is the first admin section, its quick views write the address bar, an
 // account opens at an address of its own with what it connected, and on a
-// phone the table scrolls inside its card rather than the page.
+// phone the table scrolls inside its own box rather than the page.
 
 const lead = {
   id: '01LEAD',
@@ -322,7 +322,7 @@ test.describe('on a phone', () => {
     expect(card.x + card.width).toBeLessThanOrEqual(390);
   });
 
-  test('the table scrolls inside its card, not the page', async ({ page }) => {
+  test('the table scrolls inside its own box, not the page', async ({ page }) => {
     await asAdministrator(page, []);
     await page.goto('/admin/users');
     await expect(page.getByRole('table')).toBeVisible();

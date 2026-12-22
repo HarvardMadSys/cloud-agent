@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './network-change';
 import { asUsageAdministrator, routeAdminUsage, USAGE_USERS } from './adminUsageFixtures';
 
@@ -23,18 +23,22 @@ const users = (page: Page) => page.getByRole('region', { name: 'Users' });
 const under = (page: Page, label: string) =>
   page
     .locator('dt', { hasText: new RegExp(`^${label}$`) })
-    .locator('xpath=following-sibling::dd[2]');
+    .locator('xpath=following-sibling::dd[1]/span[2]');
 
-/** Every row of the rankings ends inside its list, and the page does not scroll sideways. */
+/** A ranking's rows, without its heading row. */
+const ranked = (ranking: Locator) => ranking.locator('tbody tr');
+
+/** Every ranking's rows end inside its table, which does not scroll, and neither does the page. */
 async function expectNoSpill(page: Page) {
   for (const region of ['Users', 'Models']) {
     const list = page.getByRole('region', { name: region });
     const box = (await list.boundingBox())!;
-    for (const row of await list.getByRole('listitem').all()) {
+    for (const row of await ranked(list).all()) {
       const item = (await row.boundingBox())!;
       expect(item.x + item.width).toBeLessThanOrEqual(box.x + box.width + 0.5);
-      expect(await row.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
     }
+    const scroller = list.locator('table').locator('xpath=..');
+    expect(await scroller.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   }
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
@@ -61,7 +65,7 @@ test.describe('beside the task list at 1,100px', () => {
       }),
     );
     await page.goto('/admin/usage');
-    const rows = users(page).getByRole('listitem');
+    const rows = ranked(users(page));
     await expect(rows.nth(1).getByText('Suspended', { exact: true })).toBeVisible();
     await expect(rows.nth(2).getByText('Access withdrawn', { exact: true })).toBeVisible();
     await expect(rows.nth(0).getByText(/^(Suspended|Access withdrawn)$/)).toHaveCount(0);
@@ -90,7 +94,7 @@ test.describe('beside the task list at 1,100px', () => {
       'title',
       /^Previous 8 UTC days, [A-Z][a-z]{2} \d+ – [A-Z][a-z]{2} \d+: \$0\.12 \([\d,]+×\)$/,
     );
-    await expect(page.locator('dt', { hasText: /^Estimated cost$/ })).toHaveAttribute(
+    await expect(page.locator('dt span', { hasText: /^Estimated cost$/ })).toHaveAttribute(
       'title',
       /^Provided models only: .* The relay records cost by whole UTC day, so this covers .*, which can start before the window and end after it\. An estimate, not a bill\./,
     );
@@ -163,12 +167,13 @@ test.describe('beside the task list at 1,100px', () => {
 test.describe('at 1,440px', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('with a cost column the rankings stack, so an id stays on one line', async ({ page }) => {
+  test('the rankings sit side by side, and an id stays on one line', async ({ page }) => {
     await page.goto('/admin/usage');
     await expect(users(page).getByText('Suspended', { exact: true })).toBeVisible();
     const above = (await users(page).boundingBox())!;
     const below = (await page.getByRole('region', { name: 'Models' }).boundingBox())!;
-    expect(below.y).toBeGreaterThan(above.y + above.height);
+    expect(below.y).toBe(above.y);
+    expect(below.x).toBeGreaterThan(above.x + above.width);
     // The user, named as every admin page names an account: the end of an ID no name stands for.
     const name = users(page).getByRole('button', { name: `…${USAGE_USERS[0].slice(-6)}` });
     expect((await name.boundingBox())!.height).toBeLessThan(24);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   getChameleonDefaults,
@@ -10,11 +10,13 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { parseStringList } from '../hosts/compute-ui';
+import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { SettingsSection } from '../SettingsSection';
 import { accessDenied, RetryAlert } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
 import { changedRows, type ReviewField } from './reviewRows';
+import { FieldRow, NOTICE_MUTED, SETTING_GROUP, SETTINGS_VIEW } from './settingRows';
 
 /** Where the section is, for links that open Settings → Compute at it. */
 const CHAMELEON_DEFAULTS_SECTION = 'compute-setting-chameleon';
@@ -43,7 +45,6 @@ const FIELDS: ReviewField<ChameleonDefaults>[] = [
 ];
 
 const inputClass = 'ui-input min-h-11 w-full';
-const hintClass = 'block text-xs text-secondary';
 
 /**
  * Settings' defaults for new Chameleon servers and auto-scaling policies. A new
@@ -162,7 +163,7 @@ export default function ChameleonSettings({
   const changes = draft && saved ? changedRows(FIELDS, saved, draft) : [];
 
   return (
-    <div id={CHAMELEON_DEFAULTS_SECTION} className="mt-10 scroll-mt-6">
+    <div id={CHAMELEON_DEFAULTS_SECTION} className={`${SETTING_GROUP} scroll-mt-6`}>
       <CardHeading
         editing={editing}
         canEdit={draft !== null}
@@ -179,11 +180,9 @@ export default function ChameleonSettings({
           );
         }}
       >
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-50">
-          Chameleon defaults
-        </h2>
+        <h2 className={SECTION_HEADING}>Chameleon defaults</h2>
       </CardHeading>
-      <p className="mt-1 text-sm text-secondary">
+      <p className={`pt-2 ${FINE_PRINT}`}>
         Set up Chameleon once for every new Chameleon server: its node types, image, networks and
         SSH access. Add server uses these and does not ask for them again; only the initial duration
         can change per server. An auto-scaling policy takes these for the fields it leaves blank
@@ -191,18 +190,18 @@ export default function ChameleonSettings({
       </p>
       {error && <RetryAlert onRetry={draft ? undefined : () => void load()}>{error}</RetryAlert>}
       {notice && (
-        <p role="status" className="mt-6 text-sm text-gray-600 dark:text-gray-300">
+        <p role="status" className={NOTICE_MUTED}>
           {notice}
         </p>
       )}
       {loading && !draft && (
-        <p role="status" className="mt-8 text-sm text-gray-500 dark:text-gray-400">
+        <p role="status" className={NOTICE_MUTED}>
           Loading Chameleon defaults…
         </p>
       )}
       {draft && (
         <form
-          className="mt-8 space-y-8"
+          className="mt-5"
           onSubmit={(event) => {
             event.preventDefault();
             prepare();
@@ -211,12 +210,13 @@ export default function ChameleonSettings({
           {/* Read-only until Edit: the fields show the saved defaults. */}
           <fieldset
             disabled={busy || !editing}
-            className={`space-y-8 ${editing ? '' : 'ui-settings-view'}`}
+            className={`space-y-6 ${editing ? '' : SETTINGS_VIEW}`}
           >
             <DefaultsFields
               draft={draft}
               nodeTypes={nodeTypes}
               maxDuration={maxDuration}
+              was={(label) => changes.find((row) => row.label === label)?.current}
               onChange={(update) => setDraft((current) => current && { ...current, ...update })}
               onNodeTypes={(value) => {
                 setNodeTypes(value);
@@ -235,7 +235,6 @@ export default function ChameleonSettings({
               onReview={(button) => {
                 review.returnFocus.current = button;
               }}
-              className="border-t border-border pt-4"
             />
           )}
         </form>
@@ -256,12 +255,15 @@ function DefaultsFields({
   draft,
   nodeTypes,
   maxDuration,
+  was,
   onChange,
   onNodeTypes,
 }: {
   draft: ChameleonDefaults;
   nodeTypes: string;
   maxDuration?: number;
+  /** What a changed field still has saved, by the label the review names it with. */
+  was: (label: string) => ReactNode;
   onChange: (update: Partial<ChameleonDefaults>) => void;
   onNodeTypes: (value: string) => void;
 }) {
@@ -270,88 +272,88 @@ function DefaultsFields({
       <SettingsSection
         title="Lease"
         description="How long a new lease lasts, and the bare-metal hardware it reserves."
+        className=""
       >
-        <section className="ui-card space-y-4 p-5">
-          <label className="block max-w-xs space-y-2 text-sm">
-            <span className="font-medium">Initial duration (hours)</span>
-            <input
-              aria-label="Chameleon initial duration (hours)"
-              className={inputClass}
-              type="number"
-              min={1}
-              max={maxDuration}
-              step={1}
-              required
-              value={draft.duration}
-              onChange={(event) => onChange({ duration: Number(event.target.value) })}
-            />
-            <span className={hintClass}>
+        <FieldRow
+          label="Initial duration (hours)"
+          was={was('Initial duration (hours)')}
+          hint={
+            <>
               {maxDuration === undefined ? '' : `A lease lasts at most ${maxDuration} hours. `}
               Chameleon extends a lease only within 48 hours of its end.
-            </span>
-          </label>
-          <label className="block space-y-2 text-sm">
-            <span className="font-medium">Preferred node types (top to bottom)</span>
-            <textarea
-              aria-label="Chameleon preferred node types (top to bottom)"
-              className={`${inputClass} font-mono`}
-              rows={7}
-              spellCheck={false}
-              value={nodeTypes}
-              onChange={(event) => onNodeTypes(event.target.value)}
-            />
-            <span className={hintClass}>
-              A lease reserves the first type with a node free for its whole length. Put one type
-              per line, or separate with commas. Leave blank to take any bare-metal node.
-            </span>
-          </label>
-        </section>
+            </>
+          }
+        >
+          <input
+            aria-label="Chameleon initial duration (hours)"
+            className={inputClass}
+            type="number"
+            min={1}
+            max={maxDuration}
+            step={1}
+            required
+            value={draft.duration}
+            onChange={(event) => onChange({ duration: Number(event.target.value) })}
+          />
+        </FieldRow>
+        <FieldRow
+          label="Preferred node types (top to bottom)"
+          was={was('Preferred node types (top to bottom)')}
+          hint="A lease reserves the first type with a node free for its whole length. Put one type per line, or separate with commas. Leave blank to take any bare-metal node."
+        >
+          <textarea
+            aria-label="Chameleon preferred node types (top to bottom)"
+            className={`${inputClass} font-mono`}
+            rows={7}
+            spellCheck={false}
+            value={nodeTypes}
+            onChange={(event) => onNodeTypes(event.target.value)}
+          />
+        </FieldRow>
       </SettingsSection>
 
       <SettingsSection
         title="Image and network"
         description="What each node boots and how it is reached. The defaults suit both bare-metal sites."
+        className=""
       >
-        <section className="ui-card grid gap-4 p-5 sm:grid-cols-2">
-          {RESOURCES.map(({ key, label, hint }) => (
-            <label key={key} className="space-y-2 text-sm">
-              <span className="font-medium">{label}</span>
-              <input
-                aria-label={`Chameleon ${label.toLowerCase()}`}
-                className={inputClass}
-                maxLength={128}
-                pattern={RESOURCE_NAME}
-                required
-                autoComplete="off"
-                value={draft[key]}
-                onChange={(event) => onChange({ [key]: event.target.value })}
-              />
-              <span className={hintClass}>{hint}</span>
-            </label>
-          ))}
-        </section>
+        {RESOURCES.map(({ key, label, hint }) => (
+          <FieldRow key={key} label={label} hint={hint} was={was(label)}>
+            <input
+              aria-label={`Chameleon ${label.toLowerCase()}`}
+              className={inputClass}
+              maxLength={128}
+              pattern={RESOURCE_NAME}
+              required
+              autoComplete="off"
+              value={draft[key]}
+              onChange={(event) => onChange({ [key]: event.target.value })}
+            />
+          </FieldRow>
+        ))}
       </SettingsSection>
 
       <SettingsSection
         title="Access"
         description="The user the control plane signs in as, with the SSH key in Settings → Compute."
+        className=""
       >
-        <section className="ui-card space-y-4 p-5">
-          <label className="block max-w-xl space-y-2 text-sm">
-            <span className="font-medium">Chameleon SSH user</span>
-            <input
-              aria-label="Chameleon SSH user"
-              className={inputClass}
-              maxLength={64}
-              pattern="[a-zA-Z_][a-zA-Z0-9_.\-]*"
-              required
-              autoComplete="off"
-              value={draft.ssh_username}
-              onChange={(event) => onChange({ ssh_username: event.target.value })}
-            />
-            <span className={hintClass}>cc on Chameleon&apos;s own images.</span>
-          </label>
-        </section>
+        <FieldRow
+          label="Chameleon SSH user"
+          hint={<>cc on Chameleon&apos;s own images.</>}
+          was={was('Chameleon SSH user')}
+        >
+          <input
+            aria-label="Chameleon SSH user"
+            className={inputClass}
+            maxLength={64}
+            pattern="[a-zA-Z_][a-zA-Z0-9_.\-]*"
+            required
+            autoComplete="off"
+            value={draft.ssh_username}
+            onChange={(event) => onChange({ ssh_username: event.target.value })}
+          />
+        </FieldRow>
       </SettingsSection>
     </>
   );

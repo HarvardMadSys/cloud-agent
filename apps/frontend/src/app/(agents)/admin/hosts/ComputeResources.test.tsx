@@ -907,8 +907,8 @@ describe('resource dashboard', () => {
       ],
     });
     render(<ComputeResources onHostsChanged={vi.fn()} />);
-    const oldServer = await screen.findByRole('listitem', { name: /old-host/ });
-    expect(within(oldServer).getByText('3 sandboxes')).toBeInTheDocument();
+    const oldServer = await screen.findByRole('row', { name: /old-host/ });
+    expect(within(oldServer).getByRole('cell', { name: '3' })).toBeInTheDocument();
     // A drain nobody owns on this page reads as paused, never as `draining`.
     expect(within(oldServer).getByText('Paused')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Activity' }));
@@ -1003,7 +1003,7 @@ describe('resource dashboard', () => {
     });
     render(<ComputeResources onHostsChanged={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: /Show released/ }));
-    const row = screen.getByRole('listitem', { name: 'Lost request' });
+    const row = screen.getByRole('row', { name: 'Lost request' });
     expect(within(row).getByText('Not created')).toBeInTheDocument();
     expect(within(row).queryByText('Disconnected')).not.toBeInTheDocument();
   });
@@ -1031,18 +1031,18 @@ describe('resource dashboard', () => {
       observed_at: '2026-10-04T08:00:00Z',
     });
     const { rerender } = render(<ComputeResources onHostsChanged={vi.fn()} activeHost="host-a" />);
-    const table = await screen.findByRole('list', { name: 'Server inventory' });
-    expect(within(table).getAllByRole('listitem')).toHaveLength(2);
-    const cloudRow = screen.getByRole('listitem', { name: /CloudLab experiment/ });
-    const oldRow = screen.getByRole('listitem', { name: /old-host/ });
-    expect(within(cloudRow).getByText('5 sandboxes')).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Server inventory' });
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(2);
+    const cloudRow = screen.getByRole('row', { name: /CloudLab experiment/ });
+    const oldRow = screen.getByRole('row', { name: /old-host/ });
+    expect(within(cloudRow).getByRole('cell', { name: '5' })).toBeInTheDocument();
     expect(within(cloudRow).getByText('Current target')).toBeInTheDocument();
-    expect(within(oldRow).getByText('3 sandboxes')).toBeInTheDocument();
+    expect(within(oldRow).getByRole('cell', { name: '3' })).toBeInTheDocument();
     rerender(<ComputeResources onHostsChanged={vi.fn()} activeHost="old-host" />);
     expect(within(oldRow).getByText('Current target')).toBeInTheDocument();
     expect(within(cloudRow).queryByText('Current target')).not.toBeInTheDocument();
-    expect(within(cloudRow).getByText('5 sandboxes')).toBeInTheDocument();
-    expect(within(oldRow).getByText('3 sandboxes')).toBeInTheDocument();
+    expect(within(cloudRow).getByRole('cell', { name: '5' })).toBeInTheDocument();
+    expect(within(oldRow).getByRole('cell', { name: '3' })).toBeInTheDocument();
   });
 
   it('hides released resources without letting their old host bindings conceal live inventory', async () => {
@@ -1092,19 +1092,19 @@ describe('resource dashboard', () => {
 
     render(<ComputeResources onHostsChanged={vi.fn()} />);
 
-    const table = await screen.findByRole('list', { name: 'Server inventory' });
-    expect(within(table).getAllByRole('listitem')).toHaveLength(2);
-    expect(screen.getByRole('listitem', { name: 'Current CloudLab' })).toBeInTheDocument();
-    expect(screen.getByRole('listitem', { name: 'old-host' })).toBeInTheDocument();
-    expect(screen.queryByRole('listitem', { name: 'Released CloudLab' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('listitem', { name: 'Absent CloudLab' })).not.toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Server inventory' });
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(2);
+    expect(screen.getByRole('row', { name: 'Current CloudLab' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: 'old-host' })).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: 'Released CloudLab' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: 'Absent CloudLab' })).not.toBeInTheDocument();
 
     const showReleased = screen.getByRole('button', { name: 'Show released (2)' });
     expect(showReleased).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(showReleased);
 
-    const released = screen.getByRole('listitem', { name: 'Released CloudLab' });
-    const absent = screen.getByRole('listitem', { name: 'Absent CloudLab' });
+    const released = screen.getByRole('row', { name: 'Released CloudLab' });
+    const absent = screen.getByRole('row', { name: 'Absent CloudLab' });
     expect(within(released).getByText('Released')).toBeInTheDocument();
     expect(within(absent).getByText('Disconnected')).toBeInTheDocument();
     expect(screen.queryByText(staleObservation.message)).not.toBeInTheDocument();
@@ -1115,8 +1115,8 @@ describe('resource dashboard', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Hide released' }));
-    expect(screen.queryByRole('listitem', { name: 'Released CloudLab' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('listitem', { name: 'Absent CloudLab' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: 'Released CloudLab' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: 'Absent CloudLab' })).not.toBeInTheDocument();
   });
 
   it('opens one management panel for all enrollments of the selected machine', async () => {
@@ -1155,10 +1155,10 @@ describe('resource dashboard', () => {
         ]}
       />,
     );
-    const table = await screen.findByRole('list', { name: 'Server inventory' });
-    expect(within(table).getAllByRole('listitem')).toHaveLength(1);
-    const row = screen.getByRole('listitem', { name: /Team server/ });
-    expect(within(row).getByText('7 sandboxes')).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Server inventory' });
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(1);
+    const row = screen.getByRole('row', { name: /Team server/ });
+    expect(within(row).getByRole('cell', { name: '7' })).toBeInTheDocument();
     expect(within(row).getByText('Current target')).toBeInTheDocument();
     expect(within(row).getByText('Online')).toBeInTheDocument();
     expect(controls).not.toHaveBeenCalled();
@@ -1321,7 +1321,7 @@ describe('resource dashboard', () => {
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.queryByRole('listitem', { name: 'Pending server' })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('row', { name: 'Pending server' })).not.toBeInTheDocument(),
     );
     expect(onHostsChanged).toHaveBeenCalledTimes(1);
     expect(onInventory).toHaveBeenLastCalledWith(expect.objectContaining({ allocations: [] }));
@@ -1345,7 +1345,7 @@ describe('resource dashboard', () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Release this server before removing its records.',
     );
-    expect(screen.getByRole('listitem', { name: 'CloudLab experiment' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: 'CloudLab experiment' })).toBeInTheDocument();
     expect(onHostsChanged).not.toHaveBeenCalled();
     expect(within(dialog).getByRole('button', { name: 'Permanently remove server' })).toBeEnabled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -1371,7 +1371,7 @@ describe('resource dashboard', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText('Add your first server to run sandboxes.')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show released (1)' }));
-    expect(screen.getByRole('listitem', { name: 'Released server' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: 'Released server' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Manage Released server' }));
     const dialog = screen.getByRole('dialog', { name: 'Released server' });
     expect(

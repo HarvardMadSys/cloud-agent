@@ -1,12 +1,25 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { Select } from '@/components/ui/Select';
 import type { ComputeAllocation, ComputeCatalog, ComputeServerSnapshot } from '@/lib/api/compute';
 
+import {
+  DATA_ROW,
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  FILTER_ROW,
+  FINE_PRINT,
+  Meter,
+  NUMERIC,
+  Status,
+  TABLE_SCROLL,
+} from '../console';
 import { timeTitle } from '../shared';
-import { inputClass, remainingTime } from './compute-ui';
+import { buttonClass, inputClass, remainingTime } from './compute-ui';
+import type { LoadCell, ServerLoad } from './serverLoad';
 import {
   allocationHosts,
   existingServers as listExistingServers,
@@ -18,19 +31,49 @@ import {
 
 export type { ComputeServerGroup } from './serverStatus';
 
-/** A server's status with its colour: green online, grey gone, amber anything between. */
+/** A server's status in words, with its dot: green online, grey gone, amber anything between. */
 export function State({ label }: { label: string }) {
   const ready = label === 'Online' || label === 'online';
   const inactive = ['Disconnected', 'Not created', 'Released', 'disabled'].includes(label);
   return (
-    <span
-      className={`inline-flex items-center gap-2 text-sm ${ready ? 'text-status-success' : inactive ? 'text-secondary' : 'text-amber-700 dark:text-amber-300'}`}
-    >
-      <span
-        aria-hidden="true"
-        className={`h-1.5 w-1.5 shrink-0 rounded-full ${ready ? 'bg-emerald-500' : inactive ? 'bg-gray-400 dark:bg-gray-500' : 'bg-amber-500'}`}
-      />
+    <Status tone={ready ? 'good' : inactive ? 'off' : 'warning'}>
       {label.charAt(0).toUpperCase() + label.slice(1)}
+    </Status>
+  );
+}
+
+const QUIET = 'text-muted';
+
+/** A measured share: a thin meter and the figure, or why there is no figure. */
+function Load({ cell, stale }: { cell: LoadCell | undefined; stale: boolean }) {
+  if (!cell || cell.share === null) {
+    return (
+      <span className={QUIET} title={cell?.title ?? undefined}>
+        {cell?.text ?? 'Not measured'}
+      </span>
+    );
+  }
+  return (
+    <span
+      className={`inline-flex items-center gap-2 whitespace-nowrap tabular-nums ${stale ? QUIET : ''}`}
+      title={cell.title ?? undefined}
+    >
+      <Meter share={cell.share} />
+      {cell.text}
+    </span>
+  );
+}
+
+/** When a lease ends, in amber during its last hour; "None" for a server without one. */
+function Lease({ lease }: { lease?: { expiresAt: string; nodes: number } }) {
+  if (!lease) return <span className={QUIET}>None</span>;
+  const ending = new Date(lease.expiresAt).getTime() - Date.now() < 3_600_000;
+  return (
+    <span className="whitespace-nowrap">
+      <span className={ending ? 'text-status-warning' : ''} title={timeTitle(lease.expiresAt)}>
+        {remainingTime(lease.expiresAt).replace(' remaining', ' left')}
+      </span>
+      {lease.nodes > 1 && <span className={QUIET}> · {lease.nodes} nodes</span>}
     </span>
   );
 }
@@ -41,6 +84,7 @@ function ServerRow({
   status,
   selected,
   sandboxes,
+  load,
   lease,
   warning,
   onManage,
@@ -50,94 +94,105 @@ function ServerRow({
   status: string;
   selected: boolean;
   sandboxes: number | null;
+  load: ServerLoad | null;
   lease?: { expiresAt: string; nodes: number };
   warning?: string;
   onManage?: () => void;
 }) {
   return (
-    <li
-      aria-label={name}
-      className="flex items-start gap-3 px-4 py-4 transition-colors hover:bg-surface-hover sm:gap-4 sm:px-5 sm:py-5"
-    >
-      <span
-        aria-hidden
-        className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-muted text-muted"
-      >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          className="h-5 w-5"
-        >
-          <rect x="3" y="3" width="18" height="7" rx="2" />
-          <rect x="3" y="14" width="18" height="7" rx="2" />
-          <path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6" strokeLinecap="round" />
-        </svg>
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <tr aria-label={name} className={DATA_ROW}>
+      <th scope="row" className={`${DATA_TD} font-normal`}>
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <button
             type="button"
-            className="break-words text-left text-sm font-semibold text-foreground underline-offset-2 hover:text-accent hover:underline disabled:cursor-default disabled:hover:no-underline disabled:hover:text-foreground"
+            className="break-words text-left text-sm font-medium text-foreground underline-offset-2 hover:text-accent hover:underline disabled:cursor-default disabled:hover:no-underline disabled:hover:text-foreground"
             disabled={!onManage}
             onClick={onManage}
           >
             {name}
           </button>
-          {selected && (
-            <span className="rounded-full bg-accent-subtle px-2 py-0.5 text-[12px] font-medium text-accent">
-              Current target
-            </span>
-          )}
-        </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary">
-          <State label={status} />
-          <span aria-hidden="true">·</span>
-          <span>{source}</span>
-          {sandboxes !== null && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>
-                {sandboxes} {sandboxes === 1 ? 'sandbox' : 'sandboxes'}
-              </span>
-            </>
-          )}
-          {lease && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span title={timeTitle(lease.expiresAt)}>
-                {remainingTime(lease.expiresAt).replace(' remaining', ' left')}
-              </span>
-              {lease.nodes > 1 && <span>· {lease.nodes} nodes</span>}
-            </>
-          )}
+          <span className="text-xs text-secondary">{source}</span>
+          {selected && <span className="text-xs font-medium text-accent">Current target</span>}
         </div>
         {warning && (
-          <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+          <p className="mt-1 text-xs text-status-warning">
             {warning}{' '}
             <button type="button" className="underline underline-offset-2" onClick={onManage}>
               Review
             </button>
           </p>
         )}
-      </div>
-      {onManage && (
-        <button
-          type="button"
-          aria-label={`Manage ${name}`}
-          title="Server details"
-          className="ui-icon-button ui-button-ghost h-10 w-10 shrink-0 text-muted"
-          onClick={onManage}
-        >
-          <svg aria-hidden viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5">
-            <circle cx="4" cy="10" r="1.4" />
-            <circle cx="10" cy="10" r="1.4" />
-            <circle cx="16" cy="10" r="1.4" />
-          </svg>
-        </button>
-      )}
-    </li>
+      </th>
+      <td className={DATA_TD}>
+        <State label={status} />
+      </td>
+      <td
+        className={`${DATA_TD} ${NUMERIC} whitespace-nowrap`}
+        title={load?.slots.title ?? undefined}
+      >
+        {load ? load.slots.text : <span className={QUIET}>None</span>}
+      </td>
+      <td className={DATA_TD}>
+        <Load cell={load?.cpu} stale={load?.stale ?? false} />
+      </td>
+      <td className={DATA_TD}>
+        <Load cell={load?.memory} stale={load?.stale ?? false} />
+      </td>
+      <td className={`${DATA_TD} ${NUMERIC}`}>{sandboxes}</td>
+      <td className={`${DATA_TD} ${NUMERIC}`}>
+        <Lease lease={lease} />
+      </td>
+      <td className={`${DATA_TD} w-px py-0 pr-0 text-right`}>
+        {onManage && (
+          <button
+            type="button"
+            aria-label={`Manage ${name}`}
+            title="Server details"
+            className="ui-icon-button ui-button-ghost h-10 w-10 shrink-0 text-muted"
+            onClick={onManage}
+          >
+            <svg aria-hidden viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5">
+              <circle cx="4" cy="10" r="1.4" />
+              <circle cx="10" cy="10" r="1.4" />
+              <circle cx="16" cy="10" r="1.4" />
+            </svg>
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function ServerTableHead() {
+  return (
+    <thead>
+      <tr>
+        <th scope="col" className={DATA_TH}>
+          Server
+        </th>
+        <th scope="col" className={DATA_TH}>
+          Status
+        </th>
+        <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
+          Slots
+        </th>
+        <th scope="col" className={DATA_TH}>
+          CPU
+        </th>
+        <th scope="col" className={DATA_TH}>
+          Memory
+        </th>
+        <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
+          Sandboxes
+        </th>
+        <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
+          Lease
+        </th>
+        <th scope="col" className={DATA_TH}>
+          <span className="sr-only">Details</span>
+        </th>
+      </tr>
+    </thead>
   );
 }
 
@@ -153,6 +208,43 @@ function sourceOptions(catalog: ComputeCatalog | null) {
   ];
 }
 
+/** One row over the table: where new sandboxes go, and the filters at its far end. */
+function ListControls({ placement, children }: { placement: ReactNode; children: ReactNode }) {
+  if (!placement && !children) return null;
+  return (
+    <div className={FILTER_ROW}>
+      {placement}
+      {children && (
+        <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2 max-sm:w-full">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReleasedToggle({
+  count,
+  shown,
+  onChange,
+}: {
+  count: number;
+  shown: boolean;
+  onChange: (shown: boolean) => void;
+}) {
+  if (count === 0) return null;
+  return (
+    <button
+      type="button"
+      aria-pressed={shown}
+      className={buttonClass}
+      onClick={() => onChange(!shown)}
+    >
+      {shown ? 'Hide released' : `Show released (${count})`}
+    </button>
+  );
+}
+
 export default function ComputeServerList({
   allocations,
   inventory,
@@ -161,6 +253,8 @@ export default function ComputeServerList({
   onManage,
   onManageHosts,
   serverGroups,
+  placement,
+  loadOf,
 }: {
   allocations: ComputeAllocation[];
   inventory: ComputeServerSnapshot | null;
@@ -169,6 +263,10 @@ export default function ComputeServerList({
   onManage: (id: string) => void;
   onManageHosts?: (hosts: string[], name: string) => void;
   serverGroups?: ComputeServerGroup[];
+  /** Where new sandboxes go, shown at the start of the row the filters end. */
+  placement?: ReactNode;
+  /** The load of the server these hosts run, or null when none of them reports. */
+  loadOf?: (hosts: string[]) => ServerLoad | null;
 }) {
   const [search, setSearch] = useState('');
   const [providerFilter, setProviderFilter] = useState('');
@@ -194,44 +292,41 @@ export default function ComputeServerList({
       matches([host.name, ...host.members.map((member) => member.host)].join(' ')),
   );
 
+  const filtered =
+    currentAllocations.length + existingServers.length > 5 ||
+    releasedCount > 0 ||
+    Boolean(search || providerFilter);
+
   return (
-    <div className="ui-card overflow-hidden rounded-2xl">
-      {(currentAllocations.length + existingServers.length > 5 ||
-        releasedCount > 0 ||
-        search ||
-        providerFilter) && (
-        <div className="flex flex-wrap gap-2 border-b border-border bg-surface-muted/60 p-4">
-          <input
-            aria-label="Search servers"
-            className={`${inputClass} sm:!w-64`}
-            type="search"
-            placeholder="Find a server…"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <Select
-            aria-label="Filter server source"
-            className={`${inputClass} sm:!w-48`}
-            value={providerFilter}
-            onValueChange={setProviderFilter}
-            options={sourceOptions(catalog)}
-          />
-          {releasedCount > 0 && (
-            <button
-              type="button"
-              aria-pressed={showReleased}
-              className="ml-auto rounded-lg px-3 py-2 text-xs font-medium text-secondary hover:bg-surface-hover hover:text-foreground"
-              onClick={() => setShowReleased((current) => !current)}
-            >
-              {showReleased ? 'Hide released' : `Show released (${releasedCount})`}
-            </button>
-          )}
-        </div>
-      )}
+    <div className="flex flex-col gap-4">
+      <ListControls placement={placement}>
+        {filtered && (
+          <>
+            <input
+              aria-label="Search servers"
+              className={`${inputClass} sm:!w-52`}
+              type="search"
+              placeholder="Find a server…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <Select
+              aria-label="Filter server source"
+              className={`${inputClass} sm:!w-44`}
+              value={providerFilter}
+              onValueChange={setProviderFilter}
+              options={sourceOptions(catalog)}
+            />
+            <ReleasedToggle count={releasedCount} shown={showReleased} onChange={setShowReleased} />
+          </>
+        )}
+      </ListControls>
       {!inventory && !serverGroups ? (
-        <p className="p-10 text-center text-sm text-muted">Loading servers…</p>
+        <p className="border-y border-border/60 py-10 text-center text-sm text-muted">
+          Loading servers…
+        </p>
       ) : shownAllocations.length + shownExisting.length === 0 ? (
-        <p className="p-10 text-center text-sm text-secondary">
+        <p className="border-y border-border/60 py-10 text-center text-sm text-secondary">
           {search || providerFilter
             ? 'No matching servers.'
             : releasedCount > 0 && !showReleased
@@ -239,52 +334,66 @@ export default function ComputeServerList({
               : 'Add your first server to run sandboxes.'}
         </p>
       ) : (
-        <ul aria-label="Server inventory" className="divide-y divide-border">
-          {shownAllocations.map((allocation) => {
-            const terminal = isTerminalAllocation(allocation);
-            const hostIds = allocation.nodes.flatMap((node) => node.hosts);
-            const hosts = allocationHosts(allocation, inventory);
-            const providerName =
-              catalog?.providers.find((provider) => provider.id === allocation.provider_id)
-                ?.label ?? allocation.provider_id;
-            return (
-              <ServerRow
-                key={allocation.id}
-                name={allocation.name}
-                source={allocation.provider_id === 'existing_ssh' ? 'SSH' : providerName}
-                status={serverStatus(allocation, hosts)}
-                selected={
-                  activeHost !== null &&
-                  (hostIds.includes(activeHost) || hosts.some((host) => host.host === activeHost))
-                }
-                sandboxes={hosts.reduce((total, host) => total + host.retained_groups, 0)}
-                lease={
-                  !terminal && allocation.expires_at
-                    ? { expiresAt: allocation.expires_at, nodes: allocation.nodes.length }
-                    : undefined
-                }
-                warning={terminal ? undefined : allocation.blocked_reasons[0]?.message}
-                onManage={() => onManage(allocation.id)}
-              />
-            );
-          })}
-          {shownExisting.map((host) => {
-            const memberIds = host.members.map((member) => member.host);
-            const manage = onManageHosts ? () => onManageHosts(memberIds, host.name) : undefined;
-            return (
-              <ServerRow
-                key={host.host}
-                name={host.name}
-                source="Existing server"
-                status={existingServerStatus(host)}
-                selected={host.members.some((member) => member.host === activeHost)}
-                sandboxes={inventory ? host.retained_groups : null}
-                onManage={manage}
-              />
-            );
-          })}
-        </ul>
+        <div className={TABLE_SCROLL}>
+          <table aria-label="Server inventory" className={`${DATA_TABLE} min-w-[880px]`}>
+            <ServerTableHead />
+            <tbody>
+              {shownAllocations.map((allocation) => {
+                const terminal = isTerminalAllocation(allocation);
+                const hostIds = allocation.nodes.flatMap((node) => node.hosts);
+                const hosts = allocationHosts(allocation, inventory);
+                const providerName =
+                  catalog?.providers.find((provider) => provider.id === allocation.provider_id)
+                    ?.label ?? allocation.provider_id;
+                return (
+                  <ServerRow
+                    key={allocation.id}
+                    name={allocation.name}
+                    source={allocation.provider_id === 'existing_ssh' ? 'SSH' : providerName}
+                    status={serverStatus(allocation, hosts)}
+                    selected={
+                      activeHost !== null &&
+                      (hostIds.includes(activeHost) ||
+                        hosts.some((host) => host.host === activeHost))
+                    }
+                    sandboxes={hosts.reduce((total, host) => total + host.retained_groups, 0)}
+                    load={loadOf?.([...hostIds, ...hosts.map((host) => host.host)]) ?? null}
+                    lease={
+                      !terminal && allocation.expires_at
+                        ? { expiresAt: allocation.expires_at, nodes: allocation.nodes.length }
+                        : undefined
+                    }
+                    warning={terminal ? undefined : allocation.blocked_reasons[0]?.message}
+                    onManage={() => onManage(allocation.id)}
+                  />
+                );
+              })}
+              {shownExisting.map((host) => {
+                const memberIds = host.members.map((member) => member.host);
+                const manage = onManageHosts
+                  ? () => onManageHosts(memberIds, host.name)
+                  : undefined;
+                return (
+                  <ServerRow
+                    key={host.host}
+                    name={host.name}
+                    source="Existing server"
+                    status={existingServerStatus(host)}
+                    selected={host.members.some((member) => member.host === activeHost)}
+                    sandboxes={inventory ? host.retained_groups : null}
+                    load={loadOf?.(memberIds) ?? null}
+                    onManage={manage}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
+      <p className={FINE_PRINT}>
+        A server&apos;s name opens its details: slot setting, capacity history, per-server sandbox
+        settings, lease, access and removal.
+      </p>
     </div>
   );
 }

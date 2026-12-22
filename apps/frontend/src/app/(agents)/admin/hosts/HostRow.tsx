@@ -65,11 +65,7 @@ export default function HostRow({
         onToggle();
       }}
     >
-      <th
-        scope="row"
-        aria-label={name}
-        className="px-6 py-4 font-medium text-gray-900 dark:text-gray-50"
-      >
+      <th scope="row" aria-label={name} className="px-6 py-4 font-medium text-foreground">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span>{name}</span>
           {/* The row header keeps the server's own name:
@@ -115,7 +111,7 @@ export default function HostRow({
           <span
             role="status"
             title="This server runs untrusted sandboxes with no container disk quota, so one sandbox can fill the disk the others write to. Set Container disk above 0 (needs Docker overlay2 on XFS with project quotas)."
-            className="mt-1 block max-w-[15rem] text-[12px] font-medium text-amber-700 dark:text-amber-300"
+            className="mt-1 block max-w-[15rem] text-xs font-medium text-status-warning"
           >
             No container disk quota
           </span>
@@ -144,12 +140,12 @@ function StatusCell({ host, facts }: { host: AgentRunnerHost; facts: HostGroupCa
     <td data-label="Status" className="px-3 py-4">
       <StatusBadge host={host} />
       {host.removal_pending && (
-        <span className="mt-1 block whitespace-nowrap text-[12px] text-secondary">
+        <span className="mt-1 block whitespace-nowrap text-xs text-secondary">
           {removalProgress(host)}
         </span>
       )}
       {facts.stale && (
-        <span className="mt-1 block whitespace-nowrap text-[12px] font-medium text-amber-700 dark:text-amber-300">
+        <span className="mt-1 block whitespace-nowrap text-xs font-medium text-status-warning">
           Capacity stale
         </span>
       )}
@@ -203,7 +199,7 @@ function SlotsCell({
             field: the number is the host's number, and an
             operator who wants a different one types it. */}
       {autoscalingManaged ? (
-        <p className="mt-2 max-w-[15rem] text-[12px] text-secondary">
+        <p className="mt-2 max-w-[15rem] text-xs text-secondary">
           Slots are managed from fresh capacity by auto-scaling.
         </p>
       ) : (
@@ -240,10 +236,7 @@ function SlotsCell({
         </form>
       )}
       {concurrency.launchError !== null && (
-        <span
-          role="alert"
-          className="mt-1 block max-w-[15rem] text-[12px] text-red-600 dark:text-red-400"
-        >
+        <span role="alert" className="mt-1 block max-w-[15rem] text-xs text-status-error">
           {concurrency.launchError}
         </span>
       )}
@@ -259,15 +252,13 @@ function SandboxesCell({ facts }: { facts: HostGroupCapacity }) {
     <td data-label="Sandboxes" className="px-3 py-4" title={sandboxTitle || undefined}>
       <span
         className={`block whitespace-nowrap ${
-          facts.sandboxes.staleOnly
-            ? 'text-amber-700 dark:text-amber-300'
-            : 'text-gray-800 dark:text-gray-200'
+          facts.sandboxes.staleOnly ? 'text-status-warning' : 'text-foreground'
         }`}
       >
         {facts.sandboxes.text}
       </span>
       {facts.sandboxes.partial && (
-        <span className="mt-0.5 block text-[12px] text-amber-700 dark:text-amber-300">
+        <span className="mt-0.5 block text-xs text-status-warning">
           {facts.sandboxes.reasons.length > 0
             ? facts.sandboxes.reasons.map(reasonLabel).join(' · ')
             : 'Partial coverage'}

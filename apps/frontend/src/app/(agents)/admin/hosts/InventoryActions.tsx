@@ -9,6 +9,7 @@
 import Link from 'next/link';
 import { Tooltip } from '@/components/ui/Tooltip';
 import type { ComputeCatalog } from '@/lib/api/compute';
+import { HEAD_ACTIONS } from '../console';
 import { CREDENTIALS_SETUP } from './ComputeCredentials';
 import { buttonClass, primaryClass } from './compute-ui';
 
@@ -51,22 +52,14 @@ export function InventoryActions({
   onAdd: () => void;
 }) {
   return (
-    <div
-      role="group"
-      aria-label="Server inventory actions"
-      className="flex flex-wrap items-center gap-2"
-    >
+    <div role="group" aria-label="Server inventory actions" className={HEAD_ACTIONS}>
       {/* Server setup, accounts, SSH keys and auto-scaling are all set up in one place. */}
       <Link className={buttonClass} href={CREDENTIALS_SETUP}>
         Setup
       </Link>
       <button className={buttonClass} type="button" onClick={onActivity}>
         Activity
-        {active > 0 && (
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
-            {active} active
-          </span>
-        )}
+        {active > 0 && <span className="text-xs text-status-warning">{active} active</span>}
       </button>
       {blocked === null ? (
         <button className={primaryClass} type="button" onClick={onAdd}>

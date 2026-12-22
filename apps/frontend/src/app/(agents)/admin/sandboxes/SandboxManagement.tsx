@@ -146,14 +146,9 @@ export function SandboxManagement({
   }
 
   return (
-    <section
-      aria-label="Sandbox management"
-      className="mt-5 border-t border-gray-200 pt-4 dark:border-white/10"
-    >
+    <section aria-label="Sandbox management" className="mt-5 border-t border-border pt-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-          Sessions and controls
-        </h3>
+        <h3 className="text-sm font-semibold text-foreground">Sessions and controls</h3>
         <button
           type="button"
           className={BUTTON}
@@ -168,7 +163,7 @@ export function SandboxManagement({
       </div>
       {error && <ErrorNotice>{error}</ErrorNotice>}
       {loading && !detail && (
-        <p role="status" className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+        <p role="status" className="mt-3 text-xs text-muted">
           Loading sandbox details…
         </p>
       )}

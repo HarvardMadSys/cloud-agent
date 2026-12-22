@@ -275,7 +275,8 @@ for (const width of [1100, 404]) {
       route.fulfill({ json: { accounts: [OWNER_ACCOUNT] } }),
     );
     await page.goto('/admin/audit');
-    const rows = page.getByRole('listitem');
+    // Each record is a row group of the log's table: its row, and its details.
+    const rows = page.getByRole('rowgroup');
     const byToken = rows.filter({ hasText: 'Paused new work on gpu-node-a' });
     await expect(byToken).toContainText('Admin token · deploy-bot');
     // The owner is named as every admin page names an account, with its card.
@@ -288,7 +289,7 @@ for (const width of [1100, 404]) {
     await expect(shared.getByText('No person attached')).toBeVisible();
     // Each actor line is shown whole, never cut off by the column.
     for (const row of [byToken, shared]) {
-      const actor = row.locator(':scope > div > span').first();
+      const actor = row.getByRole('rowheader').locator(':scope > span').first();
       expect(await actor.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true,
       );

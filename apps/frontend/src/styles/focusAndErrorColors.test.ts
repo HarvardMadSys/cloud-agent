@@ -150,12 +150,7 @@ function strayRuleColors(rule: postcss.Rule): string[] {
 const ADMIN_PENDING = [
   'app/(agents)/admin/hosts/AddComputeServer.tsx',
   'app/(agents)/admin/hosts/CapacityChart.tsx',
-  'app/(agents)/admin/measurements/MeasurementControlPanel.tsx',
-  'app/(agents)/admin/measurements/SamplesPanel.tsx',
-  'app/(agents)/admin/runs/AllRuns.tsx',
-  'app/(agents)/admin/settings/SandboxArchiveSettings.tsx',
   'app/(agents)/admin/settings/SettingsSectionNav.tsx',
-  'app/(agents)/admin/usage/Ranking.tsx',
 ];
 
 describe('focus and error colours', () => {

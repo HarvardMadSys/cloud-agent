@@ -99,7 +99,7 @@ function CreateForm() {
 
   if (!current) {
     return error ? (
-      <p role="alert" className="mt-6 text-sm text-red-700 dark:text-red-400">
+      <p role="alert" className="mt-6 text-sm text-status-error">
         {error}
       </p>
     ) : (
@@ -112,15 +112,18 @@ function CreateForm() {
   const configured = current.appId !== '';
   const inputClass = 'ui-input min-h-11 w-full';
   return (
-    <form onSubmit={(event) => void submit(event)} className="ui-card mt-6 max-w-2xl p-4 sm:p-6">
-      <h2 className="text-base font-semibold">Create the GitHub App</h2>
+    <form
+      onSubmit={(event) => void submit(event)}
+      className="mt-6 max-w-2xl border-t border-border pt-5"
+    >
+      <h2 className="text-sm font-semibold leading-6 text-foreground">Create the GitHub App</h2>
       <p className="mt-2 text-sm leading-6 text-secondary">
         GitHub registers the App with the permissions and callback this deployment needs, then sends
         you back here. Its ID, OAuth client, private key and installation link are saved together;
         nothing is copied by hand.
       </p>
       {configured && (
-        <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+        <div className="mt-4 border-l-2 border-status-warning pl-4 text-sm text-status-warning">
           <p>
             This deployment already uses GitHub App {current.appId}. Creating another replaces it:
             every user connects GitHub and installs the new App again.
@@ -196,7 +199,7 @@ function CreateForm() {
         </span>
       </label>
       {error && (
-        <p role="alert" className="mt-4 text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="mt-4 text-sm text-status-error">
           {error}
         </p>
       )}
@@ -238,9 +241,11 @@ function Finish({ code, state }: { code: string; state: string }) {
 
   if (error) {
     return (
-      <div className="ui-card mt-6 max-w-2xl p-4 sm:p-6">
-        <h2 className="text-base font-semibold">The GitHub App was not saved</h2>
-        <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">
+      <div className="mt-6 max-w-2xl border-t border-border pt-5">
+        <h2 className="text-sm font-semibold leading-6 text-foreground">
+          The GitHub App was not saved
+        </h2>
+        <p role="alert" className="mt-2 text-sm text-status-error">
           {error}
         </p>
         <div className="mt-6">
@@ -257,8 +262,8 @@ function Finish({ code, state }: { code: string; state: string }) {
     );
   }
   return (
-    <div className="ui-card mt-6 max-w-2xl p-4 sm:p-6">
-      <h2 className="text-base font-semibold">{created.name} is set up</h2>
+    <div className="mt-6 max-w-2xl border-t border-border pt-5">
+      <h2 className="text-sm font-semibold leading-6 text-foreground">{created.name} is set up</h2>
       <p className="mt-2 text-sm leading-6 text-secondary">
         App {created.app_id}
         {created.owner ? `, owned by ${created.owner},` : ''} is saved with its private key and

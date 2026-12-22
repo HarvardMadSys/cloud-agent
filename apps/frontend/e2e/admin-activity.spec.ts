@@ -211,7 +211,7 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(table.getByRole('rowheader')).toHaveCount(1);
   });
 
-  test('a row narrows Activity to its user, and the toolbar stays on the card', async ({
+  test('a row narrows Activity to its user, and the filters stay within the page', async ({
     page,
   }) => {
     await page.goto('/admin/activity');
@@ -226,7 +226,8 @@ test.describe('beside the task list at 1,100px', () => {
     await expect(page).toHaveURL(new RegExp(`user_id=${VISITOR}`));
     await expect(table.getByRole('rowheader')).toHaveCount(1);
 
-    const card = (await page.getByRole('group', { name: 'Level' }).locator('..').boundingBox())!;
+    // The row of level tabs spans the page's column, which the filters must stay in.
+    const card = (await page.getByRole('group', { name: 'Level' }).boundingBox())!;
     for (const control of [
       page.getByRole('button', { name: 'Remove the user filter' }),
       page.getByLabel('Turn created'),

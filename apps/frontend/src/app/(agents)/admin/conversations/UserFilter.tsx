@@ -164,7 +164,7 @@ export function UserFilter({
   if (userId) {
     const title = label === userId ? userId : `${label} · ${userId}`;
     return (
-      <span className="inline-flex min-h-11 min-w-0 max-w-56 items-center gap-1.5 rounded-lg bg-surface-muted pl-3 pr-1 text-xs text-foreground">
+      <span className="inline-flex min-h-11 min-w-0 max-w-72 items-center gap-1.5 rounded-lg bg-surface-muted pl-3 pr-1 text-xs text-foreground">
         <span className="text-secondary">User</span>
         <span className={`min-w-0 truncate ${label === userId ? 'font-mono' : ''}`} title={title}>
           {label}
@@ -208,7 +208,7 @@ export function UserFilter({
         placeholder="User name, email or ID"
         autoComplete="off"
         spellCheck={false}
-        className={`${TOOLBAR_SELECT} w-52 max-w-full placeholder:text-muted`}
+        className={`${TOOLBAR_SELECT} w-72 max-w-full placeholder:text-muted`}
         value={text}
         onChange={(event) => {
           cancel();

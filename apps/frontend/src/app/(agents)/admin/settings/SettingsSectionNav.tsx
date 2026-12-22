@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import type { MutableRefObject, ReactNode } from 'react';
 
+import { SECTION_HEADING } from '../console';
 import { applicationCategoryTab } from './settingsOrganization';
 import type { SettingsTab } from './settingsSections';
 
@@ -45,8 +46,8 @@ export function SettingsSectionNav({
 }) {
   return (
     // The navigation names the list; naming the tablist too would be read twice.
-    <nav aria-label="Settings sections" className="mt-6">
-      <div role="tablist" className="flex flex-wrap gap-1 lg:flex-col">
+    <nav aria-label="Settings sections">
+      <div role="tablist" className="flex flex-wrap gap-1 lg:flex-col lg:gap-px">
         {tabs.map(({ id, label, lang }, index) => {
           const active = selected === id;
           return (
@@ -76,10 +77,10 @@ export function SettingsSectionNav({
                 onSelect(tabs[target].id);
                 tabButtons.current[target]?.focus();
               }}
-              className={`min-h-11 shrink-0 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson dark:focus-visible:ring-crimson-light lg:min-h-9 lg:border-transparent ${
+              className={`min-h-11 shrink-0 rounded-lg px-2.5 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson dark:focus-visible:ring-crimson-light lg:min-h-9 lg:py-1.5 ${
                 active
-                  ? 'border-accent bg-surface text-foreground shadow-subtle'
-                  : 'border-border text-secondary hover:bg-surface-hover hover:text-foreground'
+                  ? 'bg-surface-hover font-medium text-foreground'
+                  : 'text-secondary hover:bg-surface-hover hover:text-foreground'
               }`}
             >
               {label}
@@ -154,12 +155,10 @@ const DESCRIPTIONS = new Map<string, ReactNode>([
 export function SettingsSectionHeader({ tab, action }: { tab: SettingsTab; action?: ReactNode }) {
   const description = tab.description ?? DESCRIPTIONS.get(tab.id);
   return (
-    <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+    <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
       <div lang={tab.lang} className="min-w-0">
-        <h2 className="text-lg font-semibold tracking-tight text-foreground">{tab.label}</h2>
-        {description && (
-          <p className="mt-1 max-w-3xl text-sm leading-6 text-secondary">{description}</p>
-        )}
+        <h2 className={SECTION_HEADING}>{tab.label}</h2>
+        {description && <p className="mt-0.5 text-sm leading-6 text-secondary">{description}</p>}
       </div>
       {action}
     </div>

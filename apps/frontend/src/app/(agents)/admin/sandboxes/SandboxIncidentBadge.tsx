@@ -8,7 +8,7 @@ export function SandboxIncidentBadge({ sandbox }: { sandbox: AdminSandbox }) {
   const kind = sandbox.last_incident.replace(/[._]+/g, ' ');
   return (
     <span
-      className="mt-1 block truncate text-xs text-red-700 dark:text-red-400"
+      className="block truncate text-xs text-status-error"
       title={timeTitle(sandbox.last_incident_at)}
     >
       Incident: {kind}

@@ -15,10 +15,10 @@ import { auditChanges, changeField, changeValue, type AuditChange } from './chan
 import { describeActor } from './describe';
 import { actorHistory, NO_FILTERS, queryFromAuditFilters, type AuditFilters } from './filters';
 
-const VALUE = 'text-gray-700 dark:text-gray-300';
+const VALUE = 'text-foreground';
 const CODE = `font-mono ${VALUE}`;
 const PRE =
-  'overflow-x-auto rounded-md bg-gray-50 px-3 py-2 font-mono text-[12px] text-gray-700 dark:bg-white/5 dark:text-gray-300';
+  'overflow-x-auto rounded-md bg-surface-muted px-3 py-2 font-mono text-xs text-foreground';
 
 /** Actors the list shows without Include automation. */
 const PEOPLE = new Set(['admin', 'named_token', 'break_glass']);
@@ -61,7 +61,7 @@ function ActorDetail({ entry }: { entry: AdminAuditLogEntry }) {
         </>
       )}
       {actor.warning && (
-        <span className="mt-1 block font-medium text-red-700 dark:text-red-300">
+        <span className="mt-1 block font-semibold text-status-error">
           {actor.label}. No person is attached to this action: anyone holding the deployment&apos;s
           ADMIN_TOKEN could have made it.
         </span>
@@ -80,7 +80,7 @@ export function AuditRowDetails({
   const subject = entry.target_user_id;
   const changes = auditChanges(entry.details);
   return (
-    <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 pb-4 text-xs text-secondary sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-x-4 sm:px-5">
+    <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-3 pb-4 pt-1 text-xs leading-5 text-secondary sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-x-4">
       <dt>Action</dt>
       <dd className={CODE}>{entry.action}</dd>
       <dt>When</dt>
@@ -187,10 +187,10 @@ function ChangeTable({
             <th scope="row" className={`break-words py-1 pr-3 font-normal ${VALUE}`}>
               {changeField(change.field, definitions)}
             </th>
-            <td className="break-words py-1 pr-3 text-red-700 dark:text-red-400">
+            <td className="break-words py-1 pr-3 text-status-error">
               {changeValue(change.before, change.field, definitions)}
             </td>
-            <td className="break-words py-1 text-emerald-700 dark:text-emerald-400">
+            <td className="break-words py-1 text-status-success">
               {changeValue(change.after, change.field, definitions)}
             </td>
           </tr>
