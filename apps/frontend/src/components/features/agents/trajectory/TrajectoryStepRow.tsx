@@ -189,7 +189,7 @@ function StepName({ step }: { step: TrajectoryStep }) {
       {step.kind === 'tool' || step.kind === 'event' ? (
         <span
           title={step.toolName ?? stepLabel(t, step)}
-          className={`max-w-48 shrink-0 truncate font-mono font-medium ${labelTone}`}
+          className={`max-w-48 shrink-0 truncate font-mono font-medium [@container(min-width:36rem)]:shrink ${labelTone}`}
         >
           {stepLabel(t, step)}
         </span>
@@ -200,7 +200,8 @@ function StepName({ step }: { step: TrajectoryStep }) {
 
 /**
  * Half of a row that shows a result. Equal halves start every result at one place, whatever the
- * lengths of the tool's name and the duration. A narrow list has no room to spare for that.
+ * lengths of the tool's name and the duration. A long name shrinks in its half, so that the text
+ * beside it keeps 64px. A narrow list has no room to spare for that.
  */
 const ROW_HALF =
   'contents [@container(min-width:36rem)]:flex [@container(min-width:36rem)]:min-w-0 [@container(min-width:36rem)]:flex-1 [@container(min-width:36rem)]:items-baseline [@container(min-width:36rem)]:gap-3';
@@ -255,7 +256,7 @@ export function TrajectoryStepRow({
         <span className={half}>
           <StepName step={step} />
           <span
-            className={`min-w-0 flex-1 ${wrap ? 'line-clamp-3 break-words' : 'truncate'} ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-secondary' : 'text-gray-700 dark:text-gray-300'}`}
+            className={`min-w-0 flex-1 [@container(min-width:36rem)]:min-w-16 ${wrap ? 'line-clamp-3 break-words' : 'truncate'} ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-secondary' : 'text-gray-700 dark:text-gray-300'}`}
           >
             {reading ? <ToolCallRowText reading={reading} /> : null}
             {reading ? null : <RowText step={step} wrap={wrap} />}
