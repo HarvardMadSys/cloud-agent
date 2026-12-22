@@ -8,7 +8,7 @@ import { useModalDialog } from '@/components/ui/useModalDialog';
 import { SettingsIcon } from './SettingsIcon';
 import { ExitGhost } from '@/lib/exitGhost';
 
-const BUTTON_CLASS = 'ui-button ui-button-secondary min-h-11';
+const BUTTON_CLASS = 'ui-button ui-button-secondary';
 
 export interface ReviewRow {
   key: string;
@@ -120,7 +120,7 @@ export function ReviewChangesDialog({
             type="button"
             disabled={busy || !!stale || held}
             onClick={onConfirm}
-            className={`ui-button min-h-11 ${reset ? 'bg-status-error text-white hover:opacity-90' : 'ui-button-primary'}`}
+            className={`ui-button ${reset ? 'bg-status-error text-white hover:opacity-90' : 'ui-button-primary'}`}
           >
             {busy ? 'Applying…' : confirmLabel}
           </button>

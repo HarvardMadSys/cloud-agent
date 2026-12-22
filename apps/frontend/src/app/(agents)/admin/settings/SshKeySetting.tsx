@@ -89,7 +89,7 @@ export default function SshKeySetting({
           <Select
             id="compute-setting-ssh_connection_id"
             aria-label="SSH key every server signs in with"
-            className="ui-input min-h-11 w-full"
+            className="ui-input w-full"
             value={draft}
             onValueChange={(next) => {
               setDraft(next);
@@ -124,11 +124,7 @@ export default function SshKeySetting({
           </p>
         )}
         <div className="flex items-center justify-end">
-          <button
-            type="submit"
-            className={`${primaryClass} min-h-11 px-5`}
-            disabled={busy || !changed}
-          >
+          <button type="submit" className={`${primaryClass} px-5`} disabled={busy || !changed}>
             Review change
           </button>
         </div>

@@ -60,7 +60,7 @@ function LoadProblem({ error, onRetry }: { error: Message; onRetry?: () => void 
     <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm">
       <span className="text-status-error">{say(t, error)}</span>
       {onRetry ? (
-        <button type="button" className="ui-button ui-button-secondary min-h-11" onClick={onRetry}>
+        <button type="button" className="ui-button ui-button-secondary" onClick={onRetry}>
           {t('common.retry')}
         </button>
       ) : null}
@@ -162,7 +162,7 @@ export default function ProvidedModelsSettings({
       {idle ? (
         <button
           type="button"
-          className="ui-button ui-button-secondary mt-4 min-h-11"
+          className="ui-button ui-button-secondary mt-4"
           // The server refuses a new connection while model connections are off.
           disabled={featureOff}
           onClick={() => setEditing('new')}

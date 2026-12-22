@@ -100,7 +100,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
             <>
               <Link
                 href={`/admin/audit?${new URLSearchParams({ target_type: 'sandbox', target_id: sandboxId }).toString()}`}
-                className="ui-focus-ring inline-flex min-h-11 items-center rounded px-2 text-sm text-secondary hover:text-foreground hover:underline"
+                className="ui-focus-ring inline-flex min-h-8 items-center rounded px-2 text-sm text-secondary hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11"
               >
                 Audit history
               </Link>

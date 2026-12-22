@@ -301,6 +301,21 @@ test.describe('on a phone', () => {
     expect(card.x + card.width).toBeLessThanOrEqual(390);
   });
 
+  test('the quick views and the account state are touch-sized targets', async ({ page }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/users');
+    await expect(page.getByRole('table')).toBeVisible();
+    const targets = [
+      ...(await page.getByRole('group', { name: 'Account counts' }).getByRole('button').all()),
+      ...(await page.getByRole('group', { name: 'Density' }).getByRole('button').all()),
+      page.getByRole('combobox', { name: 'Account state' }),
+    ];
+    expect(targets.length).toBeGreaterThan(3);
+    for (const target of targets) {
+      expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+  });
+
   test('the table scrolls inside its own box, not the page', async ({ page }) => {
     await asAdministrator(page, []);
     await page.goto('/admin/users');

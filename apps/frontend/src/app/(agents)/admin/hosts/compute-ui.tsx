@@ -10,7 +10,7 @@ import type {
 } from '@/lib/api/compute';
 import { Select } from '@/components/ui/Select';
 
-import { FINE_PRINT, SECTION_HEADING, Status, type StatusTone } from '../console';
+import { BackArrow, FINE_PRINT, SECTION_HEADING, Status, type StatusTone } from '../console';
 import { SETTING_LABEL, SETTING_ROW } from '../settings/settingRows';
 import { Time } from '../shared';
 
@@ -18,11 +18,11 @@ import { Time } from '../shared';
 export { WARNING_TEXT } from '../console';
 
 export const inputClass =
-  'ui-input min-h-11 w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
-export const buttonClass = 'ui-button ui-button-secondary min-h-11';
-export const primaryClass = 'ui-button ui-button-primary min-h-11';
+  'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
+export const buttonClass = 'ui-button ui-button-secondary';
+export const primaryClass = 'ui-button ui-button-primary';
 export const dangerClass =
-  'ui-button min-h-11 border border-status-error/25 bg-status-error/10 text-status-error hover:border-status-error/60';
+  'ui-button border border-status-error/25 bg-status-error/10 text-status-error hover:border-status-error/60';
 
 /**
  * A form's `onInvalid`: open each collapsed section around a control the
@@ -53,7 +53,7 @@ export const TEXT_LINK =
  */
 export const PRESSED_TABS = 'flex flex-wrap gap-x-5 border-b border-border';
 export const PRESSED_TAB =
-  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-pressed:border-foreground aria-pressed:font-medium aria-pressed:text-foreground';
+  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-pressed:border-accent aria-pressed:font-medium aria-pressed:text-foreground';
 
 /**
  * One section of a panel or a form: a heading with its actions at the far
@@ -134,14 +134,11 @@ export function Panel({
       className="ui-dialog-panel backdrop:ui-scrim m-auto max-h-[calc(100dvh-1rem)] w-[min(46rem,calc(100vw-1rem))] max-w-none overflow-y-auto rounded-xl border border-border bg-surface p-0 text-foreground shadow-xl backdrop:bg-black/40 dark:backdrop:bg-black/60 sm:max-h-[calc(100dvh-2rem)] sm:w-[min(46rem,calc(100vw-2rem))]"
     >
       <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-surface px-4 py-3 sm:px-6">
-        <div className="min-w-0 py-1.5">
+        <div className="min-w-0 py-0.5 [@media(pointer:coarse)]:py-2">
           {onBack && (
-            <button
-              type="button"
-              className="ui-button ui-button-ghost mb-2 min-h-11 -ml-3"
-              onClick={onBack}
-            >
-              ← Back
+            <button type="button" className="ui-button ui-button-ghost mb-2 -ml-3" onClick={onBack}>
+              <BackArrow />
+              Back
             </button>
           )}
           <h2
@@ -156,7 +153,7 @@ export function Panel({
         <div className="flex shrink-0 items-center gap-1">
           {actions}
           <button
-            className="ui-icon-button ui-button-ghost h-11 w-11"
+            className="ui-icon-button ui-button-ghost"
             type="button"
             onClick={onClose}
             aria-label="Close panel"
@@ -217,7 +214,9 @@ export function Field({
   return (
     <div className={`${SETTING_ROW} text-sm text-foreground`}>
       <label className="contents">
-        <span className={`${SETTING_LABEL} sm:pt-2.5`}>{label}</span>
+        <span className={`${SETTING_LABEL} sm:pt-1.5 [@media(pointer:coarse)]:sm:pt-3`}>
+          {label}
+        </span>
         <span className="min-w-0">{children}</span>
       </label>
       {help ? <div className="min-w-0 sm:col-start-2">{help}</div> : null}

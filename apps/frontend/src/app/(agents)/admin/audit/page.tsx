@@ -24,6 +24,7 @@ import {
   TABLE_SCROLL,
 } from '../console';
 import { AdminRequired, RetryAlert, Time } from '../shared';
+import { SideScroll } from '../SideScroll';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../users/filters';
 import { AuditActor } from './AuditActor';
@@ -135,7 +136,7 @@ export default function AdminAuditLogPage() {
               type="button"
               disabled={moreLoading}
               onClick={() => void loadMore()}
-              className="ui-button ui-button-secondary min-h-11 self-start"
+              className="ui-button ui-button-secondary self-start"
             >
               {moreLoading ? 'Loading…' : 'Show older'}
             </button>
@@ -207,7 +208,8 @@ function Entries({
 }) {
   const [open, setOpen] = useState<number | null>(null);
   return (
-    <div className={TABLE_SCROLL}>
+    // `container-type` lets an open row's details size to the visible width (100cqw).
+    <SideScroll className={`${TABLE_SCROLL} [container-type:inline-size]`}>
       <table className={`${DATA_TABLE} min-w-[760px]`}>
         <thead>
           <tr>
@@ -236,7 +238,7 @@ function Entries({
           />
         ))}
       </table>
-    </div>
+    </SideScroll>
   );
 }
 
@@ -314,9 +316,9 @@ function AuditRow({
       {open && (
         <tr>
           <td colSpan={4} className="border-b border-border/60 p-0">
-            {/* Held to the width of the screen, so a phone reads the details without scrolling the
-                table sideways. */}
-            <div className="sticky left-0 max-w-[calc(100vw-2rem)]">
+            {/* Held to the table's box, so a phone reads the details without scrolling the table
+                sideways, and over its edge's fade, which is for the columns. */}
+            <div className="sticky left-0 z-10 max-w-[100cqw]">
               <AuditRowDetails entry={entry} definitions={definitions} />
             </div>
           </td>

@@ -1213,7 +1213,7 @@ describe('resource dashboard', () => {
     expect(within(dialog).queryByText('Other server activity')).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: /acquire · running/ }));
     const operationDialog = screen.getByRole('dialog', { name: 'Resource operation' });
-    fireEvent.click(within(operationDialog).getByRole('button', { name: '← Back' }));
+    fireEvent.click(within(operationDialog).getByRole('button', { name: 'Back' }));
     dialog = screen.getByRole('dialog', { name: 'CloudLab experiment' });
     expect(within(dialog).getByRole('button', { name: 'Activity' })).toHaveAttribute(
       'aria-pressed',

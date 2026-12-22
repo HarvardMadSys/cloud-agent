@@ -4,6 +4,10 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { LanguageMenu } from '@/test/locale';
+
 import { SideScroll } from './SideScroll';
 
 /** How the browser lays the table out in its card: jsdom lays out nothing. */
@@ -27,6 +31,7 @@ function table() {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  window.localStorage.clear();
 });
 
 describe('a table wider than its card', () => {
@@ -75,5 +80,24 @@ describe('a table wider than its card', () => {
     table();
     expect(screen.queryByTestId('more-columns-fade')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it("names its button in the administrator's language only on a page that follows it", async () => {
+    await loadDictionary('zh-CN');
+    laidOut(1254, 741);
+    render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <SideScroll className="overflow-x-auto">
+          <table />
+        </SideScroll>
+        <SideScroll localized className="overflow-x-auto">
+          <table />
+        </SideScroll>
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    expect(screen.getByRole('button', { name: 'Show the remaining columns' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '显示其余的列' })).toBeInTheDocument();
   });
 });

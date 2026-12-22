@@ -41,9 +41,10 @@ same way, beside its short ID.
 
 Every other admin page, **Teams** included, names an account one way: its
 initial, its name, then its email (or login name or phone), linking to the
-account's page. A card shows its full ID and a Copy button. The card opens when
-the pointer rests on the name, when the name has keyboard focus, and on a click
-or tap on the initial, which is how a touch screen opens it; Escape or a press
+account's page. Where only a few letters of the email would fit, the page leaves
+it out. A card shows the email in full, and the full ID with a Copy button. The
+card opens when the pointer rests on the name, when the name has keyboard focus,
+and on a click or tap on the initial, which is how a touch screen opens it; Escape or a press
 elsewhere closes it. People's rows keep their own columns, with the same
 initial, card and same-name mark. Where an ID is shortened, for an account
 without a name or one that no longer exists, the page keeps its last six

@@ -95,14 +95,14 @@ export function ProvidedModelNotes({
             </span>
             <input
               type="text"
-              className="ui-input min-h-11 min-w-0 flex-1 rounded-lg"
+              className="ui-input min-w-0 flex-1 rounded-lg"
               aria-label={t('adminModels.notes.description', { model })}
               placeholder={t('adminModels.notes.placeholder')}
               maxLength={OPERATOR_MAX_DESCRIPTION_CHARS}
               value={notes[model]?.description ?? ''}
               onChange={(event) => edit(model, { description: event.target.value })}
             />
-            <label className="inline-flex min-h-11 items-center gap-2 text-sm">
+            <label className="inline-flex min-h-8 items-center gap-2 text-sm [@media(pointer:coarse)]:min-h-11">
               <input
                 type="checkbox"
                 checked={notes[model]?.recommended ?? false}
@@ -115,11 +115,7 @@ export function ProvidedModelNotes({
         ))}
       </ul>
       <div className="mt-2 flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          className="ui-button ui-button-secondary min-h-11"
-          disabled={busy || locked}
-        >
+        <button type="submit" className="ui-button ui-button-secondary" disabled={busy || locked}>
           {busy ? t('connections.busy') : t('adminModels.notes.save')}
         </button>
         <p role="status" className="text-sm text-secondary">

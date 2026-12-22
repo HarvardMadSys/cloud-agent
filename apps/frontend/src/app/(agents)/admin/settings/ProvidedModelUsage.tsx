@@ -15,7 +15,7 @@ import { AccountName } from '../accountNames';
 import { number } from '../shared';
 import { isAccessDenied, providedFailure, utcDay } from './providedModelsForm';
 
-const inputClass = 'ui-input mt-1 block min-h-11 w-full rounded-lg';
+const inputClass = 'ui-input mt-1 block w-full rounded-lg';
 const cell = 'px-3 py-2 align-top';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -195,7 +195,7 @@ export function ProvidedModelUsage({
         </div>
         <button
           type="submit"
-          className="ui-button ui-button-secondary min-h-11"
+          className="ui-button ui-button-secondary"
           disabled={loading || !valid}
           aria-busy={loading || undefined}
         >

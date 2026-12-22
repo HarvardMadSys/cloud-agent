@@ -185,9 +185,9 @@ function AdminTeams() {
               onChange={(event) => setDraft(event.target.value)}
               placeholder="Team name, team id or member user id"
               maxLength={256}
-              className={INPUT}
+              className={`${INPUT} h-9`}
             />
-            <button type="submit" className={BUTTON}>
+            <button type="submit" className={`${BUTTON} h-9`}>
               Search
             </button>
           </form>

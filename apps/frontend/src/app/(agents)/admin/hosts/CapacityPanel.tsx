@@ -142,7 +142,7 @@ export default function CapacityPanel({
               type="button"
               aria-pressed={range === option}
               onClick={() => onRangeChange(option)}
-              className={`ui-focus-ring ${QUICK_VIEW} [@media(pointer:coarse)]:min-h-11`}
+              className={`ui-focus-ring ${QUICK_VIEW}`}
             >
               {rangeLabel(option)}
             </button>

@@ -13,6 +13,7 @@ import type {
   ComputeOperation,
 } from '@/lib/api/compute';
 
+import { BackArrow } from '../console';
 import ComputeResourcePanel from './ComputeResourcePanel';
 import RemoveComputeServer from './RemoveComputeServer';
 import ServerAccess from './ServerAccess';
@@ -72,10 +73,11 @@ function BackToOverview({ onBack }: { onBack: () => void }) {
   return (
     <button
       type="button"
-      className="ui-focus-ring mb-4 rounded text-sm text-secondary hover:text-foreground hover:underline"
+      className="ui-focus-ring mb-4 inline-flex items-center gap-1 rounded text-sm text-secondary hover:text-foreground hover:underline"
       onClick={onBack}
     >
-      ← Overview
+      <BackArrow />
+      Overview
     </button>
   );
 }

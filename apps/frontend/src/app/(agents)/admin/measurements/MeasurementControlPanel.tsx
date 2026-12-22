@@ -374,13 +374,13 @@ export function MeasurementControlPanel({
         Measurement collection
       </h3>
       {control === null ? (
-        <p className="flex min-h-11 items-center text-sm text-secondary sm:ml-auto">
+        <p className="flex min-h-8 items-center text-sm text-secondary sm:ml-auto [@media(pointer:coarse)]:min-h-11">
           {loading
             ? 'Reading whether measurement is on…'
             : 'Could not read whether measurement is on.'}
         </p>
       ) : (
-        <p className="flex min-h-11 min-w-0 items-center text-sm text-foreground sm:ml-auto">
+        <p className="flex min-h-8 min-w-0 items-center text-sm text-foreground sm:ml-auto [@media(pointer:coarse)]:min-h-11">
           <Status tone={tone}>
             <span
               className="font-medium text-foreground"
@@ -442,7 +442,7 @@ export function MeasurementControlPanel({
                 {OPERATION_GROUPS.map(({ group, label }) => (
                   <label
                     key={group}
-                    className="flex min-h-11 items-center gap-2 text-sm text-foreground"
+                    className="flex min-h-8 items-center gap-2 text-sm text-foreground [@media(pointer:coarse)]:min-h-11"
                   >
                     <input
                       type="checkbox"
@@ -466,7 +466,7 @@ export function MeasurementControlPanel({
               </label>
               <Select
                 id="measurement-target-host"
-                className={`${INPUT} mt-1 py-1.5`}
+                className={`${INPUT} mt-1`}
                 value={host}
                 disabled={busy}
                 onValueChange={setHost}
