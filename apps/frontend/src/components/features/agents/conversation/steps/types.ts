@@ -25,7 +25,8 @@ interface RowBase {
   key: string;
   /**
    * The reading anchors (`data-block-key`) of every event the row stands for, the first being the
-   * row's own. To-do calls, which draw nothing, leave theirs on a neighbouring row.
+   * row's own. To-do calls, diagnostics and the agent's closing record, which draw nothing, leave
+   * theirs on a neighbouring row.
    */
   anchors: string[];
   attemptNo?: number;
@@ -42,7 +43,7 @@ export interface SubagentChatRow extends RowBase {
   kind: 'subagent';
   call: StepCall;
   agent?: SubagentLaunch['agent'];
-  /** The subagent's calls, as rows of their own. */
+  /** The subagent's calls, as rows with anchors of their own. */
   steps: StepChatRow[];
 }
 
@@ -63,6 +64,8 @@ export interface EventChatRow extends RowBase {
   event: AgentEvent;
   /** Its place in the list of events. */
   index: number;
+  /** Nothing drawn was recorded after it, so a retried request here may still be waiting. */
+  newest?: boolean;
 }
 
 export type ChatRow =
@@ -80,6 +83,11 @@ export interface WorkStretchBlock {
   /** The calls its rows stand for, a subagent's own calls left out. */
   steps: number;
   failed: number;
+  /**
+   * It holds no step, but messages, a subagent's calls or a result no call took. With neither steps
+   * nor notes (a ready setup, reasoning, a past retry) it draws no line.
+   */
+  notes?: boolean;
 }
 
 export type ChatBlock = { kind: 'row'; row: ChatRow } | WorkStretchBlock;

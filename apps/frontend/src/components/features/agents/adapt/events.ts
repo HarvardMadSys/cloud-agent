@@ -50,17 +50,9 @@ function errorRow(text: string, sourceEventId: number): AgentEvent {
     return { kind: 'lifecycle', text, diagnostic: true, sourceEventId };
   }
   const reasons = text.split('; ');
-  const isDiagnostic = (reason: string) => DIAGNOSTIC_LINE.test(reason.trim());
-  const owned = reasons.filter((reason) => !isDiagnostic(reason));
+  const owned = reasons.filter((reason) => !DIAGNOSTIC_LINE.test(reason.trim()));
   if (owned.length === 0) return { kind: 'lifecycle', text, diagnostic: true, sourceEventId };
-  // Kept for the Detailed view, which lists diagnostics.
-  const diagnostics = reasons.filter(isDiagnostic);
-  return {
-    kind: 'lifecycle',
-    text: ownerFailureMessage(owned.join('; ')),
-    ...(diagnostics.length ? { diagnosticReasons: diagnostics.join('; ') } : {}),
-    sourceEventId,
-  };
+  return { kind: 'lifecycle', text: ownerFailureMessage(owned.join('; ')), sourceEventId };
 }
 
 function readableValue(value: unknown): string {

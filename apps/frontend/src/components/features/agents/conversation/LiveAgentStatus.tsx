@@ -167,6 +167,7 @@ export function LiveAgentStatus({
   run,
   inline = false,
   hidden = false,
+  byRow = false,
 }: {
   job: AgentJob;
   /** Without it, the line says only what the note names. */
@@ -174,6 +175,8 @@ export function LiveAgentStatus({
   inline?: boolean;
   /** Said elsewhere: at the end of the view above, or by the row of a request being retried. */
   hidden?: boolean;
+  /** The running call's row shows it, so this only reads it out, which a row does not. */
+  byRow?: boolean;
 }) {
   const current = hidden || job.state !== 'running' ? null : liveStatusOf(job, run);
   // What it does is said long enough to read; that it does nothing, at once.
@@ -182,6 +185,13 @@ export function LiveAgentStatus({
   if (!status) return null;
   const { said, agent, tool, startedAt } = status;
 
+  if (byRow) {
+    return (
+      <div className="sr-only">
+        <StatusWords said={said} agent={agent} tool={tool} />
+      </div>
+    );
+  }
   return (
     <div
       data-glide-row=""

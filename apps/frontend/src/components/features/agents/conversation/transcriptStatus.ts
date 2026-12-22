@@ -1,6 +1,6 @@
+import { lifecyclePhaseLabel } from '../adapt/events';
 import { isActiveJobState } from '../conversationJob';
 import type { AgentEvent, AgentJob } from '../types';
-import type { TranscriptPresentation } from './transcriptPresentation';
 
 export type LifecycleEvent = Extract<AgentEvent, { kind: 'lifecycle' }>;
 
@@ -35,6 +35,17 @@ function isSetupPhase(event: AgentEvent | undefined): event is LifecycleEvent {
   return event?.kind === 'lifecycle' && !event.diagnostic && SETUP_PHASES.has(event.text);
 }
 
+/** A milestone of a setup that never got ready, when no setup row stands for it. */
+export function isUnfinishedSetupPhase(event: LifecycleEvent): boolean {
+  return isSetupPhase(event) && !AGENT_START.has(event.text);
+}
+
+/** A stop, or a line that is no milestone, such as the error that ended the run. */
+export function lifecycleStaysInView(event: LifecycleEvent): boolean {
+  if (event.diagnostic) return false;
+  return lifecycleNeedsAttention(event.text) || !lifecyclePhaseLabel(event.text).milestone;
+}
+
 export function isLiveTranscript(
   job: Pick<AgentJob, 'state'>,
   selectedAttemptIsCurrent: boolean,
@@ -50,20 +61,16 @@ export function hasEndedTranscript(
   return !(selectedAttemptIsCurrent && isActiveJobState(job.state));
 }
 
-/** The agent's closing record, which reads "Agent finished" in the Detailed view. */
+/** The agent's closing record. */
 function isAgentEnd(event: AgentEvent): boolean {
   return event.kind === 'lifecycle' && !event.diagnostic && event.text === 'result';
 }
 
 /**
- * Rows only the Detailed view lists: diagnostics, and the agent's closing record, since the run's
+ * Rows Chat leaves to the Trajectory: diagnostics, and the agent's closing record, since the run's
  * status already says whether it is finishing or done.
  */
-export function hiddenRows(
-  events: readonly AgentEvent[],
-  presentation?: TranscriptPresentation,
-): number[] {
-  if (presentation === 'detailed') return [];
+export function hiddenRows(events: readonly AgentEvent[]): number[] {
   return events.flatMap((event, index) =>
     isAgentEnd(event) || (event.kind === 'lifecycle' && event.diagnostic) ? [index] : [],
   );

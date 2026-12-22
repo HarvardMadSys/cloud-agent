@@ -53,6 +53,14 @@ function runningCalls(rows: readonly ChatRow[]): number {
   return running;
 }
 
+/** Every reading anchor of its rows, those of a subagent's own calls too. */
+export function stretchAnchors({ rows }: WorkStretchBlock): string[] {
+  return rows.flatMap((row) => [
+    ...row.anchors,
+    ...(row.kind === 'subagent' ? row.steps.flatMap((step) => step.anchors) : []),
+  ]);
+}
+
 /** What the agent does now, and after how many steps. The clock and the region are beside it. */
 function LiveLine({ words, done }: { words: string; done: number }) {
   const t = useT();
@@ -216,7 +224,7 @@ export function WorkStretch({ stretch, completed, status = null, children }: Wor
   return (
     <StretchLine
       stretchKey={stretch.key}
-      anchors={stretch.rows.flatMap((row) => row.anchors)}
+      anchors={stretchAnchors(stretch)}
       steps={stretch.steps}
       failed={stretch.failed}
       done={Math.max(0, stretch.steps - runningCalls(stretch.rows))}

@@ -33,13 +33,8 @@ export type AgentEvent =
       kind: 'lifecycle';
       text: string;
       at?: string | null;
-      /** Runtime or platform bookkeeping: Chat lists it only in the Detailed view. */
+      /** Runtime or platform bookkeeping, which Chat leaves to the Trajectory. */
       diagnostic?: boolean;
-      /**
-       * Diagnostic reasons recorded with an error, such as Claude Code's `[ede_diagnostic]` line:
-       * Detailed view only.
-       */
-      diagnosticReasons?: string;
       attemptNo?: number;
       sourceEventId?: number;
     }

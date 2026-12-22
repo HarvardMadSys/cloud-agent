@@ -28,7 +28,8 @@ import {
 } from './StepDetailParts';
 import { ResultState } from './ToolResultTab';
 import { ToolTimingRows, type ToolCallTelemetry } from './ToolTimingTab';
-import { delegationResultState, resultEmptyText, stripAnsi } from './toolStepResult';
+import { stripAnsi } from './ansi';
+import { delegationResultState, resultEmptyText } from './toolStepResult';
 import type { ToolTab } from './trajectoryInspectorTabs';
 import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
 import { stepLabel } from './trajectoryStepText';

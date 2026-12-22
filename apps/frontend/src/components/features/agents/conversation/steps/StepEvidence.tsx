@@ -8,7 +8,7 @@ import { memo, useId, useMemo, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import type { ToolUseEvent } from '../../types';
 import { withoutErrorTag } from '../../trajectory/taskStepText';
-import { stripAnsi } from '../../trajectory/toolStepResult';
+import { stripAnsi } from '../../trajectory/ansi';
 import { isStopNotice } from '../stopNotice';
 import { DelegationReplyDetails, ToolActivityDetails } from '../ToolActivityDetails';
 import {
@@ -17,7 +17,7 @@ import {
   recordedDelegationReply,
   type ToolActivity,
 } from '../toolActivity';
-import { callFailed, toolResultLabel } from '../ToolCallChip';
+import { callFailed, toolResultLabel } from '../callOutcome';
 import {
   changeDiff,
   lastLines,

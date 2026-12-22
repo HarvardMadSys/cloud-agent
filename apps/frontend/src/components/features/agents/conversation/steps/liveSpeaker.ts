@@ -21,7 +21,7 @@ export function drawsLiveCall(row: ChatRow, tool: LiveTool | undefined): boolean
 /** A setup still going on, or a request being retried: its row says what the run waits for. */
 function saysWait(row: ChatRow): boolean {
   if (row.kind === 'setup') return row.state === 'running';
-  return row.kind === 'event' && row.event.kind === 'model_retry';
+  return row.kind === 'event' && row.event.kind === 'model_retry' && row.newest === true;
 }
 
 /**

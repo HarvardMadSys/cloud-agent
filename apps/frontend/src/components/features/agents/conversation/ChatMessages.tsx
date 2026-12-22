@@ -17,13 +17,13 @@ import { ForkActionButton } from '../fork/ForkActionButton';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { LifecycleRow, ModelRetryRow, OverlaidAnchors, SandboxSetupRow } from './StatusRows';
 import { filesSentWith } from './SentAttachments';
-import { chatBlocks, chatRows } from './steps/chatRows';
+import { chatBlocks, chatRows, standardRows } from './steps/chatRows';
 import { drawsLiveCall, liveSpeaker } from './steps/liveSpeaker';
 import { ReasoningLine } from './steps/ReasoningLine';
 import { StepRow } from './steps/StepRow';
 import { SubagentStep } from './steps/SubagentStep';
 import type { ChatRow, EventChatRow, InspectEvent, WorkStretchBlock } from './steps/types';
-import { WorkStretch } from './steps/WorkStretch';
+import { WorkStretch, stretchAnchors } from './steps/WorkStretch';
 import { TurnActionRow } from './TurnActionRow';
 import { TurnSection, type TurnParts } from './TurnSection';
 import { NoReplyNotice } from './NoReplyNotice';
@@ -63,6 +63,15 @@ function EventBlock({
       ) : (
         renderEvent(event, index, blockKey)
       )}
+    </div>
+  );
+}
+
+/** A stretch with nothing to say, such as a ready setup: only the reading places in it. */
+function WordlessStretch({ stretch }: { stretch: WorkStretchBlock }) {
+  return (
+    <div className="relative">
+      <OverlaidAnchors anchors={stretchAnchors(stretch)} />
     </div>
   );
 }
@@ -107,14 +116,14 @@ export function EventList({
     <EventRow {...{ event, blockKey, firstRun }} endsTurn={index === finalMessage} />
   ),
 }: EventListProps) {
-  const { rows, blocks } = useMemo(() => {
+  const blocks = useMemo(() => {
     const options = { jobId, live, completed };
-    const all = chatRows(events, options);
-    return { rows: all, blocks: chatBlocks(all, presentation, options) };
+    return chatBlocks(chatRows(events, options), presentation, options);
   }, [events, jobId, live, completed, presentation]);
-  const lastRow = rows.at(-1);
   const status = live && running ? liveStatusOf(running.job, running.run) : null;
   const speaker = live ? liveSpeaker(blocks, status?.tool) : undefined;
+
+  const byRow = speaker?.kind === 'row' && drawsLiveCall(speaker.row, status?.tool);
 
   const drawRow = (row: ChatRow): ReactNode => {
     if (row.kind === 'event') {
@@ -122,7 +131,7 @@ export function EventList({
         <EventBlock
           key={row.key}
           row={row}
-          retrying={live && row === lastRow}
+          retrying={live && row.newest === true}
           renderEvent={renderEvent}
         />
       );
@@ -149,22 +158,27 @@ export function EventList({
       <StepRow key={row.key} row={row} {...step} />
     );
   };
-  const drawStretch = (stretch: WorkStretchBlock) => (
-    <WorkStretch
-      key={stretch.key}
-      stretch={stretch}
-      completed={completed}
-      status={stretch === speaker ? status : null}
-    >
-      {/* As Standard draws them, which leaves reasoning out. */}
-      {() => stretch.rows.filter((row) => row.kind !== 'reasoning').map(drawRow)}
-    </WorkStretch>
-  );
+  const drawStretch = (stretch: WorkStretchBlock) => {
+    const said = stretch === speaker ? status : null;
+    if (!said && !stretch.steps && !stretch.notes) {
+      return <WordlessStretch key={stretch.key} stretch={stretch} />;
+    }
+    return (
+      <WorkStretch key={stretch.key} stretch={stretch} completed={completed} status={said}>
+        {() => standardRows(stretch.rows).map(drawRow)}
+      </WorkStretch>
+    );
+  };
   return (
     <>
       {blocks.map((block) => (block.kind === 'row' ? drawRow(block.row) : drawStretch(block)))}
       {running ? (
-        <LiveAgentStatus {...running} inline hidden={!live || speaker !== undefined} />
+        <LiveAgentStatus
+          {...running}
+          inline
+          hidden={!live || (speaker !== undefined && !byRow)}
+          byRow={byRow}
+        />
       ) : null}
     </>
   );

@@ -343,7 +343,7 @@ describe('error', () => {
     });
   });
 
-  it('keeps diagnostic reasons apart from what the owner reads', () => {
+  it('leaves diagnostic reasons out of what the owner reads', () => {
     expectRow(
       stored('error', {
         detail: 'agent reported an error: overloaded; [ede_diagnostic] result_type=user',
@@ -351,7 +351,6 @@ describe('error', () => {
       {
         kind: 'lifecycle',
         text: 'overloaded',
-        diagnosticReasons: '[ede_diagnostic] result_type=user',
         sourceEventId: 7,
       },
     );

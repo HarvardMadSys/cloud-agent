@@ -27,7 +27,7 @@ import {
   type DelegationReply,
   type ToolActivity,
 } from '../toolActivity';
-import { CallOutcomeMark, callDuration, callFailed, toolResultLabel } from '../ToolCallChip';
+import { CallOutcomeMark, callDuration, callFailed, toolResultLabel } from '../callOutcome';
 import { toolSummary } from '../toolSummary';
 import { useRowDisclosure } from './rowDisclosure';
 import { StepRow, type StepRowProps } from './StepRow';

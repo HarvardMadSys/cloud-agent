@@ -33,7 +33,7 @@ const FIRST_RUN_CAPTIONS: Partial<Record<string, TranslationKey>> = {
 };
 
 /** A line laid out as a step's row is (`steps/StepRow.tsx`), its mark in the same column. */
-const ROW = 'flex min-h-[38px] items-center gap-2.5 text-[14.5px] text-secondary';
+const ROW = 'flex min-h-9 items-center gap-2.5 py-1 text-[14px] leading-5 text-secondary';
 
 /**
  * A tick for a milestone, a cross for one that needs attention, a turning ring for one under way,
@@ -44,11 +44,11 @@ function StatusMark({ mark }: { mark: 'done' | 'attention' | 'working' | 'note' 
   // first drawn with is simply there.
   const replaced = useChanged(mark);
   return (
-    <span className="flex w-5 shrink-0 justify-center text-muted">
+    <span className="flex w-4 shrink-0 justify-center text-gray-500 dark:text-gray-400">
       <svg
         key={mark}
         aria-hidden="true"
-        className={`h-[17px] w-[17px] ${
+        className={`h-4 w-4 ${
           mark === 'working'
             ? 'animate-spin motion-reduce:animate-none'
             : replaced
@@ -102,7 +102,7 @@ function Captioned({
     <div data-block-key={blockKey} className={`relative ${captions.length ? 'pb-2' : ''}`}>
       {children}
       {captions.map((caption) => (
-        <p key={caption} className="ml-[30px] text-xs leading-relaxed text-secondary">
+        <p key={caption} className="ml-[26px] text-xs leading-relaxed text-secondary">
           {caption}
         </p>
       ))}
@@ -129,7 +129,7 @@ export function LifecycleRow({
         data-block-key={blockKey}
         className="flex items-center gap-2.5 py-1 text-xs text-secondary"
       >
-        <span className="flex w-5 shrink-0 justify-center">
+        <span className="flex w-4 shrink-0 justify-center">
           <span className="h-1 w-1 rounded-full bg-gray-300 dark:bg-gray-600" />
         </span>
         <span className="font-mono [overflow-wrap:anywhere]">{label}</span>
