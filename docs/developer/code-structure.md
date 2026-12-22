@@ -84,6 +84,7 @@ work; route modules own no startup or shutdown.
 | `storage/repositories/` | SQL and transaction/fencing behavior | A durable query or mutation changes |
 | `workers/` | Scheduled work and recovery loops | Work continues independently of a request; queue and goal recovery cannot hold up attempt lease recovery |
 | `bootstrap/` | Resources and lifecycle | A component must be constructed, started, or closed |
+| `metrics/` | The private Prometheus listener and what it measures | An operator needs another metric |
 | `mcp/` | MCP hosting, transport, policy, and process-local runtime | Protocol or upstream session behavior changes |
 | `goals/` | Goal orchestration and retry policy | Goal scheduling or progress policy changes |
 | `providers/` | External provider implementations | A provider's integration behavior changes |

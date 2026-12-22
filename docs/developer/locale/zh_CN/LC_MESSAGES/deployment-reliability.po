@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 01:08+0000\n"
+"POT-Creation-Date: 2026-12-22 01:09+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -544,10 +544,178 @@ msgstr ""
 "traceback。"
 
 #: ../developer/deployment-reliability.md:238
+msgid "Metrics"
+msgstr "指标"
+
+#: ../developer/deployment-reliability.md:240
+msgid ""
+"The control-plane API process serves metrics in Prometheus's text format "
+"at `/metrics` on port 9464, a listener of its own beside the API's port "
+"8000. The API has no route for them, the edge forwards only to port 8000,"
+" and Compose publishes 9464 nowhere, so only a container on the control "
+"plane's Compose network (`cloud-agent`, or `AGENT_NETWORK_NAME`) can "
+"scrape it."
+msgstr ""
+"控制平面的 API 进程在 9464 端口的 `/metrics` 上提供 Prometheus 文本格式的指标。这个监听器与 API 的 "
+"8000 端口分开。API 没有对应的路由，edge 只转发到 8000 端口，Compose 也不对外发布 9464，所以只有控制平面 "
+"Compose 网络（`cloud-agent`，或 `AGENT_NETWORK_NAME` 指定的网络）里的容器才能抓取。"
+
+#: ../developer/deployment-reliability.md:246
+msgid ""
+"**Keep it private.** The listener asks for no credential, and its answer "
+"names your Hosts and shows how busy they are. Never publish the port on a"
+" public address or add it to a proxy. No label holds an account, task, "
+"repository name or raw path, or anything else a user supplies."
+msgstr "**不要对外公开**。这个监听器不要求任何凭据，返回的内容会列出你的主机名和它们的繁忙程度。绝不要把这个端口发布到公网地址，也不要把它加到代理里。标签里不会出现账户、任务、仓库名、原始路径，或用户提供的任何其他内容。"
+
+#: ../developer/deployment-reliability.md:251
+msgid "To scrape it, run Prometheus on that network, with this target:"
+msgstr "要抓取指标，在这个网络里运行 Prometheus，并配置下面的目标："
+
+#: ../developer/deployment-reliability.md:260
+msgid ""
+"A Prometheus that runs on the machine but outside Docker needs the port "
+"on loopback. Add it in your own Compose override:"
+msgstr "如果 Prometheus 运行在同一台机器上，但不在 Docker 里，就需要把端口发布到回环地址。在你自己的 Compose 覆盖文件里加上："
+
+#: ../developer/deployment-reliability.md
+msgid "Metric"
+msgstr "指标"
+
+#: ../developer/deployment-reliability.md
+msgid "`cloud_agent_queued_turns`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Queued turns that wait for a Host. A turn behind an unfinished one of its"
+" own chat is not counted."
+msgstr "排队等待主机的轮次。排在同一对话中未完成轮次后面的不计入。"
+
+#: ../developer/deployment-reliability.md
+msgid "`cloud_agent_oldest_queued_turn_age_seconds`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"How long the turn that has waited longest for a Host has waited; 0 when "
+"none waits."
+msgstr "等主机最久的那个轮次已经等了多久；没有轮次在等时为 0。"
+
+#: ../developer/deployment-reliability.md
+msgid "`cloud_agent_turn_start_wait_seconds`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Histogram: from when a turn could start (it was sent, or the turn before "
+"it ended) to when a Host first took it."
+msgstr "直方图：从轮次可以开始（消息已发送，或前一个轮次已结束）到主机第一次认领它的时间。"
+
+#: ../developer/deployment-reliability.md
+#, python-brace-format
+msgid "`cloud_agent_turns_finished_total{result}`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "Turns that ended as `succeeded`, `failed` or `cancelled`."
+msgstr "以 `succeeded`、`failed` 或 `cancelled` 结束的轮次。"
+
+#: ../developer/deployment-reliability.md
+#, python-brace-format
+msgid "`cloud_agent_host_slots_total{host}`, `cloud_agent_host_slots_used{host}`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"The slots each Host may fill, and those filled, environment runs "
+"included. Only `online` and `draining` Hosts are listed, and a draining "
+"one takes no new turns."
+msgstr ""
+"每台主机可以使用的槽位数，以及已占用的槽位数，环境运行占用的也算在内。只列出 `online` 和 `draining` "
+"的主机，其中正在排空的主机不接新轮次。"
+
+#: ../developer/deployment-reliability.md
+#, python-brace-format
+msgid "`cloud_agent_http_requests_total{route,method,status_class}`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"API requests by route template, method and status class (`2xx`). Requests"
+" that no route matched share `unmatched`. An upload its client abandoned "
+"before any response counts as `client_disconnect`, or as `4xx` if the API"
+" was reading a whole JSON body, and never as `5xx`."
+msgstr ""
+"API 请求数，按路由模板、方法和状态类别（`2xx`）区分。没有匹配到路由的请求都归入 `unmatched`。客户端在收到响应前放弃的上传计为"
+" `client_disconnect`；如果 API 当时正在读取整个 JSON 请求体，则计为 `4xx`。两种情况都不会计为 `5xx`。"
+
+#: ../developer/deployment-reliability.md
+#, python-brace-format
+msgid "`cloud_agent_http_request_duration_seconds{route,method}`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Histogram: the time until the response starts, for requests that got one,"
+" so an event stream counts as fast however long it stays open. Hosts' "
+"long polls wait on purpose."
+msgstr "直方图：到响应开始为止的时间，只统计有响应的请求，所以事件流不管保持多久都算快。主机的长轮询本来就会等待。"
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"`cloud_agent_db_pool_connections_in_use`, "
+"`cloud_agent_db_pool_connections_max`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "Database connections taken, and how many there can be."
+msgstr "已占用的数据库连接数，以及连接数上限。"
+
+#: ../developer/deployment-reliability.md
+msgid "`cloud_agent_db_pool_acquire_wait_seconds`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "Histogram: how long callers waited for a connection."
+msgstr "直方图：调用方等待数据库连接的时间。"
+
+#: ../developer/deployment-reliability.md:282
+msgid ""
+"The queue, turn and Host values come from one database read, at most "
+"every 10 seconds and only while something scrapes. When the read fails or"
+" takes over 5 seconds, the scrape still answers, without the queue and "
+"Host values. Alert on `absent(cloud_agent_queued_turns)` too, since an "
+"alert on a missing value never fires."
+msgstr ""
+"队列、轮次和主机的数值来自同一次数据库读取，最多每 10 秒读一次，而且只在有人抓取时才读。读取失败或超过 5 "
+"秒时，抓取仍会得到响应，只是不含队列和主机的数值。也要对 `absent(cloud_agent_queued_turns)` "
+"设告警，因为针对缺失数值的告警永远不会触发。"
+
+#: ../developer/deployment-reliability.md:288
+msgid ""
+"Counters and histograms start from zero when the API restarts, which "
+"`rate()` and `increase()` allow for. Turn counts come from comparing one "
+"read with the next, so they miss a turn that ended between the last "
+"scrape of one process and the first of the next, and a turn deleted "
+"before a scrape saw it end. After more than an hour without a scrape they"
+" also miss turns that both began and ended more than an hour before the "
+"next one."
+msgstr ""
+"API 重启后，计数器和直方图从零开始，`rate()` 和 `increase()` "
+"能处理这种情况。轮次计数靠比较前后两次读取得出，所以会漏掉两种轮次：在一个进程最后一次抓取和下一个进程第一次抓取之间结束的，以及在抓取发现它结束之前就被删除的。如果超过一小时没有抓取，那么开始和结束都早于下一次抓取一小时以上的轮次也会漏掉。"
+
+#: ../developer/deployment-reliability.md:295
+msgid ""
+"The MCP, GitHub and model relays are separate processes and serve no "
+"metrics yet."
+msgstr "MCP、GitHub 和模型中继是独立的进程，目前还不提供指标。"
+
+#: ../developer/deployment-reliability.md:298
 msgid "Recovery boundaries"
 msgstr "恢复的边界"
 
-#: ../developer/deployment-reliability.md:240
+#: ../developer/deployment-reliability.md:300
 msgid ""
 "The [backup and recovery runbook](disaster-recovery.md) covers retention "
 "and recovery targets, coordinated database and host recovery sets, "
@@ -557,7 +725,7 @@ msgstr ""
 "[备份与恢复手册](disaster-"
 "recovery.md)涵盖保留期和恢复目标、协调一致的数据库与主机恢复集、加密密钥、恢复演练，以及恢复到上一个制品版本。"
 
-#: ../developer/deployment-reliability.md:244
+#: ../developer/deployment-reliability.md:304
 msgid ""
 "After a failed deployment, inspect both machines' deployment markers and "
 "the failure reason, then retry the same verified target. A failed host "
@@ -576,11 +744,11 @@ msgstr ""
 "的优雅停止；正在运行的轮次仍会完成，在针对同一目标重新执行激活之前，主机一直不可用。不要手动发布就绪状态。如果主机成功而控制平面失败，确切 SHA"
 " 的门槛可能让新工作一直排队，直到重试成功；队列监控会报告这种情况。"
 
-#: ../developer/deployment-reliability.md:255
+#: ../developer/deployment-reliability.md:315
 msgid "Push and pull-request failures"
 msgstr "推送和 pull request 失败"
 
-#: ../developer/deployment-reliability.md:257
+#: ../developer/deployment-reliability.md:317
 msgid ""
 "The platform does not publish workspaces, so there is no publication to "
 "retry. A push or pull request the agent could not make is part of its "

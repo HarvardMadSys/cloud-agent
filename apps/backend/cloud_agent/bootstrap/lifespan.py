@@ -100,8 +100,10 @@ async def _release_as_is(_connection: asyncpg.Connection) -> None:
 
 
 async def create_database_pool(dsn: str) -> asyncpg.Pool:
-    """Open the control plane's connection pool."""
+    """Open the control plane's connection pool, which times each wait for a connection."""
     import asyncpg
+
+    from cloud_agent.metrics.database_pool import time_acquires
 
     pool: asyncpg.Pool = await asyncpg.create_pool(
         dsn,
@@ -110,6 +112,7 @@ async def create_database_pool(dsn: str) -> asyncpg.Pool:
         server_settings=DATABASE_SESSION_SETTINGS,
         reset=_release_as_is,
     )
+    time_acquires(pool)
     return pool
 
 

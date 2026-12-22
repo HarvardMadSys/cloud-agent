@@ -235,6 +235,66 @@ the event `background_loop_failed` with the loop's name in `details`, and never
 the error. Each process sends it for a loop at most once per alert reminder
 interval. A loop that keeps crashing needs its cause fixed: read the traceback.
 
+## Metrics
+
+The control-plane API process serves metrics in Prometheus's text format at
+`/metrics` on port 9464, a listener of its own beside the API's port 8000. The
+API has no route for them, the edge forwards only to port 8000, and Compose
+publishes 9464 nowhere, so only a container on the control plane's Compose
+network (`cloud-agent`, or `AGENT_NETWORK_NAME`) can scrape it.
+
+**Keep it private.** The listener asks for no credential, and its answer names
+your Hosts and shows how busy they are. Never publish the port on a public
+address or add it to a proxy. No label holds an account, task, repository name
+or raw path, or anything else a user supplies.
+
+To scrape it, run Prometheus on that network, with this target:
+
+```yaml
+scrape_configs:
+  - job_name: cloud-agent
+    static_configs:
+      - targets: ["control-plane:9464"]
+```
+
+A Prometheus that runs on the machine but outside Docker needs the port on
+loopback. Add it in your own Compose override:
+
+```yaml
+services:
+  control-plane:
+    ports:
+      - "127.0.0.1:9464:9464"
+```
+
+| Metric | Meaning |
+| --- | --- |
+| `cloud_agent_queued_turns` | Queued turns that wait for a Host. A turn behind an unfinished one of its own chat is not counted. |
+| `cloud_agent_oldest_queued_turn_age_seconds` | How long the turn that has waited longest for a Host has waited; 0 when none waits. |
+| `cloud_agent_turn_start_wait_seconds` | Histogram: from when a turn could start (it was sent, or the turn before it ended) to when a Host first took it. |
+| `cloud_agent_turns_finished_total{result}` | Turns that ended as `succeeded`, `failed` or `cancelled`. |
+| `cloud_agent_host_slots_total{host}`, `cloud_agent_host_slots_used{host}` | The slots each Host may fill, and those filled, environment runs included. Only `online` and `draining` Hosts are listed, and a draining one takes no new turns. |
+| `cloud_agent_http_requests_total{route,method,status_class}` | API requests by route template, method and status class (`2xx`). Requests that no route matched share `unmatched`. An upload its client abandoned before any response counts as `client_disconnect`, or as `4xx` if the API was reading a whole JSON body, and never as `5xx`. |
+| `cloud_agent_http_request_duration_seconds{route,method}` | Histogram: the time until the response starts, for requests that got one, so an event stream counts as fast however long it stays open. Hosts' long polls wait on purpose. |
+| `cloud_agent_db_pool_connections_in_use`, `cloud_agent_db_pool_connections_max` | Database connections taken, and how many there can be. |
+| `cloud_agent_db_pool_acquire_wait_seconds` | Histogram: how long callers waited for a connection. |
+
+The queue, turn and Host values come from one database read, at most every 10
+seconds and only while something scrapes. When the read fails or takes over 5
+seconds, the scrape still answers, without the queue and Host values. Alert on
+`absent(cloud_agent_queued_turns)` too, since an alert on a missing value never
+fires.
+
+Counters and histograms start from zero when the API restarts, which `rate()`
+and `increase()` allow for. Turn counts come from comparing one read with the
+next, so they miss a turn that ended between the last scrape of one process and
+the first of the next, and a turn deleted before a scrape saw it end. After more
+than an hour without a scrape they also miss turns that both began and ended
+more than an hour before the next one.
+
+The MCP, GitHub and model relays are separate processes and serve no metrics
+yet.
+
 ## Recovery boundaries
 
 The [backup and recovery runbook](disaster-recovery.md) covers retention and

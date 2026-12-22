@@ -423,6 +423,22 @@ def create_app() -> FastAPI:
     return app
 
 
+def create_control_plane_app() -> FastAPI:
+    """Build what the container image runs: the API, with its private metrics listener.
+
+    The listener is a second port of the same process (``cloud_agent.metrics``)
+    and adds no route to the API. It listens on every address of the container,
+    so that a Prometheus on the Compose network can scrape it; Compose does not
+    publish the port, and no proxy forwards to it. :func:`create_app` alone
+    opens no port, which is what tests, tools and a development server use.
+    """
+    from cloud_agent.metrics import install_metrics
+
+    app = create_app()
+    install_metrics(app, host="0.0.0.0")
+    return app
+
+
 def create_mcp_app() -> FastAPI:
     """Build a listener that serves the MCP relay and nothing else.
 

@@ -631,7 +631,7 @@ def test_the_api_keeps_its_access_log() -> None:
     """
     assert "command" not in yaml.safe_load(COMPOSE.read_text())["services"]["control-plane"]
     command = _api_command()
-    assert command[:2] == ["uvicorn", "cloud_agent.app:create_app"]
+    assert command[:2] == ["uvicorn", "cloud_agent.app:create_control_plane_app"]
     assert "--no-access-log" not in command
 
 

@@ -45,6 +45,8 @@ dependencies = [
     # (`cloud_agent/providers/compute/sandbox_provenance.py`). 4.6 is the
     # release this was written and tested against.
     "sigstore>=4.6.0",
+    # The control plane's private metrics listener (`cloud_agent/metrics/`).
+    "prometheus-client>=0.22",
 ]
 
 [tool.setuptools]
