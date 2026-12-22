@@ -39,6 +39,7 @@ import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
 import { AccountName, ListedAccountName } from '../accountNames';
 import { SideScroll } from '../SideScroll';
+import { TableOutline } from '../outlines';
 
 /**
  * The columns after the user's. One whose value needs explaining says what it
@@ -413,8 +414,9 @@ function UserRow({
         open ? 'bg-surface-muted' : DATA_ROW
       }`}
     >
-      {/* Above the sticky cells of the rows under it while its account's card is open. */}
-      <td className={`${DATA_TD} ${STICKY} has-[[data-account-card]]:z-20 ${sticky}`}>
+      {/* Above the sticky cells of the rows under it, and the console's notices, while its
+          account's card is open. */}
+      <td className={`${DATA_TD} ${STICKY} has-[[data-account-card]]:z-30 ${sticky}`}>
         <Identity
           account={account}
           open={open}
@@ -571,6 +573,26 @@ export function AccountSummary({ account }: { account: AccountEntry }) {
         {t('adminAccounts.lastActiveNote', { hint: t('adminAccounts.lastActiveHint') })}
       </p>
     </div>
+  );
+}
+
+/** The table's outline, while its accounts are read. */
+export function UserTableOutline({ rows, density }: { rows: number; density: Density }) {
+  const t = useT();
+  return (
+    <TableOutline
+      rows={rows}
+      // A row and its hairline; the last has none.
+      row={density === 'compact' ? 'h-[41px] last:h-10' : 'h-[57px] last:h-14'}
+      columns={[
+        {
+          label: <span className="pl-7">{t('adminAccounts.column.user')}</span>,
+          bone: 'ml-7 w-28 sm:w-40',
+          lines: density === 'compact' ? 1 : 2,
+        },
+        ...COLUMNS.map(({ label, day }) => ({ label: t(label), bone: 'w-16', end: day })),
+      ]}
+    />
   );
 }
 

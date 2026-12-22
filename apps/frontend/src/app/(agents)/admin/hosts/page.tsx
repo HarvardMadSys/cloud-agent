@@ -760,6 +760,7 @@ function HostsView() {
           onInventory={setComputeInventory}
           activeHost={activeHost}
           serverGroups={pool === null ? undefined : servers}
+          hostsPending={loading}
           renderHostControls={renderHostControls}
           onHostControlsClosed={() => {
             setExpanded(null);

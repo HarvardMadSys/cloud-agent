@@ -6,12 +6,13 @@ import { Select } from '@/components/ui/Select';
 
 import { countOf } from '../hosts/format';
 import { FINE_PRINT, HEAD_ACTIONS, PAGE_HEAD, PAGE_STACK } from '../console';
+import { Outlined } from '../outlines';
 import { BUTTON, ErrorNotice, Time, TOOLBAR_SELECT } from '../shared';
 import type { FilterChange } from '../users/filters';
 import { DEFAULT_SANDBOX_FILTERS, STATE_OPTIONS, type SandboxFilters } from './filters';
 import type { SandboxInventorySnapshot } from './inventorySync';
 import type { SandboxObservation } from './present';
-import { SandboxesTable } from './SandboxesTable';
+import { SandboxesTable, SandboxesTableOutline } from './SandboxesTable';
 import { SandboxFilterRow } from './SandboxFilterRow';
 import { useSandboxInventory } from './useSandboxInventory';
 import { FleetSummary, LiveBatchSandboxManagement } from './SandboxLiveValues';
@@ -195,17 +196,7 @@ export function SandboxResults({
       </button>
     </div>
   );
-  const count = snapshot && (
-    <span className={`flex flex-wrap gap-x-2 ${FINE_PRINT}`}>
-      <span role="status">
-        Showing {visibleSandboxes.length} of{' '}
-        {countOf(snapshot.sandboxes.length, 'sandbox', 'sandboxes')}.
-      </span>
-      <span>
-        Last refreshed: <Time value={snapshot.observedAt} />
-      </span>
-    </span>
-  );
+  const reading = stateFilter === 'running' ? 'running sandboxes…' : 'sandboxes…';
   return (
     <div className={PAGE_STACK}>
       {/* The page's heading takes the actions at its far end; without one
@@ -223,7 +214,11 @@ export function SandboxResults({
         {stateFilter === 'all' ? 'All sandboxes' : `${stateLabel} sandboxes`}{' '}
         {snapshot && <span>({snapshot.sandboxes.length})</span>}
       </h2>
-      {snapshot && <FleetSummary sandboxes={snapshot.sandboxes} shown={visibleSandboxes} />}
+      <FleetSummary
+        sandboxes={snapshot?.sandboxes ?? null}
+        shown={visibleSandboxes}
+        mixed={stateFilter !== 'running' || includeArchived}
+      />
       <SandboxFilterRow
         filters={filters}
         setFilters={setFilters}
@@ -235,7 +230,7 @@ export function SandboxResults({
           setLoading(true);
           setFilters((current) => ({ ...current, archived }));
         }}
-        count={count}
+        count={<ListCount snapshot={snapshot} shown={visibleSandboxes.length} />}
       />
       <LiveBatchSandboxManagement
         selected={selectedSandboxes}
@@ -250,42 +245,74 @@ export function SandboxResults({
           {error}
         </ErrorNotice>
       )}
-      {loading && (
-        <p role="status" className="text-sm text-secondary">
-          {snapshot ? 'Refreshing' : 'Loading'}{' '}
-          {stateFilter === 'running' ? 'running sandboxes…' : 'sandboxes…'}
-        </p>
-      )}
-      {snapshot &&
-        (snapshot.sandboxes.length === 0 ? (
-          <p className="text-sm text-secondary">
-            {stateFilter === 'running' ? 'No running sandboxes.' : 'No sandboxes.'}
+      <Outlined
+        name="admin:sandboxes"
+        loading={loading && !snapshot}
+        label={`Loading ${reading}`}
+        outline={<SandboxesTableOutline />}
+        className={PAGE_STACK}
+      >
+        {/* In the gap over the list, which a refresh every 30 seconds must not push down. */}
+        {loading && (
+          <p
+            role="status"
+            className="absolute -top-[1.375rem] left-0 text-xs leading-5 text-secondary"
+          >
+            Refreshing {reading}
           </p>
-        ) : visibleSandboxes.length === 0 ? (
-          <p className="text-sm text-secondary">No sandboxes match your filters.</p>
-        ) : (
-          <SandboxesTable
-            sandboxes={visibleSandboxes}
-            sort={sort}
-            onSort={sortBy}
-            autoRefresh={autoRefresh}
-            onDenied={denyAccess}
-            onChanged={stopped}
-            selectedIds={selectedIds}
-            selectionDisabled={batchBusy}
-            onSelect={selectSandbox}
-            onSelectAll={selectAllVisible}
-            servers={servers}
-          />
-        ))}
-      <p className={FINE_PRINT}>
-        Includes idle containers retained between turns. Choose All states to inspect stopped or
-        lost sandboxes. {autoRefresh ? 'Refreshes every 30 seconds.' : 'Automatic refresh paused.'}{' '}
-        A sandbox’s name opens its stats, sessions and controls. Select rows or all visible
-        sandboxes, then choose an action to review their current details. Each sandbox is checked
-        separately; busy or changed sandboxes are skipped or refused.
-      </p>
+        )}
+        {snapshot &&
+          (snapshot.sandboxes.length === 0 ? (
+            <p className="text-sm text-secondary">
+              {stateFilter === 'running' ? 'No running sandboxes.' : 'No sandboxes.'}
+            </p>
+          ) : visibleSandboxes.length === 0 ? (
+            <p className="text-sm text-secondary">No sandboxes match your filters.</p>
+          ) : (
+            <SandboxesTable
+              sandboxes={visibleSandboxes}
+              sort={sort}
+              onSort={sortBy}
+              autoRefresh={autoRefresh}
+              onDenied={denyAccess}
+              onChanged={stopped}
+              selectedIds={selectedIds}
+              selectionDisabled={batchBusy}
+              onSelect={selectSandbox}
+              onSelectAll={selectAllVisible}
+              servers={servers}
+            />
+          ))}
+        <p className={FINE_PRINT}>
+          Includes idle containers retained between turns. Choose All states to inspect stopped or
+          lost sandboxes.{' '}
+          {autoRefresh ? 'Refreshes every 30 seconds.' : 'Automatic refresh paused.'} A sandbox’s
+          name opens its stats, sessions and controls. Select rows or all visible sandboxes, then
+          choose an action to review their current details. Each sandbox is checked separately; busy
+          or changed sandboxes are skipped or refused.
+        </p>
+      </Outlined>
     </div>
+  );
+}
+
+/** How many rows the filters leave, and when they were read. It keeps its place until then. */
+function ListCount({
+  snapshot,
+  shown,
+}: {
+  snapshot: SandboxInventorySnapshot | null;
+  shown: number;
+}) {
+  return (
+    <span className={`flex flex-wrap gap-x-2 ${FINE_PRINT} ${snapshot ? '' : 'invisible'}`}>
+      <span role="status">
+        Showing {shown} of {countOf(snapshot?.sandboxes.length ?? 0, 'sandbox', 'sandboxes')}.
+      </span>
+      <span>
+        Last refreshed: <Time value={snapshot?.observedAt ?? new Date().toISOString()} />
+      </span>
+    </span>
   );
 }
 

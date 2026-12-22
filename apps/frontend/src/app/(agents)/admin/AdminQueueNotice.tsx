@@ -1,9 +1,8 @@
 'use client';
 
-import Link from 'next/link';
-
 import type { AdminQueueStatus } from '@/lib/api/queueStatus';
 
+import { ConsoleNotice } from './AdminNoticePlace';
 import { useAdminQueueStatus } from './adminReads';
 
 function environmentHasOne(variable: string): string {
@@ -66,20 +65,5 @@ export function AdminQueueNotice() {
   const status = useAdminQueueStatus();
   const notice = status ? queueNoticeText(status) : null;
   if (!notice) return null;
-  return (
-    <div
-      role="alert"
-      lang="en"
-      data-alarm={status?.alarm}
-      className="mt-4 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3.5 text-sm leading-6 text-red-950 shadow-subtle dark:border-red-900 dark:bg-red-950/30 dark:text-red-100"
-    >
-      <span aria-hidden className="mt-2 h-2 w-2 shrink-0 rounded-full bg-red-500 dark:bg-red-300" />
-      <p>
-        <span className="font-semibold">Turns are not starting.</span> {notice.text}{' '}
-        <Link href={notice.href} className="font-semibold underline underline-offset-2">
-          {notice.action}
-        </Link>
-      </p>
-    </div>
-  );
+  return <ConsoleNotice tone="alarm" lead="Turns are not starting." {...notice} />;
 }

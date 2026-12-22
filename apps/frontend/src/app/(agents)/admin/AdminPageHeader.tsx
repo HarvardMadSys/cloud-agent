@@ -46,7 +46,7 @@ export function AdminPageHeader({
 /**
  * Whether the text in `line` is cut, and the language it is marked in, for the same text elsewhere.
  */
-function useCut(text: string) {
+export function useCut(text: string) {
   const line = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   const [lang, setLang] = useState<string | undefined>();

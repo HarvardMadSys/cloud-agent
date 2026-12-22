@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   getDatabaseTables,
   queryDatabase,
@@ -20,6 +20,7 @@ import {
   RemoveIcon,
   TABLE_SCROLL,
 } from '../console';
+import { Below, Bone, Outlined } from '../outlines';
 import { accessDenied, BUTTON, ICON_BUTTON } from '../shared';
 
 const INPUT = 'ui-input disabled:opacity-50';
@@ -77,7 +78,56 @@ function needsValue(operator: DatabaseFilterOperator): boolean {
   return operator !== 'is_null' && operator !== 'is_not_null';
 }
 
-export function DatabaseExplorer({ onDenied }: { onDenied: () => void }) {
+/** The query form's outline: its rows as tall, and wrapped, as they are with a table chosen. */
+function BuilderOutline() {
+  const control = 'h-8 !rounded-lg [@media(pointer:coarse)]:h-11';
+  return (
+    <div className={PAGE_STACK}>
+      <div className="flex flex-col gap-2.5">
+        <div className={BUILDER_ROW}>
+          <span className="flex items-center gap-2">
+            <span className={ROW_NAME}>Table</span>
+            <Bone className={`${control} w-60`} />
+          </span>
+          <Bone className={`${control} w-36`} />
+        </div>
+        <div className="flex items-start gap-2">
+          <span className={ROW_NAME}>Where</span>
+          <div className={ROW_CONTROLS}>
+            <Bone className={`${control} w-36`} />
+            <Bone className={`${control} w-20`} />
+          </div>
+        </div>
+        <div className="flex items-start gap-2">
+          <span className={ROW_NAME}>Sort</span>
+          <div className={ROW_CONTROLS}>
+            <Bone className={`${control} w-32`} />
+            <Bone className={`${control} w-28`} />
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <Bone className={`${control} w-36`} />
+              <Bone className={`${control} w-24`} />
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-col gap-2 py-1">
+          <Bone className="h-3 w-4/5" />
+          <Bone className="h-3 w-2/5 xl:hidden" />
+          <Bone className="h-3 w-1/4 sm:hidden" />
+        </div>
+      </div>
+      <Bone className="my-1 h-3 w-64" />
+    </div>
+  );
+}
+
+export function DatabaseExplorer({
+  onDenied,
+  children,
+}: {
+  onDenied: () => void;
+  /** What the page shows under the explorer, drawn once the explorer has its height. */
+  children?: ReactNode;
+}) {
   const [tables, setTables] = useState<DatabaseTable[]>([]);
   const [tableName, setTableName] = useState('');
   const [loadingTables, setLoadingTables] = useState(true);
@@ -188,14 +238,13 @@ export function DatabaseExplorer({ onDenied }: { onDenied: () => void }) {
   }
 
   return (
-    <div className={PAGE_STACK}>
-      <h2 className="sr-only">Database explorer</h2>
-      <TablesState
-        loading={loadingTables}
-        error={tablesError}
-        none={tables.length === 0}
-        onRetry={() => setReload((n) => n + 1)}
-      />
+    <Explorer
+      loading={loadingTables}
+      error={tablesError}
+      none={tables.length === 0}
+      onRetry={() => setReload((n) => n + 1)}
+      below={children}
+    >
       {table && (
         <>
           <form
@@ -372,44 +421,57 @@ export function DatabaseExplorer({ onDenied }: { onDenied: () => void }) {
           )}
         </>
       )}
-    </div>
+    </Explorer>
   );
 }
 
-function TablesState({
+/** The explorer's own states: its tables are being read, could not be, or there are none. */
+function Explorer({
   loading,
   error,
   none,
   onRetry,
+  below,
+  children,
 }: {
   loading: boolean;
   error: string | null;
   none: boolean;
   onRetry: () => void;
+  below: ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <>
-      {loading && (
-        <p role="status" className="text-sm text-muted">
-          Loading database tables…
-        </p>
-      )}
-      {error && (
-        <div>
-          <p role="alert" className={ERROR}>
-            {error}
+    <div className={PAGE_STACK}>
+      <h2 className="sr-only">Database explorer</h2>
+      <Outlined
+        name="admin:database"
+        loading={loading}
+        label="Loading database tables…"
+        outline={<BuilderOutline />}
+        className={PAGE_STACK}
+      >
+        {error && (
+          <div>
+            <p role="alert" className={ERROR}>
+              {error}
+            </p>
+            <button type="button" className={`${BUTTON} mt-3`} onClick={onRetry}>
+              Retry loading tables
+            </button>
+          </div>
+        )}
+        {!error && none && (
+          <p role="status" className="text-sm text-secondary">
+            No tables are available to browse.
           </p>
-          <button type="button" className={`${BUTTON} mt-3`} onClick={onRetry}>
-            Retry loading tables
-          </button>
-        </div>
-      )}
-      {!loading && !error && none && (
-        <p role="status" className="text-sm text-secondary">
-          No tables are available to browse.
-        </p>
-      )}
-    </>
+        )}
+        {children}
+      </Outlined>
+      <Below ready={!loading} className={PAGE_STACK}>
+        {below}
+      </Below>
+    </div>
   );
 }
 

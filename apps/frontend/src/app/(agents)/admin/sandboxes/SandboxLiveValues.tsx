@@ -107,16 +107,20 @@ export function LiveBatchSandboxManagement(
   return <BatchSandboxManagement {...props} nowMs={nowMs} />;
 }
 
+/** The headline figures. Until the list is read each is a dash, in the place its figure takes. */
 export function FleetSummary({
   sandboxes,
-  shown = sandboxes,
+  shown = sandboxes ?? [],
+  mixed = false,
 }: {
-  sandboxes: SandboxObservation[];
+  sandboxes: SandboxObservation[] | null;
   /** The rows the list below shows after its search and filters. */
   shown?: SandboxObservation[];
+  /** The list may hold sandboxes that are not running, so the line about them keeps its place. */
+  mixed?: boolean;
 }) {
   const running = useMemo(
-    () => sandboxes.filter(({ sandbox }) => sandbox.state === 'running'),
+    () => (sandboxes ?? []).filter(({ sandbox }) => sandbox.state === 'running'),
     [sandboxes],
   );
   const deadlines = useMemo(
@@ -169,17 +173,22 @@ export function FleetSummary({
           <Stat
             key={label}
             label={label}
-            value={<Figure text={String(value)} />}
+            value={
+              sandboxes ? <Figure text={String(value)} /> : <span className={EMPTY_VALUE}>—</span>
+            }
             note={
-              coverage !== undefined
-                ? `${coverage} / ${countOf(summary.sandboxCount, 'sandbox', 'sandboxes')} · fresh samples only`
-                : undefined
+              coverage !== undefined ? (
+                // Two lines, since how many it takes changes with the counts.
+                <span className={`block min-h-10 ${sandboxes ? '' : 'invisible'}`}>
+                  {`${coverage} / ${countOf(summary.sandboxCount, 'sandbox', 'sandboxes')} · fresh samples only`}
+                </span>
+              ) : undefined
             }
           />
         ))}
       </StatStrip>
-      {others > 0 && (
-        <p className={FINE_PRINT}>
+      {(mixed || others > 0) && (
+        <p className={`${FINE_PRINT} ${others > 0 ? '' : 'invisible'}`}>
           These figures count running sandboxes only; the list below also shows {others}{' '}
           {others === 1 ? 'sandbox that is' : 'sandboxes that are'} not running.
         </p>

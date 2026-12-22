@@ -20,18 +20,22 @@ import { rememberAccounts } from '../accountNames';
 import { accountLabel } from './naming';
 import { queryFromFilters, useUserFilters, type UserFilters } from './filters';
 import { SMALL_BUTTON, Toolbar } from './Toolbar';
-import { UserTable } from './UserTable';
+import { Outlined } from '../outlines';
+import { UserTable, UserTableOutline } from './UserTable';
 import { UsersTabs } from './UsersTabs';
 
 const PAGE_SIZE = 50;
+/** Rows outlined while a view is read for the first time, and how many it has is unknown. */
+const OUTLINE_ROWS = 5;
 
 function useAccounts(filters: UserFilters, offset: number, reload: number, userId?: string) {
   const [accounts, setAccounts] = useState<AccountEntry[]>([]);
-  const [total, setTotal] = useState(0);
+  const [answer, setAnswer] = useState<{ total: number; view: string } | null>(null);
   const [counts, setCounts] = useState<Record<string, number> | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const { status, state, q, sort, team } = filters;
+  const view = queryFromFilters(filters);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
@@ -43,7 +47,7 @@ function useAccounts(filters: UserFilters, offset: number, reload: number, userI
         setAccounts(result.accounts);
         // Names elsewhere on the page compare against these, and need no lookup.
         rememberAccounts(result.accounts);
-        setTotal(result.total);
+        setAnswer({ total: result.total, view });
         setCounts(result.counts);
       })
       .catch((cause) => {
@@ -53,8 +57,12 @@ function useAccounts(filters: UserFilters, offset: number, reload: number, userI
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [status, state, q, sort, team, offset, reload, userId]);
-  return { accounts, total, counts, error, loading };
+  }, [status, state, q, sort, team, view, offset, reload, userId]);
+  const total = answer?.total;
+  // Another page of a view, or the same one again, is as long as the last answer says.
+  const expected =
+    answer?.view === view ? Math.max(1, Math.min(PAGE_SIZE, answer.total - offset)) : OUTLINE_ROWS;
+  return { accounts, total, counts, error, loading, expected };
 }
 
 /** The team a team filter names, by the name its listed members carry. */
@@ -115,12 +123,10 @@ function Pages({
 function Rows({
   accounts,
   error,
-  loading,
   table,
 }: {
   accounts: AccountEntry[];
   error: string | null;
-  loading: boolean;
   table: ReactNode;
 }) {
   const t = useT();
@@ -129,12 +135,6 @@ function Rows({
       <div className="py-2">
         <AccountNotice error>{error}</AccountNotice>
       </div>
-    );
-  if (loading)
-    return (
-      <p role="status" className="px-4 py-12 text-center text-sm text-muted">
-        {t('adminAccounts.loading')}
-      </p>
     );
   if (accounts.length === 0)
     return (
@@ -159,7 +159,7 @@ function PeopleView() {
     setOffset(0);
     setOpenId(null);
   }, [filterKey]);
-  const { accounts, total, counts, error, loading } = useAccounts(
+  const { accounts, total, counts, error, loading, expected } = useAccounts(
     filters,
     offset,
     reload,
@@ -232,24 +232,30 @@ function PeopleView() {
               </button>
             </p>
           )}
-          <Rows
-            accounts={accounts}
-            error={error}
+          <Outlined
+            name="admin:users"
             loading={loading}
-            table={
-              <UserTable
-                accounts={accounts}
-                openId={openId}
-                density={density}
-                from={filterKey}
-                onToggle={(account) =>
-                  setOpenId((current) => (current === account.id ? null : account.id))
-                }
-                detail={detail}
-              />
-            }
-          />
-          <Pages offset={offset} total={total} loading={loading} onMove={setOffset} />
+            label={t('adminAccounts.loading')}
+            outline={<UserTableOutline rows={expected} density={density} />}
+          >
+            <Rows
+              accounts={accounts}
+              error={error}
+              table={
+                <UserTable
+                  accounts={accounts}
+                  openId={openId}
+                  density={density}
+                  from={filterKey}
+                  onToggle={(account) =>
+                    setOpenId((current) => (current === account.id ? null : account.id))
+                  }
+                  detail={detail}
+                />
+              }
+            />
+          </Outlined>
+          <Pages offset={offset} total={total ?? 0} loading={loading} onMove={setOffset} />
         </div>
       </section>
     </div>

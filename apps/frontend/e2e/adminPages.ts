@@ -1,0 +1,481 @@
+// The reads behind Admin's tables, answered with none, a few or many rows, and held until a spec
+// lets each one go; and the layout shifts that follow.
+import type { Page } from '@playwright/test';
+import { host } from '../src/app/(agents)/admin/hosts/capacityTestFixtures';
+
+export type Size = 'none' | 'few' | 'many';
+
+const HOUR = 3_600_000;
+const iso = (hoursAgo: number) => new Date(Date.now() - hoursAgo * HOUR).toISOString();
+const rows = <T>(size: Size, few: number, many: number, row: (index: number) => T): T[] =>
+  Array.from({ length: { none: 0, few, many }[size] }, (_, index) => row(index));
+const pad = (index: number) => String(index).padStart(3, '0');
+
+function account(index: number) {
+  const reviewed = { purpose: null, review_reason: null, version: 1, submitted_at: iso(600) };
+  return {
+    id: `01JF8Z6Q3V0R5K7N2M4P6T8${pad(index)}`,
+    email: `researcher-${index}@example.test`,
+    email_verified: true,
+    status: 'active',
+    is_admin: index === 0,
+    waitlist: { ...reviewed, status: index % 7 === 1 ? 'pending' : 'approved', reviewed_at: null },
+    created_at: iso(700),
+    last_login_at: iso(30),
+    last_active_at: iso(2),
+    identity: {
+      label: `researcher-${index}@example.test`,
+      user_name: index % 5 === 4 ? null : `Researcher ${index}`,
+      identity_verified: true,
+    },
+    teams: index % 3 === 0 ? [{ id: 'team-lab', name: 'Compiler lab', role: 'member' }] : [],
+  };
+}
+
+const accounts = (size: Size) => {
+  const total = { none: 0, few: 3, many: 132 }[size];
+  const pending = { none: 0, few: 1, many: 12 }[size];
+  const closed = { none: 0, few: 0, many: 5 }[size];
+  return {
+    accounts: rows(size, 3, 50, account),
+    total,
+    counts: {
+      all: total,
+      'admission:pending': pending,
+      'admission:approved': total - pending - closed,
+      'admission:revoked,status:active': 0,
+      'status:suspended': 0,
+      'status:deleted': closed,
+    },
+  };
+};
+
+const usage = (runs: number) => ({
+  run_count: runs,
+  totals: {
+    tokens_in: runs * 40_000,
+    tokens_out: runs * 1_000,
+    cache_read: null,
+    cache_write: null,
+    reasoning: null,
+  },
+  unknown_rows: null,
+  status_counts: { available: runs, partial: 0, pending: 0, unavailable: 0 },
+  active_runs: 0,
+});
+
+const sensitiveEvent = (index: number) => ({
+  id: index + 1,
+  action: 'agent.local_account.suspend',
+  category: 'accounts',
+  kind: 'change',
+  actor_id: 'admin:browser-owner',
+  actor_type: 'admin',
+  actor_account_id: 'browser-owner',
+  actor_label: 'Browser Owner',
+  actor_deleted: false,
+  actor_erased: false,
+  admin_ip: '203.0.113.9',
+  target_user_id: `acct-${index}`,
+  subject_label: `researcher-${index}@example.test`,
+  subject_deleted: false,
+  subject_erased: false,
+  target_type: 'account',
+  target_id: `acct-${index}`,
+  target_label: null,
+  details: null,
+  success: true,
+  outcome: 'applied',
+  result: null,
+  result_at: null,
+  reason: null,
+  created_at: iso(index + 1),
+});
+
+const overview = (size: Size) => ({
+  generated_at: iso(0),
+  pending_applications: {
+    count: { none: 0, few: 1, many: 12 }[size],
+    oldest_submitted_at: size === 'none' ? null : iso(240),
+  },
+  failed_turns: { count: { none: 0, few: 4, many: 87 }[size], since: iso(24), until: iso(0) },
+  sensitive_events: rows(size, 2, 8, sensitiveEvent),
+});
+
+const securityChecks = (size: Size) => {
+  const passed = size === 'none' ? 'passed' : 'failed';
+  return {
+    generated_at: iso(0),
+    checks: [
+      {
+        id: 'signup',
+        status: passed,
+        signup_open: true,
+        approval: size === 'none' ? 'manual' : 'domains',
+        signup_domains: 0,
+        provider_approves: size !== 'none',
+      },
+      {
+        id: 'captcha',
+        status: passed,
+        signup_open: true,
+        configured: size === 'none',
+        site_key_set: size === 'none',
+      },
+      {
+        id: 'alert_webhook',
+        status: size === 'many' ? 'warning' : 'passed',
+        setting: 'alert_webhook_url',
+        configured: size !== 'many',
+      },
+      { id: 'status_page', status: 'passed', setting: 'site.status_url', configured: true },
+      {
+        id: 'admin_token_use',
+        status: 'passed',
+        token_set: true,
+        actions: 0,
+        latest_at: null,
+        since: iso(168),
+      },
+      { id: 'weak_credentials', status: 'passed', credentials: [], minimum_bytes: 32 },
+    ],
+  };
+};
+
+const topUsers = (size: Size) => ({
+  since: iso(168),
+  until: iso(0),
+  generated_at: iso(0),
+  summary: usage({ none: 0, few: 9, many: 900 }[size]),
+  by_user: {
+    group_count: { none: 0, few: 2, many: 40 }[size],
+    groups: rows(size, 2, 5, (index) => ({ key: account(index).id, usage: usage(90 - index) })),
+    other: null,
+  },
+});
+
+const hostId = (index: number) => `compute-${pad(index)}`;
+
+const servers = (size: Size) => ({
+  allocations: rows(size, 1, 8, (index) => ({
+    id: `alloc-${index}`,
+    name: `cloudlab-node-${index}`,
+    provider_id: 'cloudlab',
+    state: 'ready',
+    external_id: `exp-${index}`,
+    expires_at: iso(-140 - index),
+    observed_at: iso(0),
+    created_at: iso(48),
+    revision: 1,
+    allowed_actions: [],
+    blocked_reasons: [],
+    nodes: [{ id: `node-${index}`, name: `node-${index}`, hosts: [hostId(index)] }],
+    policy: {},
+  })),
+  hosts: rows(size, 1, 8, (index) => ({
+    host: hostId(index),
+    compute_node_id: `node-${index}`,
+    allocation_id: `alloc-${index}`,
+    retained_groups: index,
+    status: index % 4 === 3 ? 'offline' : 'online',
+  })),
+  active_host: null,
+  observed_at: iso(0),
+});
+
+const runnerHosts = (size: Size) => ({
+  hosts: rows(size, 1, 8, (index) => host({ host: hostId(index) })),
+  active_host: null,
+  execution_profile: 'trusted-v1',
+  host_settings: {},
+  host_setting_definitions: [],
+  runtime_versions: {},
+  observed_at: iso(0),
+});
+
+const operations = (size: Size) => ({
+  operations: rows(size, 1, 20, (index) => ({
+    id: `op-${index}`,
+    request_id: `request-${index}`,
+    kind: 'inspect',
+    allocation_id: `alloc-${index % 8}`,
+    state: index === 0 ? 'running' : 'succeeded',
+    step: 'inspect',
+    message: 'Reading the server.',
+    created_at: iso(index),
+    updated_at: iso(index),
+    allowed_actions: [],
+    blocked_reasons: [],
+    result: null,
+  })),
+});
+
+const providers = {
+  providers: [
+    { id: 'cloudlab', label: 'CloudLab' },
+    { id: 'existing_ssh', label: 'Existing server over SSH' },
+  ].map((provider) => ({
+    ...provider,
+    modes: ['provision'],
+    capabilities: {},
+    fields: [],
+    connection_fields: [],
+  })),
+  deployment_profiles: [],
+  secret_store_configured: true,
+  ssh_connection_id: null,
+};
+
+const sandbox = (index: number) => ({
+  id: `sbx-${pad(index)}`,
+  origin_thread_id: `thread-${index}`,
+  title: `Fix the flaky scheduler test ${index}`,
+  repo: 'example/cloud-agent',
+  user_id: account(index % 9).id,
+  host: hostId(index % 8),
+  container_id: `c0ffee${pad(index)}`,
+  container_name: `cloud-agent-sbx-${pad(index)}`,
+  runtime_id: 'claude-code',
+  runtime_version: '2.1.0',
+  execution_profile: 'trusted-v1',
+  state: 'running',
+  generation: 1,
+  deletion_state: 'none',
+  deletion_discard: false,
+  memory_limit: '8g',
+  cpu_limit: '4',
+  disk_limit_mib: 0,
+  member_count: 1,
+  active_attempt_count: index % 2,
+  resource_usage: {
+    source: 'docker-stats',
+    scope: 'container',
+    sample_id: `sample-${index}`,
+    sampled_at: iso(0),
+    received_at: iso(0),
+    age_seconds: 4,
+    stale: false,
+    cpu_cores: 1.2,
+    cpu_window_seconds: 15,
+    memory_bytes: 2 * 1024 ** 3,
+    memory_limit_bytes: 8 * 1024 ** 3,
+    pids: 20,
+    io_read_bytes: 1,
+    io_write_bytes: 1,
+    net_rx_bytes: 1,
+    net_tx_bytes: 1,
+    io_read_bytes_per_second: 0,
+    io_write_bytes_per_second: 0,
+    net_rx_bytes_per_second: 0,
+    net_tx_bytes_per_second: 0,
+  },
+  resident_slot_capacity: 4,
+  active_operation_count: 0,
+  created_at: iso(5),
+  last_activity_at: iso(1),
+  idle_deadline: null,
+  updated_at: iso(0),
+  host_last_heartbeat_at: iso(0),
+  host_status: 'online',
+});
+
+const sandboxes = (size: Size) => {
+  const listed = rows(size, 2, 40, sandbox);
+  return {
+    sandboxes: listed,
+    next_cursor: null,
+    observed_at: iso(0),
+    total_count: listed.length,
+    change_cursor: null,
+    mode: 'snapshot',
+  };
+};
+
+const tables = (size: Size) => ({
+  tables: rows(size, 2, 60, (index) => ({
+    name: `agent_table_with_a_long_name_${index}`,
+    columns: ['id', 'state', 'created_at'].map((name) => ({
+      name,
+      data_type: 'text',
+      nullable: false,
+    })),
+    primary_key: ['id'],
+  })),
+});
+
+/** Registry categories by the section that shows them, in the registry's order. */
+const CATEGORIES = [
+  ['Appearance', 6],
+  ['Sign-in', 2],
+  ['Accounts', 24],
+  ['Attachments', 5],
+  ['Source control', 9],
+  ['Operations', 13],
+  ['Execution', 3],
+  ['Compute', 4],
+  ['Agent versions', 1],
+] as const;
+
+const MAIL_SETUP = {
+  key: 'sign_in',
+  label: 'Account mail links',
+  required: true,
+  needs_setup: true,
+  missing: [{ key: 'web_base_url', label: 'Web app URL' }],
+};
+
+export const settings = (required = false) => {
+  const definitions = CATEGORIES.flatMap(([category, count]) =>
+    Array.from({ length: count }, (_, index) => ({
+      key: `${category.toLowerCase().replaceAll(' ', '_')}.setting_${index}`,
+      label: `${category} setting ${index}`,
+      description: 'What the setting changes, in one sentence that may take a second line.',
+      category,
+      kind: 'string',
+      default: '',
+      secret: false,
+    })),
+  );
+  return {
+    revision: 1,
+    definitions,
+    values: Object.fromEntries(definitions.map(({ key }) => [key, ''])),
+    secret_configured: {},
+    setup: { required, groups: required ? [MAIL_SETUP] : [], bootstrap_missing: [] },
+  };
+};
+
+const ADMIN = '**/api/admin/agent';
+
+/** Every read of the console, by the name a spec holds it under. */
+const READS = {
+  settings: [`${ADMIN}/settings`, () => settings()],
+  queue: [`${ADMIN}/queue-status`, () => ({ alarm: '', queue: {} })],
+  accounts: ['**/api/v1/admin/accounts?*', accounts],
+  overview: [`${ADMIN}/overview`, overview],
+  topUsers: [`${ADMIN}/overview/top-users`, topUsers],
+  security: [`${ADMIN}/overview/security-checks`, securityChecks],
+  servers: [`${ADMIN}/servers`, servers],
+  hosts: [`${ADMIN}/runner-hosts`, runnerHosts],
+  providers: [`${ADMIN}/compute-providers`, () => providers],
+  connections: [`${ADMIN}/compute-connections`, () => ({ connections: [] })],
+  operations: [`${ADMIN}/compute-operations`, operations],
+  sandboxes: [`${ADMIN}/sandboxes?*`, sandboxes],
+  tables: [`${ADMIN}/database/tables`, tables],
+  pgAdmin: [
+    `${ADMIN}/database-tools`,
+    () => ({ enabled: true, available: true, url: 'https://pgadmin.example.test' }),
+  ],
+  backup: [`${ADMIN}/database-backup`, () => ({ enabled: true, available: true })],
+  archive: [`${ADMIN}/sandbox-archive-settings`, () => null],
+} satisfies Record<string, [string, (size: Size) => unknown]>;
+
+export type Read = keyof typeof READS;
+
+/** The reads each page makes, besides the console's own two. */
+export const PAGES = {
+  '/admin': ['overview', 'topUsers', 'security', 'servers', 'hosts'],
+  '/admin/users': ['accounts'],
+  '/admin/hosts': ['providers', 'connections', 'servers', 'operations', 'hosts'],
+  '/admin/sandboxes': ['sandboxes', 'servers'],
+  '/admin/database': ['tables', 'pgAdmin', 'backup'],
+  '/admin/settings': ['hosts', 'archive'],
+} satisfies Record<string, Read[]>;
+
+export type AdminPath = keyof typeof PAGES;
+
+export const readsOf = (path: AdminPath): Read[] => ['queue', 'settings', ...PAGES[path]];
+
+/**
+ * Signs in an administrator whose every read waits for `answer`. `replies` replace what a read
+ * answers with.
+ */
+export async function heldAdministrator(
+  page: Page,
+  size: Size,
+  replies: Partial<Record<Read, unknown>> = {},
+) {
+  for (const pattern of ['**/api/admin/**', '**/api/v1/admin/**'])
+    await page.route(pattern, (route) =>
+      route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
+    );
+  await page.route('**/api/v1/session/me', (route) =>
+    route.fulfill({
+      json: {
+        id: 'browser-owner',
+        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
+      },
+    }),
+  );
+  await page.route('**/api/v1/admin/accounts/*', (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
+    return route.fulfill({ json: account(Number(id.slice(-3)) || 0) });
+  });
+  const gates = new Map<Read, () => void>();
+  const held = new Map<Read, Promise<void>[]>();
+  for (const read of Object.keys(READS) as Read[]) {
+    const [url, reply] = READS[read];
+    const open = new Promise<void>((resolve) => gates.set(read, resolve));
+    held.set(read, []);
+    await page.route(url, (route) => {
+      const answered = open.then(() =>
+        route.fulfill({ json: read in replies ? replies[read] : reply(size) }),
+      );
+      held.get(read)!.push(answered);
+      return answered;
+    });
+  }
+  return {
+    /** Lets the read answer, now and from now on, and waits until what was asked has its answer. */
+    async answer(read: Read) {
+      gates.get(read)!();
+      await Promise.all(held.get(read)!);
+    },
+  };
+}
+
+export interface Shift {
+  value: number;
+  /** What the spec had last let happen. */
+  after: string;
+  moved: string[];
+}
+
+declare global {
+  interface Window {
+    layoutShifts: Shift[];
+    layoutStep: string;
+  }
+}
+
+/** Records every layout shift from the page's first paint, and which elements moved. */
+export async function watchShifts(page: Page) {
+  await page.addInitScript(() => {
+    window.layoutShifts = [];
+    window.layoutStep = 'open';
+    type Entry = PerformanceEntry & {
+      value: number;
+      sources: { node: Node | null; previousRect: DOMRect; currentRect: DOMRect }[];
+    };
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as Entry[])
+        window.layoutShifts.push({
+          value: entry.value,
+          after: window.layoutStep,
+          moved: entry.sources.map(({ node, previousRect: from, currentRect: to }) => {
+            const element = node instanceof Element ? node : node?.parentElement;
+            const text = (node?.textContent ?? '').trim().slice(0, 40);
+            return `${element?.tagName ?? 'removed'} "${text}" ${[from.x, from.y].map(Math.round)} -> ${[to.x, to.y].map(Math.round)}`;
+          }),
+        });
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+}
+
+/** Names the step the shifts after it are filed under, once what came before is painted. */
+export async function step(page: Page, name: string) {
+  await page.evaluate(async (next) => {
+    for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+    window.layoutStep = next;
+  }, name);
+}

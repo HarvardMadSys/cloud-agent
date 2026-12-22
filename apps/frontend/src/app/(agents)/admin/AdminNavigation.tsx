@@ -2,6 +2,7 @@
 
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { type AdminSectionKey } from '@/components/features/admin/adminSections';
+import { AtFoot } from './AdminNoticePlace';
 import { AdminQueueNotice } from './AdminQueueNotice';
 import { AdminSetupNotice } from './AdminSetupNotice';
 
@@ -22,8 +23,16 @@ export function AdminNavigation({
   useDocumentTitle({ key: `pageTitle.admin.${section}` });
   return (
     <>
-      {queueNotice && <AdminQueueNotice />}
-      {setupNotice && <AdminSetupNotice />}
+      {queueNotice && (
+        <AtFoot>
+          <AdminQueueNotice />
+        </AtFoot>
+      )}
+      {setupNotice && (
+        <AtFoot>
+          <AdminSetupNotice />
+        </AtFoot>
+      )}
     </>
   );
 }

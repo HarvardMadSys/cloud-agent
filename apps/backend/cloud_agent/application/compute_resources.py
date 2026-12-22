@@ -1000,19 +1000,32 @@ class ComputeCommands:
     async def operations(self, *, request_id: str | None = None) -> dict[str, Any]:
         """Recover submitted work even after the browser lost its response."""
         rows = await self.repository.list_operations(request_id=request_id)
-        return {"operations": [await self.operation_view(row) for row in rows]}
+        # Scheduled inspections fill the list with a few servers' operations, and
+        # reading each one's allocation by itself is several queries a row.
+        allocations = {row["id"]: row for row in await self.repository.list_allocations()}
+        return {
+            "operations": [
+                self._operation_view(row, allocations.get(row.get("allocation_id") or ""))
+                for row in rows
+            ]
+        }
 
     async def retirement_impact(self, allocation_id: str) -> dict[str, Any]:
         """Read the full release scope from one database snapshot."""
         return await self.queries.retirement_impact(allocation_id)
 
     async def operation_view(self, row: dict[str, Any]) -> dict[str, Any]:
-        """Check the irreversible boundary before advertising cancellation."""
+        """One operation, with its allocation as it is now."""
         allocation = (
             await self.repository.get_allocation(row["allocation_id"])
             if row.get("allocation_id")
             else None
         )
+        return self._operation_view(row, allocation)
+
+    @staticmethod
+    def _operation_view(row: dict[str, Any], allocation: dict[str, Any] | None) -> dict[str, Any]:
+        """Check the irreversible boundary before advertising cancellation."""
         result = public_operation(
             row, release_committed=bool(allocation and allocation.get("release_committed_at"))
         )
