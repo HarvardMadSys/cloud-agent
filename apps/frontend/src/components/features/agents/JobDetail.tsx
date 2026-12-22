@@ -57,6 +57,7 @@ import { runState } from './runState';
 import { useShowRun } from './shownRun';
 import '@/lib/i18n/dictionaries/taskPage';
 import '@/lib/i18n/dictionaries/messageQueue';
+import '@/lib/i18n/dictionaries/chatSteps';
 import '@/lib/i18n/dictionaries/conversationActivity';
 import '@/lib/i18n/dictionaries/goal';
 
