@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 03:53+0000\n"
+"POT-Creation-Date: 2026-12-22 13:44+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -15,19 +15,19 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
-#: ../developer/index.md:53
+#: ../developer/index.md:65
 msgid "Getting started"
 msgstr "快速上手"
 
-#: ../developer/index.md:66
+#: ../developer/index.md:78
 msgid "Concepts"
 msgstr "概念"
 
-#: ../developer/index.md:76
+#: ../developer/index.md:88
 msgid "Operations"
 msgstr "运维"
 
-#: ../developer/index.md:89
+#: ../developer/index.md:101
 msgid "Troubleshooting and recovery"
 msgstr "故障排查与恢复"
 
@@ -68,6 +68,48 @@ msgstr ""
 "agent/issues)。"
 
 #: ../developer/index.md:19
+msgid "The web interface"
+msgstr "网页界面"
+
+#: ../developer/index.md:21
+msgid ""
+"A task starts on the new-task page: a prompt, the repository and branch "
+"it works on, and the agent and model that run it."
+msgstr "任务从新建任务页面开始：一段提示词、它所针对的仓库和分支，以及运行它的 Agent 和模型。"
+
+#: ../developer/index.md:24
+msgid ""
+"![The new-task page: the task list on the left, and in the middle a "
+"prompt box with the project, branch, agent and model under it and a Run "
+"button](images/new-task.png)"
+msgstr "![新建任务页面：左侧是任务列表，中间是提示词输入框，下方是项目、分支、Agent 和模型，以及运行按钮](images/new-task.png)"
+
+#: ../developer/index.md:24
+msgid ""
+"The new-task page: the task list on the left, and in the middle a prompt "
+"box with the project, branch, agent and model under it and a Run button"
+msgstr "新建任务页面：左侧是任务列表，中间是提示词输入框，下方是项目、分支、Agent 和模型，以及运行按钮"
+
+#: ../developer/index.md:26
+msgid ""
+"A task's page shows the conversation beside its workspace, here the Git "
+"diff of the agent's change."
+msgstr "任务页面把对话和它的工作区并排显示，这里工作区显示的是 Agent 所做修改的 Git diff。"
+
+#: ../developer/index.md:29
+msgid ""
+"![A task's page: the prompt, the agent's tool calls and its summary on "
+"the left, and the workspace on the right showing the Git diff of its "
+"change](../../.github/readme/chat-workspace-light.png)"
+msgstr "![任务页面：左侧是提示词、Agent 的工具调用和它的总结，右侧的工作区显示它所做修改的 Git diff](../../.github/readme/chat-workspace-light.png)"
+
+#: ../developer/index.md:29
+msgid ""
+"A task's page: the prompt, the agent's tool calls and its summary on the "
+"left, and the workspace on the right showing the Git diff of its change"
+msgstr "任务页面：左侧是提示词、Agent 的工具调用和它的总结，右侧的工作区显示它所做修改的 Git diff"
+
+#: ../developer/index.md:31
 msgid "Where to start"
 msgstr "从哪里开始"
 
@@ -257,11 +299,11 @@ msgstr "备份部署、从备份中恢复，或者恢复到之前的版本"
 msgid "[Backup and recovery](disaster-recovery.md)"
 msgstr "[备份与恢复](disaster-recovery.md)"
 
-#: ../developer/index.md:45
+#: ../developer/index.md:57
 msgid "Scope of this site"
 msgstr "本站涵盖的内容"
 
-#: ../developer/index.md:47
+#: ../developer/index.md:59
 msgid ""
 "These pages document the software, not any one installation of it. How "
 "end users work with a particular deployment, which agents and models it "
