@@ -265,7 +265,7 @@ async def test_abandoning_an_activation_takes_its_attempt_before_its_membership(
         try:
             async with reaper.transaction():
                 # The reaper's first lock: the expired attempt, with its job and
-                # conversation, in ``_reap_attempt``'s one statement.
+                # conversation, in ``_lock_expired_attempt``'s one statement.
                 await reaper.execute(
                     "SELECT a.id FROM agent_attempts a "
                     "JOIN agent_jobs j ON j.id = a.job_id "
