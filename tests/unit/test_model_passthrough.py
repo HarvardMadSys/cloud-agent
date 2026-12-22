@@ -1,9 +1,4 @@
-"""A direct plan's request meter: the CLI's requests forwarded unchanged, and measured.
-
-The service runs in-process with its connection factory pointed at a plain-HTTP
-fake provider (``UPSTREAM_CONNECTION``, settable only from Python). The launcher
-runs for real, from the zipapp the host installs, in front of a CLI stand-in.
-"""
+"""A direct plan's request meter: the CLI's requests forwarded unchanged, and measured."""
 
 from __future__ import annotations
 

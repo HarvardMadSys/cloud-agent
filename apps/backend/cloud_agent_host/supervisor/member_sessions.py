@@ -1,9 +1,7 @@
 """One member's activation: its lease, its resident CLI process and its turns.
 
-Each member of a group is leased, runs its turns and settles or is abandoned
-independently of its siblings. A member's own turn lock serializes its process
-launch and its running turn; the metadata lock guards only the bookkeeping
-around them, which is rechecked after every call made without it.
+A member's own turn lock serializes its process launch and its running turn; the metadata lock
+guards only the bookkeeping around them, which is rechecked after every call made without it.
 """
 
 from __future__ import annotations
@@ -14,9 +12,7 @@ import secrets
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, NoReturn
 
-from cloud_agent_host.archive.archive_failure_diagnostics import (
-    _safe_error_type,
-)
+from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_type
 from cloud_agent_host.container.chat_sandbox import (
     MEMBER_UID_BASE,
     ChatSandboxSpec,
@@ -24,11 +20,12 @@ from cloud_agent_host.container.chat_sandbox import (
     SandboxActionFacts,
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
-from cloud_agent_host.drivers import DialectRuntime, InputOutcome, PendingInput
+from cloud_agent_host.drivers import DialectRuntime, HarnessTurn, InputOutcome, PendingInput
 from cloud_agent_host.kept_logins import (
     KeptLoginCopy,
     mark_kept_login,
     read_kept_login,
+    take_new_sign_in,
 )
 from cloud_agent_host.native_memories import leased_member_notes
 from cloud_agent_host.observe.guest_observer import (
@@ -75,15 +72,12 @@ if TYPE_CHECKING:
         ResidentLaunch,
         ResidentTransport,
         ResidentTransportFactory,
-        ResidentTurn,
     )
     from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
     from cloud_agent_host.supervisor.group_registration import GroupRegistration
     from cloud_agent_shared.native_memories import NativeMemoryNote
     from cloud_agent_shared.sandbox_manager_wire import ContextStatus
 
-# The supervisor's operational log names are stable: this component logs
-# under the supervisor's logger, as it did before it was split out.
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 
 
@@ -93,9 +87,7 @@ class SharedTurnTelemetry:
 
     observation: GuestObservation
     tool_marks: tuple[ToolMark, ...] = ()
-    #: The whole-turn member execution window, or None when this turn opened
-    #: none -- a non-Kata runtime, or a guest whose helper has no window
-    #: capability. None is "not measured here", never a zero.
+    #: The whole-turn member execution window; None is "not measured here", never a zero.
     turn_resources: dict[str, Any] | None = None
 
 
@@ -107,13 +99,10 @@ class SharedTurnBoundaryError(SandboxError):
         self.telemetry = telemetry
 
 
-#: How long a message sent into a turn that has not started here is kept for
-#: it. Long past any sandbox preparation; a turn that never starts leaves its
-#: message to the control plane, which sends it as the next turn instead.
+#: How long a message is kept for a turn that has not started here: long past any preparation.
 HELD_INPUT_TTL_S = 15 * 60.0
-#: How long a turn whose process a residency loss closed is left to its stream
-#: before the sweep closes it. A stream that is still read ends such a turn
-#: within seconds; one whose runner stopped reading never reaches its end.
+#: How long a turn whose process a residency loss closed is left to its stream before the sweep
+#: closes it: a stream whose runner stopped reading never reaches its end.
 LOST_TURN_GRACE_S = 60.0
 
 
@@ -135,7 +124,6 @@ class MemberSessions:
         self._lifecycle = lifecycle
         self._registration = registration
         self._transport_factory = transport_factory
-        #: The member window census period (see :class:`WindowSampler`).
         self._sample_interval_s = sample_interval_s
         self._checkpoint_interval_s = checkpoint_interval_s
 
@@ -157,14 +145,10 @@ class MemberSessions:
     ) -> SharedSessionLease:
         """Start one group if needed and lease only the addressed member.
 
-        ``wait_until`` is when every conflict wait this request meets gives
-        up, on this process's monotonic clock; without it, each waits
-        :data:`CONFLICT_WAIT_S`. A conflict refused says what this request had
-        done to the container by then, so the caller asking again still knows
-        what the acquire did.
+        ``wait_until`` is when every conflict wait gives up, on the monotonic clock; without
+        it, each waits :data:`CONFLICT_WAIT_S`. A refused conflict says what this request had
+        done to the container by then: a repeat would report only ``reuse``.
         """
-        # Container actions are always reported: they are a couple of string
-        # assignments, and the runner needs them whenever it is profiling.
         facts = SandboxActionFacts()
         try:
             return self._acquire(
@@ -183,8 +167,6 @@ class MemberSessions:
                 wait_until=wait_until,
             )
         except (SessionBusy, SessionLeaseLost) as exc:
-            # A repeat finds a container this request created already there,
-            # and reports only ``reuse``.
             exc.container_action = (
                 CONTAINER_ACTION_NONE
                 if facts.container_action == "unknown"
@@ -209,8 +191,6 @@ class MemberSessions:
         environment_snapshot: EnvironmentSnapshotRef | None,
         wait_until: float | None,
     ) -> SharedSessionLease:
-        # Durations are collected only for a selection this process can honour:
-        # its own switch, its own run, and the caller's inherited deadline.
         recorder = start_stage_recording(profiling)
         call_id = context_call_id(profiling)
         self._registration.register_manifest(
@@ -243,14 +223,12 @@ class MemberSessions:
             )
             if existing is not None:
                 return existing
-            # Fence stale attempt owners before doing anything observable to
-            # the shared container. In particular, an old lease must not wake
-            # a stopped workspace only to be rejected after ``docker start``.
+            # Fence stale attempt owners before doing anything observable: an old lease must
+            # not wake a stopped workspace only to be rejected after ``docker start``.
             if activation_generation < member.activation_generation:
                 raise SessionLeaseLost("member activation generation is stale")
             lifecycle_generation = group.life.generation
-        # Docker answers outside the metadata lock. The start below and the
-        # admission after it check again everything this observation stood for.
+        # The start below and the admission after it recheck everything observed here.
         current = self._manager.inspect(group.spec.container_name)
         if current is None or (
             expected_container_id and current.container_id != expected_container_id
@@ -265,15 +243,10 @@ class MemberSessions:
             wait_until=wait_until,
         )
         if facts.container_action in ("create", "start"):
-            # This activation booted the guest and proved it: its observer
-            # starts now, beside the member's preparation, not in the prompt.
+            # This activation booted the guest: warm its observer beside the preparation.
             self._manager.warm_guest_observer(group.spec, inspection.container_id)
         with self._state.lock:
-            current_group = self._state.members.get(thread_id)
-            current_member = (
-                current_group.members.get(thread_id) if current_group is not None else None
-            )
-            if current_group is not group or current_member is not member:
+            if not self._state.holds_locked(group, member):
                 raise SessionLeaseLost("shared sandbox lifecycle changed during activation")
             if group.life.generation != lifecycle_generation:
                 self._refuse_moved_on_locked(
@@ -294,8 +267,7 @@ class MemberSessions:
             if activation_generation < member.activation_generation:
                 raise SessionLeaseLost("member activation generation is stale")
             if expected_container_id and inspection.container_id != expected_container_id:
-                member.context_status = "lost"
-                member.resident_state = "lost"
+                member.lose()
                 raise RetainedChatLost("shared sandbox container identity changed")
             group.inspection = inspection
             self._state.join_run_locked(group, start_seq)
@@ -325,10 +297,7 @@ class MemberSessions:
     ) -> NoReturn:
         """Refuse an activation whose group moved on while it worked outside the lock.
 
-        A lost container moves the group's generation too, and so may what
-        gave the member a newer activation: asked again, the request would
-        only meet them again, so they are refused as they are. The caller
-        holds the lock.
+        Only :class:`SessionChanged` says that asking again may help.
         """
         if group.life.container_lost:
             raise RetainedChatLost("shared sandbox container identity was lost")
@@ -336,8 +305,6 @@ class MemberSessions:
             raise RetainedChatLost("shared member context was lost")
         if activation_generation < member.activation_generation:
             raise SessionLeaseLost("member activation generation is stale")
-        # The same group and member, moved on by an operation that began or
-        # ended meanwhile: the caller may simply ask again.
         raise SessionChanged("shared sandbox lifecycle changed during activation")
 
     def _owner_lease_locked(
@@ -351,10 +318,7 @@ class MemberSessions:
         recorder: StageRecorder | None,
         call_id: str | None,
     ) -> SharedSessionLease | None:
-        """Return the owner's existing lease, refuse a busy member, else None.
-
-        The caller holds the lock.
-        """
+        """Return the owner's existing lease, refuse a busy member, else None."""
         if member.lease_token is not None:
             if member.lease_owner == owner:
                 return self._lease(group, member, facts=facts, recorder=recorder, call_id=call_id)
@@ -368,12 +332,8 @@ class MemberSessions:
     ) -> NoReturn:
         """Mark a still-current member lost and refuse its missing or replaced container."""
         with self._state.lock:
-            if (
-                self._state.members.get(thread_id) is group
-                and group.members.get(thread_id) is member
-            ):
-                member.context_status = "lost"
-                member.resident_state = "lost"
+            if self._state.holds_locked(group, member):
+                member.lose()
         if missing:
             raise RetainedChatLost("shared sandbox container is missing")
         raise RetainedChatLost("shared sandbox container identity changed")
@@ -387,13 +347,7 @@ class MemberSessions:
         *,
         borrow_only: bool = False,
     ) -> SharedSessionDescriptor:
-        """Open or reuse the member transport after workspace preparation.
-
-        ``borrow_only`` is a runner's probe: it reuses the live process or is
-        refused, and never opens one (:meth:`ensure_transport`).
-        """
-        # Only durations are gated: the member's action is reported either way,
-        # because the runner needs it to classify the startup path.
+        """Open, or with ``borrow_only`` only reuse, the member's transport."""
         recorder = start_stage_recording(profiling)
         call_id = context_call_id(profiling)
         with self._state.lock:
@@ -401,10 +355,8 @@ class MemberSessions:
             self._state.wait_for_start_locked(group)
             group, member = self._state.leased_member(thread_id, token)
             group.lifecycle.admit(Operation.MUTATION)
-        # CLI initialization may block. The member lock, not the group lock,
-        # leaves siblings able to initialize and execute simultaneously. The
-        # lease is checked again around the launch: an activation abandoned
-        # while it waited or launched must not install its process.
+        # The member lock, not the group's, leaves siblings able to initialize and run
+        # meanwhile. The lease is checked again around the launch.
         with member.turn_lock:
             resident_action = self.ensure_transport(
                 group,
@@ -433,7 +385,7 @@ class MemberSessions:
         prompt: str,
         model: str,
         reasoning_effort: str | None,
-    ) -> ResidentTurn[DialectRuntime]:
+    ) -> HarnessTurn[DialectRuntime]:
         """Send a prompt to one member without taking a group-wide turn lock."""
         with self._state.lock:
             group, member = self._state.leased_member(thread_id, token)
@@ -452,8 +404,7 @@ class MemberSessions:
             raise SessionBusy(f"chat {thread_id!r} already has a running turn")
         fences: TurnFences | None = None
         try:
-            # The census and every fence complete here, before admission is
-            # rechecked and so before the prompt is written (turn_arming).
+            # Every fence completes before admission is rechecked and the prompt is written.
             fences = arm_turn(
                 self._manager,
                 group.spec,
@@ -464,13 +415,8 @@ class MemberSessions:
             with self._state.lock:
                 self._state.wait_for_start_locked(group)
                 group.lifecycle.admit(Operation.MUTATION)
-                current_group = self._state.members.get(thread_id)
-                current_member = (
-                    current_group.members.get(thread_id) if current_group is not None else None
-                )
                 if (
-                    current_group is not group
-                    or current_member is not member
+                    not self._state.holds_locked(group, member)
                     or group.life.stop is not None
                     or group.life.generation != lifecycle_generation
                     or member.lease_token != token
@@ -478,25 +424,17 @@ class MemberSessions:
                 ):
                     raise SessionLeaseLost("shared sandbox lifecycle changed before turn admission")
             turn = transport.start_turn(
-                prompt=prompt,
-                model=model,
-                reasoning_effort=reasoning_effort,
+                prompt=prompt, model=model, reasoning_effort=reasoning_effort
             )
         except Exception:
             if fences is not None:
                 fences.close_unadmitted(self._manager, group.spec)
             member.turn_lock.release()
             raise
-        admitted = False
         held_inputs: list[PendingInput] = []
         with self._state.lock:
-            current_group = self._state.members.get(thread_id)
-            current_member = (
-                current_group.members.get(thread_id) if current_group is not None else None
-            )
             admitted = (
-                current_group is group
-                and current_member is member
+                self._state.holds_locked(group, member)
                 and group.life.stop is None
                 and group.life.generation == lifecycle_generation
                 and member.lease_token == token
@@ -509,7 +447,7 @@ class MemberSessions:
                 member.observer_cursor = fences.observer_cursor
                 member.tool_mark_reader = fences.tool_mark_reader
                 member.window = fences.member_window(
-                    self._manager, group.spec, checkpoint_interval_s=self._checkpoint_interval_s
+                    checkpoint_interval_s=self._checkpoint_interval_s
                 )
         if not admitted:
             self._unwind_unadmitted_turn(group, member, turn, fences)
@@ -522,7 +460,7 @@ class MemberSessions:
         self,
         group: _Group,
         member: _Member,
-        turn: ResidentTurn[DialectRuntime],
+        turn: HarnessTurn[DialectRuntime],
         fences: TurnFences,
     ) -> None:
         """Stop a started turn admission refused, then release its member lock."""
@@ -552,12 +490,11 @@ class MemberSessions:
         self,
         thread_id: str,
         token: str,
-        turn: ResidentTurn[DialectRuntime],
+        turn: HarnessTurn[DialectRuntime],
     ) -> SharedTurnTelemetry:
         """Close observation, then enforce and release the activation boundary.
 
-        A turn whose process a residency loss closed takes its activation with
-        it, as ``abandon(lost=True)`` would: see :meth:`residency_lost`.
+        A turn whose process a residency loss closed takes its activation with it.
         """
         with self._state.lock:
             group, member = self._state.leased_member(thread_id, token)
@@ -569,15 +506,11 @@ class MemberSessions:
             tool_mark_reader = member.tool_mark_reader
             window = member.window
             closing_census = window.census_seq + 1 if window is not None else 0
-        # The closing census is taken while the window is still open and
-        # before the observation is read, so the last cycle lands inside the
-        # journal slice the observation is about to freeze. Sampling after
-        # that would measure activity the slice does not contain.
+        # The closing census must land inside the journal slice the observation freezes.
         if window is not None:
             window.sampler.sample(window.handle, closing_census)
-        # Close before the member reaper/permission normalizer below: those are
-        # platform processes and must not be billed to the tool call whose
-        # background children they clean up.
+        # Closed before the reaper and permission normalizer below: those platform processes
+        # must not be billed to the tool call they clean up after.
         observation = self._finish_guest_observation(group, observer_cursor)
         turn_resources = self._freeze_turn_window(thread_id, token, window, observation)
         telemetry = SharedTurnTelemetry(
@@ -598,17 +531,12 @@ class MemberSessions:
                 _, member = self._state.leased_member(thread_id, token)
                 if member.current_turn is not turn:
                     raise SessionLeaseLost("member turn generation is stale")
-                # Detaching the turn hands its member lock to this call, which
-                # releases it however the bookkeeping below ends.
-                member.current_turn = None
+                # From here this call owns the member lock's release.
+                member.clear_turn()
                 detached = True
                 if member.lost_turn is not None and member.lost_turn.turn is turn:
                     lost_turn = member.lost_turn
                     member.lost_turn = None
-                member.activation_processes = None
-                member.observer_cursor = None
-                member.tool_mark_reader = None
-                member.window = None
                 transport = member.transport
                 self._record_boundary_state_locked(
                     member,
@@ -624,9 +552,7 @@ class MemberSessions:
             with contextlib.suppress(Exception):
                 transport.close()
         if lost_turn is not None:
-            # Nothing but this turn kept the activation: its process and
-            # credential are gone. A lease that took on a newer process since
-            # keeps it, and one that ended meanwhile has nothing left to end.
+            # A lease that took on a newer process since keeps it.
             with contextlib.suppress(SessionLeaseLost):
                 self.abandon(thread_id, token, lost=True, residency=lost_turn.residency)
         if boundary_error is not None:
@@ -661,10 +587,7 @@ class MemberSessions:
         slot_id: int,
         activation_processes: tuple[tuple[int, int], ...] | None,
     ) -> None:
-        """Set the member's resident state after its activation boundary.
-
-        The caller holds the lock.
-        """
+        """Set the member's resident state after its activation boundary."""
         transport = member.transport
         if boundary_error is not None:
             member.transport = None
@@ -687,21 +610,13 @@ class MemberSessions:
         self, group: _Group, observer_cursor: GuestObserverCursor | None
     ) -> GuestObservation:
         """Close the turn's guest process observation, or say why there is none."""
-        observation = GuestObservation.unavailable("sandbox is not a Kata guest")
-        if self._manager.backend.runtime == KATA_RUNTIME:
-            try:
-                finished = self._manager.finish_guest_observation(group.spec, observer_cursor)
-                observation = (
-                    finished
-                    if finished.source is not None
-                    else replace(finished, source=GUEST_OBSERVER_SOURCE)
-                )
-            except Exception as exc:
-                observation = GuestObservation.unavailable(
-                    str(exc),
-                    source=GUEST_OBSERVER_SOURCE,
-                )
-        return observation
+        if self._manager.backend.runtime != KATA_RUNTIME:
+            return GuestObservation.unavailable("sandbox is not a Kata guest")
+        try:
+            observation = self._manager.finish_guest_observation(group.spec, observer_cursor)
+        except Exception as exc:
+            observation = GuestObservation.unavailable(str(exc))
+        return replace(observation, source=observation.source or GUEST_OBSERVER_SOURCE)
 
     def _enforce_activation_boundary(
         self,
@@ -713,8 +628,7 @@ class MemberSessions:
     ) -> Exception | None:
         """Reap the member's leftover processes and normalize its files.
 
-        Returns the failure instead of raising it: the caller must still detach
-        the turn, then fail this settlement closed.
+        Returns the failure: the caller must still detach the turn before it fails closed.
         """
         try:
             if activation_processes is None:
@@ -732,7 +646,7 @@ class MemberSessions:
                 user_uid=MEMBER_UID_BASE + slot_id,
                 user_gid=self._manager.backend.gid,
             )
-        except Exception as exc:  # the caller must fail this settlement closed
+        except Exception as exc:
             logger.warning(
                 "shared member activation boundary failed for %s: %s",
                 thread_id,
@@ -756,11 +670,7 @@ class MemberSessions:
             turn.interrupt()
 
     def stop_turn(self, thread_id: str, *, owner: str) -> bool:
-        """Interrupt the running turn of ``owner``, the attempt its Stop names; False for none.
-
-        The control plane's request, as for a mid-turn message: ``owner`` is
-        ``attempt:<id>``, so a Stop never reaches a later attempt's turn.
-        """
+        """Interrupt the running turn of the attempt ``owner``; False when there is none."""
         with self._state.lock:
             turn = self._question_turn(thread_id, owner)
         if turn is None:
@@ -773,14 +683,9 @@ class MemberSessions:
     ) -> InputOutcome:
         """Hand the owner's message to this member's turn, running or about to.
 
-        ``owner`` is the lease owner the control plane expects — ``attempt:<id>``
-        — so a message meant for one attempt never reaches a later one that
-        re-leased the member. The runner's lease token is not needed: this is
-        the control plane's request, authenticated by the sandbox manager, and the owner
-        string is its fence. Siblings are untouched. A turn that has not
-        started here yet (its sandbox is still being prepared) is given the
-        message when it starts; one that never does leaves it to the control
-        plane, which sends it as the next turn.
+        ``owner`` (``attempt:<id>``) is the fence: a message meant for one attempt never
+        reaches a later one. A turn that has not started here gets it when it starts; one that
+        never does leaves it to the control plane.
         """
         with self._state.lock:
             group = self._state.members.get(thread_id)
@@ -801,7 +706,7 @@ class MemberSessions:
                 return InputOutcome(True)
         return turn.inject(text, message_id=message_id)
 
-    def _question_turn(self, thread_id: str, owner: str) -> ResidentTurn[DialectRuntime] | None:
+    def _question_turn(self, thread_id: str, owner: str) -> HarnessTurn[DialectRuntime] | None:
         """Find the owner's active turn while the lifecycle lock is held."""
         group = self._state.members.get(thread_id)
         member = group.members.get(thread_id) if group is not None else None
@@ -836,10 +741,8 @@ class MemberSessions:
     ) -> InputOutcome:
         """Answer the owner's current turn; never retain replies for another turn.
 
-        Claim under the lifecycle lock, then release it before native transport
-        I/O. The process-scoped writer fences delivery against replacement; an
-        in-flight write at activation end retires the process. The turn consumes
-        the request at claim time, fencing duplicate submissions while blocked.
+        The claim consumes the request under the lifecycle lock, fencing duplicates while the
+        native transport's I/O, made without the lock, is blocked.
         """
         with self._state.lock:
             turn = self._question_turn(thread_id, owner)
@@ -854,15 +757,12 @@ class MemberSessions:
         self,
         thread_id: str,
         token: str,
-        turn: ResidentTurn[DialectRuntime],
+        turn: HarnessTurn[DialectRuntime],
     ) -> SharedTurnTelemetry:
         """Fence a turn whose sandbox manager stream disappeared before its result.
 
-        An HTTP client can vanish while the CLI is quiet. Merely closing the
-        response generator would otherwise leave both the native turn and the
-        member lock alive forever. Interrupt first, then close the member's
-        transport as the hard boundary before releasing the turn marker. Only
-        this member is affected; sibling processes in the workspace continue.
+        The member's transport is closed as the hard boundary: the native turn and the member
+        lock would otherwise stay alive forever.
         """
         with self._state.lock:
             _, member = self._state.leased_member(thread_id, token)
@@ -883,14 +783,10 @@ class MemberSessions:
         *,
         job_id: str,
         context_status: ContextStatus,
-        native_session_id: str | None,
     ) -> SharedSessionDescriptor | None:
         """Return the last acknowledged boundary when this exact request is replayed.
 
-        Only the most recent completed activation can replay, and only while no
-        successor owns the member. Every field the caller fenced on must still
-        match, so a replayed acknowledgement can never describe a different
-        activation, job, context or native session.
+        Every field the caller fenced on must still match, and no successor may own the member.
         """
         receipt = member.settlement_receipt
         if (
@@ -904,7 +800,6 @@ class MemberSessions:
             or member.last_settled_job_id != job_id
             or member.activation_generation != receipt[1].activation_generation
             or member.native_session_id != receipt[1].native_session_id
-            or (native_session_id is not None and native_session_id != receipt[1].native_session_id)
         ):
             return None
         return receipt[1]
@@ -914,10 +809,8 @@ class MemberSessions:
     ) -> KeptLoginCopy | None:
         """A leased member's login when it changed since its marker; or mark ``mark``.
 
-        Only between turns, while the turn that ended holds the member's
-        lease, and only for a process on its owner's subscription. The file is
-        read and the marker written as the member, outside the lock: the
-        lease keeps every other turn off the member meanwhile.
+        The file is read and the marker written outside the lock: the lease keeps every other
+        turn off the member meanwhile.
         """
         with self._state.lock:
             group, member = self._state.leased_member(thread_id, token)
@@ -951,6 +844,19 @@ class MemberSessions:
             user_gid=gid,
         )
 
+    def new_sign_in(
+        self, thread_id: str, *, runtime_id: str, slot_id: int, give_back: str | None = None
+    ) -> KeptLoginCopy | None:
+        """Take the sign-in the owner just made in a member's Terminal; or give it back."""
+        return take_new_sign_in(
+            self._state,
+            self._manager,
+            thread_id,
+            runtime_id=runtime_id,
+            slot_id=slot_id,
+            give_back=give_back,
+        )
+
     def native_memories(self, thread_id: str, token: str) -> builtins.list[NativeMemoryNote]:
         """The notes a leased member's CLI keeps in the sandbox, read between its turns."""
         return leased_member_notes(self._state, self._manager, thread_id, token)
@@ -962,17 +868,12 @@ class MemberSessions:
         *,
         job_id: str,
         context_status: ContextStatus,
-        native_session_id: str | None = None,
     ) -> SharedSessionDescriptor:
         """Settle one member while retaining its healthy live process."""
         with self._state.lock:
             group, member = self._state.member(thread_id)
             replay = self._replayed_settlement(
-                member,
-                token,
-                job_id=job_id,
-                context_status=context_status,
-                native_session_id=native_session_id,
+                member, token, job_id=job_id, context_status=context_status
             )
             if replay is not None:
                 return replay
@@ -982,15 +883,10 @@ class MemberSessions:
             if member.transport is None or not member.transport.alive:
                 self._log_unavailable_transport_locked(thread_id, member)
                 raise SandboxError("cannot settle without a live resident transport")
-            member.native_session_id = self._settled_session_id(
-                member, member.transport, native_session_id
-            )
+            member.native_session_id = self._settled_session_id(member, member.transport)
             member.last_settled_job_id = job_id
             member.context_status = context_status
-            # Preserve the observed native locator before gracefully retiring
-            # a retry-affected CLI. Unexpected process death still fails the
-            # live-transport check above, and no subsequent turn can enter
-            # until EOF has flushed the native history.
+            # The native locator is recorded before a retry-affected CLI is retired.
             retiring = member.transport if member.transport.retire_after_turn else None
             retire_later: ResidentTransport[DialectRuntime] | None = None
             retire_key = f"retire:{thread_id}"
@@ -999,12 +895,10 @@ class MemberSessions:
             else:
                 member.transport = None
                 member.resident_state = "restarting"
-                # Retiring waits for the CLI to flush, and for a Docker exec to
-                # kill it if it does not exit, so it runs outside this lock.
-                # Meanwhile the member lock keeps the member's next process
-                # from resuming that history, and the group stays busy so no
-                # capture freezes the CLI mid-flush. Whoever holds the member
-                # lock already waits for this lock, so the CLI retires here.
+                # Retiring waits for the CLI to flush, so it runs outside this lock. Meanwhile
+                # the member lock keeps the next process from resuming that history, and the
+                # group stays busy so no capture freezes the CLI mid-flush. Whoever holds the
+                # member lock already waits for this one, so then the CLI retires here.
                 if member.turn_lock.acquire(blocking=False):
                     retire_later = retiring
                     group.operation_tokens[retire_key] = thread_id
@@ -1027,10 +921,7 @@ class MemberSessions:
 
     @staticmethod
     def _log_unavailable_transport_locked(thread_id: str, member: _Member) -> None:
-        """Log why the member has no live transport to settle with.
-
-        The caller holds the lock.
-        """
+        """Log why the member has no live transport to settle with."""
         diagnostic = "" if member.transport is None else member.transport.stderr_text()
         exit_code = None if member.transport is None else member.transport.exit_code
         logger.warning(
@@ -1054,16 +945,9 @@ class MemberSessions:
             )
 
     @staticmethod
-    def _settled_session_id(
-        member: _Member,
-        transport: ResidentTransport[DialectRuntime],
-        native_session_id: str | None,
-    ) -> str:
+    def _settled_session_id(member: _Member, transport: ResidentTransport[DialectRuntime]) -> str:
         """Return the native session the live transport settles, refusing any mismatch."""
-        observed = transport.native_session_id
-        if native_session_id and observed and observed != native_session_id:
-            raise SandboxError("resident transport reported a different native session id")
-        settled_session_id = observed or native_session_id
+        settled_session_id = transport.native_session_id
         if not settled_session_id:
             raise SandboxError("resident transport did not report a native session id")
         if member.native_session_id and settled_session_id != member.native_session_id:
@@ -1074,9 +958,7 @@ class MemberSessions:
     def _retire(transport: ResidentTransport[DialectRuntime], thread_id: str) -> None:
         """Close a settled member's CLI; the settlement stands whatever the close says.
 
-        The settlement has recorded the CLI's native locator already. A close
-        that cannot confirm the exit leaves the process to the member's next
-        launch: Claude Code, the one CLI that retires, reaps its slot first.
+        A process whose exit is unconfirmed is left to the member's next launch, which reaps.
         """
         try:
             transport.close()
@@ -1100,17 +982,14 @@ class MemberSessions:
     ) -> SharedSessionDescriptor:
         """Release one failed member; restart/lose it without killing siblings.
 
-        ``residency`` releases the lease only while it still names that
-        residency, checked under the same lock as the lease itself: a lease
-        that has taken on a newer process meanwhile keeps it.
+        ``residency`` releases the lease only while it still names that residency.
         """
         with self._state.lock:
             group, member = self._state.leased_member(thread_id, token)
             if residency is not None and member.lease_residency != residency:
                 return self._state.descriptor(group, member)
             turn = member.current_turn
-            # This teardown ends the activation itself, so the turn it closes
-            # below must not end it first.
+            # This teardown ends the activation itself; the turn's close must not.
             member.lost_turn = None
         if turn is not None:
             with contextlib.suppress(Exception):
@@ -1123,28 +1002,20 @@ class MemberSessions:
                 return self._state.descriptor(group, member)
             transport = member.transport
             observer_cursor = member.observer_cursor
-            # An admitted turn holds the member lock until whoever detaches it
-            # releases it: ``complete_turn`` above, or, when that failed, this
-            # teardown. ``threading.Lock`` has no owner, so ``locked()`` cannot
-            # tell that from a resident start, a turn still in admission or a
-            # fork of this source, each of which releases its own acquisition.
-            # Releasing theirs would let a second launch or turn run beside it.
+            # Only an admitted turn's acquisition is this teardown's to release: a resident
+            # start, a turn in admission and a fork each release their own, and releasing
+            # theirs would let a second launch or turn run beside it.
             release_turn_lock = member.current_turn is not None
             member.transport = None
-            member.current_turn = None
-            member.activation_processes = None
-            member.observer_cursor = None
-            member.tool_mark_reader = None
-            member.window = None
+            member.clear_turn()
             member.lease_token = None
             member.lease_owner = None
-            # Teardown owns the member now, so a stale acknowledgement must not
-            # replay against whatever state the restart leaves behind.
+            # A stale acknowledgement must not replay against what the restart leaves behind.
             member.settlement_receipt = None
-            member.context_status = "lost" if lost else member.context_status
-            member.resident_state = (
-                "lost" if lost else "restarting" if member.native_session_id else "stopped"
-            )
+            if lost:
+                member.lose()
+            else:
+                member.resident_state = "restarting" if member.native_session_id else "stopped"
             self._state.arm_idle_if_quiescent(group)
             descriptor = self._state.descriptor(group, member)
         if transport is not None:
@@ -1166,17 +1037,10 @@ class MemberSessions:
     ) -> SharedSessionDescriptor:
         """Close only the process whose renewable grant fence was rejected.
 
-        The activation that took that process on ends with it, as
-        ``abandon(lost=True)`` would end it: its CLI and credential are gone,
-        and when the control plane reaped its attempt nothing else is left to
-        settle or abandon it, so its lease would keep the group busy for good.
-        While its turn still runs, the turn stays with its stream, which still
-        answers for what the turn did; the activation ends once that turn is
-        closed. A runner that hung still holding the stream may never read it
-        to the end, so the sweep closes a turn still open ``LOST_TURN_GRACE_S``
-        after the loss. An activation that is replacing the process under a
-        newer residency has not taken it on, and keeps its lease, including
-        one that starts the replacement after the old process is closed here.
+        The activation that took that process on ends with it: nothing else may be left to
+        settle it, and its lease would keep the group busy for good. A running turn stays with
+        its stream, and the activation ends once that turn is closed, by the sweep if need be.
+        An activation that is replacing the process under a newer residency keeps its lease.
         """
         with self._state.lock:
             group, member = self._state.member(thread_id)
@@ -1194,21 +1058,15 @@ class MemberSessions:
             ended_lease = taken_by if turn is None else None
             if taken_by is not None and turn is not None:
                 member.lost_turn = _LostTurn(turn, (taken_by, generation), self._state.clock())
-            # An active observation belongs to the turn, not to the resident
-            # transport.  Keep it until complete_turn/abort_turn closes the
-            # turn so the events already captured before residency loss are
-            # still returned to the caller.  Drain only an orphaned cursor
-            # when there is no turn left to own it.
+            # An active observation belongs to the turn, whose events must still reach the
+            # caller: drain only a cursor with no turn left to own it.
             orphaned_observer_cursor = None
             orphaned_window = None
             if turn is None:
                 orphaned_observer_cursor = member.observer_cursor
                 member.observer_cursor = None
                 member.tool_mark_reader = None
-                # The window is the cursor's counterpart: a registration the
-                # observer still holds. With no turn left to close it, this is
-                # the only place that can, and leaving it open would keep
-                # measuring a member that is no longer running a turn.
+                # Nothing else is left to close the window, which would go on measuring.
                 orphaned_window = member.window
                 member.window = None
             member.transport = None
@@ -1226,9 +1084,7 @@ class MemberSessions:
             with contextlib.suppress(Exception):
                 self._manager.finish_guest_observation(group.spec, orphaned_observer_cursor)
         if ended_lease is not None:
-            # A settlement or abandon that released the lease meanwhile has
-            # ended the activation already. One that rotated it to a newer
-            # residency meanwhile has a process this loss does not name.
+            # A settlement or abandon that released the lease meanwhile ended it already.
             with contextlib.suppress(SessionLeaseLost):
                 return self.abandon(
                     thread_id, ended_lease, lost=True, residency=(ended_lease, generation)
@@ -1237,12 +1093,7 @@ class MemberSessions:
             return self._state.descriptor(group, member)
 
     def close_lost_turns(self) -> None:
-        """End each activation whose lost turn its stream has not closed in time.
-
-        The loss already interrupted the turn and closed its process. Ending
-        the activation closes the turn's boundary as its stream would have,
-        and still releases the turn and its lease if that boundary fails.
-        """
+        """End each activation whose lost turn its stream has not closed in time."""
         now = self._state.clock()
         due: builtins.list[tuple[str, tuple[str, int]]] = []
         with self._state.lock:
@@ -1255,7 +1106,6 @@ class MemberSessions:
                         member.current_turn is not lost.turn
                         or member.lease_token != lost.residency[0]
                     ):
-                        # Closed or torn down some other way.
                         member.lost_turn = None
                     elif now - lost.lost_at >= LOST_TURN_GRACE_S:
                         due.append((member.thread_id, lost.residency))
@@ -1263,8 +1113,7 @@ class MemberSessions:
             try:
                 self.abandon(thread_id, residency[0], lost=True, residency=residency)
             except SandboxError:
-                # Its stream closed the turn meanwhile, which ended the
-                # activation, or the activation ended some other way.
+                # The activation ended some other way meanwhile.
                 continue
             except Exception as exc:
                 logger.error(
@@ -1288,14 +1137,9 @@ class MemberSessions:
     ) -> str:
         """Open or reuse this member's transport, reporting which one it was.
 
-        ``lease_token`` names the activation a leased caller opens it for; the
-        process is installed only while that lease is still the member's. A
-        fork opens its unleased source and target without one.
-
-        ``borrow_only`` marks a probe. A probe carries none of the residency's
-        credentials (model, MCP, GitHub), so it reuses the live process or is
-        refused: a process it opened would run without them. The caller then
-        obtains a grant, and the launch carrying it may replace the process.
+        ``lease_token`` names the activation a leased caller opens it for; a fork opens its
+        unleased source and target without one. ``borrow_only`` marks a probe, which carries
+        none of the residency's credentials: a process it opened would run without them.
         """
         with self._state.lock:
             current_group, current_member = self._state.member(member.thread_id)
@@ -1304,8 +1148,7 @@ class MemberSessions:
             if lease_token is not None and member.lease_token != lease_token:
                 raise SessionLeaseLost("shared member activation lease is stale")
             group.lifecycle.admit(Operation.MUTATION)
-            # The retained member owns the locator. An omitted field in a
-            # later activation must not turn a restart into a fresh chat.
+            # An omitted locator must not turn a restart into a fresh chat.
             if member.native_session_id:
                 if (
                     launch.native_session_id
@@ -1342,17 +1185,9 @@ class MemberSessions:
         with substage(observer, "cli_spawn"):
             transport = self._transport_factory.open(group.spec, launch)
         self._refuse_unfenced_process(transport, launch)
-        launch_invalid = False
         with self._state.lock:
-            rechecked_group = self._state.members.get(member.thread_id)
-            rechecked_member = (
-                rechecked_group.members.get(member.thread_id)
-                if rechecked_group is not None
-                else None
-            )
             launch_invalid = (
-                rechecked_group is not group
-                or rechecked_member is not member
+                not self._state.holds_locked(group, member)
                 or group.life.stop is not None
                 or group.life.generation != lifecycle_generation
                 or (lease_token is not None and member.lease_token != lease_token)
@@ -1363,9 +1198,6 @@ class MemberSessions:
             with contextlib.suppress(Exception):
                 transport.close()
             raise SessionLeaseLost("shared sandbox lifecycle changed during process launch")
-        # A freshly opened process is a native resume when there was a session
-        # to resume, and a new CLI otherwise. It is never a reuse: the HOT
-        # process returned above.
         return "resume" if launch.native_session_id else "new"
 
     @staticmethod
@@ -1378,16 +1210,10 @@ class MemberSessions:
     ) -> None:
         """Refuse a launch that may not open a process in place of the member's.
 
-        A probe from a new turn intentionally omits credentials so a HOT hit
-        never rotates the residency grant, so it borrows the live process or
-        nothing: the existing process is kept until the caller explicitly
-        obtains a replacement grant, and a process opened for a probe would run
-        without the residency's credentials. A launch that carries neither a
-        key nor its owner's own sign-in cannot open a process either (the
-        transport refuses it), so it is refused here, before the live process
-        is closed. A launch on its owner's sign-in carries no key by design: the
-        grant it holds is the residency generation it was opened under. Each
-        message names what differs, never its value.
+        A probe borrows the live process or nothing, so a HOT hit never rotates the residency
+        grant. A launch with neither a key nor its owner's own sign-in cannot open a process,
+        so it is refused before the live one is closed. Messages name what differs, never its
+        value.
         """
         if current is None or not current.alive:
             if borrow_only:
@@ -1418,20 +1244,14 @@ class MemberSessions:
         launch: ResidentLaunch,
         lease_token: str | None,
     ) -> None:
-        """Make a freshly opened process the member's live transport.
-
-        The caller holds the lock and has rechecked the member's lease.
-        """
+        """Make a freshly opened process the member's live transport."""
         member.transport = transport
         member.process_generation += 1
         member.residency_generation = launch.residency_generation
         if lease_token is not None:
             member.lease_residency = (lease_token, launch.residency_generation)
         member.native_session_id = transport.native_session_id or member.native_session_id
-        # HOT means this exact process accepted another turn. Any newly opened
-        # process is a native resume (or the first NEW process), even when
-        # acquire observed the predecessor alive before a model/MCP/residency
-        # compatibility check replaced it.
+        # Only a process that accepts another turn is "live"; this one just opened.
         member.context_status = "restored" if launch.native_session_id else "new"
         member.resident_state = "live"
 
@@ -1440,9 +1260,9 @@ class MemberSessions:
         group: _Group,
         member: _Member,
         *,
-        facts: SandboxActionFacts | None = None,
-        recorder: StageRecorder | None = None,
-        call_id: str | None = None,
+        facts: SandboxActionFacts,
+        recorder: StageRecorder | None,
+        call_id: str | None,
         network_verified: bool = False,
     ) -> SharedSessionLease:
         """Build the caller's receipt, including what this call did to the container."""
@@ -1459,7 +1279,7 @@ class MemberSessions:
             context_status=member.context_status,
             resident_state=member.resident_state,
             resident_slot_id=member.resident_slot_id,
-            container_action=facts.container_action if facts is not None else "unknown",
+            container_action=facts.container_action,
             stages=list(recorder.stages) if recorder is not None else [],
             profiling_call_id=call_id,
             profiling_recorded=recorder is not None,
@@ -1470,12 +1290,3 @@ class MemberSessions:
             ),
             environment_snapshot_failure=group.environment_snapshot_failure,
         )
-
-
-__all__ = [
-    "HELD_INPUT_TTL_S",
-    "LOST_TURN_GRACE_S",
-    "MemberSessions",
-    "SharedTurnBoundaryError",
-    "SharedTurnTelemetry",
-]

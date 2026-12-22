@@ -1,10 +1,4 @@
-"""A launch reaps its member slot first: earlier processes, credentials and logins.
-
-A slot is reused: when a chat leaves its sandbox (deleted, say), the next chat
-placed in its slot runs under the same UID. So every launch, on any source,
-drops what earlier launches left on the slot's tmpfs before any plugin installer
-or CLI runs as the member, and keeps only the launching chat's own vendor login.
-"""
+"""A launch reaps its member slot first: earlier processes, credentials and logins."""
 
 from __future__ import annotations
 
@@ -106,6 +100,7 @@ def _reap_here(tmp_path, *, thread_id):
     manager = SimpleNamespace(
         exec_capture=exec_capture,
         ensure_member_process_reaper=lambda spec: None,
+        _validate_member_identity=ChatSandboxManager._validate_member_identity,
         backend=SimpleNamespace(gid=10001, runtime=None),
     )
     partial(ChatSandboxManager.reap_member_processes, manager)(
@@ -123,10 +118,7 @@ def _here(tmp_path, path: str):
 
 @pytest.mark.parametrize("signed_in", [False, True], ids=["key", "sign-in"])
 def test_a_launch_finds_no_login_of_a_chat_its_slot_held_before(tmp_path, signed_in):
-    """On any source: a chat on a key never runs the sign-in step, which removes them too.
-
-    Nor would a sign-in's step run before a launch's plugin installers.
-    """
+    """On any source: a chat on a key never runs the sign-in step, which removes them too."""
     earlier = _here(tmp_path, member_login_dir(1, "athr_deleted"))
     earlier.mkdir(parents=True)
     (earlier / ".credentials.json").write_text("the deleted chat's login")

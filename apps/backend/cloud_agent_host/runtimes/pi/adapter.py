@@ -11,11 +11,12 @@ from cloud_agent_shared.runtime_catalog import PI
 from ..base import (
     EMPTY_RUNTIME_MCP_CONFIG,
     AgentRuntime,
-    RuntimeCapabilities,
+    ExactBaseUrl,
     RuntimeMCPConfig,
     merged_mcp_server,
 )
 from ..events import (
+    CONTEXT_TEXT_CHARS,
     ERROR,
     LIFECYCLE,
     MESSAGE,
@@ -26,6 +27,8 @@ from ..events import (
     USAGE,
     NormalizedEvent,
     _payload_text,
+    content_text,
+    context_payload,
     cut_by_runner,
     one_of,
     raw_payload,
@@ -38,58 +41,30 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-#: The reviewed MCP bridge, shipped in the sandbox image and loaded explicitly.
-#: It lives beside the other image helpers rather than in the workspace, so the
-#: code that talks to the relay is the code the image was built and reviewed
-#: with. Verified against pi 0.73.1 and 1.2.0: with `--no-extensions -e <this>`
-#: the relay is discovered at its merged endpoint, the tools it lists are
-#: registered under that one entry's name followed by the relay's own
-#: `<alias>__<tool>`, a call reaches the upstream with the bare name, and a
-#: repository's own `.pi/extensions/*.ts` does not load. On 1.2.0 the same flag
-#: also keeps pi's built-in MCP client off, so neither a repository's
-#: `.pi/mcp.json` nor one in pi's config directory starts a server, even with
-#: the project trusted.
+#: The reviewed MCP bridge, shipped in the sandbox image and loaded explicitly: pi has no
+#: MCP client of its own at the pinned version, and 1.x's built-in one stays off under
+#: ``--no-extensions``, so nothing a repository commits starts a server.
 PI_MCP_BRIDGE = "/usr/local/libexec/pi-mcp-bridge.ts"
 
 
 class PiRuntime(AgentRuntime):
-    """Tier 1: the pi coding agent, ``--mode json`` normalized.
+    """The pi coding agent, through the image's ``pi-freeinference`` wrapper.
 
-    pi ignores ``OPENAI_BASE_URL`` — its built-in ``openai`` provider goes
-    straight to api.openai.com (verified against a local fake: zero hits, a
-    real OpenAI 401). The supported route is a custom provider in
-    ``~/.pi/agent/models.json``, so the sandbox image ships a reviewed
-    ``pi-freeinference`` wrapper that writes that file from this environment
-    and then ``exec``s the real CLI. The prompt stays in argv end to end;
-    nothing user-controlled passes through a shell.
-
-    Promoted from Tier 2 on the condition the tier design set: real jobs
-    proved the format. Passing the stream through as ``raw`` was not a quiet
-    downgrade but a silent one — ``raw`` renders nowhere in the thread and
-    only ``message`` events reach ``agent_thread_messages``, so five finished
-    staging runs (thinking, a bash call, a full answer each) showed the owner
-    an empty conversation and "completed (no changes)". The mapping below is
-    derived from those recorded runs, not from documentation; the fixture is a
-    sanitized replay of one.
+    pi ignores ``OPENAI_BASE_URL``: the wrapper writes a custom provider into its
+    ``models.json`` from this environment, then execs the real CLI. The event mapping comes
+    from recorded runs (``tests/fixtures/agent_runtime_streams``).
     """
 
     name = PI.name
     binary = "pi-freeinference"
+    definition = PI
 
-    # pi streams a completed block twice: once as deltas, then whole. The
-    # ``*_end`` sub-events are what is mapped — the recorded run's 300
-    # ``message_update`` lines carry 4 completed blocks between them, and
-    # emitting per delta would be the thinking_tokens flood again with a
-    # different name. Answer text deltas only feed the batched preview.
+    #: The sub-events that carry a completed block; the deltas that built it are dropped,
+    #: and answer text deltas only feed the batched preview.
     _BLOCK_END_KINDS = frozenset({"thinking_end", "text_end", "toolcall_end"})
 
-    # Recognized and deliberately not emitted. ``turn_end`` and ``agent_end``
-    # repeat the whole assistant message that ``*_end`` already reported, and
-    # the ``tool_execution_*`` trio repeats the tool call and its output; the
-    # authoritative copies carry ``isError``, which those do not. The last three
-    # are newer pi's bookkeeping: ``agent_settled`` follows the ``agent_end``
-    # that already settled the turn, and a retry ends with ``auto_retry_end``
-    # and an ``entry_appended`` recording it in the session.
+    #: Recognized and deliberately not emitted: each repeats what a ``*_end`` or a
+    #: ``toolResult`` message reports, or is newer pi's own bookkeeping.
     _SILENT_KINDS = frozenset(
         {
             "agent_start",
@@ -107,17 +82,13 @@ class PiRuntime(AgentRuntime):
 
     def __init__(self, *, clock: Callable[[], float] | None = None) -> None:
         """Remember pi's native session id and this run's preview state."""
-        # One adapter instance per job (see get_runtime), so the suppression
-        # in _from_message_update is per-run and cannot leak across jobs.
         self._reported_subtypes: set[str] = set()
         self.session_id: str | None = None
         self._preview = ReplyPreview(clock)
-        # pi gives its messages no id of its own, and the provider's
-        # ``responseId`` is absent from ``message_start``; counting messages
-        # gives each text block a preview id that its ``text_end`` can name again.
+        # pi gives its messages no id of its own: counting them gives each text block a
+        # preview id that its ``text_end`` can name again.
         self._message_no = 0
-        # The completed blocks of the assistant message in progress, waiting
-        # for the ``message_end`` that names its response; see parse_events.
+        # The completed blocks waiting for the ``message_end`` that names their response.
         self._held: list[NormalizedEvent] = []
 
     def prepare_live(
@@ -125,9 +96,8 @@ class PiRuntime(AgentRuntime):
         *,
         workdir: str,
         model: str,
-        model_base_url: str,
+        model_base_url: ExactBaseUrl,
         credential: str,
-        provides_isolation: bool = False,
         mcp_config: RuntimeMCPConfig = EMPTY_RUNTIME_MCP_CONFIG,
         reasoning_effort: str | None = None,
         session_state_dir: str | None = None,
@@ -135,28 +105,19 @@ class PiRuntime(AgentRuntime):
         activation_dir: str | None = None,
     ) -> tuple[list[str], dict[str, str]]:
         """Build pi's bidirectional JSONL RPC process."""
-        del workdir, provides_isolation
+        del workdir
         effort = self._check_effort(reasoning_effort)
-        env = self._wrapper_env(model_base_url, credential)
-        # The relay endpoints go to the bridge extension rather than the CLI:
-        # pi is the one runtime whose MCP client is not the CLI.
-        self._accept_mcp(mcp_config, env=env)
-        # models.json wants the model listed under the provider; the wrapper
-        # cannot parse it back out of pi's argv without reimplementing pi's
-        # option handling, so hand it over explicitly.
-        env["PI_GATEWAY_MODEL"] = model
-        # Provider config contains the short-lived turn credential. Keep it in
-        # the activation tmpfs; only the session JSONL belongs in durable chat
-        # state. The wrapper creates this directory before exec.
-        env["PI_CODING_AGENT_DIR"] = activation_dir or "/run/agent-activation/pi"
-        # pi compiles its extensions with jiti, whose default file cache is one
-        # directory under /tmp that every member's UID shares, and which reuses
-        # a cached file found by its name and a hash of the (public) source.
-        # Without the cache no member's pi runs code another member compiled;
-        # compiling the bridge costs about 0.2 s per CLI start instead. pi 1.x
-        # also turns on Node's compile cache, by default in /tmp as well.
-        env["JITI_FS_CACHE"] = "false"
-        env["NODE_DISABLE_COMPILE_CACHE"] = "1"
+        env = {
+            **self._wrapper_env(model_base_url, credential, mcp_config),
+            # The wrapper lists the model under the provider it writes.
+            "PI_GATEWAY_MODEL": model,
+            # The provider config holds the turn's credential, so it stays on tmpfs.
+            "PI_CODING_AGENT_DIR": activation_dir or "/run/agent-activation/pi",
+            # jiti and Node (pi 1.x) otherwise keep compile caches in /tmp, which every
+            # member shares: no member's pi may run code another compiled.
+            "JITI_FS_CACHE": "false",
+            "NODE_DISABLE_COMPILE_CACHE": "1",
+        }
         argv = [
             self.binary,
             "--provider",
@@ -165,12 +126,8 @@ class PiRuntime(AgentRuntime):
             model,
             "--mode",
             "rpc",
-            # pi has no native MCP client at the pinned version; MCP arrives
-            # through executable extensions, and a project-local one is as easy
-            # to commit as a file in the checkout. `--no-extensions` disables
-            # discovery entirely -- the project's `.pi/extensions/`, the global
-            # directory, and anything a settings file names -- leaving the
-            # explicit `-e` below as the only way in.
+            # Disables discovery entirely: a project's `.pi/extensions/` runs code, and
+            # could add MCP servers. The explicit `-e` is the only way in.
             "--no-extensions",
             "-e",
             PI_MCP_BRIDGE,
@@ -181,40 +138,18 @@ class PiRuntime(AgentRuntime):
                 argv += ["--session", resume_session_id]
         if effort is not None:
             argv += ["--thinking", effort]
-            # `--thinking` alone is a no-op: verified against 0.73.1, pi emits
-            # no `reasoning_effort` at all unless the provider entry declares
-            # the model as a reasoning model. The wrapper writes that entry, so
-            # it has to be told — and only when an effort was asked for, since
-            # declaring it unconditionally makes pi send `medium` on every turn
-            # and Auto would stop meaning "as before".
+            # `--thinking` alone is a no-op: the wrapper must declare the model as a
+            # reasoning one. Only with an effort, since pi then sends `medium` at Auto.
             env["PI_GATEWAY_REASONING"] = "1"
         return argv, env
 
-    def parse_event(self, line: str) -> NormalizedEvent | None:
-        """Normalize one ``--mode json`` line (session format v3) on its own.
-
-        Holds nothing back, so on pi 0.84.0 and later a block comes out at its
-        own ``*_end`` without the response id. The RPC session reads
-        :meth:`parse_events`, which waits for that id.
-        """
-        events = self._parse(line, hold=False)
-        return events[0] if events else None
-
     def parse_events(self, line: str) -> list[NormalizedEvent]:
-        """Every event one line stands for, in order; what the RPC session reads.
+        """Every event one line stands for, in order.
 
-        One or none, except at the end of an assistant message. pi 0.84.0
-        made ``message_update`` delta-only, so a block's ``*_end`` no longer
-        carries the message, and the message's ``responseId`` first appears on
-        its ``message_end``. Without that id the inspector can neither group a
-        response's thinking, text and calls nor find the request it recorded.
-        So those blocks wait for ``message_end`` and come out there, in the
-        order pi completed them, ahead of the message's usage. pi 0.73.1 repeats
-        the message on every update, so its blocks still come out at once.
+        From pi 0.84.0 a block's ``*_end`` no longer carries the message, whose
+        ``responseId`` first appears on its ``message_end``: such blocks are held until
+        then, since that id is what groups a response's events.
         """
-        return self._parse(line, hold=True)
-
-    def _parse(self, line: str, *, hold: bool) -> list[NormalizedEvent]:
         line = line.strip()
         if not line:
             return []
@@ -228,10 +163,10 @@ class PiRuntime(AgentRuntime):
             return self._from_message_end(event, line)
         if event.get("type") == "agent_end":
             return self._from_agent_end(event)
-        mapped = self._map(event, line, hold=hold)
+        mapped = self._map(event, line)
         return [mapped] if mapped is not None else []
 
-    def _map(self, event: dict[str, Any], line: str, *, hold: bool) -> NormalizedEvent | None:
+    def _map(self, event: dict[str, Any], line: str) -> NormalizedEvent | None:
         kind = event.get("type")
         if kind == "session":
             captured = event.get("id")
@@ -242,21 +177,17 @@ class PiRuntime(AgentRuntime):
                 {
                     "phase": "init",
                     "session_id": self.session_id,
-                    # pi's own version is not on the wire; this is the session
-                    # format's, and naming it as such keeps it from being read
-                    # as the CLI version the way Claude Code's line supplies.
+                    # The session format's version; pi's own is not on the wire.
                     "session_format": event.get("version"),
                 },
             )
         if kind == "message_update":
-            return self._from_message_update(event, line, hold=hold)
+            return self._from_message_update(event, line)
         if kind == "message_start":
             self._message_no += 1
             return None
         if kind == "auto_retry_start":
-            # Kept as a diagnostic: a turn that took three tries to answer is
-            # worth seeing in the raw log, and the attempt that failed left no
-            # other trace once the retry succeeded.
+            # A diagnostic: the failed attempt leaves no other trace once a retry succeeds.
             return NormalizedEvent(
                 RAW,
                 raw_payload(
@@ -272,18 +203,11 @@ class PiRuntime(AgentRuntime):
         return self._raw(line, f"unknown type {kind!r}")
 
     def _from_agent_end(self, event: dict[str, Any]) -> list[NormalizedEvent]:
-        """The outcome of a run, unless pi is about to run it again.
-
-        From 0.75.4 pi retries a transient failure itself, ending the failed
-        run first with ``willRetry`` set; 0.73.1 retried below the run and
-        never said so. That run's error is not the turn's outcome, so it is
-        neither reported nor settles anything (see ``PiRpcSession``).
-        """
+        """The outcome of a run, unless pi is about to run it again (from 0.75.4)."""
         if event.get("willRetry") is True:
             return []
         self._preview.clear()
-        # A message whose ``message_end`` never came, as when the process is
-        # stopped mid-stream, still shows what it completed.
+        # A message whose ``message_end`` never came still shows what it completed.
         released, self._held = self._held, []
         failure = self.agent_error(event)
         if failure is not None:
@@ -292,10 +216,7 @@ class PiRuntime(AgentRuntime):
 
     @staticmethod
     def agent_error(event: dict[str, Any]) -> str | None:
-        """Read the final assistant outcome from Pi's native agent-end event, whole.
-
-        An outcome that cannot be read is an error too: it may have been one.
-        """
+        """The final assistant message's error, whole; an outcome that cannot be read is one."""
         messages = event.get("messages")
         if not isinstance(messages, list):
             problem = unreadable(event, "messages", *OPTIONAL_LIST)
@@ -314,9 +235,7 @@ class PiRuntime(AgentRuntime):
                 return None
         return None
 
-    def _from_message_update(
-        self, event: dict[str, Any], line: str, *, hold: bool
-    ) -> NormalizedEvent | None:
+    def _from_message_update(self, event: dict[str, Any], line: str) -> NormalizedEvent | None:
         """Map a completed content block; drop the deltas that built it."""
         update = event.get("assistantMessageEvent")
         if not isinstance(update, dict):
@@ -328,16 +247,14 @@ class PiRuntime(AgentRuntime):
         if subtype.endswith(("_start", "_delta")):
             return None
         if subtype not in self._BLOCK_END_KINDS:
-            # Same treatment as an unclassified Claude Code subtype: keep the
-            # first as a diagnostic so a new block kind is discoverable, drop
-            # the repeats so it cannot flood the log at one row per token.
+            # Kept once, so a new block kind is discoverable without flooding the log.
             if subtype in self._reported_subtypes:
                 return None
             self._reported_subtypes.add(subtype)
             return self._raw(line, f"unclassified message_update subtype {subtype!r}")
 
         mapped = self._completed_block(subtype, update, event, line)
-        if hold and mapped.event_type != RAW and not isinstance(event.get("message"), dict):
+        if mapped.event_type != RAW and not isinstance(event.get("message"), dict):
             self._held.append(mapped)
             return None
         return mapped
@@ -354,12 +271,6 @@ class PiRuntime(AgentRuntime):
                 ),
             )
         if subtype == "text_end":
-            # The one event the owner is actually waiting for: `message` is
-            # what the control plane copies into agent_thread_messages, which
-            # is both the visible reply and the next turn's context. Whole, as
-            # every other runtime's answer is: the goal report sits at the end
-            # of a final message, and only the shared event bound may clip it,
-            # marking it `truncated` when it does.
             preview_id = self._preview_id(update)
             self._preview.finish(preview_id)
             return NormalizedEvent(
@@ -378,8 +289,6 @@ class PiRuntime(AgentRuntime):
             {
                 "name": tool_call.get("name"),
                 "id": tool_call.get("id"),
-                # Keyed `input` like every other adapter, because that is what
-                # the UI reads to render the command.
                 "input": tool_call.get("arguments"),
                 # The bridge registers a relay tool as `session__<alias>__<tool>`.
                 **merged_mcp_server(tool_call.get("name"), separator="__"),
@@ -391,12 +300,7 @@ class PiRuntime(AgentRuntime):
     def _response_identity(event: dict[str, Any]) -> dict[str, str]:
         """Name the provider response a message belongs to, when pi recorded it.
 
-        pi copies the first stream chunk's id into ``responseId``. 0.73.1
-        repeats the message on every ``message_update`` and ``message_end``;
-        from 0.84.0 only ``message_end`` carries it (see :meth:`parse_events`).
-        Against the gateway that is the chat-completion id it logs for the
-        request, so ``usage_id`` joins a message to its measured request, as
-        Claude Code's native ``message.id`` does.
+        It is the id of the measured request, as Claude Code's ``message.id`` is.
         """
         message = event.get("message")
         response_id = message.get("responseId") if isinstance(message, dict) else None
@@ -406,11 +310,7 @@ class PiRuntime(AgentRuntime):
         return f"message-{self._message_no}:{update.get('contentIndex')}"
 
     def _from_message_end(self, event: dict[str, Any], line: str) -> list[NormalizedEvent]:
-        """Map the end of a message: a tool result, or a turn's token usage.
-
-        An assistant message also releases the blocks held for it, now
-        stamped with the response this line names.
-        """
+        """Map the end of a message; an assistant's releases the blocks held for it."""
         message = event.get("message")
         if not isinstance(message, dict):
             return [self._raw(line, "message_end without a message")]
@@ -455,92 +355,33 @@ class PiRuntime(AgentRuntime):
                     {
                         "tool_use_id": message.get("toolCallId"),
                         "name": message.get("toolName"),
-                        # The runner reads this to count failed calls, so a Tier 2
-                        # pi job had none. `isError` appears here and nowhere else in the
-                        # stream, which is why this is the authoritative copy.
+                        # Nothing else in the stream carries `isError`.
                         "is_error": bool(message.get("isError")),
                         "content": _payload_text(message.get("content")),
                     },
                     content=4000,
                 ),
             )
-        # role="user" is the prompt echoed back; the owner wrote it, and the
-        # thread already has it. role="system" is pi's own system prompt,
-        # reported since 1.x at the start of a run and again when a section of
-        # it changes: the deployment's instructions, not the conversation.
         if one_of(role, {"user", "system"}):
-            return None
+            return None  # The prompt echoed back, and pi's own system prompt.
         if role == "custom":
-            # An extension's message, put into the context the model reads:
-            # an injection the Context view lists, bounded like a summary.
-            text = _custom_text(message.get("content"))
             return NormalizedEvent(
                 LIFECYCLE,
-                cut_by_runner(
-                    {
-                        "phase": "context_injection",
-                        "source": "pi_custom_message",
-                        "label": str(message.get("customType") or "custom")[:120],
-                        "text": text,
-                        "chars": len(text),
-                        **({"truncated": True} if len(text) > SUMMARY_TEXT_CHARS else {}),
-                    },
-                    text=SUMMARY_TEXT_CHARS,
+                context_payload(
+                    content_text(message.get("content")),
+                    phase="context_injection",
+                    source="pi_custom_message",
+                    label=str(message.get("customType") or "custom")[:120],
                 ),
             )
         return self._raw(line, f"message_end with unknown role {role!r}")
 
-    #: pi's own flag vocabulary, minus the two that do not survive the trip.
-    #: Verified against 0.73.1 against a recording endpoint: `off` sends no
-    #: parameter at all (which is Auto by another name, and Auto is already
-    #: spelled by not choosing), and **`xhigh` arrives as `high`** — offering
-    #: it would let someone pick a depth this runtime cannot actually ask for,
-    #: which is the whole failure this control exists to end.
-    EFFORT_LEVELS = PI.reasoning_efforts
-
-    def effort_args(self, effort: str | None) -> list[str]:
-        """Rendered in :meth:`prepare_live`, because the flag is only half of it.
-
-        pi needs the provider entry to declare the model as a reasoning model
-        as well, and that is the wrapper's file rather than this argv — so both
-        halves are set together where the environment is also being built.
-        """
-        self._check_effort(effort)
-        return []
-
-    def _accept_mcp(self, config: RuntimeMCPConfig, *, env: dict[str, str]) -> None:
-        """Publish the relay endpoints for the image's own bridge to read.
-
-        Both halves hold, and both were checked against the pinned binary
-        rather than assumed: `--no-extensions` leaves the explicit `-e` as the
-        only loadable extension, so the bridge is the only MCP source, and the
-        flag is passed whether or not the run has servers -- the bridge returns
-        immediately on an empty map, which keeps the argv identical between a
-        run with tools and one without, so an injected extension has nowhere to
-        hide behind a turn that did not need one.
-        """
-        self._wrapper_mcp_env(config, env=env)
-
-    def capabilities(self) -> RuntimeCapabilities:
-        """Take the platform's MCP relay, through the image's bridge, and an effort level.
-
-        Native resume is declared by its :class:`drivers.LiveDriver`, not here.
-        """
-        return RuntimeCapabilities(
-            mcp=PI.mcp,
-            reasoning_efforts=self.EFFORT_LEVELS,
-        )
-
 
 def _compaction_event(event: dict[str, Any]) -> NormalizedEvent:
-    """Map pi's own report of a compaction starting or ending (pinned 0.73.1).
+    """Map pi's report of a compaction starting or ending.
 
-    ``compaction_end`` carries the trigger (``manual``, ``threshold`` or
-    ``overflow``), the tokens before, and whether it was aborted or will be
-    retried. An end that was neither is a compaction that happened, and is
-    stored as the same ``compact_boundary`` milestone Claude Code reports; one
-    that did not happen is a diagnostic. The summary text stays out of the
-    stream.
+    One that happened is the same ``compact_boundary`` milestone Claude Code reports; one
+    that was aborted or will be retried is a diagnostic.
     """
     result = event.get("result")
     result = result if isinstance(result, dict) else {}
@@ -564,22 +405,5 @@ def _compaction_event(event: dict[str, Any]) -> NormalizedEvent:
     if isinstance(error, str) and error:
         payload["text"] = error
     return NormalizedEvent(
-        LIFECYCLE, cut_by_runner(payload, summary_text=SUMMARY_TEXT_CHARS, text=500)
+        LIFECYCLE, cut_by_runner(payload, summary_text=CONTEXT_TEXT_CHARS, text=500)
     )
-
-
-#: Characters of a compaction summary kept on its event.
-SUMMARY_TEXT_CHARS = 4000
-
-
-def _custom_text(content: Any) -> str:
-    """An extension message's text, whether pi sent a string or content blocks."""
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "\n".join(
-            str(block.get("text") or "")
-            for block in content
-            if isinstance(block, dict) and block.get("type") == "text"
-        )
-    return ""

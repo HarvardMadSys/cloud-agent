@@ -1,14 +1,4 @@
-"""A host heartbeat over many retained groups is never refused for its size.
-
-A host lists every retained group it holds on every beat, stopped ones until
-their chats are deleted. The control plane refuses a host request body over
-``HOST_REQUEST_BODY_MAX_BYTES`` before reading it, and a host whose beats are
-refused is counted offline after three intervals. These pin that a beat
-carries as many groups as fit and the following beats carry the rest, so no
-group is lost; that the row a beat carries of a group still gives the control
-plane everything it reads; and that a group's incidents are confirmed only by
-the beat that carried them.
-"""
+"""A host heartbeat over many retained groups is never refused for its size."""
 
 from __future__ import annotations
 
@@ -244,10 +234,7 @@ def control_plane(monkeypatch: pytest.MonkeyPatch):
 
 
 def _beat(identity: enrollment.HostIdentity, rows: list[dict[str, Any]]) -> None:
-    """One full beat: it carries every receipt, held or not, so it is the largest a host sends.
-
-    What other beats leave out is pinned in ``test_host_beat_receipts.py``.
-    """
+    """One full beat: it carries every receipt, held or not, so it is the largest a host sends."""
     identity.partial_beats_left = 0
     enrollment.heartbeat(base_url="http://testserver", identity=identity, retained_sandboxes=rows)
 
@@ -260,10 +247,7 @@ def _observed(store: FakeHostPoolStore) -> list[str]:
 
 
 def test_groups_past_one_beats_body_go_on_the_next_and_none_is_refused(monkeypatch, control_plane):
-    """The 8 MiB cliff: one beat used to list every group and was refused whole.
-
-    A host back under the limit lists every group again.
-    """
+    """The 8 MiB cliff: one beat used to list every group and was refused whole."""
     store, forward, identity = control_plane
     listing = [_listed(index, members=128, checkpoint=True) for index in range(300)]
     rows = _beat_rows(monkeypatch, listing)
@@ -373,12 +357,7 @@ def test_a_row_too_large_for_any_beat_is_logged_when_the_set_of_them_changes(mon
 def test_every_beat_carries_each_running_group_however_many_stopped_groups_wait(
     monkeypatch, control_plane
 ):
-    """A live member's residency is renewed only by a beat that carries its group.
-
-    Three beats' worth of stopped groups by count alone, and every beat still
-    carries, and renews, each live group. The stopped groups past one beat's
-    count go on the next: a host used to report only the first.
-    """
+    """A live member's residency is renewed only by a beat that carries its group."""
     store, _forward, identity = control_plane
     stopped = 3 * HEARTBEAT_RETAINED_MAX_ITEMS
     listing = [_listed(index) for index in range(stopped)]
@@ -493,10 +472,7 @@ def _fit_beats(
 def test_a_stopped_row_too_large_for_the_room_running_groups_leave_holds_up_none_behind_it(
     caplog,
 ):
-    """#1290 review (Codex): 1,000 bytes, a 743-byte running group, stopped rows of 294 then 35.
-
-    Stopping at the 294-byte row carried only the running group on every beat.
-    """
+    """#1290 review (Codex): 1,000 bytes, a 743-byte running group, stopped rows of 294 then 35."""
     rows = [_padded("a", 743, running=True), _padded("b", 294), _padded("c", 35)]
     assert _beats(rows, 1_000, 3) == [["a", "c"]] * 3
     # The same 257 bytes left in a real beat, where the row that cannot go is
@@ -522,12 +498,7 @@ def test_a_row_passed_over_for_smaller_ones_leads_the_next_beat() -> None:
 
 
 def test_running_groups_filling_a_beat_leave_stopped_groups_their_floor() -> None:
-    """Running groups that left under a hundredth of a beat kept every stopped group off it.
-
-    Now stopped groups go in the floor on every beat, and each running group
-    still goes at least every other beat: 60 s at the 30 s beat interval, half
-    the shortest residency lease (120 s).
-    """
+    """Running groups that left under a hundredth of a beat kept every stopped group off it."""
     for seed in range(100):
         draw = random.Random(seed)
         room = draw.choice([1_000, 5_000, 20_000])
@@ -573,12 +544,7 @@ def _logged_beats(
 def test_a_row_on_the_edge_of_the_room_running_groups_leave_in_turn_is_logged_once_it_lasts(
     caplog,
 ):
-    """#1294 review: running groups taking turns leave 110 bytes, then 1,000, and so on.
-
-    A 500-byte stopped row fitting every other beat was logged as crowded out,
-    and the beat as starved, at every crossing. Each is now logged once when it
-    has lasted, and again only after as long without it.
-    """
+    """#1294 review: running groups taking turns leave 110 bytes, then 1,000, and so on."""
     steady = enrollment.UNFIT_STEADY_BEATS
     turns = [_padded("ra", 9_890, running=True), _padded("rb", 9_000, running=True)]
     row = _padded("s", 500)
@@ -659,11 +625,7 @@ def test_a_groups_incidents_are_confirmed_only_by_the_beat_that_carried_them(mon
 
 
 def test_an_answer_confirms_no_incident_an_unanswered_beat_carried(monkeypatch):
-    """A beat that got no answer, then a listing that failed before confirming.
-
-    The next beat lists no groups; its ``accepted`` must not confirm the rows
-    the unanswered beat carried, which the control plane never stored.
-    """
+    """A beat that got no answer, then a listing that failed before confirming."""
     rows = [{"sandbox_id": "asbx_1", "incidents": [{"incident_id": "inc-1"}]}]
     answers: list[Any] = [
         enrollment.EnrollmentError("connection reset"),
@@ -696,11 +658,7 @@ def test_an_answer_confirms_no_incident_an_unanswered_beat_carried(monkeypatch):
 
 
 def test_every_field_the_control_plane_reads_still_arrives(monkeypatch, control_plane):
-    """The beat sends of each member only what the control plane reads.
-
-    The same beat with the listing's whole member manifest, as hosts sent it
-    before, asks the store for exactly the same things.
-    """
+    """The beat sends of each member only what the control plane reads."""
     store, _forward, identity = control_plane
     listing = [
         _listed(0, members=3, running=True),

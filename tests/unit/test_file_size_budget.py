@@ -29,13 +29,13 @@ TEST_BASELINE = {
     "tests/integration/storage/test_host_pool_store.py": 2644,
     "tests/integration/storage/test_mcp_connection_store.py": 2228,
     "tests/servers/test_agent_jobs_api.py": 2360,
-    "tests/unit/test_agent_runner.py": 2122,
-    "tests/unit/test_agent_sandbox_manager.py": 2960,
+    "tests/unit/test_agent_runner.py": 2035,
+    "tests/unit/test_agent_sandbox_manager.py": 2836,
     "tests/unit/test_chat_sandbox.py": 2688,
     "tests/unit/test_host_pool_api.py": 2414,
     "tests/unit/test_mcp_connections_api.py": 2546,
-    "tests/unit/test_runner_host_service.py": 2342,
-    "tests/unit/test_shared_session_supervisor.py": 4291,
+    "tests/unit/test_runner_host_service.py": 2191,
+    "tests/unit/test_shared_session_supervisor.py": 4213,
 }
 
 

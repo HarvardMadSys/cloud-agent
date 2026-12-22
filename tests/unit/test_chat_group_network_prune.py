@@ -1,10 +1,4 @@
-"""The orphan-bridge prune: which of this namespace's bridges it removes, and how.
-
-It lists only this namespace's bridges, inspects them together, falls back to
-one at a time when that fails, and removes only a stale bridge that no retained
-chat or running environment test still uses. Against the model of Docker in
-:mod:`tests.unit.test_chat_group_network`.
-"""
+"""The orphan-bridge prune: which of this namespace's bridges it removes, and how."""
 
 from __future__ import annotations
 
@@ -18,7 +12,8 @@ from tests.unit.test_chat_group_network import (
     _world,
 )
 
-from cloud_agent_host.container.chat_sandbox import CHAT_NAMESPACE_LABEL, CHAT_NETWORK_LABEL
+from cloud_agent_host.container.chat_sandbox import CHAT_NAMESPACE_LABEL
+from cloud_agent_host.container.chat_sandbox_models import CHAT_NETWORK_LABEL
 from cloud_agent_host.environment_tests import environment_run_spec
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
@@ -72,13 +67,7 @@ def test_prune_reports_but_never_touches_unrecognized_or_foreign_networks(monkey
 
 
 def test_a_bridge_docker_cannot_inspect_leaves_the_others_to_be_pruned(monkeypatch, caplog):
-    """The bridges are inspected together, and one at a time when that fails.
-
-    Docker fails a whole inspection for one bridge it cannot read. That used to
-    end the pass before any bridge was examined, so a bridge that persistently
-    failed inspection left every leaked bridge on the host holding its subnet.
-    Now only that bridge is skipped, and logged, for the next pass.
-    """
+    """The bridges are inspected together, and one at a time when that fails."""
     manager, docker, _ = _world(monkeypatch)
     unreadable, *orphans = (
         _group_bridge(
@@ -125,13 +114,7 @@ def test_prune_reads_whose_bridge_it_is_from_the_listing_it_is_given(monkeypatch
 
 
 def test_a_running_environment_runs_bridge_is_not_an_orphan(monkeypatch, caplog):
-    """An environment test or prebuild runs in a group of its own, never a retained chat.
-
-    Discovery skips its container, so reconciliation names no group for its
-    bridge, and a run outlives the five-minute grace. The run's own container
-    on the bridge says whose it is: the run removes it when it ends, and until
-    then the host listing and a supervisor start go on as usual.
-    """
+    """An environment test or prebuild runs in a group of its own, never a retained chat."""
     manager, docker, _ = _world(monkeypatch)
     spec = environment_run_spec("run-1", 1, "sha256:image-pinned")
     name, network = _group_bridge(manager, docker, spec, age_s=360)

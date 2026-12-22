@@ -1,22 +1,4 @@
-"""A left-behind container's removal, through the archive lifecycle that stopped it.
-
-Release asks a Host's Sandbox Manager for its containers, then discards the
-stopped ones the control plane proved superseded (``ComputeRetirement.remove_superseded``).
-These tests run that exchange against the real Sandbox Manager app, the real
-shared supervisor, archive controller and service, checkpoint capture, and
-deletion receipts. Only Docker and S3 are stand-ins: the supervisor fakes'
-container and marker store, the archive tests' uploader writing to a local
-object map, and the checkpoint tests' Docker for ``commit`` and ``save``.
-
-Without archives the supervisor clears every lifecycle fence at stop, so a
-development stack without S3 never reaches the states these tests drive. With
-them, a clean stop leaves nothing for removal to wait for, and a network
-cleanup that fails after the final archive and checkpoint are stored keeps the
-group fenced; every removal is then refused with the same reason, and nothing
-is deleted, until the cleanup succeeds. That is a characterization of a
-fail-closed state the code can reach, not proof of what a Host refused in an
-earlier incident.
-"""
+"""A left-behind container's removal, through the archive lifecycle that stopped it."""
 
 from __future__ import annotations
 
@@ -40,11 +22,11 @@ from cloud_agent.storage._sql.hosts import superseded_removal_request_id
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveReceipt,
-    SandboxArchiveS3Config,
     SandboxArchiveS3Uploader,
     lifecycle_object_key,
 )
 from cloud_agent_host.archive.sandbox_archives import SandboxArchiveService
+from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.archive.sandbox_checkpoints import (
     SandboxCheckpointCapture,
     SandboxCheckpointStore,
@@ -91,13 +73,7 @@ def _spec() -> ChatSandboxSpec:
 
 
 class _Docker(_FinalMarkerManager):
-    """Containers, their final marker, and their group bridge, as Docker keeps them.
-
-    A start attaches the group bridge and a stop releases it, as
-    ``ChatSandboxManager.stop`` does. ``release_outcomes`` scripts the next
-    releases: an exception fails one, ``"hold"`` waits for ``release_gate``
-    and then succeeds; with none left a release succeeds.
-    """
+    """Containers, their final marker, and their group bridge, as Docker keeps them."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -171,7 +147,7 @@ class _Bucket:
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
 
-    def uploader(self, config: SandboxArchiveS3Config) -> _BucketUploader:
+    def uploader(self, config: SandboxArchivePolicy) -> _BucketUploader:
         return _BucketUploader(config, self)
 
     def keys(self, phase: str) -> list[str]:
@@ -182,7 +158,7 @@ class _Bucket:
 class _BucketUploader(_Uploader):
     """The archive tests' uploader, storing under the keys S3 would name."""
 
-    def __init__(self, config: SandboxArchiveS3Config, bucket: _Bucket) -> None:
+    def __init__(self, config: SandboxArchivePolicy, bucket: _Bucket) -> None:
         super().__init__(config)
         self.bucket = bucket
 
@@ -213,10 +189,7 @@ class _BucketUploader(_Uploader):
             key=key,
             size=len(body),
             sha256=kwargs["sha256"],
-            etag='"etag"',
             version_id="version-1",
-            s3_checksum_sha256=None,
-            multipart=False,
         )
 
 
@@ -253,12 +226,12 @@ def _host(tmp_path, docker: _Docker, bucket: _Bucket) -> _Host:
     )
     manager = cast("ChatSandboxManager", docker)
 
-    def service(config: SandboxArchiveS3Config) -> SandboxArchiveService:
+    def service(config: SandboxArchivePolicy) -> SandboxArchiveService:
         return SandboxArchiveService(
             manager,
             namespace=_NAMESPACE,
             uploader=cast("SandboxArchiveS3Uploader", bucket.uploader(config)),
-            config=config,
+            capture_slots=CaptureGate(1),
             retry_delay_s=0,
             sleep=lambda _delay: None,
             checkpoint_capture=capture,

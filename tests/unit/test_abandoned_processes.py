@@ -1,11 +1,4 @@
-"""A process whose output nothing can read any more is stopped, not left to run.
-
-A host out of threads cannot start the thread that would read a command's
-output, and any other error can end the loop that holds the command to its
-limits. These run the real ``docker exec`` command lines and the real scoped
-kill on this machine, through a stand-in client whose command outlives it, as
-one in a container outlives a killed ``docker exec``.
-"""
+"""A process whose output nothing can read any more is stopped, not left to run."""
 
 from __future__ import annotations
 
@@ -23,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import HTTPException
+from tests.support.model_urls import connection_url
 
 from cloud_agent_host import runtime_downloads, runtime_probe
 from cloud_agent_host.bounded_output import ReadyThread
@@ -338,7 +332,9 @@ class _Stuck(_Refusing):
 
 def _probe_spawn(monkeypatch) -> None:
     box: Any = SimpleNamespace(docker="docker", id="c1")
-    context = runtime_probe._context(box, "claude-code", "1.0.0")
+    context = runtime_probe._context(
+        box, "claude-code", "1.0.0", model_base_url=connection_url("claude-code")
+    )
     assert context.spawn_live is not None
     context.spawn_live(["true"], {})
 

@@ -1,11 +1,7 @@
 """The process-fixed launch a sandbox manager is asked to start a member with.
 
-Every member runs on a model connection, with the connection's identity fixed
-beside its model. On its owner's own connection it is launched at that
-connection's exact Base URL. On a relayed one it is launched at the same path
-on this host's model relay, which is where the key is added: every connection
-the deployment provides, and an owner's connection the control plane marks
-relayed.
+A member runs on a model connection: its owner's own at that connection's exact Base URL, a
+relayed one at the same path on this host's model relay, which is where the key is added.
 """
 
 from __future__ import annotations
@@ -74,26 +70,20 @@ class SharedResidentLaunchConfig(BaseModel):
     # ``"1"`` on a relayed connection: the member is launched at this host's
     # model relay, at the connection's own path.
     inference_relayed: Literal["", "1"] = ""
-    # The CLI's own protocol on a translated plan (Codex or Claude Code on a
-    # Chat Completions connection); empty is direct.
+    # The CLI's own protocol on a translated plan; empty is direct.
     inference_client_protocol: Literal["", "responses", "anthropic_messages"] = ""
     # That member's own loopback token, issued by the control plane; a secret.
     inference_local_token: str = Field("", pattern=r"^([0-9a-f]{64})?$", repr=False)
     # ``"1"`` on its owner's own vendor sign-in: the CLI runs on the login in
     # its member's home, with no key, relay or translation.
     inference_subscription: Literal["", "1"] = ""
-    # On a subscription whose sign-in the deployment keeps: what is kept for
-    # the owner, the login file included, taken into the member's login dir
-    # before its CLI starts. Not fixed at process start; never in a repr.
+    # What the deployment keeps of a subscription's sign-in, taken into the member's login dir
+    # before its CLI starts.
     kept_login: KeptLogin | None = Field(None, repr=False)
 
 
 def model_relay_url() -> str:
-    """This host's model relay as its sandboxes reach it; empty when it has none.
-
-    An ``http`` origin on the group's own bridge (``AGENT_SANDBOX_MODEL_RELAY_URL``),
-    the same value the sandbox network admits as a relay.
-    """
+    """This host's model relay as its sandboxes reach it; empty when it has none."""
     return (os.environ.get(MODEL_RELAY_URL_ENV) or "").strip().rstrip("/")
 
 
@@ -111,17 +101,7 @@ def resident_launch(
     thread_id: str,
     body: SharedResidentLaunchConfig,
 ) -> ResidentLaunch:
-    """The member launch a request names, at this host's own MCP relay address.
-
-    The MCP relay address is this host's, so the CLI is told the one the host
-    rules admit for its group. An owner connection's Base URL is kept as sent:
-    it is a public HTTPS endpoint the group reaches through the same egress as
-    any other, not a relay. A relayed connection's is replaced by its path on
-    this host's model relay: always one the deployment provides, and an
-    owner's when the control plane keeps its key because the provider must be
-    sent a secret no sandbox may hold. The relay is the only place that key,
-    and that secret, exist on the way.
-    """
+    """The member launch a request names, at this host's own MCP and model relays."""
     if not body.inference_source:
         raise SandboxError("a resident launch needs its owner's model connection")
     if not body.inference_relayed and body.inference_source.startswith("oconn_"):
@@ -146,9 +126,6 @@ def resident_launch(
         credential=body.credential,
         plugins=tuple(plugin.model_dump(exclude_none=True) for plugin in body.plugins),
         mcp_server_ids=tuple(body.mcp_server_ids),
-        # The relay is this host's own, so the address a CLI is told is the
-        # one the host rules admit for its group. Only a launch with tools has
-        # one to name.
         mcp_base_url=(
             (os.environ.get("AGENT_SANDBOX_MCP_URL") or body.mcp_base_url).strip()
             if body.mcp_server_ids

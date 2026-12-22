@@ -1,10 +1,8 @@
 """Read capacity from two deployment-only, non-recursive read-only directory binds.
 
-Docker resolves the root-owned source directories for the deployment user. The
-helper needs no capabilities, network, host PID namespace or Docker socket.
-Before measuring, it checks both binds' device, filesystem root and type against
-the host mount-table plan. A lexical plan alone is not proof: symlinks, shadowed
-mounts or a topology change must not make the helper attest the wrong disk.
+The helper needs no capabilities, network, host PID namespace or Docker socket. It checks
+both binds against the host mount-table plan first: a symlink, a shadowed mount or a
+topology change must not make it attest the wrong disk.
 """
 
 from __future__ import annotations
@@ -16,7 +14,7 @@ import signal
 import sys
 from pathlib import Path
 
-from cloud_agent_host.host_capacity import storage_bytes_in_range
+from cloud_agent_shared.host_capacity import storage_bytes_in_range
 
 
 def _unescape(value: str) -> str:
@@ -43,12 +41,8 @@ def measure(
     """Check the mounted directories against the plan, then read their capacities."""
     readings = []
     for path, expected_root in (("/disk", fsroot), ("/upper", upper_root)):
-        # `O_PATH` opens a directory as a reference without reading it, which
-        # is why this helper needs no permission on what it is pointed at. It
-        # is a Linux flag and typeshed says so, while this module is also
-        # type-checked and unit-tested on macOS — hence `getattr`, read at the
-        # call so a test can still substitute it. In the Linux container this
-        # runs in, the flag is always there.
+        # `O_PATH` needs no permission on the directory. `getattr`, as the tests also run
+        # on macOS, which lacks it.
         fd = os.open(path, getattr(os, "O_PATH", 0) | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
             if mount_for_fd(fd) != (device, expected_root, fstype):
@@ -78,9 +72,8 @@ def main() -> int:
     """Print one metadata record and exit, with an independent process deadline."""
     if len(sys.argv) != 7 or not sys.argv[6].isdigit() or not 1 <= int(sys.argv[6]) <= 5:
         return 2
-    # The Docker client can be killed while the daemon still runs a container.
-    # This timer belongs to the helper itself; --rm removes it on termination.
-    # PID 1 ignores default signal dispositions, so both need real handlers.
+    # The Docker client can be killed while the daemon still runs the container, and PID 1
+    # ignores default signal dispositions.
     signal.signal(signal.SIGALRM, lambda *_: sys.exit(124))
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     signal.alarm(int(sys.argv[6]))

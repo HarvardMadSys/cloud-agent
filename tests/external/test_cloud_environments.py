@@ -235,7 +235,7 @@ def test_real_manual_action_keeps_one_execution_after_terminal_eviction_and_rest
         "action_id": "deploy",
         "run_id": str(uuid.uuid4()),
     }
-    result = manager.create("workspace", "/workspace", **arguments)
+    result = manager.create("workspace", **arguments)
     try:
         deadline = time.monotonic() + 30
         while receipts.read("workspace", result["id"])["state"] != "exited":
@@ -245,7 +245,7 @@ def test_real_manual_action_keeps_one_execution_after_terminal_eviction_and_rest
         restarted = _TerminalManager(
             idle_ttl_s=60, hard_ttl_s=120, max_sessions=4, action_receipts=ActionReceipts(tmp_path)
         )
-        repeated = restarted.create("workspace", "/workspace", **arguments)
+        repeated = restarted.create("workspace", **arguments)
         assert repeated["state"] == "exited" and repeated["exit_code"] == 0
         assert "action-private-example" not in repeated["output"]
         assert "[secret:TOKEN]" in repeated["output"]

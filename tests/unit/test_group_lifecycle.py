@@ -1,10 +1,4 @@
-"""The admission table: which group state refuses which operation, with what.
-
-Each case sets some of a real group's lifecycle fields and names the exception
-and message the operation must be refused with, or ``None`` when it is
-admitted. Cases with several fields set pin the order of the checks, which
-decides the message a caller sees.
-"""
+"""The admission table: which group state refuses which operation, with what."""
 
 from __future__ import annotations
 
@@ -489,7 +483,7 @@ def test_the_view_reads_the_groups_fields_in_place() -> None:
 
 
 def test_a_combination_lists_what_holds_in_a_fixed_order() -> None:
-    assert _group().lifecycle.combination() == ()
+    assert _group().life.combination() == ()
     group = _group(
         stopping=True,
         lifecycle_check=HELD_CHECK,
@@ -497,7 +491,7 @@ def test_a_combination_lists_what_holds_in_a_fixed_order() -> None:
         stop_archive_pending=True,
         start_failed=True,
     )
-    assert group.lifecycle.combination() == (
+    assert group.life.combination() == (
         "stop:shutdown",
         "exclusive:initial_archive",
         "check",

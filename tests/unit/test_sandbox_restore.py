@@ -18,8 +18,8 @@ from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
 
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveDownloadError,
-    SandboxArchiveS3Config,
     SandboxArchiveS3Uploader,
+    archive_destination,
 )
 from cloud_agent_host.archive.sandbox_checkpoints import (
     CheckpointRestore,
@@ -38,8 +38,8 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxManager,
     ChatSandboxSpec,
     ChatSandboxStatus,
-    SandboxRestoreFailed,
 )
+from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.network.chat_sandbox_network import ChatSandboxNetwork
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
@@ -86,7 +86,7 @@ def _rewrite(archive: bytes, change: Any) -> bytes:
     return output.getvalue()
 
 
-def _prepare(archive: bytes, **overrides: Any) -> tuple[Any, bytes]:
+def _prepare(archive: bytes, **overrides: Any) -> bytes:
     output = io.BytesIO()
     arguments: dict[str, Any] = {
         "reference": _REFERENCE,
@@ -94,8 +94,8 @@ def _prepare(archive: bytes, **overrides: Any) -> tuple[Any, bytes]:
         "max_bytes": 10**6,
     }
     arguments.update(overrides)
-    result = prepare_restore_archive(io.BytesIO(archive), output, **arguments)
-    return result, output.getvalue()
+    prepare_restore_archive(io.BytesIO(archive), output, **arguments)
+    return output.getvalue()
 
 
 # -- the archive a restoring host loads --------------------------------------
@@ -114,10 +114,9 @@ def test_a_checkpoint_is_rewritten_under_its_own_name_only():
         ),
     )
 
-    archive, prepared = _prepare(forged)
+    entries = _entries(_prepare(forged))
 
-    assert archive.new_layers == (_digest(NEW),)
-    entries = _entries(prepared)
+    assert f"blobs/sha256/{_digest(NEW)}" in entries
     assert "repositories" not in entries
     assert json.loads(entries["manifest.json"])[0]["RepoTags"] == [_REFERENCE]
     index = json.loads(entries["index.json"])
@@ -208,7 +207,7 @@ def _uploader(client: _S3) -> SandboxArchiveS3Uploader:
         aws_secret_access_key="s" * 40,
         revision=1,
     )
-    config = SandboxArchiveS3Config.from_policy(policy)
+    config = archive_destination(policy)
     return SandboxArchiveS3Uploader(config, client=client)  # type: ignore[arg-type]
 
 
@@ -568,12 +567,7 @@ def test_a_superseded_restored_container_takes_its_checkpoint_image_with_it(monk
 def test_a_container_that_fails_its_checks_once_created_is_removed_with_its_volumes(
     monkeypatch,
 ):
-    """Docker made the container, then it failed its checks: a volume its image declares.
-
-    Nothing has run in it and nothing will adopt it, so neither it nor that
-    volume may stay on a host the group need never come back to. A container
-    that already held the name is not this call's to remove.
-    """
+    """Docker made the container, then it failed its checks: a volume its image declares."""
     spec = _moved_spec()
     manager = ChatSandboxManager(ContainerBackend(image="img"))
     monkeypatch.setattr(ChatSandboxNetwork, "require_host_rules", lambda _self: None)
@@ -669,7 +663,7 @@ def test_a_failed_restore_says_so_without_losing_the_chat():
     assert manager.removed_images == [_CHECKPOINT]
     assert manager.kept == [_CHECKPOINT, None]
     # Nothing is left registered: the next attempt starts from the checkpoint again.
-    assert supervisor.start_seq_for("asbx_shared") is None
+    assert "asbx_shared" not in supervisor.state.groups
     with pytest.raises(SandboxRestoreFailed, match="cannot restore"):
         SharedChatSessionSupervisor(_RestoringManager()).register_manifest(
             _moved_spec(), _members(), restore=_restore()
@@ -724,13 +718,13 @@ def test_a_checkpoint_names_the_start_that_actually_ran():
         start_seq=4,
     )
     assert lease is not None
-    assert supervisor.start_seq_for("asbx_shared") == 4
+    assert supervisor.state.groups["asbx_shared"].life.run.start_seq == 4
 
     # A later request registers the group, but nothing of it has run yet: a
     # checkpoint of a stop before then still belongs to the earlier run.
     supervisor.register_manifest(_spec(), _members(), expected_container_id="container-shared")
-    assert supervisor.start_seq_for("asbx_shared") == 4
+    assert supervisor.state.groups["asbx_shared"].life.run.start_seq == 4
     # Admitted, it counts in the run it joins.
     token, _ = supervisor.operation_opened("athr_source", start_seq=5)
-    assert supervisor.start_seq_for("asbx_shared") == 5
+    assert supervisor.state.groups["asbx_shared"].life.run.start_seq == 5
     supervisor.operation_closed("athr_source", token)

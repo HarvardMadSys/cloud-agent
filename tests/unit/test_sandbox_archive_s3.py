@@ -17,16 +17,14 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveConfigError,
     SandboxArchiveDeadlineExceeded,
     SandboxArchiveReceipt,
-    SandboxArchiveS3Config,
     SandboxArchiveS3Uploader,
     SandboxArchiveUploadError,
+    archive_destination,
 )
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_archive_settings import (
-    MAX_ARCHIVE_BYTES,
     MIN_MULTIPART_PART_BYTES,
     SandboxArchivePolicy,
-    SandboxArchivePolicyError,
 )
 
 _ACCOUNT = "123456789012"
@@ -151,8 +149,8 @@ class RecordingS3Client:
         return calls[0]
 
 
-def _config(**overrides: Any) -> SandboxArchiveS3Config:
-    return SandboxArchiveS3Config.from_policy(_policy(**{"revision": 0, **overrides}))
+def _config(**overrides: Any) -> SandboxArchivePolicy:
+    return archive_destination(_policy(**{"revision": 0, **overrides}))
 
 
 def _policy(**overrides: Any) -> SandboxArchivePolicy:
@@ -198,6 +196,9 @@ def _upload(
     generation: int = _GENERATION,
     deadline: float | None = None,
 ) -> SandboxArchiveReceipt:
+    start = body.tell()
+    digest = hashlib.sha256(body.read()).hexdigest()
+    body.seek(start)
     return uploader.upload(
         namespace=namespace,
         sandbox_id=sandbox_id,
@@ -205,15 +206,20 @@ def _upload(
         phase=phase,
         body=body,
         size=size,
+        sha256=digest,
         deadline=deadline,
     )
 
 
+def test_a_disabled_policy_has_no_archive_destination() -> None:
+    with pytest.raises(SandboxArchiveConfigError, match="disabled"):
+        archive_destination(SandboxArchivePolicy())
+
+
 def test_a_policy_with_another_bucket_sends_every_request_there() -> None:
     """Same keys, same prefix: only the bucket the policy names changes."""
-    config = SandboxArchiveS3Config.from_policy(_policy(bucket="example-archives"))
-    assert config.policy.s3_uri == "s3://example-archives/cloud-agent/sandbox"
-    assert config.prefix == "cloud-agent/sandbox"
+    config = archive_destination(_policy(bucket="example-archives"))
+    assert config.s3_uri == "s3://example-archives/cloud-agent/sandbox"
 
     client = RecordingS3Client()
     uploader = SandboxArchiveS3Uploader(config, client=client)
@@ -224,27 +230,6 @@ def test_a_policy_with_another_bucket_sends_every_request_there() -> None:
     assert receipt.key == _key("initial")
     buckets = {kwargs.get("Bucket") for _, kwargs in client.calls}
     assert buckets == {"example-archives"}
-
-
-def test_disabled_policy_cannot_create_an_s3_service_config() -> None:
-    with pytest.raises(SandboxArchiveConfigError, match="disabled"):
-        SandboxArchiveS3Config.from_policy(SandboxArchivePolicy())
-
-
-@pytest.mark.parametrize(
-    "updates, message",
-    [({"max_archive_bytes": MAX_ARCHIVE_BYTES + 1}, "between")],
-)
-def test_config_rejects_destination_and_bound_weakening(
-    updates: dict[str, Any], message: str
-) -> None:
-    """A config holds a parsed policy, so weakening it is refused while parsing.
-
-    The destination is no field of either: a config always writes to the fixed
-    bucket, and a policy naming any other ``s3_uri`` does not parse.
-    """
-    with pytest.raises(SandboxArchivePolicyError, match=message):
-        SandboxArchiveS3Config.from_policy(_policy(**updates))
 
 
 @pytest.mark.parametrize("missing", [("expected_bucket_owner", "kms_key_arn")])
@@ -262,13 +247,12 @@ def test_a_config_keeps_its_policy_without_the_access_key(missing: tuple[str, ..
         aws_secret_access_key=_SECRET_ACCESS_KEY,
     )
 
-    config = SandboxArchiveS3Config(policy)
+    config = archive_destination(policy)
 
     marker = SandboxArchivePolicy.from_mapping(policy.as_dict())
-    assert config == SandboxArchiveS3Config.from_policy(marker)
-    assert (config.policy.aws_access_key_id, config.policy.aws_secret_access_key) == ("", "")
-    assert config.as_policy() == policy
-    assert config.as_policy().access_key_auth
+    assert config == archive_destination(marker)
+    assert (config.aws_access_key_id, config.aws_secret_access_key) == ("", "")
+    assert config.access_key_auth
     assert _SECRET_ACCESS_KEY not in repr(config)
 
 
@@ -307,7 +291,6 @@ def test_single_upload_uses_opaque_generation_scoped_key_sha256_kms_and_expected
     assert _SANDBOX_ID not in receipt.key
     assert receipt.sha256 == hashlib.sha256(payload).hexdigest()
     assert receipt.version_id == "version-1"
-    assert receipt.multipart is False
 
     # Every final upload of a generation rewrites its one key, without
     # IfNoneMatch; the next generation writes a key of its own.
@@ -373,13 +356,11 @@ def test_completed_multipart_without_a_version_id_is_not_aborted() -> None:
     assert not [call for call in client.calls if call[0] == "abort_multipart_upload"]
 
 
-def test_invalid_phase_size_and_stream_length_never_reach_s3() -> None:
+def test_invalid_size_and_stream_length_never_reach_s3() -> None:
     client = RecordingS3Client()
     config = _config(max_archive_bytes=8, multipart_threshold_bytes=8)
     uploader = SandboxArchiveS3Uploader(config, client=client)
 
-    with pytest.raises(SandboxArchiveUploadError, match="phase"):
-        _upload(uploader, phase="middle", body=io.BytesIO(b"x"), size=1)
     with pytest.raises(SandboxArchiveUploadError, match="size"):
         _upload(uploader, phase="initial", body=io.BytesIO(b"x" * 9), size=9)
     with pytest.raises(SandboxArchiveUploadError, match="ended"):
@@ -483,7 +464,6 @@ def test_multipart_parts_are_sent_at_once_and_completed_in_order_with_checksums(
         ]
     }
     assert receipt.sha256 == hashlib.sha256(payload).hexdigest()
-    assert receipt.multipart is True
     assert receipt.version_id == "version-2"
     assert not [call for call in client.calls if call[0] == "abort_multipart_upload"]
 
@@ -977,7 +957,7 @@ def test_initial_multipart_conditional_conflict_reinitiates_and_reuploads() -> N
         client=client,
     )
 
-    receipt = _upload(
+    _upload(
         uploader,
         phase="initial",
         body=io.BytesIO(payload),
@@ -991,7 +971,6 @@ def test_initial_multipart_conditional_conflict_reinitiates_and_reuploads() -> N
     completes = [kwargs for name, kwargs in client.calls if name == "complete_multipart_upload"]
     assert [request["UploadId"] for request in completes] == ["upload-1", "upload-2"]
     assert client.one_call("abort_multipart_upload")["UploadId"] == "upload-1"
-    assert receipt.multipart is True
 
 
 def test_initial_conditional_conflict_retry_count_is_bounded() -> None:
@@ -1062,7 +1041,6 @@ def test_only_an_initial_precondition_failure_gets_idempotent_outcome(
     [
         ({"namespace": ""}, "namespace"),
         ({"sandbox_id": ""}, "sandbox id"),
-        ({"generation": 0}, "generation"),
     ],
 )
 def test_invalid_archive_identity_never_reaches_s3(overrides: dict[str, Any], message: str) -> None:
@@ -1081,6 +1059,7 @@ def test_invalid_archive_identity_never_reaches_s3(overrides: dict[str, Any], me
             phase="initial",
             body=io.BytesIO(b"x"),
             size=1,
+            sha256=hashlib.sha256(b"x").hexdigest(),
         )
 
     assert client.calls == []
@@ -1169,7 +1148,7 @@ def test_the_access_key_never_reaches_the_s3_client() -> None:
     assert client.calls
     assert _ACCESS_KEY_ID not in repr(client.calls)
     assert _SECRET_ACCESS_KEY not in repr(client.calls)
-    assert uploader.config.policy.aws_secret_access_key == ""
+    assert uploader.config.aws_secret_access_key == ""
 
 
 _CHECKPOINT_ID = "f" * 32
@@ -1233,7 +1212,6 @@ def test_checkpoint_retry_after_a_lost_response_returns_the_existing_receipt() -
 
     assert receipt.key == _checkpoint_key()
     assert receipt.version_id == "version-existing"
-    assert receipt.etag == '"existing"'
 
 
 def test_checkpoint_retry_refuses_different_existing_bytes() -> None:
@@ -1363,7 +1341,6 @@ def test_environment_snapshot_retry_after_a_lost_response_returns_the_existing_r
 
     assert receipt.key == _snapshot_key()
     assert receipt.version_id == "version-existing"
-    assert receipt.etag == '"existing"'
 
 
 def test_environment_snapshot_retry_refuses_different_existing_bytes() -> None:

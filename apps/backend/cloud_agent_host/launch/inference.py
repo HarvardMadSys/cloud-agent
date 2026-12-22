@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, override
 
 from cloud_agent_host.launch.facet import SECRET, LaunchFacet
-from cloud_agent_host.member_setup.compat_helper import compat_token_env, install_compat_helper
+from cloud_agent_host.member_setup.compat_helper import install_compat_helper
+from cloud_agent_shared.protocol_compat import ENV_TOKEN
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -18,26 +19,21 @@ if TYPE_CHECKING:
 class InferenceFacet(LaunchFacet):
     """The connection's key, exact Base URL, protocol, revision, and translation or meter.
 
-    The key is not process-fixed: a probe carries none and borrows the live
-    process's. Everything else is, the source above all: it names the key's
+    The key is not process-fixed: a probe carries none. ``source`` names the key's
     revision, so a rotated key never serves a turn from the old process.
     """
 
-    # Never in a repr: the owner connection's own key.
     credential: str | None = field(repr=False, metadata=SECRET)
     base_url: str
     protocol: str
     source: str
     # The CLI's own protocol behind its compatibility helper; empty is direct.
     client_protocol: str
-    # That member's loopback token on a translated plan.
     local_token: str = field(repr=False, metadata=SECRET)
-    # ``"1"`` when the URL is this host's model relay and the credential a
-    # residency placeholder for it (a connection the deployment provides).
+    # ``"1"`` when the URL is this host's model relay and the credential its placeholder.
     relayed: str = ""
-    # A direct plan whose CLI runs behind the member's request meter
-    # (``cloud_agent_host.model_passthrough``). Not a fingerprint of its own:
-    # it follows from the runtime and the Base URL, both already compared.
+    # A direct plan whose CLI runs behind the member's request meter; it follows
+    # from the runtime and the Base URL, so it is no fingerprint of its own.
     metered: bool = False
     # ``"1"`` on its owner's own vendor sign-in: no key, URL, meter or helper.
     subscription: str = ""
@@ -57,12 +53,12 @@ class InferenceFacet(LaunchFacet):
     @override
     def prepare(self, context: PrepareContext) -> None:
         if self.client_protocol or self.metered:
-            # A retained container gets this host's helper, not its image's.
             install_compat_helper(context.manager, context.spec)
 
     @override
     def env(self) -> dict[str, str]:
-        return compat_token_env(self.local_token)
+        # Read, and removed, by the launcher alone.
+        return {ENV_TOKEN: self.local_token} if self.local_token else {}
 
     @override
     def secrets(self) -> dict[str, str]:

@@ -1,19 +1,8 @@
 """Whether a shared sandbox group admits an operation now, decided from one table.
 
-A group (``shared_session_state._Group``) keeps its lifecycle in one
-:class:`~cloud_agent_host.supervisor.group_lifecycle_state.GroupLifecycleState`:
-the operations in progress (a start, a stop, the exclusive workspace, a
-lifecycle check), records of what happened (the last start failed, the
-container was lost), and barriers that wait for unfinished work (a final
-archive or an orphan finalization owed, a preserved initial archive, a start
-completion). The holders using the group -- its operation and terminal tokens,
-its members' leases and turns -- stay on the group.
-
-:class:`GroupLifecycle` is a view over that state and the group's holders and
-keeps no state of its own. :data:`ADMISSION` lists, for each :class:`Operation`, the checks that
-refuse it in the order they are made. The first check that holds decides the
-exception and its message, so the order is part of each row: two callers that
-check the same state in a different order are two rows.
+:data:`ADMISSION` lists, for each :class:`Operation`, the checks that refuse it in the order
+they are made. The first check that holds decides the exception and its message, so two callers
+that check the same state in a different order are two rows.
 """
 
 from __future__ import annotations
@@ -25,7 +14,6 @@ from typing import TYPE_CHECKING, Final
 
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionInTransition
-from cloud_agent_host.supervisor.group_lifecycle_state import COMBINATIONS
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.sandbox import SandboxError
@@ -52,8 +40,7 @@ class Operation(Enum):
     ACTIVATION_WAIT = "activation_wait"
     #: Why the pre-prompt archive still waits before it raises its barrier.
     INITIAL_ARCHIVE_WAIT = "initial_archive_wait"
-    #: Why the pre-prompt archive, its barrier raised, still waits for the
-    #: requests admitted before it.
+    #: Why the pre-prompt archive, its barrier raised, waits for requests admitted before it.
     INITIAL_ARCHIVE_DRAIN = "initial_archive_drain"
     #: Run the group for a request, once nothing transitions it.
     RUN = "run"
@@ -63,11 +50,9 @@ class Operation(Enum):
     STOP = "stop"
     #: Stop the group because it is idle.
     IDLE_STOP = "idle_stop"
-    #: Take the group's stop for a final archive retry or finalization, under
-    #: the caller's own lifecycle check.
+    #: Take the group's stop for a final archive retry, under the caller's own lifecycle check.
     TAKE_STOP = "take_stop"
-    #: Take the group's stop for the shutdown's final archive retry, which
-    #: holds no lifecycle check: a start or a check in progress refuses it.
+    #: Take the group's stop for the shutdown's final archive retry, which holds no check.
     SHUTDOWN_TAKE_STOP = "shutdown_take_stop"
     #: Take the group's stop to finish an orphaned group's final archive.
     ORPHAN_FINALIZATION = "orphan_finalization"
@@ -103,9 +88,8 @@ class Blocker(Enum):
     OPEN_MUTATIONS = "open_mutations"
 
 
-#: The blockers that are operations in progress, each over by itself. A
-#: check refused only by these raises :class:`SessionInTransition`, which a
-#: caller may simply make again; any other names something that lasts.
+#: The blockers that are operations in progress, each over by itself: a caller refused only by
+#: these (:class:`SessionInTransition`) may simply ask again.
 _IN_PROGRESS: Final = frozenset(
     {
         Blocker.LIFECYCLE_CHECK,
@@ -282,8 +266,7 @@ _HOLDS: Final[dict[Blocker, _Holds]] = {
 class GroupLifecycle:
     """The admission decisions over one group's lifecycle state, which it reads in place.
 
-    ``allow_lifecycle_check`` lets a caller that holds the group's lifecycle
-    check through the checks that the check would otherwise refuse.
+    ``allow_lifecycle_check`` lets a caller through that holds the group's lifecycle check.
     """
 
     group: _Group
@@ -304,14 +287,6 @@ class GroupLifecycle:
                 for member in group.members.values()
             )
         )
-
-    def combination(self) -> tuple[str, ...]:
-        """The group's operations in progress with their holders, its records and its barriers."""
-        return self.group.life.combination()
-
-    def record_combination(self, *, site: str) -> None:
-        """Count the group's current :meth:`combination` in this process's counts."""
-        COMBINATIONS.observe(self.group.life.checked_combination(), site=site)
 
     def holds(self, blocker: Blocker, *, allow_lifecycle_check: bool = False) -> bool:
         """Whether the group's state is ``blocker`` now."""
@@ -353,9 +328,7 @@ class GroupLifecycle:
     def admit_as(self, hold: Hold, operation: Operation) -> None:
         """As :meth:`admit`, for the caller holding the exclusive workspace as ``hold``.
 
-        That hold is the one exclusive workspace the caller expects, so it
-        does not count as :attr:`Blocker.SNAPSHOTTING`; everything else is
-        checked as usual.
+        That hold does not count as :attr:`Blocker.SNAPSHOTTING`.
         """
         self.group.life.expect_exclusive_locked(hold)
         refusal = self._refusing(operation, False, ignored=Blocker.SNAPSHOTTING)

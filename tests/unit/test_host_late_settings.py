@@ -1,10 +1,4 @@
-"""Host settings and configuration added for frontend management (WP2).
-
-The runner lease became a heartbeat-delivered host setting; the npm registry
-for agent versions became one saved value that every host is told and reports
-back; an unusable local sessions-per-sandbox value no longer withholds the
-shared-live capabilities.
-"""
+"""Host settings and configuration added for frontend management (WP2)."""
 
 from __future__ import annotations
 

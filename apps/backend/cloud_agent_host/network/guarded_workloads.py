@@ -74,7 +74,7 @@ class GuardedInventory:
 
 @dataclass(frozen=True)
 class KnownGuardedGroup:
-    """Supervisor state needed to conservatively retain an exact identity."""
+    """One exact identity as the supervisor knows it."""
 
     spec: ChatSandboxSpec
     inspection: ChatSandboxInspection
@@ -95,7 +95,7 @@ def sandbox_spec_from_inspection(inspection: ChatSandboxInspection) -> ChatSandb
 def running_guarded_workloads(
     manager: ChatSandboxManager,
 ) -> GuardedInventory:
-    """Discover workloads without erasing unavailable or incomplete outcomes."""
+    """Discover the running workloads, keeping a listing or identity that failed in the result."""
     container_ids = running_deployment_container_ids(manager)
     if container_ids is None:
         return GuardedInventory(complete=False)
@@ -132,7 +132,7 @@ def workloads_with_known(
     inventory: GuardedInventory,
     groups: Iterable[KnownGuardedGroup],
 ) -> list[GuardedWorkload]:
-    """Merge discovery with exact supervisor identities during uncertain lifecycle states."""
+    """Add the exact identities the supervisor knows to be running or changing state."""
     workloads = list(inventory.workloads)
     seen = {workload.inspection.container_id for workload in workloads}
     for group in groups:
@@ -169,16 +169,14 @@ def host_rule_failure(
     manager: ChatSandboxManager,
     workloads: Iterable[GuardedWorkload],
 ) -> str | None:
-    """Freshly read back the host boundary twice and return its final failure."""
+    """Read the host boundary back, twice at most, and return the final failure."""
     specs = [workload.spec for workload in workloads]
-    detail = ""
     for _attempt in range(2):
         try:
             manager.network.verify_host_rules(specs)
+            return None
         except Exception as exc:
             detail = str(exc)[:300]
-        else:
-            return None
     return detail
 
 
@@ -214,17 +212,3 @@ def exact_stop_unguarded(
         )
         return exact_stop_unidentified(manager, workload.inspection.container_id)
     return True
-
-
-__all__ = [
-    "GuardedInventory",
-    "GuardedWorkload",
-    "exact_stop_unguarded",
-    "exact_stop_unidentified",
-    "host_rule_failure",
-    "merge_guarded_inventories",
-    "retry_unresolved_stops",
-    "running_guarded_workloads",
-    "sandbox_spec_from_inspection",
-    "workloads_with_known",
-]

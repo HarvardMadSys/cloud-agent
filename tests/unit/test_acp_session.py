@@ -1,10 +1,4 @@
-"""Grok Build's live session: ACP v1 over one resident process, scripted line by line.
-
-Each test hands the session a process whose stdout is the agent's side of the
-conversation, in order, and reads back what the session wrote to its stdin.
-The request ids are the session's own (``initialize-1``, ``session-new-2``,
-``prompt-3``, ...), so a script answers exactly the request it expects.
-"""
+"""Grok Build's live session: ACP v1 over one resident process, scripted line by line."""
 
 from __future__ import annotations
 
@@ -101,7 +95,6 @@ def _session(
         workdir="/workspace",
         model_base_url=SubscriptionBaseUrl("https://cli-chat-proxy.grok.com"),
         credential="",
-        provides_isolation=True,
         state_dir=str(tmp_path),
         spawn_live=spawn_live,
         member_config_dir=_HOME,
@@ -496,7 +489,7 @@ def test_an_interrupt_cancels_the_prompt_and_the_turn_ends_cancelled(tmp_path) -
     session, _ = _session(process, tmp_path)
     turn = session.start_turn(TurnInput(prompt="a long job", model=_MODEL))
 
-    turn.cancel()
+    turn.interrupt()
     process.feed.append(json.dumps(_answer("prompt-3", {"stopReason": "cancelled"})))
 
     assert process.sent[-1] == {
@@ -527,12 +520,7 @@ def test_updates_for_another_session_are_not_this_chats(tmp_path) -> None:
 def test_the_name_an_agent_gives_its_session_is_reported_for_the_conversations_title(
     tmp_path,
 ) -> None:
-    """ACP's ``session_info_update`` carries it; Grok Build names its sessions itself.
-
-    A cleared name (``null``), a blank one and another session's are not
-    reported, and a long one is bounded. The update shows nothing in the
-    conversation either way.
-    """
+    """ACP's ``session_info_update`` carries it; Grok Build names its sessions itself."""
     process = _AcpProcess(
         *_opened(),
         _update("session_info_update", title=None, updatedAt="2026-12-20T04:00:00Z"),
@@ -597,7 +585,6 @@ def test_grok_build_is_handed_no_credential_of_any_kind(tmp_path) -> None:
 
 
 def test_a_grok_build_chat_cannot_be_forked(tmp_path) -> None:
-    assert get_driver("grok").capabilities().fork == "none"
     assert not runtime_forks("grok") and runtime_forks("codex")
     session, _ = _session(_AcpProcess(), tmp_path)
 

@@ -22,15 +22,15 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     ArchivePhase,
     SandboxArchiveAlreadyExists,
     SandboxArchiveReceipt,
-    SandboxArchiveS3Config,
     SandboxArchiveS3Uploader,
+    archive_destination,
 )
 from cloud_agent_host.archive.sandbox_archives import (
     INITIAL_ARCHIVE_MARKER_FORMAT_VERSION,
-    CaptureGate,
     SandboxArchiveService,
     SandboxInitialArchiveMarker,
 )
+from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxInspection,
     ChatSandboxManager,
@@ -40,7 +40,10 @@ from cloud_agent_host.container.chat_sandbox import (
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.errors import SandboxError
-from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
+from cloud_agent_shared.sandbox_archive_settings import (
+    SANDBOX_ARCHIVE_PREFIX,
+    SandboxArchivePolicy,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -56,8 +59,8 @@ _BASE_SHA = "b" * 40
 _PREPARATION_ID = "ajob_initial"
 
 
-def _config() -> SandboxArchiveS3Config:
-    return SandboxArchiveS3Config.from_policy(
+def _config() -> SandboxArchivePolicy:
+    return archive_destination(
         SandboxArchivePolicy(
             enabled=True,
             region=_REGION,
@@ -186,7 +189,7 @@ class _Manager:
 class _Uploader:
     def __init__(
         self,
-        config: SandboxArchiveS3Config,
+        config: SandboxArchivePolicy,
         *,
         outcomes: list[BaseException | None] | None = None,
         entered: threading.Event | None = None,
@@ -246,13 +249,10 @@ class _Uploader:
         return SandboxArchiveReceipt(
             phase=cast("ArchivePhase", phase),
             bucket=self.config.bucket,
-            key=f"{self.config.prefix}/v1/opaque/{phase}.tar.gz",
+            key=f"{SANDBOX_ARCHIVE_PREFIX}/v1/opaque/{phase}.tar.gz",
             size=size,
             sha256=digest,
-            etag="etag",
             version_id="version-1",
-            s3_checksum_sha256="checksum",
-            multipart=False,
         )
 
     def upload_checkpoint(self, **kwargs: Any) -> SandboxArchiveReceipt:
@@ -283,30 +283,21 @@ class _ContendedSlot(CaptureGate):
         self.urgent: list[bool] = []
 
     def acquire(
-        self,
-        blocking: bool = True,
-        timeout: float | None = None,
-        *,
-        urgent: bool = False,
-        spool_bytes: int = 0,
+        self, *, timeout: float | None = None, urgent: bool = False, spool_bytes: int = 0
     ) -> CaptureWaiter | None:
         self.urgent.append(urgent)
-        slot = super().acquire(blocking=False, urgent=urgent, spool_bytes=spool_bytes)
-        if slot is not None or not blocking:
+        slot = super().acquire(timeout=0, urgent=urgent, spool_bytes=spool_bytes)
+        if slot is not None:
             return slot
         self.contended.set()
-        return super().acquire(
-            blocking=True, timeout=timeout, urgent=urgent, spool_bytes=spool_bytes
-        )
+        return super().acquire(timeout=timeout, urgent=urgent, spool_bytes=spool_bytes)
 
 
 def _service(
     manager: _Manager,
     uploader: _Uploader,
     *,
-    capture_capacity: int = 1,
     capture_slots: CaptureGate | None = None,
-    spool_budget_bytes: int = 8 * 1024 * 1024 * 1024,
     max_upload_attempts: int = 3,
     retry_delay_s: float = 0,
     sleep: Callable[[float], None] = _no_sleep,
@@ -317,10 +308,7 @@ def _service(
         cast("ChatSandboxManager", manager),
         namespace=_NAMESPACE,
         uploader=cast("SandboxArchiveS3Uploader", uploader),
-        config=uploader.config,
-        capture_capacity=capture_capacity,
-        capture_slots=capture_slots,
-        spool_budget_bytes=spool_budget_bytes,
+        capture_slots=capture_slots or CaptureGate(1),
         max_upload_attempts=max_upload_attempts,
         retry_delay_s=retry_delay_s,
         sleep=sleep,
@@ -352,7 +340,7 @@ def test_initial_capture_is_synchronous_workspace_only_and_returns_safe_receipt(
             expected_container_id=_CONTAINER_ID,
             preparation_id=_PREPARATION_ID,
             base_sha=_BASE_SHA,
-            members=_members(),
+            marker_payload=manager.marker,
         )
     finally:
         service.close()
@@ -391,7 +379,7 @@ def test_initial_capture_is_synchronous_workspace_only_and_returns_safe_receipt(
         "format_version": 2,
         "generation": spec.generation,
         "namespace_sha256": hashlib.sha256(_NAMESPACE.encode()).hexdigest(),
-        "policy": uploader.config.as_policy().as_dict(),
+        "policy": uploader.config.as_dict(),
         "preparation_id": _PREPARATION_ID,
         "sandbox_id": spec.sandbox_id,
     }
@@ -426,11 +414,11 @@ class _GateHolder(threading.Thread):
         self.finish = threading.Event()
 
     def run(self) -> None:
-        if self.gate.acquire(timeout=5, urgent=self.urgent):
+        if slot := self.gate.acquire(timeout=5, urgent=self.urgent):
             self.order.append(self.name)
             self.holding.set()
             self.finish.wait(5)
-            self.gate.release()
+            self.gate.release(slot)
 
 
 def _gate_queue_is(gate: CaptureGate, count: int) -> None:
@@ -449,13 +437,14 @@ def _hold_gate(gate: CaptureGate, name: str, *, urgent: bool, order: list[str]) 
 def test_an_urgent_capture_goes_first_but_overtakes_a_waiting_one_at_most_twice() -> None:
     gate = CaptureGate(1)
     order: list[str] = []
-    assert gate.acquire(timeout=1)
+    held = gate.acquire(timeout=1)
+    assert held is not None
     final = _hold_gate(gate, "final", urgent=False, order=order)
     _gate_queue_is(gate, 1)
     first = _hold_gate(gate, "first", urgent=True, order=order)
     _gate_queue_is(gate, 2)
 
-    gate.release()
+    gate.release(held)
     assert first.holding.wait(5)
     second = _hold_gate(gate, "second", urgent=True, order=order)
     _gate_queue_is(gate, 2)
@@ -476,31 +465,32 @@ def test_an_urgent_capture_goes_first_but_overtakes_a_waiting_one_at_most_twice(
 
 def test_the_capture_gate_is_a_bounded_semaphore_otherwise() -> None:
     gate = CaptureGate(1)
-    assert gate.acquire(blocking=False)
-    assert not gate.acquire(blocking=False)
+    slot = gate.acquire(timeout=0)
+    assert slot is not None
+    assert not gate.acquire(timeout=0)
     assert not gate.acquire(timeout=0.01, urgent=True)
     assert gate._waiting == [], "a wait that ended leaves nothing queued"
-    gate.release()
+    gate.release(slot)
     with pytest.raises(ValueError, match="released too many times"):
-        gate.release()
-    assert gate.acquire(blocking=False, urgent=True)
+        gate.release(slot)
+    assert gate.acquire(timeout=0, urgent=True)
 
 
 def test_an_urgent_capture_spools_beside_a_background_one_while_both_fit() -> None:
     gate = CaptureGate(1, spool_budget_bytes=8)
-    final = gate.acquire(blocking=False, spool_bytes=4)
+    final = gate.acquire(timeout=0, spool_bytes=4)
     assert final is not None
 
-    first = gate.acquire(blocking=False, urgent=True, spool_bytes=4)
+    first = gate.acquire(timeout=0, urgent=True, spool_bytes=4)
     assert first is not None and first.beside
     # One urgent place, and the budget is spent: anything more waits as before.
-    assert gate.acquire(blocking=False, urgent=True) is None
-    assert gate.acquire(blocking=False) is None
+    assert gate.acquire(timeout=0, urgent=True) is None
+    assert gate.acquire(timeout=0) is None
 
     gate.release(first)
-    assert gate.acquire(blocking=False, spool_bytes=4) is None, "the shared slot is still held"
+    assert gate.acquire(timeout=0, spool_bytes=4) is None, "the shared slot is still held"
     gate.release(final)
-    assert gate.acquire(blocking=False, spool_bytes=4) is not None
+    assert gate.acquire(timeout=0, spool_bytes=4) is not None
 
 
 @pytest.mark.parametrize(
@@ -514,16 +504,16 @@ def test_only_an_urgent_capture_whose_worst_case_fits_spools_beside(
     budget: int, urgent: bool, beside: bool
 ) -> None:
     gate = CaptureGate(1, spool_budget_bytes=budget)
-    assert gate.acquire(blocking=False, spool_bytes=4) is not None
+    assert gate.acquire(timeout=0, spool_bytes=4) is not None
 
-    assert (gate.acquire(blocking=False, urgent=urgent, spool_bytes=4) is not None) is beside
+    assert (gate.acquire(timeout=0, urgent=urgent, spool_bytes=4) is not None) is beside
 
 
 def test_a_first_prompt_does_not_wait_for_a_background_capture_that_leaves_room() -> None:
     """The place beside the shared slot, with the bound the runtime gives every service."""
     config = _config()
     gate = CaptureGate(1, spool_budget_bytes=4 * config.max_archive_bytes)
-    background = gate.acquire(blocking=False, spool_bytes=2 * config.max_archive_bytes)
+    background = gate.acquire(timeout=0, spool_bytes=2 * config.max_archive_bytes)
     assert background is not None, "a stopped chat's final archive is spooling"
     spec = _spec()
     manager = _Manager(spec, running=True)
@@ -536,7 +526,7 @@ def test_a_first_prompt_does_not_wait_for_a_background_capture_that_leaves_room(
             expected_container_id=_CONTAINER_ID,
             preparation_id=_PREPARATION_ID,
             base_sha=_BASE_SHA,
-            members=(),
+            marker_payload=manager.marker,
         )
     finally:
         service.close()
@@ -561,7 +551,7 @@ def test_initial_already_exists_is_a_successful_idempotent_result() -> None:
             expected_container_id=_CONTAINER_ID,
             preparation_id=_PREPARATION_ID,
             base_sha=_BASE_SHA,
-            members=(),
+            marker_payload=manager.marker,
         )
     finally:
         service.close()
@@ -594,7 +584,7 @@ def test_initial_upload_failure_logs_safe_type_and_discards_the_spool(
                 expected_container_id=_CONTAINER_ID,
                 preparation_id=_PREPARATION_ID,
                 base_sha=_BASE_SHA,
-                members=(),
+                marker_payload=manager.marker,
             )
         assert excinfo.value.__cause__ is error
     finally:
@@ -648,7 +638,7 @@ def test_initial_conditional_conflict_has_exactly_three_total_put_attempts(
         cast("ChatSandboxManager", manager),
         namespace=_NAMESPACE,
         uploader=uploader,
-        config=config,
+        capture_slots=CaptureGate(1),
         max_upload_attempts=5,
         retry_delay_s=0,
         sleep=_no_sleep,
@@ -662,7 +652,7 @@ def test_initial_conditional_conflict_has_exactly_three_total_put_attempts(
                 expected_container_id=_CONTAINER_ID,
                 preparation_id=_PREPARATION_ID,
                 base_sha=_BASE_SHA,
-                members=(),
+                marker_payload=manager.marker,
             )
     finally:
         service.close()
@@ -699,7 +689,7 @@ def test_commit_response_loss_reuses_the_marker_without_rebuilding() -> None:
                 expected_container_id=_CONTAINER_ID,
                 preparation_id=_PREPARATION_ID,
                 base_sha=_BASE_SHA,
-                members=(),
+                marker_payload=manager.marker,
             )
         marker = manager.marker
         assert marker is not None
@@ -708,7 +698,7 @@ def test_commit_response_loss_reuses_the_marker_without_rebuilding() -> None:
             RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
             expected_container_id=_CONTAINER_ID,
             preparation_id=_PREPARATION_ID,
-            members=(),
+            marker_payload=manager.marker,
         )
     finally:
         service.close()
@@ -737,7 +727,7 @@ def test_initial_probe_is_pending_for_its_whole_head_operation_and_completes_neu
         expected_container_id=_CONTAINER_ID,
         preparation_id=_PREPARATION_ID,
         base_sha=_BASE_SHA,
-        members=(),
+        marker_payload=manager.marker,
     )
     entered = threading.Event()
     release = threading.Event()
@@ -756,7 +746,7 @@ def test_initial_probe_is_pending_for_its_whole_head_operation_and_completes_neu
                 RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
                 expected_container_id=_CONTAINER_ID,
                 preparation_id=_PREPARATION_ID,
-                members=(),
+                marker_payload=manager.marker,
             )
         )
 
@@ -798,7 +788,7 @@ def test_authoritative_initial_404_reuploads_the_exact_marked_bundle(
             RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
             expected_container_id=_CONTAINER_ID,
             preparation_id=_PREPARATION_ID,
-            members=_members(),
+            marker_payload=manager.marker,
         )
     finally:
         service.close()
@@ -843,7 +833,7 @@ def test_authoritative_initial_404_preserves_marker_and_fails_closed_on_drift(
                 RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
                 expected_container_id=_CONTAINER_ID,
                 preparation_id=_PREPARATION_ID,
-                members=(),
+                marker_payload=manager.marker,
             )
     finally:
         service.close()
@@ -877,7 +867,7 @@ def test_transient_initial_head_failure_preserves_marker_and_fails_closed() -> N
                 RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
                 expected_container_id=_CONTAINER_ID,
                 preparation_id=_PREPARATION_ID,
-                members=(),
+                marker_payload=manager.marker,
             )
         assert excinfo.value.__cause__ is denied
     finally:
@@ -916,7 +906,7 @@ def _marked_without_upload(
             expected_container_id=_CONTAINER_ID,
             preparation_id=_PREPARATION_ID,
             base_sha=_BASE_SHA,
-            members=(),
+            marker_payload=manager.marker,
         )
     assert manager.marker is not None
     return manager.marker
@@ -948,10 +938,10 @@ def test_an_urgent_initial_and_a_background_final_are_both_written_at_gzip_level
             expected_container_id=_CONTAINER_ID,
             preparation_id=_PREPARATION_ID,
             base_sha=_BASE_SHA,
-            members=(),
+            marker_payload=manager.marker,
         )
         manager.current = _inspection(spec, running=False)
-        service.queue_final(spec, manager.current, ())
+        service.queue_final(spec, manager.current)
     finally:
         service.close()
 
@@ -971,8 +961,8 @@ def test_a_rebuild_that_outgrows_the_ceiling_no_longer_matches(
 ) -> None:
     """The marked bundle fitted under the ceiling, so a rebuild over it is not that bundle."""
     ceiling = 64 * 1024
-    config = SandboxArchiveS3Config.from_policy(
-        replace(_config().policy, max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
+    config = archive_destination(
+        replace(_config(), max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
     )
     spec = _spec()
     manager = _Manager(spec, running=True)
@@ -1000,7 +990,7 @@ def test_a_rebuild_that_outgrows_the_ceiling_no_longer_matches(
                 RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
                 expected_container_id=_CONTAINER_ID,
                 preparation_id=_PREPARATION_ID,
-                members=(),
+                marker_payload=manager.marker,
             )
     finally:
         service.close()
@@ -1034,7 +1024,7 @@ def test_a_rebuild_failure_other_than_size_is_not_a_mismatch(
                 RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
                 expected_container_id=_CONTAINER_ID,
                 preparation_id=_PREPARATION_ID,
-                members=(),
+                marker_payload=manager.marker,
             )
     finally:
         service.close()
@@ -1049,8 +1039,8 @@ def test_a_capture_over_the_object_ceiling_still_fails_as_a_sandbox_error(
 ) -> None:
     """Archive failure diagnostics name the exception class, so it must not change."""
     ceiling = 64 * 1024
-    config = SandboxArchiveS3Config.from_policy(
-        replace(_config().policy, max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
+    config = archive_destination(
+        replace(_config(), max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
     )
     spec = _spec()
     manager = _Manager(spec, running=True)
@@ -1074,7 +1064,7 @@ def test_a_capture_over_the_object_ceiling_still_fails_as_a_sandbox_error(
                 expected_container_id=_CONTAINER_ID,
                 preparation_id=_PREPARATION_ID,
                 base_sha=_BASE_SHA,
-                members=(),
+                marker_payload=manager.marker,
             )
     finally:
         service.close()
@@ -1089,8 +1079,8 @@ def test_a_final_that_outgrows_the_ceiling_at_level_1_is_written_again_at_6(
 ) -> None:
     """Level 1 writes more bytes than 6, so a final that fitted at level 6 must still fit."""
     ceiling = 48 * 1024
-    config = SandboxArchiveS3Config.from_policy(
-        replace(_config().policy, max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
+    config = archive_destination(
+        replace(_config(), max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
     )
     spec = _spec()
     manager = _Manager(spec, running=False)
@@ -1120,7 +1110,7 @@ def test_a_final_that_outgrows_the_ceiling_at_level_1_is_written_again_at_6(
     monkeypatch.setattr(sandbox_archives.tempfile, "TemporaryFile", recorded_scratch)
     service.start()
     try:
-        receipt = service.queue_final(spec, manager.current, ())
+        receipt = service.queue_final(spec, manager.current)
     finally:
         service.close()
 
@@ -1139,8 +1129,8 @@ def test_a_final_that_outgrows_the_ceiling_at_level_6_too_fails_as_before(
 ) -> None:
     """Only level 6's overflow fails the final, with the class and message it always had."""
     ceiling = 64 * 1024
-    config = SandboxArchiveS3Config.from_policy(
-        replace(_config().policy, max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
+    config = archive_destination(
+        replace(_config(), max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
     )
     spec = _spec()
     manager = _Manager(spec, running=False)
@@ -1161,7 +1151,7 @@ def test_a_final_that_outgrows_the_ceiling_at_level_6_too_fails_as_before(
         with pytest.raises(
             SandboxError, match=f"exceeds the {ceiling}-byte object limit"
         ) as caught:
-            service.queue_final(spec, manager.current, ())
+            service.queue_final(spec, manager.current)
     finally:
         service.close()
 
@@ -1190,7 +1180,7 @@ def test_a_final_failure_other_than_size_is_not_retried_at_level_6(
     service.start()
     try:
         with pytest.raises(SandboxError, match="timed out"):
-            service.queue_final(spec, manager.current, ())
+            service.queue_final(spec, manager.current)
     finally:
         service.close()
 
@@ -1219,7 +1209,7 @@ def test_the_marker_format_is_unchanged_and_other_versions_are_refused(
         container_id=_CONTAINER_ID,
         preparation_id=_PREPARATION_ID,
         base_sha=_BASE_SHA,
-        policy=_config().as_policy(),
+        policy=_config(),
         bundle_size_bytes=123,
         bundle_sha256="a" * 64,
     )
@@ -1241,12 +1231,12 @@ def test_final_capture_requires_the_exact_stopped_container() -> None:
     service.start()
     try:
         with pytest.raises(SandboxError, match="exact stopped container"):
-            service.queue_final(spec, manager.current, ())
+            service.queue_final(spec, manager.current)
 
         manager.current = _inspection(spec, running=False)
         stale = replace(manager.current, container_id="container-replaced")
         with pytest.raises(SandboxError, match="identity changed"):
-            service.queue_final(spec, stale, ())
+            service.queue_final(spec, stale)
     finally:
         service.close()
 
@@ -1260,7 +1250,7 @@ def test_final_spools_and_uploads_before_the_stop_hook_returns() -> None:
     uploader = _Uploader(_config())
     service = _service(manager, uploader)
     service.start()
-    service.queue_final(spec, manager.current, _members())
+    service.queue_final(spec, manager.current)
     service.close()
 
     assert [call["path"] for call in manager.export_calls] == [
@@ -1311,45 +1301,6 @@ def test_final_spools_and_uploads_before_the_stop_hook_returns() -> None:
     assert uploader.bodies[0].closed
 
 
-@pytest.mark.parametrize("phase", ["initial", "final"])
-def test_transient_member_state_cannot_change_archive_bytes(phase: str) -> None:
-    """Sandbox Manager reconstruction must not degrade or fork a deterministic object."""
-    payloads: list[bytes] = []
-    member_sets = (
-        _members(),
-        (
-            SharedMemberManifest(
-                thread_id="thread-origin",
-                native_session_id=None,
-                context_status="new",
-                resident_slot_id=0,
-            ),
-        ),
-    )
-    for members in member_sets:
-        spec = _spec()
-        manager = _Manager(spec, running=phase == "initial")
-        uploader = _Uploader(_config())
-        service = _service(manager, uploader)
-        service.start()
-        try:
-            if phase == "initial":
-                service.capture_initial(
-                    RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
-                    expected_container_id=_CONTAINER_ID,
-                    preparation_id=_PREPARATION_ID,
-                    base_sha=_BASE_SHA,
-                    members=members,
-                )
-            else:
-                service.queue_final(spec, manager.current, members)
-        finally:
-            service.close()
-        payloads.append(uploader.calls[0]["payload"])
-
-    assert payloads[0] == payloads[1]
-
-
 def test_final_omits_an_absent_optional_platform_path() -> None:
     spec = _spec()
     manager = _Manager(spec, running=False)
@@ -1357,7 +1308,7 @@ def test_final_omits_an_absent_optional_platform_path() -> None:
     uploader = _Uploader(_config())
     service = _service(manager, uploader)
     service.start()
-    service.queue_final(spec, manager.current, ())
+    service.queue_final(spec, manager.current)
     service.close()
 
     names, manifest, _contents = _read_bundle(uploader.calls[0]["payload"])
@@ -1379,7 +1330,7 @@ def test_final_retry_rewinds_the_same_spool_before_each_attempt() -> None:
         sleep=delays.append,
     )
     service.start()
-    service.queue_final(spec, manager.current, ())
+    service.queue_final(spec, manager.current)
     service.close()
 
     assert [call["position"] for call in uploader.calls] == [0, 0]
@@ -1406,7 +1357,7 @@ def test_final_exhaustion_is_reported_and_never_counted_as_a_clean_success(
     service.start()
     try:
         with pytest.raises(SandboxError, match="final sandbox archive could not be stored") as exc:
-            service.queue_final(spec, manager.current, ())
+            service.queue_final(spec, manager.current)
         assert exc.value.__cause__ is errors[-1]
     finally:
         service.close()
@@ -1433,13 +1384,13 @@ def test_close_is_bounded_and_prevents_a_waiter_from_starting_copy() -> None:
     release = threading.Event()
     uploader = _Uploader(_config(), entered=entered, release=release)
     slot = _ContendedSlot()
-    service = _service(manager, uploader, capture_capacity=1, capture_slots=slot)
+    service = _service(manager, uploader, capture_slots=slot)
     service.start()
     failures: list[BaseException] = []
 
     def capture() -> None:
         try:
-            service.queue_final(spec, manager.current, ())
+            service.queue_final(spec, manager.current)
         except BaseException as exc:
             failures.append(exc)
 
@@ -1497,23 +1448,6 @@ def test_close_is_bounded_and_prevents_a_waiter_from_starting_copy() -> None:
     }
 
 
-def test_spool_budget_rejects_unsafe_concurrency_before_capture() -> None:
-    spec = _spec()
-    manager = _Manager(spec, running=False)
-    uploader = _Uploader(_config())
-
-    with pytest.raises(ValueError, match=r"above the .*budget"):
-        _service(
-            manager,
-            uploader,
-            capture_capacity=2,
-            spool_budget_bytes=7 * 1024 * 1024 * 1024,
-        )
-
-    assert manager.export_calls == []
-    assert uploader.calls == []
-
-
 def test_operation_deadline_expires_before_copy_when_capture_admission_consumes_budget() -> None:
     spec = _spec()
     manager = _Manager(spec, running=False)
@@ -1528,7 +1462,7 @@ def test_operation_deadline_expires_before_copy_when_capture_admission_consumes_
     service.start()
     try:
         with pytest.raises(SandboxError, match="timed out"):
-            service.queue_final(spec, manager.current, ())
+            service.queue_final(spec, manager.current)
     finally:
         service.close()
 
@@ -1566,7 +1500,7 @@ def test_final_retries_stop_before_backoff_would_cross_operation_deadline() -> N
     service.start()
     try:
         with pytest.raises(SandboxError, match="operation timed out") as excinfo:
-            service.queue_final(spec, manager.current, ())
+            service.queue_final(spec, manager.current)
     finally:
         service.close()
 
@@ -1606,7 +1540,7 @@ def _checkpoint_service(manager: _Manager, capture: _Capture) -> SandboxArchiveS
         cast("ChatSandboxManager", manager),
         namespace=_NAMESPACE,
         uploader=cast("SandboxArchiveS3Uploader", uploader),
-        config=uploader.config,
+        capture_slots=CaptureGate(1),
         operation_timeout_s=60,
         clock=_zero_clock,
         checkpoint_capture=cast("Any", capture),
@@ -1654,7 +1588,7 @@ def test_a_restored_containers_inherited_baseline_is_not_its_own() -> None:
         expected_container_id=_CONTAINER_ID,
         preparation_id=_PREPARATION_ID,
         base_sha=_BASE_SHA,
-        members=(),
+        marker_payload=manager.marker,
     )
     inherited = manager.marker
     assert inherited is not None
@@ -1667,7 +1601,7 @@ def test_a_restored_containers_inherited_baseline_is_not_its_own() -> None:
         RetainedChatBackend(manager, restored),  # type: ignore[arg-type]
         expected_container_id="container-restored",
         preparation_id=_PREPARATION_ID,
-        members=(),
+        marker_payload=manager.marker,
     )
     assert probe == {"enabled": True, "prepared": False, "stored": False}
 
@@ -1676,7 +1610,7 @@ def test_a_restored_containers_inherited_baseline_is_not_its_own() -> None:
         expected_container_id="container-restored",
         preparation_id=_PREPARATION_ID,
         base_sha=_BASE_SHA,
-        members=(),
+        marker_payload=manager.marker,
     )
     service.close()
 

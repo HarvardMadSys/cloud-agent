@@ -1,17 +1,10 @@
 """Sandbox-manager-private markers inside one exact retained container.
 
-A marker is a small root-owned file the sandbox user can neither write nor
-forge: the initial archive's receipt, the final archive's policy fence, the
-record of the installation a container's layer holds, and a new chat's
-workspace kept for its next turn. A running
-container's markers are read and written by fixed programs run as guest root
-through the exact container's exec boundary; a stopped container's final
-marker is copied through ``docker cp``. Request data is passed as argv and
-stdin, never interpolated into code.
-
-Absence is the only soft outcome. A symlink, a non-regular file, an
-unexpected owner, mode or link count, an oversized payload or an identity
-race fails closed.
+A marker is a small root-owned file the sandbox user can neither write nor forge. In a running
+container, fixed programs run as guest root read and write it, with request data only in argv and
+stdin; a stopped container's final marker is copied through ``docker cp``. Absence is the only soft
+outcome: a symlink, a non-regular file, an unexpected owner, mode or link count, an oversized payload
+or an identity race fails closed.
 """
 
 from __future__ import annotations
@@ -19,7 +12,7 @@ from __future__ import annotations
 import io
 import tarfile
 import tempfile
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.container.chat_sandbox_workspace import WorkspaceFilesMixin
@@ -34,39 +27,28 @@ if TYPE_CHECKING:
         ChatSandboxSpec,
     )
 
-#: The Sandbox Manager's private directory in a retained container: the durable
-#: receipt for the immutable pre-prompt archive, the final archive's fence and
-#: the setup marker. It is deliberately outside every agent-writable or archived
-#: root. Guest root creates this directory as 0700 and each marker as 0600; all
-#: operations validate those exact properties without following symlinks.
-#: Retained containers, and the checkpoints and installation snapshots made from
-#: them, carry their markers at this path, the only one the manager reads.
+#: The Sandbox Manager's private directory (0700) of markers (0600), outside every agent-writable
+#: or archived root. Retained containers, checkpoints and installation snapshots carry their markers
+#: at this path, the only one the manager reads.
 INITIAL_ARCHIVE_MARKER_ROOT = "/var/lib/freeinference-broker"
+#: Receipt of the immutable pre-prompt archive.
 INITIAL_ARCHIVE_MARKER_NAME = "initial-archive-v1.json"
 INITIAL_ARCHIVE_MARKER_MAX_BYTES = 4096
-#: Root-owned policy fence written before a final Docker stop. Unlike the
-#: initial receipt, a newer running lifecycle deliberately replaces this file:
-#: the retained bridge, not marker presence alone, distinguishes pending from
-#: completed final archival after a sandbox manager restart.
+#: Policy fence written before a final Docker stop. A newer running lifecycle replaces it: the
+#: retained bridge, not the marker's presence, tells pending from completed final archival.
 FINAL_ARCHIVE_MARKER_NAME = "final-archive-v1.json"
-#: The one path a stopped container's final marker is copied from, and so the
-#: only missing file an optional read of it treats as absence.
 FINAL_ARCHIVE_MARKER_PATH = f"{INITIAL_ARCHIVE_MARKER_ROOT}/{FINAL_ARCHIVE_MARKER_NAME}"
-# The canonical uploaded receipt can exceed 4 KiB at the accepted policy and
-# S3 VersionId field bounds. Keep the sandbox-manager-private record tightly bounded,
-# but leave enough room for every schema-valid marker.
+# The uploaded receipt can exceed 4 KiB at the policy's and S3 VersionId's field bounds.
 FINAL_ARCHIVE_MARKER_MAX_BYTES = 8192
+#: Which installation the container's layer holds.
 SETUP_MARKER_MAX_BYTES = 1024
-#: A new chat's workspace, prepared by a turn that ended before its prompt
-#: reached the CLI, for the chat's next turn to start from instead of cloning
-#: again (``cloud_agent_host.turn.prepared_workspace``).
+#: A new chat's workspace, prepared by a turn that ended before its prompt reached the CLI, for the
+#: next turn to start from (``cloud_agent_host.turn.prepared_workspace``).
 PREPARED_WORKSPACE_MARKER_NAME = "prepared-workspace-v1.json"
 PREPARED_WORKSPACE_MARKER_MAX_BYTES = 2048
 
-# Runs only through an exact-container, guest-root ``docker exec``.  Keeping
-# the filesystem checks in one source-controlled program makes read, publish,
-# and delete agree on the same trust boundary.  The immediate parent is also
-# checked because ``O_NOFOLLOW`` protects only the final path component.
+# Shared by every program, so read, publish and delete agree on one trust boundary. The immediate
+# parent is checked too because ``O_NOFOLLOW`` protects only the final path component.
 _PREAMBLE = r"""
 import fcntl
 import os
@@ -78,28 +60,13 @@ limit = int(limit_text)
 expected_uid = int(uid_text)
 expected_gid = int(gid_text)
 
+IDENTITY = (
+    'st_dev', 'st_ino', 'st_mode', 'st_uid', 'st_gid',
+    'st_nlink', 'st_size', 'st_mtime_ns', 'st_ctime_ns',
+)
+
 def same_identity(left, right):
-    return (
-        left.st_dev,
-        left.st_ino,
-        left.st_mode,
-        left.st_uid,
-        left.st_gid,
-        left.st_nlink,
-        left.st_size,
-        left.st_mtime_ns,
-        left.st_ctime_ns,
-    ) == (
-        right.st_dev,
-        right.st_ino,
-        right.st_mode,
-        right.st_uid,
-        right.st_gid,
-        right.st_nlink,
-        right.st_size,
-        right.st_mtime_ns,
-        right.st_ctime_ns,
-    )
+    return all(getattr(left, field) == getattr(right, field) for field in IDENTITY)
 
 def checked_parent():
     parent = os.path.dirname(root)
@@ -298,576 +265,299 @@ finally:
 _ABSENT = 44
 
 
-def require_container(
-    manager: ArchiveMarkersMixin,
-    spec: ChatSandboxSpec,
-    expected_container_id: str,
-    *,
-    running: bool,
-    before: str,
-    refusal: str,
-) -> ChatSandboxInspection:
-    """The container ``spec`` names, if it is the expected one, running or stopped as required.
+class _Marker(NamedTuple):
+    """One marker's file name, size bound and name in errors."""
 
-    A different container means the sandbox was lost, not that it is busy.
-    Unlike ``ExactContainer.require_exact``, this looks the container up by
-    name, as the marker methods always have.
-    """
-    current = manager.exact.require(spec)
-    if current.container_id != expected_container_id:
-        raise RetainedChatLost(f"chat sandbox container identity changed before {before}")
-    if current.running != running:
-        raise SandboxError(refusal)
-    return current
+    name: str
+    max_bytes: int
+    what: str
+
+    def check(self, payload: object) -> None:
+        if not isinstance(payload, bytes) or not 0 < len(payload) <= self.max_bytes:
+            raise ValueError(f"{self.what} payload has an invalid size")
 
 
-def check_payload(payload: object, max_bytes: int, what: str) -> None:
-    """Refuse a marker payload that is not bytes, or is empty or over its bound."""
-    if not isinstance(payload, bytes) or not 0 < len(payload) <= max_bytes:
-        raise ValueError(f"{what} payload has an invalid size")
-
-
-def _run(
-    manager: ArchiveMarkersMixin,
-    spec: ChatSandboxSpec,
-    program: str,
-    *,
-    name: str,
-    max_bytes: int,
-    expected_container_id: str,
-    extra_args: tuple[str, ...] = (),
-    input_bytes: bytes | None = None,
-) -> subprocess.CompletedProcess[bytes]:
-    """Run one marker program as guest root in the exact container."""
-    argv = [
-        "python3",
-        "-I",
-        "-c",
-        program,
-        INITIAL_ARCHIVE_MARKER_ROOT,
-        name,
-        str(max_bytes),
-        "0",
-        "0",
-        *extra_args,
-    ]
-    if input_bytes is None:
-        return manager.exec_capture(
-            spec,
-            argv,
-            workdir="/",
-            timeout_s=20,
-            user_uid=0,
-            user_gid=0,
-            expected_container_id=expected_container_id,
-        )
-    return manager.exec_capture(
-        spec,
-        argv,
-        workdir="/",
-        timeout_s=20,
-        input_bytes=input_bytes,
-        user_uid=0,
-        user_gid=0,
-        expected_container_id=expected_container_id,
-    )
+_INITIAL = _Marker(
+    INITIAL_ARCHIVE_MARKER_NAME, INITIAL_ARCHIVE_MARKER_MAX_BYTES, "initial archive marker"
+)
+_FINAL = _Marker(FINAL_ARCHIVE_MARKER_NAME, FINAL_ARCHIVE_MARKER_MAX_BYTES, "final archive marker")
+_SETUP = _Marker(SETUP_MARKER_NAME, SETUP_MARKER_MAX_BYTES, "environment setup marker")
+_PREPARED = _Marker(
+    PREPARED_WORKSPACE_MARKER_NAME, PREPARED_WORKSPACE_MARKER_MAX_BYTES, "prepared workspace marker"
+)
 
 
 def _stderr_tail(result: subprocess.CompletedProcess[bytes]) -> str:
     return result.stderr.decode("utf-8", "replace")[-300:]
 
 
-def read(
-    manager: ArchiveMarkersMixin,
-    spec: ChatSandboxSpec,
-    *,
-    name: str,
-    max_bytes: int,
-    what: str,
-    expected_container_id: str,
-) -> bytes | None:
-    """Read one marker from the running container, or ``None`` when it is absent."""
-    result = _run(
-        manager,
-        spec,
-        _READ_PROGRAM,
-        name=name,
-        max_bytes=max_bytes,
-        expected_container_id=expected_container_id,
-    )
-    if result.returncode == _ABSENT:
-        return None
-    if result.returncode != 0:
-        raise SandboxError(f"{what} cannot be trusted: " + _stderr_tail(result))
-    payload = result.stdout
-    if not 0 < len(payload) <= max_bytes:
-        raise SandboxError(f"{what} has an invalid size")
-    return payload
-
-
-def write(
-    manager: ArchiveMarkersMixin,
-    spec: ChatSandboxSpec,
-    payload: bytes,
-    *,
-    name: str,
-    max_bytes: int,
-    expected_container_id: str,
-    replace_existing: bool,
-) -> None:
-    """Publish one fsynced marker in the running container."""
-    result = _run(
-        manager,
-        spec,
-        _WRITE_PROGRAM,
-        name=name,
-        max_bytes=max_bytes,
-        expected_container_id=expected_container_id,
-        extra_args=("1" if replace_existing else "0",),
-        input_bytes=payload,
-    )
-    if result.returncode != 0:
-        raise SandboxError("sandbox archive marker could not be persisted: " + _stderr_tail(result))
-
-
-def clear_final(
-    manager: ArchiveMarkersMixin, spec: ChatSandboxSpec, *, expected_container_id: str
-) -> None:
-    """Remove the final marker, if any, from the exact running container."""
-    require_container(
-        manager,
-        spec,
-        expected_container_id,
-        running=True,
-        before="marker clear",
-        refusal="final archive marker can be cleared only while running",
-    )
-    result = _run(
-        manager,
-        spec,
-        _CLEAR_PROGRAM,
-        name=FINAL_ARCHIVE_MARKER_NAME,
-        max_bytes=FINAL_ARCHIVE_MARKER_MAX_BYTES,
-        expected_container_id=expected_container_id,
-    )
-    if result.returncode != 0:
-        raise SandboxError(
-            "final archive marker could not be cleared safely: " + _stderr_tail(result)
-        )
-
-
-def delete_initial(
-    manager: ArchiveMarkersMixin,
-    spec: ChatSandboxSpec,
-    expected_payload: bytes,
-    *,
-    expected_container_id: str,
-) -> None:
-    """Remove the initial marker, only if it still holds ``expected_payload``."""
-    delete_exact(
-        manager,
-        spec,
-        expected_payload,
-        name=INITIAL_ARCHIVE_MARKER_NAME,
-        max_bytes=INITIAL_ARCHIVE_MARKER_MAX_BYTES,
-        what="initial archive marker",
-        expected_container_id=expected_container_id,
-    )
-
-
-def delete_exact(
-    manager: ArchiveMarkersMixin,
-    spec: ChatSandboxSpec,
-    expected_payload: bytes,
-    *,
-    name: str,
-    max_bytes: int,
-    what: str,
-    expected_container_id: str,
-) -> None:
-    """Remove one marker, only if it still holds ``expected_payload``."""
-    check_payload(expected_payload, max_bytes, what)
-    result = _run(
-        manager,
-        spec,
-        _DELETE_PROGRAM,
-        name=name,
-        max_bytes=max_bytes,
-        expected_container_id=expected_container_id,
-        input_bytes=expected_payload,
-    )
-    if result.returncode != 0:
-        raise SandboxError(f"{what} could not be removed safely: " + _stderr_tail(result))
-
-
-def read_stopped_final(
-    manager: ArchiveMarkersMixin, spec: ChatSandboxSpec, *, expected_container_id: str
-) -> bytes:
-    """Copy the final marker out of the exact stopped container, checking its tar entry first."""
-    require_container(
-        manager,
-        spec,
-        expected_container_id,
-        running=False,
-        before="marker read",
-        refusal="final archive recovery requires the exact stopped container",
-    )
-    with tempfile.TemporaryFile(prefix="cloud-agent-final-archive-marker-") as archive:
-        manager.export_archive(
-            spec,
-            FINAL_ARCHIVE_MARKER_PATH,
-            archive,
-            max_bytes=FINAL_ARCHIVE_MARKER_MAX_BYTES + 32 * 1024,
-            expected_container_id=expected_container_id,
-        )
-        archive.seek(0)
-        try:
-            with tarfile.open(fileobj=archive, mode="r:*") as copied:
-                entries = copied.getmembers()
-                if len(entries) != 1:
-                    raise SandboxError("final archive marker copy has unexpected entries")
-                entry = entries[0]
-                if (
-                    not entry.isreg()
-                    or entry.name.rsplit("/", 1)[-1] != FINAL_ARCHIVE_MARKER_NAME
-                    or entry.uid != 0
-                    or entry.gid != 0
-                    or entry.mode & 0o7777 != 0o600
-                    or not 0 < entry.size <= FINAL_ARCHIVE_MARKER_MAX_BYTES
-                ):
-                    raise SandboxError("final archive marker cannot be trusted")
-                source = copied.extractfile(entry)
-                if source is None:
-                    raise SandboxError("final archive marker has no readable payload")
-                payload = source.read(FINAL_ARCHIVE_MARKER_MAX_BYTES + 1)
-        except (tarfile.TarError, OSError) as exc:
-            raise SandboxError("final archive marker copy is invalid") from exc
-    if len(payload) != entry.size:
-        raise SandboxError("final archive marker changed while being read")
-    return payload
-
-
-def write_stopped_final(
-    manager: ArchiveMarkersMixin,
-    spec: ChatSandboxSpec,
-    payload: bytes,
-    *,
-    expected_container_id: str,
-) -> None:
-    """Copy the final marker into the exact stopped container's layer, then read it back."""
-    check_payload(payload, FINAL_ARCHIVE_MARKER_MAX_BYTES, "final archive marker")
-    current = require_container(
-        manager,
-        spec,
-        expected_container_id,
-        running=False,
-        before="marker write",
-        refusal="stopped final archive marker requires a stopped container",
-    )
-    with tempfile.TemporaryFile(prefix="cloud-agent-final-archive-marker-write-") as archive:
-        with tarfile.open(fileobj=archive, mode="w") as payload_archive:
-            marker_root = INITIAL_ARCHIVE_MARKER_ROOT.rsplit("/", 1)[-1]
-            directory = tarfile.TarInfo(marker_root)
-            directory.type = tarfile.DIRTYPE
-            directory.mode = 0o700
-            directory.uid = 0
-            directory.gid = 0
-            directory.mtime = 0
-            payload_archive.addfile(directory)
-            entry = tarfile.TarInfo(f"{marker_root}/{FINAL_ARCHIVE_MARKER_NAME}")
-            entry.size = len(payload)
-            entry.mode = 0o600
-            entry.uid = 0
-            entry.gid = 0
-            entry.mtime = 0
-            payload_archive.addfile(entry, io.BytesIO(payload))
-        archive.seek(0)
-        result = manager.exact.run_bytes(
-            [
-                manager.backend.docker_binary,
-                "cp",
-                "-",
-                f"{current.container_id}:{INITIAL_ARCHIVE_MARKER_ROOT.rsplit('/', 1)[0]}",
-            ],
-            timeout=30,
-            stdin=archive,
-        )
-    if result.returncode != 0:
-        raise SandboxError(
-            "stopped final archive marker could not be persisted: " + _stderr_tail(result)
-        )
-    # Through the manager, so the read-back is the one its callers rely on.
-    if manager.read_final_archive_marker(spec, expected_container_id=expected_container_id) != (
-        payload
-    ):
-        raise SandboxError("stopped final archive marker failed verification")
-
-
 class ArchiveMarkersMixin(WorkspaceFilesMixin):
     """Read and write a chat container's private markers; part of ``ChatSandboxManager``."""
 
-    def read_initial_archive_marker(
+    def _require_marker_container(
+        self, spec: ChatSandboxSpec, expected_container_id: str, *, running: bool
+    ) -> ChatSandboxInspection:
+        """The container ``spec`` names, if it is the expected one, running or stopped as required.
+
+        A different container means the sandbox was lost, not that it is busy.
+        """
+        current = self.exact.require(spec)
+        if current.container_id != expected_container_id:
+            raise RetainedChatLost("chat sandbox container identity changed before marker access")
+        if current.running != running:
+            state = "running" if running else "stopped"
+            raise SandboxError(f"final archive marker requires the exact {state} container")
+        return current
+
+    def _run_marker_program(
         self,
         spec: ChatSandboxSpec,
-        *,
+        program: str,
+        marker: _Marker,
         expected_container_id: str,
-    ) -> bytes | None:
-        """Read the bounded sandbox-manager-private marker from one exact container.
-
-        Absence is the only soft outcome.  A symlink, non-regular file,
-        unexpected owner/mode/link count, oversized payload, or identity race
-        fails closed before any S3 decision can cause workspace preparation to
-        be skipped.
-        """
-        return read(
-            self,
+        *extra_args: str,
+        input_bytes: bytes | None = None,
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Run one marker program as guest root in the exact container."""
+        return self.exec_capture(
             spec,
-            name=INITIAL_ARCHIVE_MARKER_NAME,
-            max_bytes=INITIAL_ARCHIVE_MARKER_MAX_BYTES,
-            what="initial archive marker",
+            [
+                "python3",
+                "-I",
+                "-c",
+                program,
+                INITIAL_ARCHIVE_MARKER_ROOT,
+                marker.name,
+                str(marker.max_bytes),
+                "0",
+                "0",
+                *extra_args,
+            ],
+            workdir="/",
+            timeout_s=20,
+            input_bytes=input_bytes,
+            user_uid=0,
+            user_gid=0,
             expected_container_id=expected_container_id,
         )
+
+    def _read_marker(
+        self, spec: ChatSandboxSpec, marker: _Marker, expected_container_id: str
+    ) -> bytes | None:
+        """Read one marker from the running container, or ``None`` when it is absent."""
+        result = self._run_marker_program(spec, _READ_PROGRAM, marker, expected_container_id)
+        if result.returncode == _ABSENT:
+            return None
+        if result.returncode != 0:
+            raise SandboxError(f"{marker.what} cannot be trusted: " + _stderr_tail(result))
+        if not 0 < len(result.stdout) <= marker.max_bytes:
+            raise SandboxError(f"{marker.what} has an invalid size")
+        return result.stdout
+
+    def _write_marker(
+        self,
+        spec: ChatSandboxSpec,
+        marker: _Marker,
+        payload: bytes,
+        expected_container_id: str,
+        *,
+        replace_existing: bool,
+    ) -> None:
+        """Publish one fsynced marker in the running container."""
+        marker.check(payload)
+        result = self._run_marker_program(
+            spec,
+            _WRITE_PROGRAM,
+            marker,
+            expected_container_id,
+            "1" if replace_existing else "0",
+            input_bytes=payload,
+        )
+        if result.returncode != 0:
+            raise SandboxError(f"{marker.what} could not be persisted: " + _stderr_tail(result))
+
+    def _delete_marker(
+        self,
+        spec: ChatSandboxSpec,
+        marker: _Marker,
+        expected_payload: bytes,
+        expected_container_id: str,
+    ) -> None:
+        """Remove one marker, only if it still holds ``expected_payload``."""
+        marker.check(expected_payload)
+        result = self._run_marker_program(
+            spec, _DELETE_PROGRAM, marker, expected_container_id, input_bytes=expected_payload
+        )
+        if result.returncode != 0:
+            raise SandboxError(
+                f"{marker.what} could not be removed safely: " + _stderr_tail(result)
+            )
+
+    def read_initial_archive_marker(
+        self, spec: ChatSandboxSpec, *, expected_container_id: str
+    ) -> bytes | None:
+        """Read the initial archive's receipt."""
+        return self._read_marker(spec, _INITIAL, expected_container_id)
 
     def write_initial_archive_marker(
-        self,
-        spec: ChatSandboxSpec,
-        payload: bytes,
-        *,
-        expected_container_id: str,
+        self, spec: ChatSandboxSpec, payload: bytes, *, expected_container_id: str
     ) -> None:
-        """Atomically publish and fsync one exact immutable marker.
+        """Publish the initial archive's receipt, never over a different one.
 
-        An identical existing marker is idempotent.  A different marker is
-        never overwritten: it may describe an initial object whose commit
-        response was lost, so replacing it would destroy the only safe retry
+        That one may describe an object whose commit response was lost: it is the only safe retry
         proof.
         """
-        check_payload(payload, INITIAL_ARCHIVE_MARKER_MAX_BYTES, "initial archive marker")
-        write(
-            self,
-            spec,
-            payload,
-            name=INITIAL_ARCHIVE_MARKER_NAME,
-            max_bytes=INITIAL_ARCHIVE_MARKER_MAX_BYTES,
-            expected_container_id=expected_container_id,
-            replace_existing=False,
-        )
+        self._write_marker(spec, _INITIAL, payload, expected_container_id, replace_existing=False)
+
+    def delete_initial_archive_marker(
+        self, spec: ChatSandboxSpec, expected_payload: bytes, *, expected_container_id: str
+    ) -> None:
+        """Remove the initial archive's receipt, only if it is still the one read."""
+        self._delete_marker(spec, _INITIAL, expected_payload, expected_container_id)
 
     def read_environment_setup_marker(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
+        self, spec: ChatSandboxSpec, *, expected_container_id: str
     ) -> bytes | None:
-        """Read the root-only "installation done" marker, which travels with the layer.
-
-        It sits beside the archive markers, so the sandbox user can neither
-        write nor forge it, and a checkpoint or snapshot carries it along.
-        """
-        return read(
-            self,
-            spec,
-            name=SETUP_MARKER_NAME,
-            max_bytes=SETUP_MARKER_MAX_BYTES,
-            what="environment setup marker",
-            expected_container_id=expected_container_id,
-        )
+        """Read the "installation done" marker, which checkpoints and snapshots carry along."""
+        return self._read_marker(spec, _SETUP, expected_container_id)
 
     def write_environment_setup_marker(
-        self,
-        spec: ChatSandboxSpec,
-        payload: bytes,
-        *,
-        expected_container_id: str,
+        self, spec: ChatSandboxSpec, payload: bytes, *, expected_container_id: str
     ) -> None:
-        """Record, root-only, which installation this container's layer holds."""
-        check_payload(payload, SETUP_MARKER_MAX_BYTES, "environment setup marker")
-        write(
-            self,
-            spec,
-            payload,
-            name=SETUP_MARKER_NAME,
-            max_bytes=SETUP_MARKER_MAX_BYTES,
-            expected_container_id=expected_container_id,
-            replace_existing=True,
-        )
+        """Record which installation this container's layer holds."""
+        self._write_marker(spec, _SETUP, payload, expected_container_id, replace_existing=True)
 
     def read_prepared_workspace_marker(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
+        self, spec: ChatSandboxSpec, *, expected_container_id: str
     ) -> bytes | None:
-        """Read the root-only record of a new chat's workspace kept for its next turn."""
-        return read(
-            self,
-            spec,
-            name=PREPARED_WORKSPACE_MARKER_NAME,
-            max_bytes=PREPARED_WORKSPACE_MARKER_MAX_BYTES,
-            what="prepared workspace marker",
-            expected_container_id=expected_container_id,
-        )
+        """Read the record of a new chat's workspace kept for its next turn."""
+        return self._read_marker(spec, _PREPARED, expected_container_id)
 
     def write_prepared_workspace_marker(
-        self,
-        spec: ChatSandboxSpec,
-        payload: bytes,
-        *,
-        expected_container_id: str,
+        self, spec: ChatSandboxSpec, payload: bytes, *, expected_container_id: str
     ) -> None:
-        """Record, root-only, the prepared workspace a turn leaves for the chat's next one."""
-        check_payload(payload, PREPARED_WORKSPACE_MARKER_MAX_BYTES, "prepared workspace marker")
-        write(
-            self,
-            spec,
-            payload,
-            name=PREPARED_WORKSPACE_MARKER_NAME,
-            max_bytes=PREPARED_WORKSPACE_MARKER_MAX_BYTES,
-            expected_container_id=expected_container_id,
-            replace_existing=True,
-        )
+        """Record the prepared workspace a turn leaves for the chat's next one."""
+        self._write_marker(spec, _PREPARED, payload, expected_container_id, replace_existing=True)
 
     def delete_prepared_workspace_marker(
-        self,
-        spec: ChatSandboxSpec,
-        expected_payload: bytes,
-        *,
-        expected_container_id: str,
+        self, spec: ChatSandboxSpec, expected_payload: bytes, *, expected_container_id: str
     ) -> None:
         """Remove the prepared workspace record, only if it is still the one read."""
-        delete_exact(
-            self,
-            spec,
-            expected_payload,
-            name=PREPARED_WORKSPACE_MARKER_NAME,
-            max_bytes=PREPARED_WORKSPACE_MARKER_MAX_BYTES,
-            what="prepared workspace marker",
-            expected_container_id=expected_container_id,
-        )
+        self._delete_marker(spec, _PREPARED, expected_payload, expected_container_id)
 
     def write_final_archive_marker(
-        self,
-        spec: ChatSandboxSpec,
-        payload: bytes,
-        *,
-        expected_container_id: str,
+        self, spec: ChatSandboxSpec, payload: bytes, *, expected_container_id: str
     ) -> None:
-        """Atomically fence a pending final archive to one immutable policy.
+        """Fence a running container's pending final archive to one immutable policy.
 
-        A marker from a completed prior stop may remain in the writable layer.
-        The caller invokes this only while the exact container is running and
-        before its next stop, so replacing that stale marker is both necessary
-        and safe. The owned bridge remains the durable pending/completed bit.
+        Replaces the marker a completed earlier stop may have left in the writable layer.
         """
-        check_payload(payload, FINAL_ARCHIVE_MARKER_MAX_BYTES, "final archive marker")
-        require_container(
-            self,
-            spec,
-            expected_container_id,
-            running=True,
-            before="archive marker",
-            refusal="final archive marker requires the exact running container",
-        )
-        write(
-            self,
-            spec,
-            payload,
-            name=FINAL_ARCHIVE_MARKER_NAME,
-            max_bytes=FINAL_ARCHIVE_MARKER_MAX_BYTES,
-            expected_container_id=expected_container_id,
-            replace_existing=True,
-        )
+        _FINAL.check(payload)
+        self._require_marker_container(spec, expected_container_id, running=True)
+        self._write_marker(spec, _FINAL, payload, expected_container_id, replace_existing=True)
 
     def read_running_final_archive_marker(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
+        self, spec: ChatSandboxSpec, *, expected_container_id: str
     ) -> bytes | None:
-        """Read a trusted final marker before replacing it on a running stop."""
-        require_container(
-            self,
-            spec,
-            expected_container_id,
-            running=True,
-            before="marker read",
-            refusal="running final archive marker requires a running container",
-        )
-        return read(
-            self,
-            spec,
-            name=FINAL_ARCHIVE_MARKER_NAME,
-            max_bytes=FINAL_ARCHIVE_MARKER_MAX_BYTES,
-            what="running final archive marker",
-            expected_container_id=expected_container_id,
-        )
+        """Read a running container's final marker."""
+        self._require_marker_container(spec, expected_container_id, running=True)
+        return self._read_marker(spec, _FINAL, expected_container_id)
+
+    def clear_final_archive_marker(
+        self, spec: ChatSandboxSpec, *, expected_container_id: str
+    ) -> None:
+        """Remove the final marker, if any, from a running container."""
+        self._require_marker_container(spec, expected_container_id, running=True)
+        result = self._run_marker_program(spec, _CLEAR_PROGRAM, _FINAL, expected_container_id)
+        if result.returncode != 0:
+            raise SandboxError(
+                "final archive marker could not be cleared safely: " + _stderr_tail(result)
+            )
 
     def read_final_archive_marker(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
+        self, spec: ChatSandboxSpec, *, expected_container_id: str
     ) -> bytes:
-        """Read and validate the root-owned marker from a stopped container.
-
-        ``docker cp`` works without starting the retained container. Its tar
-        metadata is checked before reading bytes; nothing is extracted onto the
-        host filesystem and the exact immutable container id fences the copy.
-        Absence or any malformed ownership/mode/type fails closed.
-        """
-        return read_stopped_final(self, spec, expected_container_id=expected_container_id)
-
-    def read_stopped_final_archive_marker_optional(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> bytes | None:
-        """Read a stopped marker, softening only an explicit fixed-path absence."""
-        try:
-            return self.read_final_archive_marker(
+        """Copy the final marker out of a stopped container, checking its tar entry first."""
+        self._require_marker_container(spec, expected_container_id, running=False)
+        with tempfile.TemporaryFile(prefix="cloud-agent-final-archive-marker-") as archive:
+            self.export_archive(
                 spec,
+                FINAL_ARCHIVE_MARKER_PATH,
+                archive,
+                max_bytes=FINAL_ARCHIVE_MARKER_MAX_BYTES + 32 * 1024,
                 expected_container_id=expected_container_id,
             )
+            archive.seek(0)
+            try:
+                with tarfile.open(fileobj=archive, mode="r:*") as copied:
+                    entries = copied.getmembers()
+                    if len(entries) != 1:
+                        raise SandboxError("final archive marker copy has unexpected entries")
+                    entry = entries[0]
+                    if (
+                        not entry.isreg()
+                        or entry.name.rsplit("/", 1)[-1] != FINAL_ARCHIVE_MARKER_NAME
+                        or entry.uid != 0
+                        or entry.gid != 0
+                        or entry.mode & 0o7777 != 0o600
+                        or not 0 < entry.size <= FINAL_ARCHIVE_MARKER_MAX_BYTES
+                    ):
+                        raise SandboxError("final archive marker cannot be trusted")
+                    source = copied.extractfile(entry)
+                    if source is None:
+                        raise SandboxError("final archive marker has no readable payload")
+                    payload = source.read(FINAL_ARCHIVE_MARKER_MAX_BYTES + 1)
+            except (tarfile.TarError, OSError) as exc:
+                raise SandboxError("final archive marker copy is invalid") from exc
+        if len(payload) != entry.size:
+            raise SandboxError("final archive marker changed while being read")
+        return payload
+
+    def read_stopped_final_archive_marker_optional(
+        self, spec: ChatSandboxSpec, *, expected_container_id: str
+    ) -> bytes | None:
+        """Read a stopped container's final marker, or ``None`` when Docker finds no such file."""
+        try:
+            return self.read_final_archive_marker(spec, expected_container_id=expected_container_id)
         except FileNotFoundError as exc:
-            # export_archive normalizes only Docker's exact missing source
-            # for the inspected container. Host-side missing files and other
-            # Docker failures must still prevent activation.
+            # export_archive raises exactly this for the missing source path; a file missing on the
+            # host is another failure, and must still prevent activation.
             if exc.args != (FINAL_ARCHIVE_MARKER_PATH,):
                 raise
             return None
 
     def write_stopped_final_archive_marker(
-        self,
-        spec: ChatSandboxSpec,
-        payload: bytes,
-        *,
-        expected_container_id: str,
+        self, spec: ChatSandboxSpec, payload: bytes, *, expected_container_id: str
     ) -> None:
-        """Replace the trusted marker in one exact stopped writable layer.
+        """Copy the final marker into a stopped container's layer, then read it back.
 
-        This is used only to publish the post-upload receipt or to arm a
-        possible start fail-stop. A partial Docker copy leaves an invalid
-        marker and therefore fails closed; the read-back must exactly match
-        before the caller can release the retained bridge.
+        A partial copy leaves an invalid marker and so fails closed.
         """
-        write_stopped_final(self, spec, payload, expected_container_id=expected_container_id)
-
-    def clear_final_archive_marker(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        expected_container_id: str,
-    ) -> None:
-        """Remove any trusted stale completion marker while the container runs."""
-        clear_final(self, spec, expected_container_id=expected_container_id)
-
-    def delete_initial_archive_marker(
-        self,
-        spec: ChatSandboxSpec,
-        expected_payload: bytes,
-        *,
-        expected_container_id: str,
-    ) -> None:
-        """Atomically unlink and fsync only the marker the caller read."""
-        delete_initial(self, spec, expected_payload, expected_container_id=expected_container_id)
+        _FINAL.check(payload)
+        current = self._require_marker_container(spec, expected_container_id, running=False)
+        parent, _, directory_name = INITIAL_ARCHIVE_MARKER_ROOT.rpartition("/")
+        with tempfile.TemporaryFile(prefix="cloud-agent-final-archive-marker-write-") as archive:
+            with tarfile.open(fileobj=archive, mode="w") as payload_archive:
+                # TarInfo's defaults are uid, gid and mtime 0.
+                directory = tarfile.TarInfo(directory_name)
+                directory.type = tarfile.DIRTYPE
+                directory.mode = 0o700
+                payload_archive.addfile(directory)
+                entry = tarfile.TarInfo(f"{directory_name}/{FINAL_ARCHIVE_MARKER_NAME}")
+                entry.size = len(payload)
+                entry.mode = 0o600
+                payload_archive.addfile(entry, io.BytesIO(payload))
+            archive.seek(0)
+            result = self.exact.run_bytes(
+                [self.backend.docker_binary, "cp", "-", f"{current.container_id}:{parent}"],
+                timeout=30,
+                stdin=archive,
+            )
+        if result.returncode != 0:
+            raise SandboxError(
+                "stopped final archive marker could not be persisted: " + _stderr_tail(result)
+            )
+        if payload != self.read_final_archive_marker(
+            spec, expected_container_id=expected_container_id
+        ):
+            raise SandboxError("stopped final archive marker failed verification")

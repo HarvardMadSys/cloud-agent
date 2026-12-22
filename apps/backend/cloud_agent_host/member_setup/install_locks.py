@@ -1,11 +1,7 @@
 """One lock per container for installing helpers and runtimes into it.
 
-Two installs into one container must never interleave, and an install into one
-container need not wait for any other: a runtime copy into one chat can take
-minutes, and every turn's admission and end take the same lock for the reaper
-probe. A container is the same container whichever manager installs into it,
-so the locks are kept per process, by container name, and only while someone
-holds or waits on one.
+Two installs into one container must never interleave; one that takes minutes must
+not hold up another container's turns.
 """
 
 from __future__ import annotations

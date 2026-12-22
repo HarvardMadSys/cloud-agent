@@ -1,12 +1,4 @@
-"""The sandbox manager's side of sandbox incidents: reading journals, and confirming rows.
-
-``sandbox_incidents_for`` builds the observer with a reader that runs the
-journal drain in a running group's container, as root in the ``agent`` group:
-the journals are group-readable, and root needs no capability for that.
-``install_incident_routes`` adds the one route the runner calls, after a
-heartbeat answer confirmed what its beat carried: the sandbox manager forgets
-those rows (``cloud_agent_host.service.incident_relay``).
-"""
+"""The sandbox manager's side of sandbox incidents: reading journals, and confirming rows."""
 
 from __future__ import annotations
 
@@ -28,16 +20,17 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
 
-#: One drain is a short read of a few small files.
 DRAIN_TIMEOUT_S = 15
 ROOT_UID = 0
-MAX_CONFIRMED = 4096
 
 
 def sandbox_incidents_for(
     supervisor: Callable[[], Any], manager: ChatSandboxManager | None
 ) -> SandboxIncidents:
-    """The observer, reading journals through ``manager`` in groups ``supervisor`` runs."""
+    """The observer, reading journals through ``manager`` in groups ``supervisor`` runs.
+
+    As root in the ``agent`` group: the journals are group-readable.
+    """
 
     def read_journals(sandbox_id: str, request: bytes) -> bytes | None:
         owner = supervisor()
@@ -68,21 +61,9 @@ def install_incident_routes(
 ) -> None:
     """Add ``POST /sandbox-incidents/confirm``: forget rows the control plane stored."""
 
-    @app.post("/sandbox-incidents/confirm")
+    @app.post("/sandbox-incidents/confirm", dependencies=[Depends(authenticate)])
     def confirm_incidents(
-        body: dict[str, Any] = Body(...),
-        _: None = Depends(authenticate),
-    ) -> dict[str, int]:
-        confirmed = body.get("confirmed")
-        if not isinstance(confirmed, dict):
-            return {"confirmed": 0}
-        rows = {
-            str(sandbox_id): [str(item) for item in ids[:MAX_CONFIRMED]]
-            for sandbox_id, ids in list(confirmed.items())[:MAX_CONFIRMED]
-            if isinstance(ids, list)
-        }
-        incidents.confirm(rows)
-        return {"confirmed": sum(len(ids) for ids in rows.values())}
-
-
-__all__ = ["install_incident_routes", "sandbox_incidents_for"]
+        confirmed: dict[str, list[str]] = Body(..., embed=True),
+    ) -> dict[str, bool]:
+        incidents.confirm(confirmed)
+        return {"confirmed": True}

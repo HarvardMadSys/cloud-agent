@@ -1,11 +1,7 @@
 """Run a repository setup script inside its retained chat container.
 
-Setup runs on the group's own network, the same guarded bridge the Agent CLI
-uses afterwards, so installs reach public registries exactly as the agent
-would. Dependencies and other filesystem changes land directly in the same
-Docker writable layer that the live Agent CLI will use. There is no host
-worktree, portable setup archive, or second throwaway container to restore
-into.
+Setup runs on the group's own network, and its filesystem changes land directly in the
+container layer the live Agent CLI will use.
 """
 
 from __future__ import annotations
@@ -24,21 +20,12 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-#: How often the loop looks for a stop, its deadline and an environment
-#: script's receipt while no output arrives. A guest wait reports a receipt
-#: within 50 ms, and looking as often keeps the host's share of the delay as
-#: short.
+#: How often the loop looks for a stop, its deadline and a script's receipt.
 CHECK_INTERVAL_S = 0.05
-#: An environment script's receipt counts the bytes it wrote, and its helper
-#: forwards all of them before writing it, so when a start succeeds they are
-#: at most still crossing the exec, which takes tens of milliseconds. Their
-#: arrival is waited for this long, time spent consuming them aside, so a slow
-#: progress report cannot cut it short; then the service gets the stream.
+#: How long to wait for the bytes a start's receipt counts, which are at most still crossing the
+#: exec, before the service gets the stream. Time spent consuming them does not count.
 SCRIPT_OUTPUT_WAIT_S = 1.0
-#: How long the rest of a killed phase's stream may take to reach its end,
-#: time spent consuming it aside, and never past the deadline. All the script
-#: wrote was already in the stream, and nothing writes once the phase is
-#: reaped, so the end comes at once.
+#: How long the rest of a killed phase's stream may take to reach its end.
 REST_OUTPUT_S = 5.0
 
 
@@ -71,9 +58,6 @@ def _drain_service(output: OutputPump[bytes]) -> None:
                 continue
             if chunk is None:
                 break
-            # Service output belongs to the running service, not the
-            # completed start step. Keep draining its pipe without
-            # mutating or persisting the foreground receipt.
     finally:
         output.close()
 
@@ -81,11 +65,8 @@ def _drain_service(output: OutputPump[bytes]) -> None:
 class _Output:
     """One script's output: counted as read, then decoded, masked, kept and reported.
 
-    What the decoder and the redactor hold back, a character cut short or text
-    that may begin a secret, is shown only once the stream has ended. A stream
-    handed to a service, or not read to its end, goes on past what was read,
-    and what followed could complete it: shown on its own, a held-back start
-    of a secret would be unmasked, and so would one a cut character closed off.
+    What the decoder and the redactor hold back is shown only once the stream has ended: on
+    its own, a held-back start of a secret would be unmasked.
     """
 
     def __init__(
@@ -100,7 +81,6 @@ class _Output:
         self.tail = tail
         self.on_output = on_output
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
-        #: Raw bytes consumed, before decoding and masking change their size.
         self.read = 0
         self.ended = False
         self.finished = False
@@ -146,11 +126,7 @@ class _Output:
             self.consume(data)
 
     def read_to(self, count: int, stopped: Callable[[], bool], deadline: float) -> None:
-        """Consume the stream up to its ``count``-th byte, the end of the script's output.
-
-        It stops sooner when the stream ends, or when the wait for those bytes,
-        the deadline or a stop comes first.
-        """
+        """Consume the stream up to its ``count``-th byte, or until its wait, deadline or stop."""
         waited = 0.0
         while self.read < count and not self.ended:
             if waited >= SCRIPT_OUTPUT_WAIT_S or stopped() or time.monotonic() >= deadline:
@@ -174,11 +150,7 @@ class _Output:
         self.handed_over = True
 
     def abandon(self, process: Any) -> None:
-        """Stop a script that nothing holds to its limit or a stop any more.
-
-        One already reaped has ended, and so has one whose stream did; what a
-        start left running keeps running.
-        """
+        """Stop a script that nothing holds to its limit or a stop any more."""
         if not (self.reaped or self.handed_over or self.ended):
             self.pump.close(drain=True)
             process.abandon()
@@ -195,12 +167,8 @@ def _hand_over(
 ) -> None:
     """Split a finished environment script's output from what follows it.
 
-    Any phase but a successful start is reaped at once: all the script wrote
-    is already in the stream, which the reap only ends. A started service
-    keeps the stream once the host has read the bytes the receipt counts, or
-    when their wait, the deadline or a stop comes first; a process that
-    counts nothing hands its stream over at once. Nothing held back is shown
-    then, not even a character the count cut: the stream goes on.
+    Any phase but a successful start is reaped at once. A started service keeps the stream once
+    the host has read the bytes the receipt counts.
     """
     if code != 0 or not start:
         process.kill()
@@ -212,8 +180,6 @@ def _hand_over(
         if count is not None:
             output.read_to(count, stopped, deadline)
     finally:
-        # The service's pipe keeps flowing, whatever reporting did, unless the
-        # stream has ended and is finished like any other.
         if not output.ended:
             output.hand_over()
 
@@ -234,18 +200,8 @@ def run_setup(
 ) -> SetupResult:
     """Run one bounded setup command in the retained container.
 
-    Output is retained only as a bounded diagnostic tail; the durable result is
-    already in the container layer.
-
-    ``stop`` is polled while the script runs. Once it answers true -- the
-    owner pressed Stop, or the attempt's lease is gone -- the script is killed
-    rather than left to run out its timeout for a turn that will not use it.
-    Setting ``cancel``, which revokes an environment's preparation, does the
-    same, and either reads as stopped rather than as out of time.
-
-    An environment script's end is read from its receipt, which counts the
-    bytes the script wrote: those are its output, and what follows them is a
-    service's.
+    ``stop`` is polled while the script runs; it or ``cancel`` kills the script, which reads as
+    stopped rather than as out of time.
     """
     if not script.strip():
         return SetupResult(ran=False)
@@ -303,9 +259,7 @@ def run_setup(
 
     output.finish()
     exit_code = process.wait()
-    # A successful start's services keep running; any other environment phase
-    # is reaped, unless that was done when its receipt came, and a plain
-    # setup's leftovers only when asked.
+    # A successful start's services keep running; a plain setup's leftovers go only when asked.
     reap = (phase != "start" or exit_code != 0) if environment else cleanup_background
     if reap and not output.reaped:
         process.kill()
@@ -313,6 +267,3 @@ def run_setup(
     if exit_code != 0:
         return SetupResult(ran=True, exit_code=exit_code, detail=tail.text()[-500:])
     return SetupResult(ran=True, detail="setup completed")
-
-
-__all__ = ["SetupResult", "run_setup"]

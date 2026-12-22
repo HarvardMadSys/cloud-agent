@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from tests.support.sandbox_manager_stand_ins import SharedSupervisor
-from tests.unit.test_agent_sandbox_manager import _identity
+from tests.support.sandbox_manager_stand_ins import SharedSupervisor, deliver_archive_policy
+from tests.unit.test_agent_sandbox_manager import _ArchiveController, _identity
 from tests.unit.test_sandbox_archives import (
     _BASE_SHA,
     _CONTAINER_ID,
@@ -32,6 +32,7 @@ from cloud_agent_host.archive import (
 )
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.archive.sandbox_archives import SandboxArchiveService
+from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.archive.sandbox_initial_uploads import (
     InitialUploadSpool,
     InitialUploadWorker,
@@ -40,18 +41,16 @@ from cloud_agent_host.archive.sandbox_initial_uploads import (
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.sandbox_manager import create_app
-from cloud_agent_host.supervisor.group_archive_policy import ServiceArchivePolicy
+from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_shared.errors import SandboxError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from cloud_agent_host.archive.sandbox_archive_s3 import (
-        SandboxArchiveS3Config,
-        SandboxArchiveS3Uploader,
-    )
+    from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveS3Uploader
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
+    from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 _WAIT_S = 5.0
 
@@ -63,7 +62,7 @@ def _service(
         cast("ChatSandboxManager", manager),
         namespace=_NAMESPACE,
         uploader=cast("SandboxArchiveS3Uploader", uploader),
-        config=uploader.config,
+        capture_slots=CaptureGate(1),
         retry_delay_s=0,
         sleep=_no_sleep,
         clock=_zero_clock,
@@ -85,8 +84,7 @@ def _capture(service: SandboxArchiveService, manager: _Manager, **kwargs: Any) -
         expected_container_id=_CONTAINER_ID,
         preparation_id=_PREPARATION_ID,
         base_sha=_BASE_SHA,
-        members=(),
-        **kwargs,
+        **{"marker_payload": manager.marker, **kwargs},
     )
 
 
@@ -95,7 +93,7 @@ def _probe(service: SandboxArchiveService, manager: _Manager) -> dict[str, Any]:
         RetainedChatBackend(manager, _spec()),  # type: ignore[arg-type]
         expected_container_id=_CONTAINER_ID,
         preparation_id=_PREPARATION_ID,
-        members=(),
+        marker_payload=manager.marker,
     )
 
 
@@ -126,7 +124,7 @@ def test_a_deferred_capture_returns_once_its_bundle_is_durable_and_marked(tmp_pa
 
     manager.write_initial_archive_marker = observed  # type: ignore[method-assign]
 
-    receipt = _capture(service, manager, defer_upload=True)
+    receipt = _capture(service, manager)
 
     # A marker never names bytes this host could still lose: it is written once the
     # hand-off is published (bundle and marker on disk), before it is committed.
@@ -181,14 +179,14 @@ def test_a_failed_marker_write_drops_the_hand_off(tmp_path) -> None:
 
     manager.write_initial_archive_marker = lost  # type: ignore[method-assign]
     with pytest.raises(SandboxError, match="marker write timed out"):
-        _capture(service, manager, defer_upload=True)
+        _capture(service, manager)
 
     assert list(tmp_path.iterdir()) == []
     assert uploader.calls == []
     assert service.status()["phases"]["initial"] == {"pending": 0, "uploaded": 0, "failed": 1}
     # The room it reserved is free again.
     manager.write_initial_archive_marker = _Manager.write_initial_archive_marker.__get__(manager)
-    assert _capture(service, manager, defer_upload=True)["upload"] == "pending"
+    assert _capture(service, manager)["upload"] == "pending"
     service.close()
 
 
@@ -198,7 +196,7 @@ def test_a_probe_after_the_prompt_ran_uploads_the_hand_off_not_the_workspace(tmp
     uploader = _Uploader(_config(), exists_outcomes=[False])
     spool = _spool(tmp_path)
     service = _service(manager, uploader, spool)
-    _capture(service, manager, defer_upload=True)
+    _capture(service, manager)
     [entry] = spool.entries()
     bundle = _bundle(entry)
     manager.payloads["/workspace"] = b"the agent edited the workspace"
@@ -227,7 +225,7 @@ def test_a_hand_off_that_lost_its_bytes_is_dropped_and_the_probe_rebuilds(tmp_pa
     uploader = _Uploader(_config(), exists_outcomes=[False])
     spool = _spool(tmp_path)
     service = _service(manager, uploader, spool)
-    _capture(service, manager, defer_upload=True)
+    _capture(service, manager)
     [entry] = spool.entries()
     bundle = _bundle(entry)
     (entry.directory / "bundle.tar.gz").write_bytes(bundle[:-1])
@@ -249,7 +247,7 @@ def test_a_probe_that_waited_out_the_background_upload_asks_s3_again(tmp_path) -
     uploader = _Uploader(_config(), exists_outcomes=[False, True])
     spool = _spool(tmp_path)
     service = _service(manager, uploader, spool)
-    _capture(service, manager, defer_upload=True)
+    _capture(service, manager)
     [entry] = spool.entries()
     manager.payloads["/workspace"] = b"the agent edited the workspace"
     claim = spool.claim
@@ -293,7 +291,7 @@ def test_the_worker_cannot_take_an_entry_before_its_commit_is_durable(
         sync(directory)
 
     monkeypatch.setattr(uploads_mod, "_sync_directory", worker_races_the_commit)
-    receipt = _capture(service, manager, defer_upload=True)
+    receipt = _capture(service, manager)
     [racer] = racers
     racer.join(_WAIT_S)
 
@@ -311,7 +309,7 @@ def test_without_room_in_the_spool_the_capture_stores_before_returning(tmp_path)
     spool = _spool(tmp_path, budget_bytes=1024)
     service = _service(manager, uploader, spool)
 
-    receipt = _capture(service, manager, defer_upload=True)
+    receipt = _capture(service, manager)
 
     assert receipt["stored"] is True
     assert "upload" not in receipt
@@ -333,7 +331,7 @@ def test_a_marker_the_caller_read_is_not_read_again(tmp_path) -> None:
         return read(*args, **kwargs)
 
     manager.read_initial_archive_marker = counted  # type: ignore[method-assign]
-    _capture(service, manager, marker_payload=None, defer_upload=True)
+    _capture(service, manager, marker_payload=None)
     assert reads == []
     _capture_marker = manager.marker
     # A probe handed the marker reads it no more than the capture did.
@@ -342,7 +340,6 @@ def test_a_marker_the_caller_read_is_not_read_again(tmp_path) -> None:
         RetainedChatBackend(manager, _spec()),  # type: ignore[arg-type]
         expected_container_id=_CONTAINER_ID,
         preparation_id=_PREPARATION_ID,
-        members=(),
         marker_payload=_capture_marker,
     )
     assert reads == []
@@ -353,7 +350,7 @@ def test_start_keeps_committed_hand_offs_and_drops_the_rest(tmp_path) -> None:
     manager = _Manager(_spec(), running=True)
     spool = _spool(tmp_path)
     service = _service(manager, _Uploader(_config()), spool)
-    _capture(service, manager, defer_upload=True)
+    _capture(service, manager)
     service.close()
     [committed] = spool.entries()
     # A capture cut off between publishing and committing, and one mid-write.
@@ -397,7 +394,7 @@ def _committed_entry(tmp_path: Path) -> InitialUploadSpool:
     manager = _Manager(_spec(), running=True)
     spool = _spool(tmp_path)
     service = _service(manager, _Uploader(_config()), spool)
-    _capture(service, manager, defer_upload=True)
+    _capture(service, manager)
     service.close()
     return spool
 
@@ -447,7 +444,7 @@ def test_the_worker_waits_for_a_policy_without_counting_failures(tmp_path, caplo
 def _fake_s3(monkeypatch) -> list[_Uploader]:
     uploaders: list[_Uploader] = []
 
-    def uploader(config: SandboxArchiveS3Config, **_kwargs: Any) -> _Uploader:
+    def uploader(config: SandboxArchivePolicy, **_kwargs: Any) -> _Uploader:
         made = _Uploader(config)
         uploaders.append(made)
         return made
@@ -457,7 +454,7 @@ def _fake_s3(monkeypatch) -> list[_Uploader]:
 
 
 def _policy() -> dict[str, Any]:
-    return {**_config().as_policy().as_dict(), "revision": 1}
+    return {**_config().as_dict(), "revision": 1}
 
 
 def _controller(manager: _Manager, state_dir: Path) -> SandboxArchiveController:
@@ -474,8 +471,6 @@ def _controller_capture(controller: SandboxArchiveController, manager: _Manager)
         expected_container_id=_CONTAINER_ID,
         preparation_id=_PREPARATION_ID,
         base_sha=_BASE_SHA,
-        members=(),
-        defer_upload=True,
     )
 
 
@@ -569,32 +564,15 @@ def test_a_closed_worker_never_starts_and_closes_again_quietly(tmp_path) -> None
     assert len(spool.entries()) == 1
 
 
-class _RecordingArchive:
-    """An archive boundary that records how the route asked for the capture."""
-
-    def __init__(self) -> None:
-        self.captures: list[dict[str, Any]] = []
-
-    def start(self) -> None:
-        return
-
-    def close(self) -> None:
-        return
-
-    def queue_final(self, *_args: Any, **_kwargs: Any) -> None:
-        return
-
-    def capture_initial(self, _backend: Any, **kwargs: Any) -> dict[str, object]:
-        self.captures.append(kwargs)
+class _DeferringArchive(_ArchiveController):
+    def capture_initial(self, _backend: Any, **_kwargs: Any) -> dict[str, object]:
         return {"enabled": True, "stored": False, "upload": "pending"}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("asked", "deferred"), [({"defer_upload": True}, True), ({}, False)])
-async def test_the_route_defers_only_when_the_runner_asks(asked, deferred) -> None:
-    """An older runner omits the field and keeps waiting for the upload."""
-    archive = _RecordingArchive()
-    supervisor = SharedSupervisor(archive_policy=ServiceArchivePolicy(archive))  # type: ignore[arg-type]
+async def test_the_route_answers_a_pending_upload() -> None:
+    archive = _DeferringArchive([])
+    supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
 
     def capture_initial_archive(_thread_id, _token, *, capture, **_kwargs):
         return capture(None, None, ())
@@ -604,11 +582,12 @@ async def test_the_route_defers_only_when_the_runner_asks(asked, deferred) -> No
         backend=ProcessBackend(acknowledged_unsafe=True),
         token="sandbox-manager-secret",
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
-        sandbox_archive_service=archive,  # type: ignore[arg-type]
+        sandbox_archive_controller=archive,  # type: ignore[arg-type]
     )
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
     ) as client:
+        await deliver_archive_policy(client, "sandbox-manager-secret")
         response = await client.post(
             "/shared-sandboxes/athr_source/archive-initial",
             headers={"X-Agent-Workspace-Token": "sandbox-manager-secret"},
@@ -617,11 +596,8 @@ async def test_the_route_defers_only_when_the_runner_asks(asked, deferred) -> No
                 "token": "lease-token",
                 "preparation_id": "ajob_initial",
                 "base_sha": "a" * 40,
-                **asked,
             },
         )
 
     assert response.status_code == 200
     assert response.json() == {"enabled": True, "stored": False, "upload": "pending"}
-    [capture] = archive.captures
-    assert capture["defer_upload"] is deferred

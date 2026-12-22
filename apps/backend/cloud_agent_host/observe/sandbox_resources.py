@@ -1,9 +1,7 @@
 """Bounded background Docker resource observation for retained sandbox groups.
 
-The sandbox manager supplies exact container identities from its label-verified group
-inventory. Its inventory and the host heartbeat only read this collector's
-cache; neither waits for Docker stats. These measurements belong to the whole
-shared container and are never attributed to an individual member turn.
+The heartbeat and the group inventory only read this collector's cache; neither waits for Docker.
+The measurements belong to the whole shared container, never to one member's turn.
 """
 
 from __future__ import annotations
@@ -21,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.observe.resources import Sample, daemon_client, sample_from_stats
+from cloud_agent_host.observe.resources import daemon_client
 from cloud_agent_shared.sandbox_resources import SandboxResourceSample
 
 if TYPE_CHECKING:
@@ -32,6 +30,10 @@ logger = get_logger(__name__)
 MAX_TARGETS = 4096
 MAX_SAMPLE_AGE_MS = 300_000
 MAX_STATS_BYTES = 512 * 1024
+INTERVAL_S = 15.0
+READ_TIMEOUT_S = 1.0
+CYCLE_BUDGET_S = 5.0
+MAX_READS_PER_CYCLE = 64
 _COUNTERS = ("cpu_usec", "io_read_bytes", "io_write_bytes", "net_rx_bytes", "net_tx_bytes")
 
 
@@ -41,49 +43,50 @@ def _counter(value: Any) -> int | None:
 
 
 def _mapping(value: Any) -> dict[str, Any]:
-    """Keep one optional stats object independent of malformed siblings."""
     return value if isinstance(value, dict) else {}
 
 
 def _network_counter(networks: dict[str, Any], key: str) -> int | None:
-    """Sum one direction only when every reported interface measured it."""
-    if not networks:
-        return None
+    """Sum one direction, only when every reported interface measured it."""
     values = [_counter(_mapping(interface).get(key)) for interface in networks.values()]
-    return sum(value for value in values if value is not None) if None not in values else None
+    if not values or None in values:
+        return None
+    return sum(value for value in values if value is not None)
 
 
 @dataclass(frozen=True)
 class DockerResourceReading:
-    """One daemon reading on the sandbox manager's monotonic clock."""
+    """One daemon reading, with the container's cumulative counters.
 
-    counters: Sample
+    ``None`` means unavailable, never zero. ``mono`` is on the host's monotonic clock.
+    """
+
+    mono: float
+    cpu_usec: int | None = None
+    mem_bytes: int | None = None
+    io_read_bytes: int | None = None
+    io_write_bytes: int | None = None
+    net_rx_bytes: int | None = None
+    net_tx_bytes: int | None = None
     memory_limit_bytes: int | None = None
     pids: int | None = None
-    #: The container's pids limit. Host-only: not part of the reported sample.
+    #: Not part of the reported sample.
     pids_limit: int | None = None
 
 
 def reading_from_stats(stats: dict[str, Any], *, mono: float) -> DockerResourceReading:
-    """Parse group counters while preserving independently missing metrics.
+    """Parse one stats document, each metric independently of a malformed sibling.
 
-    The existing container sampler defines the cache-adjusted memory and CPU
-    units. Normalizing the optional Docker objects keeps a bad sub-object from
-    discarding valid readings of the others. Network directions and block I/O
-    operations remain absent unless their own counters were reported.
+    Memory subtracts the page cache, as ``docker stats`` does. Block I/O that is not listed is
+    unmeasured, not zero: some Docker versions never populate it on cgroup v2.
     """
     memory = _mapping(stats.get("memory_stats"))
-    memory_stats = _mapping(memory.get("stats"))
-    cpu = _mapping(stats.get("cpu_stats"))
-    usage = _mapping(cpu.get("cpu_usage"))
-    normalized = {
-        "cpu_stats": {"cpu_usage": {"total_usage": _counter(usage.get("total_usage"))}},
-        "memory_stats": {
-            "usage": _counter(memory.get("usage")),
-            "stats": {"inactive_file": _counter(memory_stats.get("inactive_file"))},
-        },
-    }
-    base = sample_from_stats(normalized, mono=mono)
+    mem_usage = _counter(memory.get("usage"))
+    inactive = _counter(_mapping(memory.get("stats")).get("inactive_file")) or 0
+    cpu_ns = _counter(
+        _mapping(_mapping(stats.get("cpu_stats")).get("cpu_usage")).get("total_usage")
+    )
+    pids = _mapping(stats.get("pids_stats"))
     io_entries = _mapping(stats.get("blkio_stats")).get("io_service_bytes_recursive")
     io_totals: dict[str, int | None] = {"read": None, "write": None}
     if isinstance(io_entries, list):
@@ -103,18 +106,16 @@ def reading_from_stats(stats: dict[str, Any], *, mono: float) -> DockerResourceR
             io_totals[op] = None
     networks = _mapping(stats.get("networks"))
     return DockerResourceReading(
-        counters=Sample(
-            mono=mono,
-            cpu_usec=base.cpu_usec,
-            mem_bytes=base.mem_bytes,
-            io_read_bytes=io_totals["read"],
-            io_write_bytes=io_totals["write"],
-            net_rx_bytes=_network_counter(networks, "rx_bytes"),
-            net_tx_bytes=_network_counter(networks, "tx_bytes"),
-        ),
+        mono=mono,
+        cpu_usec=None if cpu_ns is None else cpu_ns // 1000,
+        mem_bytes=None if mem_usage is None else max(0, mem_usage - inactive),
+        io_read_bytes=io_totals["read"],
+        io_write_bytes=io_totals["write"],
+        net_rx_bytes=_network_counter(networks, "rx_bytes"),
+        net_tx_bytes=_network_counter(networks, "tx_bytes"),
         memory_limit_bytes=_counter(memory.get("limit")),
-        pids=_counter(_mapping(stats.get("pids_stats")).get("current")),
-        pids_limit=_counter(_mapping(stats.get("pids_stats")).get("limit")),
+        pids=_counter(pids.get("current")),
+        pids_limit=_counter(pids.get("limit")),
     )
 
 
@@ -122,26 +123,23 @@ def resource_sample(
     current: DockerResourceReading,
     previous: DockerResourceReading | None,
 ) -> SandboxResourceSample:
-    """Derive interval rates, warming up after missing or observed counter resets."""
-    sample = current.counters
-    baseline = None if previous is None else previous.counters
-    window = None if baseline is None else sample.mono - baseline.mono
+    """Derive interval rates, warming up after a missing reading or a counter reset."""
+    window = None if previous is None else current.mono - previous.mono
     if window is not None and not 0 < window <= MAX_SAMPLE_AGE_MS / 1000:
         window = None
-    if baseline is not None and any(
-        getattr(sample, key) is not None
-        and getattr(baseline, key) is not None
-        and getattr(sample, key) < getattr(baseline, key)
+    if previous is not None and any(
+        getattr(current, key) is not None
+        and getattr(previous, key) is not None
+        and getattr(current, key) < getattr(previous, key)
         for key in _COUNTERS
     ):
-        # An exact Docker ID can restart. A counter regression proves a reset,
-        # so rewarm every rate even if another counter did not fall. A restart
-        # entirely between observations cannot always be detected this way.
+        # A container that restarted under the same ID resets every counter, even one that did not
+        # fall between the two readings.
         window = None
 
     def rate(key: str) -> float | None:
-        value = getattr(sample, key)
-        before = None if baseline is None else getattr(baseline, key)
+        value = getattr(current, key)
+        before = None if previous is None else getattr(previous, key)
         if window is None or value is None or before is None:
             return None
         try:
@@ -156,13 +154,13 @@ def resource_sample(
         sample_age_ms=0.0,
         cpu_cores=None if cpu_rate is None else cpu_rate / 1_000_000,
         cpu_window_seconds=None if cpu_rate is None else window,
-        memory_bytes=sample.mem_bytes,
+        memory_bytes=current.mem_bytes,
         memory_limit_bytes=current.memory_limit_bytes,
         pids=current.pids,
-        io_read_bytes=sample.io_read_bytes,
-        io_write_bytes=sample.io_write_bytes,
-        net_rx_bytes=sample.net_rx_bytes,
-        net_tx_bytes=sample.net_tx_bytes,
+        io_read_bytes=current.io_read_bytes,
+        io_write_bytes=current.io_write_bytes,
+        net_rx_bytes=current.net_rx_bytes,
+        net_tx_bytes=current.net_tx_bytes,
         io_read_bytes_per_second=rate("io_read_bytes"),
         io_write_bytes_per_second=rate("io_write_bytes"),
         net_rx_bytes_per_second=rate("net_rx_bytes"),
@@ -176,35 +174,16 @@ class SandboxResourceCollector:
     def __init__(
         self,
         *,
-        interval_s: float = 15.0,
-        read_timeout_s: float = 1.0,
-        cycle_budget_s: float = 5.0,
-        max_reads_per_cycle: int = 64,
         clock: Callable[[], float] = time.monotonic,
-        client_factory: Callable[[], httpx.Client] | None = None,
+        client_factory: Callable[[], httpx.Client] = lambda: daemon_client(
+            timeout_s=READ_TIMEOUT_S
+        ),
         on_reading: Callable[[str, DockerResourceReading], None] | None = None,
     ) -> None:
-        """Configure bounded worker timing; injectable clocks/clients support tests.
-
-        ``on_reading`` sees every reading as it is taken, outside the lock, so
-        a reading near a limit is noticed at once (``sandbox_incidents``).
-        """
-        if any(
-            not math.isfinite(value) or value <= 0
-            for value in (interval_s, read_timeout_s, cycle_budget_s)
-        ):
-            raise ValueError("resource collector intervals must be finite and positive")
-        if not 1 <= max_reads_per_cycle <= MAX_TARGETS:
-            raise ValueError("resource collector read limit is outside the target bound")
-        self._interval_s = interval_s
-        self._read_timeout_s = read_timeout_s
-        self._cycle_budget_s = cycle_budget_s
-        self._max_reads = max_reads_per_cycle
+        """``on_reading`` sees every reading as it is taken, outside the lock."""
         self._clock = clock
         self._on_reading = on_reading
-        self._client_factory = client_factory or (
-            lambda: daemon_client(timeout_s=self._read_timeout_s)
-        )
+        self._client_factory = client_factory
         self._lock = threading.Lock()
         self._targets: dict[str, object] = {}
         self._rotation: deque[str] = deque()
@@ -229,7 +208,7 @@ class SandboxResourceCollector:
         self._stop.set()
         self._wake.set()
         if self._thread is not None and self._thread.is_alive():
-            self._thread.join(timeout=self._read_timeout_s + 2.0)
+            self._thread.join(timeout=READ_TIMEOUT_S + 2.0)
         with self._lock:
             self._targets.clear()
             self._rotation.clear()
@@ -237,7 +216,7 @@ class SandboxResourceCollector:
             self._samples.clear()
 
     def sync_targets(self, rows: Sequence[Mapping[str, Any]]) -> None:
-        """Publish running targets from the sandbox manager's label-verified group listing."""
+        """Take the running targets from the label-verified group listing."""
         identities = dict.fromkeys(
             row["container_id"]
             for row in rows[:MAX_TARGETS]
@@ -262,7 +241,7 @@ class SandboxResourceCollector:
             self._wake.set()
 
     def latest(self, container_id: str) -> dict[str, Any] | None:
-        """Read the cache without Docker I/O, preserving the original sample age."""
+        """Read the cache without Docker I/O, with the sample's true age."""
         with self._lock:
             cached = self._samples.get(container_id)
         if cached is None:
@@ -277,9 +256,9 @@ class SandboxResourceCollector:
 
     def sample_cycle(self, client: httpx.Client) -> int:
         """Observe at most one fair, bounded batch; never hold the lock during I/O."""
-        deadline = self._clock() + self._cycle_budget_s
+        deadline = self._clock() + CYCLE_BUDGET_S
         with self._lock:
-            count = min(len(self._rotation), self._max_reads)
+            count = min(len(self._rotation), MAX_READS_PER_CYCLE)
         reads = 0
         for _ in range(count):
             remaining = deadline - self._clock()
@@ -293,7 +272,7 @@ class SandboxResourceCollector:
                 token = self._targets.get(container)
             if token is None:
                 continue
-            reading = self._read(client, container, timeout=min(self._read_timeout_s, remaining))
+            reading = self._read(client, container, timeout=min(READ_TIMEOUT_S, remaining))
             reads += 1
             with self._lock:
                 if self._targets.get(container) is not token:
@@ -304,7 +283,7 @@ class SandboxResourceCollector:
                 else:
                     sample = resource_sample(reading, self._previous.get(container))
                     self._previous[container] = reading
-                    self._samples[container] = (sample, reading.counters.mono)
+                    self._samples[container] = (sample, reading.mono)
             if reading is not None and self._on_reading is not None:
                 with contextlib.suppress(Exception):
                     self._on_reading(container, reading)
@@ -325,15 +304,7 @@ class SandboxResourceCollector:
                 if response.is_error:
                     return None
                 content = bytearray()
-                # Mock transports can return an already buffered response.
-                # Real daemon responses are read raw, before decompression or
-                # buffering, so the cap bounds what this observer retains.
-                chunks = (
-                    iter((response.content,))
-                    if response.is_stream_consumed
-                    else response.iter_raw()
-                )
-                for chunk in chunks:
+                for chunk in response.iter_bytes():
                     if (
                         self._stop.is_set()
                         or self._clock() >= deadline
@@ -362,7 +333,7 @@ class SandboxResourceCollector:
                     self.sample_cycle(client)
                 except Exception:
                     logger.warning("sandbox_resource_sample_failed", exc_info=True)
-                self._wake.wait(self._interval_s)
+                self._wake.wait(INTERVAL_S)
         finally:
             if client is not None:
                 with contextlib.suppress(Exception):

@@ -36,12 +36,12 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxStatus,
     RetainedChatFailStopped,
     RetainedChatLost,
-    claude_member_config_dir,
 )
 from cloud_agent_host.container.chat_sandbox_markers import (
     FINAL_ARCHIVE_MARKER_NAME,
     INITIAL_ARCHIVE_MARKER_ROOT,
 )
+from cloud_agent_host.container.chat_sandbox_models import claude_member_config_dir
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.drivers import DriverError, InputOutcome
 from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
@@ -376,11 +376,7 @@ def test_reconcile_finishes_a_markerless_orphan_without_upload(
     running: bool,
     enabled: bool,
 ) -> None:
-    """A crash, reboot or stop behind the broker's back must not strand the chat.
-
-    With archives enabled the unknown native history is never archived: the
-    controller records a skipped final and the group starts again.
-    """
+    """A crash, reboot or stop behind the broker's back must not strand the chat."""
     manager = _FinalMarkerManager()
     spec = _spec()
     manager.items[spec.container_name] = manager._inspection(spec, running=running)
@@ -1071,12 +1067,7 @@ def test_targeted_listing_refreshes_all_members_without_host_reconciliation(monk
 
 
 def test_a_restarted_supervisor_knows_a_group_by_its_origin_until_a_manifest_names_the_rest():
-    """The chats a group-level request, such as an SSH push, can be addressed to.
-
-    After a restart the container's labels name only the origin chat. A
-    manifest then names the chats that hold slots, and drops an origin that
-    gave its slot up, as a deleted origin chat does.
-    """
+    """The chats a group-level request, such as an SSH push, can be addressed to."""
     manager = _Manager()
     SharedChatSessionSupervisor(manager).register_manifest(_spec(), _members())
     manager.items[_spec().container_name] = manager._inspection(_spec(), running=False)
@@ -1264,12 +1255,7 @@ def _in_thread(call):
 
 @pytest.mark.parametrize("call", ["status", "list_for_thread", "initial_archive"])
 def test_a_member_inspection_does_not_block_another_groups_status(monkeypatch, call):
-    """Docker inspect runs outside the supervisor-wide lock.
-
-    Every terminal request resolves its member through ``status``; holding the
-    lock across its inspect stalled all other groups' lifecycle calls, and the
-    sandbox manager's event loop with them, for as long as Docker took to answer.
-    """
+    """Docker inspect runs outside the supervisor-wide lock."""
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager, transport_factory=_TransportFactory())
     supervisor.register_manifest(_spec(), _members())
@@ -1322,14 +1308,7 @@ def test_a_member_inspection_does_not_block_another_groups_status(monkeypatch, c
 
 
 def test_retiring_a_cli_at_settlement_does_not_hold_the_supervisor_lock():
-    """A CLI that must retire after its turn is closed when its member settles.
-
-    The close waits for the CLI to flush its native history and, when it does
-    not exit in time, for a Docker exec to kill it: seconds, up to that exec's
-    timeout. Holding the supervisor-wide lock across it stalled every other
-    group's lifecycle calls, the host listing among them. The member's own next
-    process still waits for the close, so it never resumes unflushed history.
-    """
+    """A CLI that must retire after its turn is closed when its member settles."""
     _manager, supervisor, lease = _question_activation()
     factory = supervisor._sessions._transport_factory
     other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
@@ -1393,14 +1372,7 @@ def test_retiring_a_cli_at_settlement_does_not_hold_the_supervisor_lock():
 
 
 def test_a_retiring_cli_that_fails_to_close_still_settles_its_member():
-    """The settlement's native locator is recorded before the CLI retires.
-
-    A close that cannot confirm the CLI's exit, such as a Docker exec kill
-    timing out, used to fail the settlement after recording it, with the lease
-    still held. The runner's retry then found no live transport to settle, so
-    a turn that had completed ended with its chat's context lost. The next
-    process of the member reaps its slot before it starts.
-    """
+    """The settlement's native locator is recorded before the CLI retires."""
     _manager, supervisor, lease = _question_activation()
     retiring = supervisor._sessions._transport_factory.transports[0]
     retiring.retire_after_turn = True
@@ -1653,15 +1625,7 @@ async def test_a_lost_group_does_not_fail_the_host_listing_of_the_others():
 
 @pytest.mark.asyncio
 async def test_a_group_changed_while_it_is_reconciled_does_not_fail_the_host_listing():
-    """Reconciliation reads a group's archive marker outside the lock, under a check.
-
-    A container that stopped on its own keeps its bridge, so the next listing
-    reads its marker to classify that stop. Another call can change the group
-    meanwhile: here a targeted listing finds the container removed and marks
-    the group lost. The check then refused the marker's result, and the
-    refusal failed the whole host listing, so GET /sandboxes answered 409 and
-    the heartbeat carried no group's observation.
-    """
+    """Reconciliation reads a group's archive marker outside the lock, under a check."""
     manager = _Manager()
     other = replace(_spec(), thread_id="athr_other", sandbox_id="asbx_other")
     supervisor = SharedChatSessionSupervisor(manager)
@@ -1919,11 +1883,7 @@ def test_while_nothing_runs_the_sweep_renews_the_rules_without_reading_them():
 
 
 def test_a_running_group_without_an_active_turn_keeps_every_guard_check():
-    """Background processes still require the boundary after the turn ends.
-
-    Each check is told which groups run: a table it reinstalls after a firewall
-    reload comes back without their relay and SSH exceptions until synced.
-    """
+    """Background processes still require the boundary after the turn ends."""
     manager, supervisor = _running_group()
     group = supervisor.state.members["athr_source"]
     assert group.inspection.running
@@ -1997,13 +1957,7 @@ def test_invalid_terminal_close_keeps_reference_for_a_valid_retry():
 
 @pytest.mark.parametrize("kind", ["terminal", "operation"])
 def test_a_token_still_closes_after_a_manifest_drops_its_opener(kind):
-    """A deleted Fork child's PTY or workspace request can outlive its membership.
-
-    A later Fork reclaims the deleted chat's resident slot, so every manifest
-    from then on omits the chat, and the host drops the member while its
-    token is still open. Closing the token must still release the group;
-    otherwise it never goes idle and its container is never stopped.
-    """
+    """A deleted Fork child's PTY or workspace request can outlive its membership."""
     now = [1000.0]
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager, idle_timeout_s=60, clock=lambda: now[0])
@@ -2036,10 +1990,7 @@ def test_a_token_still_closes_after_a_manifest_drops_its_opener(kind):
 
 
 def test_closing_a_terminal_does_not_arm_the_idle_deadline_of_a_lost_group():
-    """A lost group still reads as running, but nothing will ever stop it again.
-
-    Armed, the idle sweep would pick it on every pass and fail each time.
-    """
+    """A lost group still reads as running, but nothing will ever stop it again."""
     manager = _Manager()
     supervisor = SharedChatSessionSupervisor(manager, idle_timeout_s=30, clock=lambda: 100.0)
     supervisor.register_manifest(_spec(), _members())
@@ -2250,14 +2201,7 @@ _SETPRIV = shutil.which("setpriv")
 
 
 class _LocalMemberShell:
-    """Run the real member scripts on this host, with /agent-state under a temp root.
-
-    Every path a script touches arrives as an argument, so rebasing the
-    ``/agent-state`` arguments is enough to exercise the actual shell. The
-    member pipe is a real pipe between the two local processes. With
-    ``as_uids`` (root only) each command runs as the UID the sandbox would
-    run it as, so the kernel's own permission checks are under test.
-    """
+    """Run the real member scripts on this host, with /agent-state under a temp root."""
 
     def __init__(self, root: Path, *, as_uids: bool = False) -> None:
         self.root = root
@@ -2521,12 +2465,7 @@ def _as_member(manager: _LocalMemberShell, uid: int, script: str, *args: str):
 
 
 def test_a_sibling_cannot_swap_a_members_home_before_its_cli_starts(_multi_uid_state):
-    """Codex review P1: a 0700 home is not enough in a group-writable collection.
-
-    A sibling could rename the home away and put its own tree at the same path
-    between the owner check and the CLI's start. With the sandbox user owning a
-    sticky collection inside a sticky /agent-state, the kernel refuses each step.
-    """
+    """Codex review P1: a 0700 home is not enough in a group-writable collection."""
     base, state = _multi_uid_state
     manager = _LocalMemberShell(base, as_uids=True)
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
@@ -2586,13 +2525,7 @@ def _never_adopted(manager: _LocalMemberShell, factory, victim) -> None:
 def test_a_sibling_holding_every_guessable_quarantine_name_gets_nothing_adopted(
     _multi_uid_state,
 ):
-    """Codex review P1 on #568: the set-aside name must not decide adoption.
-
-    A sibling may create entries in the sticky collection. It takes a
-    PID-numbered set-aside name for a whole range of PIDs, plus other obvious
-    spellings; the poisoned home is still never adopted, on this start or the
-    next.
-    """
+    """Codex review P1 on #568: the set-aside name must not decide adoption."""
     base, _state = _multi_uid_state
     manager = _LocalMemberShell(base, as_uids=True)
     factory = ResidentTransportFactory(manager)  # type: ignore[arg-type]
@@ -2989,7 +2922,7 @@ def test_the_initial_archive_waits_out_a_lifecycle_check_begun_under_its_barrier
     monkeypatch.setattr(
         supervisor._initial_archive, "_require_initial_archive_admission", admit_then_begin_a_check
     )
-    supervisor.initial_archive_wait_s = 2.0
+    supervisor._initial_archive.initial_archive_wait_s = 2.0
     waits = _waits_without_sleeping(monkeypatch, supervisor)
 
     with pytest.raises(SessionBusy, match=r"^shared sandbox lifecycle check is in progress$"):
@@ -3476,12 +3409,7 @@ def test_a_failed_stop_docker_cannot_inspect_leaves_the_group_unlost():
 
 
 def test_a_group_lost_in_a_failed_stop_is_never_armed_to_stop_again():
-    """A container that really went away during its stop leaves a lost group, not an idle one.
-
-    Its last observation still says running, but a lost group is never stopped
-    again. Armed, it was the sweep's candidate on every pass, and the loss it
-    raised ended each pass before the groups after it.
-    """
+    """A container that really went away during its stop leaves a lost group, not an idle one."""
     now = 100.0
 
     class VanishOnStop(_Manager):
@@ -3752,11 +3680,7 @@ def test_network_guard_exact_stops_a_running_native_flush_blocked_group() -> Non
 def test_network_guard_stops_every_group_before_the_first_final_upload_completes(
     earlier_stop_lost: bool,
 ) -> None:
-    """The guard stops every group before the first final upload completes.
-
-    A group whose earlier stop lost its response is still running, and is
-    staged the same way.
-    """
+    """The guard stops every group before the first final upload completes."""
     manager = _Manager()
     first = _spec()
     second = replace(first, thread_id="athr_other", sandbox_id="asbx_other")
@@ -4070,17 +3994,15 @@ def test_cold_acquire_accepts_an_absent_final_marker_and_completes_the_start_fen
         def require(self, spec: ChatSandboxSpec) -> ChatSandboxInspection:
             return self.items[spec.container_name]
 
-        def read_final_archive_marker(self, spec, *, expected_container_id) -> bytes:
-            return ChatSandboxManager.read_final_archive_marker(
-                self, spec, expected_container_id=expected_container_id
-            )
+        def _require_marker_container(self, spec, expected_container_id, *, running):
+            current = self.require(spec)
+            assert (current.container_id, current.running) == (expected_container_id, running)
+            return current
 
-        def read_stopped_final_archive_marker_optional(
-            self, spec, *, expected_container_id
-        ) -> bytes | None:
-            return ChatSandboxManager.read_stopped_final_archive_marker_optional(
-                self, spec, expected_container_id=expected_container_id
-            )
+        read_final_archive_marker = ChatSandboxManager.read_final_archive_marker
+        read_stopped_final_archive_marker_optional = (
+            ChatSandboxManager.read_stopped_final_archive_marker_optional
+        )
 
         def export_archive(self, spec, path, destination, **kwargs) -> int:
             current = self.require(spec)

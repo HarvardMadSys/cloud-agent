@@ -1,12 +1,4 @@
-"""The owner's Stop on the host: it reaches the turn at once, and the chat goes on.
-
-The control plane hands a Stop to the sandbox manager itself, naming the
-attempt it stops, so a turn waiting on its model provider is interrupted
-without waiting for the runner's next heartbeat. The runner asks again when
-its own interrupt does not land. A stopped turn that the CLI ended at its own
-boundary is settled like any other, so the next message continues the native
-session instead of finding the chat lost.
-"""
+"""The owner's Stop on the host: it reaches the turn at once, and the chat goes on."""
 
 from __future__ import annotations
 

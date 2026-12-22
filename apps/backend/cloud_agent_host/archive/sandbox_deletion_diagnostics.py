@@ -1,21 +1,11 @@
 """What a Host logs when it refuses to discard a stopped sandbox.
 
-A refusal reaches the control plane as one status and one sentence. Several
-lifecycle barriers share a sentence ("sandbox lifecycle archive must finish
-before deletion" covers seven), and the group's state is gone once the next
-listing retries its recovery. So the first refusal logs the group's barriers,
-its counts and its identity checks, read under the supervisor lock right after
-the refusal.
+Several lifecycle barriers share one refusal sentence, and the group's state is gone once the next
+listing retries its recovery. So the group's barriers, counts and identity checks are logged, read
+under the supervisor lock right after the refusal; a background recovery may change them in between.
 
-Only fixed values are logged: a reason from the sentences the host itself
-raises, booleans, counts, generations, short container and request digests,
-and ids that have the shape of ids. No exception text, path, credential or
-workspace content is logged; an unknown reason is logged as ``unrecognized``.
-A filesystem error writing a receipt is logged too, by its error number; it
-is not a refusal, and the Sandbox Manager still answers it with 500.
-The state is read after the refusal, not at it: a recovery running in the
-background may change it in between, and nothing here says which barrier
-caused the refusal when more than one is set.
+Only fixed values are logged: known sentences, booleans, counts, generations, short digests and ids
+that have the shape of ids; never exception text, a path, a credential or workspace content.
 """
 
 from __future__ import annotations
@@ -38,10 +28,8 @@ if TYPE_CHECKING:
 
 logger = get_logger("cloud_agent_host.sandbox_deletion_diagnostics")
 
-#: The sentences a discard can be refused with, as the host raises them.
-#: ``tests/unit/test_sandbox_discard_diagnostics.py`` checks each against the
-#: host source, so a reworded refusal is logged as ``unrecognized`` only
-#: until that test fails.
+#: The sentences a discard can be refused with. ``tests/unit/test_sandbox_discard_diagnostics.py``
+#: checks each against the host source.
 KNOWN_REASONS = frozenset(
     {
         # The deletion receipts.
@@ -82,8 +70,7 @@ KNOWN_REASONS = frozenset(
     }
 )
 
-#: ``chat 'athr_…' has no shared sandbox membership`` names the chat; the id
-#: is logged as its own field instead.
+#: The id is logged as its own field instead.
 _NO_MEMBERSHIP = re.compile(r"chat '[^']*' has no shared sandbox membership")
 
 
@@ -179,8 +166,7 @@ def _group_state(
         "bridge_attached": bridge,
         "archive_request": archive_request,
         "lifecycle_check": group.life.check is not None,
-        # The group state any of which refuses a deletion
-        # (``Operation.IDLE_DELETION`` in ``group_lifecycle.ADMISSION``).
+        # See ``Operation.IDLE_DELETION`` in ``group_lifecycle.ADMISSION``.
         "barriers": [name for name, held in group.life.flags().items() if held],
         "operations": len(group.operation_tokens),
         "terminals": len(group.terminal_tokens),
@@ -199,7 +185,7 @@ def _state(supervisor: SharedChatSessionSupervisor, identity: ArchiveIdentity) -
 
 
 def _render(value: object) -> str:
-    """One ``key=value`` value for the text format; a sentence is quoted."""
+    """One value for the text format; a sentence is quoted."""
     if isinstance(value, list):
         return ",".join(map(str, value)) or "none"
     if value is None:

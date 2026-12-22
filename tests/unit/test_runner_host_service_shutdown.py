@@ -1,10 +1,4 @@
-"""The host service stops what it started, in order, however it ends.
-
-A runner starts several background services before it claims anything: the
-settings client, the capacity sampler, the profiling policy sync, the retained
-stop worker, the heartbeat. A clean shutdown stops them in one order, and a
-failure part-way through starting must still stop the ones already running.
-"""
+"""The host service stops what it started, in order, however it ends."""
 
 from __future__ import annotations
 
@@ -26,6 +20,7 @@ class _Recorder:
     def __init__(self, name: str, events: list[str]) -> None:
         self.name = name
         self.events = events
+        self.latest = lambda: None
 
     def stop(self, *_args: Any) -> None:
         self.events.append(f"{self.name}.stop")

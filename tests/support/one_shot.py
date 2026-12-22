@@ -16,7 +16,6 @@ def one_shot_argv(
     *,
     prompt: str,
     model: str,
-    provides_isolation: bool = True,
     session_state_dir: str | None = None,
     resume_session_id: str | None = None,
 ) -> list[str]:
@@ -46,7 +45,7 @@ def one_shot_argv(
             "--skip-git-repo-check",
             "--ignore-user-config",
             "--sandbox",
-            "danger-full-access" if provides_isolation else "workspace-write",
+            "danger-full-access",
             "--model",
             model,
             # Every -c override of the resident launch, without ``app-server``.

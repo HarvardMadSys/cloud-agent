@@ -21,6 +21,7 @@ from tests.external.test_agent_mcp_end_to_end import _decode, _free_port, _reply
 from tests.external.test_resident_mcp_parity import Gateway
 from tests.servers.test_mcp_relay_host import FakeStore, _binding, _connection, _snapshot, _token
 from tests.support.mcp_held_calls import hold_confirm_rules
+from tests.support.model_urls import connection_url
 from tests.support.one_shot import one_shot_argv
 
 from cloud_agent.api import mcp_relay
@@ -134,7 +135,7 @@ async def test_claude_receives_github_results_after_relay_and_owner_approval(
         live_argv, env = runtime.prepare_live(
             workdir=str(tmp_path),
             model="test-model",
-            model_base_url=f"http://127.0.0.1:{model_port}",
+            model_base_url=connection_url("claude-code", f"http://127.0.0.1:{model_port}"),
             credential="synthetic-model-key",
             config_dir=str(tmp_path / "claude-config"),
             mcp_config=RuntimeMCPConfig(

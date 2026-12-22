@@ -1,10 +1,4 @@
-"""One resident process's stdin: whole protocol lines, fenced to one activation.
-
-Every session that keeps a native process between turns writes its prompts,
-question answers, injected input and protocol controls through one
-:class:`NativeProcessInput`, so lines never interleave and a write queued by an
-activation that has ended never reaches its successor.
-"""
+"""One resident process's stdin: whole protocol lines, fenced to one activation."""
 
 from __future__ import annotations
 
@@ -25,16 +19,11 @@ if TYPE_CHECKING:
 class NativeProcessInput:
     """Serialize native protocol lines and fence them to one activation.
 
-    The lock belongs to one resident process. A successor activation changes
-    ownership while holding that lock before writing its first prompt, so an
-    old answer queued behind it is refused without retiring the successor. A
-    non-stale writer that waits past the bounded lock timeout retires the
-    process, even when that waiter has not written yet: sustained serialization
-    delay can leave an admitted frame or cancellation unable to make progress.
-    This trades a possible cold restart during slow-but-progressing I/O for
-    bounded handoff and ownership correctness. An ended activation's admitted
-    write also retires the process because a partial frame may still reach
-    stdin after ownership ends.
+    A successor activation takes ownership under the write lock before its first prompt, so
+    an older answer queued behind it is refused. A current writer that waits past the lock
+    timeout retires the process, trading a possible cold restart during slow I/O for a
+    bounded handoff. So does an activation that ends during its admitted write, since a
+    partial frame may still reach stdin.
     """
 
     def __init__(
@@ -61,26 +50,17 @@ class NativeProcessInput:
         with self._state_lock:
             return self._retired
 
-    def _validate_activation_locked(
-        self,
-        activation: object | None,
-        *,
-        activate: bool,
-        allow_ended_activation: bool,
-    ) -> None:
-        """Validate or claim activation ownership while the state lock is held."""
-        if activate:
-            self._activation = activation
-            self._last_activation = activation
-        elif (
-            activation is not None
-            and self._activation is not activation
-            and not (
-                allow_ended_activation
-                and self._activation is None
-                and self._last_activation is activation
-            )
-        ):
+    def _owns_locked(self, activation: object | None, *, allow_ended: bool) -> bool:
+        return (
+            activation is None
+            or self._activation is activation
+            or (allow_ended and self._activation is None and self._last_activation is activation)
+        )
+
+    def _validate_locked(self, activation: object | None, *, allow_ended: bool) -> None:
+        if self._retired:
+            raise DriverError("resident process input is retired")
+        if not self._owns_locked(activation, allow_ended=allow_ended):
             raise StaleActivationWrite("resident activation no longer owns process input")
 
     def write(
@@ -98,15 +78,8 @@ class NativeProcessInput:
             raise ValueError("an activation is required to admit a resident turn")
         if not self._write_lock.acquire(timeout=self._lock_timeout_s):
             with self._state_lock:
-                stale = (
-                    not activate
-                    and activation is not None
-                    and self._activation is not activation
-                    and not (
-                        allow_ended_activation
-                        and self._activation is None
-                        and self._last_activation is activation
-                    )
+                stale = not activate and not self._owns_locked(
+                    activation, allow_ended=allow_ended_activation
                 )
                 retire_process = False if stale else self._mark_retired_locked()
             if stale:
@@ -115,27 +88,15 @@ class NativeProcessInput:
             raise DriverError("resident process input stayed blocked; process was retired")
         try:
             with self._state_lock:
-                if self._retired:
-                    raise DriverError("resident process input is retired")
-                self._validate_activation_locked(
-                    activation,
-                    activate=activate,
-                    allow_ended_activation=allow_ended_activation,
-                )
-            # The process writer lock is the transport-admission boundary. A
-            # question callback may take its short-lived ownership lock here,
-            # after serialization is acquired and before any bytes are sent.
-            # It must never wait for this writer lock while holding that lock.
+                if activate and not self._retired:
+                    self._activation = self._last_activation = activation
+                self._validate_locked(activation, allow_ended=allow_ended_activation)
+            # ``admission`` takes its short-lived ownership lock here, once this write is
+            # next; it must never wait for the write lock while holding that lock.
             if admission is not None and not admission():
                 raise QuestionWriteRefused("native question was withdrawn before delivery")
             with self._state_lock:
-                if self._retired:
-                    raise DriverError("resident process input is retired")
-                self._validate_activation_locked(
-                    activation,
-                    activate=False,
-                    allow_ended_activation=allow_ended_activation,
-                )
+                self._validate_locked(activation, allow_ended=allow_ended_activation)
                 self._writing_activation = activation
             try:
                 self._write_line(line)
@@ -158,8 +119,7 @@ class NativeProcessInput:
                 self._activation = None
             retire_process = self._writing_activation is activation
             if retire_process:
-                # An admitted write may still be buffered in the pipe after
-                # ownership ends, so poison it before a successor can claim it.
+                # The admitted write may still be buffered in the pipe.
                 retire_process = self._mark_retired_locked()
         self._run_retirement(retire_process)
 
@@ -181,13 +141,12 @@ class NativeProcessInput:
             self._write_lock.release()
 
     def _retire(self) -> None:
-        """Poison first, then kill once so no later activation can reuse input."""
         with self._state_lock:
             retire_process = self._mark_retired_locked()
         self._run_retirement(retire_process)
 
     def _mark_retired_locked(self) -> bool:
-        """Mark the writer unusable and return whether this caller must kill it."""
+        """Mark the writer unusable; whether this caller must kill the process."""
         self._retired = True
         if self._kill_started:
             return False
@@ -195,7 +154,6 @@ class NativeProcessInput:
         return True
 
     def _run_retirement(self, should_retire: bool) -> None:
-        """Retire the native process outside the writer state lock."""
         if not should_retire:
             return
         with contextlib.suppress(Exception):

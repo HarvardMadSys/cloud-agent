@@ -1,12 +1,4 @@
-"""The guest observer of a retained Kata chat container, and the tool hooks it reads.
-
-:class:`GuestObserverMixin` is the part of
-:class:`~cloud_agent_host.container.chat_sandbox.ChatSandboxManager` that
-qualifies a host's guest observer with a disposable probe, starts and stops
-the singleton observer of each container under its lock, reads its window
-journal and boot id, and installs and reads the tool marks a member's hooks
-write.
-"""
+"""The guest observer of a retained Kata chat container, and the tool hooks it reads."""
 
 from __future__ import annotations
 
@@ -22,7 +14,6 @@ from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_NAMESPACE_LABEL,
     CHAT_PROBE_LABEL,
-    CHAT_STATE_DIR,
     MEMBER_UID_BASE,
     ChatSandboxSpec,
     claude_member_config_dir,
@@ -34,46 +25,31 @@ from cloud_agent_host.observe.guest_observer_scripts import WINDOW_DELTA_SCRIPT
 
 if TYPE_CHECKING:
     import builtins
-    import threading
 
     from cloud_agent_host.container.census_channel import CensusChannels
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_host.observe.guest_observer_locks import GuestObserverLocks
 
 
-#: This module is a library boundary: it reports what it observed and
-#: leaves the decision to the caller, so a warning here is the only
-#: record an operator gets of a partially capable guest.
+#: A warning here is an operator's only record of a partially capable guest.
 logger = logging.getLogger("cloud_agent_host.chat_sandbox")
 
 #: A probe older than this was abandoned; the next namespace probe removes it.
 PROBE_ABANDONED_AFTER_S = 3600
 
-#: How many times the guest observer probe may be tried before a host is
-#: refused. Three, because the probe is a race against a guest that has just
-#: booted and the cost of asking again is one throwaway sandbox, while the cost
-#: of a false refusal is the whole host advertising no deployment.
+#: The probe races a guest that has just booted, and a false refusal costs the whole host.
 GUEST_OBSERVER_PROBE_ATTEMPTS = 3
-#: Long enough for the observer's poll loop, its ring drain and its first status
-#: publication to get clear of whatever was still starting behind them.
+#: Lets the observer's first status publication get clear of whatever was still starting.
 GUEST_OBSERVER_PROBE_RETRY_S = 2.0
-#: What one fixed observer script's exec may hold of stdout: a journal slice at
-#: its bound, and the publications printed beside it.
+#: A journal slice at its bound, and the publications printed beside it.
 OBSERVER_REPLY_MAX_BYTES = guest_observer.MAX_OBSERVATION_BYTES + 64 * 1024
 
 
 class _ObserverProbeRace(SandboxError):
     """A probe failure that a second attempt may not reproduce.
 
-    Raised only by the stages that read back from a running guest observer --
-    opening the cursor and closing it again. Everything else the probe checks
-    is a property of the image, the kernel or the exec sandbox, and answers
-    identically however many times it is asked; those keep raising
-    ``SandboxError`` so a genuinely incapable host is refused at once instead of
-    three times.
-
-    It is a ``SandboxError`` so that callers which already handle a failed
-    preflight are unaffected by the distinction.
+    Raised only by the stages that read back from a running observer. The other checks are
+    properties of the image or kernel, which refuse an incapable host at once.
     """
 
 
@@ -86,46 +62,30 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
     def probe_guest_observer(self) -> str | None:
         """Prove the guest kernel, retained exec isolation and real eBPF delivery.
 
-        The observation stages are retried because they race a guest that is
-        still starting. Everything before them is a property of the image and
-        the kernel: it answers the same way every time, so it is raised on the
-        first attempt rather than being asked three times on a host that is
-        genuinely missing a capability.
-
-        A rollout hangs on the answer. `cmd_up` invalidates this host's
-        shared-live marker and drains the runners that were serving before it
-        runs this, and completes the marker only once every replica passes, so
-        a probe that fails leaves the host advertising no deployment at all --
-        and a runner that advertises no deployment does not poll. One lost race
-        in a freshly booted microVM took staging off the air for 29.6 hours on
-        2026-09-13, because nothing retried and nothing else deployed until the
-        next day.
+        The host stops advertising its deployments while a rollout probes it, so a lost race with a
+        guest that is still starting must not decide the answer: those stages are retried.
         """
         if self.backend.runtime != KATA_RUNTIME:
             return None
-        attempts = 0
-        while True:
-            attempts += 1
+        for attempt in range(1, GUEST_OBSERVER_PROBE_ATTEMPTS):
             try:
                 return self._probe_guest_observer_once()
             except _ObserverProbeRace as exc:
-                if attempts >= GUEST_OBSERVER_PROBE_ATTEMPTS:
-                    raise SandboxError(
-                        f"{exc} (after {attempts} attempts on a fresh sandbox each time)"
-                    ) from exc
                 logger.warning(
                     "Kata observer probe lost a race with its own guest; retrying: %s",
                     exc,
-                    extra={"event": "guest_observer_probe_retry", "attempt": attempts},
+                    extra={"event": "guest_observer_probe_retry", "attempt": attempt},
                 )
                 time.sleep(GUEST_OBSERVER_PROBE_RETRY_S)
+        try:
+            return self._probe_guest_observer_once()
+        except _ObserverProbeRace as exc:
+            raise SandboxError(
+                f"{exc} (after {GUEST_OBSERVER_PROBE_ATTEMPTS} attempts on a fresh sandbox each time)"
+            ) from exc
 
     def _remove_abandoned_probes(self) -> None:
-        """Remove this namespace's probes left behind by a process killed mid-probe.
-
-        Best effort: a listing that fails leaves them for the next probe, and
-        the probe about to run reports a Docker that is genuinely unusable.
-        """
+        """Remove, best effort, this namespace's probes whose process was killed mid-probe."""
         listed = self.exact.run(
             [
                 self.backend.docker_binary,
@@ -166,13 +126,10 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         """Return the probe's guest kernel once member exec proves its isolation."""
         try:
             observed = json.loads(isolation.stdout)
-        except (ValueError, TypeError) as exc:
+            kernel = observed.pop("kernel", None)
+        except (ValueError, TypeError, AttributeError) as exc:
             raise SandboxError("Kata observer probe could not inspect member isolation") from exc
-        if not isinstance(observed, dict):
-            raise SandboxError("Kata observer probe could not inspect member isolation")
-        guest_kernel = self.backend.validate_guest_kernel(observed.pop("kernel", None))
-        # validate_guest_kernel refuses a shared kernel for Kata; keep that
-        # requirement explicit before any guest-root helper runs.
+        guest_kernel = self.backend.validate_guest_kernel(kernel)
         if guest_kernel is None:
             raise SandboxError("Kata observer probe returned no guest kernel")
         if (
@@ -203,8 +160,7 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
             labels={CHAT_PROBE_LABEL: str(int(time.time()))},
         )
         command = self.build_create_command(spec)
-        # Use the production creation/exec flags, without attaching any relay
-        # or touching retained user state. No repository or credential enters.
+        # The production creation and exec flags, without a relay, user state or credential.
         command[command.index("--network") + 1] = "none"
         created = self.exact.run(command, timeout=120)
         if created.returncode != 0:
@@ -262,10 +218,6 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 raise SandboxError("Kata tool marker self-test failed")
             cursor = self.begin_guest_observation(spec, user_uid=self.backend.uid)
             if not cursor.available:
-                # `begin` folds every reason into an unavailable cursor, so
-                # without its detail this reads the same whether the observer
-                # died, answered a version this host rejects, or had simply not
-                # published its first status yet.
                 raise _ObserverProbeRace(
                     "Kata tool marker transport observer is unavailable: "
                     + (cursor.detail or "no detail reported")
@@ -290,11 +242,8 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 ("pre", "preflight"),
                 ("post", "preflight"),
             ]:
-                # Two different failures wore one sentence here, which is why
-                # the 2026-09-13 rollout could not be diagnosed from its logs:
-                # an incomplete slice means the journal could not be read back,
-                # while a complete slice with the wrong marks means the
-                # boundaries themselves never arrived.
+                # An incomplete slice could not be read back; a complete one with the wrong marks
+                # means that the boundaries never arrived.
                 raise _ObserverProbeRace(
                     "Kata observer did not receive trusted tool boundaries: "
                     f"complete={observation.complete} "
@@ -310,15 +259,9 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
             )
 
     def _check_observer_self_test(self, stdout: str) -> None:
-        """Accept the helper's identity line and report its window matrix.
+        """Accept the helper's identity line and warn of the live counters this guest cannot read.
 
-        The helper answers with ``freeinference-guest-observer-v<N>`` and a
-        second line naming the live counters this guest can actually read. A
-        capability this kernel lacks is reported here, where an operator reads
-        preflight output, rather than being discovered as a permanently partial
-        window later. It is deliberately not fatal: a guest without a live
-        census still observes process lifecycles, and the platform offers what
-        it can prove rather than refusing the host.
+        A missing counter is not fatal: such a guest still observes process lifecycles.
         """
         lines = [line.strip() for line in stdout.splitlines() if line.strip()]
         if not lines or not lines[0].startswith("freeinference-guest-observer-v"):
@@ -342,29 +285,14 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 },
             )
 
-    def _observer_privileged_exec(
-        self, spec: ChatSandboxSpec, argv: builtins.list[str], **options: Any
-    ) -> subprocess.CompletedProcess[str]:
-        """Keep the observer-only seam explicit for tests and call sites."""
-        return self._kata_privileged_exec(spec, argv, **options)
-
     def member_window_journal_delta(
-        self,
-        spec: ChatSandboxSpec,
-        cursor: guest_observer.GuestObserverCursor,
-        *,
-        timeout_s: float = 10.0,
+        self, spec: ChatSandboxSpec, cursor: guest_observer.GuestObserverCursor
     ) -> tuple[bytes, int]:
-        """Read the journal bytes this window has not consumed yet.
+        """Read the journal bytes this window has not consumed yet, and the offset they end at.
 
-        Returns the payload and the offset it ended at, so a caller can keep
-        one reducer per window and fold each cycle in exactly once. The read is
-        fenced exactly like the observation read is: the device, inode and size
-        must all still describe the same journal, because a restarted observer
-        would otherwise hand back bytes from a different file under the same
-        path and silently restart the counters. One read holds at most what
-        one observation may, :data:`~guest_observer.MAX_OBSERVATION_BYTES`; a
-        longer backlog is the next read's, from the offset this one ended at.
+        Fenced by the cursor's device, inode and offset, because a restarted observer would hand
+        back another file's bytes under the same path. One read is bounded by
+        :data:`~guest_observer.MAX_OBSERVATION_BYTES`; a longer backlog is the next read's.
         """
         if not cursor.available or not cursor.journal_ino:
             return b"", cursor.offset
@@ -382,35 +310,15 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 str(guest_observer.MAX_OBSERVATION_BYTES),
             ],
             workdir="/",
-            timeout_s=timeout_s,
+            timeout_s=10.0,
             user_uid=0,
             user_gid=0,
             max_stdout_bytes=guest_observer.MAX_OBSERVATION_BYTES,
         )
-        if getattr(result, "returncode", 1) != 0:
-            detail = getattr(result, "stderr", b"")
-            if isinstance(detail, bytes):
-                detail = detail.decode("utf-8", "replace")
-            raise SandboxError(f"member window journal read failed: {str(detail)[-300:]}")
-        payload = getattr(result, "stdout", b"")
-        if not isinstance(payload, bytes):
-            payload = str(payload).encode("utf-8", "replace")
-        return payload, cursor.offset + len(payload)
-
-    def guest_boot_id(self, spec: ChatSandboxSpec) -> str:
-        """This guest's boot identifier, or an empty string when unreadable.
-
-        A task's identity is only unique within one boot, so every instance key
-        carries it. A window normally takes it from its cursor, whose opening
-        read already carried it; this costs one guest exec, once per window,
-        only for a cursor without one.
-        """
-        if self.backend.runtime != KATA_RUNTIME:
-            return ""
-        try:
-            return self._guest_observer_controller(spec).guest_boot_id()
-        except Exception:
-            return ""
+        if result.returncode != 0:
+            detail = result.stderr.decode("utf-8", "replace")[-300:]
+            raise SandboxError(f"member window journal read failed: {detail}")
+        return result.stdout, cursor.offset + len(result.stdout)
 
     def member_window_request(
         self,
@@ -421,19 +329,10 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
     ) -> subprocess.CompletedProcess[bytes]:
         """Ask the guest observer for one member execution window operation.
 
-        The window helper is a second reviewed binary beside the tool marker,
-        and the observer accepts a window request only from it. Nothing here
-        composes a command from job input: ``argv`` comes from the fixed
-        ``sample``/``register``/``close`` verbs inside
-        :class:`~cloud_agent_host.observe.member_resources.MemberWindowSampler`, and
-        the container is the same label-verified sandbox the turn is already
-        running in.
-
-        A census -- ``sample``, asked once a second about every running member
-        -- goes to the container's long-lived ``serve`` helper instead
-        (:mod:`cloud_agent_host.container.census_channel`), and is answered
-        with the exit status this exec would have returned. ``register`` and
-        ``close``, once each per turn, still take one exec each.
+        ``argv`` is one of the sampler's fixed verbs, never job input. A census (``sample``, once a
+        second for every running member) goes to the container's long-lived ``serve`` helper,
+        answered with the exit status an exec would have returned; ``register`` and ``close`` take
+        one exec each.
         """
         if argv[1:2] == ["sample"]:
             current, _ = self.exact.exec_target(spec)
@@ -463,16 +362,9 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         )
 
     def _guest_observer_controller(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        lock: threading.RLock | None = None,
+        self, spec: ChatSandboxSpec
     ) -> guest_observer.GuestObserverController:
-        """Bind the shared observer contract to this label-verified container.
-
-        ``lock`` is that container's observer lock, for a controller that may
-        start or rotate the helper.
-        """
+        """Bind the shared observer contract to this label-verified container."""
 
         def capture(
             argv: builtins.list[str], timeout_s: float
@@ -490,18 +382,9 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         def privileged(
             argv: builtins.list[str], detach: bool, timeout_s: float
         ) -> subprocess.CompletedProcess[str]:
-            return self._observer_privileged_exec(
-                spec,
-                argv,
-                detach=detach,
-                timeout_s=timeout_s,
-            )
+            return self._kata_privileged_exec(spec, argv, detach=detach, timeout_s=timeout_s)
 
-        return guest_observer.GuestObserverController(
-            capture=capture,
-            privileged=privileged,
-            lock=lock,
-        )
+        return guest_observer.GuestObserverController(capture=capture, privileged=privileged)
 
     def warm_guest_observer(self, spec: ChatSandboxSpec, container_id: str) -> None:
         """Start a just-proven Kata guest's observer before its first prompt needs it."""
@@ -518,33 +401,20 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
     ) -> guest_observer.GuestObserverCursor:
         """Fence the journal immediately before one member prompt is admitted.
 
-        ``measurement_id`` additionally marks this fence as the start of a
-        member execution window, so the observation also carries that window's
-        live census cycles. The fence has to be taken before the window's
-        opening census, which is why the identifier travels with it here.
+        ``measurement_id`` marks this fence as the start of a member execution window too: the fence
+        must come before that window's opening census.
         """
         if self.backend.runtime != KATA_RUNTIME:
             return guest_observer.GuestObserverCursor.unavailable(
                 user_uid, "sandbox is not a Kata guest"
             )
         with self._guest_observers.container(spec.container_name) as observers:
-            controller = self._guest_observer_controller(spec, lock=observers.lock)
-            idle = not observers.active
-            cursor = controller.begin(
-                user_uid=user_uid,
-                # Never sacrifice concurrent member observations to admit one
-                # more turn. If the singleton is temporarily unreadable, this
-                # cursor is explicitly unavailable; cleanup of existing owners
-                # makes a later idle begin eligible to restart it.
-                restart_if_missing=idle,
-                # Rotation restarts the helper too: never under an open cursor.
-                rotate_threshold=guest_observer.GUEST_OBSERVER_ROTATE_BYTES if idle else None,
-                measurement_id=measurement_id,
+            cursor = self._guest_observer_controller(spec).begin(
+                user_uid=user_uid, idle=not observers.active, measurement_id=measurement_id
             )
             observers.admit(cursor)
             if observers.active:
-                # A census may start this container's channel only while a
-                # cursor, and so a window, is open here.
+                # A census may start this container's channel only while a cursor is open here.
                 self._census_channels.open(spec.container_name)
             return cursor
 
@@ -560,10 +430,8 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
             if cursor is not None:
                 with self._guest_observers.container(spec.container_name) as observers:
                     observers.release(cursor)
-                    # No cursor left open here is no window left either. The
-                    # channel goes, and until another cursor opens a census
-                    # still queued for a window that just closed is refused
-                    # rather than starting a helper that nothing would close.
+                    # No open cursor is no open window: a census still queued is then refused rather
+                    # than starting a helper that nothing would close.
                     idle = (
                         None
                         if observers.active
@@ -576,14 +444,15 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         """End every container's census helper: the manager is stopping."""
         self._census_channels.close_all()
 
-    def tool_mark_reader(self, spec: ChatSandboxSpec) -> tool_windows.ToolMarkReader:
-        """Return a bounded reader for hook marks inside one retained container."""
+    def tool_mark_reader(self, spec: ChatSandboxSpec) -> tool_windows.ToolMarkReader | None:
+        """A bounded reader of the hook marks in a non-Kata container; ``None`` for Kata.
+
+        Kata accepts marks only through the guest-root observer socket: the agent-owned mark file is
+        no authority in an untrusted sandbox.
+        """
         if self.backend.runtime == KATA_RUNTIME:
-            # Kata accepts marks only through the guest-root observer socket.
-            # The agent-owned mark file is deliberately not an
-            # attribution authority in an untrusted sandbox.
-            return tool_windows.ToolMarkReader(None)
-        path = f"{CHAT_STATE_DIR}/{tool_windows.TOOL_MARK_FILE}"
+            return None
+        path = tool_windows.TOOL_MARK_SANDBOX_PATH
 
         def remote_size() -> int:
             script = (
@@ -631,7 +500,7 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 raise SandboxError("tool-mark slice could not be read")
             return result.stdout
 
-        return tool_windows.ToolMarkReader(None, remote_size=remote_size, remote_read=remote_read)
+        return tool_windows.ToolMarkReader(size=remote_size, read=remote_read)
 
     def install_tool_hooks(
         self,
@@ -642,17 +511,10 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         thread_id: str,
         batch: MemberPreparation | None = None,
     ) -> None:
-        """Atomically merge Claude hooks into this member's private settings.
+        """Atomically merge Claude hooks into this member's private settings, inside the container.
 
-        Docker-owned retained state has no corresponding host path. Writing it
-        with :mod:`pathlib` on the sandbox manager would configure the sandbox manager itself,
-        not the Agent CLI. Settings are never imported from the old shared
-        Claude root. The group-writable marks file supports trusted non-Kata
-        development; Kata accepts only its guest-root observer journal.
-
-        Behind steps already queued on ``batch``, the merge joins their exec,
-        and its failure is reported there instead of raised: the hooks are an
-        observability upgrade, never worth a user's launch.
+        Behind steps already queued on ``batch``, the merge joins their exec, and its failure is
+        reported there instead of raised: the hooks are never worth a user's launch.
         """
         uid = MEMBER_UID_BASE + slot_id
         self._validate_member_identity(spec, slot_id=slot_id, user_uid=uid)
@@ -667,7 +529,7 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 "-c",
                 member_preparation.TOOL_HOOKS_SCRIPT,
                 claude_member_config_dir(slot_id, thread_id),
-                f"{CHAT_STATE_DIR}/{tool_windows.TOOL_MARK_FILE}",
+                tool_windows.TOOL_MARK_SANDBOX_PATH,
             ),
             timeout_s=10,
             failure=lambda stderr: SandboxError(
@@ -685,11 +547,3 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
             user_gid=self.backend.gid,
             batch=batch if queued else None,
         )
-
-
-__all__ = [
-    "GUEST_OBSERVER_PROBE_ATTEMPTS",
-    "GUEST_OBSERVER_PROBE_RETRY_S",
-    "PROBE_ABANDONED_AFTER_S",
-    "GuestObserverMixin",
-]

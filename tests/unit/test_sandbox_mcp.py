@@ -36,6 +36,7 @@ from cloud_agent_host.resident_transport import (
     ResidentTransport,
     ResidentTransportFactory,
 )
+from cloud_agent_host.runtimes import ClaudeCodeRuntime, ExactBaseUrl, PiRuntime
 from cloud_agent_host.runtimes.base import AgentRuntime, RuntimeMCPConfig
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
 from cloud_agent_shared.sandbox_mcp import (
@@ -417,7 +418,7 @@ def test_every_dialect_reaches_the_gateway_with_the_relays_one_header():
         server_ids=("memory",), base_url="http://relay:1", credential="c", sandbox=True
     )
 
-    claude = AgentRuntime._mcp_endpoints(config)
+    claude = ClaudeCodeRuntime._mcp_endpoints(config)
     assert claude["sandbox"]["url"] == SANDBOX_MCP_URL
     assert claude["sandbox"]["headers"] == claude["session"]["headers"]
 
@@ -429,8 +430,7 @@ def test_every_dialect_reaches_the_gateway_with_the_relays_one_header():
     )
     assert "session = {" in codex[1] and "required = true, startup_timeout_sec = 30" in codex[1]
 
-    env: dict[str, str] = {}
-    AgentRuntime._wrapper_mcp_env(CodexRuntime(), config, env=env)
+    env = PiRuntime()._wrapper_env(ExactBaseUrl("https://gw.example/v1"), "key", config)
     assert json.loads(env["AGENT_MCP_SERVERS"])["sandbox"] == SANDBOX_MCP_URL
 
 

@@ -1,8 +1,8 @@
 """Bounded workspace file I/O through a retained container's exec boundary.
 
-The sandbox manager cannot resolve a host path for retained chats. These helpers run a
-fixed, unprivileged program inside the exact labelled container. Request data
-is passed as argv/stdin, never interpolated into code or a shell command.
+The sandbox manager cannot resolve a host path for retained chats, so these helpers run a
+fixed, unprivileged program inside the exact labelled container. Request data is passed as
+argv/stdin, never interpolated into code or a shell command.
 """
 
 from __future__ import annotations
@@ -132,7 +132,6 @@ try:
             "path": relative,
             "kind": "directory",
             "entries": entries,
-            # Some entries are not listed: past the limit, or unnameable.
             "truncated": omitted or len(children) > max_entries,
             "writable": True,
             "source": "workspace",
@@ -189,7 +188,6 @@ try:
             elif raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
                 media_type = "image/webp"
             if images_only and media_type is None:
-                # The larger bound is for images; anything else answers nothing.
                 emit({
                     "path": relative, "kind": "file", "content": None,
                     "size": len(raw), "binary": binary, "truncated": False,
@@ -219,19 +217,13 @@ finally:
 ARTIFACTS_RELATIVE = ".cloud-agent-artifacts"
 #: How large an image the image read answers; the text preview stays smaller.
 IMAGE_MAX_BYTES = 10 * 1024 * 1024
-#: What a reply's JSON holds besides its content or its entries: its other
-#: fields, and the path it answers for at the longest a request names it,
-#: every character escaped.
+#: What a reply's JSON holds besides its content or entries, every path character escaped.
 _REPLY_FIELDS_BYTES = 64 * 1024
-#: What one listed entry's JSON holds besides the path it is listed under: its
-#: fields, and its name twice, as itself and in its path, at a name's longest.
+#: What one listed entry's JSON holds besides the path it is listed under.
 _LISTED_ENTRY_BYTES = 1024
-#: What the image read's exec may hold of stdout: an image at its bound, as
-#: base64. A file in an image format whose bytes also decode as text would
-#: travel as text too, past this; its read is stopped and fails instead.
+#: What the image read's exec may hold of stdout: an image at its bound, as base64.
 _IMAGE_REPLY_BYTES = 4 * (IMAGE_MAX_BYTES // 3 + 1) + _REPLY_FIELDS_BYTES
-#: How many images one listing answers, newest first, and how many entries it
-#: looks at to find them.
+#: Bounds of one image listing: images answered, newest first, and entries scanned.
 ARTIFACT_IMAGES_MAX = 200
 ARTIFACT_SCAN_MAX = 5000
 
@@ -343,16 +335,13 @@ try:
         raise SystemExit(49)
     # No O_TRUNC: the old content stays until the new content has room.
     # O_NONBLOCK keeps a FIFO swapped in since the check from blocking the
-    # open (the fstat below refuses it), and O_EXCL makes a file this program
-    # creates one it may remove again.
+    # open, and O_EXCL makes a file this program creates one it may remove.
     flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
     if existing is None:
         flags |= os.O_EXCL
     try:
         file_fd = os.open(parts[-1], flags, create_mode, dir_fd=parent_fd)
     except OSError as exc:
-        # No room to create the file, or to copy it up out of an image layer,
-        # changes nothing either.
         raise SystemExit(47 if exc.errno in no_room else 49)
     opened.append(file_fd)
     original = os.fstat(file_fd)
@@ -383,9 +372,8 @@ try:
         os.ftruncate(file_fd, len(raw))
         os.fsync(file_fd)
     except OSError as exc:
-        # Reserved blocks need not cover an overwrite where blocks are
-        # shared (copy-on-write, reflinked copies), so room can still run
-        # out here, after old bytes were replaced.
+        # Reserved blocks need not cover an overwrite where blocks are shared
+        # (copy-on-write), so room can still run out after old bytes were replaced.
         if exc.errno in no_room:
             raise SystemExit(48)
         raise
@@ -401,12 +389,8 @@ finally:
 def _read_reply_limit(relative: str, *, max_preview_bytes: int, max_directory_entries: int) -> int:
     """What a read's exec may hold of stdout: the largest reply an honest tree gives.
 
-    A file's content is at most ``max_preview_bytes``, which JSON escapes to
-    at most six bytes a byte, and a file in an image format also travels as
-    base64. A listing holds at most ``max_directory_entries`` entries, each
-    naming the path it is under. A reply past this, such as a listing of
-    names a sandbox made to escape at length, stops the read's exec and fails
-    the read, rather than the sandbox manager holding what the sandbox printed.
+    JSON escapes a content byte to at most six, and an image file also travels as base64. A
+    reply past this fails the read instead of being held by the sandbox manager.
     """
     content = 6 * max_preview_bytes + 4 * (max_preview_bytes // 3 + 1)
     entry = _LISTED_ENTRY_BYTES + len(relative.encode("utf-8", "surrogatepass"))
@@ -434,6 +418,29 @@ def _error_from_result(returncode: int, stdout: bytes, stderr: bytes) -> Retaine
     return RetainedWorkspaceError(status, message)
 
 
+def _run_program(
+    backend: RetainedChatBackend, program: str, *args: str, **options: Any
+) -> dict[str, Any] | None:
+    """Run a helper program; its JSON object, or ``None`` when it printed nothing."""
+    result = backend.manager.exec_capture(
+        backend.spec,
+        ["/usr/bin/python3", "-I", "-c", program, CHAT_WORKDIR, *args],
+        # From / with -I, no repository-controlled module can be imported.
+        workdir="/",
+        timeout_s=60,
+        **options,
+    )
+    if result.returncode != 0:
+        raise _error_from_result(result.returncode, result.stdout, result.stderr)
+    if not result.stdout:
+        return None
+    try:
+        payload = load_guest_json(result.stdout.decode("utf-8"))
+    except ValueError as exc:
+        raise RetainedWorkspaceError(502, "retained workspace returned invalid data") from exc
+    return payload if isinstance(payload, dict) else None
+
+
 def read_retained_file(
     backend: RetainedChatBackend,
     relative: str,
@@ -442,30 +449,13 @@ def read_retained_file(
     max_directory_entries: int,
     observer: StageObserver | None = None,
 ) -> dict[str, Any]:
-    """Read one normalized path without following a repository symlink.
-
-    ``observer`` times the exec that performs the read, so a measured file
-    request can attribute the container round trip separately from the sandbox manager's
-    own admission and network work. Nothing about the read changes: the helper
-    program, its arguments and its bounds are exactly what they were.
-    """
-    result = backend.manager.exec_capture(
-        backend.spec,
-        [
-            "/usr/bin/python3",
-            "-I",
-            "-c",
-            _READ_PROGRAM,
-            CHAT_WORKDIR,
-            relative,
-            str(max_preview_bytes),
-            str(max_directory_entries),
-        ],
-        # Never import repository-controlled modules while executing this
-        # trusted sandbox manager helper. The explicit root argument still addresses
-        # the workspace, while isolated Python from / keeps sys.path clean.
-        workdir="/",
-        timeout_s=60,
+    """Read one normalized path without following a repository symlink."""
+    payload = _run_program(
+        backend,
+        _READ_PROGRAM,
+        relative,
+        str(max_preview_bytes),
+        str(max_directory_entries),
         observer=observer,
         max_stdout_bytes=_read_reply_limit(
             relative,
@@ -473,54 +463,26 @@ def read_retained_file(
             max_directory_entries=max_directory_entries,
         ),
     )
-    if result.returncode != 0:
-        raise _error_from_result(result.returncode, result.stdout, result.stderr)
-    try:
-        payload = load_guest_json(result.stdout.decode("utf-8"))
-    except ValueError as exc:
-        raise RetainedWorkspaceError(502, "retained workspace returned invalid data") from exc
-    if not isinstance(payload, dict) or "kind" not in payload:
+    if payload is None or "kind" not in payload:
         raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
     return payload
 
 
-def read_retained_image(
-    backend: RetainedChatBackend,
-    relative: str,
-    *,
-    observer: StageObserver | None = None,
-) -> dict[str, Any]:
+def read_retained_image(backend: RetainedChatBackend, relative: str) -> dict[str, Any]:
     """Read one PNG, JPEG, GIF or WebP file, up to :data:`IMAGE_MAX_BYTES`.
 
-    The text preview's bound is far smaller than a full-page screenshot, so an
-    image has its own. The larger bound buys nothing else: a file that is not
-    one of those formats, by its bytes rather than its name, answers no content.
+    A file that is not one of those formats, by its bytes, answers no content.
     """
-    result = backend.manager.exec_capture(
-        backend.spec,
-        [
-            "/usr/bin/python3",
-            "-I",
-            "-c",
-            _READ_PROGRAM,
-            CHAT_WORKDIR,
-            relative,
-            str(IMAGE_MAX_BYTES),
-            "1",
-            "images",
-        ],
-        workdir="/",
-        timeout_s=60,
-        observer=observer,
+    payload = _run_program(
+        backend,
+        _READ_PROGRAM,
+        relative,
+        str(IMAGE_MAX_BYTES),
+        "1",
+        "images",
         max_stdout_bytes=_IMAGE_REPLY_BYTES,
     )
-    if result.returncode != 0:
-        raise _error_from_result(result.returncode, result.stdout, result.stderr)
-    try:
-        payload = load_guest_json(result.stdout.decode("utf-8"))
-    except ValueError as exc:
-        raise RetainedWorkspaceError(502, "retained workspace returned invalid data") from exc
-    if not isinstance(payload, dict) or payload.get("kind") not in {"file", "symlink"}:
+    if payload is None or payload.get("kind") not in {"file", "symlink"}:
         raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
     return payload
 
@@ -528,33 +490,17 @@ def read_retained_image(
 def list_retained_images(backend: RetainedChatBackend, *, since: float) -> dict[str, Any]:
     """The images under the artifacts directory modified at or after ``since``, newest first.
 
-    ``since`` is a Unix time. At most :data:`ARTIFACT_IMAGES_MAX` are answered,
-    from at most :data:`ARTIFACT_SCAN_MAX` entries; ``truncated`` says either
-    bound was reached. A workspace without the directory has no images.
+    ``since`` is a Unix time; ``truncated`` says a bound was reached.
     """
-    result = backend.manager.exec_capture(
-        backend.spec,
-        [
-            "/usr/bin/python3",
-            "-I",
-            "-c",
-            _IMAGES_PROGRAM,
-            CHAT_WORKDIR,
-            ARTIFACTS_RELATIVE,
-            repr(float(since)),
-            str(ARTIFACT_IMAGES_MAX),
-            str(ARTIFACT_SCAN_MAX),
-        ],
-        workdir="/",
-        timeout_s=60,
+    payload = _run_program(
+        backend,
+        _IMAGES_PROGRAM,
+        ARTIFACTS_RELATIVE,
+        repr(float(since)),
+        str(ARTIFACT_IMAGES_MAX),
+        str(ARTIFACT_SCAN_MAX),
     )
-    if result.returncode != 0:
-        raise _error_from_result(result.returncode, result.stdout, result.stderr)
-    try:
-        payload = load_guest_json(result.stdout.decode("utf-8"))
-    except ValueError as exc:
-        raise RetainedWorkspaceError(502, "retained workspace returned invalid data") from exc
-    if not isinstance(payload, dict) or not isinstance(payload.get("images"), list):
+    if payload is None or not isinstance(payload.get("images"), list):
         raise RetainedWorkspaceError(502, "retained workspace returned invalid data")
     return payload
 
@@ -570,46 +516,17 @@ def write_retained_file(
 ) -> dict[str, Any]:
     """Replace one UTF-8 file's content in place, keeping its inode, mode and owner.
 
-    Room for the new content is reserved before any old byte is overwritten,
-    so a full disk or quota answers 507 and leaves the file as it was. Where
-    blocks are shared (copy-on-write storage) room can still run out during
-    the overwrite, which answers 507 saying the file may be incomplete. The
-    replacement is not atomic: a concurrent reader can see it part-written.
+    A full disk or quota answers 507 and leaves the file as it was; on copy-on-write storage
+    room can still run out during the overwrite, which answers 507 saying so. Not atomic: a
+    concurrent reader can see a part-written file.
     """
     encoded = content.encode("utf-8")
     if len(encoded) > max_write_bytes:
         raise RetainedWorkspaceError(413, "file exceeds the workspace write limit")
-    result = backend.manager.exec_capture(
-        backend.spec,
-        [
-            "/usr/bin/python3",
-            "-I",
-            "-c",
-            _WRITE_PROGRAM,
-            CHAT_WORKDIR,
-            relative,
-            str(max_write_bytes),
-        ],
-        workdir="/",
-        timeout_s=60,
-        input_bytes=encoded,
-    )
-    if result.returncode != 0:
-        raise _error_from_result(result.returncode, result.stdout, result.stderr)
+    _run_program(backend, _WRITE_PROGRAM, relative, str(max_write_bytes), input_bytes=encoded)
     return read_retained_file(
         backend,
         relative,
         max_preview_bytes=max_preview_bytes,
         max_directory_entries=max_directory_entries,
     )
-
-
-__all__ = [
-    "ARTIFACTS_RELATIVE",
-    "IMAGE_MAX_BYTES",
-    "RetainedWorkspaceError",
-    "list_retained_images",
-    "read_retained_file",
-    "read_retained_image",
-    "write_retained_file",
-]

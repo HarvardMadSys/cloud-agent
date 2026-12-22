@@ -1,9 +1,7 @@
 """Capture the pre-prompt workspace of one fresh activation, every other writer excluded.
 
-The capture holds the group's exclusive-workspace barrier (``snapshotting``)
-and freezes the members' writers while Docker copies the workspace. A failed
-capture whose immutable initial object may exist fail-stops the group through
-the lifecycle controller and keeps the writers frozen.
+A failed capture whose immutable initial object may exist fail-stops the group
+through the lifecycle controller and keeps the writers frozen.
 """
 
 from __future__ import annotations
@@ -43,13 +41,12 @@ if TYPE_CHECKING:
         _Member,
     )
 
-# The supervisor's operational log names are stable: this component logs
-# under the supervisor's logger, as it did before it was split out.
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 
 
 #: The pre-prompt archive's bound on waiting for a concurrent bridge check or
-#: workspace request (the chat page reads the workspace while a chat prepares).
+#: workspace request (the chat page reads the workspace while a chat prepares)
+#: before it reports the group busy.
 INITIAL_ARCHIVE_WAIT_S = 30.0
 
 
@@ -60,8 +57,6 @@ class InitialArchiveCapture:
         self._state = state
         self._manager = state.manager
         self._lifecycle = lifecycle
-        #: How long the pre-prompt archive waits for a concurrent bridge check
-        #: or workspace request to finish before it reports the group busy.
         self.initial_archive_wait_s = INITIAL_ARCHIVE_WAIT_S
 
     def _require_initial_archive_admission(
@@ -75,12 +70,9 @@ class InitialArchiveCapture:
     ) -> None:
         """Check, under the lock, everything the pre-prompt archive must exclude.
 
-        ``own_barrier`` rechecks after this capture raised its snapshot barrier,
-        which is then the one capture expected to be in progress.
+        ``own_barrier`` is this capture's own snapshot barrier, once raised.
         """
         if own_barrier is not None:
-            # This capture's barrier is the one snapshot expected; every other
-            # writer and lifecycle fence is checked as usual.
             group.lifecycle.admit_as(own_barrier, Operation.MUTATION)
         else:
             group.lifecycle.admit(Operation.MUTATION)
@@ -118,17 +110,14 @@ class InitialArchiveCapture:
     ) -> dict[str, Any]:
         """Capture the pre-prompt workspace owned by one fresh activation.
 
-        This boundary deliberately permits the addressed activation lease: the runner has completed checkout/setup
-        but has not created a resident CLI process or admitted its prompt.
-        Every other writer remains excluded, and setup descendants are frozen
-        while Docker copies the workspace.
+        The runner has finished checkout and setup under the addressed lease, but
+        has not created a resident CLI process or admitted its prompt. Every other
+        writer is excluded, and setup descendants are frozen while Docker copies.
         """
         with self._state.lock:
             group, member = self._state.leased_member(thread_id, token)
             deadline = time.monotonic() + self.initial_archive_wait_s
-            # A workspace read revalidates the bridge under a temporary start
-            # fence, and the chat page reads the workspace while a new chat
-            # prepares. Wait for that check as a prompt does, not fail on it.
+            # A workspace read revalidates the bridge under a temporary start fence.
             self._state.wait_while_locked(
                 lambda: group.lifecycle.busy_reason(Operation.INITIAL_ARCHIVE_WAIT),
                 deadline=deadline,
@@ -140,20 +129,17 @@ class InitialArchiveCapture:
                 expected_spec=expected_spec,
                 expected_container_id=expected_container_id,
             )
-            # The barrier goes up first: no new workspace request is admitted,
-            # and the ones already running (reads, Git inspection, commands)
-            # are given the same bounded time to finish.
+            # The barrier refuses new workspace requests; those already running
+            # get the same bounded time to finish.
             barrier = group.life.begin_exclusive_locked(ExclusiveHolder.INITIAL_ARCHIVE)
             group.idle_deadline = None
             try:
                 # A request admitted before the barrier may still begin its
-                # bridge revalidation under it (``_start_group`` does not read
-                # the barrier), so its start fence is waited out here too.
+                # bridge revalidation under it, so that start is waited out too.
                 self._state.wait_while_locked(
                     lambda: group.lifecycle.busy_reason(Operation.INITIAL_ARCHIVE_DRAIN),
                     deadline=deadline,
                 )
-                # The wait released the lock; the lease and group may have moved.
                 leased_group, leased_member = self._state.leased_member(thread_id, token)
                 if leased_group is not group or leased_member is not member:
                     raise SessionLeaseLost("shared membership changed before initial archive")
@@ -221,9 +207,8 @@ class InitialArchiveCapture:
                     expected_container_id=expected_container_id,
                 )
             except BaseException as exc:
-                # A timed-out marker read cannot prove that the immutable
-                # initial object was not prepared. Preserve the frozen bytes
-                # exactly as if the marker had been observed.
+                # An unreadable marker cannot prove that the immutable initial
+                # object was not prepared, so the frozen bytes are kept.
                 marker_read_error = exc
                 preserve_frozen_writers = True
             else:
@@ -240,12 +225,9 @@ class InitialArchiveCapture:
                     )
                 except BaseException as exc:
                     preservation_error = exc
-                    # A network fail-stop or shutdown can already own the same
-                    # group. Do not sample its still-running pre-stop state and
-                    # leave the snapshot fence orphaned after that exact stop
-                    # completes. Every stop path clears ``stopping`` and
-                    # notifies this condition; retain the frozen-writer barrier
-                    # until the owning transition has a stable result to inspect.
+                    # Another stop may already own the group: wait for its
+                    # stable result instead of sampling a pre-stop state and
+                    # orphaning the snapshot fence. Every stop path notifies.
                     with self._state.condition:
                         while group.life.stop is not None:
                             self._state.condition.wait(timeout=0.5)
@@ -255,21 +237,15 @@ class InitialArchiveCapture:
                         preservation_inspection_error = inspection_exc
                         release_snapshot_barrier = False
                     else:
-                        # A failed final upload leaves the exact container
-                        # stopped with its bridge and pending marker retained.
-                        # A pre-stop failure must keep this admission barrier:
-                        # thawing or admitting a new writer would destroy the
-                        # only bytes that can reconcile the initial object.
+                        # While it runs, keep this barrier: a new writer would
+                        # destroy the only bytes that can reconcile the initial object.
                         release_snapshot_barrier = not current.running
                 else:
                     release_snapshot_barrier = not stopped.running
         thaw_error: BaseException | None = None
         identity_error: BaseException | None = None
         if manifest is not None and not preserve_frozen_writers:
-            try:
-                self._state.require_current_inspection(group)
-            except BaseException as exc:
-                identity_error = exc
+            identity_error = self._identity_error(group)
             try:
                 self._manager.thaw_shared_writers(
                     group.spec,
@@ -279,43 +255,22 @@ class InitialArchiveCapture:
                 )
             except BaseException as exc:
                 thaw_error = exc
-            try:
-                self._state.require_current_inspection(group)
-            except BaseException as exc:
-                if identity_error is None:
-                    identity_error = exc
+            after = self._identity_error(group)
+            identity_error = identity_error or after
         with self._state.lock:
-            current_group = self._state.members.get(thread_id)
-            current_member = (
-                current_group.members.get(thread_id) if current_group is not None else None
-            )
             lease_is_current = (
-                current_group is group
-                and current_member is member
+                self._state.holds_locked(group, member)
                 and group.life.stop is None
                 and group.life.generation == lifecycle_generation
                 and member.lease_token == token
             )
-            # A concurrent exact stop can land after the inspection above but
-            # before this bookkeeping lock. Honour that accepted STOPPED state
-            # instead of recording a stale preservation barrier. Otherwise mark
-            # this specific snapshot fence for release by a later exact stop.
-            if (
-                not release_snapshot_barrier
-                and preserve_frozen_writers
-                and not group.inspection.running
-            ):
-                release_snapshot_barrier = True
-            # A concurrent exact stop that accepted a STOPPED inspection has
-            # already released this preservation and its barrier together
-            # (``accepted_stopped_locked``): that stop kept the frozen bytes.
-            # The group may have started again since, and the barrier may now
-            # be another caller's, so neither is put back or touched.
+            # An exact stop can land after the inspection above: honour it.
+            release_snapshot_barrier = release_snapshot_barrier or not group.inspection.running
+            # That stop released this preservation and its barrier together and
+            # kept the frozen bytes. The barrier may now be another caller's.
             released_by_stop = group.life.exclusive is not barrier
             if released_by_stop:
-                # This capture's own fail-stop returning is the expected
-                # release; log only one its fail-stop did not complete, which
-                # another stop (or a later stop of the same group) made.
+                # This capture's own fail-stop releasing it is expected; log another's.
                 if preserve_frozen_writers and preservation_error is not None:
                     logger.info(
                         "sandbox_initial_archive_preservation_released_by_stop: "
@@ -329,14 +284,10 @@ class InitialArchiveCapture:
                             "container_running": group.inspection.running,
                         },
                     )
-                release_snapshot_barrier = True
                 self._state.arm_idle_if_quiescent(group)
             elif release_snapshot_barrier:
                 group.life.release_initial_locked(barrier)
                 self._state.arm_idle_if_quiescent(group)
-            elif preserve_frozen_writers:
-                group.life.preserve_initial_locked(barrier)
-            self._state.condition.notify_all()
         if preservation_error is not None:
             assert capture_error is not None
             _record_archive_failure_diagnostics(
@@ -383,14 +334,14 @@ class InitialArchiveCapture:
                     "was fail-stopped while its writers remained frozen"
                 )
             raise capture_error
-        if result is None:
-            raise SandboxError("initial archive capture returned no result")
+        assert result is not None
         if not lease_is_current:
             raise SessionLeaseLost("shared sandbox lifecycle changed during initial archive")
         return result
 
-
-__all__ = [
-    "INITIAL_ARCHIVE_WAIT_S",
-    "InitialArchiveCapture",
-]
+    def _identity_error(self, group: _Group) -> BaseException | None:
+        try:
+            self._state.require_current_inspection(group)
+        except BaseException as exc:
+            return exc
+        return None
