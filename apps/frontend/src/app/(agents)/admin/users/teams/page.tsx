@@ -39,7 +39,15 @@ import {
 import { useQueryFilters } from '../filters';
 import { UsersTabs } from '../UsersTabs';
 import { cannotAct, OWNER_HINT, STANDING_LABELS } from './standing';
-import { accessDenied, AdminRequired, BUTTON, ErrorNotice, INPUT, Time } from '../../shared';
+import {
+  accessDenied,
+  AdminRequired,
+  BUTTON,
+  ErrorNotice,
+  INPUT,
+  LoadMore,
+  Time,
+} from '../../shared';
 
 const STATES: { key: AdminTeamStateFilter; label: string }[] = [
   { key: 'active', label: 'Active' },
@@ -290,14 +298,13 @@ function AdminTeams() {
         )}
 
         {teams !== null && nextBefore !== null && (
-          <button
-            type="button"
-            disabled={loadingMore}
+          <LoadMore
+            loading={loadingMore}
             onClick={() => void load(nextBefore)}
-            className={`${BUTTON} self-start`}
+            className="self-start"
           >
-            {loadingMore ? 'Loading…' : 'Show more'}
-          </button>
+            Show more
+          </LoadMore>
         )}
       </section>
     </div>

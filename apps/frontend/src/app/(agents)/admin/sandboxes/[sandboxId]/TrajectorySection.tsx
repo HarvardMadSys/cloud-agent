@@ -2,7 +2,7 @@ import type { AdminSandboxTrajectoryEvent } from '@/lib/api/adminSandboxes';
 
 import { AccountName } from '../../accountNames';
 import { Section } from '../../console';
-import { BUTTON, Time } from '../../shared';
+import { LoadMore, Time } from '../../shared';
 
 function eventLabel(value: string): string {
   const label = value.trim().replace(/[._-]+/g, ' ');
@@ -61,14 +61,9 @@ export function TrajectorySection({
       )}
       {more && (
         <div className="mt-4">
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={loadingMore}
-            onClick={() => onLoadMore()}
-          >
-            {loadingMore ? 'Loading…' : 'Load more events'}
-          </button>
+          <LoadMore loading={loadingMore} onClick={() => onLoadMore()}>
+            Load more events
+          </LoadMore>
         </div>
       )}
     </Section>

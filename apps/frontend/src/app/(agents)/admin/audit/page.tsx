@@ -23,7 +23,7 @@ import {
   Status,
   TABLE_SCROLL,
 } from '../console';
-import { AdminRequired, RetryAlert, Time } from '../shared';
+import { AdminRequired, LoadMore, RetryAlert, Time } from '../shared';
 import { SideScroll } from '../SideScroll';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../users/filters';
@@ -132,14 +132,9 @@ export default function AdminAuditLogPage() {
           )}
 
           {page?.next_cursor != null && (
-            <button
-              type="button"
-              disabled={moreLoading}
-              onClick={() => void loadMore()}
-              className="ui-button ui-button-secondary self-start"
-            >
-              {moreLoading ? 'Loading…' : 'Show older'}
-            </button>
+            <LoadMore loading={moreLoading} onClick={() => void loadMore()} className="self-start">
+              Show older
+            </LoadMore>
           )}
         </div>
       </section>

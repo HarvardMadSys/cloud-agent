@@ -35,7 +35,7 @@ import {
 } from '../../console';
 import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
-import { AdminRequired, BUTTON, ErrorNotice, Time, TimeWithUtc } from '../../shared';
+import { AdminRequired, BUTTON, ErrorNotice, LoadMore, Time, TimeWithUtc } from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
 import { AccountName } from '../../accountNames';
@@ -145,14 +145,9 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
               <TurnsTable turns={page.turns} context={context} linked={linked.linked} />
               {page.next_cursor && (
                 <div className="mt-5 flex justify-center">
-                  <button
-                    type="button"
-                    className={BUTTON}
-                    disabled={moreLoading}
-                    onClick={() => void loadMore()}
-                  >
-                    {moreLoading ? 'Loading…' : 'Load older turns'}
-                  </button>
+                  <LoadMore loading={moreLoading} onClick={() => void loadMore()}>
+                    Load older turns
+                  </LoadMore>
                 </div>
               )}
             </Section>
