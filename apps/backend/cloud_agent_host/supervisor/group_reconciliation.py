@@ -237,17 +237,13 @@ class GroupReconciler:
 
         if plan.marker_unreadable:
             self._quarantine_unreadable(group, spec, inspection)
-        else:
-            if plan.invalidate_unknown:
-                self._invalidate_unknown(spec, inspection)
-            if plan.blocked:
-                return self._stop_blocked(group, spec, inspection, plan.stop)
-            if plan.retry or plan.finalize:
-                # Docker stop, compression, and S3 upload may take minutes.
-                # The per-group ``stopping`` barrier rejects competing
-                # activation while allowing unrelated groups' status and
-                # lifecycle calls to proceed.
-                self._finish_final_archive(group, spec, inspection, plan)
+        elif plan.blocked:
+            return self._stop_blocked(group, spec, inspection, plan)
+        elif plan.retry or plan.finalize:
+            # Docker stop, compression, and S3 upload may take minutes. The
+            # per-group ``stopping`` barrier rejects competing activation while
+            # allowing unrelated groups' status and lifecycle calls to proceed.
+            self._finish_final_archive(group, spec, inspection, plan)
         with self._state.lock:
             return [*self._state.descriptors(group)]
 
@@ -365,7 +361,7 @@ class GroupReconciler:
             and bridge in inspection.networks
             and group.lifecycle.is_quiescent(allow_lifecycle_check=True)
         ):
-            return self._plan_stopped_with_bridge_locked(check, marker)
+            return self._plan_stopped_with_bridge_locked(check, inspection, marker, bridge)
         return plan
 
     def _plan_unreadable_orphan_locked(
@@ -410,7 +406,11 @@ class GroupReconciler:
         return plan
 
     def _plan_stopped_with_bridge_locked(
-        self, check: _LifecycleCheck, marker: _MarkerRead
+        self,
+        check: _LifecycleCheck,
+        inspection: ChatSandboxInspection,
+        marker: _MarkerRead,
+        bridge: str,
     ) -> _ReconcilePlan:
         """Decide for a stopped, quiescent group that still holds its bridge.
 
@@ -436,7 +436,10 @@ class GroupReconciler:
             )
             return plan
         plan.members = self._state.archive_members_locked(group)
-        if payload is None and not marker.prepared and self._archives_finals:
+        # The group is past creation and keeps its bridge, so it may hold
+        # history: a prepared markerless final counts as its marker.
+        _present, unknown_unflushed = self._classify_marker(payload, marker, inspection, bridge)
+        if unknown_unflushed:
             group.life.owe_final_locked(plan.members, blocked=True)
             plan.blocked = True
         else:
@@ -489,10 +492,16 @@ class GroupReconciler:
         group: _Group,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
-        stop: Hold | None,
+        plan: _ReconcilePlan,
     ) -> builtins.list[SharedSessionDescriptor]:
-        """Stop a group whose final archive is blocked, then end the stop."""
+        """Block a running orphan's unknown history, stop the group, then end the stop.
+
+        The block marker is written under the stop's hold, so the hold is
+        released however that write ends.
+        """
         try:
+            if plan.invalidate_unknown:
+                self._invalidate_unknown(spec, inspection)
             self._lifecycle.stop_blocked_group(group, inspection)
         except Exception:
             logger.exception(
@@ -505,7 +514,7 @@ class GroupReconciler:
             )
         finally:
             with self._state.lock:
-                group.life.end_stop_locked(stop)
+                group.life.end_stop_locked(plan.stop)
                 found = [*self._state.descriptors(group)]
         return found
 
