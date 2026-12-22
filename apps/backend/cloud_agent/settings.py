@@ -455,6 +455,8 @@ SETTINGS: tuple[Setting, ...] = (
         86400,
     ),
     _numeric("max_attempts", "Maximum job attempts", "Operations", 3, 1, 20),
+    # The page serves at most 24 hours, so by default anything older is deleted
+    # rather than merely hidden.
     _numeric(
         "capacity_history_retention_s",
         "Capacity history retention (seconds)",

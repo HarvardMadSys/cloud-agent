@@ -5,8 +5,9 @@ from __future__ import annotations
 import time
 
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 
-DEFAULT_CHAT_IDLE_TIMEOUT_S = 30 * 60.0
+DEFAULT_CHAT_IDLE_TIMEOUT_S = float(HOST_SETTINGS_BY_KEY["chat_idle_timeout_s"].default)
 DEFAULT_SWEEP_INTERVAL_S = 5.0
 
 
