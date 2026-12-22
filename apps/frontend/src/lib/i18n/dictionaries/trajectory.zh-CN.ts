@@ -118,7 +118,7 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'trajectory.stepRecords': '步骤记录',
   'trajectory.keys.title': '键盘快捷键',
   'trajectory.keys.note': '焦点不在文本框中时，这些按键在“轨迹”标签页中可用。',
-  'trajectory.keys.off': '单键快捷键已关闭，这些按键不起作用。',
+  'trajectory.keys.off': '单键快捷键已关闭，这些按键中只有 Esc 可用。',
   'trajectory.keys.turnOn': '在设置中更改',
   'trajectory.keys.nextStep': '下一步',
   'trajectory.keys.previousStep': '上一步',

@@ -2459,8 +2459,10 @@ msgid ""
 "(`useSectionFolds.ts`). A search or a filter shows its matches in open "
 "sections, says how many of each section's steps match, and hides the "
 "checklist and the card. Opening or folding a section keeps its header where "
-"it is on screen, and counts no step as new."
-msgstr "除了正在运行的任务当前所在的一节，各节最初都是折叠的。此后只有读者会折叠某一节；当按键、链接、概览、**N new steps** 或 **Open step** 到达某一节中的步骤时，这一节也会展开（`useSectionFolds.ts`）。搜索或筛选时，匹配的步骤显示在展开的各节中，每一节标出有多少步骤匹配，待办清单和结果卡片则隐藏。展开或折叠一节时，它的标题留在屏幕上的原位置，也不会把任何步骤算作新步骤。"
+"it is on screen, and counts no step as new. **Show more** and the changed "
+"files on the card keep their place the same way, also at the end of the "
+"list (`toggledBy` in `useTrajectoryScroll.ts`)."
+msgstr "除了正在运行的任务当前所在的一节，各节最初都是折叠的。此后只有读者会折叠某一节；当按键、链接、概览、**N new steps** 或 **Open step** 到达某一节中的步骤时，这一节也会展开（`useSectionFolds.ts`）。搜索或筛选时，匹配的步骤显示在展开的各节中，每一节标出有多少步骤匹配，待办清单和结果卡片则隐藏。展开或折叠一节时，它的标题留在屏幕上的原位置，也不会把任何步骤算作新步骤。卡片上的 **Show more** 和已更改文件列表同样保持原位，在列表末尾也是如此（`useTrajectoryScroll.ts` 中的 `toggledBy`）。"
 
 #: ../developer/web-app.md
 msgid ""

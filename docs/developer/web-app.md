@@ -1223,6 +1223,8 @@ reader folds one, and a section also opens when a key, a link, the overview,
 search or a filter shows its matches in open sections, says how many of each
 section's steps match, and hides the checklist and the card. Opening or folding
 a section keeps its header where it is on screen, and counts no step as new.
+**Show more** and the changed files on the card keep their place the same way,
+also at the end of the list (`toggledBy` in `useTrajectoryScroll.ts`).
 
 [`trajectory-plan.spec.ts`](../../apps/frontend/e2e/trajectory-plan.spec.ts)
 checks in a browser that the list keeps its place.

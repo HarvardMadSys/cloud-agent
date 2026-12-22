@@ -290,6 +290,90 @@ test('a long last message is cut with a cue, and Tab skips the links below the c
   await expect(outcome.getByRole('link', { name: 'the last note' })).toBeInViewport();
 });
 
+test('what the outcome card opens and folds stays where the reader has it', async ({
+  page,
+  request,
+}) => {
+  const lines = Array.from({ length: 60 }, (_, at) => `- Line ${at + 1}`).join('\n');
+  const diff = Array.from({ length: 30 }, (_, at) =>
+    [
+      `diff --git a/f${at}.py b/f${at}.py`,
+      `--- a/f${at}.py`,
+      `+++ b/f${at}.py`,
+      '@@ -1 +1 @@',
+      '-a',
+      '+b',
+    ].join('\n'),
+  ).join('\n');
+  await configure(request, finished, [
+    ...history(2, false),
+    stored('message', { text: `All done.\n\n${lines}`, usage_id: 'end' }),
+    stored('diff', { text: diff }),
+  ]);
+  await openTrajectory(page);
+  await wheel(page, 5000);
+  await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+  const outcome = page.getByRole('region', { name: 'Run outcome' });
+  const more = outcome.getByRole('button', { name: 'Show more' });
+  const less = outcome.getByRole('button', { name: 'Show less' });
+  const files = outcome.getByRole('button', { name: 'Show all 30 files' });
+  /** The page has drawn, and a change of height has been answered. */
+  const drawn = () =>
+    page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+
+  // Both open below what the reader sees, with the list at its end.
+  for (const [open, opened] of [
+    [files, outcome.getByRole('button', { name: 'Show fewer files' })],
+    [more, less],
+  ]) {
+    await wheel(page, 5000);
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+    if (open === more) await more.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+    await drawn();
+    const before = await top(outcome);
+    await open.click();
+    await expect(opened).toBeAttached();
+    await drawn();
+    expect(await top(outcome)).toBeCloseTo(before, 0);
+  }
+
+  // Folding the message takes the lines above the button away: the button stays.
+  await less.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+  await drawn();
+  const before = await top(less);
+  await less.click();
+  await expect(more).toBeAttached();
+  await drawn();
+  expect(await top(more)).toBeCloseTo(before, 0);
+  await expect(more).toBeFocused();
+  await expect(newSteps(page)).toHaveCount(0);
+});
+
+test('Show more at the end of the list keeps the message’s first line in place', async ({
+  page,
+  request,
+}) => {
+  const lines = Array.from({ length: 60 }, (_, at) => `- Line ${at + 1}`).join('\n');
+  await configure(request, finished, [
+    ...history(2, false),
+    stored('message', { text: `All done.\n\n${lines}`, usage_id: 'end' }),
+  ]);
+  await openTrajectory(page);
+  await wheel(page, 5000);
+  await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(2);
+  const outcome = page.getByRole('region', { name: 'Run outcome' });
+  const before = await top(outcome);
+  await outcome.getByRole('button', { name: 'Show more' }).click();
+  await expect(outcome.getByRole('button', { name: 'Show less' })).toBeAttached();
+  await page.waitForTimeout(200);
+  expect(await top(outcome)).toBeCloseTo(before, 0);
+  // It stays as the reader reads on, and folding it does not take the card away.
+  await outcome.getByRole('button', { name: 'Show less' }).click();
+  await expect(outcome.getByText('All done.')).toBeInViewport();
+});
+
 test.describe('a live run', () => {
   test.beforeEach(async ({ request }) => {
     await configure(request, running, history(3, true));

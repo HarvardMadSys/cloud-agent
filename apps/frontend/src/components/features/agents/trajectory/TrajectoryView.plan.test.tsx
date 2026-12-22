@@ -308,7 +308,9 @@ describe('with single keys off', () => {
     const button = screen.getByRole('button', { name: 'Keyboard shortcuts' });
     expect(button).not.toHaveAttribute('aria-keyshortcuts');
     fireEvent.click(button);
-    expect(screen.getByRole('dialog')).toHaveTextContent('Single-key shortcuts are off');
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'Single-key shortcuts are off. Of these keys, only Esc works.',
+    );
     expect(within(screen.getByRole('dialog')).getByRole('link')).toHaveAttribute(
       'href',
       '/settings/keyboard-shortcuts',

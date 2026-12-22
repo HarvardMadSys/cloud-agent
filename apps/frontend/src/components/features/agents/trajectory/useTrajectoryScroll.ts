@@ -93,6 +93,19 @@ function viewOf(section: HTMLElement, scroller: HTMLElement): { edge: number; fo
   return { edge: headerBottom(section, scroller), foot };
 }
 
+/**
+ * What stays in place when a click on `target` opens or folds something in the
+ * list: what opens, from its top, or the button that folds it. A section's
+ * header is held by `holdSection`, and the list's own header does not scroll.
+ */
+function toggledBy(target: Element): HTMLElement | null {
+  const button = target.closest<HTMLElement>('[aria-expanded]');
+  if (!button || button.closest('[data-section-key], [data-trajectory-header]')) return null;
+  const opens = button.getAttribute('aria-expanded') === 'false';
+  const content = document.getElementById(button.getAttribute('aria-controls') ?? '');
+  return opens && content ? content : button;
+}
+
 interface Places {
   top: RowPlace | null;
   selected: RowPlace | null;
@@ -223,6 +236,8 @@ export function useTrajectoryScroll({
   /** The scroll event to come is of a write made here, or of a list that got shorter. */
   const wrote = useRef(false);
   const clamped = useRef(false);
+  /** What to keep in place through the change of height a click on a toggle is about to make. */
+  const toggled = useRef<{ node: HTMLElement; offset: number; at: number } | null>(null);
   const gestureAt = useRef(Number.NEGATIVE_INFINITY);
   const latestReached = useRef(reached);
   latestReached.current = reached;
@@ -317,6 +332,27 @@ export function useTrajectoryScroll({
     [restore],
   );
 
+  /**
+   * After a click opened or folded something inside a row or a card: hold it
+   * where it was, and follow the end on only while the list still reaches it.
+   * Whether there was such a click.
+   */
+  const holdToggled = useCallback(
+    (node: HTMLElement, scroller: HTMLElement): boolean => {
+      const held = toggled.current;
+      toggled.current = null;
+      if (!held?.node.isConnected) return false;
+      if (performance.now() - held.at >= GESTURE_WINDOW_MS) return false;
+      const moved =
+        held.node.getBoundingClientRect().top - headerBottom(node, scroller) - held.offset;
+      if (Math.abs(moved) >= 1) scrollTo(scroller, scroller.scrollTop + moved);
+      following.current &&= atListEnd(endOf(scroller));
+      placed.current = true;
+      return true;
+    },
+    [scrollTo],
+  );
+
   /** The steps changed. A list's first read is not news, nor is turning to one agent's. */
   const arrive = useCallback(
     (steps: readonly TrajectoryStep[], loading: boolean, source: string, turned: boolean) => {
@@ -383,13 +419,13 @@ export function useTrajectoryScroll({
       setDockHeight(dock?.offsetHeight ?? 0);
       if (scroller.clientHeight === 0) return;
       noteMoved(scroller);
-      if (following.current) keepEnd(scroller);
+      if (!holdToggled(section, scroller) && following.current) keepEnd(scroller);
       look(section, scroller);
     });
     observer.observe(scroller);
     for (const node of [scroller.firstElementChild, dock]) if (node) observer.observe(node);
     return () => observer.disconnect();
-  }, [section, keepEnd, look, noteMoved]);
+  }, [section, holdToggled, keepEnd, look, noteMoved]);
 
   useEffect(() => {
     const scroller = section && scrollerOf(section);
@@ -411,6 +447,12 @@ export function useTrajectoryScroll({
       else if (following.current && leftListEnd(seen.current, now)) following.current = false;
       look(section, scroller);
     };
+    const onClick = (event: MouseEvent) => {
+      const node = event.target instanceof Element ? toggledBy(event.target) : null;
+      if (!node) return;
+      const offset = node.getBoundingClientRect().top - headerBottom(section, scroller);
+      toggled.current = { node, offset, at: performance.now() };
+    };
     const onPointerDown = (event: PointerEvent) => {
       // A press on the scrollbar lands on the scroller itself.
       if (event.target === scroller) noteGesture();
@@ -427,6 +469,7 @@ export function useTrajectoryScroll({
     scroller.addEventListener('touchmove', noteGesture, passive);
     scroller.addEventListener('pointerdown', onPointerDown);
     scroller.addEventListener('keydown', onKeyDown);
+    section.addEventListener('click', onClick);
     return () => {
       scroller.removeEventListener('scroll', onScroll);
       scroller.removeEventListener('wheel', noteGesture);
@@ -434,6 +477,7 @@ export function useTrajectoryScroll({
       scroller.removeEventListener('touchmove', noteGesture);
       scroller.removeEventListener('pointerdown', onPointerDown);
       scroller.removeEventListener('keydown', onKeyDown);
+      section.removeEventListener('click', onClick);
     };
   }, [section, look, noteMoved]);
 

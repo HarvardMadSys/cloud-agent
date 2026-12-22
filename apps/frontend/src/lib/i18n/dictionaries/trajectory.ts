@@ -155,7 +155,7 @@ export const trajectoryEn = {
   'trajectory.keys.title': 'Keyboard shortcuts',
   'trajectory.keys.note':
     'These keys work in the Trajectory tab while focus is outside a text field.',
-  'trajectory.keys.off': 'Single-key shortcuts are off, so these keys do nothing.',
+  'trajectory.keys.off': 'Single-key shortcuts are off. Of these keys, only Esc works.',
   'trajectory.keys.turnOn': 'Change this in Settings',
   'trajectory.keys.nextStep': 'Next step',
   'trajectory.keys.previousStep': 'Previous step',
