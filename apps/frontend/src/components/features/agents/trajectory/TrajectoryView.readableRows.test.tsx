@@ -51,6 +51,70 @@ describe('a readable trajectory row', () => {
     expect(row('TodoWrite')).toHaveTextContent('Wrote 2 to-dos · 1 done');
   });
 
+  it('draws code in a message and a to-do without its backticks, and finds it as shown', () => {
+    const cut = `Check \`${'long/'.repeat(40)}name.py\``;
+    render(
+      <Harness
+        events={[
+          event({ id: 1, payload: { text: 'Open `src/a.py` and ``b`c``.', usage_id: 'm1' } }),
+          event({ id: 30, payload: { text: 'One ` alone', usage_id: 'm2' } }),
+          event({ id: 31, payload: { text: cut, usage_id: 'm3' } }),
+          ...call(
+            20,
+            'TaskCreate',
+            { subject: 'Fix `slugify`' },
+            { content: 'Task #1 created successfully: Fix `slugify`' },
+          ),
+          ...call(21, 'Grep', { pattern: '`raw`' }, { content: 'none' }),
+        ]}
+      />,
+    );
+    expect(screen.getByText('src/a.py', { selector: 'code' })).toHaveClass('font-mono');
+    expect(screen.getByText('b`c', { selector: 'code' })).toBeInTheDocument();
+    expect(row('TaskCreate')).toHaveTextContent('Added to-do #1 · Fix slugify');
+    // A mark without its pair is a character of the text, also where the preview was cut.
+    expect(screen.getByText('One ` alone')).toBeInTheDocument();
+    expect(screen.getByText(/^Check `long\/long.*…$/)).toBeInTheDocument();
+    // A call's arguments are data and keep theirs.
+    expect(row('Grep')).toHaveTextContent('{"pattern":"`raw`"}');
+
+    fireEvent.change(screen.getByLabelText('Search steps'), {
+      target: { value: 'open src/a.py and' },
+    });
+    expect(screen.getByText('1 of 5')).toBeInTheDocument();
+  });
+
+  it('keeps an unpaired backtick of a cut preview, and the code after it', () => {
+    const text = `Fix \` then \`\`x\`\` and ${'more words '.repeat(20)}`;
+    render(<Harness events={[event({ id: 1, payload: { text, usage_id: 'm1' } })]} />);
+    const line = screen.getByText('x', { selector: 'code' }).closest('button')!;
+    expect(line).toHaveTextContent(/Fix ` then x and more words .*…$/);
+    expect(line.querySelectorAll('code')).toHaveLength(1);
+  });
+
+  it('leaves out a fence’s language, and finds the row by what it shows', () => {
+    const texts = [
+      'Run:\n```bash\nnpm test\n```\nthen stop',
+      'Plain:\n```\nnpm ci\n```',
+      'Inline ```npm run lint``` too',
+    ];
+    const events = texts.map((text, index) =>
+      event({ id: index + 1, payload: { text, usage_id: `m${index}` } }),
+    );
+    render(<Harness events={events} />);
+    const fence = screen.getByText('npm test', { selector: 'code' });
+    expect(fence.closest('button')).toHaveTextContent('Run: npm test then stop');
+    for (const code of ['npm ci', 'npm run lint']) {
+      expect(screen.getByText(code, { selector: 'code' })).toBeInTheDocument();
+    }
+
+    const search = screen.getByLabelText('Search steps');
+    fireEvent.change(search, { target: { value: 'run: npm test then' } });
+    expect(screen.getByText('1 of 3')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: 'bash' } });
+    expect(screen.getByText('0 of 3')).toBeInTheDocument();
+  });
+
   it('keeps the recorded row for a task call it cannot honestly put in words', () => {
     render(
       <Harness

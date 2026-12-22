@@ -488,6 +488,12 @@
     font-size: 15px;
   }
 
+  /* Flat, as Run is on the new-task page: the accent alone marks the action. */
+  .account-form .ui-button-primary:not(:disabled):not([aria-disabled='true']) {
+    background-image: none;
+    box-shadow: none;
+  }
+
   .auth-method-tabs {
     @apply grid grid-cols-2 gap-1 rounded-xl border border-border bg-surface-muted p-1;
   }

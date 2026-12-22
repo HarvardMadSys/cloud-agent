@@ -93,11 +93,10 @@ export function cachedShare(usage: AdminUsageAggregate): number | null {
   return totals.cache_read / totals.tokens_in;
 }
 
-/** `42%`; a share above zero that rounds to none reads `<1%`, and an unknown one a dash. */
+/** `42%`; a share above zero and below 1% reads `<1%`, as in Context, and an unknown one a dash. */
 export function formatShare(share: number | null): string {
   if (share === null || !Number.isFinite(share)) return '—';
-  const percent = Math.round(share * 100);
-  return share > 0 && percent === 0 ? '<1%' : `${percent}%`;
+  return share > 0 && share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`;
 }
 
 /** Whether a known reasoning total leaves out calls that did not report one. */

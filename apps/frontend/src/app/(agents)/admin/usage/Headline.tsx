@@ -3,6 +3,7 @@
 // The relay records cost by whole UTC day, so the cost's change is from as many whole UTC days
 // before its own, not from the previous window.
 
+import { formatShare } from '@/components/features/settings/usagePresent';
 import type {
   AdminUsageAggregate,
   AdminUsageFilters,
@@ -91,7 +92,7 @@ export function Headline({
             }
             before={previous ? metricDisplay(previous, metric).display : null}
             earlier={earlier}
-            notes={cached === null ? [] : [`${Math.round(cached * 100)}% cached`]}
+            notes={cached === null ? [] : [`${formatShare(cached)} cached`]}
           />
         );
       })}

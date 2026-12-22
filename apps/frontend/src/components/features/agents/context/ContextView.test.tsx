@@ -304,19 +304,19 @@ describe('ContextView', () => {
 
     // The latest request is named as observed, never as the live window.
     const latest = card('What the agent sees now');
-    expect(within(latest).getByText('2k')).toBeInTheDocument();
+    expect(within(latest).getByText('2K')).toBeInTheDocument();
     // No window reported: no share, and no 0%.
     expect(within(latest).getByText('Window not reported')).toBeInTheDocument();
-    expect(within(latest).getByText('2k').closest('p')).not.toHaveTextContent('%');
+    expect(within(latest).getByText('2K').closest('p')).not.toHaveTextContent('%');
     expect(screen.queryByText('Latest request', { selector: 'dt' })).not.toBeInTheDocument();
     expect(
       within(await fact('Model requests')).getByText(
         '4 · 3 more by subagents, in their own contexts',
       ),
     ).toBeInTheDocument();
-    expect(within(await fact('Largest request')).getByText('60k · Run 1')).toBeInTheDocument();
+    expect(within(await fact('Largest request')).getByText('60K · Run 1')).toBeInTheDocument();
 
-    expect(await screen.findByText(/Reported input: 2k/)).toBeInTheDocument();
+    expect(await screen.findByText(/Reported input: 2K/)).toBeInTheDocument();
     expect(screen.getByText(/not more content/)).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -346,7 +346,7 @@ describe('ContextView', () => {
     show();
     const latest = await vi.waitFor(() => card('What the agent sees now'));
     expect(within(latest).getByText('1.0%')).toBeInTheDocument();
-    expect(within(latest).getByText('198k left in the reported window')).toBeInTheDocument();
+    expect(within(latest).getByText('198K left in the reported window')).toBeInTheDocument();
   });
 
   it('warns once when a compaction came after the latest observation', async () => {
@@ -363,12 +363,12 @@ describe('ContextView', () => {
     const trend = card('Context trend');
     // One reported compaction, one marker, at request 3; request 4's drop has none.
     expect(trend.querySelectorAll('path.fill-rose-400')).toHaveLength(1);
-    expect(within(strip()).getByText('Request 4 · run 2 · 2k')).toBeInTheDocument();
-    expect(within(strip()).getByText(/−6k from the previous request/)).toBeInTheDocument();
+    expect(within(strip()).getByText('Request 4 · run 2 · 2K')).toBeInTheDocument();
+    expect(within(strip()).getByText(/−6K from the previous request/)).toBeInTheDocument();
     expect(within(strip()).queryByText(/after a compaction/)).not.toBeInTheDocument();
     fireEvent.keyDown(trendGroup(), { key: 'ArrowLeft' });
-    expect(within(strip()).getByText('Request 3 · run 2 · 8k')).toBeInTheDocument();
-    expect(within(strip()).getByText(/−52k from the previous request/)).toBeInTheDocument();
+    expect(within(strip()).getByText('Request 3 · run 2 · 8K')).toBeInTheDocument();
+    expect(within(strip()).getByText(/−52K from the previous request/)).toBeInTheDocument();
     expect(within(strip()).getByText(/after a compaction/)).toBeInTheDocument();
     fireEvent.click(within(trend).getByRole('button', { name: 'Advanced' }));
     fireEvent.click(within(trend).getByRole('button', { name: 'Delta' }));
@@ -376,7 +376,7 @@ describe('ContextView', () => {
       'aria-pressed',
       'true',
     );
-    expect(within(trend).getByText(/run 2 · observed −52k/)).toBeInTheDocument();
+    expect(within(trend).getByText(/run 2 · observed −52K/)).toBeInTheDocument();
   });
 
   it('lists the compaction once in the events and selects its request on the trend', async () => {
@@ -389,11 +389,11 @@ describe('ContextView', () => {
     const rows = within(events).getAllByRole('listitem');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent('Trigger: Automatic');
-    expect(rows[0]).toHaveTextContent('The CLI reported 60k tokens before');
-    expect(rows[0]).toHaveTextContent('Requests observed around it: 60k → 8k');
+    expect(rows[0]).toHaveTextContent('The CLI reported 60K tokens before');
+    expect(rows[0]).toHaveTextContent('Requests observed around it: 60K → 8K');
 
     fireEvent.click(within(rows[0]).getByRole('button', { name: 'Show in trend' }));
-    expect(within(strip()).getByText('Request 3 · run 2 · 8k')).toBeInTheDocument();
+    expect(within(strip()).getByText('Request 3 · run 2 · 8K')).toBeInTheDocument();
     expect(
       await within(card('Context browser')).findByText('Request 3 · run 2'),
     ).toBeInTheDocument();
@@ -449,7 +449,7 @@ describe('ContextView', () => {
     expect(within(trend).getByText('Showing 3–122 of 130')).toBeInTheDocument();
     expect(within(trend).getByText(/Run 3 · Requests 2/)).toBeInTheDocument();
     const strip = within(trend).getByRole('group', { name: 'Request details' });
-    expect(within(strip).getByText('Request 5 · run 3 · 1k')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 5 · run 3 · 1K')).toBeInTheDocument();
     expect(
       await within(card('Context browser')).findByText('Request 5 · run 3'),
     ).toBeInTheDocument();
@@ -459,7 +459,7 @@ describe('ContextView', () => {
         key: 'ArrowRight',
       },
     );
-    expect(within(strip).getByText('Request 8 · run 4 · 1.1k')).toBeInTheDocument();
+    expect(within(strip).getByText('Request 8 · run 4 · 1.1K')).toBeInTheDocument();
   });
 
   it('opens the selected request’s step and turn from the strip under the trend', async () => {
@@ -526,7 +526,7 @@ describe('ContextView', () => {
     });
     const { onOpenPoint, onOpenTurn } = show();
     const row = await screen.findByRole('button', { name: /Tool results/, expanded: false });
-    expect(row).toHaveTextContent('1k');
+    expect(row).toHaveTextContent('1K');
     expect(screen.queryByText('line line line')).not.toBeInTheDocument();
     fireEvent.click(row);
     expect(screen.queryByText('继续 continue')).not.toBeInTheDocument();

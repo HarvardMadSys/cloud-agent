@@ -26,6 +26,8 @@ it('shows an installation taken from a snapshot as such, then the update it ran'
   );
   expect(screen.getByText('environment.fromSnapshot')).toBeInTheDocument();
   expect(screen.getByText('environment.phase.update')).toBeInTheDocument();
+  // A step's time is written as every other duration is.
+  expect(screen.getByText('2s')).toBeInTheDocument();
   expect(screen.queryByText('Installed from a snapshot')).toBeNull();
 });
 

@@ -228,6 +228,9 @@ export const trajectoryEn = {
   'stepDetails.noResult': 'Result was not recorded.',
   'stepDetails.started': 'Started',
   'stepDetails.duration': 'Duration',
+  'stepDetails.callToResult': 'Call to result',
+  'stepDetails.callToResultNote':
+    'Call to result is the time from the call’s stored record to its result’s, which the step list shows. It includes the time around the tool’s own run.',
   'stepDetails.finished': 'Finished',
   'stepDetails.timingSource': 'Timing source',
   'stepDetails.hooks': 'Tool execution hooks',

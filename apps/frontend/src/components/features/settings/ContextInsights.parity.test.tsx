@@ -115,8 +115,9 @@ function page(overrides: Partial<ContextInsightsPage> = {}): ContextInsightsPage
         categories: [
           { key: 'turn_prompts', tokens: 600 },
           { key: 'tool_results', tokens: 2_400 },
+          { key: 'reasoning', tokens: 5 },
         ],
-        total_tokens: 3_000,
+        total_tokens: 3_005,
         turns: 4,
         turns_profiled: 3,
         turns_truncated: 1,
@@ -232,9 +233,10 @@ it('analyses recorded content only, not the reported input the history already s
   show();
   const chart = await screen.findByRole('region', { name: 'Composition' });
   expect(within(chart).getByText('Recorded content (estimate)')).toBeInTheDocument();
-  expect(within(chart).getByText('3,000 tokens recorded')).toBeInTheDocument();
+  expect(within(chart).getByText('3,005 tokens recorded')).toBeInTheDocument();
   expect(within(chart).getByText('Tool results')).toBeInTheDocument();
   expect(within(chart).getByText('2,400 · 80%')).toBeInTheDocument();
+  expect(within(chart).getByText('5 · <1%')).toBeInTheDocument();
   expect(
     within(chart).getByText(
       'Runs read: 3 of 4 · Runs with clipped records, which are undercounted: 1',

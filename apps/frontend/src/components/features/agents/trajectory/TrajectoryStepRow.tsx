@@ -5,13 +5,14 @@ import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
 import { ToolCallRowText } from '../conversation/ToolCallReadingView';
 import { ActivityTimer } from '../conversation/LiveAgentStatus';
+import { InlineCode } from './inlineCode';
 import { SteerBadge } from './SteerBadge';
 import { taskStepText } from './taskStepText';
 import { rowResultText, rowShowsResult, stepReading } from './toolStepReading';
 import { RunningDot } from './TrajectoryLiveRow';
 import type { TrajectoryRow } from './trajectoryRows';
 import type { TrajectoryStep } from './trajectorySteps';
-import { stepDetail, stepLabel } from './trajectoryStepText';
+import { isProse, stepDetail, stepLabel } from './trajectoryStepText';
 
 const STATUS_TONE: Partial<Record<TrajectoryStep['status'], string>> = {
   failed: 'text-rose-600 dark:text-rose-400',
@@ -69,11 +70,17 @@ function rowTone(step: TrajectoryStep, open: boolean): string {
  */
 function RowText({ step, wrap }: { step: TrajectoryStep; wrap: boolean }) {
   const t = useT();
-  if (wrap && step.inputText?.trim()) return <>{step.inputText}</>;
+  if (wrap && step.inputText?.trim()) return <InlineCode text={step.inputText} />;
   const task = taskStepText(t, step);
-  if (task) return <span className="font-sans text-gray-700 dark:text-gray-300">{task}</span>;
+  if (task) {
+    return (
+      <span className="font-sans text-gray-700 dark:text-gray-300">
+        <InlineCode text={task} />
+      </span>
+    );
+  }
   const detail = stepDetail(t, step);
-  if (detail) return <>{detail}</>;
+  if (detail) return isProse(step) ? <InlineCode text={detail} /> : <>{detail}</>;
   if (step.kind === 'user') return <>{t('trajectory.noText')}</>;
   if (step.kind !== 'assistant') return null;
   const calls = step.toolKeys?.length ?? 0;
@@ -141,6 +148,26 @@ const ACTOR_INK: Record<TrajectoryStep['actor'], string> = {
 
 export const TOOL_INK = ACTOR_INK.tool;
 
+/**
+ * A call is named by its tool, so its role is for screen readers and the column stays empty: calls
+ * read as indented under the message that made them.
+ */
+function StepRole({ step }: { step: TrajectoryStep }) {
+  const t = useT();
+  return (
+    <span className="w-[68px] shrink-0 truncate" data-role-slot>
+      <span
+        data-actor={step.actor}
+        className={
+          step.actor === 'tool' ? 'sr-only' : `font-medium capitalize ${ACTOR_INK[step.actor]}`
+        }
+      >
+        {t(`trajectory.actor.${step.actor}`)}
+      </span>
+    </span>
+  );
+}
+
 function StepName({ step }: { step: TrajectoryStep }) {
   const t = useT();
   const labelTone =
@@ -148,18 +175,6 @@ function StepName({ step }: { step: TrajectoryStep }) {
     (step.kind === 'tool' ? TOOL_INK : 'text-gray-800 dark:text-gray-200');
   return (
     <>
-      {/* A call is named by its tool, so its role is for screen readers and the column stays
-          empty: calls read as indented under the message that made them. */}
-      <span className="w-[68px] shrink-0 truncate" data-role-slot>
-        <span
-          data-actor={step.actor}
-          className={
-            step.actor === 'tool' ? 'sr-only' : `font-medium capitalize ${ACTOR_INK[step.actor]}`
-          }
-        >
-          {t(`trajectory.actor.${step.actor}`)}
-        </span>
-      </span>
       <SteerBadge steer={step.steer} shrinks />
       {step.delegationParentKey ? (
         <span
@@ -172,7 +187,7 @@ function StepName({ step }: { step: TrajectoryStep }) {
       {step.kind === 'tool' || step.kind === 'event' ? (
         <span
           title={step.toolName ?? stepLabel(t, step)}
-          className={`max-w-48 shrink-0 truncate font-mono font-medium ${labelTone}`}
+          className={`max-w-48 shrink-0 truncate font-mono font-medium [@container(min-width:36rem)]:shrink ${labelTone}`}
         >
           {stepLabel(t, step)}
         </span>
@@ -180,6 +195,14 @@ function StepName({ step }: { step: TrajectoryStep }) {
     </>
   );
 }
+
+/**
+ * Half of a row that shows a result. Equal halves start every result at one place, whatever the
+ * lengths of the tool's name and the duration. A long name shrinks in its half, so that the text
+ * beside it keeps 64px. A narrow list has no room to spare for that.
+ */
+const ROW_HALF =
+  'contents [@container(min-width:36rem)]:flex [@container(min-width:36rem)]:min-w-0 [@container(min-width:36rem)]:flex-1 [@container(min-width:36rem)]:items-baseline [@container(min-width:36rem)]:gap-3';
 
 export function TrajectoryStepRow({
   row,
@@ -208,6 +231,8 @@ export function TrajectoryStepRow({
   const t = useT();
   const { step } = row;
   const reading = stepReading(step);
+  const showsResult = rowShowsResult(step, reading);
+  const half = showsResult ? ROW_HALF : 'contents';
   return (
     <div
       data-timeline-focus={range}
@@ -225,37 +250,46 @@ export function TrajectoryStepRow({
         className={`relative flex min-h-8 w-full scroll-mb-52 scroll-mt-[calc(var(--trajectory-header)+0.5rem)] items-baseline gap-3 py-1.5 pl-3 pr-3 text-left text-[12px] transition-colors ${rowTone(step, open)} ${row.tone}`}
       >
         {row.context ? <span className="sr-only">{t('trajectory.contextRow')}</span> : null}
-        <StepName step={step} />
-        <span
-          className={`min-w-0 flex-1 ${wrap ? 'line-clamp-3 break-words' : 'truncate'} ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-secondary' : 'text-gray-700 dark:text-gray-300'}`}
-        >
-          {reading ? <ToolCallRowText reading={reading} /> : null}
-          {reading ? null : <RowText step={step} wrap={wrap} />}
+        <StepRole step={step} />
+        <span className={half}>
+          <StepName step={step} />
+          <span
+            className={`min-w-0 flex-1 [@container(min-width:36rem)]:min-w-16 ${wrap ? 'line-clamp-3 break-words' : 'truncate'} ${step.kind === 'tool' || step.kind === 'event' ? 'font-mono text-secondary' : 'text-gray-700 dark:text-gray-300'}`}
+          >
+            {reading ? <ToolCallRowText reading={reading} /> : null}
+            {reading ? null : <RowText step={step} wrap={wrap} />}
+          </span>
         </span>
-        {rowShowsResult(step, reading) ? (
-          <>
-            <span aria-hidden="true" className="text-muted">
-              →
+        <span className={half}>
+          {showsResult ? (
+            <>
+              <span aria-hidden="true" className="text-muted">
+                →
+              </span>
+              <span className="min-w-0 flex-1 truncate font-mono text-secondary">
+                {rowResultText(step, reading) || t('trajectory.noOutput')}
+              </span>
+            </>
+          ) : null}
+          {stateNote(step, t)}
+          {running ? (
+            // The list's status line reads the time to screen readers: here it would change the
+            // button's name every second.
+            <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-muted">
+              <RunningDot />
+              <ActivityTimer key={running.startedAt} startedAt={running.startedAt} />
             </span>
-            <span className="min-w-0 flex-1 truncate font-mono text-secondary">
-              {rowResultText(step, reading) || t('trajectory.noOutput')}
+          ) : null}
+          {step.timing.durationMs !== null ? (
+            <span
+              data-step-duration
+              title={t('stepDetails.callToResult')}
+              className={durationTone(inspectorOpen)}
+            >
+              {formatDuration(step.timing.durationMs)}
             </span>
-          </>
-        ) : null}
-        {stateNote(step, t)}
-        {running ? (
-          // The list's status line reads the time to screen readers: here it would change the
-          // button's name every second.
-          <span aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-muted">
-            <RunningDot />
-            <ActivityTimer key={running.startedAt} startedAt={running.startedAt} />
-          </span>
-        ) : null}
-        {step.timing.durationMs !== null ? (
-          <span data-step-duration className={durationTone(inspectorOpen)}>
-            {formatDuration(step.timing.durationMs)}
-          </span>
-        ) : null}
+          ) : null}
+        </span>
       </button>
     </div>
   );

@@ -3,6 +3,7 @@
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
+import { InlineCode } from './inlineCode';
 import { failedCount, sectionDuration, type TodoSection } from './planSections';
 
 const NUMBERED = /^[1-9]\d*$/;
@@ -67,7 +68,7 @@ export function SectionHeader({
         <path strokeLinecap="round" strokeLinejoin="round" d="m8 6 4 4-4 4" />
       </svg>
       <span title={name} className="min-w-0 flex-1 truncate font-medium text-foreground">
-        {name}
+        <InlineCode text={name} />
       </span>
       {failed > 0 ? (
         <span className="shrink-0 tabular-nums text-red-600 dark:text-red-400">

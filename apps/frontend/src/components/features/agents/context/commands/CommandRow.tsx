@@ -7,9 +7,10 @@ import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { getEventContent, type CommandExecutionApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { formatDuration } from '@/lib/metricFormat';
 import { CHIP } from '@/components/features/agents/chipInks';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
-import { OUTPUT_CLIP, clip, durationLabel, statusTone } from './commandsPresent';
+import { OUTPUT_CLIP, clip, statusTone } from './commandsPresent';
 
 const STATUS_LABEL: Record<CommandExecutionApi['status'], TranslationKey> = {
   running: 'executions.status.running',
@@ -32,7 +33,7 @@ export function CommandRow({
   const { t, locale } = useLocale();
   const [open, setOpen] = useState(false);
   const tone = statusTone(execution.status);
-  const duration = durationLabel(execution.duration_ms);
+  const duration = formatDuration(execution.duration_ms);
   const durationTip =
     execution.duration_basis === 'events' ? t('executions.duration.eventsTip') : undefined;
   // What the dense row cannot show inline.
@@ -68,7 +69,7 @@ export function CommandRow({
         </span>
         {duration ? (
           <span
-            className="w-14 shrink-0 text-right tabular-nums text-muted"
+            className="w-14 shrink-0 whitespace-nowrap text-right tabular-nums text-muted"
             title={durationTip}
             aria-label={durationTip}
           >

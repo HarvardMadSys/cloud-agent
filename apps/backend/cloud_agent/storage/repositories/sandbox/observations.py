@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
 
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
+from cloud_agent.ports.sandbox import SandboxRepository
 from cloud_agent.storage._sql.sandbox_observations import (
     LOCK_GROUP_MEMBERS_SQL,
     MEMBERS_STOPPED_SQL,
@@ -41,9 +42,10 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 
-class ObservationMixin(SandboxRepositoryBase):
+class ObservationMixin(SandboxRepositoryBase, SandboxRepository):
     """Join a host's group observations with the durable group and members."""
 
+    @override
     async def reconcile_thread_sandbox_observation(
         self,
         *,
@@ -59,7 +61,6 @@ class ObservationMixin(SandboxRepositoryBase):
         resource_usage: dict[str, Any] | None = None,
         terminal_count: int | None = None,
     ) -> str | None:
-        """Reconcile one authenticated shared-group Docker observation."""
         return await self._reconcile_shared_sandbox_observation(
             thread_id=thread_id,
             host=host,
@@ -74,25 +75,10 @@ class ObservationMixin(SandboxRepositoryBase):
             terminal_count=terminal_count,
         )
 
+    @override
     async def reconcile_thread_sandbox_observations(
         self, *, host: str, observations: Sequence[Mapping[str, Any]]
     ) -> list[str | None]:
-        """Reconcile every group one heartbeat reports, writing only what changed.
-
-        Each observation carries the arguments of
-        :meth:`reconcile_thread_sandbox_observation` but the host, and gets its
-        answer, in order. One that changes nothing, as one unlocked read finds
-        the groups, takes no lock and is answered ``None``
-        (:mod:`cloud_agent.storage._sql.sandbox_observations`). A running
-        container's group changes something on every beat; those groups are
-        reconciled a chunk at a time, each chunk in one fenced transaction
-        that decides each group as its own would
-        (:mod:`~cloud_agent.storage.repositories.sandbox.observation_chunks`).
-        A stopped container's group is reconciled in a fenced transaction of
-        its own, and so is any later sighting of a group in the same beat,
-        which the read no longer describes, once the group's earlier sighting
-        is written. A group the host did not report is not read.
-        """
         if not observations:
             return []
         async with self._pool.acquire() as conn:
