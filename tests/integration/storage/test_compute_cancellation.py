@@ -1,0 +1,159 @@
+"""Which operations an administrator may cancel, and what a refusal leaves behind."""
+
+from __future__ import annotations
+
+import pytest
+from tests.support.compute_resources import autoscale_acquisition, fence, operation, resource
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+
+async def _block(repo, op: dict, result: dict | None = None) -> None:
+    assert await repo.finish_operation(
+        **fence(op), state="blocked", step="blocked", result=result or {}
+    )
+
+
+async def _set_state(pool, operation_id: str, state: str) -> None:
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_operations SET state=$2 WHERE id=$1", operation_id, state
+        )
+
+
+async def _own(pool, allocation_id: str, member_state: str) -> None:
+    """Make the server one the autoscaler added."""
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """INSERT INTO agent_cloudlab_autoscaling_members
+               (allocation_id,deployment_profile,state) VALUES ($1,'route',$2)""",
+            allocation_id,
+            member_state,
+        )
+
+
+async def _retirement_holds(pool, operation_id: str) -> int:
+    async with pool.acquire() as conn:
+        return await conn.fetchval(
+            """SELECT count(*) FROM agent_host_admission_holds
+               WHERE purpose='retirement' AND source_id=$1""",
+            operation_id,
+        )
+
+
+async def test_an_unknown_operation_is_not_found(host_pool_store):
+    with pytest.raises(ValueError, match=r"^operation_not_found$"):
+        await host_pool_store.compute_resources.cancel_operation("missing")
+
+
+@pytest.mark.parametrize(
+    ("kind", "result", "refusal"),
+    [
+        ("retire", {"external_pending": True}, "external_operation_unresolved"),
+        ("extend", {"external_pending": True}, "external_operation_unresolved"),
+        ("extend", {}, "operation_not_cancellable"),
+        # Only an acquisition the autoscaler started can be cancelled.
+        ("acquire", {"external_pending": False}, "operation_not_cancellable"),
+    ],
+)
+async def test_a_refused_cancellation_changes_nothing(
+    host_pool_store, hosts, kind, result, refusal
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _node, _ = await resource(host_pool_store, hosts)
+    op = await operation(repo, allocation_id, kind)
+    await _block(repo, op, result)
+    allocation = await repo.get_allocation(allocation_id)
+    before = await repo.get_operation(op["id"])
+
+    with pytest.raises(ValueError, match=rf"^{refusal}$"):
+        await repo.cancel_operation(op["id"])
+
+    assert await repo.get_operation(op["id"]) == before
+    assert await repo.get_allocation(allocation_id) == allocation
+
+
+async def test_an_acquisition_without_a_server_cannot_be_cancelled(host_pool_store):
+    repo = host_pool_store.compute_resources
+    op = await operation(repo, None, "acquire")
+    await _block(repo, op, {"external_pending": False})
+
+    with pytest.raises(ValueError, match=r"^operation_not_cancellable$"):
+        await repo.cancel_operation(op["id"])
+
+
+@pytest.mark.parametrize("kind", ["acquire", "retire"])
+async def test_an_operation_of_a_released_autoscaled_server_cannot_be_cancelled(
+    host_pool_db, host_pool_store, hosts, kind
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _node, _ = await resource(host_pool_store, hosts)
+    op = await operation(repo, allocation_id, kind)
+    if kind == "retire":
+        await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
+    await _block(repo, op, {"external_pending": False})
+    await _own(host_pool_db, allocation_id, "released")
+    holds = await _retirement_holds(host_pool_db, op["id"])
+
+    with pytest.raises(ValueError, match=r"^operation_not_cancellable$"):
+        await repo.cancel_operation(op["id"])
+
+    assert (await repo.get_operation(op["id"]))["state"] == "blocked"
+    assert await _retirement_holds(host_pool_db, op["id"]) == holds == (kind == "retire")
+
+
+async def test_a_cancelled_acquisition_says_the_provider_was_never_asked(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
+    _allocation_id, op = await autoscale_acquisition(
+        host_pool_db, host_pool_store, request_id="says", result={"external_pending": False}
+    )
+
+    cancelled = await repo.cancel_operation(op["id"])
+
+    assert cancelled["message"] == "Acquisition cancelled before provider submission."
+    assert cancelled["completed_at"] is not None
+
+
+async def test_an_acquisition_whose_server_is_being_retired_stays_as_it_was(
+    host_pool_db, host_pool_store
+):
+    """The route cannot be freed under the retirement, so the whole cancellation rolls back."""
+    repo = host_pool_store.compute_resources
+    allocation_id, op = await autoscale_acquisition(
+        host_pool_db, host_pool_store, request_id="retiring", result={"external_pending": False}
+    )
+    await operation(repo, allocation_id, "retire")
+    allocation = await repo.get_allocation(allocation_id)
+
+    with pytest.raises(ValueError, match=r"^operation_not_cancellable$"):
+        await repo.cancel_operation(op["id"])
+
+    assert (await repo.get_operation(op["id"]))["state"] == "blocked"
+    assert await repo.get_allocation(allocation_id) == allocation
+
+
+async def test_a_server_stays_unwanted_while_another_retirement_is_open(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _node, _ = await resource(host_pool_store, hosts)
+    first = await operation(repo, allocation_id)
+    await repo.begin_retirement(allocation_id=allocation_id, operation_id=first["id"])
+    await _set_state(host_pool_db, first["id"], "failed")
+    second = await operation(repo, allocation_id)
+    await repo.begin_retirement(allocation_id=allocation_id, operation_id=second["id"])
+    await _block(repo, second)
+    await _set_state(host_pool_db, first["id"], "blocked")
+    revision = (await repo.get_allocation(allocation_id))["revision"]
+
+    assert (await repo.cancel_operation(second["id"]))["state"] == "cancelled"
+
+    allocation = await repo.get_allocation(allocation_id)
+    assert (allocation["desired_state"], allocation["revision"]) == ("absent", revision)
+    assert await _retirement_holds(host_pool_db, second["id"]) == 0
+
+    assert (await repo.cancel_operation(first["id"]))["state"] == "cancelled"
+    allocation = await repo.get_allocation(allocation_id)
+    assert (allocation["desired_state"], allocation["revision"]) == ("present", revision + 1)
