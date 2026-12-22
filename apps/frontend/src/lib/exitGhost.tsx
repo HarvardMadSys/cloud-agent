@@ -38,6 +38,32 @@ export interface GhostOptions {
   when?: () => boolean;
 }
 
+/**
+ * A copy of `element` to draw while it leaves: it takes no input, has no
+ * role, name or id, and is not read out. A copy is never made of a copy.
+ */
+export function inertCopy(element: HTMLElement): HTMLElement {
+  const ghost = element.cloneNode(true) as HTMLElement;
+  ghost.setAttribute(GHOST, '');
+  ghost.setAttribute('inert', '');
+  strip(ghost);
+  ghost.querySelectorAll('*').forEach(strip);
+  ghost.setAttribute('aria-hidden', 'true');
+  // The copy plays no entrance of its own, nor does anything in it: a scrim
+  // or a panel inside would otherwise fade in again as the copy fades out.
+  ghost.style.animation = 'none';
+  for (const copy of ghost.querySelectorAll<HTMLElement>('[class*="ui-"]')) {
+    copy.style.animation = 'none';
+  }
+  ghost.style.pointerEvents = 'none';
+  return ghost;
+}
+
+/** Whether `element` is such a copy. */
+export function isInertCopy(element: Element): boolean {
+  return element.hasAttribute(GHOST);
+}
+
 /** Where `element` stands now: read from the page, or worked out from `arrived`. */
 function standing(element: HTMLElement, arrived: number | undefined) {
   if (element.isConnected) {
@@ -76,20 +102,8 @@ export function leaveGhost(element: HTMLElement, options: GhostOptions = {}): vo
     if (at[0] || at[1]) scrolled.push([index, at]);
   });
   const after = element.nextSibling;
-  const ghost = element.cloneNode(true) as HTMLElement;
-  ghost.setAttribute(GHOST, '');
-  ghost.setAttribute('inert', '');
-  strip(ghost);
+  const ghost = inertCopy(element);
   const copies = [...ghost.querySelectorAll('*')];
-  copies.forEach(strip);
-  ghost.setAttribute('aria-hidden', 'true');
-  // The copy plays no entrance of its own, nor does anything in it: a scrim
-  // or a panel inside would otherwise fade in again as the copy fades out.
-  ghost.style.animation = 'none';
-  for (const copy of ghost.querySelectorAll<HTMLElement>('[class*="ui-"]')) {
-    copy.style.animation = 'none';
-  }
-  ghost.style.pointerEvents = 'none';
   // A dialog's root covers the window, and its scrim with it. Shrinking that
   // would draw the scrim's edges inside the window's, so the root only fades
   // and the panel in it is what gives way.

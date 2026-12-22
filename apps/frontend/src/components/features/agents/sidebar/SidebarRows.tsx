@@ -14,6 +14,7 @@ import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 import { PinIcon, TaskRowMenu } from './TaskRowMenu';
 import { useRowLongPress } from './useRowLongPress';
 import { useRowOpening } from './useRowOpening';
+import { taskFlipKey } from './useSidebarRowMotion';
 import { ErrorText } from '@/components/ui/ErrorText';
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
@@ -259,7 +260,12 @@ export function TaskRow({
   return (
     // While its Pin or Archive is in flight the row is busy, and its content
     // pulses; its buttons are disabled meanwhile.
-    <div className="group relative" aria-busy={menuDisabled} {...reorderProps}>
+    <div
+      className="group relative"
+      aria-busy={menuDisabled}
+      data-flip-key={taskFlipKey(key, search)}
+      {...reorderProps}
+    >
       <DropIndicator position={reorderProps?.['data-drop-position']} />
       <Link
         href={`/${job.id}`}
@@ -525,7 +531,7 @@ export function ProjectFolder({
   const visible = rows.slice(0, Math.max(shown, selectedIndex + 1));
   const listId = `project-${encodeURIComponent(repo)}`;
   return (
-    <div>
+    <div data-flip-key={`project:${repo}`}>
       {/* A project is a heading for the rows under it, not a destination, so
           it is never painted as selected: the selected row is inside it. The
           one that holds the current page has its chevron in the foreground

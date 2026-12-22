@@ -6,6 +6,7 @@ import { useAuth, useT } from '@/components/providers';
 import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
 import { SettingsSidebar } from '@/components/features/settings/SettingsSidebar';
 import { AdminSidebar } from '@/components/features/admin/AdminSidebar';
+import { useSidebarRowMotion } from './useSidebarRowMotion';
 import { useSidebarScroll } from './useSidebarScroll';
 import { AccountMenu } from './AccountMenu';
 import { NewTaskIcon, SidebarBrand, SIDEBAR_SECTION_LABEL } from './SidebarBrand';
@@ -154,6 +155,7 @@ export function AgentsSidebar({
     setIncludeArchived,
     searching,
   } = searchState;
+  useSidebarRowMotion(scrollRef, { active, collapsed, searching });
   const list = useConversationList({
     userId,
     refresh,
@@ -396,7 +398,9 @@ export function AgentsSidebar({
             keeps a margin above its first row. */}
         <div
           ref={scrollRef}
-          className={`min-h-0 flex-1 overflow-y-auto px-2 pb-2 ${headerAction ? '' : 'pt-2'}`}
+          // Positioned, so a row's place in the list can be read from the layout
+          // and a row that left can be drawn where it was (`useFlipRows`).
+          className={`relative min-h-0 flex-1 overflow-y-auto px-2 pb-2 ${headerAction ? '' : 'pt-2'}`}
         >
           <Link
             href="/"
