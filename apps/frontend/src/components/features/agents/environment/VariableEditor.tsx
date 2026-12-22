@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useT } from '@/components/providers';
+import { CloseIcon } from '@/components/ui/DialogCloseButton';
 import { Select } from '@/components/ui/Select';
 import type { EnvironmentPhase, EnvironmentVariable, VariableEdit } from '@/lib/api/environments';
 import type { Translator } from '@/lib/i18n/translate';
@@ -33,21 +34,6 @@ export function kindOptions(t: Translator) {
     { value: 'secret', label: t('environment.secret') },
     { value: 'ordinary', label: t('environment.ordinary') },
   ];
-}
-
-export function RemoveIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      className="h-4 w-4"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-    >
-      <path strokeLinecap="round" d="m6 6 8 8M14 6l-8 8" />
-    </svg>
-  );
 }
 
 function MoreIcon() {
@@ -154,7 +140,7 @@ export function VariableEditor({
                       aria-label={t('environment.removeVariable', { name: label })}
                       onClick={() => remove(index)}
                     >
-                      <RemoveIcon />
+                      <CloseIcon />
                     </button>
                   </div>
                   <input

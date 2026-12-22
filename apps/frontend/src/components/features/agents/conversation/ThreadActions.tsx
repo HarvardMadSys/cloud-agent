@@ -268,7 +268,7 @@ export function ThreadActions({
       {renaming &&
         createPortal(
           <div
-            className="ui-scrim fixed inset-0 z-[80] flex items-center justify-center bg-black/30 p-6"
+            className="ui-scrim fixed inset-0 z-[80] flex items-center justify-center p-6"
             onPointerDown={(event) => {
               if (event.target === event.currentTarget && !busy) close();
             }}

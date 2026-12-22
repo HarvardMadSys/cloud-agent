@@ -1,5 +1,6 @@
 'use client';
 
+import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 
 import Link from 'next/link';
@@ -136,7 +137,7 @@ export function CreateRepositoryDialog({
         aria-label={t('repositoryCreate.close')}
         disabled={busy}
         onClick={onClose}
-        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default"
       />
       <div
         ref={panel}
@@ -152,15 +153,11 @@ export function CreateRepositoryDialog({
           <h2 id={`${id}-title`} className="text-lg font-semibold text-gray-900 dark:text-gray-100">
             {t(created ? 'repositoryCreate.successTitle' : 'repositoryCreate.title')}
           </h2>
-          <button
-            type="button"
+          <DialogCloseButton
+            label={t('repositoryCreate.close')}
             disabled={busy}
             onClick={onClose}
-            aria-label={t('repositoryCreate.close')}
-            className="rounded-md px-2 py-1 text-sm text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5"
-          >
-            ×
-          </button>
+          />
         </div>
         <p id={`${id}-description`} className="mt-2 text-sm text-secondary">
           {t(created ? 'repositoryCreate.accessNeeded' : 'repositoryCreate.description')}

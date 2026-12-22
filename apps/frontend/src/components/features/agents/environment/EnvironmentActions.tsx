@@ -1,9 +1,9 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { CloseIcon } from '@/components/ui/DialogCloseButton';
 import type { EnvironmentAction } from '@/lib/api/environments';
 import type { TranslationKey, TranslationVars } from '@/lib/i18n/translate';
-import { RemoveIcon } from './VariableEditor';
 
 // What the service accepts for an action (`EnvironmentAction` and
 // `EnvironmentScripts` in `cloud_agent_shared/environment.py`). Checked here
@@ -123,7 +123,7 @@ export function EnvironmentActions({
                   aria-label={t('environment.removeAction')}
                   onClick={() => onChange(actions.filter((a) => a.id !== action.id))}
                 >
-                  <RemoveIcon />
+                  <CloseIcon />
                 </button>
               </div>
               <textarea

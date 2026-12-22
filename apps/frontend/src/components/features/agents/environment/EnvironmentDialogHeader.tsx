@@ -1,10 +1,10 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { Select } from '@/components/ui/Select';
 import type { EnvironmentConfig, EnvironmentTeam } from '@/lib/api/environments';
 import { OwnerSelect } from './OwnerSelect';
-import { RemoveIcon } from './VariableEditor';
 
 /** The environment dialog's title: what is edited, its repository and version, and Close. */
 export function EnvironmentDialogTitle({
@@ -37,15 +37,7 @@ export function EnvironmentDialogTitle({
           {!isNew ? ` · ${t('environment.versionLabel', { revision: value.revision })}` : ''}
         </p>
       </div>
-      <button
-        type="button"
-        className="ui-icon-button ui-button-ghost shrink-0"
-        aria-label={t('environment.close')}
-        disabled={busy}
-        onClick={requestClose}
-      >
-        <RemoveIcon />
-      </button>
+      <DialogCloseButton label={t('environment.close')} disabled={busy} onClick={requestClose} />
     </div>
   );
 }

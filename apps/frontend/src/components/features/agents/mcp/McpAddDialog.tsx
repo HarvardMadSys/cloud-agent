@@ -1,6 +1,7 @@
 'use client';
 
 import { useModalDialog } from '@/components/ui/useModalDialog';
+import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { Select } from '@/components/ui/Select';
 
 import { useRef, useState } from 'react';
@@ -239,7 +240,7 @@ export function McpAddDialog({
         disabled={saving}
         onClick={onClose}
         tabIndex={-1}
-        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default"
       />
       <div
         ref={panel}
@@ -261,14 +262,7 @@ export function McpAddDialog({
               Connect your tools and data to your agents.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="rounded-md px-2 py-1 text-sm text-secondary hover:bg-gray-100 dark:hover:bg-white/5"
-          >
-            Close
-          </button>
+          <DialogCloseButton label="Close" onClick={onClose} disabled={saving} />
         </div>
         <nav
           aria-label="Add methods"

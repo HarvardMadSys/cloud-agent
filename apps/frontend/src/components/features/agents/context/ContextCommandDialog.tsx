@@ -5,6 +5,7 @@
 import Link from 'next/link';
 import { useCallback, useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { ExitGhost } from '@/lib/exitGhost';
 
@@ -17,7 +18,7 @@ function ContextCommandDialog({ onClose }: { onClose: () => void }) {
   const bodyId = useId();
   useModalDialog(panel, { onClose, initialFocus: 'button[data-close]' });
   return (
-    <div className="ui-scrim fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/25 p-4 dark:bg-black/50">
+    <div className="ui-scrim fixed inset-0 z-[60] flex items-center justify-center p-4">
       <div
         ref={panel}
         role="dialog"
@@ -26,9 +27,12 @@ function ContextCommandDialog({ onClose }: { onClose: () => void }) {
         aria-describedby={bodyId}
         className="ui-dialog-panel ui-card w-full max-w-md p-5"
       >
-        <h2 id={titleId} className="text-base font-semibold text-foreground">
-          {t('context.command.title')}
-        </h2>
+        <div className="flex items-center justify-between gap-4">
+          <h2 id={titleId} className="min-w-0 text-base font-semibold text-foreground">
+            {t('context.command.title')}
+          </h2>
+          <DialogCloseButton label={t('context.command.close')} data-close onClick={onClose} />
+        </div>
         <div id={bodyId} className="mt-2 space-y-2 text-sm text-secondary">
           <p>{t('context.command.noConversation')}</p>
           <p>{t('context.command.insights')}</p>
@@ -36,19 +40,11 @@ function ContextCommandDialog({ onClose }: { onClose: () => void }) {
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <Link
             href={CONTEXT_INSIGHTS_HREF}
-            className="ui-button ui-button-secondary min-h-11"
+            className="ui-button ui-button-secondary"
             onClick={onClose}
           >
             {t('context.command.openInsights')}
           </Link>
-          <button
-            type="button"
-            data-close
-            onClick={onClose}
-            className="ui-button ui-button-primary min-h-11"
-          >
-            {t('context.command.close')}
-          </button>
         </div>
       </div>
       <ExitGhost />

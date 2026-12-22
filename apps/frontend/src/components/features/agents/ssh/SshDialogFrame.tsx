@@ -2,6 +2,7 @@
 
 import { useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { ExitGhost } from '@/lib/exitGhost';
 
@@ -41,7 +42,7 @@ export function SshDialogFrame({
         aria-label={closeLabel}
         disabled={busy}
         onClick={onClose}
-        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default"
       />
       <div
         ref={panel}
@@ -56,15 +57,7 @@ export function SshDialogFrame({
           <h2 id={`${id}-title`} className="text-lg font-semibold text-gray-900 dark:text-gray-100">
             {title}
           </h2>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            aria-label={closeLabel}
-            className="rounded-md px-2 py-1 text-sm text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5"
-          >
-            ×
-          </button>
+          <DialogCloseButton label={closeLabel} disabled={busy} onClick={onClose} />
         </div>
         {children}
       </div>

@@ -131,7 +131,7 @@ export function Panel({
       onCancel={onClose}
       // The entrance starts when `showModal` first displays the dialog. Its
       // backdrop is the scrim.
-      className="ui-dialog-panel backdrop:ui-scrim m-auto max-h-[calc(100dvh-1rem)] w-[min(46rem,calc(100vw-1rem))] max-w-none overflow-y-auto rounded-xl border border-border bg-surface p-0 text-foreground shadow-xl backdrop:bg-black/40 dark:backdrop:bg-black/60 sm:max-h-[calc(100dvh-2rem)] sm:w-[min(46rem,calc(100vw-2rem))]"
+      className="ui-dialog-panel backdrop:ui-scrim m-auto max-h-[calc(100dvh-1rem)] w-[min(46rem,calc(100vw-1rem))] max-w-none overflow-y-auto rounded-xl border border-border bg-surface p-0 text-foreground shadow-xl sm:max-h-[calc(100dvh-2rem)] sm:w-[min(46rem,calc(100vw-2rem))]"
     >
       <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-surface px-4 py-3 sm:px-6">
         <div className="min-w-0 py-1.5">

@@ -577,7 +577,9 @@
       ui-pop-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
+  /* Every modal's scrim. A dialog states no backdrop colour of its own. */
   .ui-scrim {
+    @apply bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50;
     animation: ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards;
   }
 

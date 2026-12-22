@@ -1,5 +1,6 @@
 'use client';
 
+import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 
 import { useId, useRef, type ReactNode, type RefObject } from 'react';
@@ -105,7 +106,7 @@ export function SkillDialog({
         aria-label={dismissLabel}
         disabled={busy}
         onClick={onClose}
-        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default"
       />
       <div
         ref={panel}
@@ -125,16 +126,12 @@ export function SkillDialog({
             </h2>
             {description ? <p className="mt-1 text-sm text-secondary">{description}</p> : null}
           </div>
-          <button
-            type="button"
+          <DialogCloseButton
+            label="Close skill dialog"
+            lang="en"
             disabled={busy}
             onClick={onClose}
-            aria-label="Close skill dialog"
-            lang="en"
-            className="shrink-0 rounded-md px-2 py-1 text-sm text-secondary hover:bg-gray-100 dark:hover:bg-white/5"
-          >
-            Close
-          </button>
+          />
         </div>
         <div className="min-h-0 overflow-y-auto px-6 pb-5">{children}</div>
         {footer ? (

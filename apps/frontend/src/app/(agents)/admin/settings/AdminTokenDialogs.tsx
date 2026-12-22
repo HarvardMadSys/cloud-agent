@@ -50,10 +50,7 @@ function Dialog({
   const id = useId();
   useModalDialog(panel, { busy, onClose, initialFocus, returnFocus });
   return createPortal(
-    <div
-      lang="en"
-      className="ui-scrim fixed inset-0 z-[100] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
-    >
+    <div lang="en" className="ui-scrim fixed inset-0 z-[100] flex items-center justify-center p-4">
       <div
         ref={panel}
         role="dialog"

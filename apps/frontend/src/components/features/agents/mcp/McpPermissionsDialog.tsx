@@ -3,6 +3,7 @@
 import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
+import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { McpSessionPanel } from './McpSessionPanel';
 import { ExitGhost } from '@/lib/exitGhost';
@@ -36,7 +37,7 @@ export function McpPermissionsDialog({
         tabIndex={-1}
         aria-label={t('attach.mcpPermissionsClose')}
         onClick={onClose}
-        className="ui-scrim absolute inset-0 cursor-default bg-gray-900/25 backdrop-blur-[2px] dark:bg-black/50"
+        className="ui-scrim absolute inset-0 cursor-default"
       />
       <div
         ref={panel}
@@ -55,14 +56,7 @@ export function McpPermissionsDialog({
               {t('attach.mcpPermissionsHint')}
             </p>
           </div>
-          <button
-            type="button"
-            data-close
-            onClick={onClose}
-            className="ui-focus-ring shrink-0 rounded-lg px-2 py-1 text-sm text-secondary hover:text-foreground"
-          >
-            {t('attach.mcpPermissionsClose')}
-          </button>
+          <DialogCloseButton label={t('attach.mcpPermissionsClose')} data-close onClick={onClose} />
         </div>
         <div className="min-h-0 overflow-y-auto px-6 pb-5">
           <McpSessionPanel jobId={jobId} threadId={threadId} />
