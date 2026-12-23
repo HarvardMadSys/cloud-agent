@@ -4,6 +4,8 @@
 // The output is an explicit allowlist, never a spread of `process.env` or of an answer: a field not
 // named below cannot reach the browser.
 
+import { isRecord } from '@/lib/record';
+
 import { agentApiBase } from './env';
 
 /** An empty URL hides its link. */
@@ -160,10 +162,6 @@ export function parseRuntimeSiteConfig(env: EnvSource): RuntimeSiteConfig {
 /** A label in the reader's locale, else English, else whichever was written. */
 export function localizedText(label: LocalizedText, locale: string): string {
   return label[locale] || label['en'] || Object.values(label).find(Boolean) || '';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function parseLabel(value: unknown): LocalizedText | null {

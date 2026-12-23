@@ -107,6 +107,7 @@ class ComputeRelease:
 
     def __init__(self, reconciler: ComputeReconciler) -> None:
         self.reconciler = reconciler
+        self.steps = reconciler.steps
 
     async def released(
         self,
@@ -118,7 +119,7 @@ class ComputeRelease:
         result: dict[str, Any] = {"external_pending": False, "blocked_reasons": []}
         if evidence is not None:
             result["release_evidence"] = evidence
-        await self.reconciler._finish(operation, "succeeded", "released", message, result=result)
+        await self.steps.finish(operation, "succeeded", "released", message, result=result)
 
     async def keep_receipt(
         self, operation: dict[str, Any], ref: ResourceRef, receipt: ProviderReceipt
@@ -137,7 +138,7 @@ class ComputeRelease:
             **observed_evidence("delete_acknowledged", observation),
             "operation_id": operation["id"],
         }
-        await self.reconciler._checkpoint(operation, "releasing", {"release_evidence": evidence})
+        await self.steps.checkpoint(operation, "releasing", {"release_evidence": evidence})
 
     async def committed(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Delete the committed allocation's resource, or finish on proof it is gone."""
@@ -163,21 +164,21 @@ class ComputeRelease:
                 await self.released(operation, release_evidence(operation, observation))
                 return
             if observation.state != "ready":
-                await r._wait(
+                await self.steps.wait(
                     operation,
                     "confirming_release",
                     "Release was submitted; checking provider state before declaring success.",
                     result={"external_pending": True},
                 )
                 return
-        await r._checkpoint(
+        await self.steps.checkpoint(
             operation, "releasing", {"release_requested": True, "external_pending": True}
         )
         try:
             receipt = await provider.release(ref, r._intent(operation, allocation))
         except (ProviderError, ComputeSecretError) as exc:
             if getattr(exc, "code", "credential_unavailable") != "result_unknown":
-                await r._checkpoint(
+                await self.steps.checkpoint(
                     operation,
                     "release_rejected",
                     {"release_requested": False, "external_pending": False},
@@ -189,7 +190,7 @@ class ComputeRelease:
         if observation.state == "terminated":
             await self.released(operation, release_evidence(operation, observation))
         else:
-            await r._wait(
+            await self.steps.wait(
                 operation,
                 "confirming_release",
                 "Waiting for provider termination confirmation.",
@@ -205,7 +206,7 @@ class ComputeRelease:
         if ref is not None:
             observation = await self.delete_by_identity(operation, allocation, ref)
             if observation.state != "terminated":
-                await self.reconciler._wait(
+                await self.steps.wait(
                     operation,
                     "confirming_release",
                     "Waiting for provider termination confirmation.",
@@ -224,7 +225,7 @@ class ComputeRelease:
                 "scope_complete": True,
                 "expiration_known": False,
             },
-            **self.reconciler._fence(operation),
+            **self.steps.fence(operation),
         )
         await self.released(
             operation,
@@ -281,7 +282,7 @@ class ComputeRelease:
         provider = self.reconciler.commands.registry.get(allocation["provider_id"]).provider
         observation = await provider.inspect(ref)
         if observation.state != "terminated":
-            await self.reconciler._checkpoint(
+            await self.steps.checkpoint(
                 operation, "releasing", {"release_requested": True, "external_pending": True}
             )
             receipt = await provider.release(ref, self.reconciler._intent(operation, allocation))

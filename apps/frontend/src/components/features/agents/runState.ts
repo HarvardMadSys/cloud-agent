@@ -96,7 +96,8 @@ export function runClock(ms: number): string {
   return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
 }
 
-function span(from?: string | null, to?: string | null): number | undefined {
+/** The ms between two recorded times, when both parse and the second is not before the first. */
+export function recordedSpan(from?: string | null, to?: string | null): number | undefined {
   const start = Date.parse(from ?? '');
   const end = Date.parse(to ?? '');
   return Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : undefined;
@@ -114,7 +115,7 @@ export function runElapsed(
   now: number,
   observedAt: number,
 ): number | undefined {
-  if (!isLiveRunState(state)) return span(job.startedAt, job.finishedAt) ?? job.durationMs;
+  if (!isLiveRunState(state)) return recordedSpan(job.startedAt, job.finishedAt) ?? job.durationMs;
   const from = Date.parse((state === 'queued' ? job.createdAt : job.startedAt) ?? '');
   return Math.max(0, now - (Number.isFinite(from) ? from : observedAt));
 }

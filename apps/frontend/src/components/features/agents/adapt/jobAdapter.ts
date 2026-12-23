@@ -5,7 +5,7 @@ import type {
   AgentThreadEventApi,
   AgentThreadMessageApi,
 } from '@/lib/api/agents';
-import { isRecord } from '../trajectory/payload';
+import { isRecord } from '@/lib/record';
 import type { AgentAttempt, AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import {
   workspaceGitProjection,

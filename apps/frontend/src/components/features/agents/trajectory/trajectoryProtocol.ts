@@ -1,6 +1,6 @@
 // Projects recorded Codex item identities and recognizes runtime-only notices. Callers must keep
 // the original records for Raw/export.
-import { asRecord } from './payload';
+import { asRecord } from '@/lib/record';
 import type { StoredEvent } from './trajectorySteps';
 
 /** The Codex app-server notification a `raw` record stores; null for any other record. */
