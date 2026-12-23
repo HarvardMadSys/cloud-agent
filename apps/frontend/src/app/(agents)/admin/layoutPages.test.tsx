@@ -38,7 +38,7 @@ const PAGES: [string, ComponentType, string | RegExp][] = [
   ['Servers', ServersPage, 'Manage compute resources, server capacity, and sandbox placement.'],
   ['a turn', TurnPage, /^Inspect execution results/],
   ['Sandboxes', SandboxesPage, /^Inspect retained environments/],
-  ['a sandbox', SandboxPage, 'Refresh trajectory'],
+  ['a sandbox', SandboxPage, 'Audit history'],
   ['GitHub App setup', GitHubAppPage, /^Let users connect GitHub/],
 ];
 
