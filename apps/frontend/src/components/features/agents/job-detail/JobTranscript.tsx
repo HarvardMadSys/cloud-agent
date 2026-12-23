@@ -18,7 +18,7 @@ import { useUsageNote } from '../conversation/LedgerUsage';
 import { EventList, EventRow, historyTurnParts } from '../conversation/ChatMessages';
 import { UserMessage } from '../conversation/MessageBubbles';
 import { NoReplyNotice } from '../conversation/NoReplyNotice';
-import { ThreadTurn } from '../conversation/ThreadTurn';
+import { GoalRoundNote, ThreadTurn } from '../conversation/ThreadTurn';
 import { endedWithoutReply } from '../conversation/turnReply';
 import { hasLostContext, isSuccessfulState, ownerRunNote } from '../conversationJob';
 import { hasForkWorkspace, offersCurrentFork, offersFork } from '../fork/forkAvailability';
@@ -39,7 +39,7 @@ import { TurnSection } from '../conversation/TurnSection';
 import { EventsRead, useArrivals } from '../conversation/useArrivals';
 import { hasEndedTranscript, isLiveTranscript } from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
-import type { AgentEvent, AgentJob } from '../types';
+import type { AgentEvent, AgentJob, GoalTurn } from '../types';
 import { OutgoingArrival, outgoingTurnParts, type OutgoingMessageView } from './OutgoingMessage';
 import { QueueWaitNotice } from './QueueWaitNotice';
 import { OutcomeCard, type OutcomeSignIn } from './RunOutcome';
@@ -242,6 +242,35 @@ function CurrentTurnNoReply({
   return <NoReplyNotice followUp={!hasLostContext(job) && !job.archivedAt && !laterTurn} />;
 }
 
+/**
+ * The newest turn's prompt, when its stored copy does not draw it. An automatic goal round's prompt
+ * is the platform's, so it is a note, not a message the reader could copy or rewind to.
+ */
+function NewestTurnPrompt({
+  job,
+  goalTurn,
+  busy,
+  onRewind,
+}: {
+  job: AgentJob;
+  goalTurn?: GoalTurn;
+  busy: boolean;
+  onRewind?: (prompt: string) => void;
+}) {
+  const prompt = job.prompt || job.title;
+  const blockKey = `${job.id}:prompt`;
+  if (goalTurn) return <GoalRoundNote goalTurn={goalTurn} prompt={prompt} blockKey={blockKey} />;
+  return (
+    <UserMessage
+      text={prompt}
+      blockKey={blockKey}
+      attachments={job.attachments}
+      busy={busy}
+      onRewind={onRewind ? () => onRewind(prompt) : undefined}
+    />
+  );
+}
+
 export function JobTranscript({
   panels,
   job,
@@ -412,15 +441,13 @@ export function JobTranscript({
           })}
 
           {job.historyIncludesPrompt ? null : (
-            <UserMessage
-              key="prompt"
-              text={job.prompt || job.title}
-              blockKey={`${job.id}:prompt`}
-              attachments={job.attachments}
+            <NewestTurnPrompt
+              job={job}
+              goalTurn={currentTurn.goalTurn}
               busy={forking}
               onRewind={
                 currentRewindAnchor && forkWorkspace
-                  ? () => void forkFrom(currentRewindAnchor, job.prompt || job.title)
+                  ? (prompt) => void forkFrom(currentRewindAnchor, prompt)
                   : undefined
               }
             />

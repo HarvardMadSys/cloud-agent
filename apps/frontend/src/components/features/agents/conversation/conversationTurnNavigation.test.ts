@@ -493,3 +493,25 @@ describe('previewText work is bounded by the budget', () => {
     }
   });
 });
+
+describe('an automatic goal round in the rail', () => {
+  it('names the round instead of the platform prompt, and previews the reply without its report', () => {
+    const job = makeJob({
+      state: 'done',
+      prompt: '<goal_round kind="work" round="2">\nThis turn was started by the platform',
+      goalTurn: { round: 2 },
+      events: [
+        {
+          kind: 'message',
+          text: 'Done.\n```cloud-agent-goal-report\n{"version":1,"outcome":"complete","reason":"ok"}\n```',
+          attemptNo: 1,
+          sourceEventId: 4,
+        },
+      ],
+    });
+    const entry = toNavigationEntry(describeCurrentTurn(job));
+    expect(entry.goalRound).toBe(2);
+    expect(entry.promptPreview).toBe('');
+    expect(entry.responsePreview).toBe('Done.');
+  });
+});

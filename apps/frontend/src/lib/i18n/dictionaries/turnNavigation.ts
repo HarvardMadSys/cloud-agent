@@ -1,6 +1,7 @@
 export const turnNavigationEn = {
   'turnNavigation.rail': 'Runs in this task',
   'turnNavigation.emptyPreview': 'No message text',
+  'turnNavigation.goalRound': 'Goal round {round}',
   'turnNavigation.turn': 'Run {turn}',
   'turnNavigation.attempt': 'Attempt {attempt}',
   'turnNavigation.jump': 'Go to run {turn}',

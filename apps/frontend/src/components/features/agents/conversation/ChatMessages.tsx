@@ -4,7 +4,7 @@ import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/Disclosur
 import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
-import { ThreadTurn } from './ThreadTurn';
+import { GoalRoundNote, ThreadTurn } from './ThreadTurn';
 import { EMPTY_TOOL_OUTPUT } from '../adapt/events';
 import { messageBlockKey, type ConversationTurnDescription } from './conversationTurnNavigation';
 import { isActiveJobState, isSuccessfulState } from '../conversationJob';
@@ -362,13 +362,19 @@ export function historyTurnParts({
     className,
     opening: (
       <>
-        {turn.promptCard !== null ? (
+        {turn.promptCard === null ? null : turn.goalTurn ? (
+          <GoalRoundNote
+            goalTurn={turn.goalTurn}
+            prompt={turn.promptCard}
+            blockKey={`${jobId}:prompt`}
+          />
+        ) : (
           <UserMessage
             text={turn.promptCard}
             blockKey={`${jobId}:prompt`}
             attachments={turn.attachments}
           />
-        ) : null}
+        )}
         {turn.messages
           .filter((message) => message.role === 'user' && !message.midTurn)
           .map((message) => (

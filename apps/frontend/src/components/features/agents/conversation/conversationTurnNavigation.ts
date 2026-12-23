@@ -11,6 +11,7 @@ import type {
   GoalTurn,
 } from '../types';
 import { isActiveJobState } from '../conversationJob';
+import { withoutGoalReport } from '../goal/goalReport';
 
 /**
  * Preview budgets, sized to the rail card's clamps: one prompt line and up to three response
@@ -52,8 +53,10 @@ export interface ConversationTurnNavigationEntry {
   key: string;
   jobId: string;
   displayNo: number;
+  /** Empty for an automatic goal round, whose prompt nobody wrote: `goalRound` names it instead. */
   promptPreview: string;
   responsePreview: string;
+  goalRound?: number;
   state?: AgentJobState;
   /** Set only when the transcript shows an older attempt than the newest one. */
   previewAttemptNo?: number;
@@ -316,8 +319,9 @@ export function toNavigationEntry(
     key: turn.key,
     jobId: turn.jobId,
     displayNo: turn.displayNo,
-    promptPreview: previewText(turn.prompt, PROMPT_PREVIEW_LIMIT),
-    responsePreview: previewText(turn.lastResponse, RESPONSE_PREVIEW_LIMIT),
+    promptPreview: turn.goalTurn ? '' : previewText(turn.prompt, PROMPT_PREVIEW_LIMIT),
+    responsePreview: previewText(withoutGoalReport(turn.lastResponse), RESPONSE_PREVIEW_LIMIT),
+    ...(turn.goalTurn ? { goalRound: turn.goalTurn.round ?? 1 } : {}),
     ...(turn.state === undefined ? {} : { state: turn.state }),
     ...(showingOldAttempt ? { previewAttemptNo: attemptNo } : {}),
   };
@@ -341,6 +345,7 @@ export function sameNavigationEntries(
           one.displayNo === other.displayNo &&
           one.promptPreview === other.promptPreview &&
           one.responsePreview === other.responsePreview &&
+          one.goalRound === other.goalRound &&
           one.state === other.state &&
           one.previewAttemptNo === other.previewAttemptNo
         );

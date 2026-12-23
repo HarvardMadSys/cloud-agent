@@ -121,37 +121,7 @@ function ThreadTurnBody({
     );
   }
   if (goalTurn) {
-    // Not a bubble, because nobody wrote it. The round's body is the platform's standing
-    // instruction, collapsed because it repeats every round.
-    const report = reportKey(goalTurn);
-    return (
-      <div data-block-key={blockKey} className="my-4">
-        <details className="group rounded-lg border border-dashed border-gray-300 px-3 py-2 dark:border-white/15">
-          <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-secondary">
-            <GoalIcon className="h-3.5 w-3.5 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">
-              {t('goal.turnWork', { round: goalTurn.round ?? 1 })}
-            </span>
-            {report ? (
-              <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[12px] dark:bg-white/10">
-                {t(report)}
-              </span>
-            ) : null}
-            {goalTurn.reportDetail ? (
-              <span
-                className="min-w-0 max-w-64 shrink-0 truncate text-[12px] text-secondary"
-                title={goalTurn.reportDetail}
-              >
-                {goalTurn.reportDetail}
-              </span>
-            ) : null}
-          </summary>
-          <div className="mt-2 text-xs text-secondary">
-            <Markdown text={message.content} />
-          </div>
-        </details>
-      </div>
-    );
+    return <GoalRoundNote goalTurn={goalTurn} prompt={message.content} blockKey={blockKey} />;
   }
   return (
     <UserMessage
@@ -161,6 +131,51 @@ function ThreadTurnBody({
       // its record in the turn's events does.
       badge={message.midTurn ? <SteerBadge steer={NOT_PLACED} /> : undefined}
     />
+  );
+}
+
+/**
+ * An automatic round's opening. Not a bubble, because nobody wrote it: the round's body is the
+ * platform's standing instruction, collapsed because it repeats every round.
+ */
+export function GoalRoundNote({
+  goalTurn,
+  prompt,
+  blockKey,
+}: {
+  goalTurn: GoalTurn;
+  prompt: string;
+  blockKey?: string;
+}) {
+  const t = useT();
+  const report = reportKey(goalTurn);
+  return (
+    <div data-block-key={blockKey} className="my-4">
+      <details className="group rounded-lg border border-dashed border-gray-300 px-3 py-2 dark:border-white/15">
+        <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-secondary">
+          <GoalIcon className="h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">
+            {t('goal.turnWork', { round: goalTurn.round ?? 1 })}
+          </span>
+          {report ? (
+            <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[12px] dark:bg-white/10">
+              {t(report)}
+            </span>
+          ) : null}
+          {goalTurn.reportDetail ? (
+            <span
+              className="min-w-0 max-w-64 shrink-0 truncate text-[12px] text-secondary"
+              title={goalTurn.reportDetail}
+            >
+              {goalTurn.reportDetail}
+            </span>
+          ) : null}
+        </summary>
+        <div className="mt-2 text-xs text-secondary">
+          <Markdown text={prompt} />
+        </div>
+      </details>
+    </div>
   );
 }
 

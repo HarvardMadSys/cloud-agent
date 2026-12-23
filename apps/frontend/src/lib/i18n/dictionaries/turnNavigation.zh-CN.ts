@@ -3,6 +3,7 @@ import type { turnNavigationEn } from './turnNavigation';
 export const turnNavigationZhCN: Record<keyof typeof turnNavigationEn, string> = {
   'turnNavigation.rail': '此任务的运行',
   'turnNavigation.emptyPreview': '暂无消息文本',
+  'turnNavigation.goalRound': '目标第 {round} 轮',
   'turnNavigation.turn': '第 {turn} 次运行',
   'turnNavigation.attempt': '第 {attempt} 次尝试',
   'turnNavigation.jump': '跳转到第 {turn} 次运行',

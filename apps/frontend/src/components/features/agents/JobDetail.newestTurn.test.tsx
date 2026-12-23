@@ -121,3 +121,33 @@ it('draws a message sent into the newest turn once, in place, when the turn kept
   expect(within(activity).getByText('Handle empty input too')).toBeInTheDocument();
   expect(document.querySelectorAll('[data-steer-badge]')).toHaveLength(1);
 });
+
+it("draws an automatic goal round as the platform's note, and its reply without the report", async () => {
+  vi.mocked(getThreadQueue).mockResolvedValue(queue(2));
+  window.history.replaceState(null, '', '/job-2');
+  const job = turn(2, {
+    prompt:
+      '<goal_round kind="work" round="1">\nThis turn was started by the platform\n</goal_round>',
+    goalTurn: { round: 1, reportParse: 'valid', reportOutcome: 'complete' },
+    historyTurns: [],
+    events: [
+      {
+        kind: 'message',
+        text: 'Created hello.txt.\n\n```cloud-agent-goal-report\n{"version":1,"outcome":"complete","reason":"done"}\n```',
+        attemptNo: 1,
+        sourceEventId: 3,
+      },
+    ],
+  });
+  render(<JobDetail job={job} userId="alice" />);
+
+  await waitFor(() => expect(getThreadQueue).toHaveBeenCalledWith('thread'));
+  // Nobody wrote the round's prompt, so it is a collapsed note, not a message to copy or rewind to.
+  const opening = document.querySelector<HTMLElement>('[data-block-key="job-2:prompt"]');
+  expect(opening?.querySelector('details')).not.toBeNull();
+  expect(within(opening!).getByText('Round 1 · automatic')).toBeInTheDocument();
+  expect(within(opening!).queryByRole('button')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Edit & rewind' })).toBeNull();
+  expect(screen.getByText('Created hello.txt.')).toBeInTheDocument();
+  expect(screen.queryByText(/"outcome":"complete"/)).toBeNull();
+});

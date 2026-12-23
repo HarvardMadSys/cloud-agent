@@ -11,6 +11,7 @@ import { announce } from '@/lib/announce';
 import type { AttachedFile } from '../types';
 import { RewindIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
+import { withoutGoalReport } from '../goal/goalReport';
 import { ReplyActions } from './replyActions';
 import { SentAttachments } from './SentAttachments';
 import { TURN_ACTION } from './TurnActionRow';
@@ -78,7 +79,7 @@ function ReplyText({ text, streaming }: { text: string; streaming: boolean }) {
 }
 
 export function AssistantMessage({
-  text,
+  text: reply,
   streaming = false,
   extraActions,
   footer,
@@ -96,6 +97,7 @@ export function AssistantMessage({
   blockKey?: string;
 }) {
   const t = useT();
+  const text = withoutGoalReport(reply);
   const { copied, press } = useCopyMessage(text);
   // A message written between calls has no actions: a row for Copy would leave a blank line under
   // every sentence, and Copy floating over the text covered it.
