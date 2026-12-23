@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
 from fastapi import APIRouter, Depends, Query, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from cloud_agent.api._owner_auth import require_agent_owner
@@ -27,6 +28,8 @@ from cloud_agent.domain.teams import (
     TeamNotFound,
 )
 from cloud_agent.schemas.teams import (
+    NAME_CHARACTERS_MESSAGE,
+    NAME_CHARACTERS_REFUSED,
     ClaimInvitationRequest,
     CreateInvitationRequest,
     CreateTeamRequest,
@@ -72,6 +75,9 @@ class _TeamRoute(SensitiveRoute):
     """Map team refusals to stable errors and keep every answer out of caches."""
 
     def validation_response(self, exc: Exception) -> JSONResponse:
+        assert isinstance(exc, RequestValidationError)
+        if any(error["type"] == NAME_CHARACTERS_REFUSED for error in exc.errors()):
+            return _error(422, NAME_CHARACTERS_REFUSED, NAME_CHARACTERS_MESSAGE)
         return _error(422, "invalid_request", "Check the request and try again.")
 
     def domain_response(self, exc: Exception) -> JSONResponse | None:

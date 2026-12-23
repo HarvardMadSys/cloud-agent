@@ -17,6 +17,7 @@ const KNOWN_ERRORS = {
   already_owner: 'teams.error.alreadyOwner',
   applicant_not_admitted: 'teams.error.applicantNotAdmitted',
   forbidden: 'teams.error.forbidden',
+  invalid_name_characters: 'teams.error.nameCharacters',
   invitation_closed: 'teams.error.invitationClosed',
   invitation_limit_reached: 'teams.error.invitationLimit',
   invitation_unavailable: 'teams.error.invitationUnavailable',

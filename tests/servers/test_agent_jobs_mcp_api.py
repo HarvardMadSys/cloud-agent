@@ -172,10 +172,7 @@ async def test_omitting_bindings_means_no_connections(client: AsyncClient, store
     assert created.json()["mcp_bindings"] == []
 
 
-async def test_a_selection_is_stamped_against_the_snapshot_it_was_chosen_from(
-    client: AsyncClient, store: FakeStorage
-):
-    """An approval is an approval *of something*."""
+async def test_a_selection_is_stored_with_the_new_job(client: AsyncClient, store: FakeStorage):
     row = store.connect_mcp(user_id=_OWNER, tools=("get_issue",))
     created = await client.post(
         "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
@@ -184,9 +181,7 @@ async def test_a_selection_is_stamped_against_the_snapshot_it_was_chosen_from(
     assert "mcp.example.com" not in created.text
 
     (binding,) = store.mcp_bindings[created.json()["thread_id"]]
-    rule = binding["rules"]["get_issue"]
-    assert rule["policy"] == "allow"
-    assert len(rule["fingerprint"]) == 64
+    assert binding["rules"] == {"get_issue": {"policy": "allow"}}
 
 
 @pytest.mark.parametrize("explicit", [False, True])

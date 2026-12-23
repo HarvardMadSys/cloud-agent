@@ -33,6 +33,13 @@ export function backgroundTaskId(row: AgentEvent): string | undefined {
   return nonEmpty(asRecord(row.structuredOutput).backgroundTaskId);
 }
 
+/** The background task a call started, a command's or a subagent's. */
+export function startedTaskId(row: AgentEvent): string | undefined {
+  if (row.kind !== 'tool_use') return undefined;
+  const result = asRecord(row.structuredOutput);
+  return result.status === 'async_launched' ? nonEmpty(result.agentId) : backgroundTaskId(row);
+}
+
 /** A main-conversation call whose result was received: the only kind that proves anything here. */
 function answeredMainCall(event: AgentEvent): event is ToolUseEvent {
   return event.kind === 'tool_use' && !event.parentToolUseId && event.resultState === 'received';

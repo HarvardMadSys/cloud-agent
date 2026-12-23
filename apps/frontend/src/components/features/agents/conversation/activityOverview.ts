@@ -243,6 +243,15 @@ export function subagentStatus(agent: OverviewSubagent): string | undefined {
   return undefined;
 }
 
+/**
+ * How long the agent worked, once that is recorded. The start of a background or Codex agent
+ * returns at once, so its call's own time is not the agent's.
+ */
+export function subagentDurationMs({ reply, sourceEvent }: OverviewSubagent): number | undefined {
+  if (reply?.state === 'background') return sourceEvent.backgroundMs;
+  return reply && sourceEvent.durationMs;
+}
+
 const SUBAGENT_AT_WORK = new Set([
   'pending',
   'pendingInit',

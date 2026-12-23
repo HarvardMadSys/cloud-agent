@@ -228,6 +228,9 @@ export const previewEnvironmentImport = (
   text: string,
 ) =>
   call<{
+    /** The versions it was made against, which importing it names. */
+    revision: number;
+    global_revision: number;
     variables: { name: string; operation: string; secret: boolean; secret_allowed: boolean }[];
   }>('environment-import/preview', 'POST', {
     environment_id,
