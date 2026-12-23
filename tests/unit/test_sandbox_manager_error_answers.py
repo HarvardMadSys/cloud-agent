@@ -440,7 +440,7 @@ def test_a_launchs_secrets_include_its_local_token_and_each_token_of_a_kept_logi
     token = "kept-login-access-token-0123456789"
     login = f'{{"accessToken": "{token}"}}'.encode()
     kept = {
-        "runtime": "claude-code",
+        "runtime": "codex",
         "state": "kept",
         "content": encode_login(login),
         "digest": login_digest(login),
