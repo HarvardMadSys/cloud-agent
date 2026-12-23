@@ -12,6 +12,7 @@ import httpx
 
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import github_oauth, oauth
 from cloud_agent.mcp.models import AuthKind
 from cloud_agent.mcp.net_policy import EndpointRejected
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
     from cloud_agent.mcp.models import McpConnection
     from cloud_agent.mcp.net_policy import EgressPolicy
     from cloud_agent.ports import McpConnectionRepository
+
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -181,9 +184,10 @@ async def _without_replaced_client(
         or configured.get("managed_github_oauth")
     ):
         return row
+    client = oauth.ClientIdentity(client_id=client_id, registration="preregistered")
     if row.get("registration") != "dcr" and (
         row.get("client_secret_ciphertext")
-        or not await _forgotten(metadata, client_id, policy=policy, redirect_uri=redirect_uri)
+        or not await _forgotten(metadata, client, policy=policy, redirect_uri=redirect_uri)
     ):
         return row
     return {
@@ -195,12 +199,12 @@ async def _without_replaced_client(
 
 async def _forgotten(
     metadata: oauth.AuthorizationServerMetadata,
-    client_id: str,
+    client: oauth.ClientIdentity,
     *,
     policy: EgressPolicy,
     redirect_uri: str,
 ) -> bool:
-    """Whether the issuer says that it does not know this public client.
+    """Whether the issuer says that it does not know this client, or no longer takes its secret.
 
     Its token endpoint is asked to redeem a code it never issued: it refuses an unknown client
     as ``invalid_client`` and the code of a known one as ``invalid_grant`` (RFC 6749 section
@@ -212,10 +216,10 @@ async def _forgotten(
             "grant_type": "authorization_code",
             "code": oauth.new_state(),
             "redirect_uri": redirect_uri,
-            "client_id": client_id,
+            "client_id": client.client_id,
             "code_verifier": oauth.PkcePair.generate().verifier,
         },
-        client=oauth.ClientIdentity(client_id=client_id, registration="preregistered"),
+        client=client,
     )
     try:
         reply = await exchange(
@@ -294,6 +298,57 @@ async def _register_client(
     )
     payload = await post_json(metadata.registration_endpoint, body, policy=policy)
     return oauth.parse_registration_response(payload)
+
+
+def _automatic_client(row: Mapping[str, Any]) -> oauth.ClientIdentity | None:
+    """The client an earlier sign-in registered, as its issuer answered it."""
+    settings = row.get("auth_config")
+    client_id = str(settings.get("client_id") or "") if isinstance(settings, Mapping) else ""
+    if row.get("registration") != "dcr" or not client_id:
+        return None
+    secret = None
+    if sealed := row.get("client_secret_ciphertext"):
+        try:
+            secret = oauth_cipher().decrypt(str(sealed))
+        except CredentialCipherError:
+            return None
+    return oauth.ClientIdentity(
+        client_id=client_id,
+        registration="dcr",
+        client_secret=secret,
+        auth_method=str(row.get("client_auth_method") or "none"),
+    )
+
+
+async def _registered_client(
+    row: Mapping[str, Any],
+    metadata: oauth.AuthorizationServerMetadata,
+    *,
+    policy: EgressPolicy,
+    base_url: str,
+    connection_id: int,
+) -> oauth.ClientIdentity:
+    """A client registered for this sign-in, or the one registered before while that fails.
+
+    An issuer may limit registrations, or be unable to make one now, and still know the client it
+    made before.
+    """
+    try:
+        return await _register_client(
+            metadata, policy=policy, base_url=base_url, connection_id=connection_id
+        )
+    except (Refused, oauth.OAuthError) as exc:
+        client = _automatic_client(row)
+        redirect_uri = callback_url(base_url, connection_id)
+        if client is None or await _forgotten(
+            metadata, client, policy=policy, redirect_uri=redirect_uri
+        ):
+            raise
+        event = "agent_mcp_client_registration_failed"
+        logger.warning(
+            event, extra={"event": event, "connection_id": connection_id, "reason": str(exc)}
+        )
+        return client
 
 
 def _resource(
@@ -413,6 +468,7 @@ async def start_authorization(
     )
     connection = _oauth_target(row, base_url=base_url)
     resource_metadata, metadata = await _discover(connection, policy=policy)
+    stored = row
     if not client_id:
         row = await _without_replaced_client(
             row,
@@ -435,8 +491,8 @@ async def start_authorization(
             )
         raise _invalid(str(exc)) from exc
     if chosen.identity.registration == "dcr":
-        identity = await _register_client(
-            chosen.metadata, policy=policy, base_url=base_url, connection_id=connection_id
+        identity = await _registered_client(
+            stored, chosen.metadata, policy=policy, base_url=base_url, connection_id=connection_id
         )
         chosen = replace(chosen, identity=identity)
     flow = _flow(connection, connection_id, chosen, resource_metadata, base_url=base_url)

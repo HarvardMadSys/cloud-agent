@@ -25,8 +25,11 @@ class Issuer:
 
     def __init__(self) -> None:
         self.known: set[str] = set()
+        self.secrets: dict[str, str] = {}
         self.registered = 0
         self.registers = True
+        #: What a registration is answered with, in place of a client.
+        self.registration_answer: httpx.Response | httpx.HTTPError | None = None
         #: What every token request is answered with, in place of a decision.
         self.token_answer: httpx.Response | httpx.HTTPError | None = None
         self.client_secret: str | None = None
@@ -38,12 +41,18 @@ class Issuer:
         if path.startswith("/.well-known/"):
             return httpx.Response(200, json=self._metadata())
         if path == "/register":
+            if isinstance(self.registration_answer, httpx.HTTPError):
+                raise self.registration_answer
+            if self.registration_answer is not None:
+                return self.registration_answer
             self.registered += 1
             client = f"automatic-{self.registered}"
             self.known.add(client)
             answer = {"client_id": client}
             if self.client_secret:
                 answer["client_secret"] = self.client_secret
+                answer["token_endpoint_auth_method"] = "client_secret_post"
+                self.secrets[client] = self.client_secret
             return httpx.Response(201, json=answer)
         assert path == "/token"
         return self._token(parse_qs(request.content.decode()))
@@ -65,7 +74,9 @@ class Issuer:
             raise self.token_answer
         if self.token_answer is not None:
             return self.token_answer
-        if form["client_id"][0] not in self.known:
+        client = form["client_id"][0]
+        secret = form.get("client_secret", [None])[0]
+        if client not in self.known or secret != self.secrets.get(client):
             return httpx.Response(401, json={"error": "invalid_client"})
         if form["code"][0] != "consented-code":
             return httpx.Response(400, json={"error": "invalid_grant"})
@@ -143,6 +154,51 @@ def test_an_automatic_client_is_used_again_where_none_can_be_registered(issuer, 
         _sign_in(client, connection_id)
         issuer.registers = False
         assert _start(client, connection_id)["client_id"] == "automatic-1"
+
+
+@pytest.mark.parametrize("secret", [None, "issued-secret"], ids=["public", "confidential"])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(429, text="slow down"),
+        httpx.Response(400, json={"error": "invalid_client_metadata"}),
+        httpx.Response(503),
+        httpx.ConnectError("refused"),
+        httpx.Response(201, json={}),
+    ],
+    ids=["rate-limited", "client-limit", "outage", "unreachable", "no-client"],
+)
+def test_an_automatic_client_is_used_again_while_registering_fails(
+    issuer, store, answer, secret
+) -> None:
+    """It still works, so a limit on registrations does not stop its owner from signing in."""
+    issuer.client_secret = secret
+    connection_id = _connection(store)
+    with _client(store) as client:
+        _sign_in(client, connection_id)
+        issuer.registration_answer = answer
+        assert _sign_in(client, connection_id) == "automatic-1"
+        # It is still the automatic one, which the next sign-in replaces.
+        assert store.connections[connection_id]["registration"] == "dcr"
+        issuer.registration_answer = None
+        assert _sign_in(client, connection_id) == "automatic-2"
+
+
+@pytest.mark.parametrize("why", ["forgotten", "secret-refused"])
+def test_a_stored_client_of_no_use_leaves_the_registrations_failure(issuer, store, why) -> None:
+    """The issuer's error page would say less than the reason it registers none."""
+    issuer.client_secret = "issued-secret" if why == "secret-refused" else None
+    connection_id = _connection(store)
+    with _client(store) as client:
+        _sign_in(client, connection_id)
+        issuer.registration_answer = httpx.Response(429)
+        if why == "forgotten":
+            issuer.known.clear()
+        else:
+            issuer.secrets["automatic-1"] = "another-secret"
+        response = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+    assert response.status_code == 400
+    assert "answered 429 to registration" in response.text
 
 
 def test_a_client_its_owner_supplied_is_kept(issuer, store) -> None:
