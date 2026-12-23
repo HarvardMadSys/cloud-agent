@@ -7,7 +7,7 @@ import { getMcpConnectionCapabilities, listMcpConnections } from '@/lib/api/mcp'
 import { translate, type Translator } from '@/lib/i18n/translate';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { deferred } from '@/test/deferred';
-import { keepMcpConnections } from './keptMcpConnections';
+import { mcpServers } from './keptMcpConnections';
 import { mcpBlockedReason, useComposerMcp } from './useComposerMcp';
 
 vi.mock('@/lib/api/mcp', async (original) => ({
@@ -141,7 +141,7 @@ describe("the account's last answer", () => {
     const early = deferred<Awaited<ReturnType<typeof listMcpConnections>>>();
     vi.mocked(listMcpConnections).mockReturnValue(early.promise);
     renderHook(() => useComposerMcp(t, 'alice')).unmount();
-    keepMcpConnections('alice', listing([program]));
+    mcpServers.keep('alice', listing([program]));
     await act(async () => early.resolve(listing([service])));
 
     vi.mocked(listMcpConnections).mockReturnValue(new Promise(() => {}));

@@ -172,13 +172,18 @@ test('the Models page asks for everything at once, and shows the last lists at o
       kept: [{ runtime: 'codex', agent: 'Codex', account: 'ChatGPT' }],
     }),
   };
-  // Every read waits here until the test lets it answer.
-  let waiting = new Map<string, () => Promise<void>>();
+  // Every read waits here until the test lets it answer. Settings reads ahead as it opens, so the
+  // page's own read of the same list may come beside one already here, or after its answer.
+  const waiting = new Map<string, (() => Promise<void>)[]>();
+  const answered = new Set<string>();
   const hold = (read: string) => async (route: Route) => {
-    waiting.set(read, async () => route.fulfill({ json: await answers[read](route) }));
+    const fulfill = async () => route.fulfill({ json: await answers[read](route) });
+    if (answered.has(read)) return fulfill();
+    waiting.set(read, [...(waiting.get(read) ?? []), fulfill]);
   };
   const answer = async (read: string) => {
-    await waiting.get(read)!();
+    answered.add(read);
+    await Promise.all(waiting.get(read)!.map((fulfill) => fulfill()));
     waiting.delete(read);
   };
   const reads = ['config', 'kept-models', 'model-connections', 'subscription-logins'];
@@ -189,12 +194,12 @@ test('the Models page asks for everything at once, and shows the last lists at o
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 1084, height: 685 });
-  await page.goto('/settings/keyboard-shortcuts');
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.route('**/api/v1/agent/config', hold('config'));
   await page.route('**/api/v1/agent/model-connections', hold('model-connections'));
   await page.route('**/api/v1/agent/model-connections/kept-models', hold('kept-models'));
   await page.route('**/api/v1/agent/subscription-logins', hold('subscription-logins'));
+  await page.goto('/settings/keyboard-shortcuts');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
   await menu.getByRole('link', { name: 'Models' }).click();
   // None waits for another's answer.
@@ -214,7 +219,7 @@ test('the Models page asks for everything at once, and shows the last lists at o
   const [cardAt, signInsAt] = [await box(card), await box(signIns)];
   await menu.getByRole('link', { name: 'Keyboard shortcuts' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Keyboard shortcuts' })).toBeVisible();
-  waiting = new Map();
+  answered.clear();
   await menu.getByRole('link', { name: 'Models' }).click();
   await expect(card).toBeVisible();
   await expect(offer).toBeVisible();

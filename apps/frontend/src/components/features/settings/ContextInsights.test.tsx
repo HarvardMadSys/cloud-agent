@@ -12,7 +12,14 @@ import {
 } from '@/lib/api/ownerUsage';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 
+import { deferred } from '@/test/deferred';
 import { ContextInsights, PROFILING_RETRY_MS } from './ContextInsights';
+import { usageInsights } from './settingsReads';
+
+vi.mock('@/components/providers/AuthProvider', async (original) => ({
+  ...(await original<object>()),
+  useSignedInAccount: () => 'alice',
+}));
 
 vi.mock('@/lib/api/ownerUsage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/ownerUsage')>()),
@@ -232,6 +239,24 @@ describe('ContextInsights', () => {
         expect.objectContaining({ sort: 'peak', range: 'all' }),
       ),
     );
+  });
+
+  it('keeps the rows of Show more when the first page is still being read behind them', async () => {
+    usageInsights.keep('alice', page(), 'all');
+    const first = deferred<ContextInsightsPage>();
+    vi.mocked(getContextInsights).mockImplementation(({ cursor }) =>
+      cursor
+        ? Promise.resolve(page({ conversations: [row('c')], next_cursor: 'next-2' }))
+        : first.promise,
+    );
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(await screen.findByText('Conversation c')).toBeInTheDocument();
+    await act(async () => first.resolve(page({ conversations: [row('new'), row('a')] })));
+    expect(screen.getByText('Conversation c')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
+    // The next visit opens with the newer first page.
+    expect(usageInsights.last('alice', 'all')?.conversations[0].thread_id).toBe('new');
   });
 
   it('reads the range it is given and has no range control of its own', async () => {

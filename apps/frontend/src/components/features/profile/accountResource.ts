@@ -114,5 +114,8 @@ export function createAccountResource<T>(load: (signal: AbortSignal) => Promise<
     return { ...snapshot, loading: !!userId && !snapshot.data && !snapshot.error, retry };
   }
 
-  return { useResource, write };
+  /** The last answer, for a view that starts from it and reads by itself. */
+  const last = (userId: string): T | null => entries.get(userId)?.snapshot.data ?? null;
+
+  return { useResource, write, last };
 }

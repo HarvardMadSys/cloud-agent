@@ -13,7 +13,7 @@ import {
   profileName,
   type ProfileNames,
 } from '@/components/features/profile/accountName';
-import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
+import { cacheUserProfile, lastUserProfile } from '@/components/features/profile/useUserProfile';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { SettingsGroup, SettingsRow } from './layout';
@@ -219,16 +219,17 @@ function ProfileEditor({
   heading: RefObject<HTMLHeadingElement>;
 }) {
   const t = useT();
-  const [saved, setSaved] = useState<UserProfile | null>(null);
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
+  // The form opens with the profile the app has, as the account menu shows it, and reads it again.
+  const [kept] = useState(() => lastUserProfile(userId));
+  const [saved, setSaved] = useState<UserProfile | null>(kept);
   // The names the form started from: the saved ones, or the sign-up name.
-  const [shownNames, setShownNames] = useState<ProfileNames>({
-    first_name: '',
-    last_name: '',
-  });
-  const [image, setImage] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [shownNames, setShownNames] = useState<ProfileNames>(() =>
+    kept ? formNames(kept, signUpName) : { first_name: '', last_name: '' },
+  );
+  const [firstName, setFirstName] = useState(shownNames.first_name);
+  const [lastName, setLastName] = useState(shownNames.last_name);
+  const [image, setImage] = useState<string | null>(kept?.image_data_url ?? null);
+  const [loading, setLoading] = useState(kept === null);
   const [saving, setSaving] = useState(false);
   const [readingImage, setReadingImage] = useState(false);
   const [reload, setReload] = useState(0);
@@ -265,25 +266,44 @@ function ProfileEditor({
     [userId],
   );
 
+  const dirty =
+    saved !== null &&
+    (namesChanged(firstName, lastName, shownNames, saved) || image !== saved.image_data_url);
+  /** Whether the form holds something of the owner's that a read behind it must not replace. */
+  const edited = useRef(false);
+  useEffect(() => {
+    edited.current = dirty || readingImage;
+  }, [dirty, readingImage]);
+
+  /** The read under way. A save ends it: it may hold the profile from before. */
+  const reading = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    // A file still being read must not land on the profile read here.
-    reader.current?.abort();
-    reader.current = null;
-    setReadingImage(false);
-    setLoading(true);
-    setImageError(null);
-    setRefusedImage(null);
-    setNotice(false);
+    reading.current = controller;
+    // Behind the profile the form opened with.
+    const behind = reload === 0 && kept !== null;
+    if (!behind) {
+      // A file still being read must not land on the profile read here.
+      reader.current?.abort();
+      reader.current = null;
+      setReadingImage(false);
+      setLoading(true);
+      setImageError(null);
+      setRefusedImage(null);
+      setNotice(false);
+    }
     void getUserProfile(controller.signal)
       .then((profile) => {
         if (controller.signal.aborted) return;
+        // What was typed meanwhile stays. If the profile has changed too, Save says so (409).
+        if (behind && edited.current) return;
         applyProfile(profile);
         setError(null);
         if (reload) setToHeading(true);
       })
       .catch(() => {
-        if (controller.signal.aborted) return;
+        // The form goes on with what it opened with: Save checks that it is still the latest.
+        if (controller.signal.aborted || behind) return;
         setError('load');
         setFailedReads((count) => count + 1);
       })
@@ -291,7 +311,7 @@ function ProfileEditor({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [applyProfile, reload]);
+  }, [applyProfile, kept, reload]);
 
   useEffect(() => {
     if (!toHeading) return;
@@ -350,9 +370,6 @@ function ProfileEditor({
     next.readAsDataURL(file);
   };
 
-  const dirty =
-    saved !== null &&
-    (namesChanged(firstName, lastName, shownNames, saved) || image !== saved.image_data_url);
   // While saving, the fields are read-only, not disabled, so they keep focus.
   const unloaded = loading || !saved;
   const disabled = unloaded || saving;
@@ -368,6 +385,7 @@ function ProfileEditor({
       savingRequest.current
     )
       return;
+    reading.current?.abort();
     const controller = new AbortController();
     savingRequest.current = controller;
     setSaving(true);
