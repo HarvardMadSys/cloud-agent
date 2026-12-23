@@ -19,7 +19,8 @@ const SETTLE_OPERATION = new Set(['external_operation_unresolved']);
 const RELEASE_FIRST = new Set(['resource_release_required', 'autoscaling_member_active']);
 // Refusals a server whose machine is gone meets when its provider cannot
 // confirm it, so that its release never completes. Force removal takes the
-// administrator's word for it instead.
+// administrator's word for it instead. For a server that was never created it
+// gives up freeing what its acquisition set aside.
 const FORCEABLE = new Set([
   'resource_release_required',
   'autoscaling_member_active',
@@ -29,8 +30,15 @@ const FORCEABLE = new Set([
 // A forced removal ended the server, but something still holds its records.
 const ENDED_RECORDS_KEPT = 'server_ended_records_kept';
 
-function ended(allocation: ComputeAllocation): boolean {
-  return allocation.state === 'terminated' || allocation.state === 'absent';
+/** Its acquisition ended before the provider made a machine. */
+function neverCreated(allocation: ComputeAllocation): boolean {
+  return allocation.state === 'absent';
+}
+
+function forceable(allocation: ComputeAllocation, code: string): boolean {
+  // All that can still hold it is the release of what its acquisition set aside.
+  if (neverCreated(allocation)) return code === 'external_operation_unresolved';
+  return allocation.state !== 'terminated' && FORCEABLE.has(code);
 }
 
 export default function RemoveComputeServer({
@@ -85,7 +93,7 @@ export default function RemoveComputeServer({
       );
       const code = error instanceof APIError ? error.code : null;
       setRefusal(code);
-      if (allocation && !ended(allocation) && code !== null && FORCEABLE.has(code)) {
+      if (allocation && code !== null && forceable(allocation, code)) {
         setForceOffered(true);
       }
     } finally {
@@ -176,51 +184,72 @@ export default function RemoveComputeServer({
         </button>
       )}
       {forceOffered && allocation && (
-        <ForceRemoval name={name} busy={busy} onForce={() => void forceRemove(allocation)} />
+        <ForceRemoval
+          name={name}
+          statement={neverCreated(allocation) ? NEVER_CREATED : MACHINE_GONE}
+          busy={busy}
+          onForce={() => void forceRemove(allocation)}
+        />
       )}
     </div>
   );
 }
 
+// What the administrator states, and what that may cost.
+const MACHINE_GONE = {
+  consequence:
+    'Only for a server whose machine is gone while its provider cannot confirm it, for example because the provider now refuses the account’s credential. Cloud Agent takes your word for it without asking the provider: it cancels the server’s waiting operations and removes its records. Nothing is released at the provider, so delete anything left there yourself.',
+  warning: 'Sandboxes kept only on this machine are lost and cannot be recovered.',
+  details:
+    'Their chats’ queued messages fail. A sandbox with a saved checkpoint continues on another server. Refused while one of this server’s Hosts reported in the last 10 minutes.',
+  confirm: 'I confirm this server’s machine is gone.',
+};
+const NEVER_CREATED = {
+  consequence:
+    'This server was never created. Cloud Agent is still freeing what its acquisition set aside at the provider, which normally takes seconds. Use this only when that does not finish, for example because the provider no longer answers. Cloud Agent then stops trying and removes the server’s records.',
+  warning: 'A public IP address or a lease may stay allocated at the provider.',
+  details: 'Cloud Agent keeps no record of it. Check the provider, and delete it there yourself.',
+  confirm: 'I will check the provider for a public IP address or a lease left there.',
+};
+
 function ForceRemoval({
   name,
+  statement,
   busy,
   onForce,
 }: {
   name: string;
+  statement: typeof MACHINE_GONE;
   busy: boolean;
   onForce: () => void;
 }) {
-  const [goneConfirmed, setGoneConfirmed] = useState(false);
+  const [stated, setStated] = useState(false);
   return (
     <section aria-label="Force removal" className="space-y-3">
       <h4 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Force removal</h4>
-      {/* Sandboxes only this machine held are lost: the statement that it is
-          gone and the server's name, typed out, both stand before the red button. */}
+      {/* What is given up cannot be recovered here: the statement and the server's
+          name, typed out, both stand before the red button. */}
       <TypedConfirmation
         label="Force removal"
-        consequence="Only for a server whose machine is gone while its provider cannot confirm it, for example because the provider now refuses the account’s credential. Cloud Agent takes your word for it without asking the provider: it cancels the server’s waiting operations and removes its records. Nothing is released at the provider, so delete anything left there yourself."
-        warning="Sandboxes kept only on this machine are lost and cannot be recovered."
+        consequence={statement.consequence}
+        warning={statement.warning}
         prompt="Type the server name to confirm"
         phrase={name}
         confirm={busy ? 'Removing server…' : 'Force remove server'}
         busy={busy}
-        blocked={!goneConfirmed}
+        blocked={!stated}
         onConfirm={onForce}
       >
-        <p className="text-sm leading-6 text-foreground">
-          Their chats’ queued messages fail. A sandbox with a saved checkpoint continues on another
-          server. Refused while one of this server’s Hosts reported in the last 10 minutes.
-        </p>
+        <p className="text-sm leading-6 text-foreground">{statement.details}</p>
         <label className={CHECK_ROW}>
           <input
             type="checkbox"
             className="mt-1"
-            checked={goneConfirmed}
+            checked={stated}
             disabled={busy}
-            onChange={(event) => setGoneConfirmed(event.target.checked)}
+            onChange={(event) => setStated(event.target.checked)}
           />
-          I confirm this server’s machine is gone.
+          {statement.confirm}
         </label>
       </TypedConfirmation>
     </section>

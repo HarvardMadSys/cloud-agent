@@ -230,9 +230,15 @@ class ComputeResourceRepository(Protocol):
         has not registered yet never can. An ended server is never reopened
         (``terminal_proof_stands``).
 
+        A server that was never created has no machine. Its records wait for the
+        ``discard`` that frees what its acquisition set aside, which may never
+        succeed. That one is cancelled, and nothing else of the server changes:
+        a public IP or a lease may stay allocated at the provider.
+
         Refused, changing nothing, while a Host of the server reported within
         ``quiet_seconds`` or something else still uses it.
-        Returns the new revision, or ``None`` when the server had already ended.
+        Returns the server's revision, or ``None`` when it had already ended and
+        no ``discard`` was left to cancel.
         """
         ...
 
