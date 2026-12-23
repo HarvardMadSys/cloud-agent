@@ -12,7 +12,6 @@ import { say, type Message } from '@/lib/i18n/translate';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { CommandExecutions } from './commands/CommandExecutions';
 import { ContextEvents } from './ContextEvents';
-import { ContextOverview } from './ContextOverview';
 import { Diagnostics } from './Diagnostics';
 import { FileActivity } from './FileActivity';
 import { ContextDashboard } from './dashboard/ContextDashboard';
@@ -68,8 +67,7 @@ export function ContextView({
     trendRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   };
   return (
-    <div ref={sections} className="mx-auto grid w-full max-w-6xl gap-6 pb-8">
-      <ContextOverview view={view} />
+    <div ref={sections} className="mx-auto grid w-full max-w-6xl gap-8 pb-8">
       <ContextDashboard
         job={job}
         conversationKey={key}
@@ -118,7 +116,7 @@ export function ContextView({
 function RunUsageLine({ turnNo }: { turnNo: number | undefined }) {
   const line = useLateLine<HTMLDivElement>();
   return (
-    <div ref={line} className="empty:hidden">
+    <div ref={line} className="mt-1 empty:hidden">
       <LedgerUsage usage={useRunUsage()} turnNo={turnNo} />
     </div>
   );

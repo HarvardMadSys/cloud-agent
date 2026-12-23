@@ -16,7 +16,8 @@ import type {
 import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
-import { CardInfo } from '../CardInfo';
+import { DashCard } from '../dashboard/DashCard';
+import { FilterChip } from '../FilterChip';
 import { CommandRow } from './CommandRow';
 import { Attention, Coverage, Programs, SummaryRail } from './CommandExecutionsRail';
 import { COMMAND_FILTERS, COMMAND_SORTS, cutoffLabel } from './commandsPresent';
@@ -83,62 +84,51 @@ export function CommandExecutions({
   const toggleProgram = (name: string) => update({ program: query.program === name ? null : name });
 
   return (
-    <section className="mt-6 min-w-0">
-      {/* One compact DSH-style card: a title row, a bounded body, and a list
-          that scrolls inside the card rather than growing the page. */}
-      <div className="ui-card flex max-h-[560px] min-w-0 flex-col overflow-hidden">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-3 py-1.5">
-          <h3 className="shrink-0 text-xs font-semibold text-foreground">
-            {t('executions.title')}
-          </h3>
-          <CardInfo
-            card={t('executions.title')}
-            notes={[
-              { text: t('executions.rail.summaryTip') },
-              { term: t('executions.rail.failed'), text: t('executions.rail.failedTip') },
-              { term: t('executions.rail.cumulative'), text: t('executions.rail.cumulativeTip') },
-              {
-                term: t('executions.filter.slow'),
-                text: t('executions.filter.slowTip', { cutoff }),
-              },
-              { text: t('executions.duration.eventsTip') },
-              { text: t('executions.rail.programsScope') },
-              ...(page?.coverage.results_partial
-                ? [{ text: t('executions.coveragePartial') }]
-                : []),
-            ]}
-          />
-          <div
-            className="flex min-w-0 flex-wrap items-center gap-1"
-            role="group"
-            aria-label={t('executions.filter')}
-          >
-            {COMMAND_FILTERS.map((filter) => (
-              <Chip
-                key={filter}
-                active={query.filter === filter}
-                title={filter === 'slow' ? t('executions.filter.slowTip', { cutoff }) : undefined}
-                onClick={() => update({ filter })}
-              >
-                {t(FILTER_LABEL[filter])}
-                {page ? (
-                  <b className="ml-1 font-semibold tabular-nums">
-                    {page.counts[filter].toLocaleString(locale)}
-                  </b>
-                ) : null}
-              </Chip>
-            ))}
-          </div>
-          <button
-            type="button"
-            aria-expanded={railOpen}
-            aria-controls="command-executions-rail"
-            onClick={() => setRailOpen((open) => !open)}
-            className="ui-button ui-button-secondary ui-button-compact ml-auto shrink-0 lg:hidden"
-          >
-            {railOpen ? t('executions.rail.hide') : t('executions.rail.show')}
-          </button>
+    <DashCard
+      title={t('executions.title')}
+      notes={[
+        { text: t('executions.rail.summaryTip') },
+        { term: t('executions.rail.failed'), text: t('executions.rail.failedTip') },
+        { term: t('executions.rail.cumulative'), text: t('executions.rail.cumulativeTip') },
+        { term: t('executions.filter.slow'), text: t('executions.filter.slowTip', { cutoff }) },
+        { text: t('executions.duration.eventsTip') },
+        { text: t('executions.rail.programsScope') },
+        ...(page?.coverage.results_partial ? [{ text: t('executions.coveragePartial') }] : []),
+      ]}
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div
+          className="flex min-w-0 flex-wrap items-center gap-1"
+          role="group"
+          aria-label={t('executions.filter')}
+        >
+          {COMMAND_FILTERS.map((filter) => (
+            <FilterChip
+              key={filter}
+              active={query.filter === filter}
+              title={filter === 'slow' ? t('executions.filter.slowTip', { cutoff }) : undefined}
+              onClick={() => update({ filter })}
+            >
+              {t(FILTER_LABEL[filter])}
+              {page ? <span>{page.counts[filter].toLocaleString(locale)}</span> : null}
+            </FilterChip>
+          ))}
         </div>
+        <button
+          type="button"
+          aria-expanded={railOpen}
+          aria-controls="command-executions-rail"
+          onClick={() => setRailOpen((open) => !open)}
+          className="ui-button ui-button-secondary ui-button-compact ml-auto shrink-0 lg:hidden"
+        >
+          {railOpen ? t('executions.rail.hide') : t('executions.rail.show')}
+        </button>
+      </div>
+      {/* A bounded body: the list scrolls inside it rather than growing the page. */}
+      <div
+        data-command-panel=""
+        className="mt-2 flex max-h-[560px] min-w-0 flex-col overflow-hidden rounded-lg border border-border"
+      >
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-2.5 lg:grid lg:grid-cols-[minmax(180px,1fr)_minmax(0,2fr)] lg:gap-3 lg:overflow-hidden">
           <div
             id="command-executions-rail"
@@ -203,35 +193,7 @@ export function CommandExecutions({
           </div>
         </div>
       </div>
-    </section>
-  );
-}
-
-function Chip({
-  active,
-  title,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  title?: string;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      title={title}
-      onClick={onClick}
-      className={`ui-focus-ring min-h-8 rounded-full border px-2.5 text-[12px] tabular-nums ${
-        active
-          ? 'border-accent bg-accent/10 text-foreground'
-          : 'border-border text-muted hover:text-foreground'
-      }`}
-    >
-      {children}
-    </button>
+    </DashCard>
   );
 }
 

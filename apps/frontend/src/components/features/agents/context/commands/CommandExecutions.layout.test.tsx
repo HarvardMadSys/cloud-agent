@@ -101,7 +101,7 @@ function renderSection() {
 
 function card(): HTMLElement {
   const heading = screen.getByRole('heading', { name: 'Command executions' });
-  return heading.closest('.ui-card') as HTMLElement;
+  return heading.closest('section')!.querySelector('[data-command-panel]') as HTMLElement;
 }
 
 beforeEach(() => {

@@ -18,10 +18,10 @@ import {
 } from '@/lib/api/agents';
 import { compactCount } from '@/components/features/usage/usagePresent';
 import type { Translator } from '@/lib/i18n/translate';
-import { CardInfo } from './CardInfo';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { FileReadError, FileRow } from './FileActivityRows';
 import { FilterChip } from './FilterChip';
+import { DashCard } from './dashboard/DashCard';
 import { FILTER_LABEL, SORT_LABEL } from './fileActivityPresent';
 import { usePagedRead } from './usePagedRead';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
@@ -107,65 +107,53 @@ export function FileActivity({
       return next;
     });
   return (
-    <section className="mt-6" aria-labelledby="file-activity-title">
-      <div className="overflow-hidden rounded-xl border border-border bg-surface-raised">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pt-2.5">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-            <h3 id="file-activity-title" className="text-sm font-semibold text-foreground">
-              {t('files.title')}
-            </h3>
-            <CardInfo
-              card={t('files.title')}
-              notes={[
-                { text: t('files.churnTip') },
-                { text: t('files.churnUnknownTip') },
-                { text: t('files.unattributedTip') },
-                {
-                  text: view
-                    ? `${coverageDetail(view, t)} ${t('files.coverage.notGit')}`
-                    : t('files.coverage.notGit'),
-                },
-              ]}
-            />
-            {view ? <Headline view={view} /> : null}
-          </div>
-          <div
-            role="group"
-            aria-label={t('files.filter')}
-            className="flex flex-wrap items-center gap-1"
+    <DashCard
+      region
+      title={t('files.title')}
+      notes={[
+        { text: t('files.churnTip') },
+        { text: t('files.churnUnknownTip') },
+        { text: t('files.unattributedTip') },
+        {
+          text: view
+            ? `${coverageDetail(view, t)} ${t('files.coverage.notGit')}`
+            : t('files.coverage.notGit'),
+        },
+      ]}
+      aside={view ? <Headline view={view} /> : null}
+    >
+      <div role="group" aria-label={t('files.filter')} className="flex flex-wrap gap-1">
+        {FILE_ACTIVITY_FILTERS.map((filter) => (
+          <FilterChip
+            key={filter}
+            active={query.filter === filter}
+            onClick={() => setQuery((q) => ({ ...q, filter }))}
           >
-            {FILE_ACTIVITY_FILTERS.map((filter) => (
-              <FilterChip
-                key={filter}
-                active={query.filter === filter}
-                onClick={() => setQuery((q) => ({ ...q, filter }))}
-              >
-                {t(FILTER_LABEL[filter])}
-                <span className="text-[12px]">{count(filter).toLocaleString('en-US')}</span>
-              </FilterChip>
-            ))}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 px-3 pt-2 pb-2">
-          <SearchField
-            size="sm"
-            value={typed}
-            onChange={setTyped}
-            label={t('files.searchPlaceholder')}
-            className="flex-1 basis-[calc(100%-0.5rem)] sm:basis-0"
-          />
-          <SegmentedControl
-            kind="pressed"
-            size="sm"
-            label={t('files.sort')}
-            items={FILE_ACTIVITY_SORTS.map((sort) => ({ value: sort, label: t(SORT_LABEL[sort]) }))}
-            value={query.sort}
-            onChange={(sort) => setQuery((q) => ({ ...q, sort }))}
-          />
-          <span className="sr-only" aria-live="polite">
-            {t('files.filtered', { count: count(query.filter), total: count('all') })}
-          </span>
-        </div>
+            {t(FILTER_LABEL[filter])} {count(filter).toLocaleString('en-US')}
+          </FilterChip>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <SearchField
+          size="sm"
+          value={typed}
+          onChange={setTyped}
+          label={t('files.searchPlaceholder')}
+          className="flex-1 basis-[calc(100%-0.5rem)] sm:basis-0"
+        />
+        <SegmentedControl
+          kind="pressed"
+          size="sm"
+          label={t('files.sort')}
+          items={FILE_ACTIVITY_SORTS.map((sort) => ({ value: sort, label: t(SORT_LABEL[sort]) }))}
+          value={query.sort}
+          onChange={(sort) => setQuery((q) => ({ ...q, sort }))}
+        />
+        <span className="sr-only" aria-live="polite">
+          {t('files.filtered', { count: count(query.filter), total: count('all') })}
+        </span>
+      </div>
+      <div className="mt-2 overflow-hidden rounded-lg border border-border [&>:first-child]:border-t-0">
         <FileList
           list={list}
           narrowed={query.q !== '' || query.filter !== 'all'}
@@ -180,7 +168,7 @@ export function FileActivity({
         />
         {view ? <Coverage view={view} /> : null}
       </div>
-    </section>
+    </DashCard>
   );
 }
 
@@ -278,7 +266,7 @@ function Headline({ view }: { view: FileActivityApi }) {
       >
         <span className={CHANGE_INK.added}>+{compactCount(totals.added)}</span>{' '}
         <span className={CHANGE_INK.deleted}>−{compactCount(totals.removed)}</span>
-        {partial ? <span> ~</span> : null}
+        {partial ? ` ${t('files.churnPartial')}` : null}
       </span>
       {unattributed > 0 ? (
         <span title={t('files.unattributedTip')}>
