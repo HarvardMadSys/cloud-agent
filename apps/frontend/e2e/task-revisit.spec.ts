@@ -1,5 +1,13 @@
 import { type APIRequestContext, type Page, type Request } from '@playwright/test';
-import { configure, emit, event, hold, noUnknownCalls, recordApi } from './fixture';
+import {
+  configure,
+  emit,
+  event,
+  hold,
+  noUnknownCalls,
+  readNothingAhead,
+  recordApi,
+} from './fixture';
 import { expect, test } from './network-change';
 
 // Opening a task again: its content is there with the click, and what changed is read behind it.
@@ -153,6 +161,7 @@ test('a task that started another turn while away shows what it had, then goes o
   request,
 }) => {
   await write(request);
+  await readNothingAhead(page);
   await configure(request, { changesLive: true });
   await page.goto('/source');
   await shows(page, 'source');
@@ -385,6 +394,7 @@ test('moving down the list reads nothing; resting reads one task, and the open n
   request,
 }) => {
   await write(request);
+  await readNothingAhead(page);
   await configure(request, { changesLive: true });
   const api = recordApi(page);
   await page.goto('/source');

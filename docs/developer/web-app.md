@@ -483,8 +483,9 @@ transcript, and a composer that takes no text, so nothing typed goes to the
 task being left. After **Run** the outline starts with the message just sent,
 and the conversation's first message then takes its place. The page draws the
 same outline while the task's first read is under way, without a title when the
-address was opened directly (`taskOpening.ts`, `TaskOpeningView.tsx`). Until
-the address reaches the opened task or goes somewhere else, the sidebar marks
+address was opened directly (`taskOpening.ts`, `TaskOpeningView.tsx`). The
+transcript's outline is drawn only after 300 ms, so a task that is read sooner
+goes from its title straight to its conversation. Until the address reaches the opened task or goes somewhere else, the sidebar marks
 the row being opened rather than the one the reader left. After a second click,
 the first click's page arriving late keeps the second row marked
 (`useActiveRowKey.ts`).
@@ -497,10 +498,36 @@ conversation: if another turn has started meanwhile, the page shows the copy
 and goes on to that turn in one step, as after a follow-up. A running turn's
 stream opens after that read, from the last event it returned. The copies
 belong to the account's read scope and go with it on sign-out or a change of
-account. There are at most eight, the conversations shown last, with at most 24
-million characters in all. One is dropped when its conversation is deleted,
-archived or restored, and when the server answers 404 or 403 for it
-(`shownTasks.ts`, `shownTaskState.ts`).
+account. There are at most 20, with at most 24 million characters in all: the
+conversations shown last, and those read ahead. One is dropped when its
+conversation is deleted, archived or restored, and when the server answers 404
+or 403 for it (`shownTasks.ts`, `shownTaskState.ts`).
+
+A first click finds such a copy too. While the task list is shown and the
+browser is idle, it reads the 12 conversations with the newest activity, two at
+a time with a pause after each, and keeps them as if the reader had left them.
+A conversation whose turn has ended since, or that has a new turn, is read
+again from where its copy stops. These are plain reads of the turn's row, the
+conversation and its events: none marks a conversation read, wakes its sandbox
+or opens its stream. The ones read ahead are the first to be dropped, so they
+take no room from the tasks the reader left. A log of more than 4,000 events is
+left to its page. Nothing is read ahead while the tab is hidden or the list is
+collapsed, or for a reader whose browser asks for little data
+(`tasksAhead.ts`, `useTasksAhead.ts`).
+
+A reader who clicks quickly through the list passes most tasks. On a task
+opened within 700 ms of the one before, the page shows its copy at once and
+waits 300 ms before it reads the task again, or reads what stands beside the
+conversation: usage, timings, connections, waiting messages and the workspace's
+changes. A page left before then sends none of these (`onceRested` in
+`taskOpening.ts`). A read that a page makes only for something beside its
+conversation belongs in `onceRested` too.
+
+A long conversation opens at its end, so the turns that surely lie above the
+view are drawn after the others, one by one and the nearest first. Until then
+each is as tall as the browser takes a skipped turn to be, so nothing in view
+moves. One that comes near the view before its time is drawn at once
+(`laterTurns.ts`).
 
 The click starts the task's reads: its turn and the conversation page it opens
 on, and after the turn's row the first page of its events. A mouse resting on a

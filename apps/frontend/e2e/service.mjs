@@ -520,6 +520,9 @@ export function createFixture() {
         patch: changes.map(({ path }) => `diff --git a/${path} b/${path}`).join('\n'),
         commits: [],
       });
+    } else if (/\/thread$/.test(api) && !state.jobs.has(api.split('/')[4])) {
+      // A row a test lists by itself, whose conversation the task list reads ahead.
+      json(res, { detail: 'Unknown job' }, 404);
     } else if (/\/thread$/.test(api)) {
       const value = state.jobs.get(api.split('/')[4]);
       const jobs = turnsOf(state.jobs, value.thread_id);
