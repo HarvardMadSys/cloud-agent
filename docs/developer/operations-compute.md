@@ -327,14 +327,15 @@ A control-plane release rolls forward every host it installed once it runs:
 managed servers, and attached SSH servers too, whose machine lifecycle it only
 observes. A host left on an older commit would take no new chat. A rollback of the
 control plane moves them back to the earlier commit the same way; a rollout that
-failed is not queued again for the same release until another one has run. An
-observation-only import has no deployment profile, so it is never upgraded. Stored
-profiles that share the previous commit and bundle advance together with the
-allocations and autoscaling reservations using them, so a later replacement or
-pool member sees one revision. The deployment's readiness check does not wait
-for these hosts; they take new chats again when they report the new commit. A
-rollout that took the running generation down and then failed restores the
-previous stored bundle. File-backed profiles are never rewritten.
+failed is not queued again for the same release until a rollout to another
+release has run. An observation-only import has no deployment profile, so it is
+never upgraded. Stored profiles that share the previous commit and bundle
+advance together with the allocations and autoscaling reservations using them,
+so a later replacement or pool member sees one revision. The deployment's
+readiness check does not wait for these hosts; they take new chats again when
+they report the new commit. A rollout that took the running generation down and
+then failed restores the previous stored bundle. File-backed profiles are never
+rewritten.
 
 An update that has to wait, for example because the control plane cannot reach
 the Host's sandbox manager, tries again after 30 seconds and then twice as long
