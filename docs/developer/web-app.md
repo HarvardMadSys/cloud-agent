@@ -1640,8 +1640,9 @@ and [`Term.tsx`](../../apps/frontend/src/components/ui/Term.tsx).
 When the turn being read has settled and started commands in the background
 with no end recorded, a note under it lists them: each command, the file its
 output goes to when the runtime named one, and **Open terminal**, which opens
-the chat's Terminal tab. The note says a command started and may still be
-running, never that it runs, because the platform does not watch the process.
+the chat's Terminal tab. The note says that the sandbox stopped them when the
+turn ended: the host reaps every process a member's turn leaves behind
+([Member process cleanup](operations.md#member-process-cleanup)).
 For a run that stopped or failed, the list is a part of its card, and **Open
 terminal** is one of the card's actions.
 
@@ -1661,8 +1662,6 @@ none.
 The output file is under `/tmp/claude-<uid>/`, which Claude Code makes
 readable by its member only. The Terminal runs as another user, so the note
 says that only the agent can read the file.
-A command in the background ends when the sandbox stops, including after
-`AGENT_CHAT_IDLE_TIMEOUT_S` without activity.
 
 Sources: [`TurnBackgroundCommands.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnBackgroundCommands.tsx),
 [`backgroundCommands.ts`](../../apps/frontend/src/components/features/agents/adapt/backgroundCommands.ts)
