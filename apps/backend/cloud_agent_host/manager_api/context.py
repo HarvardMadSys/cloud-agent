@@ -7,7 +7,7 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, TypeVar
 
 from fastapi import Depends, Header, HTTPException, Request
 
@@ -40,7 +40,7 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator, Mapping
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import Executor, ThreadPoolExecutor
 
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
     from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointStore
@@ -56,6 +56,8 @@ if TYPE_CHECKING:
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
+
+_Result = TypeVar("_Result")
 
 #: What an owner reads in place of a terminal, workspace or fork failure's own text.
 TERMINAL_UNAVAILABLE = "terminal is unavailable"
@@ -340,6 +342,22 @@ class ManagerContext:
                 detail="sandbox archive policy has not been confirmed",
             )
         return self.supervisor
+
+    async def supervisor_call(
+        self,
+        operation: Callable[[SharedChatSessionSupervisor], _Result],
+        *translated: type[Exception],
+        safe_detail: Callable[[Exception], str | None] | None = None,
+        executor: Executor | None = None,
+    ) -> _Result:
+        """Run ``operation`` on the supervisor, once its archive policy lets it start.
+
+        It runs on ``executor``, or the loop's default one, as a call shutdown refuses or waits
+        for, and its ``translated`` failures answer as :func:`supervised` says.
+        """
+        supervisor = self.require_shared_supervisor()
+        with supervised(*translated, safe_detail=safe_detail):
+            return await self.endpoint_calls.run_on(executor, operation, supervisor)
 
     def retained_owner(self, workspace_id: str) -> SharedChatSessionSupervisor:
         """Resolve the only supported workspace shape: a shared chat member."""
