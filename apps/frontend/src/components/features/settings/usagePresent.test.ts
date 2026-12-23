@@ -85,6 +85,7 @@ describe('numbers', () => {
 
   it('read running time in minutes under an hour', () => {
     expect(duration(35 * 60)).toEqual({ unit: 'minutes', value: '35' });
+    expect(duration(3599)).toEqual({ unit: 'hours', value: '1' });
     expect(duration(14.2 * 3600)).toEqual({ unit: 'hours', value: '14' });
     expect(duration(1.5 * 3600)).toEqual({ unit: 'hours', value: '1.5' });
   });
@@ -255,6 +256,8 @@ describe('relative time', () => {
   it('reads minutes, hours and days in the reader’s language', () => {
     expect(relativeTime('2026-10-15T12:18:00Z', now, 'en')).toBe('in 18 minutes');
     expect(relativeTime('2026-10-15T09:00:00Z', now, 'en')).toBe('3 hours ago');
+    expect(relativeTime('2026-10-15T12:59:59Z', now, 'en')).toBe('in 1 hour');
+    expect(relativeTime('2026-10-14T12:00:01Z', now, 'en')).toBe('1 day ago');
     expect(relativeTime('2026-10-13T12:00:00Z', now, 'en')).toBe('2 days ago');
     expect(relativeTime('2026-10-15T09:00:00Z', now, 'zh-CN')).toBe('3小时前');
     expect(relativeTime('not a time', now, 'en')).toBe('—');

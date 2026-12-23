@@ -9,7 +9,14 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentRunnerHost } from '@/lib/api/admin';
 
-import { curveSource, curveSourceHosts, everyInterval, hostStatusLabel } from './format';
+import {
+  curveSource,
+  curveSourceHosts,
+  everyInterval,
+  formatAge,
+  hostStatusLabel,
+  runtimeMenu,
+} from './format';
 
 function host(name: string, status = 'online'): AgentRunnerHost {
   return { host: name, status, labels: {} } as unknown as AgentRunnerHost;
@@ -24,6 +31,29 @@ describe('check interval', () => {
     // A server whose account the provider rejected is read hourly.
     expect(everyInterval(3600)).toBe('every hour');
     expect(everyInterval(7200)).toBe('every 2 hours');
+  });
+});
+
+describe('formatting', () => {
+  it('reports poll age in the largest unit that stays readable', () => {
+    expect(formatAge(12)).toBe('12s ago');
+    expect(formatAge(59.6)).toBe('1m ago');
+    expect(formatAge(120)).toBe('2m ago');
+    expect(formatAge(7200)).toBe('2h ago');
+    expect(formatAge(172800)).toBe('2d ago');
+  });
+});
+
+describe('version and image cells', () => {
+  it('unions menus across hosts without losing the default ordering', () => {
+    const menu = runtimeMenu([
+      { runtime_versions_available: { 'claude-code': ['2.1.220'] } },
+      { runtime_versions_available: { 'claude-code': ['2.1.220', '2.1.235'], pi: ['0.73.1'] } },
+    ] as never);
+    expect(menu).toEqual([
+      ['claude-code', ['2.1.220', '2.1.235']],
+      ['pi', ['0.73.1']],
+    ]);
   });
 });
 

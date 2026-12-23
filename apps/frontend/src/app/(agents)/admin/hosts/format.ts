@@ -32,8 +32,10 @@ export function hostStatusLabel(host: {
 }
 
 export function formatAge(seconds: number): string {
-  if (seconds < 60) return `${Math.max(0, Math.round(seconds))}s ago`;
-  const minutes = Math.floor(seconds / 60);
+  // Rounded before the unit is chosen, so 59.6 seconds is a minute, not "60s".
+  const whole = Math.max(0, Math.round(seconds));
+  if (whole < 60) return `${whole}s ago`;
+  const minutes = Math.floor(whole / 60);
   if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
