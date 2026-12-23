@@ -1,6 +1,7 @@
 """What happens after one turn, as one function with no I/O in it.
 
-The order of the checks in :func:`decide` is the specification.
+The order of the checks in :func:`_after_turn` is the specification. :func:`decide` asks it about
+an active goal only, and lets nothing run after a turn the owner stopped.
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ class GoalContext:
     turn_job_id: str | None = None
     turn_goal_id: str | None = None
     turn_state: str = "succeeded"
+    #: The owner pressed Stop on it, which a turn that was finishing can outrun.
+    turn_stopped: bool = False
     #: ``None`` when the turn was not an automatic round, or is not judged.
     report_parse: GoalReportParse | None = None
     report: GoalReport | None = None
@@ -38,6 +41,15 @@ def decide(ctx: GoalContext) -> GoalAction:
     """The next thing to do about this conversation's goal."""
     if ctx.state != "active":
         return GoalAction(kind="none")
+    action = _after_turn(ctx)
+    # A stopped turn may still complete the goal, but nothing runs after it by itself.
+    if ctx.turn_stopped and action.kind in ("none", "queue_work_round"):
+        return _pause("cancelled")
+    return action
+
+
+def _after_turn(ctx: GoalContext) -> GoalAction:
+    """What the turn that just ended asks for, for an active goal."""
     if ctx.turn_state == "failed":
         return _pause("execution_failed", ctx.turn_detail)
     if ctx.turn_state == "cancelled":

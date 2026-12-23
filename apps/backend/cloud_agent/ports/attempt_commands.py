@@ -219,7 +219,9 @@ class AttemptCommands(Protocol):
         ``None`` for an unknown job.
 
         Cancelling a queued or running turn also pauses the conversation's
-        pending messages, if it has any, with the reason ``stopped``.
+        pending messages, if it has any, with the reason ``stopped``. An active
+        goal pauses once the turn has ended, unless its owner writes or resumes
+        it after this call.
         """
         ...
 
