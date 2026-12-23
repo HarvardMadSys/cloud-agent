@@ -199,12 +199,29 @@ describe('admin Audit log', () => {
     render(<AdminAuditLogPage />);
     await screen.findByText('Paused new work on rtx6000b');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more entries' }));
 
     expect(await screen.findByText('Resumed new work on rtx6000b')).toBeInTheDocument();
     expect(screen.getByText('Paused new work on rtx6000b')).toBeInTheDocument();
     expect(list).toHaveBeenLastCalledWith({ ...FIRST, before: 5 }, expect.anything());
-    expect(screen.queryByRole('button', { name: 'Show older' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more entries' })).not.toBeInTheDocument();
+  });
+
+  it('reads the page that failed again on Retry, and keeps the older changes already read', async () => {
+    list.mockResolvedValueOnce(page([entry(5)], 5));
+    list.mockResolvedValueOnce(page([entry(4, { action: 'agent.runner_host.undrain' })], 4));
+    list.mockRejectedValueOnce(new Error('Service unavailable'));
+    render(<AdminAuditLogPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more entries' }));
+    await screen.findByText('Resumed new work on rtx6000b');
+    fireEvent.click(screen.getByRole('button', { name: 'Show more entries' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Service unavailable');
+
+    list.mockResolvedValueOnce(page([entry(3)]));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getAllByText('Paused new work on rtx6000b')).toHaveLength(2));
+    expect(list).toHaveBeenLastCalledWith({ ...FIRST, before: 4 }, expect.anything());
+    expect(screen.getByText('Resumed new work on rtx6000b')).toBeInTheDocument();
   });
 
   it('opens the recorded action, address and details under a row', async () => {
@@ -344,12 +361,12 @@ describe('admin Audit log', () => {
     list.mockResolvedValueOnce(page([entry(5)], 5));
     list.mockRejectedValueOnce(new Error('Service unavailable'));
     render(<AdminAuditLogPage />);
-    expect(await screen.findByRole('button', { name: 'Show older' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Show more entries' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Data access' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Service unavailable');
-    expect(screen.queryByRole('button', { name: 'Show older' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more entries' })).not.toBeInTheDocument();
     expect(list).toHaveBeenCalledTimes(2);
   });
 
@@ -523,7 +540,7 @@ describe('admin Audit log', () => {
       };
       expect(list).toHaveBeenCalledWith(filtered, expect.anything());
 
-      fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Show more entries' }));
 
       await waitFor(() =>
         expect(list).toHaveBeenLastCalledWith({ ...filtered, before: 5 }, expect.anything()),

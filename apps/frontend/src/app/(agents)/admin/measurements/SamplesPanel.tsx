@@ -12,10 +12,10 @@ import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/compone
 import { TableScroll } from '@/components/ui/TableScroll';
 import { TableDetailRow } from '@/components/ui/TableDetailRow';
 
+import { CursorList } from '../CursorList';
 import { useAdminView } from '../adminKept';
 import { samples } from '../reads/measurements';
-import { Notice } from '../console';
-import { dateTime, LoadMore, timeTitle } from '../shared';
+import { dateTime, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 import { RowsSkeleton } from './RowsSkeleton';
 import { SampleBreakdown } from './SampleBreakdown';
@@ -48,7 +48,7 @@ export function SamplesPanel({
   unsettled: boolean;
 }) {
   const filters = sampleFilters(selection, runId);
-  const { page, loading, moreLoading, error, stale, loadMore } = useCursorPages({
+  const list = useCursorPages({
     first: useAdminView(samples, filters),
     refreshKey,
     next: (after, _last, signal) => listMeasurements({ ...filters, after }, signal),
@@ -58,9 +58,8 @@ export function SamplesPanel({
     }),
     onDenied,
   });
+  const { page } = list;
   const rows = page?.measurements ?? [];
-  // Said under the rows it was to add to.
-  const moreFailed = error !== null && page !== null && !stale;
 
   const chips = filterChips(selection);
   const operationValue =
@@ -128,13 +127,6 @@ export function SamplesPanel({
         </div>
       )}
 
-      {error && !moreFailed && !unsettled && (
-        <Notice error>
-          {error}
-          {stale && ' Couldn’t refresh; showing the previous read.'}
-        </Notice>
-      )}
-
       {openElsewhere && open && (
         <div className="border-y border-border py-4">
           <div className="mb-3 flex items-center justify-between gap-3">
@@ -157,68 +149,56 @@ export function SamplesPanel({
         </div>
       )}
 
-      {loading ? (
-        <RowsSkeleton rows={4} />
-      ) : (
-        page && (
-          <>
-            {rows.length === 0 ? (
-              <EmptyState title={page.empty_reason}>
-                {narrowed
-                  ? 'No samples match these filters.'
-                  : 'No samples yet. Turn measurement on, then use a sandbox, open a terminal or browse files.'}
-              </EmptyState>
-            ) : (
-              <TableScroll label="Samples table">
-                <table className={`${DATA_TABLE} min-w-[680px]`}>
-                  <thead>
-                    <tr>
-                      <th scope="col" className={`${DATA_TH} w-[34%]`}>
-                        Operation
-                      </th>
-                      <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
-                        Duration
-                      </th>
-                      <th scope="col" className={DATA_TH}>
-                        Result
-                      </th>
-                      <th scope="col" className={DATA_TH}>
-                        Host
-                      </th>
-                      <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
-                        Time
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <SampleRow
-                        key={row.measurement_id}
-                        row={row}
-                        open={open === row.measurement_id}
-                        runId={runId}
-                        update={update}
-                        onDenied={onDenied}
-                        refreshKey={refreshKey}
-                      />
-                    ))}
-                  </tbody>
-                </table>
-              </TableScroll>
-            )}
-            {moreFailed && <Notice error>{error}</Notice>}
-            {page.next_cursor && (
-              <LoadMore
-                loading={moreLoading}
-                onClick={() => void loadMore()}
-                className="self-start"
-              >
-                Load more samples
-              </LoadMore>
-            )}
-          </>
-        )
-      )}
+      <CursorList
+        list={unsettled ? { ...list, error: null } : list}
+        what="samples"
+        count={rows.length}
+        outline={<RowsSkeleton rows={4} />}
+        empty={
+          <EmptyState title={page?.empty_reason}>
+            {narrowed
+              ? 'No samples match these filters.'
+              : 'No samples yet. Turn measurement on, then use a sandbox, open a terminal or browse files.'}
+          </EmptyState>
+        }
+      >
+        <TableScroll label="Samples table">
+          <table className={`${DATA_TABLE} min-w-[680px]`}>
+            <thead>
+              <tr>
+                <th scope="col" className={`${DATA_TH} w-[34%]`}>
+                  Operation
+                </th>
+                <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
+                  Duration
+                </th>
+                <th scope="col" className={DATA_TH}>
+                  Result
+                </th>
+                <th scope="col" className={DATA_TH}>
+                  Host
+                </th>
+                <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
+                  Time
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <SampleRow
+                  key={row.measurement_id}
+                  row={row}
+                  open={open === row.measurement_id}
+                  runId={runId}
+                  update={update}
+                  onDenied={onDenied}
+                  refreshKey={refreshKey}
+                />
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
+      </CursorList>
     </section>
   );
 }

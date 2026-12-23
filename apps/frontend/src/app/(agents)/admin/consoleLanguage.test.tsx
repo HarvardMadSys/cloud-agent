@@ -115,7 +115,7 @@ describe("the admin console's language", () => {
     ['Overview', OverviewPage, /^Applications waiting, failed turns/],
     ['Servers', ServersPage, 'Manage compute resources, server capacity, and sandbox placement.'],
     ['Sandboxes', SandboxesPage, /^Inspect retained environments/],
-    ['a sandbox', SandboxPage, 'Refresh trajectory'],
+    ['a sandbox', SandboxPage, 'Audit history'],
     ['Activity', ActivityPage, 'Explore sandboxes, sessions, and turns across users.'],
     ['a session', SessionPage, 'Inspect session activity, agent turns, and resource usage.'],
     ['a turn', TurnPage, /^Inspect execution results/],

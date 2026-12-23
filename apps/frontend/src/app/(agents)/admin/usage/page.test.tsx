@@ -408,7 +408,10 @@ describe('admin usage page', () => {
     // Writing the default selection back would replace the link being reported.
     await act(async () => {});
     expect(replace).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     replace.mockRestore();
   });
 

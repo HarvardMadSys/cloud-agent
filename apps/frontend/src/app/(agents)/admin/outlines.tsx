@@ -4,9 +4,10 @@
 // what comes, so nothing on the page moves when it arrives. `useSkeleton` says when it is drawn;
 // until then it holds the place unseen.
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { useSkeleton } from '@/lib/useSkeleton';
+import { useDrawn } from '@/components/ui/BelowRead';
 import { Bone } from '@/components/ui/Bone';
 import { DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
 
@@ -82,26 +83,7 @@ export function Outlined({
   );
 }
 
-/** How long one slow read may keep what is under it unseen. */
-const WAIT_LIMIT_MS = 3_000;
-
-/**
- * Whether to draw something whose place depends on a read above it. It waits for `ready`, so it is
- * drawn where it stays, but no longer than `WAIT_LIMIT_MS`: a read that hangs must not hide what
- * the others answered. Once drawn, it stays drawn.
- */
-export function useDrawn(ready: boolean): boolean {
-  const [drawn, setDrawn] = useState(ready);
-  if (ready && !drawn) setDrawn(true);
-  useEffect(() => {
-    if (drawn) return undefined;
-    const timer = setTimeout(() => setDrawn(true), WAIT_LIMIT_MS);
-    return () => clearTimeout(timer);
-  }, [drawn]);
-  return ready || drawn;
-}
-
-/** A block under one whose height is known only once it is read: unseen until `ready`. */
+/** `BelowRead` for a block that holds its room while it is unseen, so that the page can scroll. */
 export function Below({
   ready,
   className = '',

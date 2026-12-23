@@ -11,6 +11,7 @@ import { Select } from '@/components/ui/Select';
 import { SearchField } from '@/components/ui/SearchField';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useSearchText } from '@/lib/useSearchText';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { FILTER_ROW, QUICK_VIEW } from '../console';
 import type { Density } from './density';
 import { filtersFromQuery, queryFromFilters, type FilterChange, type UserFilters } from './filters';
@@ -22,8 +23,6 @@ const SELECT = 'ui-input h-9 min-w-[8.5rem] flex-1 text-sm sm:flex-none';
 const STATE_SELECT = 'ui-input h-9 rounded-lg px-3 py-0 text-sm';
 /** Beside the task list on a small laptop, tighter views leave the account state its place. */
 const VIEW_BUTTON = `ui-focus-ring ${QUICK_VIEW} [@container(min-width:44rem)_and_(max-width:50rem)]:gap-1 [@container(min-width:44rem)_and_(max-width:50rem)]:px-1.5`;
-/** The list's small outlined buttons: Refresh, Previous and Next. */
-export const SMALL_BUTTON = 'ui-button ui-button-secondary h-9';
 const DENSITIES: { value: Density; label: TranslationKey }[] = [
   { value: 'compact', label: 'adminAccounts.density.compact' },
   { value: 'comfortable', label: 'adminAccounts.density.comfortable' },
@@ -195,9 +194,7 @@ export function Toolbar({
             })}
           </span>
           <DensityToggle density={density} onDensity={onDensity} />
-          <button type="button" className={SMALL_BUTTON} disabled={loading} onClick={onRefresh}>
-            {t('adminAccounts.refresh')}
-          </button>
+          <RefreshButton label={t('adminAccounts.refresh')} busy={loading} onClick={onRefresh} />
         </div>
       </div>
     </div>

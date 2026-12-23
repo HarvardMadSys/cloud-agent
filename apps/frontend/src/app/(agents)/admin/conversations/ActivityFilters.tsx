@@ -3,13 +3,14 @@
 import { Select } from '@/components/ui/Select';
 import type { AgentJobApiState } from '@/lib/api/agents';
 import type { AdminRunFilters } from '@/lib/api/adminRuns';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 
 import { windowFilters, type ActivitySelection } from './filters';
 import { UserFilter } from './UserFilter';
 import { FILTER_ROW } from '../console';
 import { shortDay } from '../usage/dashboard';
 import { presetKey } from '../usage/present';
-import { dateTime, ICON_BUTTON, TOOLBAR_SELECT } from '../shared';
+import { dateTime, TOOLBAR_SELECT } from '../shared';
 
 type SelectionChange = (current: ActivitySelection) => ActivitySelection;
 
@@ -129,29 +130,7 @@ export function ActivityFilters({
           {note}
         </span>
       )}
-      <button
-        className={`${ICON_BUTTON} ml-auto`}
-        type="button"
-        aria-label="Refresh"
-        title="Refresh"
-        disabled={reading}
-        onClick={onRefresh}
-      >
-        <svg
-          aria-hidden
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.6}
-          className="h-4 w-4"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M16.3 10a6.3 6.3 0 1 1-1.85-4.45M16.3 3.8v3.4h-3.4"
-          />
-        </svg>
-      </button>
+      <RefreshButton busy={reading} onClick={onRefresh} className="ml-auto" />
     </div>
   );
 }

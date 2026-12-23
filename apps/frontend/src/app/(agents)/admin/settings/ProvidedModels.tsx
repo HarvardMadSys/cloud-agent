@@ -12,7 +12,6 @@ import type {
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { say, type Message } from '@/lib/i18n/translate';
 import { useMountedRef } from '@/lib/useMountedRef';
-import { RetryNotice } from '@/components/ui/RetryNotice';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Callout } from '@/components/ui/Callout';
 import { DisclosingSlot } from '@/components/ui/Disclosing';
@@ -20,6 +19,7 @@ import { MovingRows } from '@/components/ui/MovingRows';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
+import { ReadNotice } from '../ReadNotice';
 import { useAgainAfterChange } from '../adminKept';
 import { providedConnections } from '../reads/settings';
 import { FINE_PRINT } from '../console';
@@ -155,13 +155,13 @@ export default function ProvidedModelsSettings({
       </h2>
       <p className={FINE_PRINT}>{t('adminModels.description')}</p>
       {list ? <DeploymentNotices list={list} /> : null}
-      {error ? (
-        <RetryNotice
-          className="mt-4 text-sm"
-          message={list ? `${say(t, error)} ${t('adminModels.previousRead')}` : say(t, error)}
-          onRetry={() => void load()}
-        />
-      ) : null}
+      <ReadNotice
+        translated
+        error={error && say(t, error)}
+        stale={list !== null}
+        onRetry={() => void load()}
+        className="mt-4"
+      />
       {loading && !list ? (
         <LoadingLine className="mt-4 text-sm">{t('common.loading')}</LoadingLine>
       ) : null}

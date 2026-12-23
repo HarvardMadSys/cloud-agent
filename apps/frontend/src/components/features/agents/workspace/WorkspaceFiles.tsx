@@ -18,6 +18,7 @@ import { FileTreeToggle } from './FileTreeToggle';
 import { TreeLevel } from './WorkspaceFileTree';
 import { useWorkspaceChanges } from './useWorkspaceChanges';
 import { ErrorText, StatusLine } from '@/components/ui/ErrorText';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { BackIcon } from '@/components/ui/icons';
 import { SCROLL_AREA_BOTH, SCROLL_FOCUS } from '@/components/ui/ScrollArea';
@@ -364,27 +365,11 @@ export function WorkspaceFiles({
                   value={mode}
                   onChange={setMode}
                 />
-                <button
-                  type="button"
+                <RefreshButton
+                  label={t('workspaceFiles.refresh')}
                   onClick={reload}
-                  aria-label={t('workspaceFiles.refresh')}
-                  className="ui-icon-button ui-button-ghost ml-auto"
-                >
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={1.8}
-                    className="h-3.5 w-3.5"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M4 12a8 8 0 0 1 13.7-5.6L20 8m0-4v4h-4M20 12a8 8 0 0 1-13.7 5.6L4 16m0 4v-4h4"
-                    />
-                  </svg>
-                </button>
+                  className="ml-auto"
+                />
               </div>
               {directoryPath && mode === 'files' ? (
                 <div className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-2 py-1.5 text-[12px] dark:border-white/10">

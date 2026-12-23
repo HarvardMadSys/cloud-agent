@@ -5,13 +5,14 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { PageHeader } from '@/components/ui/PageHeader';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 
+import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
-import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE } from '../adminPage';
+import { AdminPage } from '../AdminPage';
 import { profilingRuns } from '../reads/measurements';
-import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
-import { AdminRequired, BUTTON } from '../shared';
+import { FINE_PRINT, Notice } from '../console';
+import { AdminRequired } from '../shared';
 import { MeasurementControlPanel } from './MeasurementControlPanel';
 import { SamplesPanel } from './SamplesPanel';
 import { TimingsOutline, TimingsPanel } from './TimingsPanel';
@@ -88,77 +89,69 @@ export default function AdminMeasurementsPage() {
   if (denied) return <AdminRequired />;
 
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-          <div className="min-w-0 flex-1 basis-80">
-            <PageHeader
-              oneLine
-              title="Measurements"
-              description="Explore operation timings and investigate slow sandbox interactions."
+    <AdminPage section="measurements">
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+        <div className="min-w-0 flex-1 basis-80">
+          <PageHeader
+            oneLine
+            title="Measurements"
+            description="Explore operation timings and investigate slow sandbox interactions."
+          />
+        </div>
+        {!linkError && <MeasurementControlPanel onDenied={onDenied} refreshKey={refreshKey} />}
+        <RefreshButton onClick={() => setRefreshKey((value) => value + 1)} />
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <ServerSideLine />
+        {!linkError && <WriterLoss onDenied={onDenied} refreshKey={refreshKey} />}
+      </div>
+
+      {linkError ? (
+        <Notice error>
+          {linkError} Nothing was read.{' '}
+          <Link className="underline" href={MEASUREMENTS_PATH}>
+            Show all measurements
+          </Link>
+        </Notice>
+      ) : (
+        <>
+          <ReadNotice
+            error={
+              runs.error &&
+              (runs.stale
+                ? `The list of runs could not be read again. ${runs.error}`
+                : `The list of runs could not be read, so samples are shown from every run. ${runs.error}`)
+            }
+            stale={runs.stale}
+            what="runs"
+            onRetry={runs.retry}
+          />
+          {!known && <TimingsOutline />}
+          {runId && (
+            <TimingsPanel
+              key={runId}
+              runId={runId}
+              runs={runs.data?.runs ?? []}
+              onPick={(run) => update({ run, measurement: null })}
+              onDenied={onDenied}
+              refreshKey={refreshKey}
+              unsettled={runs.loading}
             />
-          </div>
-          {!linkError && <MeasurementControlPanel onDenied={onDenied} refreshKey={refreshKey} />}
-          <button
-            className={BUTTON}
-            type="button"
-            onClick={() => setRefreshKey((value) => value + 1)}
-          >
-            Refresh
-          </button>
-        </div>
-        <AdminNavigation current="measurements" />
-
-        <div className={`mt-6 ${PAGE_STACK}`}>
-          <div className="flex flex-col gap-1">
-            <ServerSideLine />
-            {!linkError && <WriterLoss onDenied={onDenied} refreshKey={refreshKey} />}
-          </div>
-
-          {linkError ? (
-            <Notice error>
-              {linkError} Nothing was read.{' '}
-              <Link className="underline" href={MEASUREMENTS_PATH}>
-                Show all measurements
-              </Link>
-            </Notice>
-          ) : (
-            <>
-              {runs.error && (
-                <Notice error>
-                  {runs.error}{' '}
-                  {runs.stale
-                    ? 'Couldn’t refresh the list of runs; showing the previous one.'
-                    : 'The list of runs could not be read, so samples are shown from every run.'}
-                </Notice>
-              )}
-              {!known && <TimingsOutline />}
-              {runId && (
-                <TimingsPanel
-                  key={runId}
-                  runId={runId}
-                  runs={runs.data?.runs ?? []}
-                  onPick={(run) => update({ run, measurement: null })}
-                  onDenied={onDenied}
-                  refreshKey={refreshKey}
-                  unsettled={runs.loading}
-                />
-              )}
-              {known && (
-                <SamplesPanel
-                  selection={selection}
-                  runId={runId}
-                  update={update}
-                  onDenied={onDenied}
-                  refreshKey={refreshKey}
-                  unsettled={runs.loading}
-                />
-              )}
-            </>
           )}
-        </div>
-      </section>
-    </div>
+          {known && (
+            <SamplesPanel
+              selection={selection}
+              runId={runId}
+              update={update}
+              onDenied={onDenied}
+              refreshKey={refreshKey}
+              unsettled={runs.loading}
+            />
+          )}
+        </>
+      )}
+    </AdminPage>
   );
 }
 

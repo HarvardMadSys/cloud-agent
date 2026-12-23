@@ -114,3 +114,15 @@ it('reads again behind its answer once a change under way when it opened has end
   await act(async () => asked[1].resolve('after'));
   expect(result.current.data).toBe('after');
 });
+it('reads the same view again on a retry, and only that', async () => {
+  const { asked, view } = answeredByHand();
+  const { result } = renderHook(() => useAdminRead(view, 0, onDenied));
+  await act(async () => asked[0].reject(new Error('Out of reach')));
+  expect(result.current).toMatchObject({ data: null, error: 'Out of reach' });
+
+  act(() => result.current.retry());
+  expect(view.reread).toHaveBeenCalledTimes(1);
+  expect(result.current).toMatchObject({ error: null, loading: true });
+  await act(async () => asked[1].resolve('records'));
+  expect(result.current).toMatchObject({ data: 'records', error: null, loading: false });
+});

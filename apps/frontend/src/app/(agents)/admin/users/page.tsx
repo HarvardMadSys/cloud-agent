@@ -9,18 +9,18 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import type { ErasureResult } from '@/lib/api/accountAdmin';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { OffsetPager } from './OffsetPager';
+import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
-import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE } from '../adminPage';
+import { AdminPage } from '../AdminPage';
 import { people, type PeoplePage } from '../reads/users';
-import { Notice, PAGE_STACK } from '../console';
 import { ErasureSummary, SUMMARY } from './AccountActions';
 import { AccountPanel } from './AccountPanel';
 import { AccountTools } from './AccountTools';
 import { useDensity } from './density';
 import { accountLabel } from './naming';
 import { queryFromFilters, useUserFilters } from './filters';
-import { SMALL_BUTTON, Toolbar } from './Toolbar';
+import { Toolbar } from './Toolbar';
 import { useAdminRead } from '../measurements/useAdminRead';
 import { Outlined } from '../outlines';
 import { AdminRequired } from '../shared';
@@ -41,7 +41,7 @@ interface Asked {
 
 function useAccountRows(view: string, offset: number, onDenied: () => void) {
   const [asked, setAsked] = useState<Asked>({ nonce: 0, outdated: null });
-  const { data, error, loading } = useAdminRead(
+  const { data, error, loading, retry } = useAdminRead(
     useAdminView(people, view, offset),
     asked.nonce,
     onDenied,
@@ -59,6 +59,7 @@ function useAccountRows(view: string, offset: number, onDenied: () => void) {
     total: answer?.page.total,
     counts: answer?.page.counts,
     error,
+    retry,
     /** Also while rows from before are shown. */
     reading: loading,
     loading: loading && page === null,
@@ -77,70 +78,29 @@ function teamName(accounts: AccountEntry[], teamId: string): string {
   return teamId;
 }
 
-/** Previous and Next, once the view runs past one page. */
-function Pages({
-  offset,
-  total,
-  loading,
-  onMove,
-}: {
-  offset: number;
-  total: number;
-  loading: boolean;
-  onMove: (offset: number) => void;
-}) {
-  const t = useT();
-  if (offset === 0 && total <= PAGE_SIZE) return null;
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-      <span className="text-xs tabular-nums text-muted">
-        {t('adminAccounts.page', {
-          from: Math.min(offset + 1, total),
-          to: Math.min(offset + PAGE_SIZE, total),
-          total,
-        })}
-      </span>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          className={SMALL_BUTTON}
-          disabled={loading || offset === 0}
-          onClick={() => onMove(Math.max(0, offset - PAGE_SIZE))}
-        >
-          {t('adminAccounts.previous')}
-        </button>
-        <button
-          type="button"
-          className={SMALL_BUTTON}
-          disabled={loading || offset + PAGE_SIZE >= total}
-          onClick={() => onMove(offset + PAGE_SIZE)}
-        >
-          {t('adminAccounts.next')}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /** What the list holds now: the rows, or why there are none. */
 function Rows({
   accounts,
   error,
+  onRetry,
   table,
 }: {
   accounts: AccountEntry[];
   error: string | null;
+  onRetry: () => void;
   table: ReactNode;
 }) {
   const t = useT();
   if (error)
     return (
       <>
-        <div className="py-2">
-          <Notice error>
-            {error} {accounts.length > 0 && t('adminAccounts.previousRead')}
-          </Notice>
-        </div>
+        <ReadNotice
+          translated
+          error={error}
+          stale={accounts.length > 0}
+          onRetry={onRetry}
+          className="py-2"
+        />
         {accounts.length > 0 && table}
       </>
     );
@@ -168,7 +128,7 @@ function PeopleView() {
     setOffset(0);
     setOpenId(null);
   }, [filterKey]);
-  const { accounts, total, counts, error, loading, reading, expected, refresh, changed } =
+  const { accounts, total, counts, error, retry, loading, reading, expected, refresh, changed } =
     useAccountRows(filterKey, offset, onDenied);
   const readChanged = () => {
     setOpenId(null);
@@ -188,81 +148,85 @@ function PeopleView() {
   );
   if (denied) return <AdminRequired />;
   return (
-    // The list is drawn on the page, so the page is the surface a card used to be.
-    <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <PageHeader
-          oneLine
-          title={t('adminAccounts.section')}
-          description={t('adminAccounts.description')}
-          actions={<AccountTools />}
-        />
-        <AdminNavigation current="users" />
-        <UsersTabs current="people" />
-        {erasure && (
-          <div role="status" className={SUMMARY}>
-            <p className="font-medium break-all">{erasure.label}</p>
-            <ErasureSummary result={erasure.result} />
-            <button className="ui-button ui-button-ghost mt-2" onClick={() => setErasure(null)}>
-              {t('adminAccounts.dismiss')}
-            </button>
-          </div>
-        )}
-        <Toolbar
-          filters={filters}
-          onChange={setFilters}
-          counts={counts}
-          total={total}
-          loading={reading}
-          onRefresh={() => {
-            setOpenId(null);
-            refresh();
-          }}
-          density={density}
-          onDensity={setDensity}
-        />
-        <div className="flex min-w-0 flex-col gap-3">
-          {filters.team && (
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-              <span className="font-semibold text-foreground">
-                {t('adminAccounts.teamFilter', { team: teamName(accounts, filters.team) })}
-              </span>
-              <button
-                type="button"
-                className="ui-focus-ring rounded text-accent hover:underline"
-                onClick={() => setFilters((current) => ({ ...current, team: '' }))}
-              >
-                {t('adminAccounts.clearTeamFilter')}
-              </button>
-            </p>
-          )}
-          <Outlined
-            name="admin:users"
-            loading={loading}
-            label={t('adminAccounts.loading')}
-            outline={<UserTableOutline rows={expected} density={density} />}
-          >
-            <Rows
-              accounts={accounts}
-              error={error}
-              table={
-                <UserTable
-                  accounts={accounts}
-                  openId={openId}
-                  density={density}
-                  from={filterKey}
-                  onToggle={(account) =>
-                    setOpenId((current) => (current === account.id ? null : account.id))
-                  }
-                  detail={detail}
-                />
-              }
-            />
-          </Outlined>
-          <Pages offset={offset} total={total ?? 0} loading={loading} onMove={setOffset} />
+    <AdminPage section="users" translated>
+      <PageHeader
+        oneLine
+        title={t('adminAccounts.section')}
+        description={t('adminAccounts.description')}
+        actions={<AccountTools />}
+      />
+      <UsersTabs current="people" />
+      {erasure && (
+        <div role="status" className={SUMMARY}>
+          <p className="font-medium break-all">{erasure.label}</p>
+          <ErasureSummary result={erasure.result} />
+          <button className="ui-button ui-button-ghost mt-2" onClick={() => setErasure(null)}>
+            {t('adminAccounts.dismiss')}
+          </button>
         </div>
-      </section>
-    </div>
+      )}
+      <Toolbar
+        filters={filters}
+        onChange={setFilters}
+        counts={counts}
+        total={total}
+        loading={reading}
+        onRefresh={() => {
+          setOpenId(null);
+          refresh();
+        }}
+        density={density}
+        onDensity={setDensity}
+      />
+      <div className="flex min-w-0 flex-col gap-3">
+        {filters.team && (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className="font-semibold text-foreground">
+              {t('adminAccounts.teamFilter', { team: teamName(accounts, filters.team) })}
+            </span>
+            <button
+              type="button"
+              className="ui-focus-ring rounded text-accent hover:underline"
+              onClick={() => setFilters((current) => ({ ...current, team: '' }))}
+            >
+              {t('adminAccounts.clearTeamFilter')}
+            </button>
+          </p>
+        )}
+        <Outlined
+          name="admin:users"
+          loading={loading}
+          label={t('adminAccounts.loading')}
+          outline={<UserTableOutline rows={expected} density={density} />}
+        >
+          <Rows
+            accounts={accounts}
+            error={error}
+            onRetry={retry}
+            table={
+              <UserTable
+                accounts={accounts}
+                openId={openId}
+                density={density}
+                from={filterKey}
+                onToggle={(account) =>
+                  setOpenId((current) => (current === account.id ? null : account.id))
+                }
+                detail={detail}
+              />
+            }
+          />
+        </Outlined>
+        <OffsetPager
+          offset={offset}
+          size={PAGE_SIZE}
+          total={total ?? 0}
+          busy={loading}
+          label="adminAccounts.page"
+          onMove={setOffset}
+        />
+      </div>
+    </AdminPage>
   );
 }
 

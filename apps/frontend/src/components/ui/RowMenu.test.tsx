@@ -4,54 +4,53 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { FieldActionsMenu } from './ApplicationSettingGroup';
+import { RowMenu } from './RowMenu';
 
 afterEach(cleanup);
 
-function renderMenu(overrides: Partial<Parameters<typeof FieldActionsMenu>[0]> = {}) {
-  const onAction = vi.fn();
+function renderMenu(disabled = false) {
+  const onSelect = vi.fn();
   render(
-    <FieldActionsMenu
+    <RowMenu
       label="More actions for Product name"
-      actionLabel="Restore default for Product name"
-      actionText="Restore default…"
-      disabled={false}
-      onAction={onAction}
-      {...overrides}
+      disabled={disabled}
+      items={[
+        { label: 'Restore default…', name: 'Restore default for Product name', onSelect },
+        { label: 'Copy', onSelect: vi.fn() },
+      ]}
     />,
   );
-  return { onAction };
+  return { onSelect, trigger: screen.getByLabelText('More actions for Product name') };
 }
 
-describe('FieldActionsMenu', () => {
+describe('RowMenu', () => {
   it('opens from the trigger with ArrowDown and closes on Escape with focus restored', () => {
-    renderMenu();
-    const trigger = screen.getByLabelText('More actions for Product name');
+    const { trigger } = renderMenu();
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
     const menu = screen.getByRole('menu', { name: 'More actions for Product name' });
     expect(menu).toBeInTheDocument();
     const action = screen.getByRole('menuitem', { name: 'Restore default for Product name' });
     expect(action).toHaveFocus();
     expect(action).toHaveTextContent('Restore default…');
+    expect(screen.getByRole('menuitem', { name: 'Copy' })).not.toHaveAttribute('aria-label');
 
     fireEvent.keyDown(menu, { key: 'Escape' });
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
 
-  it('hands the trigger to the confirmation flow and returns focus', () => {
-    const { onAction } = renderMenu();
-    const trigger = screen.getByLabelText('More actions for Product name');
+  it('hands the trigger to the action, with the focus on it again', () => {
+    const { onSelect, trigger } = renderMenu();
     fireEvent.click(trigger);
+    onSelect.mockImplementation(() => expect(trigger).toHaveFocus());
     fireEvent.click(screen.getByRole('menuitem', { name: 'Restore default for Product name' }));
-    expect(onAction).toHaveBeenCalledWith(trigger);
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(trigger);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
 
-  it('keeps a disabled action inert and visually unavailable', () => {
-    renderMenu({ disabled: true });
-    const trigger = screen.getByLabelText('More actions for Product name');
+  it('does not open while it is disabled', () => {
+    const { trigger } = renderMenu(true);
     expect(trigger).toBeDisabled();
     fireEvent.click(trigger);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();

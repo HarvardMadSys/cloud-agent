@@ -16,12 +16,12 @@ import {
 } from '@/lib/api/adminTokens';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { Fact, Facts } from '@/components/ui/Facts';
 
+import { ReadNotice } from '../ReadNotice';
 import { useAgainAfterChange } from '../adminKept';
 import { adminUserHref } from '../adminLinks';
 import { adminTokens } from '../reads/settings';
@@ -228,14 +228,13 @@ export default function AdminTokensSettings({
         administrator, or when the deployment’s session secret is rotated.{' '}
         <LearnMore guide="local-accounts.md#admin-tokens" about="admin tokens" />
       </p>
-      {error && (
-        <RetryNotice
-          className="mt-4 text-sm"
-          message={list ? `${error} The tokens below are from the previous read.` : error}
-          label="Retry"
-          onRetry={() => void load()}
-        />
-      )}
+      <ReadNotice
+        error={error}
+        stale={list !== null}
+        what="tokens"
+        onRetry={() => void load()}
+        className="mt-4"
+      />
       {!list && !error && <LoadingLine className="mt-4 text-sm">Loading…</LoadingLine>}
       {list && list.tokens.length === 0 && (
         <EmptyState className="mt-4 text-sm">No admin tokens yet.</EmptyState>

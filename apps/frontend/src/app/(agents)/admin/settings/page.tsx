@@ -57,9 +57,8 @@ import {
   SETTINGS_COLUMNS,
   SETTINGS_CONTENT,
 } from './settingRows';
-import { AdminNavigation } from '../AdminNavigation';
 import { useAgainAfterChange } from '../adminKept';
-import { ADMIN_PAGE } from '../adminPage';
+import { AdminPage } from '../AdminPage';
 import { runnerPool } from '../reads/servers';
 import { archiveSettings as archiveSettingsRead } from '../reads/settings';
 import type { NamedHost } from '../hosts/HostSettings';
@@ -471,262 +470,257 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   }, [searchTarget, selectedTab]);
 
   return (
-    // No scroll box of its own: the app's main column scrolls, and the section list and the review
-    // bar stick to that.
-    <div ref={content} lang="en" className="min-w-0 flex-1 overflow-x-clip">
-      <section className={ADMIN_PAGE}>
-        <PageHeader
-          oneLine
-          title="Settings"
-          description="Configure the workspace, its integrations, and the servers its agents run on."
-          details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models, and the GitHub App are saved when you add or change them."
-          actions={
-            <SettingsSearch
-              items={searchItems}
-              loading={loading || applicationSettings.loading}
-              onInteract={() => setSearchTarget(null)}
-              onSelect={selectSearchResult}
+    <AdminPage section="settings">
+      <PageHeader
+        oneLine
+        title="Settings"
+        description="Configure the workspace, its integrations, and the servers its agents run on."
+        details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models, and the GitHub App are saved when you add or change them."
+        actions={
+          <SettingsSearch
+            items={searchItems}
+            loading={loading || applicationSettings.loading}
+            onInteract={() => setSearchTarget(null)}
+            onSelect={selectSearchResult}
+          />
+        }
+      />
+      <div ref={content} className={SETTINGS_COLUMNS}>
+        <div className="lg:sticky lg:top-5 lg:w-40 lg:shrink-0">
+          <SettingsSectionNav
+            tabs={settingsTabs}
+            selected={selectedTab}
+            onSelect={selectTab}
+            nav={sectionNav}
+            focusedTab={focusedTab}
+          />
+        </div>
+        <div className={SETTINGS_CONTENT}>
+          <SettingsSectionHeader
+            tab={settingsTabs[selectedTabIndex]}
+            action={
+              showsApplicationSettings ? (
+                <RefreshSettingsButton settings={applicationSettings} />
+              ) : undefined
+            }
+          />
+          {showHostStatus && loadError && (
+            <RetryNotice
+              className={NOTICE}
+              message={loadError}
+              label="Retry"
+              busy={busy}
+              onRetry={() => void load()}
             />
-          }
-        />
-        <AdminNavigation current="settings" />
-        <div className={`mt-6 ${SETTINGS_COLUMNS}`}>
-          <div className="lg:sticky lg:top-5 lg:w-40 lg:shrink-0">
-            <SettingsSectionNav
-              tabs={settingsTabs}
-              selected={selectedTab}
-              onSelect={selectTab}
-              nav={sectionNav}
-              focusedTab={focusedTab}
-            />
-          </div>
-          <div className={SETTINGS_CONTENT}>
-            <SettingsSectionHeader
-              tab={settingsTabs[selectedTabIndex]}
-              action={
-                showsApplicationSettings ? (
-                  <RefreshSettingsButton settings={applicationSettings} />
-                ) : undefined
-              }
-            />
-            {showHostStatus && loadError && (
-              <RetryNotice
-                className={NOTICE}
-                message={loadError}
-                label="Retry"
-                busy={busy}
-                onRetry={() => void load()}
-              />
-            )}
-            {Object.entries(refusals).map(
-              ([subject, { tab, message, bucket }]) =>
-                tab === selectedTab &&
-                !bucket && (
-                  <ErrorText key={subject} role="alert" className={NOTICE}>
-                    {message}
-                  </ErrorText>
-                ),
-            )}
-            {notice?.tab === selectedTab && (
-              <p role="status" className={NOTICE_MUTED}>
-                {notice.message}
-              </p>
-            )}
-            {/* Keep inactive panels mounted so switching tabs preserves unsaved edits. */}
-            <div
-              role={applicationCategories.length ? undefined : 'tabpanel'}
-              id={applicationCategories.length ? undefined : 'admin-settings-panel-application'}
-              aria-labelledby={
-                applicationCategories.length ? undefined : 'admin-settings-tab-application'
-              }
-              hidden={!showApplication}
-              tabIndex={applicationCategories.length ? undefined : 0}
+          )}
+          {Object.entries(refusals).map(
+            ([subject, { tab, message, bucket }]) =>
+              tab === selectedTab &&
+              !bucket && (
+                <ErrorText key={subject} role="alert" className={NOTICE}>
+                  {message}
+                </ErrorText>
+              ),
+          )}
+          {notice?.tab === selectedTab && (
+            <p role="status" className={NOTICE_MUTED}>
+              {notice.message}
+            </p>
+          )}
+          {/* Keep inactive panels mounted so switching tabs preserves unsaved edits. */}
+          <div
+            role={applicationCategories.length ? undefined : 'tabpanel'}
+            id={applicationCategories.length ? undefined : 'admin-settings-panel-application'}
+            aria-labelledby={
+              applicationCategories.length ? undefined : 'admin-settings-tab-application'
+            }
+            hidden={!showApplication}
+            tabIndex={applicationCategories.length ? undefined : 0}
+          >
+            <Outlined
+              name="admin:settings"
+              loading={isUnread(applicationSettings)}
+              label="Loading application settings…"
+              outline={<GroupOutline rows={4} row="h-20" />}
+              mounted
             >
-              <Outlined
-                name="admin:settings"
-                loading={isUnread(applicationSettings)}
-                label="Loading application settings…"
-                outline={<GroupOutline rows={4} row="h-20" />}
-                mounted
-              >
-                <ApplicationSettingsFeedback settings={applicationSettings} />
-                {applicationCategories.map((category) => {
-                  const id = categoryTabKey(category);
-                  return (
-                    <div
-                      key={category}
-                      role="tabpanel"
-                      id={`admin-settings-panel-${id}`}
-                      aria-labelledby={`admin-settings-tab-${id}`}
-                      hidden={selectedTab !== id}
-                      tabIndex={0}
-                    >
-                      {category === GITHUB_APP_CATEGORY && (
-                        <GitHubAppSetupCard snapshot={applicationSettings.snapshot} />
-                      )}
-                      {applicationSettings.snapshot && (
-                        <ApplicationSettingsCategory
-                          settings={applicationSettings}
-                          category={category}
-                          active={selectedTab === id}
-                          showHeading={false}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-                {applicationSettings.snapshot && applicationCategories.length === 0 && (
-                  <EmptyState className={NOTICE}>No application settings are available.</EmptyState>
-                )}
-              </Outlined>
-            </div>
-            <div
-              role="tabpanel"
-              id="admin-settings-panel-versions"
-              aria-labelledby="admin-settings-tab-versions"
-              hidden={selectedTab !== 'versions'}
-              tabIndex={0}
-            >
-              <CardsLoading when={loading} />
-              {pool && (
-                <AgentVersions
-                  menu={versionMenu}
-                  servers={servers}
-                  selected={pool.runtime_versions ?? {}}
-                  busy={busy}
-                  onChange={(runtime, version) =>
-                    saveVersion(
-                      runtime,
-                      version || null,
-                      version
-                        ? `New ${agentName(runtime)} sandboxes use ${version}. Existing sessions keep their version.`
-                        : `New ${agentName(runtime)} sandboxes use each server’s default version.`,
-                    )
-                  }
-                  updates={updates.items}
-                  registryWaitingOn={updates.waitingOn}
-                  updateBusy={updates.busy}
-                  updateError={updates.error}
-                  onUpdate={updates.update}
-                  releases={releases}
-                  onRollback={(runtime, version) =>
-                    saveVersion(
-                      runtime,
-                      version,
-                      `New ${agentName(runtime)} sandboxes use ${version ?? 'each server’s default version'} again. Existing sessions keep their version.`,
-                    )
-                  }
-                />
+              <ApplicationSettingsFeedback settings={applicationSettings} />
+              {applicationCategories.map((category) => {
+                const id = categoryTabKey(category);
+                return (
+                  <div
+                    key={category}
+                    role="tabpanel"
+                    id={`admin-settings-panel-${id}`}
+                    aria-labelledby={`admin-settings-tab-${id}`}
+                    hidden={selectedTab !== id}
+                    tabIndex={0}
+                  >
+                    {category === GITHUB_APP_CATEGORY && (
+                      <GitHubAppSetupCard snapshot={applicationSettings.snapshot} />
+                    )}
+                    {applicationSettings.snapshot && (
+                      <ApplicationSettingsCategory
+                        settings={applicationSettings}
+                        category={category}
+                        active={selectedTab === id}
+                        showHeading={false}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+              {applicationSettings.snapshot && applicationCategories.length === 0 && (
+                <EmptyState className={NOTICE}>No application settings are available.</EmptyState>
               )}
-              <Below ready={!loading} className={SETTING_GROUP}>
-                <HostedApplicationSettings
-                  settings={applicationSettings}
-                  tab="versions"
-                  selected={selectedTab === 'versions'}
-                />
-              </Below>
-            </div>
-            <div
-              role="tabpanel"
-              id="admin-settings-panel-sandbox"
-              aria-labelledby="admin-settings-tab-sandbox"
-              hidden={selectedTab !== 'sandbox'}
-              tabIndex={0}
-            >
-              <HostedApplicationSettings
-                settings={applicationSettings}
-                tab="sandbox"
-                selected={selectedTab === 'sandbox'}
-              />
-              <CardsLoading when={isUnread(applicationSettings)} />
-              <Below ready={!isUnread(applicationSettings)} className={SETTING_GROUP}>
-                <CardsLoading when={loading} />
-                {pool &&
-                  (definitions.length > 0 ? (
-                    <SandboxDefaults
-                      definitions={definitions}
-                      values={pool.host_settings}
-                      servers={servers}
-                      busy={busy}
-                      // No notice: each setting's own line says how far a saved value has reached.
-                      onSave={(changes, section) =>
-                        save(
-                          'sandbox',
-                          `defaults:${section}`,
-                          () => setAgentHostSettings(changes),
-                          setPool,
-                          null,
-                        )
-                      }
-                      onDiscard={(section) =>
-                        forgetRefusal(saveSubject('sandbox', `defaults:${section}`))
-                      }
-                    />
-                  ) : (
-                    <EmptyState className={NOTICE}>No sandbox settings are available.</EmptyState>
-                  ))}
-                {archiveSettings && (
-                  <SandboxArchiveSettingsCard
-                    key={archiveEditorReset}
-                    settings={archiveSettings}
-                    hosts={servers.map(({ host }) => host)}
-                    busy={busy}
-                    refusal={refusals[ARCHIVE_SAVE]?.bucket ?? null}
-                    focusEditOnMount={archiveEditorReset > 0}
-                    onSave={(update) =>
-                      save(
-                        'sandbox',
-                        'archive',
-                        () => updateSandboxArchiveSettings(update),
-                        (next) => {
-                          setArchiveSettings(next);
-                          // A successful idempotent retry may keep the same revision, so the editor
-                          // is reset explicitly, not by a revision key.
-                          setArchiveEditorReset((current) => current + 1);
-                        },
-                        update.enabled !== archiveSettings.enabled
-                          ? update.enabled
-                            ? 'Sandbox archives enabled.'
-                            : 'Sandbox archives disabled.'
-                          : 'Sandbox archive settings saved.',
-                        (cause) => archiveBucketRefusal(cause, update),
-                      )
-                    }
-                    onDiscard={() => forgetRefusal(ARCHIVE_SAVE)}
-                  />
-                )}
-              </Below>
-            </div>
-            <AdminTokensPanel selected={selectedTab === 'admin-tokens'} onAccessDenied={fail} />
-            <ProvidedModelsPanel selected={selectedTab === 'models'} onAccessDenied={fail}>
-              <HostedApplicationSettings
-                settings={applicationSettings}
-                tab="models"
-                selected={selectedTab === 'models'}
-              />
-            </ProvidedModelsPanel>
-            <div
-              role="tabpanel"
-              id="admin-settings-panel-compute"
-              aria-labelledby="admin-settings-tab-compute"
-              hidden={selectedTab !== 'compute'}
-              tabIndex={0}
-            >
-              <ComputeSettings
-                selected={selectedTab === 'compute'}
-                onAccessDenied={fail}
-                hosted={
-                  <HostedApplicationSettings
-                    settings={applicationSettings}
-                    tab="compute"
-                    selected={selectedTab === 'compute'}
-                  />
+            </Outlined>
+          </div>
+          <div
+            role="tabpanel"
+            id="admin-settings-panel-versions"
+            aria-labelledby="admin-settings-tab-versions"
+            hidden={selectedTab !== 'versions'}
+            tabIndex={0}
+          >
+            <CardsLoading when={loading} />
+            {pool && (
+              <AgentVersions
+                menu={versionMenu}
+                servers={servers}
+                selected={pool.runtime_versions ?? {}}
+                busy={busy}
+                onChange={(runtime, version) =>
+                  saveVersion(
+                    runtime,
+                    version || null,
+                    version
+                      ? `New ${agentName(runtime)} sandboxes use ${version}. Existing sessions keep their version.`
+                      : `New ${agentName(runtime)} sandboxes use each server’s default version.`,
+                  )
+                }
+                updates={updates.items}
+                registryWaitingOn={updates.waitingOn}
+                updateBusy={updates.busy}
+                updateError={updates.error}
+                onUpdate={updates.update}
+                releases={releases}
+                onRollback={(runtime, version) =>
+                  saveVersion(
+                    runtime,
+                    version,
+                    `New ${agentName(runtime)} sandboxes use ${version ?? 'each server’s default version'} again. Existing sessions keep their version.`,
+                  )
                 }
               />
-            </div>
+            )}
+            <Below ready={!loading} className={SETTING_GROUP}>
+              <HostedApplicationSettings
+                settings={applicationSettings}
+                tab="versions"
+                selected={selectedTab === 'versions'}
+              />
+            </Below>
+          </div>
+          <div
+            role="tabpanel"
+            id="admin-settings-panel-sandbox"
+            aria-labelledby="admin-settings-tab-sandbox"
+            hidden={selectedTab !== 'sandbox'}
+            tabIndex={0}
+          >
+            <HostedApplicationSettings
+              settings={applicationSettings}
+              tab="sandbox"
+              selected={selectedTab === 'sandbox'}
+            />
+            <CardsLoading when={isUnread(applicationSettings)} />
+            <Below ready={!isUnread(applicationSettings)} className={SETTING_GROUP}>
+              <CardsLoading when={loading} />
+              {pool &&
+                (definitions.length > 0 ? (
+                  <SandboxDefaults
+                    definitions={definitions}
+                    values={pool.host_settings}
+                    servers={servers}
+                    busy={busy}
+                    // No notice: each setting's own line says how far a saved value has reached.
+                    onSave={(changes, section) =>
+                      save(
+                        'sandbox',
+                        `defaults:${section}`,
+                        () => setAgentHostSettings(changes),
+                        setPool,
+                        null,
+                      )
+                    }
+                    onDiscard={(section) =>
+                      forgetRefusal(saveSubject('sandbox', `defaults:${section}`))
+                    }
+                  />
+                ) : (
+                  <EmptyState className={NOTICE}>No sandbox settings are available.</EmptyState>
+                ))}
+              {archiveSettings && (
+                <SandboxArchiveSettingsCard
+                  key={archiveEditorReset}
+                  settings={archiveSettings}
+                  hosts={servers.map(({ host }) => host)}
+                  busy={busy}
+                  refusal={refusals[ARCHIVE_SAVE]?.bucket ?? null}
+                  focusEditOnMount={archiveEditorReset > 0}
+                  onSave={(update) =>
+                    save(
+                      'sandbox',
+                      'archive',
+                      () => updateSandboxArchiveSettings(update),
+                      (next) => {
+                        setArchiveSettings(next);
+                        // A successful idempotent retry may keep the same revision, so the editor
+                        // is reset explicitly, not by a revision key.
+                        setArchiveEditorReset((current) => current + 1);
+                      },
+                      update.enabled !== archiveSettings.enabled
+                        ? update.enabled
+                          ? 'Sandbox archives enabled.'
+                          : 'Sandbox archives disabled.'
+                        : 'Sandbox archive settings saved.',
+                      (cause) => archiveBucketRefusal(cause, update),
+                    )
+                  }
+                  onDiscard={() => forgetRefusal(ARCHIVE_SAVE)}
+                />
+              )}
+            </Below>
+          </div>
+          <AdminTokensPanel selected={selectedTab === 'admin-tokens'} onAccessDenied={fail} />
+          <ProvidedModelsPanel selected={selectedTab === 'models'} onAccessDenied={fail}>
+            <HostedApplicationSettings
+              settings={applicationSettings}
+              tab="models"
+              selected={selectedTab === 'models'}
+            />
+          </ProvidedModelsPanel>
+          <div
+            role="tabpanel"
+            id="admin-settings-panel-compute"
+            aria-labelledby="admin-settings-tab-compute"
+            hidden={selectedTab !== 'compute'}
+            tabIndex={0}
+          >
+            <ComputeSettings
+              selected={selectedTab === 'compute'}
+              onAccessDenied={fail}
+              hosted={
+                <HostedApplicationSettings
+                  settings={applicationSettings}
+                  tab="compute"
+                  selected={selectedTab === 'compute'}
+                />
+              }
+            />
           </div>
         </div>
-      </section>
-    </div>
+      </div>
+    </AdminPage>
   );
 }

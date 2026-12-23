@@ -9,6 +9,7 @@ import { Select } from '@/components/ui/Select';
 import { useT } from '@/components/providers/LocaleProvider';
 import { transferOwnedTeam, type OwnedTeam } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { accountTeams } from '../reads/users';
 import { Notice } from '../console';
@@ -106,13 +107,13 @@ export function OwnedTeams({
   onHandedOver?: () => void;
 }) {
   const t = useT();
-  const { data, error, replace } = useAdminRead(
+  const { data, error, retry, replace } = useAdminRead(
     useAdminView(accountTeams, accountId),
     reload,
     ignoreDenied,
   );
   const teams = data?.teams;
-  if (error) return <Notice error>{error}</Notice>;
+  if (error) return <ReadNotice translated error={error} onRetry={retry} />;
   if (!teams || teams.length === 0) return null;
   return (
     <div>

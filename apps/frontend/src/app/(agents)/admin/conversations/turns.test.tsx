@@ -184,7 +184,7 @@ describe('turn level', () => {
     recent.reads = older.reads = 0;
 
     clock.mockReturnValue(start + 3_600_000);
-    fireEvent.click(screen.getByRole('button', { name: 'Load more turns' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more turns' }));
     await screen.findByTitle('job-2');
     expect(row('job-0')).toHaveTextContent('1h ago');
     expect(recent.reads).toBeGreaterThan(0);
@@ -449,7 +449,7 @@ describe('turn level', () => {
       .mockResolvedValueOnce(page([run({ state: 'queued' })], 'group-cursor'))
       .mockResolvedValueOnce(page([run({ id: 'job-2', title: 'Second run', state: 'queued' })]));
     chooseOption(screen.getByLabelText('Turn result'), 'queued');
-    fireEvent.click(await screen.findByRole('button', { name: 'Load more turns' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more turns' }));
     await screen.findByTitle('job-2');
 
     expect(vi.mocked(getAdminRuns).mock.calls[1][0]).toEqual(
@@ -478,7 +478,7 @@ describe('turn level', () => {
       .mockResolvedValueOnce(page([run({ id: 'job-30-days' })]))
       .mockResolvedValueOnce(page([run({ id: 'job-failed', state: 'failed' })]));
     render(<SessionsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Load more turns' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more turns' }));
     await screen.findByTitle('job-2');
 
     chooseOption(screen.getByLabelText('Turn created'), 'Last 30 days');
@@ -513,7 +513,7 @@ describe('turn level', () => {
       render(<SessionsPage />);
       await screen.findByTitle('job-1');
       chooseOption(screen.getByLabelText('Turn result'), 'failed');
-      fireEvent.click(await screen.findByRole('button', { name: 'Load more turns' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Show more turns' }));
       await screen.findByTitle('job-2');
 
       vi.setSystemTime(new Date('2026-09-10T09:00:00Z'));
@@ -553,7 +553,7 @@ describe('turn level', () => {
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValueOnce(page([run({ id: 'current-match', state: 'failed' })]));
     render(<SessionsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Load more turns' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more turns' }));
     chooseOption(screen.getByLabelText('Turn result'), 'failed');
     await screen.findByTitle('current-match');
     expect(vi.mocked(getAdminRuns).mock.calls[1][1]?.aborted).toBe(true);
@@ -564,7 +564,7 @@ describe('turn level', () => {
     );
     expect(screen.queryByTitle('job-1')).not.toBeInTheDocument();
     expect(screen.queryByTitle('stale-match')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Load more turns' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more turns' })).not.toBeInTheDocument();
     expect(screen.getByTitle('current-match')).toBeInTheDocument();
   });
 
@@ -573,7 +573,7 @@ describe('turn level', () => {
       .mockResolvedValueOnce(page([run()], 'more'))
       .mockRejectedValueOnce(new APIError('FORBIDDEN', 'Admin permission revoked', 403));
     render(<SessionsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Load more turns' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more turns' }));
     await screen.findByText('Admin access required');
     expect(screen.queryByTitle('job-1')).not.toBeInTheDocument();
   });

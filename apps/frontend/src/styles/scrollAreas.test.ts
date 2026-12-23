@@ -29,16 +29,11 @@ const ALLOWED: Record<string, string> = {
   'components/features/agents/workspace/TerminalWorkspace.tsx': 'the terminals, in a pane',
 };
 
-/** Admin's pages wrap themselves in one, though the shell scrolls them. */
-const ADMIN_PAGE = /^app\/\(agents\)\/admin\/.*(?:page|not-found)\.tsx$/;
-
 const lines = (name: string) => read(name).split('\n');
 
 describe('what scrolls on its own', () => {
   it('has the shared classes', () => {
-    const found = sources()
-      .filter((name) => !ADMIN_PAGE.test(name))
-      .filter((name) => lines(name).some(byHand));
+    const found = sources().filter((name) => lines(name).some(byHand));
     expect(found.sort()).toEqual(Object.keys(ALLOWED).sort());
   });
 

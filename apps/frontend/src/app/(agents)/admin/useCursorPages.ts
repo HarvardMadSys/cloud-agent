@@ -7,7 +7,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { useAgainAfterChange, type AdminView } from './adminKept';
 import { accessDenied } from './shared';
 
-interface CursorPage {
+export interface CursorPage {
   next_cursor: string | number | null;
 }
 
@@ -17,7 +17,7 @@ interface CursorPagesOptions<Page extends CursorPage> {
   /** What a Refresh outside the list changes. */
   refreshKey?: number;
   /**
-   * Why nothing can be read, such as a broken link: it is shown as the error, and no read starts.
+   * Why nothing can be read, such as a broken link: it is the error, and no read starts.
    * Read at mount only, so a caller that changes it must remount the hook.
    */
   unreadable?: string | null;
@@ -39,7 +39,8 @@ interface CursorPagesOptions<Page extends CursorPage> {
 /**
  * A list paged with a cursor. It starts from the first page kept from before and reads that again.
  * Rows stay on screen until the new first page replaces them, and when a read fails, which sets
- * `error`. A later page asked for meanwhile is read after the new first page, so its rows stay.
+ * `error`, or `moreError` for a later page: each is retried its own way. A later page asked for
+ * meanwhile is read after the new first page, so its rows stay.
  */
 export function useCursorPages<Page extends CursorPage>({
   first,
@@ -55,8 +56,7 @@ export function useCursorPages<Page extends CursorPage>({
   const [reading, setReading] = useState(!unreadable);
   const [moreLoading, setMoreLoading] = useState(false);
   const [error, setError] = useState<string | null>(unreadable);
-  /** Whether `error` is of the first page, so that rows on screen are from before it. */
-  const [outdated, setOutdated] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const moreRequest = useRef<AbortController | null>(null);
   const nonce = revision + refreshKey;
@@ -72,9 +72,10 @@ export function useCursorPages<Page extends CursorPage>({
     following.current = { next, merge };
   });
   const [changes, setChanges] = useState(0);
-  useAgainAfterChange(() => {
+  /** Reads every page on screen again, once a later page on its way is among them. */
+  const readAgain = () =>
     void Promise.resolve(moreRead.current).then(() => setChanges((value) => value + 1));
-  }, !unreadable);
+  useAgainAfterChange(readAgain, !unreadable);
   // From the render that brings another view, no row of the one before is shown.
   if (view !== first && !unreadable) {
     setView(first);
@@ -82,7 +83,7 @@ export function useCursorPages<Page extends CursorPage>({
     setReading(true);
     setMoreLoading(false);
     setError(null);
-    setOutdated(false);
+    setMoreError(null);
   }
 
   useEffect(() => {
@@ -93,8 +94,10 @@ export function useCursorPages<Page extends CursorPage>({
     if (unreadable) return undefined;
     let left = false;
     const same = sent.current?.first === first;
+    if (!same) laterPages.current = 0;
     const again = same && sent.current?.nonce !== nonce;
-    // After a change made elsewhere, the rows on screen are read again, whichever page has them.
+    // After a change made elsewhere, or a failure, the rows on screen are read again, whichever
+    // page has them.
     const later = same && !again ? laterPages.current : 0;
     sent.current = { first, nonce };
     moreRequest.current?.abort();
@@ -111,7 +114,7 @@ export function useCursorPages<Page extends CursorPage>({
     setReading(true);
     onReading?.(true);
     setError(null);
-    setOutdated(false);
+    setMoreError(null);
     const read = (again ? first.reread() : first.read())
       .then(withLater)
       .then(
@@ -126,10 +129,7 @@ export function useCursorPages<Page extends CursorPage>({
           if (accessDenied(e)) {
             setPage(null);
             onDenied();
-          } else {
-            setError(getErrorMessage(e));
-            setOutdated(true);
-          }
+          } else setError(getErrorMessage(e));
           return null;
         },
       )
@@ -159,7 +159,7 @@ export function useCursorPages<Page extends CursorPage>({
     const controller = new AbortController();
     moreRequest.current = controller;
     setMoreLoading(true);
-    if (!outdated) setError(null);
+    setMoreError(null);
     try {
       const last = firstRead.current ? ((await firstRead.current) ?? page) : page;
       if (controller.signal.aborted || last.next_cursor == null) return;
@@ -170,15 +170,11 @@ export function useCursorPages<Page extends CursorPage>({
     } catch (e) {
       if (!controller.signal.aborted) {
         if (accessDenied(e)) onDenied();
-        else setError(getErrorMessage(e));
+        else setMoreError(getErrorMessage(e));
       }
     } finally {
       if (!controller.signal.aborted) setMoreLoading(false);
     }
-  }
-
-  function reload() {
-    setRevision((value) => value + 1);
   }
 
   return {
@@ -187,11 +183,19 @@ export function useCursorPages<Page extends CursorPage>({
     loading: reading && page === null,
     /** Whether the first page is being read, also behind the rows on screen. */
     reading,
-    moreLoading,
     error,
     /** Whether the rows on screen are from before a read that failed. */
-    stale: outdated && page !== null,
+    stale: error !== null && page !== null,
+    /** Reads every page on screen again. Without it there is nothing a retry could change. */
+    retry: unreadable ? undefined : readAgain,
+    /** Starts over from the newest rows. */
+    reload: () => setRevision((value) => value + 1),
+    hasMore: page?.next_cursor != null,
+    moreLoading,
+    /** Why the page after those on screen could not be read. */
+    moreError,
     loadMore,
-    reload,
   };
 }
+
+export type CursorPages<Page extends CursorPage> = ReturnType<typeof useCursorPages<Page>>;

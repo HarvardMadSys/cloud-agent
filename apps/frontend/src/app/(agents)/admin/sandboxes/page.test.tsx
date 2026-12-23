@@ -110,6 +110,8 @@ function usage(overrides: Partial<AdminSandboxResourceUsage> = {}): AdminSandbox
   };
 }
 
+const refreshButton = () => screen.getByRole('button', { name: 'Refresh' });
+
 function statValue(label: string, scope: HTMLElement = document.body): HTMLElement {
   const term = within(scope).getByText(label, { selector: 'dt' });
   const value = term.nextElementSibling;
@@ -427,7 +429,7 @@ describe('running sandbox inventory', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeEnabled(),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    fireEvent.click(refreshButton());
     await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(2));
     const oldSignal = vi.mocked(getAdminSandboxes).mock.calls[1][1];
     fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandbox' }));
@@ -624,7 +626,7 @@ describe('running sandbox inventory', () => {
     render(<AdminSandboxesPage />);
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.queryByText('No running sandboxes.')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    expect(refreshButton()).toHaveAttribute('aria-disabled', 'false');
   });
 
   it('reports a repeated pagination cursor instead of displaying an incomplete inventory', async () => {
@@ -640,7 +642,7 @@ describe('running sandbox inventory', () => {
     render(<AdminSandboxesPage />);
     await screen.findByText('sandbox-one');
     vi.mocked(getAdminSandboxes).mockResolvedValueOnce(page([]));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    fireEvent.click(refreshButton());
     await screen.findByText('No running sandboxes.');
     expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
@@ -653,8 +655,10 @@ describe('running sandbox inventory', () => {
     vi.mocked(getAdminSandboxes)
       .mockResolvedValueOnce(page([sandbox({ id: 'new-sandbox' })], 'next', 2))
       .mockRejectedValueOnce(new APIError('SERVER_ERROR', 'boom', 500));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Refresh failed.');
+    fireEvent.click(refreshButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Server error. Please try again in a moment. The sandboxes below are from the previous read.',
+    );
     expect(screen.getByText('sandbox-one')).toBeInTheDocument();
     expect(screen.queryByText('new-sandbox')).not.toBeInTheDocument();
     expect(screen.queryByText('No running sandboxes.')).not.toBeInTheDocument();
@@ -664,7 +668,7 @@ describe('running sandbox inventory', () => {
     render(<AdminSandboxesPage />);
     await screen.findByText('sandbox-one');
     vi.mocked(getAdminSandboxes).mockRejectedValue(new APIError('INVALID_TOKEN', 'no', status));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    fireEvent.click(refreshButton());
     await screen.findByText('Admin access required');
     expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
     expect(screen.queryByText('owner-one')).not.toBeInTheDocument();
@@ -691,9 +695,9 @@ describe('running sandbox inventory', () => {
     expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
     expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+    expect(refreshButton()).toHaveAttribute('aria-disabled', 'true');
     await act(async () => pending.resolve(page()));
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    expect(refreshButton()).toHaveAttribute('aria-disabled', 'false');
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
     expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
   });
@@ -861,9 +865,11 @@ describe('running sandbox inventory', () => {
     await screen.findByText('sandbox-one');
     expect(statValue('Measured CPU')).toHaveTextContent('0.25 cores');
     vi.mocked(getAdminSandboxes).mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    fireEvent.click(refreshButton());
     await act(async () => {});
-    expect(screen.getByRole('alert')).toHaveTextContent('Refresh failed.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Server error. Please try again in a moment. The sandboxes below are from the previous read.',
+    );
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
     expect(screen.getByText('sandbox-one')).toBeInTheDocument();
     expect(statValue('Measured CPU')).toHaveTextContent('Unavailable');
@@ -1060,7 +1066,7 @@ describe('sandbox inventory controls', () => {
       .mockResolvedValue(page([stopped]));
     chooseOption(screen.getByRole('combobox', { name: 'Sandbox state' }), 'All states');
     await screen.findByText('sandbox-one');
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    fireEvent.click(refreshButton());
     await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(3));
     const oldSignal = vi.mocked(getAdminSandboxes).mock.calls[2][1];
 
@@ -1134,7 +1140,7 @@ describe('sandbox inventory controls', () => {
         excluded,
       ]),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    fireEvent.click(refreshButton());
     await waitFor(() => expect(inventoryTitles()).toEqual(['Target Alpha', 'Target Bravo']));
     expect(screen.getByRole('searchbox', { name: 'Search sandboxes' })).toHaveValue('target');
     expect(screen.getByRole('combobox', { name: 'Sandbox host' })).toHaveTextContent('host-one');
@@ -1160,7 +1166,7 @@ describe('sandbox inventory controls', () => {
     await act(async () => vi.advanceTimersByTimeAsync(90_000));
     expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    fireEvent.click(refreshButton());
     await act(async () => {});
     expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
     expect(autoRefresh).not.toBeChecked();
@@ -1182,7 +1188,7 @@ describe('sandbox inventory controls', () => {
     expect(signal?.aborted).toBe(false);
     await act(async () => pending.resolve(page()));
     expect(screen.getByText('sandbox-one')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+    expect(refreshButton()).toHaveAttribute('aria-disabled', 'false');
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
     expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
   });

@@ -8,16 +8,16 @@ import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
 import { CloseIcon } from '@/components/ui/icons';
 import type { AdminUsage, AdminUsageAggregate, AdminUsageFilters } from '@/lib/api/adminUsage';
-import { RetryNotice } from '@/components/ui/RetryNotice';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ReadNotice } from '../ReadNotice';
 import { useAdminView, type AdminView } from '../adminKept';
-import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE } from '../adminPage';
+import { AdminPage } from '../AdminPage';
 import { usage } from '../reads/usage';
-import { FILTER_ROW, FINE_PRINT, Notice, PAGE_STACK } from '../console';
+import { FILTER_ROW, FINE_PRINT, Notice } from '../console';
 import { useAdminRead } from '../measurements/useAdminRead';
-import { AdminRequired, ICON_BUTTON, TOOLBAR_SELECT } from '../shared';
+import { AdminRequired, TOOLBAR_SELECT } from '../shared';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { DailyChart } from './DailyChart';
 import { IDENTITY_LABELS, notFinal, previousWindow, shortDay } from './dashboard';
 import { costHint, Headline, showsCost } from './Headline';
@@ -189,62 +189,45 @@ function UsageView({
 
   const shown = linkError ? null : current;
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <PageHeader
-          oneLine
-          title="Usage"
-          description="Review the token usage agents reported across users, sessions, and agent turns."
-          details="Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."
-          actions={
-            <HeadActions
-              filters={shownFilters}
-              windowKey={windowKey}
-              broken={Boolean(linkError)}
-              loading={loading}
-              onWindow={chooseWindow}
-              onRefresh={refresh}
-            />
-          }
-        />
-        <AdminNavigation current="usage" />
-
-        <h2 className="sr-only">Usage</h2>
-        <div className={`${PAGE_STACK} mt-4`}>
-          <Filters
-            filters={linkError ? {} : filters}
-            summary={shown?.summary ?? null}
-            onRemove={widen}
+    <AdminPage section="usage">
+      <PageHeader
+        oneLine
+        title="Usage"
+        description="Review the token usage agents reported across users, sessions, and agent turns."
+        details="Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."
+        actions={
+          <HeadActions
+            filters={shownFilters}
+            windowKey={windowKey}
+            broken={Boolean(linkError)}
+            loading={loading}
+            onWindow={chooseWindow}
+            onRefresh={refresh}
           />
+        }
+      />
 
-          {linkError ? (
-            <Notice error>{linkError} Choose a window to read a selection instead.</Notice>
-          ) : (
-            error && (
-              <RetryNotice
-                className="text-sm"
-                message={current ? `${error} The numbers below are from the previous read.` : error}
-                label="Retry"
-                onRetry={current ? undefined : refresh}
-              />
-            )
-          )}
+      <h2 className="sr-only">Usage</h2>
+      <Filters
+        filters={linkError ? {} : filters}
+        summary={shown?.summary ?? null}
+        onRemove={widen}
+      />
 
-          {loading && !current ? (
-            <UsageSkeleton />
-          ) : (
-            current && (
-              <Dashboard
-                usage={current}
-                previous={previous}
-                filters={shownFilters}
-                onNarrow={narrow}
-              />
-            )
-          )}
-        </div>
-      </section>
-    </div>
+      {linkError ? (
+        <Notice error>{linkError} Choose a window to read a selection instead.</Notice>
+      ) : (
+        <ReadNotice error={error} stale={current !== null} what="numbers" onRetry={refresh} />
+      )}
+
+      {loading && !current ? (
+        <UsageSkeleton />
+      ) : (
+        current && (
+          <Dashboard usage={current} previous={previous} filters={shownFilters} onNarrow={narrow} />
+        )
+      )}
+    </AdminPage>
   );
 }
 
@@ -287,29 +270,7 @@ function HeadActions({
           ...(windowKey === 'custom' ? [{ value: 'custom', label: 'Custom' }] : []),
         ]}
       />
-      <button
-        className={ICON_BUTTON}
-        type="button"
-        aria-label="Refresh"
-        title="Refresh"
-        disabled={loading || broken}
-        onClick={onRefresh}
-      >
-        <svg
-          aria-hidden
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.6}
-          className="h-4 w-4"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M16.3 10a6.3 6.3 0 1 1-1.85-4.45M16.3 3.8v3.4h-3.4"
-          />
-        </svg>
-      </button>
+      <RefreshButton busy={loading || broken} onClick={onRefresh} />
     </>
   );
 }

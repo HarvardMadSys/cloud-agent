@@ -13,7 +13,7 @@ import { useNow } from '@/lib/useNow';
 import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminNavigation } from './AdminNavigation';
-import { ADMIN_PAGE } from './adminPage';
+import { ADMIN_COLUMN } from './adminColumn';
 
 export const RETRY_DELAYS_S = [2, 4, 8, 15, 30];
 
@@ -174,7 +174,7 @@ export function AdminSessionOutage() {
   const retry = useRetry(retrySession, !refused);
   return (
     <div lang="en" className="admin-canvas flex min-h-screen min-w-0 flex-col">
-      <section className={ADMIN_PAGE}>
+      <section className={ADMIN_COLUMN}>
         <PageHeader
           oneLine
           title={section?.label ?? 'Admin console'}
