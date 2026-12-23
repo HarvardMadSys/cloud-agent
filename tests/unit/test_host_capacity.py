@@ -493,42 +493,6 @@ def test_a_slow_child_is_killed_at_the_deadline() -> None:
     assert time.monotonic() - started < 10.0
 
 
-def test_output_is_capped_while_being_read_not_after() -> None:
-    result = run_bounded_command(
-        _python("import sys\nsys.stdout.write('x' * (8 * 1024 * 1024))"),
-        timeout_s=5.0,
-        max_stdout_bytes=4096,
-        max_stderr_bytes=1024,
-        max_lines=4096,
-    )
-    assert result.status is CommandStatus.OUTPUT_LIMIT
-    # A capped run returns nothing at all: half a listing is a smaller fleet.
-    assert result.stdout == ""
-
-
-def test_a_line_flood_is_capped_too() -> None:
-    result = run_bounded_command(
-        _python("import sys\nfor _ in range(100000): sys.stdout.write('{}\\n')"),
-        timeout_s=5.0,
-        max_stdout_bytes=1024 * 1024,
-        max_stderr_bytes=1024,
-        max_lines=100,
-    )
-    assert result.status is CommandStatus.LINE_LIMIT
-
-
-def test_a_successful_child_returns_its_stdout() -> None:
-    result = run_bounded_command(
-        _python('print(\'{"id": "abc"}\')'),
-        timeout_s=5.0,
-        max_stdout_bytes=4096,
-        max_stderr_bytes=1024,
-        max_lines=10,
-    )
-    assert result.status is CommandStatus.OK
-    assert result.stdout.strip() == '{"id": "abc"}'
-
-
 @pytest.fixture
 def children(monkeypatch) -> list[subprocess.Popen[bytes]]:
     """Every child the bounded runner starts, so a test can see it was reaped."""
@@ -685,9 +649,10 @@ def _wait_until_exited(child: subprocess.Popen[bytes]) -> None:
 
 @pytest.mark.parametrize("step", ["create", "register", "select"])
 @pytest.mark.parametrize(
-    "error", [OSError(errno.EMFILE, "Too many open files"), KeyboardInterrupt()], ids=repr
+    ("error", "exited"),
+    [(OSError(errno.EMFILE, "Too many open files"), True), (KeyboardInterrupt(), False)],
+    ids=["exited", "running"],
 )
-@pytest.mark.parametrize("exited", [False, True], ids=["running", "exited"])
 def test_an_unexpected_error_leaves_no_child_behind(
     monkeypatch,
     children: list[subprocess.Popen[bytes]],

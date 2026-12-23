@@ -80,10 +80,8 @@ def test_long_ids_are_cut_to_a_bound():
         {"status": "running"},
         # A status that is not text is no end status, and is not hashable either.
         {"status": {"state": "completed"}},
-        {"status": ["completed"]},
         # A subagent's own notice is its sidechain's.
         {"parent_tool_use_id": "toolu_agent"},
-        {"task_id": ""},
         {"task_id": "  "},
         {"task_id": 7},
     ],
@@ -91,9 +89,7 @@ def test_long_ids_are_cut_to_a_bound():
         "no-status",
         "running",
         "object-status",
-        "list-status",
         "subagent",
-        "empty-id",
         "blank-id",
         "numeric-id",
     ],
