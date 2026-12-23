@@ -376,7 +376,7 @@ def test_a_snapshot_is_marked_emptied_of_the_repository_stopped_then_uploaded(mo
             return {"snapshot_id": SNAPSHOT, "object_key": "key", "base_image": IMAGE}
 
     monkeypatch.setattr(
-        "cloud_agent_host.sandbox_manager_client.sandbox_manager_from_env",
+        "cloud_agent_host.environment_tests.sandbox_manager_from_env",
         lambda **_: _Supervisor(),
     )
     receipt = environment_tests._save_snapshot(
@@ -482,7 +482,7 @@ def _save_snapshot_of(container: _SnapshotContainer, monkeypatch) -> dict[str, A
     from cloud_agent_host import environment_tests
 
     monkeypatch.setattr(
-        "cloud_agent_host.sandbox_manager_client.sandbox_manager_from_env",
+        "cloud_agent_host.environment_tests.sandbox_manager_from_env",
         lambda **_: SimpleNamespace(
             capture_environment_snapshot=lambda **kw: {"snapshot_id": kw["snapshot_id"]}
         ),
@@ -702,7 +702,7 @@ def _retire(monkeypatch, supervisor, confirmed: int = 204) -> list[list[str]]:
     from cloud_agent_host import environment_tests
 
     monkeypatch.setattr(
-        "cloud_agent_host.sandbox_manager_client.sandbox_manager_from_env",
+        "cloud_agent_host.environment_tests.sandbox_manager_from_env",
         lambda **_: supervisor,
     )
     asked: list[list[str]] = []
@@ -762,7 +762,7 @@ def test_a_host_without_a_sandbox_manager_has_no_snapshots_to_drop(monkeypatch):
     def missing(**_):
         raise SandboxError("restartable chat execution needs AGENT_SANDBOX_MANAGER_URL")
 
-    monkeypatch.setattr("cloud_agent_host.sandbox_manager_client.sandbox_manager_from_env", missing)
+    monkeypatch.setattr("cloud_agent_host.environment_tests.sandbox_manager_from_env", missing)
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
