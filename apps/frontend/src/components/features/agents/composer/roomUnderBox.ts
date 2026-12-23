@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef } from 'react';
 import type { RoomAsked, RoomUnder } from '@/components/ui/anchoredPopover';
 import {
   UI_DURATION_EXIT_MS,
@@ -61,7 +61,9 @@ interface Open {
  * Two may be open at once, such as the command list and the run settings. The box then rises for
  * the one that needs more, and when that one closes it goes back to what the other needs.
  */
-export function createRoom(parts: () => { pane?: HTMLElement | null; column: HTMLElement | null }) {
+export function createRoom() {
+  /** The column the box is in, once a popup has asked. */
+  let column: HTMLElement | null = null;
   let at = 0;
   let target = 0;
   const open = new Map<Element, Open>();
@@ -75,7 +77,6 @@ export function createRoom(parts: () => { pane?: HTMLElement | null; column: HTM
 
   const draw = (offset: number) => {
     at = offset;
-    const { column } = parts();
     if (column) column.style.top = offset ? `${-offset}px` : '';
     // In the same frame, so the popups and the box move as one.
     open.forEach(({ moved }, popup) => {
@@ -90,7 +91,6 @@ export function createRoom(parts: () => { pane?: HTMLElement | null; column: HTM
     target = to;
     cancelAnimationFrame(frame);
     frame = 0;
-    const { column } = parts();
     if (!column || !motionAllowed(column)) {
       draw(to);
       return;
@@ -118,7 +118,8 @@ export function createRoom(parts: () => { pane?: HTMLElement | null; column: HTM
 
   const room: RoomUnder = {
     raise({ popup, box, trigger, wanted, least, bottom, moved }: RoomAsked) {
-      const { pane } = parts();
+      column = box.closest<HTMLElement>('.ui-new-task-column');
+      const pane = column?.parentElement?.parentElement;
       if (!pane) return 0;
       const top = Math.max(pane.getBoundingClientRect().top, window.visualViewport?.offsetTop ?? 0);
       const rect = box.getBoundingClientRect();
@@ -183,16 +184,13 @@ export function createRoom(parts: () => { pane?: HTMLElement | null; column: HTM
   return { room, watch };
 }
 
-/** The room under New task's box, for the popovers of its controls (`useComposerPlacement`). */
-export function useRoomUnderBox(
-  frame: RefObject<HTMLElement | null>,
-  column: RefObject<HTMLElement | null>,
-): RoomUnder {
+/**
+ * The room under New task's box, for the popovers of its controls (`useComposerPlacement`). The
+ * page hands it to its frame, whose outline in the shell has no use for it.
+ */
+export function useRoomUnderBox(): RoomUnder {
   const made = useRef<ReturnType<typeof createRoom> | null>(null);
-  made.current ??= createRoom(() => ({
-    pane: frame.current?.parentElement,
-    column: column.current,
-  }));
+  made.current ??= createRoom();
   useEffect(() => made.current?.watch(), []);
   return made.current.room;
 }

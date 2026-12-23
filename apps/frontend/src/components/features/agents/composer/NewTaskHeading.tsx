@@ -2,8 +2,8 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
+import type { RoomUnder } from '@/components/ui/anchoredPopover';
 import { ComposerRoom } from './composerFrame';
-import { useRoomUnderBox } from './roomUnderBox';
 
 /** The room the suggestions take under the box: a row of chips and two lines of advice. */
 export const SUGGESTIONS_ROOM = 'mt-5 min-h-[78px]';
@@ -77,11 +77,17 @@ export function roomHoldingBox(
  * It is placed by what it holds as it opens, and again when the pane's height changes. The room is
  * the column's padding, so that the column itself stays put as the room changes.
  */
-export function NewTaskFrame({ children }: { children: ReactNode }) {
+export function NewTaskFrame({
+  room,
+  children,
+}: {
+  /** Makes room under the box for its popovers (`useRoomUnderBox`). */
+  room?: RoomUnder;
+  children: ReactNode;
+}) {
   const frame = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLElement>(null);
   const [over, setOver] = useState<number | null>(null);
-  const room = useRoomUnderBox(frame, column);
   const placeNow = useRef(() => {});
   useLayoutEffect(() => {
     const pane = frame.current?.parentElement;

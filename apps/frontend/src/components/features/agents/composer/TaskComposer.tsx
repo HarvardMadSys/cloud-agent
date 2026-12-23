@@ -62,6 +62,7 @@ import { NewTaskFrame, NewTaskHeading } from './NewTaskHeading';
 import { NewTaskNotices } from './NewTaskNotices';
 import { SourceControlNotice } from './SourceControlNotice';
 import { canRunInRepository, selectableRepos } from './repositoryChoice';
+import { useRoomUnderBox } from './roomUnderBox';
 import { forgetComposerConfig } from './keptComposerConfig';
 import { ComposerModeNotices, PlanHint } from './SubscriptionMode';
 import { TASK_PROMPT, taskBoxClass, TaskControlsOutline } from './taskBox';
@@ -441,9 +442,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const firstVisit = !loading && isFirstVisit(firstRun);
   // Keep room for the coming suggestions from the first paint, so the centred column does not move.
   const reserveSuggestions = !firstVisit;
+  const room = useRoomUnderBox();
 
   return (
-    <NewTaskFrame>
+    <NewTaskFrame room={room}>
       <NewTaskHeading
         avatar={<UserAvatar view={userProfile.view} />}
         temporary={temporary}

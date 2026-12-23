@@ -63,18 +63,19 @@ describe('the room under the box', () => {
 
   /** A box 200px down the pane and 150px tall, its controls 100px into it. */
   function page() {
-    const column = document.createElement('div');
     const paneElement = document.createElement('div');
+    paneElement.innerHTML = '<div><section class="ui-new-task-column"></section></div>';
+    const column = paneElement.querySelector('section')!;
     Object.defineProperty(paneElement, 'clientWidth', { get: () => pane.width });
     const at = (top: number, height: number) => {
-      const element = document.createElement('div');
+      const element = column.appendChild(document.createElement('div'));
       element.getBoundingClientRect = () =>
         new DOMRect(0, top + (Number.parseFloat(column.style.top) || 0), 300, height);
       return element;
     };
     const box = at(200, 150);
     const trigger = at(300, 36);
-    const { room, watch } = createRoom(() => ({ pane: paneElement, column }));
+    const { room, watch } = createRoom();
     stop = watch();
     const popup = (wanted: number) => {
       const element = document.createElement('div');
