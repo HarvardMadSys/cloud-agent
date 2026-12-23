@@ -316,16 +316,17 @@ describe('the Erase panel while the account’s work is still being stopped', ()
     ])
       expect(stillStopping({ ...NOTHING, ...waiting })).toBe(true);
   });
+  /** Lets the panel's first counts arrive; a findBy query would wait on the faked timers. */
+  const counted = () => act(async () => vi.advanceTimersByTimeAsync(0));
   it('counts again every few seconds, and stops once nothing is waiting', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     vi.mocked(admin.getAccountImpact)
       .mockResolvedValueOnce({ ...NOTHING, termination_open: true })
       .mockResolvedValueOnce({ ...NOTHING, environment_actions: 1 })
       .mockResolvedValue(NOTHING);
     render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
-    expect(
-      await screen.findByText('Its work is still being stopped: erase once it has'),
-    ).toBeVisible();
+    await counted();
+    expect(screen.getByText('Its work is still being stopped: erase once it has')).toBeVisible();
     expect(admin.getAccountImpact).toHaveBeenCalledOnce();
 
     await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS - 1));
@@ -347,14 +348,15 @@ describe('the Erase panel while the account’s work is still being stopped', ()
     expect(admin.getAccountImpact).toHaveBeenCalledTimes(3);
   });
   it('keeps the last counts when a read fails, and tries again', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     vi.mocked(admin.getAccountImpact)
       .mockResolvedValueOnce({ ...NOTHING, running_turns: 1 })
       .mockRejectedValueOnce(new Error('Service unavailable'))
       .mockResolvedValue(NOTHING);
     render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
     const working = '1 turn still running or queued: erase once it stops';
-    expect(await screen.findByText(working)).toBeVisible();
+    await counted();
+    expect(screen.getByText(working)).toBeVisible();
     await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS));
     expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
     expect(screen.getByText(working)).toBeVisible();
@@ -363,23 +365,42 @@ describe('the Erase panel while the account’s work is still being stopped', ()
     expect(screen.getByText('No work running')).toBeVisible();
   });
   it('stops counting once the panel closes', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     vi.mocked(admin.getAccountImpact).mockResolvedValue({ ...NOTHING, termination_open: true });
     const { unmount } = render(
       <ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />,
     );
-    await screen.findByText('Its work is still being stopped: erase once it has');
+    await counted();
+    expect(screen.getByText('Its work is still being stopped: erase once it has')).toBeVisible();
     await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS));
     expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
     unmount();
     await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS * 3));
     expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
   });
+  it('does not count while the tab is hidden, and counts at once when it is shown again', async () => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
+    vi.mocked(admin.getAccountImpact).mockResolvedValue({ ...NOTHING, termination_open: true });
+    render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
+    await counted();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS * 10));
+    expect(admin.getAccountImpact).toHaveBeenCalledOnce();
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    await counted();
+    expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
+    hidden.mockRestore();
+  });
   it('does not count again when nothing is waiting', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     vi.mocked(admin.getAccountImpact).mockResolvedValue({ ...NOTHING, sandboxes: 1 });
     render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
-    await screen.findByText('No work running');
+    await counted();
+    expect(screen.getByText('No work running')).toBeVisible();
     await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS * 3));
     expect(admin.getAccountImpact).toHaveBeenCalledOnce();
   });

@@ -11,6 +11,7 @@ import type { AccountAction } from '@/lib/api/accounts';
 import { getAccountImpact, type AccountImpact } from '@/lib/api/accountAdmin';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import '@/lib/i18n/dictionaries/accountImpact';
 
@@ -138,7 +139,8 @@ export function stillStopping(impact: AccountImpact): boolean {
  * The account's impact, read each time `active` turns on or `version`
  * changes; `null` until it is read, and while it is not active. While
  * `recount` holds for the last counts, they are read again every
- * {@link RECOUNT_MS} and stay on screen until the new ones arrive.
+ * {@link RECOUNT_MS} while the tab is visible, and stay on screen until the
+ * new ones arrive.
  */
 export function useAccountImpact(
   accountId: string,
@@ -164,26 +166,13 @@ export function useAccountImpact(
   }, [accountId, active, version]);
   const waiting = active && !!impact && !!recount?.(impact);
   useEffect(() => {
-    if (!waiting) return;
-    const controller = new AbortController();
-    let reading = false;
-    const timer = setInterval(() => {
-      // One read at a time; a read that fails leaves the last counts and is tried again.
-      if (reading) return;
-      reading = true;
-      getAccountImpact(accountId, controller.signal)
-        .then((counted) => {
-          if (!controller.signal.aborted) setImpact(counted);
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          reading = false;
-        });
+    if (!waiting) return undefined;
+    // A read that fails leaves the last counts and is tried again.
+    return pollWhileVisible(async (signal) => {
+      const counted = await getAccountImpact(accountId, signal);
+      if (!signal.aborted) setImpact(counted);
+      return RECOUNT_MS;
     }, RECOUNT_MS);
-    return () => {
-      clearInterval(timer);
-      controller.abort();
-    };
   }, [accountId, waiting]);
   return { impact, error, loading: active && !impact && !error };
 }
