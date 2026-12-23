@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -16,12 +17,18 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     store,
 )
 
+from cloud_agent.environments.environments import (
+    EnvironmentEncryptionError,
+    EnvironmentNotFound,
+)
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from httpx import AsyncClient
     from tests.support.fake_storage import FakeStorage
 
@@ -36,6 +43,7 @@ class _Host:
     def __init__(self) -> None:
         self.requests: list[tuple[str, str | None]] = []
         self.refusals: dict[str, httpx.Response] = {}
+        self.registering: Callable[[], None] = lambda: None
         self.preparing = asyncio.Event()
         self.prepared = asyncio.Event()
         self.prepared.set()
@@ -52,6 +60,9 @@ class _Host:
         action = request.url.path.rpartition("/")[2]
         if action == "health":
             return httpx.Response(200, json={"ok": True})
+        if action == "register":
+            self.registering()
+            return self.refusals.get(action, httpx.Response(200, json={"ok": True}))
         self.requests.append((action, request.headers.get(START_FENCE_HEADER)))
         if action == "prepare":
             self.preparing.set()
@@ -86,6 +97,7 @@ async def _settled_chat(
     source["thread_sandbox"] = {
         "thread_id": source["thread_id"],
         "sandbox_id": "asbx_shared",
+        "host": "runner-a",
         "generation": 1,
         "activation_generation": 1,
         "container_id": "container-shared",
@@ -95,6 +107,7 @@ async def _settled_chat(
         "native_session_id": "native-session-source",
         "resident_slot_id": 0,
         "resident_slot_capacity": 8,
+        "state": "running",
         "start_seq": _FENCE - 1,
     }
 
@@ -178,3 +191,73 @@ async def test_a_failed_preparation_keeps_a_fork_whose_host_may_have_forked(
     assert refused.json()["detail"]["error"] == {"type": "workspace_unavailable", "message": "busy"}
     assert kept == "preparing"
     assert recovered.status_code == 201, recovered.text
+
+
+@pytest.mark.parametrize(
+    "failure", [EnvironmentEncryptionError("cannot decrypt"), EnvironmentNotFound("no binding")]
+)
+async def test_an_environment_that_cannot_be_read_ends_the_fork(
+    client: AsyncClient,
+    store: FakeStorage,
+    monkeypatch: pytest.MonkeyPatch,
+    host: _Host,
+    failure: Exception,
+) -> None:
+    job_id = await _settled_chat(client, store, monkeypatch)
+    with monkeypatch.context() as unreadable:
+        unreadable.setattr(
+            store.environments, "get_environment_binding", AsyncMock(side_effect=failure)
+        )
+        refused = await _fork(client, job_id, "one")
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["error"] == {
+        "type": "native_fork_failed",
+        "message": "This chat's environment could not be read.",
+    }
+    assert host.requests == []
+    assert (await _fork(client, job_id, "two")).status_code == 201
+
+
+@pytest.mark.parametrize(
+    "now",
+    [
+        {"state": "cold"},
+        {"state": "restoring"},
+        {"state": "host_revoked"},
+        {"host": "runner-b"},
+        {"generation": 2},
+    ],
+    ids=lambda now: next(iter(now.values())),
+)
+async def test_a_fork_starts_nothing_for_a_chat_that_has_left_its_host(
+    client: AsyncClient,
+    store: FakeStorage,
+    monkeypatch: pytest.MonkeyPatch,
+    host: _Host,
+    now: dict[str, Any],
+) -> None:
+    """The group can move after its host has answered the registration."""
+    job_id = await _settled_chat(client, store, monkeypatch)
+    host.registering = lambda: store.jobs[job_id]["thread_sandbox"].update(now)
+
+    refused = await _fork(client, job_id, "one")
+
+    assert refused.json()["detail"]["error"] == {
+        "type": "native_fork_failed",
+        "message": "The source session changed before Fork could start.",
+    }
+    assert host.requests == []
+
+
+async def test_a_host_that_refuses_the_group_counts_no_start(
+    client: AsyncClient, store: FakeStorage, monkeypatch: pytest.MonkeyPatch, host: _Host
+) -> None:
+    job_id = await _settled_chat(client, store, monkeypatch)
+    host.refusals["register"] = httpx.Response(503, json={"detail": "still starting"})
+
+    refused = await _fork(client, job_id, "one")
+
+    assert refused.json()["detail"]["error"]["type"] == "native_fork_failed"
+    assert store.workspace_start_fences == []
+    assert host.requests == []

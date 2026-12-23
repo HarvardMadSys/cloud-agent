@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 SHARED_SESSION_FORK_TIMEOUT_S = 180.0
 # A new member can install its selected plugins before opening the native CLI.
 SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S = 960.0
+#: How long a shared-sandbox request that names no timeout waits, such as a registration.
+SHARED_SANDBOX_TIMEOUT_S = 60.0
 #: How long a request waits for a host to run an environment's scripts.
 ENVIRONMENT_PREPARATION_TIMEOUT_S = 1050.0
 #: How long a Git read waits: the longest an administrator may let one run on the host, and a
@@ -312,7 +314,7 @@ class SandboxManagerClient:
         *,
         params: dict[str, Any] | None = None,
         json: dict[str, Any] | None = None,
-        timeout: float = 60,
+        timeout: float = SHARED_SANDBOX_TIMEOUT_S,
     ) -> dict[str, Any]:
         """Call the private shared-live supervisor for one membership."""
         path = f"/shared-sandboxes/{quote(thread_id, safe='')}"

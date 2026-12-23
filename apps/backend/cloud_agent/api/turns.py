@@ -80,6 +80,7 @@ if TYPE_CHECKING:
         ModelConnectionRepository,
         PendingMessageRepository,
         ResidencyRepository,
+        SandboxRepository,
         SessionForkRepository,
         SkillRepository,
         SourceControlRepository as SourceControlPort,
@@ -100,6 +101,7 @@ class _TurnsStorage(Protocol):
     model_connections: ModelConnectionRepository
     pending_messages: PendingMessageRepository
     residency: ResidencyRepository
+    sandbox: SandboxRepository
     session_fork: SessionForkRepository
     skills: SkillRepository
     source_control: SourceControlPort
