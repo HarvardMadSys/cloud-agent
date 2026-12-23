@@ -412,9 +412,11 @@ until the popover fits or the box is at the top of the page. In a window too
 short for that, as with a phone's keyboard up, the box goes on until the
 popover has what it needs, with the row of controls still in view. The box
 goes back once the popover has closed, and not while the pointer is still
-down, so what is pressed does not move before its click. The page's column is
-offset for this and not scrolled, so no scrollbar appears and the page keeps
-its place. With reduced motion the box moves at once
+down, so what is pressed does not move before its click. The command list may
+be open with another popover: the box then rises for the one that needs more.
+When the window changes size, the rise is worked out anew. The page's column
+is offset for this and not scrolled, so no scrollbar appears and the page
+keeps its place. With reduced motion the box moves at once
 ([`roomUnderBox.ts`](../../apps/frontend/src/components/features/agents/composer/roomUnderBox.ts)).
 
 On a task page the composer is at the bottom of the window and stays there. A

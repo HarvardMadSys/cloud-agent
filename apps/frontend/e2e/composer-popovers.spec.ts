@@ -357,6 +357,45 @@ test('in a short window the command list opens under New task’s box, with the 
   await expect.poll(() => box(composer)).toEqual(before);
 });
 
+test('the command list still fits the window after a popover opened over it has closed', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  const field = await newTask(page);
+  await field.fill('/');
+  const list = page.getByRole('listbox', { name: 'Commands' });
+  await expect(list).toBeVisible();
+  await page.getByRole('button', { name: 'Project: fixture/repository' }).click();
+  const projects = page.getByRole('dialog', { name: 'Project', exact: true });
+  await expect(projects).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(projects).toBeHidden();
+  // Longer than the box waits before it goes back.
+  await page.waitForTimeout(400);
+  await expect(list).toBeVisible();
+  await expectInWindow(page, list);
+});
+
+test('a popover that is open while the window turns is placed as if it had opened there', async ({
+  page,
+}) => {
+  const composer = messageBox(page);
+  const menu = page.getByRole('menu', { name: 'Add to message' });
+  const open = async (size: { width: number; height: number }) => {
+    await page.setViewportSize(size);
+    await newTask(page);
+    await page.getByRole('button', { name: 'Add to message' }).click();
+    await expect(menu).toBeVisible();
+  };
+  // The box rises further here than it does in the turned window.
+  await open({ width: 390, height: 520 });
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expectInWindow(page, menu);
+  const turned = await box(composer);
+  await open({ width: 844, height: 390 });
+  expect(turned).toEqual(await box(composer));
+});
+
 test('the box and the popover under it rise as one', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.setViewportSize({ width: 404, height: 560 });

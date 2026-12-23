@@ -25,14 +25,15 @@ interface Rise {
   /** How far the box, and the row its controls are in, are from the top of the pane. */
   boxOver: number;
   rowOver: number;
-  /** How far the box has risen for this popup already. */
+  /** How far the box has risen for this popup already, in this window. */
   risen: number;
 }
 
 /**
  * How far the box rises. Not at all where the popup has the least it needs. Else as far as shows
  * the popup whole with the box in view; and in a window too short for that, on until the popup has
- * its least, with the row of controls still in view. While the popup is open it never goes back.
+ * its least, with the row of controls still in view. While the popup is open and the window keeps
+ * its size, it never goes back.
  */
 export function riseFor({ free, wanted, least, boxOver, rowOver, risen }: Rise): number {
   const needed = Math.min(wanted, least);
@@ -42,16 +43,30 @@ export function riseFor({ free, wanted, least, boxOver, rowOver, risen }: Rise):
   return Math.max(risen, Math.ceil(rise), 0);
 }
 
+/** A popup that is open under the box. */
+interface Open {
+  /** How far the box rises for it. */
+  rise: number;
+  /** The window it was measured in: in another one, the rise is worked out anew. */
+  area: string;
+  moved: () => void;
+}
+
 /**
  * Raises New task's column while a popover of the box is open, where the popover would not fit
  * under the box, and lowers it afterwards. The column is offset, not scrolled, so no scrollbar
  * comes and the reader's place in the page is kept. It is not a transform, which would take the
  * window's place for what is fixed inside the column.
+ *
+ * Two may be open at once, such as the command list and the run settings. The box then rises for
+ * the one that needs more, and when that one closes it goes back to what the other needs.
  */
-function createRoom(parts: () => { pane?: HTMLElement | null; column: HTMLElement | null }) {
+export function createRoom(parts: () => { pane?: HTMLElement | null; column: HTMLElement | null }) {
   let at = 0;
   let target = 0;
-  let open: { popup: Element; moved: () => void } | null = null;
+  const open = new Map<Element, Open>();
+  /** The popup that is asking. It places itself once it has its answer. */
+  let asking: Element | null = null;
   let frame = 0;
   let timer = 0;
   let pressed = false;
@@ -62,9 +77,13 @@ function createRoom(parts: () => { pane?: HTMLElement | null; column: HTMLElemen
     at = offset;
     const { column } = parts();
     if (column) column.style.top = offset ? `${-offset}px` : '';
-    // In the same frame, so the popup and the box move as one.
-    open?.moved();
+    // In the same frame, so the popups and the box move as one.
+    open.forEach(({ moved }, popup) => {
+      if (popup !== asking) moved();
+    });
   };
+
+  const needed = () => Math.max(0, ...Array.from(open.values(), ({ rise }) => rise));
 
   const moveTo = (to: number) => {
     if (to === target && (frame || at === to)) return;
@@ -90,7 +109,7 @@ function createRoom(parts: () => { pane?: HTMLElement | null; column: HTMLElemen
   const lower = () => {
     timer = 0;
     afterPress = pressed;
-    if (!afterPress) moveTo(0);
+    if (!afterPress) moveTo(needed());
   };
   const wait = (ms: number) => {
     window.clearTimeout(timer);
@@ -101,34 +120,38 @@ function createRoom(parts: () => { pane?: HTMLElement | null; column: HTMLElemen
     raise({ popup, box, trigger, wanted, least, bottom, moved }: RoomAsked) {
       const { pane } = parts();
       if (!pane) return 0;
-      window.clearTimeout(timer);
-      timer = 0;
-      afterPress = false;
-      const risen = open?.popup === popup ? target : 0;
       const top = Math.max(pane.getBoundingClientRect().top, window.visualViewport?.offsetTop ?? 0);
       const rect = box.getBoundingClientRect();
       const over = (edge: number) => edge + at - top - GAP_OVER;
-      // The caller places the popup itself once this returns.
-      open = null;
-      moveTo(
-        riseFor({
-          free: bottom - rect.bottom - at,
-          wanted,
-          least,
-          boxOver: over(rect.top),
-          rowOver: over(trigger.getBoundingClientRect().top),
-          risen,
-        }),
-      );
-      open = { popup, moved };
+      const area = [top, bottom, pane.clientWidth].join();
+      const before = open.get(popup);
+      const rise = riseFor({
+        free: bottom - rect.bottom - at,
+        wanted,
+        least,
+        boxOver: over(rect.top),
+        rowOver: over(trigger.getBoundingClientRect().top),
+        risen: before?.area === area ? before.rise : 0,
+      });
+      open.set(popup, { rise, area, moved });
+      // One that was open already does not lower the box while another that closed still fades.
+      const held = before && (timer || afterPress) && needed() < target;
+      if (!held) {
+        window.clearTimeout(timer);
+        timer = 0;
+        afterPress = false;
+        const outer = asking;
+        asking = popup;
+        moveTo(needed());
+        asking = outer;
+      }
       return target - at;
     },
     release(popup) {
-      if (open?.popup !== popup) return;
-      open = null;
+      if (!open.delete(popup)) return;
       // Once the popup has faded, so that the box does not pass under it. Not under a press: what
       // is pressed would move before its click.
-      if (target || at) wait(UI_DURATION_EXIT_MS);
+      if (needed() < Math.max(target, at)) wait(UI_DURATION_EXIT_MS);
     },
   };
 
@@ -143,10 +166,13 @@ function createRoom(parts: () => { pane?: HTMLElement | null; column: HTMLElemen
     window.addEventListener('pointerdown', press, true);
     window.addEventListener('pointerup', lift, true);
     window.addEventListener('pointercancel', lift, true);
+    // Its menu may take the press and never say that it is over.
+    window.addEventListener('contextmenu', lift, true);
     return () => {
       window.removeEventListener('pointerdown', press, true);
       window.removeEventListener('pointerup', lift, true);
       window.removeEventListener('pointercancel', lift, true);
+      window.removeEventListener('contextmenu', lift, true);
       cancelAnimationFrame(frame);
       frame = 0;
       window.clearTimeout(timer);

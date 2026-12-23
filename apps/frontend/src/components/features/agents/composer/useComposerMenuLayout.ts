@@ -56,8 +56,8 @@ export function useComposerMenuLayout(open: boolean, panel: RefObject<HTMLDivEle
         }
       }
       const wanted = wantedHeight(list);
-      // The list is in the box and moves with it. The box is its own row of controls here: the
-      // line being typed stays in view.
+      // The list is in the box and moves with it; only its height follows. The box is its own row
+      // of controls here: the line being typed stays in view.
       const toRise =
         room?.raise({
           popup: list!,
@@ -66,19 +66,19 @@ export function useComposerMenuLayout(open: boolean, panel: RefObject<HTMLDivEle
           wanted,
           least: USABLE_HEIGHT,
           bottom: bottom - 8,
-          moved: () => {},
+          moved: update,
         }) ?? 0;
       const bounds = anchor!.getBoundingClientRect();
-      setStyle(
-        composerMenuStyle({
-          top,
-          bottom,
-          anchorTop: bounds.top - toRise,
-          anchorBottom: bounds.bottom - toRise,
-          wanted,
-          under: Boolean(room),
-        }),
-      );
+      const next = composerMenuStyle({
+        top,
+        bottom,
+        anchorTop: bounds.top - toRise,
+        anchorBottom: bounds.bottom - toRise,
+        wanted,
+        under: Boolean(room),
+      });
+      // The same in every frame of a rise, which then draws nothing again.
+      setStyle((now) => (now?.maxHeight === next.maxHeight && now?.top === next.top ? now : next));
     }
     update();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
