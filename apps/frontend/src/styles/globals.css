@@ -1331,7 +1331,6 @@
     order: -1;
   }
 
-  .agent-conversation-changes-size,
   .agent-conversation-slot[data-on-composer],
   .agent-conversation-changes-slot[data-shown='false'] {
     display: none;

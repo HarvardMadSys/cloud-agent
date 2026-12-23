@@ -176,6 +176,34 @@ for (const width of [1680, 1084, 884, 404]) {
   });
 }
 
+// Room kept for a longer count once stood as a gap between Activity and Changes.
+test('Activity, Changes and the workspace stand one gap apart at any count, and 99 files move nothing', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1084, height: 685 });
+  const controls = [todosToggle(page), activity(page), changes(page), workspace(page)];
+  const laidOut = async (count: number) => {
+    const files = Array.from({ length: count }, (_, n) => ({ code: 'M', path: `src/${n}.ts` }));
+    await run(request, files, true);
+    await page.goto('/source');
+    await expect(changes(page)).toHaveText(`Changes${count}`);
+    await expect(todosToggle(page)).toHaveText('0/2');
+    const boxes = await Promise.all(controls.map(box));
+    for (const [index, { x }] of boxes.slice(1).entries()) {
+      expect(x - boxes[index].x - boxes[index].width, `gap ${index} at ${count}`).toBeCloseTo(4, 0);
+    }
+    return boxes.map(({ x, width }) => [Math.round(x), Math.round(width)]);
+  };
+  const none = await laidOut(0);
+  expect(await laidOut(8)).toEqual(none);
+  expect(await laidOut(99)).toEqual(none);
+  // A third digit widens Changes to its left only.
+  const hundreds = await laidOut(347);
+  expect(hundreds.at(-1)).toEqual(none.at(-1));
+  expect(hundreds[2][1]).toBeGreaterThan(none[2][1]);
+});
+
 // At 700px its toggle leads the header's row; a phone's header leaves it to the message box.
 for (const width of [700, 404]) {
   test(`at ${width}px the first to-do of a run moves no control of the header`, async ({
@@ -346,11 +374,11 @@ async function listAt(page: Page, width: string) {
 }
 
 // The header has two rows in a 1084px window, one in a 2000px one beside the list at its widest,
-// and one in a 1745px one, where it is 4px wider than 74rem.
+// and one in a 1729px one, where it is 4px wider than 73rem.
 for (const { width, list, rows } of [
   { width: 1084, list: null, rows: 'two' },
   { width: 2000, list: '520', rows: 'one' },
-  { width: 1745, list: '520', rows: 'one' },
+  { width: 1729, list: '520', rows: 'one' },
 ]) {
   test(`in a ${width}px window the header keeps ${rows} ${rows === 'one' ? 'row' : 'rows'} as the task list closes and opens`, async ({
     page,
