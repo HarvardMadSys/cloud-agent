@@ -160,7 +160,7 @@ def workspace_error_detail(exc: Exception) -> str | None:
 
 def _log_hidden_cause(request: str, exc: Exception, redactor: SecretRedactor) -> None:
     logger.warning(
-        "%s request failed: %s: %s",
+        "%s request failed: %s: %r",
         request,
         type(exc).__name__,
         redactor.head(str(exc), _LOGGED_REASON_CHARS),

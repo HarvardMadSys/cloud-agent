@@ -194,6 +194,7 @@ ROUTES = (
         {"runtime_id": "claude-code", "slot_id": 0},
         "new_sign_in",
         _SANDBOX_VALUE,
+        hidden_as=TERMINAL_UNAVAILABLE,
     ),
     Route("POST", f"{_MEMBER}/native-memories", _LEASE, "native_memories", _SANDBOX_VALUE),
     Route("POST", f"{_MEMBER}/abandon", _LEASE, "abandon", _ONLY_SANDBOX),

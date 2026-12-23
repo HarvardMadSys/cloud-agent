@@ -16,6 +16,7 @@ from cloud_agent_host.manager_api.context import (
     shared_spec,
     supervised,
     supervisor_error,
+    terminal_error_detail,
     workspace_error_detail,
 )
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
@@ -281,7 +282,7 @@ class SharedSessionRoutes:
         The answer carries the owner's credential, for the control plane alone.
         """
         owner = self._context.require_shared_supervisor()
-        with supervised(SandboxError, ValueError):
+        with supervised(SandboxError, ValueError, safe_detail=terminal_error_detail):
             copy = await self._context.endpoint_calls.run(
                 owner.new_sign_in,
                 thread_id,
