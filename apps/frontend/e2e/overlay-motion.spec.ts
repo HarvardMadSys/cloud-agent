@@ -105,6 +105,8 @@ test('a closing dialog fades where it stands: its scrim keeps the whole window',
   await expect(dialog).toBeVisible();
   await settled(page.locator('body'));
 
+  // Slow enough that a busy machine draws more than a frame or two of the exit.
+  await playbackRate(page, 0.1);
   // Read at each frame of the exit, from inside the page: the copy lasts
   // less time than a round trip from the test.
   const frames = page.evaluate(

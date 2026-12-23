@@ -954,11 +954,11 @@ jobs:
   # Markdown, the ESLint ratchets or the OpenAPI snapshot (`changes`), which
   # neither the builds nor the browser tests read.
   #
-  # Two VMs, each with half of the browser suite (Playwright's --shard) and one
-  # of the two build checks, because this job finished last in most web pull
-  # requests.
+  # Four runners, each with a quarter of the browser suite (Playwright's
+  # --shard), because this job finished last in most web pull requests. The first
+  # two each run one of the two build checks as well.
   web-build:
-    name: Web builds (${{ matrix.shard }}/2)
+    name: Web builds (${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.web == 'true' && needs.changes.outputs.web_build != 'false'
     runs-on: ${{ fromJSON(needs.changes.outputs.general) }}
@@ -966,9 +966,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     env:
-      SHARD: ${{ matrix.shard }}/2
+      SHARD: ${{ matrix.shard }}/4
       # `next build` lints the app and checks its types before it compiles
       # it. `check` runs both on every event, its type check over the route
       # types the build would check as well (`npm run type-check`), so the
@@ -1029,15 +1029,15 @@ jobs:
         working-directory: ./apps/frontend
         run: node scripts/check-runtime-site-config.mjs
 
-      # Shard 2 tests the root build the runtime check leaves. Shard 1 builds its
-      # own (BUILD), with the same environment, while the browser downloads.
+      # Shard 2 tests the root build the runtime check leaves. The others build
+      # their own (BUILD), with the same environment, while the browser downloads.
       - name: Install the browser
         id: browser-install
         continue-on-error: true
         working-directory: ./apps/frontend
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
-          BUILD: ${{ matrix.shard == 1 }}
+          BUILD: ${{ matrix.shard != 2 }}
         run: |
           set -euo pipefail
           build=""
