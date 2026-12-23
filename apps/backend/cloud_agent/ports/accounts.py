@@ -947,7 +947,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
     async def purge_login_events(
         self, *, older_than_days: int | None = None, account_id: str | None = None
     ) -> int:
-        """Delete sign-in events by age or for one account; how many were deleted."""
+        """Delete sign-in events by age or for one account; how many were deleted.
+
+        For an account, also those recorded under one of its identifiers alone.
+        """
         ...
 
     async def list_signup_domains(self) -> list[SignupDomain]:
