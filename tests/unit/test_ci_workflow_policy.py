@@ -407,6 +407,14 @@ def test_every_ci_job_stops_within_an_hour() -> None:
         assert isinstance(limit, int) and 0 < limit <= 60, (name, limit)
 
 
+def test_every_release_job_has_a_time_limit() -> None:
+    """A hung build would otherwise hold its VM, and the release, for six hours."""
+    for workflow in ("publish.yml", "sync-main.yml"):
+        jobs = yaml.safe_load(WORKFLOW.with_name(workflow).read_text())["jobs"]
+        for name, job in jobs.items():
+            assert isinstance(job.get("timeout-minutes"), int), (workflow, name)
+
+
 def test_the_release_waits_for_a_queued_ci_run_and_the_one_ahead_of_it() -> None:
     """A push's CI run can wait for the whole run ahead of it, then take its own.
 
