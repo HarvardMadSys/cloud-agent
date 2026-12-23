@@ -482,7 +482,7 @@ async def test_replacing_a_threads_bindings_is_wholesale(mcp_store: Storage) -> 
             "authorization_epoch": connection["authorization_epoch"],
             "capability_revision": connection["capability_revision"],
             "policy_revision": 1,
-            "rules": {"get_issue": {"policy": "allow", "fingerprint": "abc"}},
+            "rules": {"get_issue": {"policy": "allow"}},
             "resource_rules": {"docs": "confirm"},
             "prompt_rules": {},
         }
@@ -494,7 +494,7 @@ async def test_replacing_a_threads_bindings_is_wholesale(mcp_store: Storage) -> 
     listed = await mcp_store.mcp.list_mcp_bindings(thread_id=str(job["thread_id"]))
     assert [row["alias"] for row in listed] == ["deepwiki", "github"]
     by_alias = {row["alias"]: row for row in listed}
-    assert by_alias["github"]["rules"]["get_issue"] == {"policy": "allow", "fingerprint": "abc"}
+    assert by_alias["github"]["rules"]["get_issue"] == {"policy": "allow"}
     assert by_alias["github"]["resource_rules"] == {"docs": "confirm"}
     # The join carries display data, so a page needs no second query.
     assert by_alias["deepwiki"]["label"] == "DeepWiki"
@@ -525,7 +525,7 @@ async def test_replacing_permissions_moves_their_revision(mcp_store: Storage, ch
         "authorization_epoch": connection["authorization_epoch"],
         "capability_revision": connection["capability_revision"],
         "policy_revision": 1,
-        "rules": {"get_issue": {"policy": "confirm", "fingerprint": "abc"}},
+        "rules": {"get_issue": {"policy": "confirm"}},
         "resource_rules": {"docs": "allow"},
         "prompt_rules": {},
     }
@@ -534,7 +534,7 @@ async def test_replacing_permissions_moves_their_revision(mcp_store: Storage, ch
     if change == "remove":
         await mcp_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=[])
     else:
-        selection["rules"] = {"get_issue": {"policy": "deny", "fingerprint": "abc"}}
+        selection["rules"] = {"get_issue": {"policy": "deny"}}
     await mcp_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=[selection])
     changed = (await mcp_store.mcp.list_mcp_bindings(thread_id=thread_id))[0]
     assert changed["policy_revision"] > original["policy_revision"]

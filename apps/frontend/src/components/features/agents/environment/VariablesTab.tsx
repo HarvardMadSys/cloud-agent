@@ -12,13 +12,8 @@ import { kindOptions, VariableEditor } from './VariableEditor';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { Callout } from '@/components/ui/Callout';
 
-/** A variable a .env import would add or replace. */
-export type ImportPreview = {
-  name: string;
-  operation: string;
-  secret: boolean;
-  secret_allowed: boolean;
-};
+/** The variables a .env import would add or replace, and the versions it was compared with. */
+export type ImportPreview = Awaited<ReturnType<typeof previewEnvironmentImport>>;
 
 export function VariablesTab({
   value,
@@ -53,8 +48,8 @@ export function VariablesTab({
   setImporting: (importing: boolean) => void;
   dotenv: string;
   setDotenv: (dotenv: string) => void;
-  preview: ImportPreview[] | null;
-  setPreview: (preview: ImportPreview[] | null) => void;
+  preview: ImportPreview | null;
+  setPreview: (preview: ImportPreview | null) => void;
   save: () => Promise<EnvironmentConfig>;
   ensureSaved: () => Promise<EnvironmentConfig>;
   adopt: (next: EnvironmentConfig) => void;
@@ -107,7 +102,7 @@ export function VariablesTab({
             ) : null}
             {preview ? (
               <ul className="divide-y divide-border rounded-md border border-border text-sm">
-                {preview.map((v) => (
+                {preview.variables.map((v) => (
                   <li key={v.name} className="flex flex-wrap items-center gap-2 px-3 py-2">
                     <code className="min-w-0 flex-1 truncate">{v.name}</code>
                     <span className="text-xs text-secondary">
@@ -120,11 +115,12 @@ export function VariablesTab({
                       className="ui-input"
                       value={v.secret ? 'secret' : 'ordinary'}
                       onValueChange={(next) =>
-                        setPreview(
-                          preview.map((item) =>
+                        setPreview({
+                          ...preview,
+                          variables: preview.variables.map((item) =>
                             item.name === v.name ? { ...item, secret: next === 'secret' } : item,
                           ),
-                        )
+                        })
                       }
                       options={kindOptions(t)}
                     />
@@ -147,13 +143,11 @@ export function VariablesTab({
                   void perform(async () => {
                     const current = global || value.id ? value : await save();
                     setPreview(
-                      (
-                        await previewEnvironmentImport(
-                          global ? null : current.id,
-                          current.revision,
-                          dotenv,
-                        )
-                      ).variables,
+                      await previewEnvironmentImport(
+                        global ? null : current.id,
+                        current.revision,
+                        dotenv,
+                      ),
                     );
                   })
                 }
@@ -163,19 +157,22 @@ export function VariablesTab({
               {preview ? (
                 <button
                   type="button"
-                  disabled={preview.some((item) => item.secret && !item.secret_allowed)}
+                  disabled={preview.variables.some((item) => item.secret && !item.secret_allowed)}
                   aria-disabled={busy}
                   className="ui-button ui-button-primary ui-button-held"
                   onClick={() =>
                     void perform(async () => {
                       const current = await ensureSaved();
+                      // The version previewed, which may be newer than the one this editor opened
+                      // with, or the one just saved.
+                      const revision = Math.max(current.revision, preview.revision);
                       adopt(
                         await importEnvironmentVariables(
                           global ? null : current.id,
-                          current.revision,
-                          global ? current.revision : globals.revision,
+                          revision,
+                          global ? revision : preview.global_revision,
                           dotenv,
-                          preview.filter((item) => !item.secret).map((item) => item.name),
+                          preview.variables.filter((v) => !v.secret).map((v) => v.name),
                         ),
                       );
                       setDotenv('');
@@ -185,7 +182,7 @@ export function VariablesTab({
                     })
                   }
                 >
-                  {variableCount(t, preview.length, 'import')}
+                  {variableCount(t, preview.variables.length, 'import')}
                 </button>
               ) : null}
             </div>

@@ -76,6 +76,8 @@ export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
   'teams.error.invitationClosed': '这个邀请已经被使用。',
   'teams.error.invitationLimit': '这个团队未使用的邀请链接太多。请先撤销一个再创建。',
   'teams.error.invitationUnavailable': '这个邀请链接已经失效。请联系 Owner 或管理员获取新链接。',
+  'teams.error.nameCharacters':
+    '名称中含有不可见字符或控制文字方向的字符。请删除它，或重新输入名称。',
   'teams.error.noLongerMember':
     '你已经不是这个团队的成员了。请联系 Owner 或管理员获取新的邀请链接。',
   'teams.error.notFound': '这个团队或成员已不存在，或你已不在团队中。',

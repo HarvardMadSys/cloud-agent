@@ -317,14 +317,9 @@ class TestAuthorization:
     """Who may call what, and when the answer is "ask the owner"."""
 
     def _binding(self, connection: McpConnection, **overrides: object) -> ThreadBinding:
-        capability = _capability()
         rules = overrides.pop(
             "rules",
-            {
-                "search": ToolRule(
-                    name="search", policy=ToolPolicy.ALLOW, fingerprint=capability.fingerprint()
-                )
-            },
+            {"search": ToolRule(name="search", policy=ToolPolicy.ALLOW)},
         )
         base: dict[str, object] = {
             "thread_id": "t1",

@@ -286,6 +286,15 @@ describe('TeamsSettingsView', () => {
     expect(second[1]).not.toBe(first[1]);
   });
 
+  it('says that a refused team name has an invisible character', async () => {
+    vi.mocked(createTeam).mockRejectedValue(new APIError('invalid_name_characters', 'No', 422));
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'New team' }));
+    fireEvent.change(screen.getAllByLabelText('Team name')[0], { target: { value: 'a\u200bb' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create team' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/invisible or text-direction/);
+  });
+
   it('gives admins daily management but no ownership or role controls', async () => {
     vi.mocked(listTeams).mockResolvedValue([{ ...owned, role: 'admin' }]);
     vi.mocked(listMembers).mockResolvedValue([

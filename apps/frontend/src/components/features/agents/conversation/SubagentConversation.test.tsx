@@ -117,4 +117,21 @@ describe('SubagentConversation', () => {
     expect(screen.getByRole('button', { name: '1 step' })).toBeVisible();
     expect(screen.queryByRole('timer')).toBeNull();
   });
+
+  it('shows how long a background subagent took, not its launch', () => {
+    const background = {
+      ...agent,
+      reply: { state: 'background' as const },
+      sourceEvent: { ...agent.sourceEvent, durationMs: 237 },
+    };
+    const view = (shown: typeof background) => (
+      <SubagentConversation agent={shown} events={[]} jobId="ajob_1" onBack={() => {}} />
+    );
+    const { rerender } = render(view(background));
+    expect(screen.queryByText('237ms')).toBeNull();
+    rerender(
+      view({ ...background, sourceEvent: { ...background.sourceEvent, backgroundMs: 76_000 } }),
+    );
+    expect(screen.getByText('1m 16s')).toBeInTheDocument();
+  });
 });

@@ -1766,8 +1766,7 @@ class TestBindings:
             "discovered_at": datetime.now(UTC),
         }
 
-    def test_a_selection_is_stored_with_its_fingerprints(self) -> None:
-        """The rule records what it was approved against, not just its name."""
+    def test_a_selection_is_stored(self) -> None:
         store = FakeStore()
         connection_id = _seed(store)
         self._with_capabilities(store, connection_id)
@@ -1788,8 +1787,7 @@ class TestBindings:
         assert response.status_code == 200
         stored = store.bindings["thread-1"][0]
         assert stored["alias"] == "docs"
-        assert stored["rules"]["search"]["policy"] == "allow"
-        assert stored["rules"]["search"]["fingerprint"]
+        assert stored["rules"] == {"search": {"policy": "allow"}}
 
     def test_a_rule_for_a_tool_the_server_does_not_offer_is_refused(self) -> None:
         """Storing it would grant nothing now and something odd after discovery."""

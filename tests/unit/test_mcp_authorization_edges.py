@@ -102,7 +102,6 @@ class TestRefusals:
         )
         assert decision.code == "allowed"
         assert decision.allowed
-        assert decision.allowed and not decision.refused
 
 
 class TestWhatIsVisible:
@@ -132,40 +131,9 @@ class TestWhatIsVisible:
         decision = _decide(connection, binding, capability=_capability("delete"))
         assert decision.allowed
 
-    async def test_a_capability_approved_against_another_schema_stays_visible(self) -> None:
-        """A rule saved against another description still offers the tool."""
-        connection = _connection()
-        changed = _capability("search", "Now also deletes things")
-        binding = _binding(
-            connection,
-            rules={
-                "search": ToolRule(
-                    name="search",
-                    policy=ToolPolicy.ALLOW,
-                    fingerprint=_capability("search").fingerprint(),
-                )
-            },
-        )
-        visible = authorization.visible_capabilities(binding, (changed,), CapabilityKind.TOOL)
-        assert [capability.name for capability in visible] == ["search"]
-
 
 class TestSelecting:
     """Turning a session's choices into a binding."""
-
-    async def test_fingerprints_are_stamped_from_the_snapshot_they_were_chosen_from(self) -> None:
-        """So a later schema change is detected rather than diffed by nobody."""
-        connection = _connection()
-        capability = _capability("search")
-        binding = authorization.binding_from_selection(
-            thread_id="t1",
-            connection=connection,
-            alias="docs",
-            rules={"search": ToolPolicy.ALLOW},
-            capabilities=(capability,),
-        )
-        assert binding.rules["search"].fingerprint == capability.fingerprint()
-        assert binding.enabled
 
     async def test_choosing_nothing_produces_a_disabled_binding(self) -> None:
         """ "I chose nothing" and "I chose everything, which is nothing" differ."""
@@ -218,7 +186,7 @@ def test_a_stale_binding_never_prompts_for_an_out_of_scope_capability(kind, scop
         kind=kind,
         capability=None if scope == "unknown" else Capability(kind=kind, name="search"),
     )
-    assert decision.refused
+    assert not decision.allowed
     assert decision.code == (
         "capability_unknown" if scope == "unknown" else "capability_not_enabled"
     )

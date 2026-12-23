@@ -171,7 +171,6 @@ async def _save_thread_bindings(
             rules=rules,
             resources={name: _parse_policy(value) for name, value in item.resources.items()},
             prompts={name: _parse_policy(value) for name, value in item.prompts.items()},
-            capabilities=tuple(capabilities),
         )
         prepared.append(
             binding_row(
