@@ -430,8 +430,10 @@ class PostgresConversationQueries(ConversationQueries):
                        ) AS active_count,
                        MAX(GREATEST(t.updated_at, j.updated_at)) AS last_activity_at,
                        MAX(t.pinned_at) AS pinned_at,
-                       bit_xor(('x' || md5(ROW(j.id, j.revision, t.id, t.revision)::text))::bit(128))::text AS refresh_token,
-                       bit_xor(('x' || md5(ROW(j.id, t.id)::text))::bit(128))::text AS membership_token
+                       (bit_xor(hash_record_extended(ROW(j.id, j.revision, t.id, t.revision), 0))::bit(64)
+                           || bit_xor(hash_record_extended(ROW(j.id, j.revision, t.id, t.revision), 1))::bit(64))::text AS refresh_token,
+                       (bit_xor(hash_record_extended(ROW(j.id, t.id), 0))::bit(64)
+                           || bit_xor(hash_record_extended(ROW(j.id, t.id), 1))::bit(64))::text AS membership_token
                 FROM agent_jobs j
                 JOIN agent_threads t ON t.id = j.thread_id AND t.user_id = $1
                 WHERE j.user_id = $1
@@ -470,7 +472,7 @@ class PostgresConversationQueries(ConversationQueries):
             await conn.execute(CUSTOM_PLANS_SQL)
             projects = (
                 await conn.fetch(
-                    session_query()
+                    session_query(archived=archived)
                     + "SELECT repo, COUNT(*) AS count FROM matched GROUP BY repo ORDER BY repo",
                     user_id,
                     archived,
@@ -481,7 +483,7 @@ class PostgresConversationQueries(ConversationQueries):
                 else None
             )
             rows = await conn.fetch(
-                session_query(filter_repo=True)
+                session_query(archived=archived, filter_repo=True)
                 + f"""
                 SELECT t.*, NOT {SESSION_FORKING_SQL} AS can_delete
                 FROM matched t

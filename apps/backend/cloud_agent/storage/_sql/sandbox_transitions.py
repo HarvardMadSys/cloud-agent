@@ -646,7 +646,7 @@ RELEASE_CLAIM_MEMBERS_SQL = f"""
                     END,
                     updated_at = NOW()
                 FROM agent_sandboxes g
-                WHERE m.active_attempt_id = $1 AND g.id = m.sandbox_id
+                WHERE m.thread_id = $2 AND m.active_attempt_id = $1 AND g.id = m.sandbox_id
                   AND g.restore_attempt_id IS DISTINCT FROM $1
                 """
 
