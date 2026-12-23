@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getAgentJobGitMetadata, type AgentGitWorkspaceMetadataApi } from '@/lib/api/agents';
 import { reconnectDelay } from '@/lib/api/reconnect';
 import { pollWhileVisible } from '@/lib/visiblePolling';
+import { isActiveJobState } from '../conversationJob';
 import { mayPass } from '../readFailures';
 import { nextWorkspaceRead, onWorkspaceGitNews } from './workspaceGitNews';
 
@@ -23,6 +24,8 @@ export interface TurnGitRead {
   full?: boolean;
   /** The number of the read (`nextWorkspaceRead`); a status the page mounted with has none. */
   read?: number;
+  /** The turn was live when the read began, so its workspace may not have been made yet. */
+  live?: boolean;
 }
 
 /**
@@ -50,10 +53,9 @@ function sameRevision(earlier: TurnGitRead, next: TurnGitRead): boolean {
  * status names both ends of a rename, which the panel shows as one file.
  */
 function alreadyRead(earlier: TurnGitRead, next: TurnGitRead): boolean {
-  if (!earlier.full || !earlier.value || !next.value) return false;
+  if (!earlier.full || !earlier.value?.available || !next.value?.available) return false;
   if (!next.full) return sameRevision(earlier, next);
   return (
-    earlier.value.available === next.value.available &&
     earlier.value.revision === next.value.revision &&
     earlier.value.change_count === next.value.change_count
   );
@@ -71,6 +73,15 @@ function newest(earlier: TurnGitRead | undefined, next: TurnGitRead, state: stri
   return read === held ? earlier : next;
 }
 
+/**
+ * What the page may say of `read` while its turn is in `state`. That a live turn had no workspace
+ * says nothing once the turn has ended, so the page waits for the next answer.
+ */
+function shown(read: TurnGitRead, state: string | undefined) {
+  const outdated = read.live && read.value?.available === false && !isActiveJobState(state);
+  return outdated ? undefined : read.value;
+}
+
 /** The failed status reads of a task since one was answered. */
 interface Failures {
   threadId: string | undefined;
@@ -80,15 +91,16 @@ interface Failures {
 /**
  * Read the status of `jobId`'s workspace, again after a pause while it fails, then once each time
  * the window has focus again. `settle` gets the answer with the number of its read. A failure has
- * the number of the first read, so that it takes away no count that the panel has made since.
+ * the number `since`, taken before the first read, so that it takes away no count that the panel
+ * has made since.
  */
 function readStatus(
   jobId: string,
+  since: number,
   failures: Failures,
   settle: (value: AgentGitWorkspaceMetadataApi | null, read: number) => void,
 ): () => void {
   let ended = false;
-  let first: number | undefined;
   let retry: ReturnType<typeof pollWhileVisible> | undefined;
   const readNow = () => {
     if (retry) retry.now();
@@ -102,7 +114,6 @@ function readStatus(
   /** The pause before the next read, or null to wait for the window's focus. */
   const readOnce = async (): Promise<number | null> => {
     const read = nextWorkspaceRead();
-    first ??= read;
     try {
       const value = await getAgentJobGitMetadata(jobId);
       if (ended) return null;
@@ -112,7 +123,7 @@ function readStatus(
       return null;
     } catch (cause) {
       if (ended) return null;
-      settle(null, first);
+      settle(null, since);
       if (!mayPass(cause)) {
         end();
         return null;
@@ -162,8 +173,10 @@ export function useTurnGitMetadata({
     // A reload during an outage goes on with the retries that are left.
     if (failures.current.threadId !== threadId) failures.current = { threadId, count: 0 };
     const take = (next: TurnGitRead) => setRead((earlier) => newest(earlier, next, state));
-    const stopReading = readStatus(jobId, failures.current, (value, number) =>
-      take({ jobId, threadId, value, read: number }),
+    const live = isActiveJobState(state);
+    const since = nextWorkspaceRead();
+    const stopReading = readStatus(jobId, since, failures.current, (value, number) =>
+      take({ jobId, threadId, value, read: number, live }),
     );
     const stopListening = onWorkspaceGitNews((news) => {
       if (news.threadId !== threadId) return;
@@ -172,12 +185,14 @@ export function useTurnGitMetadata({
         return;
       }
       const { jobId: readBy, status, read: number } = news.found;
-      take({ jobId: readBy, threadId, value: status, full: true, read: number });
+      // One that began before the turn's state changed may be of the live turn.
+      const early = live || number < since;
+      take({ jobId: readBy, threadId, value: status, full: true, read: number, live: early });
     });
     return () => {
       stopListening();
       stopReading();
     };
   }, [active, jobId, state, threadId, tick, touches]);
-  return read?.threadId === threadId ? read?.value : undefined;
+  return read && read.threadId === threadId ? shown(read, state) : undefined;
 }

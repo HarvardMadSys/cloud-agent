@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getAgentJobGit,
   getAgentJobGitMetadata,
+  streamAgentJob,
   type AgentGitWorkspaceApi,
   type AgentGitWorkspaceMetadataApi,
 } from '@/lib/api/agents';
@@ -15,7 +16,7 @@ import { deferred } from '@/test/deferred';
 import { setPageHidden } from '@/test/pageVisibility';
 import { GitPanel } from './job-detail/GitPanel';
 import { useAgentJob } from './useAgentJob';
-import { shownChangeCount } from './workspace/changeCount';
+import { shownChangeCount, type ShownChangeCount } from './workspace/changeCount';
 import { workspaceMayHaveChanged } from './workspace/workspaceGitNews';
 import { clearWorkspaceGitCache } from './workspace/workspaceGitCache';
 
@@ -28,6 +29,8 @@ const ENDED = liveTurn({
 });
 const JOB = ENDED.id;
 const DEPLOYING = new APIError('workspace_unavailable', 'The host is not reachable.', 503);
+
+const NONE: AgentGitWorkspaceMetadataApi = { available: false, branch: '', changes: [] };
 
 const added = (path: string) =>
   `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+one`;
@@ -178,7 +181,6 @@ describe('what the Git panel reads', () => {
 });
 
 describe('an answer that comes late', () => {
-  const NONE: AgentGitWorkspaceMetadataApi = { available: false, branch: '', changes: [] };
   const mayHaveChanged = async () => {
     act(() => workspaceMayHaveChanged(ENDED.thread_id!));
     await settle();
@@ -384,6 +386,56 @@ describe('a status read that failed', () => {
     unmount();
     await settle(3_600_000);
     expect(getAgentJobGitMetadata).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the end of a turn whose status was read before it had a workspace', () => {
+  const COUNTING = 'jobPage.countingChanges';
+  const NOT_YET = 'jobPage.changesNotCounted';
+
+  /** Open the running turn, end it, and return every count drawn, in order. */
+  async function endTurn(answer: () => Promise<AgentGitWorkspaceMetadataApi>) {
+    const running = liveTurn({ repo: 'owner/repo' });
+    serveTurn(running);
+    vi.mocked(streamAgentJob).mockClear();
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(NONE);
+    const drawn: ShownChangeCount[] = [];
+    renderHook(() => {
+      const { job } = useAgentJob(running.id);
+      if (!job) return;
+      const count = shownChangeCount(job);
+      if (drawn.at(-1) !== count) drawn.push(count);
+    });
+    await settle();
+    expect(drawn).toEqual([COUNTING, NOT_YET]);
+
+    vi.mocked(getAgentJobGitMetadata).mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return answer();
+    });
+    serveTurn({ ...ENDED, revision: 2 });
+    const stream = vi.mocked(streamAgentJob).mock.calls[0][1];
+    act(() => stream.onFinished?.({ state: 'succeeded', published_pr_url: null }));
+    await settle(100);
+    // The row says that the turn has ended, and no status has answered since.
+    expect(drawn).toEqual([COUNTING, NOT_YET, COUNTING]);
+    await settle(200);
+    return drawn;
+  }
+
+  it('leaves the dash until the status answers again', async () => {
+    const drawn = await endTurn(async () => status('r1', 'bg.txt', 'extra.txt'));
+    expect(drawn).toEqual([COUNTING, NOT_YET, COUNTING, 2]);
+  });
+
+  it('leaves the dash when that read fails', async () => {
+    const drawn = await endTurn(async () => Promise.reject(DEPLOYING));
+    expect(drawn).toEqual([COUNTING, NOT_YET, COUNTING, 'jobPage.changesUncounted']);
+  });
+
+  it('counts none once the ended turn’s own read finds no workspace', async () => {
+    const drawn = await endTurn(async () => NONE);
+    expect(drawn).toEqual([COUNTING, NOT_YET, COUNTING, 0]);
   });
 });
 
