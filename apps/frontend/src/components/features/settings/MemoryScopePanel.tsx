@@ -37,12 +37,14 @@ const PROBLEMS = {
   conflict: 'settings.memory.conflict',
   invalid: 'settings.memory.invalid',
   full: 'settings.memory.full',
+  exists: 'settings.memory.exists',
 } as const;
 type Problem = keyof typeof PROBLEMS;
 
 function problemOf(cause: unknown): Problem {
   if (cause instanceof APIError) {
     if (cause.code === 'memory_scope_full') return 'full';
+    if (cause.code === 'memory_exists') return 'exists';
     if (cause.statusCode === 409) return 'conflict';
     if (cause.statusCode === 400 || cause.statusCode === 422) return 'invalid';
   }

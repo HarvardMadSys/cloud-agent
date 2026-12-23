@@ -100,6 +100,7 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.memory.conflict': '这条记忆已被修改，已为你刷新，请重试。',
   'settings.memory.invalid': '记忆需为一条不超过 240 字的长期规则，且不能包含凭据。',
   'settings.memory.full': '这个范围已有 30 条你写的记忆，请先删除一条。',
+  'settings.memory.exists': '这里已经保存了这条规则。',
   'settings.projectMemory.hint': '仅用于该项目，与用户记忆冲突时优先。',
   'settings.projectMemory.project': '项目',
   'settings.projectMemory.select': '选择项目',
