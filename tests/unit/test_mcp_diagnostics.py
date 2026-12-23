@@ -14,7 +14,12 @@ from tests.unit.test_mcp_refresh import forget_refreshes as forget_refreshes
 from cloud_agent.api import mcp_connections
 from cloud_agent.mcp import host, protocol, refresh
 from cloud_agent.mcp.models import CapabilitySnapshot
-from cloud_agent.mcp.refresh import GrantRefused, RefreshOutcome, RefreshRefused
+from cloud_agent.mcp.refresh import (
+    GrantRefused,
+    RefreshOutcome,
+    RefreshRefused,
+    RequestRefused,
+)
 from cloud_agent.mcp.registry import mcp_cipher
 from cloud_agent.mcp.transports import TransportError
 
@@ -351,8 +356,20 @@ async def test_a_test_renews_a_token_whose_end_was_never_announced(monkeypatch, 
         )
 
 
-@pytest.mark.parametrize("may_pass", [True, False])
-async def test_a_due_refresh_that_may_work_later_is_reported_and_not_stored(monkeypatch, may_pass):
+@pytest.mark.parametrize(
+    ("failure", "stored"),
+    [
+        (RefreshRefused("not renewed", uncertain=True), False),
+        (RequestRefused("not renewed"), False),
+        (GrantRefused("not renewed"), True),
+        # This deployment's own refusal, such as a credential it cannot read.
+        (RefreshRefused("not renewed"), True),
+    ],
+    ids=["may-pass", "request-refused", "grant-refused", "local"],
+)
+async def test_a_failed_refresh_is_stored_only_when_the_owner_has_to_mend_it(
+    monkeypatch, failure, stored
+):
     store = FakeStore()
     row = await store.create_mcp_connection(
         user_id="owner",
@@ -364,11 +381,11 @@ async def test_a_due_refresh_that_may_work_later_is_reported_and_not_stored(monk
     store.connections[row["id"]]["status"] = "active"
 
     async def fails(*args, **kwargs):
-        raise RefreshRefused("not renewed", uncertain=may_pass)
+        raise failure
 
     monkeypatch.setattr(mcp_connections, "ensure_fresh", fails)
     result = await mcp_connections.test_connection(
         connection_id=row["id"], user={"user_id": "owner"}, store=store
     )
     assert (result.ok, result.message) == (False, "not renewed")
-    assert store.connections[row["id"]]["status"] == ("active" if may_pass else "error")
+    assert store.connections[row["id"]]["status"] == ("error" if stored else "active")

@@ -1022,6 +1022,7 @@ class TestARefusedGrant:
         refusal = await self._refused(
             monkeypatch, store, status_code=400, text=f'{{"error": "{error}"}}'
         )
+        assert isinstance(refusal, refresh.RequestRefused)
         assert not refusal.uncertain
         assert store.row["status"] == "active"
         assert store.released == [1]
@@ -1134,14 +1135,24 @@ class TestATokenItsServerRefused:
         assert await refused() is not None
         assert [await refused() for _ in range(5)] == [None] * 5
         assert len(issuer.presented) == 1
-        # A credential stored since is another one,
-        store.row["credential_version"] += 1
+        # After a while the renewed token may have ended by itself.
+        refresh._refused_renewals[7] -= refresh.REFUSED_RENEWAL_SECONDS
         assert await refused() is not None
-        # and the renewed one may have ended by itself after a while.
-        version, renewed_at = refresh._refused_renewals[7]
-        refresh._refused_renewals[7] = (version, renewed_at - refresh.REFUSED_RENEWAL_SECONDS)
-        assert await refused() is not None
-        assert len(issuer.presented) == 3
+        assert len(issuer.presented) == 2
+
+    @pytest.mark.asyncio
+    async def test_two_processes_do_not_undo_each_others_limit(self, monkeypatch) -> None:
+        """Each one renews once, though it finds the other's token and not its own."""
+        issuer = RotatingIssuer(monkeypatch)
+        issuer.answer.set()
+        store = FakeStore(_row(expires_at=None))
+        memories: list[dict[int, float]] = [{}, {}]
+        for call in range(10):
+            monkeypatch.setattr(refresh, "_refused_renewals", memories[call % 2])
+            version = store.row["credential_version"]
+            await refresh.renew_refused(store, connection_id=7, credential_version=version)
+            store.row["expires_at"] = None  # This issuer never names an end.
+        assert len(issuer.presented) == 2
 
     @pytest.mark.asyncio
     async def test_a_refresh_that_fails_returns_no_refused_token(self, monkeypatch) -> None:

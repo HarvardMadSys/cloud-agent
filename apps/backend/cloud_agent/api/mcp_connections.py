@@ -50,7 +50,13 @@ from cloud_agent.mcp.models import (
     Transport,
 )
 from cloud_agent.mcp.package_pins import pin_import
-from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh, renew_refused, token_refused
+from cloud_agent.mcp.refresh import (
+    RefreshRefused,
+    RequestRefused,
+    ensure_fresh,
+    renew_refused,
+    token_refused,
+)
 from cloud_agent.mcp.registry import McpRegistryError, connection_from_row, resolve_connection
 
 logger = get_logger(__name__)
@@ -661,11 +667,12 @@ async def test_connection(
             raise _conflict("this connection changed during testing; reload and test again")
 
     async def not_renewed(exc: RefreshRefused) -> TestResult:
-        """Report a failed renewal, and store it unless a later one may succeed.
+        """Report a failed renewal, and store it when only the owner can mend the connection.
 
-        The relay does not use a connection stored as failed, so it would never try that one.
+        The relay does not use a connection stored as failed, so it would never try a renewal that
+        may succeed later, nor use a token that still serves.
         """
-        if not exc.may_pass:
+        if not (exc.may_pass or isinstance(exc, RequestRefused)):
             await record_status(ConnectionStatus.ERROR.value, exc.kind, str(exc))
         return TestResult(ok=False, error_kind=exc.kind, message=str(exc))
 

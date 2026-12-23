@@ -53,8 +53,8 @@ REFRESH_LEASE_SECONDS = 60.0
 #: The token exchange as a whole; ``httpx``'s timeout bounds each operation.
 REFRESH_EXCHANGE_SECONDS = REFRESH_LEASE_SECONDS - 10.0
 
-#: How long a token renewed because its server refused the last one is not renewed for the same
-#: reason. A server that refuses every token would otherwise have one renewed for every call.
+#: The least time between two renewals of one connection in this process because its server refused
+#: the token. One that refuses every token would otherwise have one renewed for every call.
 REFUSED_RENEWAL_SECONDS = 300.0
 
 #: The first and the longest pause before a write that failed is tried again.
@@ -86,6 +86,10 @@ class GrantRefused(RefreshRefused):
     """
 
 
+class RequestRefused(RefreshRefused):
+    """Raised when the token endpoint refused the request, which says nothing about the grant."""
+
+
 @dataclass(frozen=True)
 class RefreshOutcome:
     """What a refresh attempt did, whether or not it was the one that ran."""
@@ -106,9 +110,8 @@ _refreshes: SharedRotations[RefreshOutcome] = SharedRotations(
 )
 
 
-#: The credential version each connection last got here because its server refused the one before,
-#: and when.
-_refused_renewals: dict[int, tuple[int, float]] = {}
+#: When each connection's token was last renewed here because its server refused the one before.
+_refused_renewals: dict[int, float] = {}
 
 #: The claim of each connection's last refresh here that ended without a clear answer. Its lease
 #: runs on, and nothing will come of waiting for it.
@@ -411,7 +414,9 @@ async def renew_refused(
 
     A token whose issuer named no end is renewed, because only the refusal shows that it has
     ended. One with a known end is renewed ahead of it by :func:`ensure_fresh`, so a refusal is
-    not about its age. Nor is the refusal of a token renewed for this reason a short while ago.
+    not about its age. Nor, most likely, is one that follows such a renewal within a short while.
+    Whose credential was refused then makes no difference: another process may have renewed it for
+    the same server, and would undo a limit that looked at the version.
 
     Raises :class:`RefreshRefused` when the renewal fails.
     """
@@ -424,13 +429,13 @@ async def renew_refused(
     if row.get("expires_at") is not None:
         return None
     now = time.monotonic()
-    for renewed_id, (_, renewed_at) in list(_refused_renewals.items()):
+    for renewed_id, renewed_at in list(_refused_renewals.items()):
         if now - renewed_at >= REFUSED_RENEWAL_SECONDS:
             del _refused_renewals[renewed_id]
-    if _refused_renewals.get(connection_id, (None, 0.0))[0] == credential_version:
+    if connection_id in _refused_renewals:
         return None
     renewed = await _renewed(store, row=row, policy=policy, put_off=False, refused=True)
-    _refused_renewals[connection_id] = (int(renewed["credential_version"]), now)
+    _refused_renewals[connection_id] = now
     return renewed
 
 
@@ -674,7 +679,7 @@ async def _post(
 
     status = reply.status
     if refusal := _named_refusal(status, reply.payload):
-        refused = GrantRefused if refusal in _GRANT_ENDED else RefreshRefused
+        refused = GrantRefused if refusal in _GRANT_ENDED else RequestRefused
         raise refused(f"the token endpoint answered {status} ({refusal})")
     if status >= 400:
         raise RefreshRefused(f"the token endpoint answered {status}", uncertain=True)

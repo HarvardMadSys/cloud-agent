@@ -168,6 +168,21 @@ async def test_a_server_that_refuses_every_token_costs_one_renewal(client, store
     assert len(upstream.sent) == 11
 
 
+async def test_a_new_sign_in_works_at_once_after_a_renewal_that_did_not_help(
+    client, store, upstream
+) -> None:
+    upstream.accepted = {"callback-access"}
+    assert "error" in await _call(client)
+    row = store.connections[8]
+    row.update(
+        access_token_ciphertext=mcp_cipher().encrypt("callback-access"),
+        refresh_token_ciphertext=mcp_cipher().encrypt("callback-refresh"),
+        credential_version=row["credential_version"] + 1,
+    )
+    assert "result" in await _call(client)
+    assert len(upstream.token_requests) == 1
+
+
 async def test_a_renewal_that_may_work_later_is_tried_by_the_next_call(
     client, store, upstream
 ) -> None:
