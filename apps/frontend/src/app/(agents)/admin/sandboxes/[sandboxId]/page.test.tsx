@@ -212,17 +212,6 @@ function deleteWithoutArchive(control: HTMLElement) {
 }
 
 describe('admin sandbox trajectory', () => {
-  it.each<AgentAccessApi | undefined>([
-    undefined,
-    { allowed: false, permissions: ['agent.use', 'agent.admin'] },
-    { allowed: true, permissions: ['agent.use'] },
-  ])('does not read cross-user history without current admin access: %j', (access) => {
-    auth.access = access;
-    render(<AdminSandboxTrajectoryPage />);
-    expect(screen.getByRole('heading', { name: 'Admin access required' })).toBeInTheDocument();
-    expect(getAdminSandboxTrajectory).not.toHaveBeenCalled();
-  });
-
   it('renders lifecycle events chronologically with states, sources, timestamps, and details, and the bounded member history', async () => {
     vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
       trajectory({

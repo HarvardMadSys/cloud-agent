@@ -6,7 +6,6 @@ import { useParams } from 'next/navigation';
 import { useMemo } from 'react';
 
 import { useAuth } from '@/components/providers';
-import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { BackLink } from '@/components/ui/BackLink';
@@ -32,7 +31,6 @@ import { useSandboxTrajectory } from './useSandboxTrajectory';
 export default function AdminSandboxTrajectoryPage() {
   const { state } = useAuth();
   const params = useParams<{ sandboxId: string }>();
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return <AdminRequired />;
   const sandboxId = params?.sandboxId ?? '';
   return (
     <SandboxTrajectory key={`${state.user?.id ?? 'admin'}:${sandboxId}`} sandboxId={sandboxId} />

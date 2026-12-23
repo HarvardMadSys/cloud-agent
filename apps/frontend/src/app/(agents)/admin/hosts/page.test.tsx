@@ -287,16 +287,6 @@ describe('AdminHostsPage', () => {
     vi.restoreAllMocks();
   });
 
-  it('refuses an admin with only agent.use without asking the control plane', async () => {
-    auth.access = { allowed: true, permissions: ['agent.use'] };
-    renderPage();
-
-    expect(await screen.findByText('Admin access required')).toBeInTheDocument();
-    // Not merely hidden: a page that renders the refusal *and* fetches has told
-    // the operator no while doing the thing anyway.
-    expect(mocked.list).not.toHaveBeenCalled();
-  });
-
   it('keeps placement inside Servers and puts global configuration in Settings', async () => {
     renderPage();
     const servers = screen.getByRole('region', { name: 'Servers' });
@@ -325,13 +315,6 @@ describe('AdminHostsPage', () => {
     renderPage();
     expect(await screen.findByRole('rowheader', { name: 'runner-a' })).toBeInTheDocument();
     expect(mocked.list).toHaveBeenCalledTimes(1);
-  });
-
-  it('refuses an old admin profile without an explicit decision', async () => {
-    auth.access = undefined;
-    renderPage();
-    expect(await screen.findByText('Admin access required')).toBeInTheDocument();
-    expect(mocked.list).not.toHaveBeenCalled();
   });
 
   it('renders a host whose optional pool fields are all null or empty', async () => {

@@ -3,7 +3,6 @@
 import { Suspense, useCallback, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
-import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminNavigation } from '../AdminNavigation';
@@ -17,8 +16,6 @@ const ADMINS_ONLY = 'Sandboxes across users are visible to admins only.';
 
 export default function AdminSandboxesPage() {
   const { state } = useAuth();
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin'))
-    return <AdminRequired message={ADMINS_ONLY} />;
   return (
     <Suspense fallback={null}>
       <SandboxesView key={state.user?.id ?? 'admin'} />

@@ -5,7 +5,6 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 
 import { useAuth } from '@/components/providers';
-import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import {
   getAdminConversation,
   conversationQuery,
@@ -51,7 +50,6 @@ function sessionHeading({ title, repo }: AdminConversationDetail['conversation']
 
 export default function AdminConversationPage() {
   const { state } = useAuth();
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return <AdminRequired />;
   return (
     <Suspense>
       <LinkedConversation key={state.user?.id ?? 'admin'} />

@@ -19,6 +19,7 @@ function PreloadedPages() {
   return null;
 }
 
+/** The admin console's one access check: the pages under it do not ask again. */
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const { state } = useAuth();
   // The console's English-only parts mark themselves `lang="en"`.

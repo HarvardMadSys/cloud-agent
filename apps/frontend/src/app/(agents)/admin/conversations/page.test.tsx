@@ -27,7 +27,7 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { APIError } from '@/lib/utils/errors';
 import { inTimeZone } from '@/test/timeZone';
 
-const context = vi.hoisted(() => ({ admin: true, user: 'admin', query: '', threadId: 'thread-1' }));
+const context = vi.hoisted(() => ({ user: 'admin', query: '', threadId: 'thread-1' }));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({
     state: {
@@ -35,7 +35,7 @@ vi.mock('@/components/providers', () => ({
         id: context.user,
         agent_access: {
           allowed: true,
-          permissions: context.admin ? ['agent.use', 'agent.admin'] : ['agent.use'],
+          permissions: ['agent.use', 'agent.admin'],
         },
       },
     },
@@ -125,7 +125,7 @@ function detail(): AdminConversationDetail {
 }
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(context, { admin: true, user: 'admin', query: '', threadId: 'thread-1' });
+  Object.assign(context, { user: 'admin', query: '', threadId: 'thread-1' });
   vi.mocked(getAdminConversations).mockResolvedValue(page());
   vi.mocked(getAdminConversation).mockResolvedValue(detail());
   vi.mocked(getAdminRuns).mockResolvedValue({ runs: [], next_cursor: null, since, until });
@@ -590,13 +590,5 @@ describe('session turns', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load older turns' }));
     await screen.findByText('Admin access required');
     expect(screen.queryByText('Fix login')).not.toBeInTheDocument();
-  });
-
-  it.each([List, Detail])('requires admin access before reading any data', (Component) => {
-    context.admin = false;
-    render(<Component />);
-    expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    expect(getAdminConversation).not.toHaveBeenCalled();
-    expect(getAdminConversations).not.toHaveBeenCalled();
   });
 });
