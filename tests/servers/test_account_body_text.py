@@ -1,4 +1,4 @@
-"""Every account route refuses NUL and half a surrogate pair in its text fields, first."""
+"""Every text field of every account route refuses NUL and half a surrogate pair, first."""
 
 from __future__ import annotations
 
@@ -169,15 +169,15 @@ async def client(served: tuple[Any, list[str]]):
 
 
 def _spoiled_fields() -> list[Any]:
-    """Each route's first text field: one walk reads a whole body, whatever its fields are named.
+    """One text field of every body gets a NUL: one check walks the whole body for each route.
 
-    A later field, and half a surrogate pair, are one route's, since every route shares that walk.
+    Half a surrogate pair fails the one decoder all share.
     """
     login = next(body for _, path, body in _BODIES if path == "/v1/auth/login")
     return [
         pytest.param(method, path, body, field, "nul", id=f"{method} {path} {field} nul")
         for method, path, body in _BODIES
-        for field in [name for name, value in body.items() if isinstance(value, str)][:1]
+        for field in [name for name, value in body.items() if isinstance(value, str)][-1:]
     ] + [pytest.param("POST", "/v1/auth/login", login, "password", "surrogate", id="surrogate")]
 
 
@@ -218,7 +218,7 @@ def _gated(route: APIRoute) -> bool:
 
 
 def test_the_bodies_name_every_account_route_and_every_field_it_takes():
-    """A route or a field added later is listed here as well, or this fails."""
+    """A route or a field added later is spoiled here as well, or this fails."""
     from cloud_agent.app import create_app
 
     taken: dict[tuple[str, str], set[str]] = {}

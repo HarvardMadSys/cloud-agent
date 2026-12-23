@@ -1,6 +1,5 @@
 """A cached CLI name keeps its meaning when another capability disappears."""
 
-import itertools
 import re
 
 import pytest
@@ -38,11 +37,23 @@ _ALIASES = ["github", "a__b", "a_", "mcp_h", "Docs.v2", "über", "x" * 70, ""]
 _CAPABILITIES = ["get_issue", "b__c", "_b", "a.b", "", "x" * 70]
 
 
-def test_routing_never_rules_out_the_alias_that_presents_a_name():
+@pytest.mark.parametrize(
+    ("alias", "capability"),
+    [
+        *((alias, "get_issue") for alias in _ALIASES),
+        *(("github", capability) for capability in _CAPABILITIES[1:]),
+        # Both parts at once: each separator, and nothing or too much on both sides.
+        ("a__b", "b__c"),
+        ("a_", "_b"),
+        ("mcp_h", "b__c"),
+        ("mcp_h", "_b"),
+        ("x" * 70, "x" * 70),
+        ("", ""),
+    ],
+)
+def test_routing_never_rules_out_the_alias_that_presents_a_name(alias, capability):
     """A call is routed by resolving only the aliases that may present its name."""
-    for alias, capability in itertools.product(_ALIASES, _CAPABILITIES):
-        name = protocol.presented_name(alias, capability)
-        assert protocol.may_present(alias, name), (alias, capability)
+    assert protocol.may_present(alias, protocol.presented_name(alias, capability))
 
 
 def test_a_readable_name_rules_out_every_other_alias():

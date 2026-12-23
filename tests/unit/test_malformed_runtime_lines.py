@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.runtime_lines import (
@@ -24,6 +24,9 @@ from cloud_agent_host import drivers
 from cloud_agent_host.manager_api import turns
 from cloud_agent_host.runtimes import RAW
 from cloud_agent_shared.event_payloads import parsed_cli_line
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 _OWNER = SimpleNamespace(
     take_reported_checkpoint=lambda *_args: None,
@@ -71,10 +74,13 @@ _ALSO_RIGHT = {
 }
 
 
-def _outcome(runtime_id: str, state_dir: str, lines: list[dict[str, Any]]) -> tuple[str, str]:
-    """How a turn whose process prints ``lines`` and then nothing ends, and its answer."""
+def _outcome(runtime_id: str, state_dir: str, lines: list[Any]) -> tuple[str, str]:
+    """How a turn whose process prints ``lines`` and then nothing ends, and its answer.
+
+    A line that is text is one already encoded.
+    """
     process, turn = opened_turn(runtime_id, state_dir)
-    process.feed += [json.dumps(line) for line in lines]
+    process.feed += [line if isinstance(line, str) else json.dumps(line) for line in lines]
     frames = turns._TurnStream(
         _OWNER,  # type: ignore[arg-type]
         "athr_1",
@@ -90,6 +96,26 @@ def _outcome(runtime_id: str, state_dir: str, lines: list[dict[str, Any]]) -> tu
         return "waiting", ""
     assert last["kind"] == "result", last["detail"]
     return last["status"], last["final_output"]
+
+
+class _InlinePump:
+    """An ``OutputPump`` that reads its values on the caller's thread, one per ``get``.
+
+    The pump's thread hands each event over in turn, which costs the thousands of
+    mutated turns far more than reading their lines. Its own tests cover it, every other
+    test here uses it, and each unmutated turn must end the same way with either.
+    """
+
+    def __init__(self, values: Iterator[Any], *, name: str) -> None:
+        del name
+        self._values = values
+
+    def get(self, timeout: float | None) -> Any:
+        del timeout
+        return next(self._values, None)
+
+    def close(self) -> None:
+        pass
 
 
 def _wrong(line: dict[str, Any], path: tuple[Any, ...], value: Any) -> bool:
@@ -117,20 +143,25 @@ def _cases(runtime_id: str) -> list[Any]:
     [case for runtime_id in RUNTIME_IDS if runtime_id != "kilo" for case in _cases(runtime_id)],
 )
 def test_a_wrong_type_in_any_field_ends_the_turn_as_before_or_fails_it(
-    tmp_path, caplog, runtime_id, at
+    tmp_path, caplog, monkeypatch, runtime_id, at
 ):
     lines = [*well_formed_lines(runtime_id), *closing_lines(runtime_id)]
     whole = _outcome(runtime_id, str(tmp_path), lines)
     assert whole[0] == "completed"
     assert whole[1].endswith(ANSWER)
+    monkeypatch.setattr(turns, "OutputPump", _InlinePump)
+    assert _outcome(runtime_id, str(tmp_path), lines) == whole
     allowed = {whole}
     reports = at in REPORTS[runtime_id]
+    encoded = [json.dumps(line) for line in lines]
 
     silent = []
     with caplog.at_level(logging.WARNING):
         for path, values in mutations(lines[at]):
             for value, line in values:
-                outcome = _outcome(runtime_id, str(tmp_path), [*lines[:at], line, *lines[at + 1 :]])
+                outcome = _outcome(
+                    runtime_id, str(tmp_path), [*encoded[:at], line, *encoded[at + 1 :]]
+                )
                 if not _wrong(lines[at], path, value) or outcome in allowed:
                     continue
                 failed = outcome[0] in ("failed", "unreadable")

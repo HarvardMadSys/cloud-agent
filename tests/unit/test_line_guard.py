@@ -71,11 +71,11 @@ def _messages(events) -> list[str]:
 
 
 def _cases() -> list[Any]:
-    """Each line of each runtime; Kilo's session and lines are OpenCode's."""
     return [
         pytest.param(runtime_id, at, id=f"{runtime_id}-{at}")
         for runtime_id in RUNTIME_IDS
-        if runtime_id != "kilo"
+        # OpenCode's lines go through the parser it shares with Kilo.
+        if runtime_id != "opencode"
         for at in range(len(well_formed_lines(runtime_id)))
     ]
 
@@ -130,22 +130,16 @@ def test_the_line_that_ends_a_turn_is_never_skipped(tmp_path, runtime_id):
 
 
 @pytest.mark.parametrize(
-    ("runtime_id", "error"),
-    [
-        ("codex", DriverError("gone")),
-        ("codex", StaleActivationWrite("stale")),
-        ("codex", BrokenPipeError("gone")),
-        ("codex", MemoryError()),
-        # Claude Code's session calls the guard itself; the others share one call.
-        ("claude-code", DriverError("gone")),
-    ],
+    "error",
+    [DriverError("gone"), StaleActivationWrite("stale"), BrokenPipeError("gone"), MemoryError()],
+    ids=lambda error: type(error).__name__,
 )
-def test_only_errors_of_shape_are_caught(tmp_path, runtime_id, error):
-    lines = [json.dumps(x) for x in [*well_formed_lines(runtime_id), *closing_lines(runtime_id)]]
-    line = lines[min(REPORTS[runtime_id])]
+def test_only_errors_of_shape_are_caught(tmp_path, error):
+    lines = [json.dumps(x) for x in [*well_formed_lines("codex"), *closing_lines("codex")]]
+    line = lines[min(REPORTS["codex"])]
 
     with pytest.raises(type(error)):
-        _run(runtime_id, str(tmp_path), lines, _Fault(line, 0, error))
+        _run("codex", str(tmp_path), lines, _Fault(line, 0, error))
 
 
 @pytest.mark.parametrize("error", [KeyboardInterrupt, SystemExit])

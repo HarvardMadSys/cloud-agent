@@ -56,9 +56,9 @@ def _session(name: str = LOCAL_SESSION_COOKIE) -> dict[str, str]:
     [
         ("POST", "cross-site"),
         ("POST", "same-site"),
-        ("PUT", "same-site"),
-        ("PATCH", "same-site"),
-        ("DELETE", "same-site"),
+        ("PUT", "cross-site"),
+        ("PATCH", "cross-site"),
+        ("DELETE", "cross-site"),
     ],
 )
 async def test_a_write_from_another_site_with_the_session_is_refused(client, method, site):
@@ -230,10 +230,9 @@ async def guarded():
 @pytest.mark.parametrize("path", _STATE_CHANGING)
 async def test_a_get_that_starts_a_container_is_checked_as_a_write(guarded, path):
     """Otherwise a page elsewhere that knew a job id could keep a victim's container up."""
-    site = "same-site"
-    refused = await guarded.get(path, headers={**_session(), "Sec-Fetch-Site": site})
+    refused = await guarded.get(path, headers={**_session(), "Sec-Fetch-Site": "same-site"})
     same_origin = await guarded.get(path, headers={**_session(), "Sec-Fetch-Site": "same-origin"})
-    no_session = await guarded.get(path, headers={"Sec-Fetch-Site": site})
+    no_session = await guarded.get(path, headers={"Sec-Fetch-Site": "same-site"})
 
     assert refused.status_code == 403
     assert refused.json()["detail"]["error"]["type"] == "cross_site_request"

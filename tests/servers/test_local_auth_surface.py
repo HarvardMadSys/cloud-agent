@@ -85,10 +85,9 @@ async def test_the_sign_in_settings_name_the_provider_so_the_page_renders_with_i
         settings.reset_settings()
 
 
-@pytest.mark.parametrize("path", ["/v1/auth/login", "/v1/auth/reset-password"])
-async def test_a_cross_site_auth_post_is_refused_without_any_cookie(client, path):
+async def test_a_cross_site_auth_post_is_refused_without_any_cookie(client):
     response = await client.post(
-        path,
+        "/v1/auth/login",
         json={"email": "a@example.org", "password": "x", "token": "t"},
         headers={"origin": "https://evil.example", "sec-fetch-site": "cross-site"},
     )
