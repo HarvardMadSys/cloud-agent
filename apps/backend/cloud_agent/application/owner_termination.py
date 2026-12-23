@@ -27,8 +27,7 @@ logger = get_logger(__name__)
 
 ENFORCEMENT_INTERVAL_S = 30.0
 ENFORCEMENT_BATCH = 50
-#: How long one attempt waits for a host to close the released processes, and
-#: then to clean up one sandbox group; the next attempt retries the group.
+#: How long one attempt waits for a host to clean up one sandbox group; the next retries it.
 HOST_TIMEOUT_S = 10.0
 GROUP_CLEANUP_CONCURRENCY = 16
 
@@ -85,20 +84,6 @@ async def _end_terminals(storage: Storage, groups: list[dict[str, Any]], token: 
     return all(task.result() for task in ended)
 
 
-async def _close_residencies(
-    storage: Storage, user_id: str, released: list[dict[str, Any]]
-) -> None:
-    """Close the released processes; a silent host does it at its next residency heartbeat."""
-    try:
-        async with asyncio.timeout(HOST_TIMEOUT_S):
-            await close_released_residencies(storage.host_pool, released)
-    except TimeoutError:
-        logger.warning(
-            "agent_owner_residency_close_timeout",
-            extra={"event": "agent_owner_residency_close_timeout", "user_id": user_id},
-        )
-
-
 async def terminate_owner_access(
     storage: Storage, user_id: str, generation: int | None = None
 ) -> bool:
@@ -130,7 +115,7 @@ async def terminate_owner_access(
 async def _stop_work(storage: Storage, user_id: str, record: tuple[int | None, int | None]) -> bool:
     generation = record[0]
     result = await storage.owner_work.end_owner_work(user_id)
-    await _close_residencies(storage, user_id, result.get("released_residencies") or [])
+    await close_released_residencies(storage.host_pool, result.get("released_residencies") or [])
     token = f"account-access:{user_id}:{generation or 0}"
     groups_done = await _end_terminals(storage, result.get("groups") or [], token)
     running = int(result.get("running") or 0)

@@ -11,7 +11,7 @@ import pytest
 from tests.support.local_accounts import LOCAL_SECRET, act, make_account
 
 from cloud_agent.accounts import config
-from cloud_agent.application import owner_termination
+from cloud_agent.application import owner_termination, residency
 from cloud_agent.application.owner_termination import enforce_ended_access, terminate_owner_access
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -95,7 +95,8 @@ async def _pass(storage, deadline: float) -> None:
 
 
 def _host_timeout(monkeypatch, seconds: float) -> None:
-    monkeypatch.setattr(owner_termination, "HOST_TIMEOUT_S", seconds, raising=False)
+    monkeypatch.setattr(owner_termination, "HOST_TIMEOUT_S", seconds)
+    monkeypatch.setattr(residency, "RELEASED_RESIDENCY_CLOSE_TIMEOUT_S", seconds)
 
 
 async def test_a_hung_host_holds_up_only_its_own_account(storage, hosts, monkeypatch):

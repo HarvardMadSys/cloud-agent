@@ -820,7 +820,7 @@ chat are never touched.
 A background pass retries open records every 30 seconds, up to 50 accounts per
 pass, under a per-account advisory lock. It takes the records never attempted
 first, then those waiting longest since their last attempt, and stops work left
-without a record alongside them. An attempt waits at most 10 seconds for hosts
+without a record alongside them. An attempt waits at most 5 seconds for hosts
 to close member processes and 10 seconds for each sandbox group's terminals, so
 a host that never answers does not keep the pass from other accounts. The pass
 closes a record once terminal cleanup is acknowledged and none of the account's

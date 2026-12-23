@@ -543,9 +543,11 @@ async def exchange(
     read is the caller's to word, so it propagates: :class:`httpx.HTTPError` from
     sending, and :class:`TransportError` from a body cut off or over the cap.
 
-    ``timeout.read`` also bounds the whole exchange, which httpx applies to each read: past it,
-    :class:`httpx.ReadTimeout`.
+    httpx applies ``timeout.read`` to each read, so the whole exchange is bounded too, by the
+    connect and read timeouts together: past them, :class:`httpx.ReadTimeout`. A connection
+    never made still ends as the :class:`httpx.ConnectTimeout` that says nothing was sent.
     """
+    assert timeout.connect is not None and timeout.read is not None
     http = client or pinned_client(timeout)
     try:
         request = http.build_request(
@@ -556,7 +558,7 @@ async def exchange(
             headers=headers,
             timeout=timeout,
         )
-        async with asyncio.timeout(timeout.read):
+        async with asyncio.timeout(timeout.connect + timeout.read):
             response = await http.send(request, stream=True)
             if not read_refusal and response.status_code >= 400:
                 await response.aclose()

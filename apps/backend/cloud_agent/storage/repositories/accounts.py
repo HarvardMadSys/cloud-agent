@@ -70,8 +70,9 @@ if TYPE_CHECKING:
     from cloud_agent.ports.accounts import IdentifierKind, ImportedIdentity
 
 #: Termination passes one process runs at once. Each holds one connection for
-#: its lock and borrows others only briefly, so two leave most of the pool free.
-TERMINATION_CONCURRENCY = 2
+#: its lock and borrows others only briefly, so three leave most of the pool free.
+#: The enforcement pass takes at most two, so a fresh revocation finds one.
+TERMINATION_CONCURRENCY = 3
 
 
 def _same_name(column: str) -> str:

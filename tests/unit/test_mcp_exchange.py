@@ -75,6 +75,19 @@ def test_an_empty_body_reads_as_an_empty_object() -> None:
     assert Reply(200, b"").document() == {}
 
 
+async def test_a_connection_never_made_still_says_that_nothing_was_sent() -> None:
+    """The refresh path retries at once only when it knows no token was used."""
+
+    class _Unreachable(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            await asyncio.sleep(request.extensions["timeout"]["connect"])
+            raise httpx.ConnectTimeout("no connection", request=request)
+
+    async with httpx.AsyncClient(transport=_Unreachable()) as client:
+        with pytest.raises(httpx.ConnectTimeout):
+            await exchange(_ENDPOINT, "GET", timeout=httpx.Timeout(0.05), headers={}, client=client)
+
+
 async def test_an_answer_that_trickles_is_ended_at_the_deadline_and_closed() -> None:
     """Each read of a slow answer is in time; the whole of it is not."""
 

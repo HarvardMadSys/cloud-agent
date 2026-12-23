@@ -685,7 +685,7 @@ credential, the relay read-only; the deployment tests pin both.
   past it. The answer text and unread lines the host keeps in memory of a
   live CLI are capped too (`HeldOutput`, 32 MiB for each accumulator); passing
   the cap fails the session. A script that walks a tree the sandbox controls
-  discards what `find` prints about it.
+  names only that tree when it fails, never what it met there.
 - The Docker socket is the host's authority. Only the runner and the Sandbox
   Manager mount it, and `:ro` on that mount does not narrow the Docker API:
   either can start a privileged container, so a flaw in either is a host
