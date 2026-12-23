@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { hold, noUnknownCalls } from './fixture';
+import { hold, noUnknownCalls, readNothingAhead } from './fixture';
 import { expect, test } from './network-change';
 
 // These wrap Element.animate before the app loads, to count the entrances, read the new page's
@@ -176,6 +176,7 @@ test('each settings page fades in, and the list of them stays still', async ({ p
 });
 
 test('a task opened from the sidebar fades in at the click, once', async ({ page }) => {
+  await readNothingAhead(page);
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
   const { release } = hold(page, (url) => url.pathname.endsWith('/jobs/other/thread'));
@@ -208,6 +209,7 @@ test('a task opened from the sidebar fades in at the click, once', async ({ page
 });
 
 test('a task whose route answers within the entrance joins it where it is', async ({ page }) => {
+  await readNothingAhead(page);
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
   await slowMotion(page);
