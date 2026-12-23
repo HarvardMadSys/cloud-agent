@@ -4,7 +4,6 @@ import {
   getAgentJobThread,
   listAgentThreadEvents,
   type AgentJobApi,
-  type AgentJobUsageApi,
   type AgentThreadApi,
   type AgentThreadEventsPage,
 } from './agents';
@@ -16,8 +15,6 @@ export interface AgentReadScope {
     jobId: string,
     options?: ThreadHistoryOptions,
   ) => Promise<AgentThreadApi | null>;
-  getUsage: (jobId: string) => AgentJobUsageApi | null | undefined;
-  setUsage: (jobId: string, usage: AgentJobUsageApi | null) => void;
   /** The tasks shown last, for going back to one. */
   shownTasks: ShownTasks;
   /**
@@ -201,16 +198,11 @@ export function createAgentReadScope({
     };
     turn.read.then(start).catch(() => undefined);
   };
-  // Both die with the owner's scope, so that neither reaches another account's session.
+  // It dies with the owner's scope, so that it never reaches another account's session.
   const shownTasks = createShownTasks();
-  const usage = new Map<string, AgentJobUsageApi | null>();
   return {
     getAgentJob: readJob,
     getAgentJobThread: readThread,
-    getUsage: (jobId) => usage.get(jobId),
-    setUsage: (jobId, snapshot) => {
-      usage.set(jobId, snapshot);
-    },
     shownTasks,
     prefetch: (jobId, { opening = false, events: withEvents = true, signal } = {}) => {
       wanted = jobId;
@@ -244,7 +236,6 @@ export function createAgentReadScope({
     invalidate: (jobId) => {
       // Not `shownTasks`: a page that shows one reads the task again behind it.
       if (jobId === undefined || events?.row.id === jobId) events = null;
-      // Usage snapshots stay: their versions decide what a later open shows.
       for (const held of [jobs, threads, prefetchedJobs, prefetchedThreads]) {
         for (const key of held.keys()) {
           if (jobId === undefined || belongsTo(key, jobId)) held.delete(key);

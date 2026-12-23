@@ -2,12 +2,13 @@
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { getAgentJobUsage, type AgentJobUsageApi } from '@/lib/api/agents';
+import type { AgentJobUsageApi } from '@/lib/api/agents';
 import { formatTokens } from '@/lib/metricFormat';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 
 import { useT } from '@/components/providers';
 import type { AgentJob } from '../types';
+import { useJobUsageReads } from '../AgentReadProvider';
 import { isActiveJobState } from '../conversationJob';
 import { restLeft } from '../taskOpening';
 import { usageSourceKey } from '../composer/providedModels';
@@ -48,8 +49,10 @@ function UsageSummary({ input, output }: { input: number | null; output: number 
   );
 }
 
-// Owned by the job view (`RunUsageProvider`), independently of which message or tab shows it.
+// Owned by the job view (`RunUsageProvider`), independently of which message or tab shows it. The
+// run panel reads the same usage (`jobUsageReads.ts`): what either reads or is pushed, both show.
 export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
+  const usageReads = useJobUsageReads();
   const [loaded, setLoaded] = useState<LoadedUsage | null>(null);
   const latest = useRef<Pick<LoadedUsage, 'jobId' | 'data'> | null>(null);
   // While the owner's change stream flows, the clock below is only a backstop.
@@ -77,7 +80,7 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
         failed: previous?.jobId === job.id && previous.failed,
       }));
       try {
-        const response = await getAgentJobUsage(job.id, signal);
+        const response = await usageReads.read(job.id, signal);
         if (signal.aborted) return null;
         failures = 0;
         show(response);
@@ -95,18 +98,20 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
         return Math.min(POLL_INTERVAL_MS * 2 ** (failures - 1), MAX_RETRY_INTERVAL_MS);
       }
     }, restLeft());
+    const unwatch = usageReads.watch(job.id, show);
     const unsubscribe = onAgentRecordsChanged((change) => {
       // A changed job may have ended: its usage is read again.
       const reread = change.resync || change.jobs.some((pushed) => pushed.id === job.id);
       const pushed = change.usageValues[job.id];
-      if (pushed && !reread) show(pushed);
+      if (pushed && !reread) show(usageReads.keep(job.id, pushed));
       else if (reread || change.usage.includes(job.id)) poll.now();
     });
     return () => {
+      unwatch();
       unsubscribe();
       poll();
     };
-  }, [job.id, job.state, pushLive]);
+  }, [job.id, job.state, pushLive, usageReads]);
 
   // Effects run after render; never expose the previous job in that first frame.
   return loaded?.jobId === job.id ? loaded : null;

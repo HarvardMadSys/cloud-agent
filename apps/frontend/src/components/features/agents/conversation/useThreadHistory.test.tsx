@@ -28,8 +28,6 @@ function owner(thread: string) {
             finish = resolve;
           }),
       ),
-    getUsage: vi.fn(),
-    setUsage: vi.fn(),
     shownTasks: createShownTasks(),
     prefetch: vi.fn(),
     takeEvents: vi.fn(),
@@ -84,8 +82,6 @@ it.each([
       .fn()
       .mockResolvedValueOnce(page('alice', 'older'))
       .mockRejectedValueOnce(cause),
-    getUsage: vi.fn(),
-    setUsage: vi.fn(),
     shownTasks: createShownTasks(),
     prefetch: vi.fn(),
     takeEvents: vi.fn(),
