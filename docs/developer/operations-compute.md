@@ -373,9 +373,11 @@ the node, with `sandbox_image_unverified`: it is retried while GitHub, the
 registry or Sigstore's trusted root (`tuf-repo-cdn.sigstore.dev`) is out of
 reach, and blocked when the proof fails. Nothing falls back to the tag. The
 workflow attests a sandbox only in its own run on `dev` for the commit it
-built, which every push to `dev` is; a `workflow_run` or dispatch that
+built, which a push to `dev` is; a `workflow_run` or dispatch that
 publishes an older commit is not, so that release has no attested sandbox and
-its Hosts are refused until a later push to `dev` publishes one.
+its Hosts are refused until a later push to `dev` publishes one. A push
+builds nothing when a newer one replaced it before its CI started, so that
+commit has no sandbox image either.
 
 To pull a published sandbox on a Host you configure by hand, write its digest
 into `AGENT_SANDBOX_IMAGE` after making the same check:

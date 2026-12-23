@@ -171,7 +171,7 @@ def test_nothing_is_published_until_ci_passed_this_exact_commit() -> None:
 
 
 #: Runs a step's script as actions/github-script does, on a clock its own waits advance. The last
-#: poll's answer repeats.
+#: poll's answer repeats, and a null one is an API error.
 _SCRIPT_HARNESS = """
 const [script, polls] = [process.argv[1], JSON.parse(process.argv[2])];
 let now = 0;
@@ -182,6 +182,7 @@ globalThis.setTimeout = (resume, wait) => { now += wait; queueMicrotask(resume);
 const listWorkflowRuns = async (query) => {
   seen.queries.push(query);
   const runs = polls[Math.min(polled++, polls.length - 1)];
+  if (runs === null) throw new Error('API rate limit exceeded');
   return { data: { workflow_runs: runs.map(([id, status, conclusion]) => ({ id, status, conclusion })) } };
 };
 const github = { rest: { actions: { listWorkflowRuns } } };
@@ -208,7 +209,8 @@ _PENDING = [7, "pending", None]
         pytest.param(
             [[[3, "completed", "cancelled"], [7, "in_progress", None]]], True, 1, id="newest-run"
         ),
-        pytest.param([[_PENDING]], True, 360, id="no-turn-within-the-hour"),
+        pytest.param([None, [_PENDING], [[7, "queued", None]]], True, 3, id="api-error"),
+        pytest.param([[_PENDING]], True, 180, id="no-turn-within-the-hour"),
     ],
 )
 def test_a_push_builds_only_once_its_ci_run_has_its_turn(
@@ -232,9 +234,9 @@ def test_a_push_builds_only_once_its_ci_run_has_its_turn(
 
     seen = json.loads(ran.stdout)
     assert seen["outputs"] == ({} if builds else {"dropped": "true"})
-    assert len(seen["queries"]) == polled
-    query = seen["queries"][0]
-    assert (query["workflow_id"], query["head_sha"], query["event"]) == ("ci.yml", "c0ffee", "push")
+    # The whole query: a `status` in it would hide the runs that are waiting or cancelled.
+    query = {"owner": "o", "repo": "r", "workflow_id": "ci.yml", "head_sha": "c0ffee"}
+    assert seen["queries"] == [{**query, "event": "push", "per_page": 20}] * polled
     assert seen["minutes"] < job("commit")["timeout-minutes"]
 
 

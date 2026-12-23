@@ -166,20 +166,28 @@ jobs:
         env:
           SHA: ${{ steps.target.outputs.sha }}
         with:
-          retries: 3
           script: |
             const sha = process.env.SHA;
+            const newestRun = async () => {
+              try {
+                const { data } = await github.rest.actions.listWorkflowRuns({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  workflow_id: 'ci.yml',
+                  head_sha: sha,
+                  event: 'push',
+                  per_page: 20,
+                });
+                return data.workflow_runs.sort((a, b) => b.id - a.id)[0];
+              } catch (error) {
+                // Only this run can sign the sandbox, so an API error must not end it.
+                core.warning(`asking for CI's run failed, asking again: ${error.message}`);
+                return undefined;
+              }
+            };
             const deadline = Date.now() + 60 * 60 * 1000;
             while (Date.now() < deadline) {
-              const { data } = await github.rest.actions.listWorkflowRuns({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                workflow_id: 'ci.yml',
-                head_sha: sha,
-                event: 'push',
-                per_page: 20,
-              });
-              const run = data.workflow_runs.sort((a, b) => b.id - a.id)[0];
+              const run = await newestRun();
               if (run && run.status === 'completed' && run.conclusion !== 'success') {
                 core.setOutput('dropped', 'true');
                 core.notice(`CI ended ${run.conclusion} for ${sha}; nothing is built: ${run.html_url}`);
@@ -189,7 +197,7 @@ jobs:
                 core.info(`CI is ${run.status} for ${sha}: ${run.html_url}`);
                 return;
               }
-              await new Promise((resolve) => setTimeout(resolve, 10000));
+              await new Promise((resolve) => setTimeout(resolve, 20000));
             }
             core.warning(`CI for ${sha} had no turn within the wait; building anyway`);
 
