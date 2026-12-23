@@ -538,6 +538,8 @@ def _reported(index: int) -> dict:
         "cache_read_input_tokens": 1000 + index,
         "cache_creation_input_tokens": index,
     }
+    if index % 5 == 0:
+        usage["reasoning_output_tokens"] = 1 + index
     if index % 5 == 1:
         del usage["cache_creation_input_tokens"]
     if index % 5 == 2:
@@ -549,10 +551,11 @@ def _reported(index: int) -> dict:
 
 
 async def _mixed_runs(db, store) -> list[int]:
-    """Runs of four owners in every state and runtime, with none to three attempts each."""
+    """Runs of four owners, one unnamed, in every state and runtime, with up to three attempts."""
     attempts = []
     for index in range(48):
-        job = await _create_job(store, user_id=f"owner-{index % 4}", model="model-a")
+        owner = ("owner-0", "owner-1", "owner-2", "")[index % 4]
+        job = await _create_job(store, user_id=owner, model="model-a")
         for attempt_no in range(1, index % 7 % 4 + 1):
             step = index + attempt_no
             # An attempt whose agent never wrote an event has no stored usage to be stale.
@@ -573,19 +576,32 @@ async def test_the_database_sums_every_owner_as_the_usage_page_does(
 ):
     """Before the runs' usage is stored, once it is, and when some of it is no longer current."""
     attempts = await _mixed_runs(ledger_db, ledger_store)
-    # A Fork's copy and a run before the window count for nobody.
-    copy = await _turn(ledger_db, ledger_store, user_id="owner-copy")
-    await _turn(
-        ledger_db, ledger_store, user_id="owner-early", created_at=START - timedelta(days=3)
-    )
+    since, until = datetime(2026, 9, 9, tzinfo=UTC), datetime(2026, 9, 11, tzinfo=UTC)
+    await _turn(ledger_db, ledger_store, user_id="owner-at-start", created_at=since)
+    # A Fork's copy, a run just before the window and one at its end count for nobody.
+    outside = {
+        "owner-copy": START,
+        "owner-before": since - timedelta(microseconds=1),
+        "owner-at-end": until,
+    }
+    left_out = {
+        owner: await _turn(ledger_db, ledger_store, user_id=owner, created_at=created_at)
+        for owner, created_at in outside.items()
+    }
     # Their usage is stored and current, so only the window and the copy's mark leave them out.
-    await _selection(ledger_store, since=START - timedelta(days=9), user_id="owner-copy")
-    await _selection(ledger_store, since=START - timedelta(days=9), user_id="owner-early")
+    for owner in outside:
+        cohort, _ = await _selection(
+            ledger_store,
+            since=since - timedelta(days=1),
+            until=until + timedelta(days=1),
+            user_id=owner,
+        )
+        assert len(cohort) == 1
     async with ledger_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET fork_source_job_id = (SELECT id FROM agent_jobs WHERE id <> $1"
             " LIMIT 1) WHERE id = $1",
-            copy["id"],
+            left_out["owner-copy"]["id"],
         )
 
     first = await _top_users(ledger_store, max_runs=9)
@@ -595,12 +611,14 @@ async def test_the_database_sums_every_owner_as_the_usage_page_does(
     assert second.batches == 0
     page = await _assert_as_the_usage_page(ledger_store, admin_token, second)
     assert first.summary == second.summary and first.by_user == second.by_user
-    assert {group["key"] for group in page["by_user"]["groups"]} == {f"owner-{n}" for n in range(4)}
-    # The runs cover every status, a metric no report left out, and one wider than a bigint.
+    owners = {group["key"] for group in page["by_user"]["groups"]}
+    assert owners == {"owner-0", "owner-1", "owner-2", None, "owner-at-start"}
+    # The runs cover every status, a sum wider than a bigint and a counter some reports lack.
     assert all(page["summary"]["status_counts"].values()), page["summary"]
     assert page["summary"]["active_runs"] > 0
     assert page["summary"]["totals"]["tokens_out"] > 2**63
     assert page["summary"]["unknown_rows"]["cache_write"] > 0
+    assert page["summary"]["totals"]["reasoning"] > 0
 
     async with ledger_db.acquire() as conn:
         # One reporting attempt of each of five runs, so that each run differs in one way.
