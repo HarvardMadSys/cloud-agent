@@ -4359,9 +4359,10 @@ a preparation, such as one of Docker's, records only
 message stays in the sandbox manager's log.
 
 A terminal's owner sees the same script message when the script runs because
-they opened a terminal. When Docker or the host refuses a terminal request, the
-owner sees only `terminal is unavailable`. The cause is in the sandbox manager's
-log as `terminal request failed`, with the environment's Secrets masked.
+they opened a terminal, and never the text of a Docker or host error. When the
+workspace cannot be reached or started for a terminal, the owner sees only
+`terminal is unavailable`. The sandbox manager logs the cause as
+`terminal request failed`, with the environment's Secrets masked.
 
 The output of tests, preparation and actions is stored masked and bounded, with
 each NUL and unpaired surrogate replaced by U+FFFD, because Postgres stores
