@@ -147,13 +147,17 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             ]
 
     @override
-    async def claim_operation(self, *, worker_id: str) -> dict[str, Any] | None:
+    async def claim_operation(
+        self, *, worker_id: str, kinds: tuple[str, ...] | None = None
+    ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock_dispatch(conn)
-            row = await conn.fetchrow("""SELECT o.* FROM agent_compute_operations o
+            row = await conn.fetchrow(
+                """SELECT o.* FROM agent_compute_operations o
                 LEFT JOIN agent_compute_allocations a ON a.id=o.allocation_id
                 WHERE ((o.state IN ('pending','waiting') AND o.next_attempt_at<=clock_timestamp())
                        OR (o.state='running' AND o.lease_expires_at<=clock_timestamp()))
+                  AND ($1::text[] IS NULL OR o.kind=ANY($1::text[]))
                   AND (a.release_committed_at IS NULL OR o.kind IN ('retire','inspect','discard'))
                   AND NOT EXISTS (SELECT 1 FROM agent_compute_operations busy
                     WHERE busy.allocation_id=o.allocation_id AND busy.id<>o.id
@@ -162,7 +166,9 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                                AND busy.state='waiting')
                       AND NOT (busy.state='running' AND busy.lease_expires_at<=clock_timestamp()
                                AND o.state='running' AND o.created_at<busy.created_at))
-                ORDER BY (o.state='running') DESC,o.created_at LIMIT 1 FOR UPDATE OF o SKIP LOCKED""")
+                ORDER BY (o.state='running') DESC,o.created_at LIMIT 1 FOR UPDATE OF o SKIP LOCKED""",
+                kinds,
+            )
             if row is None:
                 return None
             return _row(
