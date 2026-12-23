@@ -239,10 +239,11 @@ def test_wrappers_load_selected_paths_and_keep_mcp_guards(monkeypatch, tmp_path,
 
 
 @pytest.mark.parametrize("runtime", ["pi", "opencode", "kilo"])
-@pytest.mark.parametrize("raw", ["invalid", "{}", '["relative/path"]', "[17]"])
-def test_wrappers_reject_invalid_explicit_paths(monkeypatch, runtime, raw):
+def test_wrappers_reject_invalid_explicit_paths(monkeypatch, runtime):
     namespace = runpy.run_path(str(REPO_ROOT / "deploy/sandbox" / f"{runtime}-freeinference"))
-    monkeypatch.setenv("AGENT_PLUGIN_PATHS", raw)
-    with pytest.raises(SystemExit) as rejected:
-        namespace["plugin_args" if runtime == "pi" else "plugin_sources"]()
-    assert rejected.value.code == 64
+    read_paths = namespace["plugin_args" if runtime == "pi" else "plugin_sources"]
+    for raw in ("invalid", "{}", '["relative/path"]', "[17]"):
+        monkeypatch.setenv("AGENT_PLUGIN_PATHS", raw)
+        with pytest.raises(SystemExit) as rejected:
+            read_paths()
+        assert rejected.value.code == 64, raw

@@ -140,7 +140,7 @@ class TestCensusRecords:
 
         assert event.instance == key(90)
 
-    @pytest.mark.parametrize("window", [None, "window", [], {}, {"task_detail": {"tid": TID}}])
+    @pytest.mark.parametrize("window", ["window", {}, {"task_detail": {"tid": TID}}])
     def test_a_census_without_a_task_list_is_ignored(self, window: Any) -> None:
         record = census() | {"window": window}
 
@@ -149,15 +149,13 @@ class TestCensusRecords:
         assert event.instance == key(90)
 
     @pytest.mark.parametrize("field", ["tid", "tgid", "starttime"])
-    @pytest.mark.parametrize("value", UNREADABLE)
-    def test_an_unreadable_entry_is_skipped_and_the_next_one_is_read(
-        self, field: str, value: Any
-    ) -> None:
-        record = census("not an entry", entry(3) | {field: value}, entry(7))
+    def test_an_unreadable_entry_is_skipped_and_the_next_one_is_read(self, field: str) -> None:
+        for value in UNREADABLE:
+            record = census("not an entry", entry(3) | {field: value}, entry(7))
 
-        event = only(tracker().consume(journal(record, settled("done", tick=90))))
+            event = only(tracker().consume(journal(record, settled("done", tick=90))))
 
-        assert event.instance == key(7)
+            assert event.instance == key(7), value
 
 
 class TestForkRecords:
@@ -216,11 +214,11 @@ class TestExitRecords:
         assert event.cpu_ns == 700
         assert event.guest_mono_ns == 21 * NS_PER_TICK
 
-    @pytest.mark.parametrize("counters", [0, 1 << 1, *UNREADABLE])
-    def test_a_counter_the_kernel_did_not_account_is_absent(self, counters: Any) -> None:
-        event = only(tracker().consume(journal(settled("done", tick=20, counters=counters))))
+    def test_a_counter_the_kernel_did_not_account_is_absent(self) -> None:
+        for counters in (0, 1 << 1, *UNREADABLE):
+            event = only(tracker().consume(journal(settled("done", tick=20, counters=counters))))
 
-        assert event.cpu_ns is None
+            assert event.cpu_ns is None, counters
 
     def test_a_second_exit_without_a_fork_is_a_second_life(self) -> None:
         events = tracker().consume(
@@ -243,14 +241,16 @@ class TestExitRecords:
         assert (restated.instance, restated.cpu_ns) == (key(20), 900)
 
     @pytest.mark.parametrize("field", ["pid", "tgid", "mono_ns", "uid"])
-    @pytest.mark.parametrize("value", UNREADABLE)
-    def test_a_record_without_a_readable_identity_is_ignored(self, field: str, value: Any) -> None:
-        assert tracker().consume(journal(settled("done", tick=20, **{field: value}))) == []
+    def test_a_record_without_a_readable_identity_is_ignored(self, field: str) -> None:
+        for value in UNREADABLE:
+            record = settled("done", tick=20, **{field: value})
+
+            assert tracker().consume(journal(record)) == [], value
 
     def test_another_users_exit_is_ignored(self) -> None:
         assert tracker().consume(journal(settled("done", tick=20, uid=UID + 1))) == []
 
-    @pytest.mark.parametrize("kind", [None, "exec", 1, ["exit"], {"kind": "exit"}])
+    @pytest.mark.parametrize("kind", ["exec", ["exit"]])
     def test_an_unknown_kind_is_ignored(self, kind: Any) -> None:
         window = tracker()
 

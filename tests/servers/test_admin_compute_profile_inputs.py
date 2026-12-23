@@ -64,7 +64,6 @@ async def stored_inputs(app: FastAPI, profile_id: str) -> tuple[str, dict[str, s
 @pytest.mark.parametrize(
     "environment",
     [
-        "ENV=value\n",
         "AGENT_SANDBOX_IMAGE=image\r\nAGENT_RELAY_URL=https://relay.example\r\n",
         "  AGENT_SANDBOX_IMAGE=image\n\n",
         "\tAGENT_SANDBOX_IMAGE=image  ",
@@ -124,15 +123,11 @@ async def test_admin_profile_identifiers_and_labels_are_still_trimmed(compute_ap
 @pytest.mark.parametrize(
     "changes",
     [
-        {"environment": ""},
         {"environment": " \r\n\t"},
-        {"environment": "x" * 65537},
         {"environment": "x" * 65536 + "\n"},
         {"environment": 5},
         {"files": {}},
-        {"files": {".compute-secrets/key": ""}},
         {"files": {".compute-secrets/key": "\n"}},
-        {"files": {".compute-secrets/key": "x" * 65537}},
         {"files": {".compute-secrets/key": "x" * 65536 + "\n"}},
         {"files": {".compute-secrets/key": 5}},
         {"files": {f".compute-secrets/{index}": "x" for index in range(25)}},

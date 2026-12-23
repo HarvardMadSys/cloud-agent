@@ -143,7 +143,8 @@ async def _start(store: _Store, admin: str = "admin-1", **body: Any) -> dict[str
 
 async def test_the_manifest_names_this_deployment_and_asks_for_no_webhook():
     """The App asks for these permissions and none over workflow files."""
-    started = await _start(_Store())
+    # The page sends an empty login for the administrator's own account.
+    started = await _start(_Store(), organization="")
 
     assert started["page"] == "https://github.com/settings/apps/new"
     assert started["manifest"] == {
@@ -177,13 +178,6 @@ async def test_an_organization_gets_its_own_page_and_a_private_app_stays_private
 
     assert started["page"] == "https://github.com/organizations/example-org/settings/apps/new"
     assert started["manifest"]["public"] is False
-
-
-async def test_an_empty_organization_is_the_administrators_own_account():
-    """The page sends an empty login for that account."""
-    started = await _start(_Store(), organization="")
-
-    assert started["page"] == "https://github.com/settings/apps/new"
 
 
 @pytest.mark.parametrize(

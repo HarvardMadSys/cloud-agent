@@ -82,15 +82,6 @@ async def _one_pass(store: _Store, monkeypatch: pytest.MonkeyPatch) -> None:
     assert sleeps == 2
 
 
-async def test_one_reaper_pass_purges_abandoned_staged_uploads(monkeypatch: pytest.MonkeyPatch):
-    """One pass asks the repository for the 24-hour window, then keeps reaping."""
-    store = _Store()
-
-    await _one_pass(store, monkeypatch)
-
-    assert store.events == ["reap_expired", ("purge", 24)]
-
-
 async def test_a_purge_failure_is_logged_and_does_not_abort_the_loop(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ):

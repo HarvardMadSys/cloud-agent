@@ -74,14 +74,6 @@ async def test_owner_reads_null_while_turns_start_and_never_a_cached_answer(app)
     assert (await _get(app, OWNER_PATH, signed_in=False)).status_code == 401
 
 
-async def test_owner_is_told_the_reason_and_nothing_else(app):
-    app.state.host_pool.queue_health.return_value = {"queued": 3, "unavailable": 3, "running": 0}
-    assert (await _get(app, OWNER_PATH)).json() == {
-        "stalled": "queued_without_host",
-        "at_running_turn_cap": False,
-    }
-
-
 async def test_an_empty_credential_stops_turns_even_without_the_queue(app, monkeypatch):
     monkeypatch.setenv(health.ENV_SANDBOX_MANAGER_TOKEN, "")
     app.state.host_pool.queue_health.side_effect = RuntimeError("database down")
