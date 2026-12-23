@@ -311,6 +311,66 @@ async def test_insights_tell_an_unreported_size_from_a_small_one(ledger_db, ledg
     assert insights["summary"]["main_requests"] == 4
 
 
+def _codex(method: str, params: dict) -> tuple[str, dict]:
+    notification = {"method": method, "params": {"threadId": "th", **params}}
+    return ("raw", {"protocol": "codex-app-server", "text": "{}", "notification": notification})
+
+
+async def test_a_codex_call_shows_its_size_and_window_in_context_and_insights(
+    ledger_db, ledger_store
+):
+    [job] = await _thread(ledger_db, ledger_store, "athr_codex")
+    call = {
+        "input_tokens": 1_200,
+        "cache_read_tokens": 1_000,
+        "cache_write_tokens": 0,
+        "output_tokens": 9,
+        "context_window": 272_000,
+    }
+    child = {"agent_thread_id": "sub", "input_tokens": 80_000, "usage_id": "codex:sub:80009"}
+    earlier = {
+        "total": {"totalTokens": 700},
+        "last": {"inputTokens": 690, "cachedInputTokens": 600, "outputTokens": 10},
+        "modelContextWindow": 128_000,
+    }
+    await _events(
+        ledger_db,
+        job,
+        [
+            # The last call of the run before it, which Codex replays as it resumes.
+            _codex("thread/tokenUsage/updated", {"turnId": "t1", "tokenUsage": earlier}),
+            _codex("turn/started", {"turn": {"id": "t2"}}),
+            ("usage", {**call, "usage_id": "codex:th:1909"}),
+            ("usage", {**call, **child}),
+        ],
+    )
+
+    context = await ledger_store.context_queries.thread_context(job_id=job, user_id=OWNER)
+    assert context is not None
+    [profile] = [attempt["profile"] for attempt in context["attempts"]]
+    assert [point[3:7] for point in profile["requests"]] == [[1_200, 1_000, 0, 200]]
+    assert profile["summary"]["context_window"] == 272_000
+    assert profile["summary"]["subagent_requests"] == 1
+
+    insights = await ledger_store.context_queries.insights_page(
+        user_id=OWNER,
+        since=BASE - timedelta(days=1),
+        until=BASE + timedelta(days=1),
+        sort="peak",
+        cursor=None,
+        limit=10,
+        refresh_attempts=10,
+        refresh_events=10_000,
+        pending_cap=100,
+    )
+    [row] = insights["page"]
+    assert (row["peak_prompt_tokens"], row["latest_prompt_tokens"], row["main_requests"]) == (
+        1_200,
+        1_200,
+        1,
+    )
+
+
 async def test_all_sums_every_run_beyond_one_selections_bound(ledger_db, ledger_store, monkeypatch):
     # The sums across selections, not the size of one: a 100-run selection
     # bound, read by the routes as well, splits 150 runs as 10,000 would split more.
