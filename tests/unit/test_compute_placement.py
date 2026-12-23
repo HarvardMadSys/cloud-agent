@@ -13,6 +13,7 @@ from datetime import timedelta
 import pytest
 from tests.unit.test_compute_reconcile import NODE, NOW, harness
 
+from cloud_agent.application.compute_creation_progress import BOOT_LIMIT
 from cloud_agent.ports.external.compute_provider import (
     NodeObservation,
     ProviderError,
@@ -122,6 +123,27 @@ async def test_a_new_experiment_stays_off_the_server_until_cloudlab_places_it(mo
     h.provider.acquire.assert_awaited_once()
     assert h.allocation["external_id"] == PLACED_ID
     assert h.operation["step"] == "waiting_for_resource"
+
+
+@pytest.mark.asyncio
+async def test_an_experiment_cloudlab_never_places_gives_way_to_the_next_type(monkeypatch):
+    h = _preferring(monkeypatch)
+    submitted = _chosen("c6525-25g", UNPLACED_ID)
+    h.provider.acquire.return_value = ProviderReceipt(outcome="pending", resource=submitted)
+    h.provider.inspect.return_value = _seen(submitted, "pending")
+    await h.reconciler.execute(h.operation)
+    assert h.operation["step"] == "awaiting_placement"
+    h.operation["result"]["submitted_at"] = (NOW - BOOT_LIMIT).isoformat()
+    h.provider.release.return_value = ProviderReceipt(
+        outcome="confirmed", resource=submitted, observation=_seen(submitted, "terminated")
+    )
+
+    h.operation["state"] = "running"
+    await h.reconciler.execute(h.operation)
+
+    assert h.provider.release.await_args.args[0].external_id == UNPLACED_ID
+    assert (h.operation["state"], h.operation["step"]) == ("waiting", "pending")
+    assert "Trying c6620 next." in h.repository.finish_operation.await_args.kwargs["message"]
 
 
 @pytest.mark.asyncio

@@ -69,6 +69,9 @@ class FakeCloud:
         self.repository = repository
         self.experiments: dict[str, ResourceObservation] = {}
         self.failing_types: set[str] = set()
+        #: Types whose node is placed but never shown ready, until ``finish_boot``.
+        self.stuck_types: set[str] = set()
+        self._booting: dict[str, str] = {}
         self.created: list[str] = []
         #: Every DELETE sent, and the experiments one of them ended.
         self.released: list[str] = []
@@ -109,25 +112,40 @@ class FakeCloud:
                     address=f"{node_type}.example.org", username="agent", credential_ref="ssh"
                 ),
             )
+            # The complete node scope is known only once the experiment is ready.
             observation = ResourceObservation(
                 ref=ref,
-                state="ready",
-                raw_state="ready",
+                state="pending",
+                raw_state="provisioning",
                 observed_at=datetime.now(UTC),
                 expires_at=datetime.now(UTC) + timedelta(hours=16),
                 lease_known=True,
                 nodes=(node,),
-                scope_complete=True,
+                scope_complete=False,
             )
-            # The node's boot script registers its host key with the one-time token.
             assert request.registration is not None
-            outcome = await self.repository.complete_node_registration(
-                token_hash=hash_secret(request.registration.token.get_secret_value()),
-                host_keys=[HOST_KEY],
-            )
-            assert outcome == "registered"
+            self._booting[external_id] = request.registration.token.get_secret_value()
         self.experiments[external_id] = observation
-        return ProviderReceipt(outcome="confirmed", resource=ref, observation=observation)
+        if external_id in self._booting and node_type not in self.stuck_types:
+            await self.finish_boot(external_id)
+        return ProviderReceipt(
+            outcome="confirmed", resource=ref, observation=self.experiments[external_id]
+        )
+
+    async def finish_boot(self, external_id: str) -> None:
+        """The node's boot script registers its host key with the one-time token."""
+        outcome = await self.repository.complete_node_registration(
+            token_hash=hash_secret(self._booting.pop(external_id)), host_keys=[HOST_KEY]
+        )
+        assert outcome == "registered"
+        self.experiments[external_id] = self.experiments[external_id].model_copy(
+            update={
+                "state": "ready",
+                "raw_state": "ready",
+                "observed_at": datetime.now(UTC),
+                "scope_complete": True,
+            }
+        )
 
     async def inspect(self, ref):
         if ref.external_id in self.deleted:
