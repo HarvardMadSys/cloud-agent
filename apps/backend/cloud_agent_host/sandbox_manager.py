@@ -162,7 +162,7 @@ def _archive_parts(
         s3_client=PresignedS3ArchiveClient(RelayArchiveSigner(token=token)),
         checkpoint_capture=checkpoint_capture,
         initial_upload_dir=state_dir / INITIAL_UPLOAD_DIRNAME,
-        on_too_large=incidents.observe_archive_too_large,
+        on_unarchived=incidents.observe_unarchived,
     )
     return controller, checkpoint_store
 

@@ -14,7 +14,7 @@ from cloud_agent_host.bounded_output import OutputPump, TextTail
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.drivers import LINE
 from cloud_agent_host.logging_utils import get_logger
-from cloud_agent_host.runtimes import NormalizedEvent, cut_once_masked
+from cloud_agent_host.runtimes import SERVER_FAILED_PREFIX, NormalizedEvent, cut_once_masked
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -324,9 +324,9 @@ class _TurnRelay:
         # Events the control plane could not record fail the turn before its outcome counts.
         self._control.flush()
         if self._agent_error:
-            reported = (
-                f"agent reported an error: {self._control.redactor.head(self._agent_error, 900)}"
-            )
+            error = self._control.redactor.head(self._agent_error, 900)
+            prefix = "" if error.startswith(SERVER_FAILED_PREFIX) else "agent reported an error: "
+            reported = f"{prefix}{error}"
         elif self._sandbox_error:
             reported = f"sandbox failed: {self._control.redactor.head(self._sandbox_error, 900)}"
         else:

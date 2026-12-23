@@ -26,6 +26,7 @@ class _Hooks:
     on_restore_checkpoint: Hook | None
     on_environment_snapshot: Hook | None
     on_checkpoint_seq: Hook | None
+    on_forget: Hook | None
 
     @property
     def archives_finals(self) -> bool:
@@ -35,7 +36,7 @@ class _Hooks:
     def restores_checkpoints(self) -> bool:
         return self.on_restore_checkpoint is not None
 
-    def prepare_final(self, spec, inspection) -> None:
+    def prepare_final(self, spec, inspection, members, *, start_seq) -> None:
         if self.on_prepare_final is not None:
             self.on_prepare_final(spec, inspection)
 
@@ -83,6 +84,19 @@ class _Hooks:
             return None
         return self.on_checkpoint_seq(spec, inspection)
 
+    def owes_checkpoint(self, spec, inspection) -> bool:
+        return False
+
+    def finals_waiting_for_space(self, container_ids) -> frozenset[str]:
+        return frozenset()
+
+    def final_waits_for_space(self, container_id) -> bool:
+        return False
+
+    def forget(self, sandbox_id, *, before=None) -> None:
+        if self.on_forget is not None:
+            self.on_forget(sandbox_id, before)
+
 
 def archive_hooks(
     *,
@@ -95,6 +109,7 @@ def archive_hooks(
     restore_checkpoint: Hook | None = None,
     environment_snapshot: Hook | None = None,
     checkpoint_seq: Hook | None = None,
+    forget: Hook | None = None,
 ) -> _Hooks:
     """A policy that calls exactly the hooks given, as the supervisor's old keywords did."""
     return _Hooks(
@@ -107,6 +122,7 @@ def archive_hooks(
         on_restore_checkpoint=restore_checkpoint,
         on_environment_snapshot=environment_snapshot,
         on_checkpoint_seq=checkpoint_seq,
+        on_forget=forget,
     )
 
 

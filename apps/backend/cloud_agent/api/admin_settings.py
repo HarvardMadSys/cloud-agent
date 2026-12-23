@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent import settings
 from cloud_agent.api.deps import (
@@ -17,6 +17,7 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.deployment import site_content
 from cloud_agent.deployment.operational_health import WebhookRefused, guard_webhook
+from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
     from cloud_agent.ports import AuditRepository, SettingsRepository
@@ -38,7 +39,7 @@ class UpdateSettingsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     settings: dict[str, Any]
-    expected_revision: int | None = None
+    expected_revision: DbBigint | None = Field(None, ge=0)
 
 
 def _settings_view(revision: int, encoded: Any) -> dict[str, Any]:

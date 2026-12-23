@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import suppress
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock
 
@@ -45,7 +47,7 @@ def _waits(h) -> list[float | None]:
         ({"kind": "retire", "step": "releasing"}, True),
         ({"kind": "discard", "step": "releasing"}, True),
         ({"kind": "upgrade", "step": "deploying"}, True),
-        ({"kind": "rotate", "step": "stopping_source"}, False),
+        ({"kind": "rotate", "step": "stopping_source"}, True),
         ({"kind": "something_new", "step": "pending"}, False),
         # An acquisition: before its create, while that is unresolved, and once it is known.
         ({"kind": "acquire", "step": "pending"}, True),
@@ -55,7 +57,7 @@ def _waits(h) -> list[float | None]:
         ({"kind": "acquire", "step": "waiting_for_heartbeat"}, True),
     ],
 )
-def test_only_an_unresolved_create_and_a_move_do_not_repeat(operation, repeats):
+def test_only_an_unresolved_create_does_not_repeat(operation, repeats):
     assert repeats_safely(operation) is repeats
 
 
@@ -242,6 +244,32 @@ async def test_an_internal_error_keeps_a_reason_that_stops_new_sandboxes(
 
 
 @pytest.mark.asyncio
+async def test_a_move_that_cannot_be_stopped_yet_waits_and_is_stopped_at_its_next_error(
+    monkeypatch, alerts
+):
+    """The database may still refuse the writes that stop it."""
+    h = harness(monkeypatch, kind="rotate", identified=True)
+    error = RuntimeError("the move cannot be read")
+    h.reconciler.execute = AsyncMock(side_effect=error)
+    stop = AsyncMock(side_effect=[RuntimeError("still failing")] * 4 + [None])
+    h.reconciler.rotation.stop_for_attention = stop
+    worker = ComputeResourceWorker(h.reconciler, autoscaler=AsyncMock())
+
+    for number in range(1, 7):
+        await worker.execute_claimed(h.operation)
+        assert h.operation["state"] == "waiting"
+        assert stop.await_count == max(0, number - 2)
+
+    assert _waits(h) == [30, 60, 120, 240, 480, 600]
+    assert [details["reason"] for _, details in alerts] == ["rotate failed 6 times"]
+    await worker.execute_claimed(h.operation)
+    assert stop.await_count == 5
+    assert stop.await_args.args == (h.operation, error)
+    # The move finished itself; nothing overwrote that.
+    assert h.repository.finish_operation.await_count == 6
+
+
+@pytest.mark.asyncio
 async def test_an_operation_that_may_not_repeat_alerts_at_once(monkeypatch, alerts):
     h = harness(monkeypatch)
     h.operation["step"] = "acquiring"
@@ -251,6 +279,101 @@ async def test_an_operation_that_may_not_repeat_alerts_at_once(monkeypatch, aler
 
     assert h.operation["state"] == "unknown"
     assert [details["reason"] for _, details in alerts] == ["acquire stopped as unknown"]
+
+
+def _fails(h, kind: str) -> None:
+    """Make every run of this kind of operation end in the failure it alerts about."""
+    if kind == "discard":
+        h.allocation["release_committed_at"] = h.allocation["observed_at"]
+        h.provider.release.side_effect = ProviderError("credential_invalid", "refused")
+        return
+    if kind == "acquire":
+        h.operation["step"] = "acquiring"
+    if kind == "rotate":
+        h.reconciler.rotation.stop_for_attention = AsyncMock(side_effect=RuntimeError("no write"))
+    h.reconciler.execute = AsyncMock(side_effect=RuntimeError("a bug"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "quiet_runs", "outcome", "state"),
+    [
+        ("inspect", 5, "failed 6 times", "waiting"),
+        ("rotate", 5, "failed 6 times", "waiting"),
+        ("extend", 5, "failed 6 times", "blocked"),
+        ("acquire", 0, "stopped as unknown", "unknown"),
+        ("discard", 0, "stopped: credential_invalid", "blocked"),
+    ],
+)
+async def test_a_run_cut_short_while_it_alerts_leaves_the_alert_to_the_next(
+    monkeypatch, kind, quiet_runs, outcome, state
+):
+    """A deployment or a lost lease cancels the delivery; nobody has been told then."""
+    h = harness(monkeypatch, kind=kind, identified=kind != "acquire")
+    _fails(h, kind)
+    deliver = AsyncMock(side_effect=[asyncio.CancelledError(), None, None])
+    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+    worker = ComputeResourceWorker(h.reconciler, autoscaler=AsyncMock())
+    for _ in range(quiet_runs):
+        await worker.execute_claimed(h.operation)
+    deliver.assert_not_awaited()
+
+    with suppress(asyncio.CancelledError):
+        await worker.execute_claimed(h.operation)
+    assert deliver.await_count == 1
+    assert h.operation["state"] not in {"blocked", "unknown"}, "nothing would run it again"
+
+    await worker.execute_claimed(h.operation)
+    assert deliver.await_count == 2
+    assert deliver.await_args.args[1]["reason"] == f"{kind} {outcome}"
+    assert h.operation["state"] == state
+    if state == "waiting":
+        await worker.execute_claimed(h.operation)
+        assert deliver.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "quiet_runs", "state"),
+    [("extend", 5, "blocked"), ("acquire", 0, "unknown"), ("discard", 0, "blocked")],
+)
+async def test_a_stop_whose_last_write_fails_alerts_once_and_a_retry_may_alert_again(
+    monkeypatch, alerts, kind, quiet_runs, state
+):
+    h = harness(monkeypatch, kind=kind, identified=kind != "acquire")
+    _fails(h, kind)
+    worker = ComputeResourceWorker(h.reconciler, autoscaler=AsyncMock())
+    for _ in range(quiet_runs):
+        await worker.execute_claimed(h.operation)
+    finish = h.repository.finish_operation.side_effect
+    h.repository.finish_operation.side_effect = RuntimeError("deadlock detected")
+    with pytest.raises(RuntimeError, match="deadlock"):
+        await worker.execute_claimed(h.operation)
+    assert len(alerts) == 1
+    h.repository.finish_operation.side_effect = finish
+
+    await worker.execute_claimed(h.operation)
+    assert h.operation["state"] == state
+    assert len(alerts) == 1
+
+    for _ in range(quiet_runs + 1):
+        await worker.execute_claimed(h.operation)
+    assert h.operation["state"] == state
+    assert len(alerts) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_read_that_fails_again_hours_later_alerts_again(monkeypatch, alerts):
+    h = harness(monkeypatch, kind="inspect", identified=True)
+    clock = _clock(monkeypatch)
+    _fails(h, "inspect")
+    worker = ComputeResourceWorker(h.reconciler, autoscaler=AsyncMock())
+
+    for sent in (1, 2):
+        for _ in range(8):
+            await worker.execute_claimed(h.operation)
+        assert len(alerts) == sent
+        clock[0] += timedelta(hours=2)
 
 
 @pytest.mark.asyncio

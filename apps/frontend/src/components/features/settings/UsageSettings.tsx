@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import {
   getOwnerContainers,
@@ -16,6 +17,13 @@ import { ContextInsights } from './ContextInsights';
 import { UsageHistory } from './UsageHistory';
 import { ContainersOutline } from './UsageOutlines';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import {
+  CONTAINERS_PAGE,
+  FIRST_USAGE_RANGE,
+  usageContainers,
+  usageResources,
+  usageTokens,
+} from './usageReads';
 import { Badge } from '@/components/ui/Badge';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import {
@@ -34,7 +42,6 @@ import '@/lib/i18n/dictionaries/context';
 
 /** Hosts sample every 15 seconds; reading faster shows nothing new. */
 export const CONTAINER_REFRESH_MS = 15_000;
-const PAGE = 50;
 const MAX_PAGE = 100;
 
 const TONE: Record<ContainerState, StatusTone> = {
@@ -73,9 +80,14 @@ const STATE_COUNT: Record<ContainerState, TranslationKey> = {
  */
 export function UsageSettings() {
   const { t } = useLocale();
-  const [range, setRange] = useState<UsageRangePreset>('7d');
-  const [containersRead, setContainersRead] = useState(false);
-  const [historyRead, setHistoryRead] = useState(false);
+  const account = useSignedInAccount();
+  const [range, setRange] = useState<UsageRangePreset>(FIRST_USAGE_RANGE);
+  const [containersRead, setContainersRead] = useState(
+    () => usageContainers.last(account) !== null,
+  );
+  const [historyRead, setHistoryRead] = useState(
+    () => (usageTokens.last(account, range) && usageResources.last(account, range)) !== null,
+  );
   const onContainersRead = useCallback(() => setContainersRead(true), []);
   const onHistoryRead = useCallback(() => setHistoryRead(true), []);
   return (
@@ -104,60 +116,71 @@ export function UsageSettings() {
   );
 }
 
+/** The containers listed so far, and where the next page starts. */
+type Rows = Pick<OwnerContainerList, 'containers' | 'next_cursor'>;
+const rowsOf = (list: Rows | null): Rows => list ?? { containers: [], next_cursor: null };
+
+/** The first `count` containers. As many as the page opens with are kept for the next visit. */
+function readContainers(account: string | undefined, count: number, opening: boolean) {
+  if (opening) return usageContainers.read(account);
+  if (count <= CONTAINERS_PAGE) return usageContainers.reread(account);
+  return getOwnerContainers({ limit: Math.min(MAX_PAGE, count) });
+}
+
 /** `onRead` is called once the first read has answered or failed. */
 function Containers({ onRead }: { onRead: () => void }) {
   const { t } = useLocale();
-  const [list, setList] = useState<OwnerContainerList | null>(null);
-  const [containers, setContainers] = useState<OwnerContainer[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const account = useSignedInAccount();
+  const [list, setList] = useState<OwnerContainerList | null>(() => usageContainers.last(account));
+  const [{ containers, next_cursor: cursor }, setRows] = useState(() => rowsOf(list));
   const [error, setError] = useState<TranslationKey | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   // Only the latest read may land: a refresh sent before "Show more" must not replace the longer
   // list that followed it.
   const latest = useRef(0);
-  const shown = useRef(PAGE);
+  const shown = useRef(CONTAINERS_PAGE);
   const rowList = useRef<HTMLUListElement>(null);
   const focusAdded = useFocusAdded(rowList);
 
-  const refresh = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
-    const request = ++latest.current;
-    try {
-      const page = await getOwnerContainers({
-        limit: Math.min(MAX_PAGE, Math.max(PAGE, shown.current)),
-      });
-      // Past MAX_PAGE rows, read on until every row "Show more" added is read again, or the
-      // refresh shortens the list.
-      let rows = page.containers;
-      let next = page.next_cursor;
-      while (
-        next &&
-        shown.current > MAX_PAGE &&
-        rows.length < shown.current &&
-        request === latest.current
-      ) {
-        const more = await getOwnerContainers({
-          cursor: next,
-          limit: Math.min(MAX_PAGE, shown.current - rows.length),
-        });
-        rows = [...rows, ...more.containers];
-        next = more.next_cursor;
+  const refresh = useCallback(
+    async ({ quiet = false, opening = false }: { quiet?: boolean; opening?: boolean } = {}) => {
+      const request = ++latest.current;
+      try {
+        const page = await readContainers(account, shown.current, opening);
+        // Past MAX_PAGE rows, read on until every row "Show more" added is read again, or the
+        // refresh shortens the list.
+        let rows = page.containers;
+        let next = page.next_cursor;
+        while (
+          next &&
+          shown.current > MAX_PAGE &&
+          rows.length < shown.current &&
+          request === latest.current
+        ) {
+          const more = await getOwnerContainers({
+            cursor: next,
+            limit: Math.min(MAX_PAGE, shown.current - rows.length),
+          });
+          rows = [...rows, ...more.containers];
+          next = more.next_cursor;
+        }
+        if (request !== latest.current) return;
+        setList(page);
+        setRows({ containers: rows, next_cursor: next });
+        setNowMs(Date.now());
+        setError(null);
+      } catch (cause) {
+        if (request === latest.current && !quiet) {
+          setError(errorKey(cause));
+        }
       }
-      if (request !== latest.current) return;
-      setList(page);
-      setContainers(rows);
-      setCursor(next);
-      setNowMs(Date.now());
-      setError(null);
-    } catch (cause) {
-      if (request === latest.current && !quiet) {
-        setError(errorKey(cause));
-      }
-    }
-  }, []);
+    },
+    [account],
+  );
 
   useEffect(() => {
-    void refresh();
+    void refresh({ opening: true });
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh({ quiet: true });
     }, CONTAINER_REFRESH_MS);
@@ -169,14 +192,13 @@ function Containers({ onRead }: { onRead: () => void }) {
     setLoadingMore(true);
     const request = ++latest.current;
     try {
-      const page = await getOwnerContainers({ cursor, limit: PAGE });
+      const page = await getOwnerContainers({ cursor, limit: CONTAINERS_PAGE });
       if (request !== latest.current) return;
-      setContainers((current) => {
-        const next = [...current, ...page.containers];
+      setRows((current) => {
+        const next = [...current.containers, ...page.containers];
         shown.current = next.length;
-        return next;
+        return { containers: next, next_cursor: page.next_cursor };
       });
-      setCursor(page.next_cursor);
       if (!page.next_cursor) focusAdded(page.containers[0]?.id ?? null);
     } catch (cause) {
       if (request === latest.current) setError(errorKey(cause));

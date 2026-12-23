@@ -177,8 +177,7 @@ def repeats_safely(operation: dict[str, Any]) -> bool:
     - ``acquire`` creates a resource. While that request is unresolved the resource may exist, so
       the operation stops. Before it is sent, and once its resource is known, it runs again. A
       later create, of the instance on a lease, is recorded before it is sent (``advance``).
-    - ``rotate`` stops, resumes claims and alerts on its own failures. One that escapes it needs an
-      administrator.
+    - ``rotate`` records each remote step around it, and a restarted worker resumes it the same way.
 
     An operation that does not repeat ends as ``unknown``, which holds back every other operation of
     its server, its reads and renewals included, until an administrator settles it.
@@ -189,7 +188,7 @@ def repeats_safely(operation: dict[str, Any]) -> bool:
         return operation.get("step") != "acquiring" or bool(
             result.get("resource_ref") or result.get("resolved_external_id")
         )
-    return kind in {"inspect", "import", "extend", "retire", "discard", "upgrade"}
+    return kind in {"inspect", "import", "extend", "retire", "rotate", "discard", "upgrade"}
 
 
 def refused_for_capacity(operation: dict[str, Any], candidate: dict[str, Any]) -> bool:
@@ -332,8 +331,14 @@ def autoscaling_acquire_is_terminal(
 def autoscaling_operation_is_terminal(
     operation: dict[str, Any], allocation: dict[str, Any] | None
 ) -> bool:
-    """Identify an owned lifecycle whose provider-terminal result is authoritative."""
+    """Identify an owned lifecycle whose provider-terminal result is authoritative.
+
+    The discard of a server that was never created is not one: the slot is recycled before
+    it frees what the acquisition set aside.
+    """
     if autoscaling_retirement_needs_settlement(operation, allocation):
+        return False
+    if operation.get("kind") == "discard" and (allocation or {}).get("observed_state") == "absent":
         return False
     return bool(
         allocation

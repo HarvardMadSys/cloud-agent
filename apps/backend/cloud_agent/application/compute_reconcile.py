@@ -17,7 +17,10 @@ from cloud_agent.application.compute_diagnostic_values import (
     provider_diagnostic_result,
 )
 from cloud_agent.application.compute_release import EXPIRED_NOT_FOUND, ComputeRelease
-from cloud_agent.application.compute_retirement import ComputeRetirement
+from cloud_agent.application.compute_retirement import (
+    RESOURCE_SCOPE_INCOMPLETE,
+    ComputeRetirement,
+)
 from cloud_agent.application.compute_rotation import (
     ComputeRotation,
     host_release_blocks_rotation,
@@ -91,6 +94,8 @@ _INTERNAL_ERROR = "internal_error"
 # So many failed runs stop an operation that may hold back its server's others:
 # about 15 minutes of tries when nothing else happens in between.
 _FAILED_RUNS = 6
+# A move that keeps failing may keep its Host's claims paused, so it stops sooner.
+_FAILED_MOVES = 3
 # Unexpected errors further apart than this are counted on their own. It is longer
 # than the longest wait between two tries of the same request.
 _INTERRUPTIONS_APART = timedelta(hours=1)
@@ -168,6 +173,20 @@ def _interruptions(operation: dict[str, Any]) -> dict[str, Any]:
         "count": int(previous.get("count") or 0) + 1 if recent else 1,
         "last_at": now.isoformat(),
     }
+
+
+def _confirms_without_node_list(operation: dict[str, Any], exc: ProviderError) -> bool:
+    """Whether this read lacks only the node list, and the operation needs only the lease end.
+
+    An extension that was sent holds back the release that needs the list, so it must be
+    confirmed or given up without it.
+    """
+    return (
+        exc.code == RESOURCE_SCOPE_INCOMPLETE
+        and exc.retryable
+        and operation["kind"] == "extend"
+        and bool((operation.get("result") or {}).get("extension_requested"))
+    )
 
 
 def _retry_delay(streak: dict[str, Any]) -> float:
@@ -447,30 +466,38 @@ class ComputeReconciler:
                 if not operation.get("result", {}).get("unresolved_creates"):
                     result["external_pending"] = False
             result["blocked_reasons"] = [reason]
-            await self.steps.finish(operation, "blocked", operation["step"], message, result=result)
             await self._report_stopped_discard(operation, str(code or reason["code"]))
+            await self.steps.finish(operation, "blocked", operation["step"], message, result=result)
 
-    async def interrupted(self, operation: dict[str, Any]) -> None:
+    async def interrupted(self, operation: dict[str, Any], exc: Exception) -> None:
         """Settle a run that an unexpected error cut short.
 
         It runs again after the usual back-off when that is safe. At the ``_FAILED_RUNS``-th such
         error it stops as ``blocked``, so it holds nothing back and an administrator can retry it.
         A read holds nothing back and has nothing to retry by hand, so it goes on. Either way the
-        alert is sent once.
+        alert is sent once. A node move stops at the ``_FAILED_MOVES``-th in its own way.
         """
         await self._note_interruption(operation)
         if not repeats_safely(operation):
+            await self.report_failing(operation, _INTERNAL_ERROR, "stopped as unknown")
             await self.steps.finish(
                 operation,
                 "unknown",
                 operation["step"],
                 "An internal error interrupted the operation. Its checkpoint is preserved for recovery.",
             )
-            await self._report_failing(operation, "stopped as unknown")
             return
         interruptions = _interruptions(operation)
         count = interruptions["count"]
-        if count >= _FAILED_RUNS and operation["kind"] != "inspect":
+        if (
+            operation["kind"] == "rotate"
+            and count >= _FAILED_MOVES
+            and await self._stop_move(operation, exc)
+        ):
+            return
+        if count >= _FAILED_RUNS:
+            await self.report_failing(operation, _INTERNAL_ERROR, f"failed {count} times")
+        if count >= _FAILED_RUNS and operation["kind"] not in {"inspect", "rotate"}:
             await self._stop_failing(
                 operation,
                 _INTERNAL_ERROR,
@@ -482,11 +509,29 @@ class ComputeReconciler:
                 operation,
                 operation["step"],
                 "An internal error interrupted the operation. It is tried again from its last step.",
-                result={"interruptions": interruptions},
+                result={
+                    "interruptions": interruptions,
+                    # A new count may alert again.
+                    **(self.untold(operation, _INTERNAL_ERROR) if count == 1 else {}),
+                },
                 retry=_retry_delay(interruptions),
             )
-        if count == _FAILED_RUNS:
-            await self._report_failing(operation, f"failed {count} times")
+
+    async def _stop_move(self, operation: dict[str, Any], exc: Exception) -> bool:
+        """Let the move resume its Host's claims if it may, alert and block; False if that fails.
+
+        The move then waits and stops at its next error: as ``unknown`` it would hold back the
+        server's reads and renewals, perhaps with claims paused.
+        """
+        try:
+            await self.rotation.stop_for_attention(operation, exc)
+        except Exception as error:
+            logger.warning(
+                "compute_rotation_not_stopped",
+                extra={"operation_id": operation["id"], "error_type": type(error).__name__},
+            )
+            return False
+        return True
 
     async def _stop_failing(self, operation: dict[str, Any], code: str, message: str) -> None:
         """Stop an operation that keeps failing until an administrator retries it.
@@ -520,22 +565,34 @@ class ComputeReconciler:
                 extra={"operation_id": operation["id"], "error_type": type(exc).__name__},
             )
 
-    async def _report_failing(self, operation: dict[str, Any], outcome: str) -> None:
-        """Alert about an operation that does not finish without help."""
+    async def report_failing(self, operation: dict[str, Any], cause: str, outcome: str) -> None:
+        """Alert, once for each ``cause``, that an operation does not finish without help."""
         try:
             row = await self.repository.get_allocation(operation["allocation_id"])
         except Exception:
             row = None
-        await self.rotation.notify_server(
+        await self.rotation.alert_once(
+            operation,
+            self._failing_mark(cause),
             "compute_operation_failing",
-            row or {"name": operation["allocation_id"]},
-            f"{operation['kind']} {outcome}",
+            host=self.rotation.server_name(row or {"name": operation["allocation_id"]}),
+            reason=f"{operation['kind']} {outcome}",
         )
+
+    def untold(self, operation: dict[str, Any], cause: str) -> dict[str, Any]:
+        """The result with which ``report_failing`` alerts about ``cause`` again."""
+        mark = self._failing_mark(cause)
+        sent = (operation.get("result") or {}).get("alerts") or []
+        return {"alerts": [other for other in sent if other != mark]} if mark in sent else {}
+
+    @staticmethod
+    def _failing_mark(cause: str) -> str:
+        return f"compute_operation_failing:{cause}"
 
     async def _report_stopped_discard(self, operation: dict[str, Any], code: str) -> None:
         """Alert about a node that is not released: the move that gave it up may be cancelled."""
         if operation["kind"] == "discard":
-            await self._report_failing(operation, f"stopped: {code}")
+            await self.report_failing(operation, code, f"stopped: {code}")
 
     async def _record_failed_read(self, operation: dict[str, Any], code: str) -> None:
         """Record why a server could not be read; a failed move or update says nothing about it."""
@@ -893,7 +950,12 @@ class ComputeReconciler:
             if expired is None:
                 raise
             observation = expired
-        await self._save_observation(operation, allocation, observation)
+        try:
+            await self._save_observation(operation, allocation, observation)
+        except ProviderError as exc:
+            if not _confirms_without_node_list(operation, exc):
+                raise
+            await self._record_failed_read(operation, exc.code)
         # An absence is also an answer: the provider accepted the credential.
         await self._record_account_answer(allocation, None)
         return observation
@@ -1093,7 +1155,7 @@ class ComputeReconciler:
         # Nodes disappear from the list while a committed release is carried out.
         if not (allocation.get("release_committed_at") and observation.state == "pending"):
             raise ProviderError(
-                "resource_scope_incomplete",
+                RESOURCE_SCOPE_INCOMPLETE,
                 "The provider does not list every node of this server now, as during a "
                 "restart. The release needs the whole list.",
                 retryable=observation.state != "failed",
@@ -1139,6 +1201,7 @@ class ComputeReconciler:
             return
         if observation.state != "terminated" and observation.scope_complete:
             await self._release_confirmed_identity(operation, allocation)
+            await self.retirement.node_list_was_whole(operation)
         policy = RenewalPolicy.model_validate(allocation.get("policy") or {})
         scope = None
         if observation.expires_at is not None:
@@ -1248,8 +1311,6 @@ class ComputeReconciler:
                     "reason": code,
                 },
             )
-        if streak is None:
-            await self._report_stopped_discard(operation, code)
         await self._record_account_answer(allocation, code)
 
     async def _finish_refusal(
@@ -1276,6 +1337,7 @@ class ComputeReconciler:
         elif code == "result_unknown" and repeats_safely(operation):
             streak = _retry_streak(operation, code)
             if operation["kind"] == "discard" and streak["count"] >= _FAILED_RUNS:
+                await self._report_stopped_discard(operation, code)
                 await self._stop_failing(
                     operation,
                     code,
@@ -1318,6 +1380,8 @@ class ComputeReconciler:
                 str(exc),
                 {"blocked_reasons": [{"code": code, "message": str(exc)}], "transient_since": None},
             )
+            if state == "blocked":
+                await self._report_stopped_discard(operation, code)
             await self.steps.finish(
                 operation,
                 state,

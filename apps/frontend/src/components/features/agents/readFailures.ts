@@ -13,6 +13,12 @@ export function isTooLarge(cause: unknown): boolean {
   return cause instanceof APIError && cause.statusCode === 413;
 }
 
+/** Whether the same read may be answered later: it was not refused, it only got no answer now. */
+export function mayPass(cause: unknown): boolean {
+  const status = cause instanceof APIError ? cause.statusCode : undefined;
+  return status === undefined || status >= 500 || status === 408 || status === 429;
+}
+
 /** The API's 403: this account may no longer read it. */
 export function isForbidden(cause: unknown): boolean {
   return cause instanceof APIError && cause.statusCode === 403;

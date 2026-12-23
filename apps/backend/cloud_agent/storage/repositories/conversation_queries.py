@@ -5,8 +5,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, cast, override
 
+from cloud_agent.domain.execution import EVENT_ATTEMPT_ABORTED
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.thread_history import THREAD_PAGE_SIZE
 from cloud_agent.ports.conversation_queries import ConversationQueries
@@ -180,6 +181,34 @@ class PostgresConversationQueries(ConversationQueries):
         async with self._pool.acquire() as conn:
             return await owner_at_running_cap(
                 conn, user_id, default=default_cap, except_job_id=except_job_id
+            )
+
+    @override
+    async def last_release_reason(
+        self, *, job_id: str, user_id: str, max_age_s: float
+    ) -> str | None:
+        async with self._pool.acquire() as conn:
+            return cast(
+                "str | None",
+                await conn.fetchval(
+                    """
+                    SELECT e.payload ->> 'reason'
+                    FROM (
+                        SELECT a.id, a.finished_at FROM agent_attempts a
+                        JOIN agent_jobs j ON j.id = a.job_id
+                        WHERE j.id = $1 AND j.user_id = $2 AND j.state IN ('queued', 'running')
+                          AND a.finished_at IS NOT NULL
+                        ORDER BY a.attempt_no DESC LIMIT 1
+                    ) ended
+                    JOIN agent_job_events e ON e.attempt_id = ended.id
+                    WHERE e.event_type = $3
+                      AND ended.finished_at > NOW() - make_interval(secs => $4)
+                    """,
+                    job_id,
+                    user_id,
+                    EVENT_ATTEMPT_ABORTED,
+                    max_age_s,
+                ),
             )
 
     @override

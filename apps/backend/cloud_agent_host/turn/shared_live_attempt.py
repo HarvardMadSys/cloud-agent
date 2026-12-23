@@ -49,6 +49,7 @@ from cloud_agent_host.service.attempt_lease import (
 )
 from cloud_agent_host.service.local_settings import _chat_idle_timeout_s
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
+from cloud_agent_host.session_lifecycle import CONFLICT_DISK_FULL
 from cloud_agent_host.setup import run_setup
 from cloud_agent_host.turn import prepared_workspace
 from cloud_agent_host.turn.acquire_retry import (
@@ -72,10 +73,12 @@ from cloud_agent_host.turn.source_preparation import (
     _retained_head,
 )
 from cloud_agent_host.turn.startup_requests import (
+    SNAPSHOT_LOAD_UNANSWERED,
     HandBack,
     ask_control_plane,
     fails_instead,
     owner_visible_error,
+    release_to_queue,
     unanswered_goes_back,
 )
 from cloud_agent_host.turn.subscription_models import report_refused_start_models
@@ -91,6 +94,7 @@ from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import RESTORE_FAILED_RELEASE_REASON
+from cloud_agent_shared.shared_protocol import DISK_FULL_RELEASE_REASON
 from cloud_agent_shared.subscriptions import subscription_vendor
 
 if TYPE_CHECKING:
@@ -248,7 +252,7 @@ def _run_shared_live_attempt(
             return 2
         # The release takes back a reservation whose answer was lost, and ends a stopped
         # turn as cancelled.
-        return 0 if control.release_turn(unanswered.reason) else 2
+        return 0 if release_to_queue(control, job, unanswered.reason, heart=heart) else 2
     except LeaseLost:
         return 3
     return attempt.run()
@@ -477,13 +481,18 @@ class _SharedLiveAttempt:
                 return 0
             raise HandBack("sandbox_busy", f"sandbox busy: {stopped.refusal}") from stopped
         except SandboxManagerError as exc:
-            if self.restore is not None and exc.status_code == 424:
+            if self.restore is not None and (exc.status_code == 424 or exc.timed_out):
                 raise HandBack(
                     RESTORE_FAILED_RELEASE_REASON, f"sandbox restore failed: {exc}"
                 ) from exc
+            if self.snapshot is not None and exc.timed_out:
+                raise HandBack(SNAPSHOT_LOAD_UNANSWERED, str(exc)) from exc
             if exc.status_code == 409:
                 # A conflict that lasts, a stale lease, or one that outlasted the retries.
-                raise HandBack("sandbox_busy", f"sandbox busy: {exc}") from exc
+                full = exc.conflict == CONFLICT_DISK_FULL
+                raise HandBack(
+                    DISK_FULL_RELEASE_REASON if full else "sandbox_busy", f"sandbox busy: {exc}"
+                ) from exc
             self.context_invalid = self.has_context and exc.status_code == 410
             raise
         self.lease = lease
@@ -1212,7 +1221,7 @@ class _SharedLiveAttempt:
             self._report_failure()
             return 2
         # Fenced by the lease alone, so it is sent even when the abandon got no answer.
-        if self.control.release_turn(exc.reason):
+        if release_to_queue(self.control, self.job, exc.reason, heart=self.heart):
             return 0
         if self.admission_asked:
             # Admitted after all, though its prompt was never sent.

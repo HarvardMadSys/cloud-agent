@@ -103,6 +103,22 @@ def test_a_sandbox_failure_ends_the_turn_without_counting_its_failed_calls():
 
 
 @pytest.mark.parametrize(
+    ("text", "reported"),
+    [
+        ("429 rate limited", "agent reported an error: 429 rate limited"),
+        # The bridge said this, not the agent, so the reason is not the agent's.
+        ("agent server failed: timed out", "agent server failed: timed out"),
+    ],
+)
+def test_a_failed_turn_is_explained_by_whoever_reported_the_error(text, reported):
+    error = {"kind": "event", "event_type": "error", "payload": {"text": text}}
+
+    outcome = _relay([error, {"kind": "result", "status": "failed"}], control=_Control())
+
+    assert outcome.reported_failure == reported
+
+
+@pytest.mark.parametrize(
     ("result", "code"),
     [
         ({"kind": "result", "status": "failed", "exit_code": 0}, 1),

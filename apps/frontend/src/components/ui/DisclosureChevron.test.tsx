@@ -35,5 +35,10 @@ describe('DisclosureChevron', () => {
     expect(chevron).not.toHaveClass('rotate-90');
     rerender(<DisclosureChevron open />);
     expect(chevron).toHaveClass('rotate-90');
+    // At the end of a list it points at what it opens, and back up at what it closes.
+    rerender(<DisclosureChevron atEnd />);
+    expect(chevron).toHaveClass('rotate-90');
+    rerender(<DisclosureChevron atEnd open />);
+    expect(chevron).toHaveClass('-rotate-90');
   });
 });

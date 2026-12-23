@@ -21,12 +21,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import StringConstraints, TypeAdapter, ValidationError
 
+from cloud_agent_shared.storable_fields import BIGINT_MAX, BIGINT_MIN, NO_NUL_PATTERN
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-BIGINT_MIN = -(2**63)
-BIGINT_MAX = 2**63 - 1
-NO_NUL_PATTERN = "^[^\\x00]*$"
 #: What makes a resend the same request. A blank header is a client's mistake, not a key.
 IdempotencyKey = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)

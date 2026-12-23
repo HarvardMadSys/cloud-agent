@@ -419,6 +419,15 @@ def test_invalid_requests_are_refused_without_touching_the_control_row() -> None
         ):
             response = client.post("/admin/agent/profiling-runs", json=payload)
             assert response.status_code == expected, response.text
+        for revision, duration in ((str(2**70), "600"), ("0", "1e400"), ("1e400", "600")):
+            # As text: Python's encoder has no spelling for a number past a float.
+            response = client.post(
+                "/admin/agent/profiling-runs",
+                content=f'{{"request_id": "r", "expected_revision": {revision}, "target": {{}},'
+                f'"operations": ["files.open"], "duration_seconds": {duration}}}',
+                headers={"Content-Type": "application/json"},
+            )
+            assert response.status_code == 422, response.text
     assert storage.profiling_control.control is not None
     assert storage.profiling_control.control["revision"] == 0
     assert storage.profiling_control.control["current_run_id"] is None

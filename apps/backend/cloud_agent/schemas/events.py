@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS, encode_event_payload
+from cloud_agent_shared.storable_fields import DbBigint
 
 # An event type is interpolated into the SSE ``event:`` field, where a newline would let a
 # worker inject arbitrary frames into the owner's stream.
@@ -64,7 +65,7 @@ class WorkerEventRequest(BaseModel):
 class WorkerBatchEvent(WorkerEventRequest):
     """One event of a batch, which always carries the worker's number for it."""
 
-    event_seq: int = Field(
+    event_seq: DbBigint = Field(
         ...,
         ge=1,
         description="The worker's own number for this event; a replayed one is stored once.",

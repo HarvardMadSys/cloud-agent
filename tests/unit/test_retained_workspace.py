@@ -295,6 +295,17 @@ def _write_with_file_size_limit(
     )
 
 
+def test_an_unexplained_failure_hides_its_stderr_but_a_helpers_own_message_is_kept(caplog):
+    docker = b"Error response from daemon: container 4f1c is not running\n"
+
+    hidden = _error_from_result(1, b"", docker)
+    told = _error_from_result(1, b'{"error": "workspace cannot be read"}', docker)
+
+    assert (hidden.status_code, hidden.message) == (502, "retained workspace operation failed")
+    assert (told.status_code, told.message) == (502, "workspace cannot be read")
+    assert caplog.messages == [f"workspace request failed: exit 1: {docker.decode().strip()!r}"]
+
+
 def test_retained_writer_leaves_the_file_unchanged_when_the_new_content_has_no_room(tmp_path):
     target = tmp_path / "note.txt"
     target.write_text("original content\n")

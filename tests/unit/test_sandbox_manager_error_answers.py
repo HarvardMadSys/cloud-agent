@@ -15,6 +15,12 @@ from cloud_agent_host.container.chat_sandbox import RetainedChatLost
 from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.manager_api.context import (
+    FORK_FAILED,
+    TERMINAL_UNAVAILABLE,
+    WORKSPACE_UNAVAILABLE,
+)
+from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
@@ -26,7 +32,10 @@ from cloud_agent_host.session_lifecycle import (
     SessionInTransition,
     SessionLeaseLost,
 )
+from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
+from cloud_agent_shared.kept_logins import encode_login, login_digest
+from cloud_agent_shared.subscriptions import subscription_vendor
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -53,11 +62,13 @@ class Failure(NamedTuple):
     status: int
     detail: str
     headers: Mapping[str, str] = MappingProxyType({})
+    #: Whether its text may quote Docker or the host, which no route an owner reads repeats.
+    raw: bool = False
 
 
 SANDBOX_FAILURES = {
-    "sandbox": Failure(lambda: SandboxError(_LONG), 503, _LONG[:300]),
-    "restore_failed": Failure(lambda: SandboxRestoreFailed(_LONG), 424, _LONG[:300]),
+    "sandbox": Failure(lambda: SandboxError(_LONG), 503, _LONG[:300], raw=True),
+    "restore_failed": Failure(lambda: SandboxRestoreFailed(_LONG), 424, _LONG[:300], raw=True),
     "chat_lost": Failure(lambda: RetainedChatLost(_LONG), 410, _LONG),
     "busy": Failure(
         _busy_after_a_start,
@@ -78,12 +89,13 @@ SANDBOX_FAILURES = {
         {CONFLICT_HEADER: "lease_lost"},
     ),
 }
-VALUE_FAILURE = Failure(lambda: ValueError(_LONG), 422, _LONG)
+VALUE_FAILURE = Failure(lambda: ValueError(_LONG), 422, _LONG, raw=True)
 DRIVER_FAILURE = Failure(
     _driver_error_with_models,
     503,
     "the CLI did not start",
     {LISTED_MODELS_HEADER: "model-a,model-b"},
+    raw=True,
 )
 
 _SANDBOX = "sandbox"
@@ -101,6 +113,8 @@ class Route(NamedTuple):
     translates: frozenset[str]
     #: Whether a workspace refusal keeps the status it carries.
     keeps_workspace_status: bool = False
+    #: What replaces text that may quote Docker, on a route whose answer reaches an owner.
+    hidden_as: str | None = None
     #: Whether the failing call is the admin deletion's service, not the supervisor's.
     deletion_service: bool = False
 
@@ -140,7 +154,14 @@ ROUTES = (
         "acquire",
         _SANDBOX_VALUE,
     ),
-    Route("POST", f"{_MEMBER}/register", _identity(), "register_manifest", _SANDBOX_VALUE),
+    Route(
+        "POST",
+        f"{_MEMBER}/register",
+        _identity(),
+        "register_manifest",
+        _SANDBOX_VALUE,
+        hidden_as=WORKSPACE_UNAVAILABLE,
+    ),
     Route(
         "POST",
         f"{_MEMBER}/resident",
@@ -182,6 +203,7 @@ ROUTES = (
         {"runtime_id": "claude-code", "slot_id": 0},
         "new_sign_in",
         _SANDBOX_VALUE,
+        hidden_as=TERMINAL_UNAVAILABLE,
     ),
     Route("POST", f"{_MEMBER}/native-memories", _LEASE, "native_memories", _SANDBOX_VALUE),
     Route("POST", f"{_MEMBER}/abandon", _LEASE, "abandon", _ONLY_SANDBOX),
@@ -194,8 +216,8 @@ ROUTES = (
         _SANDBOX_VALUE,
     ),
     # Fork makes two calls, and either can fail.
-    Route("POST", f"{_MEMBER}/fork", _FORK, "register_manifest", _ALL_THREE),
-    Route("POST", f"{_MEMBER}/fork", _FORK, "fork_native", _ALL_THREE),
+    Route("POST", f"{_MEMBER}/fork", _FORK, "register_manifest", _ALL_THREE, hidden_as=FORK_FAILED),
+    Route("POST", f"{_MEMBER}/fork", _FORK, "fork_native", _ALL_THREE, hidden_as=FORK_FAILED),
     Route("GET", "/sandboxes", None, "list", _ONLY_SANDBOX),
     Route("GET", "/sandboxes?thread_id=athr_source", None, "list_for_thread", _ONLY_SANDBOX),
     Route(
@@ -259,12 +281,32 @@ ROUTES = (
         "operation_opened",
         _SANDBOX_VALUE,
         keeps_workspace_status=True,
+        hidden_as=WORKSPACE_UNAVAILABLE,
     ),
-    Route("GET", f"{_WORKSPACE}/terminals", None, "status", _ONLY_SANDBOX),
     Route(
-        "POST", f"{_WORKSPACE}/terminals/term_1/input", {"data": "YQ=="}, "backend", _ONLY_SANDBOX
+        "GET",
+        f"{_WORKSPACE}/terminals",
+        None,
+        "status",
+        _ONLY_SANDBOX,
+        hidden_as=TERMINAL_UNAVAILABLE,
     ),
-    Route("POST", f"{_WORKSPACE}/terminals", {}, "terminal_opened", _SANDBOX_VALUE),
+    Route(
+        "POST",
+        f"{_WORKSPACE}/terminals/term_1/input",
+        {"data": "YQ=="},
+        "backend",
+        _ONLY_SANDBOX,
+        hidden_as=TERMINAL_UNAVAILABLE,
+    ),
+    Route(
+        "POST",
+        f"{_WORKSPACE}/terminals",
+        {},
+        "terminal_opened",
+        _SANDBOX_VALUE,
+        hidden_as=TERMINAL_UNAVAILABLE,
+    ),
     Route(
         "PUT",
         f"{_WORKSPACE}/ssh-access",
@@ -313,10 +355,11 @@ def _assert_unexpected(response: Any, route: Route, error: str) -> None:
     }
 
 
-def _assert_translated(response: Any, failure: Failure) -> None:
+def _assert_translated(response: Any, route: Route, failure: Failure) -> None:
     named = (CONFLICT_HEADER, CONTAINER_ACTION_HEADER, LISTED_MODELS_HEADER)
     assert response.status_code == failure.status
-    assert response.json() == {"detail": failure.detail}
+    hidden_as = route.hidden_as if failure.raw else None
+    assert response.json() == {"detail": hidden_as or failure.detail}
     assert {name: response.headers[name] for name in named if name in response.headers} == (
         failure.headers
     )
@@ -326,7 +369,7 @@ def _assert_translated(response: Any, failure: Failure) -> None:
 @pytest.mark.parametrize("route", ROUTES, ids=_route_id)
 async def test_every_route_answers_a_sandbox_failure_with_its_own_status(monkeypatch, route):
     for failure in SANDBOX_FAILURES.values():
-        _assert_translated(await _answer(monkeypatch, route, failure.error()), failure)
+        _assert_translated(await _answer(monkeypatch, route, failure.error()), route, failure)
 
 
 @pytest.mark.asyncio
@@ -342,7 +385,7 @@ async def test_only_the_routes_that_say_so_translate_a_refused_value_or_a_driver
     error = failure.error()
     response = await _answer(monkeypatch, route, error)
     if kind in route.translates:
-        _assert_translated(response, failure)
+        _assert_translated(response, route, failure)
     else:
         _assert_unexpected(response, route, type(error).__name__)
 
@@ -374,3 +417,68 @@ async def test_no_route_translates_an_answer_a_runtime_refusal_or_an_unknown_fai
 
     for error in (RuntimeError("private"), OSError("private")):
         _assert_unexpected(await _answer(monkeypatch, route, error), route, type(error).__name__)
+
+
+_FORK_ROUTE = Route(
+    "POST", f"{_MEMBER}/fork", _FORK, "fork_native", _ALL_THREE, hidden_as=FORK_FAILED
+)
+
+
+@pytest.mark.asyncio
+async def test_a_fork_still_tells_the_owner_to_sign_in(monkeypatch, caplog):
+    vendor = subscription_vendor("claude-code")
+    assert vendor is not None
+    error = SubscriptionSignInRequired(vendor)
+
+    response = await _answer(monkeypatch, _FORK_ROUTE, error)
+
+    assert (response.status_code, response.json()) == (503, {"detail": str(error)[:300]})
+    assert not [r for r in caplog.records if getattr(r, "event", None) == "fork_request_failed"]
+
+
+def test_a_launchs_secrets_include_its_local_token_and_each_token_of_a_kept_login():
+    token = "kept-login-access-token-0123456789"
+    login = f'{{"accessToken": "{token}"}}'.encode()
+    kept = {
+        "runtime": "codex",
+        "state": "kept",
+        "content": encode_login(login),
+        "digest": login_digest(login),
+    }
+    launch = SharedResidentLaunchConfig.model_validate(
+        {**_launch(), "inference_local_token": "ab" * 32, "kept_login": kept}
+    )
+
+    assert {token, encode_login(login), "ab" * 32, "provider-key"} <= set(launch.secrets().values())
+
+
+@pytest.mark.asyncio
+async def test_a_forks_hidden_cause_is_logged_without_the_launchs_secrets(monkeypatch, caplog):
+    launch = {
+        **_launch(),
+        "github_credential": "github-token-1",
+        "mcp_credential": "mcp-token-22",
+        "environment": {
+            "binding_id": "bound",
+            "variables": [{"name": "TOKEN", "value": "saved-value-3"}],
+        },
+        "sandbox_mcp_servers": [
+            {
+                "alias": "notes",
+                "command": "npx",
+                "env": {"KEY": "secret://KEY"},
+                "secret_env": {"KEY": "server-value-4"},
+            }
+        ],
+    }
+    route = _FORK_ROUTE._replace(body={**_FORK, "target_launch": launch})
+    said = "provider-key github-token-1 mcp-token-22 saved-value-3 server-value-4"
+
+    response = await _answer(monkeypatch, route, DriverError(f"stderr: {said}"))
+
+    assert (response.status_code, response.json()) == (503, {"detail": FORK_FAILED})
+    (record,) = [r for r in caplog.records if getattr(r, "event", None) == "fork_request_failed"]
+    assert record.getMessage() == (
+        "fork request failed: DriverError: 'stderr: [secret:credential] "
+        "[secret:github_credential] [secret:mcp_credential] [secret:TOKEN] [secret:KEY]'"
+    )

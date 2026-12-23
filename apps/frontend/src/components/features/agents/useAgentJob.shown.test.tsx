@@ -18,6 +18,7 @@ import { APIError } from '@/lib/utils/errors';
 import { AgentReadProvider } from './AgentReadProvider';
 import { PUSH_BATCH_MS, receiveThreadChange, resetAgentPush } from './agentPush';
 import { useAgentJob } from './useAgentJob';
+import { shownChangeCount, type ShownChangeCount } from './workspace/changeCount';
 
 // A task that is left and opened again: what its page shows before any answer, what it reads then,
 // and when the copy kept of it is dropped.
@@ -54,9 +55,12 @@ function refuseWith(status: number) {
 let page: ReturnType<typeof useAgentJob>;
 /** What every render of the page has shown. */
 let drawn: string[][];
+/** The changed files that every render of the task has counted. */
+let counts: ShownChangeCount[];
 
 function Page({ keepShown }: { keepShown: boolean }) {
   page = useAgentJob(running.id, { keepShown });
+  if (page.job) counts.push(shownChangeCount(page.job));
   drawn.push(page.job ? page.events.map(({ payload }) => String(payload?.text)) : ['nothing']);
   return null;
 }
@@ -70,6 +74,7 @@ function openShell({ keepShown = true } = {}) {
   const view = render(shell(false));
   const show = (open: boolean, userId?: string) => {
     drawn = [];
+    counts = [];
     return act(async () => view.rerender(shell(open, userId)));
   };
   return { open: (userId?: string) => show(true, userId), leave: () => show(false) };
@@ -92,6 +97,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.mocked(getAgentJobGitMetadata).mockReset();
   resetAgentPush();
   vi.useRealTimers();
 });
@@ -178,6 +184,16 @@ describe('a running task opened again', () => {
     // Sent again by a stream that starts a little earlier.
     await act(async () => lastStream().onEvent(said(3, 'While away')));
     expect(drawn.at(-1)).toEqual(['First', 'Second', 'While away']);
+  });
+
+  it('counts no changes when it has ended since, until its workspace is read again', async () => {
+    // Left before it had a workspace.
+    const shell = await visited(running);
+    vi.mocked(getAgentJobGitMetadata).mockImplementation(unanswered);
+    server.job = ended;
+    await shell.open();
+    expect(page.job?.state).toBe('needs_review');
+    expect([...new Set(counts)]).toEqual(['jobPage.changesNotCounted', 'jobPage.countingChanges']);
   });
 
   it('opens no stream until the kept copy has been read again', async () => {

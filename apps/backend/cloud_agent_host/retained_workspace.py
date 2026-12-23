@@ -7,11 +7,13 @@ argv/stdin, never interpolated into code or a shell command.
 
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.guest_json import load_guest_json
+from cloud_agent_host.manager_api.workspace_commands import log_command_failure
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
@@ -414,14 +416,13 @@ def _error_from_result(returncode: int, stdout: bytes, stderr: bytes) -> Retaine
         49: (409, "workspace path cannot be accessed"),
     }
     status, message = messages.get(returncode, (502, "retained workspace operation failed"))
-    try:
+    body = None
+    with contextlib.suppress(ValueError):
         body = load_guest_json(stdout.decode("utf-8"))
-        if isinstance(body, dict) and isinstance(body.get("error"), str):
-            message = body["error"]
-    except ValueError:
-        detail = stderr.decode("utf-8", "replace").strip()
-        if detail and status == 502:
-            message = detail[:300]
+    if isinstance(body, dict) and isinstance(body.get("error"), str):
+        message = body["error"]
+    elif status == 502:
+        log_command_failure(returncode, stderr.decode("utf-8", "replace"))
     return RetainedWorkspaceError(status, message)
 
 

@@ -7,6 +7,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
 import {
   CONTEXT_SORTS,
@@ -24,6 +25,7 @@ import { Bar, ContextCompositionChart } from './ContextCompositionChart';
 import { ContextInsightsFilterBar, ContextProjectGroups } from './ContextInsightsFilters';
 import { NO_FILTERS, hasFilters, recordedSlices } from './contextInsightsPresent';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { INSIGHTS_PAGE, usageInsights } from './usageReads';
 import { Badge } from '@/components/ui/Badge';
 import { CompositionOutline } from './UsageOutlines';
 import {
@@ -43,7 +45,6 @@ import '@/lib/i18n/dictionaries/contextDashboard';
 
 /** How soon to ask again while runs are still being read. */
 export const PROFILING_RETRY_MS = 2_500;
-const PAGE = 25;
 
 const SORT_LABEL: Record<ContextSort, TranslationKey> = {
   recent: 'contextInsights.sort.recent',
@@ -54,20 +55,35 @@ const SORT_LABEL: Record<ContextSort, TranslationKey> = {
 
 /** The first page for a range, sort and filters, later pages on request, and a retry. */
 function useInsights(range: UsageRangePreset, sort: ContextSort, filters: ContextInsightsFilters) {
-  const [page, setPage] = useState<ContextInsightsPage | null>(null);
-  const [rows, setRows] = useState<ConversationContext[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const account = useSignedInAccount();
+  const [page, setPage] = useState<ContextInsightsPage | null>(() =>
+    usageInsights.last(account, range),
+  );
+  const [rows, setRows] = useState<ConversationContext[]>(page?.conversations ?? []);
+  const [cursor, setCursor] = useState<string | null>(page?.next_cursor ?? null);
   const [error, setError] = useState<TranslationKey | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(page === null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const latest = useRef(0);
+  /** Whether what is on screen is the last visit's, which this one reads again behind it. */
+  const opened = useRef(page !== null);
+  /** That read, until it ends. */
+  const behind = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
     const request = ++latest.current;
-    setLoading(true);
-    getContextInsights({ range, sort, filters, limit: PAGE, signal: controller.signal })
+    setLoading(!opened.current);
+    behind.current = opened.current ? request : 0;
+    opened.current = false;
+    // Only the section as it opens is kept for the next visit.
+    const read = () => {
+      if (sort === 'recent' && !hasFilters(filters)) return usageInsights.read(account, range);
+      const { signal } = controller;
+      return getContextInsights({ range, sort, filters, limit: INSIGHTS_PAGE, signal });
+    };
+    read()
       .then(
         (first) => {
           if (request !== latest.current) return;
@@ -82,9 +98,10 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
       )
       .finally(() => {
         if (request === latest.current) setLoading(false);
+        if (request === behind.current) behind.current = 0;
       });
     return () => controller.abort();
-  }, [range, sort, filters, attempt]);
+  }, [account, range, sort, filters, attempt]);
 
   // Ask again while the ranking is incomplete; a later read profiles more runs.
   const incomplete = page !== null && !page.profiling.complete && !error;
@@ -100,9 +117,19 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
   const showMore = async (): Promise<string | undefined> => {
     if (!cursor || loadingMore) return undefined;
     setLoadingMore(true);
+    // The next page follows on from the rows on screen, so a first page still being read behind
+    // them no longer replaces them. The next visit opens with it.
+    if (behind.current) latest.current += 1;
+    behind.current = 0;
     const request = latest.current;
     try {
-      const next = await getContextInsights({ range, sort, filters, cursor, limit: PAGE });
+      const next = await getContextInsights({
+        range,
+        sort,
+        filters,
+        cursor,
+        limit: INSIGHTS_PAGE,
+      });
       if (request !== latest.current) return undefined;
       setRows((current) => [...current, ...next.conversations]);
       setCursor(next.next_cursor);
@@ -177,7 +204,8 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
         <InsightsTiles page={page} loading={loading} />
         {page?.activity ? (
           <ContextActivityHeatmap
-            key={`${page.period.since}:${page.period.until}`}
+            // It draws whole days, so a later read of the same range changes only its cells.
+            key={`${page.period.since.slice(0, 10)}:${page.period.until.slice(0, 10)}`}
             since={page.period.since}
             until={page.period.until}
             activity={page.activity}
@@ -290,6 +318,8 @@ function InsightsTiles({ page, loading }: { page: ContextInsightsPage | null; lo
   if (summary && summary.subagent_requests > 0) {
     subagents = t('contextInsights.requestsSubagent', { count: count(summary.subagent_requests) });
   }
+  // Requests were made, and none of them had its size reported.
+  const unsized = Boolean(summary?.main_requests) && summary?.peak_prompt_tokens === null;
   return (
     <StatStrip framed busy={loading}>
       <Stat
@@ -309,7 +339,8 @@ function InsightsTiles({ page, loading }: { page: ContextInsightsPage | null; lo
       />
       <Stat
         label={t('contextInsights.peak')}
-        value={compactCount(summary?.peak_prompt_tokens)}
+        value={unsized ? t('context.sizeNotReported') : compactCount(summary?.peak_prompt_tokens)}
+        words={unsized}
         note={t('contextInsights.peakDetail')}
       />
     </StatStrip>
@@ -342,6 +373,57 @@ function InsightsNotes({ page }: { page: ContextInsightsPage | null }) {
   );
 }
 
+/** The largest and the latest request on the window. The provider may have reported no size. */
+function RequestSizes({ row, widest }: { row: ConversationContext; widest: number }) {
+  const { t } = useLocale();
+  const { peak_prompt_tokens: peak, latest_prompt_tokens: latest } = row;
+  const window = row.context_window ? compactCount(row.context_window) : null;
+  if (peak === null) {
+    if (row.main_requests === 0) {
+      return <p className="text-[13px] text-muted">{t('contextInsights.notObserved')}</p>;
+    }
+    return (
+      <>
+        <p className="text-foreground">{t('context.sizeNotReported')}</p>
+        <p className="mt-0.5 text-[13px] text-muted">
+          {window
+            ? t('context.reportedWindow', { window })
+            : t('contextInsights.windowNotReported')}
+        </p>
+      </>
+    );
+  }
+  const bar = contextBar(peak, latest, row.context_window, widest);
+  return (
+    <>
+      <p className="tabular-nums text-foreground">
+        {compactCount(peak)} ·{' '}
+        {latest === null ? t('dashboard.tokens.notReported') : compactCount(latest)}
+      </p>
+      <div
+        aria-hidden="true"
+        className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-surface-hover"
+      >
+        <span
+          className="absolute inset-y-0 left-0 rounded-full bg-accent/40"
+          style={{ width: `${bar.peak * 100}%` }}
+        />
+        {bar.latest !== null ? (
+          <span
+            className="absolute inset-y-0 w-0.5 bg-accent"
+            style={{ left: `calc(${bar.latest * 100}% - 1px)` }}
+          />
+        ) : null}
+      </div>
+      <p className="mt-0.5 text-[13px] text-muted">
+        {window
+          ? t('contextInsights.ofWindow', { window })
+          : t('contextInsights.windowNotReported')}
+      </p>
+    </>
+  );
+}
+
 function ConversationRow({
   row,
   widest,
@@ -352,12 +434,6 @@ function ConversationRow({
   nowMs: number;
 }) {
   const { t, locale } = useLocale();
-  const bar = contextBar(
-    row.peak_prompt_tokens,
-    row.latest_prompt_tokens,
-    row.context_window,
-    widest,
-  );
   const usage = row.usage;
   const title = row.title || t('settings.usage.untitled');
   // Without an observation, both counts are unknown, not zero.
@@ -389,35 +465,7 @@ function ConversationRow({
         <RowComposition row={row} />
       </div>
       <div className="min-w-0">
-        {row.peak_prompt_tokens === null ? (
-          <p className="text-[13px] text-muted">{t('contextInsights.notObserved')}</p>
-        ) : (
-          <>
-            <p className="tabular-nums text-foreground">
-              {compactCount(row.peak_prompt_tokens)} · {compactCount(row.latest_prompt_tokens)}
-            </p>
-            <div
-              aria-hidden="true"
-              className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-surface-hover"
-            >
-              <span
-                className="absolute inset-y-0 left-0 rounded-full bg-accent/40"
-                style={{ width: `${bar.peak * 100}%` }}
-              />
-              {bar.latest !== null ? (
-                <span
-                  className="absolute inset-y-0 w-0.5 bg-accent"
-                  style={{ left: `calc(${bar.latest * 100}% - 1px)` }}
-                />
-              ) : null}
-            </div>
-            <p className="mt-0.5 text-[13px] text-muted">
-              {row.context_window
-                ? t('contextInsights.ofWindow', { window: compactCount(row.context_window) })
-                : t('contextInsights.windowNotReported')}
-            </p>
-          </>
-        )}
+        <RequestSizes row={row} widest={widest} />
         {row.attempts_profiled < row.attempts ? (
           <p className="text-[13px] text-secondary">
             {t('contextInsights.partlyProfiled', {

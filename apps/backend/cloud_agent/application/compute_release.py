@@ -17,6 +17,7 @@ from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 
 if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
+    from cloud_agent.ports.external.compute_provider import ComputeProvider
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +139,7 @@ class ComputeRelease:
             **observed_evidence("delete_acknowledged", observation),
             "operation_id": operation["id"],
         }
-        await self.steps.checkpoint(operation, "releasing", {"release_evidence": evidence})
+        await self.steps.checkpoint(operation, operation["step"], {"release_evidence": evidence})
 
     async def committed(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Delete the committed allocation's resource, or finish on proof it is gone."""
@@ -280,12 +281,24 @@ class ComputeRelease:
         if acknowledged is not None:
             return acknowledged
         provider = self.reconciler.commands.registry.get(allocation["provider_id"]).provider
-        observation = await provider.inspect(ref)
+        observation = await self._read(provider, allocation, ref)
         if observation.state != "terminated":
             await self.steps.checkpoint(
                 operation, "releasing", {"release_requested": True, "external_pending": True}
             )
             receipt = await provider.release(ref, self.reconciler._intent(operation, allocation))
             await self.keep_receipt(operation, ref, receipt)
-            observation = receipt.observation or await provider.inspect(ref)
+            observation = receipt.observation or await self._read(provider, allocation, ref)
         return observation
+
+    async def _read(
+        self, provider: ComputeProvider, allocation: dict[str, Any], ref: ResourceRef
+    ) -> ResourceObservation:
+        """Read a resource; one the provider no longer shows ended once its own lease ran out."""
+        try:
+            return await provider.inspect(ref)
+        except ProviderError as exc:
+            expired = self.reconciler._expired_absence(allocation, exc)
+            if expired is None:
+                raise
+            return expired

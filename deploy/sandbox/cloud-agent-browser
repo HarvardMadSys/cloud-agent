@@ -164,16 +164,9 @@ def append_incident(path: str, kind: str, **fields: Any) -> None:
         lines.append(json.dumps(entry, separators=(",", ":")))
         while len(lines) > 1 and sum(len(line) + 1 for line in lines) > INCIDENT_JOURNAL_BYTES:
             del lines[: max(1, len(lines) // 2)]
-        tmp = f"{path}.{os.getpid()}.tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o640)
-        try:
-            os.fchmod(fd, 0o640)
-            os.write(fd, ("\n".join(lines) + "\n").encode())
-        finally:
-            os.close(fd)
-        os.replace(tmp, path)
+        write_shared(path, "\n".join(lines) + "\n")
     except OSError as exc:
-        print(f"cloud-agent-browser: incident journal: {exc}", file=sys.stderr, flush=True)
+        log_line(f"incident journal: {exc}")
 
 
 # --------------------------------------------------------------------------
@@ -251,18 +244,25 @@ def ensure_service_dir(path: str) -> None:
 
 
 def write_shared(path: str, data: str) -> None:
-    """Replace ``path`` atomically with a 0640 file: the group reads it."""
+    """Replace ``path`` atomically with a 0640 file: the group reads it.
+
+    Raises, and leaves the old file, when the disk has no room for all of it.
+    """
     tmp = f"{path}.{os.getpid()}.tmp"
+    # From a service with this pid that was killed while it wrote.
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(tmp)
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
     try:
         try:
             os.fchmod(fd, 0o640)
-            os.write(fd, data.encode())
+            rest = data.encode()
+            while rest:  # a nearly full disk takes a part, and says so only by the count
+                rest = rest[os.write(fd, rest) :]
         finally:
             os.close(fd)
         os.replace(tmp, path)
     except BaseException:
-        # Left behind, this file would fail every later O_EXCL open.
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
@@ -271,7 +271,8 @@ def write_shared(path: str, data: str) -> None:
 def log_line(message: str) -> None:
     """Add a line to the service's log, its stderr, if the disk takes it.
 
-    A full disk must not keep a start from answering its clients.
+    A full disk must keep the service neither from answering its clients nor
+    from stopping.
     """
     with contextlib.suppress(OSError):
         print(f"cloud-agent-browser: {message}", file=sys.stderr, flush=True)
@@ -947,13 +948,9 @@ class Daemon:
         if peer is None:
             return
         if not peer.channel.send(encode_frame(OP_TEXT, json.dumps(message).encode())):
-            print(
-                f"cloud-agent-browser: {client.name} fell {peer.channel.pending} bytes "
-                "behind; disconnecting it",
-                file=sys.stderr,
-                flush=True,
-            )
+            behind = peer.channel.pending
             peer.channel.abort()
+            log_line(f"{client.name} fell {behind} bytes behind; disconnected it")
             return
         if client.hang_up:
             peer.channel.close_after_flush()
@@ -983,8 +980,12 @@ class Daemon:
             return message
         self._staging_count += 1
         staging = os.path.join(self.paths.downloads, f"{client.name}-{self._staging_count}")
-        os.makedirs(staging, mode=0o750, exist_ok=True)
-        os.chmod(staging, 0o750)
+        try:
+            os.makedirs(staging, mode=0o750, exist_ok=True)
+            os.chmod(staging, 0o750)
+        except OSError as exc:
+            log_line(f"no staging directory for {client.name}'s downloads: {exc}")
+            return message  # Chromium cannot write there, so the download fails
         peer.routes.append(DownloadRoute(target, staging, behavior == "allowAndName"))
         return {**message, "params": {**params, "downloadPath": staging}}
 
@@ -1046,13 +1047,9 @@ class Daemon:
             ok, why = await courier.copy(source, os.path.join(route.target, name))
         with contextlib.suppress(OSError):
             os.unlink(source)
-        if not ok:
-            print(
-                f"cloud-agent-browser: download for {client.name} not delivered: {why}",
-                file=sys.stderr,
-                flush=True,
-            )
         outcome.set_result("completed" if ok else "canceled")
+        if not ok:
+            log_line(f"download for {client.name} not delivered: {why}")
         await self._deliver_after(client, peer, outcome, message)
 
     async def _deliver_after(
@@ -1277,9 +1274,12 @@ class Daemon:
             self._starting = None
 
     def _close_browser(self, reason: str | None) -> None:
-        """End the current Chromium run, and every client connected to it."""
-        if reason is not None and self.chromium is not None:
-            print(f"cloud-agent-browser: chromium stopped: {reason}", file=sys.stderr, flush=True)
+        """End the current Chromium run, and every client connected to it.
+
+        The log and the record come last and are best effort: a full disk must
+        not keep a client waiting, or Chromium running.
+        """
+        had_chromium = self.chromium is not None
         pump, self.pump = self.pump, None
         if pump is not None and pump is not asyncio.current_task():
             pump.cancel()
@@ -1297,7 +1297,9 @@ class Daemon:
         self.chromium = None
         self.version = {}
         if reason is not None:
-            self._publish()
+            if had_chromium:
+                log_line(f"chromium stopped: {reason}")
+            self._update_record()
 
     # -- client side ------------------------------------------------------
 
@@ -1422,8 +1424,8 @@ class Daemon:
 
     def _stop(self, reason: str) -> None:
         if self.stopping is not None and not self.stopping.is_set():
-            print(f"cloud-agent-browser: service stopping: {reason}", file=sys.stderr, flush=True)
             self.stopping.set()
+            log_line(f"service stopping: {reason}")
 
     async def _watch_idle(self) -> None:
         while True:
@@ -1466,11 +1468,7 @@ class Daemon:
                 )
                 os.chmod(self.paths.courier_socket, 0o660)
             except OSError as exc:
-                print(
-                    f"cloud-agent-browser: no download hand-off ({self.paths.courier_socket}): {exc}",
-                    file=sys.stderr,
-                    flush=True,
-                )
+                log_line(f"no download hand-off ({self.paths.courier_socket}): {exc}")
             server = await asyncio.start_server(
                 self._handle, "127.0.0.1", 0, limit=MAX_REQUEST_HEAD
             )
@@ -1483,7 +1481,7 @@ class Daemon:
             return 0
         except (BrowserError, OSError) as exc:
             self._report_ready(f"error {exc}\n")
-            print(f"cloud-agent-browser: {exc}", file=sys.stderr, flush=True)
+            log_line(str(exc))
             return 1
         finally:
             self._unpublish()
@@ -1521,7 +1519,7 @@ class Daemon:
         write_shared(self.paths.record, json.dumps(record))
 
     def _update_record(self) -> None:
-        """:meth:`_publish` for a start's outcome: a full disk leaves the record stale."""
+        """:meth:`_publish` once the service runs: a full disk leaves the record stale."""
         try:
             self._publish()
         except OSError as exc:

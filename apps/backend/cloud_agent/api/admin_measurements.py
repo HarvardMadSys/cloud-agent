@@ -13,6 +13,7 @@ from cloud_agent.measurement import measurement_writer
 from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — FastAPI resolves this at runtime.
 )
+from cloud_agent_shared.storable_fields import DbBigint
 
 logger = get_logger(__name__)
 
@@ -107,7 +108,7 @@ async def list_measurements(
     collection_complete: bool | None = None,
     job_id: str | None = Query(None, max_length=128),
     thread_id: str | None = Query(None, max_length=128),
-    attempt_id: int | None = Query(
+    attempt_id: DbBigint | None = Query(
         None, ge=0, description="One execution's startup samples; startup records carry one."
     ),
     interaction_id: str | None = Query(

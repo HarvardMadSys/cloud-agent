@@ -3,19 +3,16 @@
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { RowMenu } from '@/components/ui/RowMenu';
-import {
-  deleteSshServer,
-  listSshServers,
-  rotateSshServerKey,
-  type SshServerApi,
-} from '@/lib/api/sshServers';
+import { deleteSshServer, rotateSshServerKey, type SshServerApi } from '@/lib/api/sshServers';
 import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { ERROR_MESSAGES, getErrorMessage } from '@/lib/utils/errors';
 import { SshCheckDialog } from './SshCheckDialog';
 import { WAITING } from './sshStyles';
 import { SshServerDialog } from './SshServerDialog';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
+import { sshServers } from '@/components/features/settings/settingsReads';
 import {
   SettingsGroup,
   SettingsLoading,
@@ -79,9 +76,11 @@ function Messages({
 /** The SSH connections page of Settings. */
 export function SshServersSection() {
   const t = useT();
-  const [servers, setServers] = useState<SshServerApi[]>([]);
-  const [configured, setConfigured] = useState(true);
-  const [loading, setLoading] = useState(true);
+  const account = useSignedInAccount();
+  const [kept] = useState(() => sshServers.last(account));
+  const [servers, setServers] = useState<SshServerApi[]>(kept?.servers ?? []);
+  const [configured, setConfigured] = useState(kept?.configured ?? true);
+  const [loading, setLoading] = useState(kept === null);
   const [error, setError] = useState<Message | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
   const [editing, setEditing] = useState<SshServerApi | 'new' | null>(null);
@@ -120,45 +119,61 @@ export function SshServersSection() {
     if (!active || active === document.body) heading.current?.focus();
   }, [toHeading]);
 
-  const load = useCallback(async () => {
-    const request = ++latest.current;
-    setLoading(true);
-    try {
-      const found = await listSshServers();
-      if (request !== latest.current) return undefined;
-      setServers(found.servers);
-      setConfigured(found.configured);
-      setError(null);
-      return found.servers;
-    } catch (cause) {
-      if (request === latest.current) {
-        // With neither a known code nor words of its own, say the section's sentence, not
-        // getErrorMessage's generic English one.
-        const said = getErrorMessage(cause);
-        setError(
-          !said.trim() || said === ERROR_MESSAGES.UNKNOWN_ERROR
-            ? { key: 'ssh.loadFailed' }
-            : { text: said },
-        );
-        setFailedReads((count) => count + 1);
+  const load = useCallback(
+    async ({ opening = false }: { opening?: boolean } = {}) => {
+      const request = ++latest.current;
+      if (!opening) setLoading(true);
+      try {
+        const found = await (opening ? sshServers.read(account) : sshServers.reread(account));
+        if (request !== latest.current) return undefined;
+        setServers(found.servers);
+        setConfigured(found.configured);
+        setError(null);
+        return found.servers;
+      } catch (cause) {
+        if (request === latest.current) {
+          // With neither a known code nor words of its own, say the section's sentence, not
+          // getErrorMessage's generic English one.
+          const said = getErrorMessage(cause);
+          setError(
+            !said.trim() || said === ERROR_MESSAGES.UNKNOWN_ERROR
+              ? { key: 'ssh.loadFailed' }
+              : { text: said },
+          );
+          setFailedReads((count) => count + 1);
+        }
+        return undefined;
+      } finally {
+        if (request === latest.current) setLoading(false);
       }
-      return undefined;
-    } finally {
-      if (request === latest.current) setLoading(false);
-    }
-  }, []);
+    },
+    [account],
+  );
 
   useEffect(() => {
-    void load();
+    void load({ opening: true });
   }, [load]);
 
-  const replace = useCallback((server: SshServerApi) => {
-    setServers((old) =>
-      old.some((row) => row.id === server.id)
-        ? old.map((row) => (row.id === server.id ? server : row))
-        : [...old, server],
-    );
-  }, []);
+  /** Shows what a change left. A read sent before it may hold the servers from then. */
+  const changed = useCallback(
+    (update: (old: SshServerApi[]) => SshServerApi[]) => {
+      latest.current += 1;
+      setLoading(false);
+      setServers(update);
+      const known = sshServers.last(account);
+      if (known) sshServers.keep(account, { ...known, servers: update(known.servers) });
+    },
+    [account],
+  );
+  const replace = useCallback(
+    (server: SshServerApi) =>
+      changed((old) =>
+        old.some((row) => row.id === server.id)
+          ? old.map((row) => (row.id === server.id ? server : row))
+          : [...old, server],
+      ),
+    [changed],
+  );
 
   async function retry() {
     if (loading) return;
@@ -191,7 +206,7 @@ export function SshServersSection() {
       const at = servers.findIndex((row) => row.id === server.id);
       const near = servers[at + 1] ?? servers[at - 1];
       setRefocus(near ? [`check:${near.id}`, `manage:${near.id}`] : []);
-      setServers((old) => old.filter((row) => row.id !== server.id));
+      changed((old) => old.filter((row) => row.id !== server.id));
       setNotice({ key: 'ssh.deleted', vars: { name: server.name } });
     } catch (cause) {
       setError({ text: getErrorMessage(cause) });

@@ -141,6 +141,8 @@ def test_a_report_keeps_known_finite_numbers_and_distinguishes_absent_from_empty
             "terminal_max_sessions": float("inf"),
             "terminal_idle_ttl_s": -1,
             "shared_resident_capacity": True,
+            # Wider than a float, so asking whether it is finite would raise.
+            "terminal_input_max_kib": 10**400,
             "unknown": 3,
         }
     ) == {"agent_timeout_s": 3600, "chat_idle_timeout_s": 15.5}

@@ -370,7 +370,7 @@ export interface ApiSchemas {
   AdminRunFailure: {
     /** The exit code the message names, for an agent or setup exit. */
     exit_code?: number | null;
-    reason: 'agent_error' | 'agent_exited' | 'setup_failed' | 'timed_out' | 'repository_too_large' | 'site_misconfigured' | 'sign_in_required' | 'sandbox_failed' | 'agent_missing' | 'dispatch_failed' | 'host_error' | 'sandbox_not_restored' | 'finalization_expired' | 'server_lost' | 'unrecognized' | 'not_recorded';
+    reason: 'agent_error' | 'agent_server_failed' | 'agent_exited' | 'setup_failed' | 'timed_out' | 'repository_too_large' | 'site_misconfigured' | 'sign_in_required' | 'sandbox_failed' | 'agent_missing' | 'dispatch_failed' | 'host_error' | 'sandbox_not_restored' | 'finalization_expired' | 'server_lost' | 'unrecognized' | 'not_recorded';
   };
   /** A stable creation-time window and a keyset page within it. */
   AdminRunList: {
@@ -2207,7 +2207,7 @@ export interface ApiSchemas {
     job_id: string;
     model?: string | null;
     output_tokens?: number | null;
-    prompt_tokens: number;
+    prompt_tokens?: number | null;
     seq: number;
     step_ms?: number | null;
     turn_no: number;
@@ -2793,7 +2793,7 @@ export interface ApiSchemas {
     launch_error?: string | null;
     /** Physical server name for admin grouping only, never an identity. */
     physical_host?: string | null;
-    /** Observed retained containers. An omitted row is never a deletion. */
+    /** Observed retained containers. An omitted row is never a deletion; an unusable one is dropped. */
     retained_sandboxes?: ApiSchemas['RetainedSandboxBeat'][] | null;
     runner_version?: string | null;
     /** Progress on each agent version asked for; unreadable entries are dropped. */
@@ -3497,6 +3497,8 @@ export interface ApiSchemas {
     at_running_turn_cap: boolean;
     /** Null when turns are starting. Otherwise why none can: `execution_unconfigured` (the deployment cannot hand turns to any server until an administrator finishes its setup), `queued_without_host` (no server that may run a waiting turn is online) or `queue_not_starting` (turns wait and none runs). */
     stalled: 'execution_unconfigured' | 'queued_without_host' | 'queue_not_starting' | null;
+    /** Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. It says what the server found in the last 150 seconds, also while it tries the turn again. Always false while `stalled` is set. */
+    waits_for_disk_space: boolean;
   };
   /** One UTC day of the window; the last one ends now. */
   OwnerResourceDay: {

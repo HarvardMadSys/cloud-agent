@@ -392,7 +392,9 @@ async def remove_server(
             "For a machine its provider cannot confirm gone: record the "
             "administrator's statement that it is, without asking the provider, "
             "then remove the server's records. Refused while one of its Hosts "
-            "reported in the last 10 minutes."
+            "reported in the last 10 minutes. For a server that was never "
+            "created: stop freeing what its acquisition set aside, so that a "
+            "public IP or a lease may stay allocated at the provider."
         ),
     ),
     actor: str = Depends(verify_admin_access),
