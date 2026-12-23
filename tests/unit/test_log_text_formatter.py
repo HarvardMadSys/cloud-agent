@@ -141,6 +141,38 @@ def test_fields_stay_on_the_first_line_before_a_traceback() -> None:
     assert lines[-1] == "ValueError: boom"
 
 
+class _Unreachable(RuntimeError):
+    """A failure that names, for the log, all its traceback would say."""
+
+    log_reason = "host-a:8092 ConnectError: refused"
+
+
+def test_a_failure_with_its_own_reason_is_one_line() -> None:
+    with _text_logger("reason") as (logger, stream):
+        try:
+            raise _Unreachable("Try again.") from OSError("refused")
+        except _Unreachable:
+            logger.exception("agent_probe_failed", extra={"job_id": "job-7"})
+    assert _line(stream).endswith(
+        'agent_probe_failed job_id=job-7 exc="host-a:8092 ConnectError: refused"'
+    )
+    assert len(stream.getvalue().splitlines()) == 1
+
+
+def test_an_error_while_handling_such_a_failure_keeps_its_traceback() -> None:
+    with _text_logger("chained") as (logger, stream):
+        try:
+            try:
+                raise _Unreachable("Try again.")
+            except _Unreachable as exc:
+                raise KeyError("a bug in the handler") from exc
+        except KeyError:
+            logger.exception("agent_probe_failed")
+    written = stream.getvalue()
+    assert "_Unreachable: Try again." in written
+    assert written.splitlines()[-1] == "KeyError: 'a bug in the handler'"
+
+
 def test_uvicorns_coloured_copy_of_its_message_is_not_a_field() -> None:
     with _text_logger("uvicorn") as (logger, stream):
         logger.info("Started", extra={"color_message": "\x1b[32mStarted\x1b[0m"})
