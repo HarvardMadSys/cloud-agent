@@ -123,7 +123,7 @@ test('no page shows what was there before a change, even while the change is bei
   await page.getByRole('option').last().click();
   await open(page, 'Audit log');
   await expect(workspace(page).getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
-  await expect(workspace(page).getByText('Loading…')).toBeVisible();
+  await expect(workspace(page).getByText('Loading entries…')).toBeVisible();
   expect(await content(page)).not.toContain('Paused new work on runner-a');
   answer();
   await expect(workspace(page).getByText('Nothing recorded here yet.')).toBeVisible();

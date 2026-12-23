@@ -19,6 +19,17 @@ const PARTS = {
     pattern: /rounded-(?:xl|2xl) border border-gray-200 bg-white p-\d/,
     part: 'ui-card',
   },
+  /** `AdminPage` draws the column of a page of the console, and the space between its blocks. */
+  column: { pattern: /\bADMIN_COLUMN\b|max-w-\[1440px\]/, part: 'AdminPage' },
+  /** `ReadNotice` says why a read of the console failed, and what is from before it. */
+  stale: { pattern: /previousRead'|previous read\b|last successful read/, part: 'ReadNotice' },
+  /** `LoadMore` reads the next page of a list, and says why that failed. */
+  more: {
+    pattern: /\bmoreLoading \?|^\s*(?:Load|Show) (?:more|older)(?: [a-z]+)?$/,
+    part: 'CursorList or LoadMore',
+  },
+  /** `RefreshButton` reads a page or a list again. */
+  refresh: { pattern: /aria-label="Refresh|^\s*Refresh$/, part: 'RefreshButton' },
 } as const;
 
 /** Files that draw a part themselves, and why. */
@@ -39,6 +50,20 @@ const ALLOWED: Record<keyof typeof PARTS, Record<string, string>> = {
   },
   card: {},
   box: {},
+  column: {
+    'app/(agents)/admin/AdminPage.tsx': 'the part',
+    'app/(agents)/admin/AdminNoticePlace.tsx': 'the notices under a page, as wide as it',
+    'app/(agents)/admin/AdminSessionOutage.tsx': 'a page drawn before the console is',
+    'app/(agents)/SectionOutline.tsx': 'the outline of a page whose code is not here yet',
+  },
+  stale: {
+    'app/(agents)/admin/ReadNotice.tsx': 'the part',
+    'app/(agents)/admin/hosts/HostTableHead.tsx': 'a poll, which gives the time of its last answer',
+    'app/(agents)/admin/measurements/MeasurementControlPanel.tsx':
+      'a poll, which tries again itself',
+  },
+  more: { 'app/(agents)/admin/CursorList.tsx': 'the part' },
+  refresh: {},
 };
 
 function sources(folder: string): string[] {
@@ -81,5 +106,11 @@ describe('the parts of a page', () => {
     expect(lines('"rounded-xl border border-gray-200 bg-white p-4"', PARTS.box.pattern)).toEqual([
       1,
     ]);
+    expect(lines('<section className={`${ADMIN_COLUMN} gap-6`}>', PARTS.column.pattern)).toEqual([
+      1,
+    ]);
+    expect(lines("{error} {t('adminAccounts.previousRead')}", PARTS.stale.pattern)).toEqual([1]);
+    expect(lines('>\n  Load older turns\n<', PARTS.more.pattern)).toEqual([2]);
+    expect(lines('>\n  Refresh\n<', PARTS.refresh.pattern)).toEqual([2]);
   });
 });

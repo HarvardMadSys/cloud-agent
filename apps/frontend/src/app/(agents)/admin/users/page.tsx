@@ -148,7 +148,6 @@ function PeopleView() {
   );
   if (denied) return <AdminRequired />;
   return (
-    // The list is drawn on the page, so the page is the surface a card used to be.
     <AdminPage section="users" translated>
       <PageHeader
         oneLine
