@@ -363,11 +363,12 @@ function StoppedCard({
   const runNote = ownerRunNote(job, t('runDetails.failureMissing'));
   const commands = useBackgroundCommands(job.state, left?.events ?? NO_EVENTS);
   const changes = offersChanges(job, laterTurn);
+  const terminal = commands.length > 0 ? left?.onOpenTerminal : undefined;
   // A recorded call proves that the turn ran, whatever became of its sandbox.
   const started =
     workspaceStarted(job) || Boolean(left?.events.some((event) => event.kind === 'tool_use'));
   return (
-    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
+    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3 [container-type:inline-size]">
       <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
         {t(job.state === 'failed' ? 'outcome.failed' : 'outcome.stopped')}
       </p>
@@ -379,9 +380,14 @@ function StoppedCard({
       <BackgroundCommandList commands={commands} look="part" />
       <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
         {recovery ? <RunRecoveryActions recovery={recovery} /> : null}
-        {changes ? <LookButton label="outcome.viewChanges" onClick={onOpenDiff} /> : null}
-        {left && commands.length > 0 ? (
-          <LookButton label="backgroundCommands.openTerminal" onClick={left.onOpenTerminal} />
+        {changes || terminal ? (
+          // In a narrow card a line of their own, whose first word starts on the card's edge.
+          <div className="flex flex-wrap items-center gap-2 [@container(max-width:28rem)]:-ml-3 [@container(max-width:28rem)]:basis-full">
+            {changes ? <LookButton label="outcome.viewChanges" onClick={onOpenDiff} /> : null}
+            {terminal ? (
+              <LookButton label="backgroundCommands.openTerminal" onClick={terminal} />
+            ) : null}
+          </div>
         ) : null}
       </div>
       {/* An earlier turn has no View changes to explain. */}

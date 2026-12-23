@@ -466,10 +466,11 @@ const FRAMES = {
     header: HEADER,
     opened: 'mt-1',
   },
+  // In a row whose buttons are padded, so that on a line of its own it starts where they do.
   live: {
     section: 'contents text-[12px]',
-    header: `min-h-7 ${HEADER}`,
-    opened: 'min-w-0 basis-full',
+    header: `min-h-7 px-1.5 ${HEADER}`,
+    opened: 'mx-1.5 min-w-0 basis-full',
   },
 };
 
