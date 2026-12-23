@@ -331,7 +331,7 @@ class ComputeAcquisition:
         allocation = await self.steps.allocation(allocation["id"])
         if (
             not allocation.get("scope_complete")
-            or allocation.get("observed_state") not in {"ready", "active", "running"}
+            or allocation.get("observed_state") != "ready"
             or observation_error_blocks(allocation.get("observation_error"))
             or len(allocation.get("nodes", [])) != 1
             or allocation.get("observed_at") is None

@@ -116,7 +116,7 @@ async def load_scheduling_operations(
                                                           ORDER BY created_at DESC)=1)
                     AS newest_upgrade,
                    (state IN ('pending','running','waiting','unknown')
-                    OR (state IN ('failed','blocked') AND kind IN ('acquire','add','import')
+                    OR (state IN ('failed','blocked') AND kind IN ('acquire','import')
                         AND allocation_id IN (SELECT id FROM agent_compute_allocations
                                               WHERE observed_state NOT IN ('terminated','absent'))))
                     AS unresolved

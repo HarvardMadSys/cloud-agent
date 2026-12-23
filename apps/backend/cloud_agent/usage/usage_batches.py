@@ -176,8 +176,7 @@ async def owner_usage(
 
     With ``thread_ids``, only those conversations', and an aggregate for each.
 
-    || Raises:
-
+    Raises:
         UsageQueryTooLarge: If one minimal batch exceeds a budget.
 
         UsageQueryUnavailable: If a statement fails or the deadline passes.
@@ -225,8 +224,7 @@ async def top_users(
 ) -> TopUsers:
     """Every owner's runs created in ``[since, until)``, and the ``top`` owners by tokens.
 
-    || Raises:
-
+    Raises:
         UsageQueryTooLarge: If one minimal batch exceeds a budget.
 
         UsageQueryUnavailable: If a statement fails or the deadline passes.

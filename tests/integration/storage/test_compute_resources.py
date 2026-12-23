@@ -117,7 +117,7 @@ async def test_concurrent_request_replay_creates_one_allocation_and_conflicts_on
     kwargs = {
         "request_id": "same",
         "fingerprint": "same",
-        "kind": "add",
+        "kind": "acquire",
         "allocation": {"name": "new", "provider_id": "existing_ssh", "mode": "attach"},
         "parameters": {},
         "requested_by": "admin",
@@ -1369,7 +1369,7 @@ async def test_uncreated_allocation_releases_without_a_provider_observation(host
     created = await repo.create_allocation_operation(
         request_id=request,
         fingerprint=request,
-        kind="add",
+        kind="acquire",
         allocation={
             "name": "never-created",
             "provider_id": "cloudlab",
@@ -1505,7 +1505,7 @@ async def test_attached_machine_remove_and_forget_only_deregisters_local_identit
     )
     assert allocation["release_committed_at"] is None
     assert {op["kind"] for op in await repo.list_operations(allocation_id=allocation_id)} == {
-        "add",
+        "acquire",
         "inspect",
     }
 
@@ -3210,7 +3210,7 @@ async def _ready_allocation(repo, name: str, profile: dict, *, state: str = "rea
     created = await repo.create_allocation_operation(
         request_id=request,
         fingerprint=request,
-        kind="add",
+        kind="acquire",
         allocation={
             "name": name,
             "provider_id": "existing_ssh",

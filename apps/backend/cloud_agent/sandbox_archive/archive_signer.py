@@ -146,8 +146,7 @@ class ArchiveSigner:
     def require_versioning(self, policy: SandboxArchivePolicy) -> None:
         """Refuse unless the policy's bucket keeps object versions.
 
-        || Raises:
-
+        Raises:
             ArchiveVersioningDisabled: S3 answered, and versioning is not ``Enabled``.
 
             ArchiveStorageUnavailable: S3 could not be asked.

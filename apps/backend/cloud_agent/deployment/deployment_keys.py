@@ -173,8 +173,7 @@ def _bundled_url(environ: Mapping[str, str], password: str) -> str:
 def _collect(environ: Mapping[str, str], keys: Path, outcome: Outcome) -> dict[str, str]:
     """The environment's values over the stored ones; stores what changed.
 
-    || Raises:
-
+    Raises:
         KeysRefused: The environment sets another settings root; nothing is stored then.
     """
     replaced = []
@@ -282,8 +281,7 @@ def export(keys: Path) -> list[str]:
 
     Single-quoted, which Compose reads literally: a ``$`` or a space survives.
 
-    || Raises:
-
+    Raises:
         KeysRefused: A value holds a single quote, which such a line cannot carry.
     """
     lines = []

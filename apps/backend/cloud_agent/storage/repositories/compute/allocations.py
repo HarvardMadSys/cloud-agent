@@ -384,7 +384,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                         or operation["result"].get("resolved_external_id")
                         or operation["result"].get("external_pending")
                         or (
-                            operation["kind"] in {"acquire", "add", "import"}
+                            operation["kind"] in {"acquire", "import"}
                             and operation["step"] != "pending"
                         )
                         for operation in operations

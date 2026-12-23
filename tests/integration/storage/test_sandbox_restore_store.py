@@ -141,7 +141,7 @@ async def _expiring_host(store: Storage, host: str, capabilities: list[str]) -> 
     op = await repo.create_allocation_operation(
         request_id=request,
         fingerprint=request,
-        kind="add",
+        kind="acquire",
         allocation={
             "name": host,
             "provider_id": "cloudlab",
