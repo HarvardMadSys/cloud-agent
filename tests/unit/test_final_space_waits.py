@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
 from types import SimpleNamespace
 
 from cloud_agent_host.archive.final_space_waits import (
@@ -80,16 +81,49 @@ def test_more_free_space_gives_each_one_a_turn_without_the_delay() -> None:
             break
 
     assert built == waiting
-    assert host.s == 60 + 49 * 30
+    # A minute apart: a build takes most of the free space while it runs.
+    assert host.s == 60 + 49 * 60
 
 
 def test_no_other_is_built_while_one_has_its_turn() -> None:
     waits, host = _waits()
     host.free = _GROWTH
     assert waits.held(_HOST) == {"b", "c"}
+    host.s = 59
     assert waits.held(_HOST) == {"a", "b", "c"}
     waits.failed("a", host.free)
+    host.s = 118
+    assert waits.held(_HOST) == {"a", "b", "c"}
+    host.s = 119
     assert waits.held(_HOST) == {"a", "c"}
+
+
+def test_space_that_grows_slowly_does_not_keep_the_host_building() -> None:
+    waiting = [f"chat-{number}" for number in range(50)]
+    waits, host = _waits(waiting)
+    turns = []
+    for host.s in range(30, 24 * 3_600, 30):
+        host.free = int(host.s // 600) * (_GROWTH + (44 << 20))
+        for turn in set(waiting) - waits.held(waiting):
+            turns.append(host.s)
+            waits.failed(turn, host.free)
+
+    assert min(after - before for before, after in pairwise(turns)) == 60
+
+
+def test_a_turn_that_fails_for_another_reason_puts_a_final_behind_the_others() -> None:
+    waits, host = _waits()
+    host.free = 10
+    turns = []
+    for host.s in range(30, 3_000, 30):
+        for turn in {"a", "b", "c"} - waits.held(_HOST):
+            turns.append(turn)
+            # The archive of ``a`` was built, and its upload failed, of which nothing is said here.
+            if turn != "a":
+                waits.failed(turn, host.free)
+
+    # It comes round without more space, which it does not need.
+    assert turns[:7] == ["a", "b", "c", "a", "b", "c", "a"]
 
 
 def test_one_that_failed_with_this_much_space_goes_after_one_that_did_not() -> None:

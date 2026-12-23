@@ -2252,11 +2252,11 @@ up:
 
 - A clean stop is tried again until there is space, and its chats wait for that.
   The host tries one such stop at a time: after 1 minute, after 5 more, and then
-  every 10 minutes. They take turns, and one that failed with as much free space
-  as there is now goes after those that did not. A stop does not wait for that
-  delay when at least 256 MiB more is free than when it last failed, or when
-  another one has just succeeded. A stop that is asked for, as at the end of the
-  Sandbox Manager, tries at once.
+  every 10 minutes. They take turns, and one that was tried with as much free
+  space as there is now goes after those that were not. A stop does not wait for
+  that delay when at least 256 MiB more is free than when it was last tried, with
+  a minute between two such tries, or when another one has just succeeded. A
+  stop that is asked for, as at the end of the Sandbox Manager, tries at once.
 - A first prompt ends with an error.
 
 The sandbox gets an `archive_no_space` [incident](#sandbox-incidents), at most once

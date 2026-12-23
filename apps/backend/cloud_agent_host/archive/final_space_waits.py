@@ -20,6 +20,8 @@ if TYPE_CHECKING:
 NO_SPACE_RETRY_DELAYS_S: Final = (60.0, 300.0, 600.0)
 #: How much more must be free than a final's last build had for the next one not to wait.
 NO_SPACE_RETRY_GROWTH_BYTES: Final = 256 << 20
+#: How long after a build failed in its turn the next may start because more is free.
+NO_SPACE_GROWTH_DELAY_S: Final = 60.0
 #: How long until another build of the same sandbox is reported.
 NO_SPACE_REPORT_INTERVAL_S: Final = 3600.0
 
@@ -27,8 +29,8 @@ NO_SPACE_REPORT_INTERVAL_S: Final = 3600.0
 @dataclass
 class _Wait:
     reported_at: float
-    #: The most free space with which a build of it failed. A stopped container does not change,
-    #: so it needs more.
+    #: The most free space with which it had a turn or its build failed. A stopped container does
+    #: not change, so more is needed to give it another chance before the others.
     too_little: int
 
 
@@ -47,6 +49,7 @@ class FinalSpaceWaits:
         self._turn: str | None = None
         self._failures = 0
         self._retry_at = 0.0
+        self._growth_from = 0.0
 
     def failed(self, container_id: str, free_bytes: int) -> bool:
         """Record a build for which ``free_bytes`` was too little; ``True`` when to report one.
@@ -58,6 +61,8 @@ class FinalSpaceWaits:
             now = self._clock()
             if not self._waits:
                 self._failures = 0
+            if container_id == self._turn:
+                self._growth_from = now + NO_SPACE_GROWTH_DELAY_S
             if not self._waits or container_id == self._turn:
                 self._turn = None
                 self._failures += 1
@@ -91,19 +96,30 @@ class FinalSpaceWaits:
                 for container_id, wait in self._waits.items()
                 if container_id in container_ids
             }
-            turn = self._next_locked()
-            if turn is not None:
-                self._waits[turn] = self._waits.pop(turn)
-                self._turn = turn
-                self._retry_at = self._clock() + self._delay_locked()
+            turn = self._give_turn_locked()
             return frozenset(self._waits.keys() - {turn})
 
-    def _next_locked(self) -> str | None:
-        """The final to build now: first one that never failed with the space there is."""
-        due = self._clock() >= self._retry_at
-        if not self._waits or (self._turn in self._waits and not due):
+    def _give_turn_locked(self) -> str | None:
+        """Choose the final to build now, if one may be, and put it behind the others."""
+        now = self._clock()
+        due = now >= self._retry_at
+        may_grow = self._turn not in self._waits and now >= self._growth_from
+        if not self._waits or not (due or may_grow):
             return None
         free = self._free_bytes()
+        turn = self._next_locked(free, due=due)
+        if turn is None:
+            return None
+        wait = self._waits.pop(turn)
+        # Its build can fail without a word here, as when the upload does.
+        wait.too_little = max(wait.too_little, free)
+        self._waits[turn] = wait
+        self._turn = turn
+        self._retry_at = now + self._delay_locked()
+        return turn
+
+    def _next_locked(self, free: int, *, due: bool) -> str | None:
+        """First one that had no chance yet with the space there is."""
         if due:
             # The first of equals: the one that had its turn longest ago.
             return min(self._waits, key=lambda each: free <= self._waits[each].too_little)
