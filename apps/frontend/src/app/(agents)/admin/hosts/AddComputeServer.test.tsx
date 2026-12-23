@@ -389,7 +389,7 @@ describe('adding a CloudLab server', () => {
   it('points to Settings when no SSH key is set, and needs none to only track', () => {
     renderCloudLab('worker', null);
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Choose the SSH key every server signs in with, under SSH key in Settings → Compute, before adding this server.',
+      'Choose the SSH key new servers sign in with, under SSH key in Settings → Compute, before adding this server.',
     );
     expect(screen.getByRole('button', { name: 'Create server' })).toBeDisabled();
     fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));

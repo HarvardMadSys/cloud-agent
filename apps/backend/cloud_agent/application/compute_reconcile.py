@@ -92,6 +92,8 @@ _INTERNAL_ERROR = "internal_error"
 # So many failed runs stop an operation that may hold back its server's others:
 # about 15 minutes of tries when nothing else happens in between.
 _FAILED_RUNS = 6
+# A move that keeps failing may keep its Host's claims paused, so it stops sooner.
+_FAILED_MOVES = 3
 # Unexpected errors further apart than this are counted on their own. It is longer
 # than the longest wait between two tries of the same request.
 _INTERRUPTIONS_APART = timedelta(hours=1)
@@ -451,13 +453,13 @@ class ComputeReconciler:
             await self.steps.finish(operation, "blocked", operation["step"], message, result=result)
             await self._report_stopped_discard(operation, str(code or reason["code"]))
 
-    async def interrupted(self, operation: dict[str, Any]) -> None:
+    async def interrupted(self, operation: dict[str, Any], exc: Exception) -> None:
         """Settle a run that an unexpected error cut short.
 
         It runs again after the usual back-off when that is safe. At the ``_FAILED_RUNS``-th such
         error it stops as ``blocked``, so it holds nothing back and an administrator can retry it.
         A read holds nothing back and has nothing to retry by hand, so it goes on. Either way the
-        alert is sent once.
+        alert is sent once. A node move stops at the ``_FAILED_MOVES``-th in its own way.
         """
         await self._note_interruption(operation)
         if not repeats_safely(operation):
@@ -471,7 +473,13 @@ class ComputeReconciler:
             return
         interruptions = _interruptions(operation)
         count = interruptions["count"]
-        if count >= _FAILED_RUNS and operation["kind"] != "inspect":
+        if (
+            operation["kind"] == "rotate"
+            and count >= _FAILED_MOVES
+            and await self._stop_move(operation, exc)
+        ):
+            return
+        if count >= _FAILED_RUNS and operation["kind"] not in {"inspect", "rotate"}:
             await self._stop_failing(
                 operation,
                 _INTERNAL_ERROR,
@@ -488,6 +496,22 @@ class ComputeReconciler:
             )
         if count == _FAILED_RUNS:
             await self._report_failing(operation, f"failed {count} times")
+
+    async def _stop_move(self, operation: dict[str, Any], exc: Exception) -> bool:
+        """Let the move resume its Host's claims if it may, alert and block; False if that fails.
+
+        The move then waits and stops at its next error: as ``unknown`` it would hold back the
+        server's reads and renewals, perhaps with claims paused.
+        """
+        try:
+            await self.rotation.stop_for_attention(operation, exc)
+        except Exception as error:
+            logger.warning(
+                "compute_rotation_not_stopped",
+                extra={"operation_id": operation["id"], "error_type": type(error).__name__},
+            )
+            return False
+        return True
 
     async def _stop_failing(self, operation: dict[str, Any], code: str, message: str) -> None:
         """Stop an operation that keeps failing until an administrator retries it.
@@ -1147,6 +1171,7 @@ class ComputeReconciler:
             return
         if observation.state != "terminated" and observation.scope_complete:
             await self._release_confirmed_identity(operation, allocation)
+            await self.retirement.node_list_was_whole(operation)
         policy = RenewalPolicy.model_validate(allocation.get("policy") or {})
         scope = None
         if observation.expires_at is not None:

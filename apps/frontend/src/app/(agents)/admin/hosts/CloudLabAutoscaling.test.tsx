@@ -833,7 +833,7 @@ describe('CloudLab auto-scaling panel', () => {
     });
     expect(reviewButton()).toBeDisabled();
     expect(screen.getByText('Select a verified CloudLab account connection.')).toBeInTheDocument();
-    const noKey = 'Choose the SSH key every server signs in with, under SSH key above.';
+    const noKey = 'Choose the SSH key new servers sign in with, under SSH key above.';
     expect(screen.getByText(noKey)).toBeInTheDocument();
     // Autoscaled servers sign in with the one key Settings names: none is chosen here.
     expect(screen.queryByLabelText('Verified SSH key')).not.toBeInTheDocument();

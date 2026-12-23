@@ -56,10 +56,17 @@ function keepTypedVariables(
     ...rows.flatMap((row): VariableEdit[] => {
       const base = saved.find((variable) => variable.name === row.name);
       if (asked.includes(row)) return base ? [base] : [];
-      // Kept but for its phase or type: the value is the server's.
-      if (base && row.operation === 'keep')
+      if (base && row.operation === 'keep' && !typedBack(row, asked, base))
+        // Kept but for its phase or type: the value is the server's.
         return [{ ...base, phase: row.phase, secret: row.secret || base.secret }];
-      if (base) return [{ ...row, ...originalOf(base) }];
+      if (base)
+        return [
+          {
+            ...row,
+            operation: row.operation === 'keep' ? 'replace' : row.operation,
+            ...originalOf(base),
+          },
+        ];
       return row.operation === 'replace' ? [{ ...row, ...originalOf() }] : [];
     }),
     // Saved, but on no row: removed here since, or added by the request itself.
@@ -71,6 +78,16 @@ function keepTypedVariables(
           : variable,
       ),
   ];
+}
+
+/**
+ * Whether a plain variable was typed back, after the request went out, to what the form had first:
+ * that row says to keep its value, and the server now has another.
+ */
+function typedBack(row: VariableEdit, asked: VariableEdit[], base: VariableEdit): boolean {
+  if (row.secret || base.secret || row.value === base.value) return false;
+  const sent = asked.find(({ name, operation }) => name === row.name && operation !== 'remove');
+  return sent !== undefined && sent.value !== row.value;
 }
 
 const originalOf = (base?: VariableEdit) => ({

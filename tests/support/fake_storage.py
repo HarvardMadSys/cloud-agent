@@ -1085,15 +1085,13 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             None,
         )
         if existing is not None:
-            # As PostgreSQL: only the request that made the Fork knows the fence it took.
-            return {**existing, "start_seq": None}
+            return existing
         if any(
             row["source_thread_id"] == source["thread_id"]
             and row["state"] in {"preparing", "materialized"}
             for row in self.session_forks.values()
         ):
             raise ForkRefused("fork_in_progress")
-        sandbox["start_seq"] = sandbox.get("start_seq", 0) + 1
         operation_id = f"asfork_{len(self.session_forks) + 1:04d}"
         operation = {
             "id": operation_id,
@@ -1143,7 +1141,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 }
             ],
             "source_job": source,
-            "start_seq": sandbox["start_seq"],
         }
         self.session_forks[operation_id] = operation
         return operation

@@ -7,6 +7,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { CommandExecutionApi, ThreadCommandsApi } from '@/lib/api/agents';
 import { getEventContent, getThreadContextCommands } from '@/lib/api/agents';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { deferred } from '@/test/deferred';
 import { LanguageMenu } from '@/test/locale';
 import { CommandExecutions } from './CommandExecutions';
 
@@ -467,37 +468,80 @@ it('refreshes a running turn with a request whose signal stays live, and renders
   }
 });
 
-it('reads again the pages Show more added, and keeps them until all are read', async () => {
+describe('a refresh after Show more', () => {
   const rows = (id: number, next: string | null) =>
     page({
       executions: [execution({ id: `1:c${id}`, command: `run ${id}` })],
       page: { total: 2, next_cursor: next },
     });
-  mocked.mockResolvedValueOnce(rows(1, 'old'));
-  mocked.mockResolvedValueOnce(rows(2, null));
-  let resolveLast: ((value: ThreadCommandsApi) => void) | undefined;
-  mocked.mockResolvedValueOnce(rows(3, 'new'));
-  mocked.mockImplementationOnce(() => new Promise((resolve) => (resolveLast = resolve)));
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  try {
+  const commands = () => screen.getAllByText(/^run \d$/).map((row) => row.textContent);
+  const more = () => screen.findByRole('button', { name: 'Show more' });
+  const query = (call: number) => mocked.mock.calls[call][1];
+
+  beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => void vi.useRealTimers());
+
+  it('reads all the rows shown in one request, then waits from its answer', async () => {
+    mocked.mockResolvedValueOnce(rows(1, 'old')).mockResolvedValueOnce(rows(2, null));
+    const slow = deferred<ThreadCommandsApi>();
+    mocked.mockReturnValueOnce(slow.promise).mockReturnValue(new Promise(() => {}));
     renderSection({ active: true });
-    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
-    const list = screen.getByRole('list', { name: 'Command executions' });
-    const commands = () =>
-      within(list)
-        .getAllByRole('listitem')
-        .map((item) => /run \d/.exec(item.textContent ?? '')?.[0]);
+    fireEvent.click(await more());
     await waitFor(() => expect(commands()).toEqual(['run 1', 'run 2']));
 
-    await vi.advanceTimersByTimeAsync(5_100);
-    await waitFor(() => expect(mocked).toHaveBeenCalledTimes(4));
-    expect(mocked.mock.calls[3][1]).toMatchObject({ cursor: 'new' });
+    await act(() => vi.advanceTimersByTimeAsync(5_100));
+    expect(mocked).toHaveBeenCalledTimes(3);
+    expect(query(2)).toMatchObject({ cursor: null, limit: 100 });
+    // Still out when the next one would have been due.
+    await act(() => vi.advanceTimersByTimeAsync(7_000));
     expect(commands()).toEqual(['run 1', 'run 2']);
-    resolveLast!(rows(1, null));
-    await waitFor(() => expect(commands()).toEqual(['run 3', 'run 1']));
-  } finally {
-    vi.useRealTimers();
-  }
+    await act(async () => slow.resolve(rows(3, null)));
+    expect(commands()).toEqual(['run 3']);
+    await act(() => vi.advanceTimersByTimeAsync(4_000));
+    expect(mocked).toHaveBeenCalledTimes(3);
+    await act(() => vi.advanceTimersByTimeAsync(1_100));
+    expect(mocked).toHaveBeenCalledTimes(4);
+  });
+
+  it('leaves Show more in use, which goes first', async () => {
+    mocked.mockResolvedValueOnce(rows(1, 'next')).mockReturnValueOnce(new Promise(() => {}));
+    const answer = deferred<ThreadCommandsApi>();
+    mocked.mockReturnValueOnce(answer.promise).mockResolvedValue(rows(3, null));
+    renderSection({ active: true });
+    await more();
+    await act(() => vi.advanceTimersByTimeAsync(5_100));
+    expect(mocked).toHaveBeenCalledTimes(2);
+
+    expect(await more()).toBeEnabled();
+    fireEvent.click(await more());
+    expect(mocked.mock.calls[1][2]?.aborted).toBe(true);
+    expect(query(2)).toMatchObject({ cursor: 'next' });
+    expect(await more()).toBeDisabled();
+    // The refresh it stopped runs once the page is in, for both pages.
+    await act(async () => answer.resolve(rows(2, null)));
+    expect(query(3)).toMatchObject({ cursor: null, limit: 100 });
+    expect(commands()).toEqual(['run 3']);
+  });
+
+  it('reads what one request cannot hold from its cursor', async () => {
+    for (let id = 1; id < 5; id += 1) mocked.mockResolvedValueOnce(rows(id, `after ${id}`));
+    mocked.mockResolvedValueOnce(rows(5, null));
+    renderSection({ active: true });
+    for (let shown = 1; shown < 5; shown += 1) {
+      await waitFor(() => expect(commands()).toHaveLength(shown));
+      fireEvent.click(await more());
+    }
+    await waitFor(() => expect(commands()).toHaveLength(5));
+
+    const last = deferred<ThreadCommandsApi>();
+    mocked.mockResolvedValueOnce(rows(6, 'after 200')).mockReturnValueOnce(last.promise);
+    await act(() => vi.advanceTimersByTimeAsync(5_100));
+    expect(query(5)).toMatchObject({ cursor: null, limit: 200 });
+    expect(query(6)).toMatchObject({ cursor: 'after 200', limit: 50 });
+    expect(commands()).toHaveLength(5);
+    await act(async () => last.resolve(rows(7, null)));
+    expect(commands()).toEqual(['run 6', 'run 7']);
+  });
 });
 
 it('reads once more when a turn stops running, so a settled command is not left Running', async () => {

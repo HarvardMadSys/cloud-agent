@@ -1082,7 +1082,7 @@ def test_an_empty_claims_proof_is_the_one_its_environment_poll_presents(service,
 
     monkeypatch.setattr(host_service, "claim_attestation", counted)
     monkeypatch.setattr(host_service, "claim_payload", claim)
-    monkeypatch.setattr("cloud_agent_host.environment_tests.EnvironmentTestWorker", _Worker)
+    monkeypatch.setattr("cloud_agent_host.service.host_service.EnvironmentTestWorker", _Worker)
 
     assert _serve(backend, launch=lambda _p: LaunchResult(LAUNCH_STARTED, FakeHandle())) == 0
     assert len(built) == len(sent) == 2, "one proof a pass"

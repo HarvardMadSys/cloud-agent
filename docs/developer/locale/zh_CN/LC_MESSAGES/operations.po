@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 05:15+0000\n"
+"POT-Creation-Date: 2026-12-23 05:30+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -5477,13 +5477,13 @@ msgstr "心跳报告容器已停止，并且带有覆盖该组的回执时，控
 #: ../developer/operations.md:2409
 msgid ""
 "A heartbeat that reports the container running takes the group's "
-"checkpoint out of use. A Fork request sent again can start the container "
-"without advancing the fence. When a heartbeat reports the container "
-"running and repeats a receipt recorded under the current fence, that "
-"checkpoint becomes `superseded` and never covers the group again."
+"checkpoint out of use. A Fork request sent again advances the fence, as "
+"the first one does. When a heartbeat reports the container running and "
+"repeats a receipt recorded under the current fence, that checkpoint "
+"becomes `superseded` and never covers the group again."
 msgstr ""
 "心跳报告容器在运行时，该组的检查点就不再使用。重新发送的 Fork "
-"请求可能启动容器而不推进栅栏。如果心跳报告容器在运行，又带来一份已在当前栅栏下记录过的回执，对应的检查点就变为 "
+"请求与首次请求一样会推进栅栏。如果心跳报告容器在运行，又带来一份已在当前栅栏下记录过的回执，对应的检查点就变为 "
 "`superseded`，以后不再覆盖该组。"
 
 #: ../developer/operations.md:2415
@@ -5937,9 +5937,11 @@ msgid ""
 "Closing a terminal by hand counts as activity, and a running container "
 "found with no attempt or deadline gets one fresh 30-minute window. A "
 "sandbox manager that restarts while a terminal is open stops the "
-"container under it. That sandbox gets the same window: unless it is used "
-"again, the control plane keeps it as running until the window ends and "
-"then records it as stopped."
+"container under it. The control plane records that stop at once when a "
+"heartbeat brings a receipt that covers the group ([Restorable "
+"checkpoints](#restorable-checkpoints)). Without one, the sandbox gets the"
+" same window: unless it is used again, the control plane keeps it as "
+"running until the window ends and then records it as stopped."
 msgstr ""
 "`AGENT_CHAT_IDLE_TIMEOUT_S`（默认 **1800 "
 "秒**）是沙箱组唯一的空闲超时。所有成员的活动都已结束且没有进行中的操作时，容器会被停止，其网桥被删除（从不执行 `docker "
@@ -5947,7 +5949,7 @@ msgstr ""
 "的对账会先停掉正在运行的孤儿容器，再重新接收任务；无法对账的组会记录为 "
 "`shared_sandbox_reconcile_group_failed`，不影响其他组。手动关闭终端算作一次活动，发现没有 attempt "
 "也没有截止时间的运行中容器会获得一个新的 30 分钟窗口。Sandbox Manager "
-"在有终端打开时重启，会停掉该终端所在的容器。这样的沙箱会获得同样的窗口：如果期间没有再被使用，控制平面在窗口结束前仍把它显示为运行中，之后记录为已停止。"
+"在有终端打开时重启，会停掉该终端所在的容器。心跳带来覆盖该组的回执时，控制平面会立即记录这次停止（[可恢复检查点](#restorable-checkpoints)）。没有这样的回执时，沙箱会获得同样的窗口：如果期间没有再被使用，控制平面在窗口结束前仍把它显示为运行中，之后记录为已停止。"
 
 #: ../developer/operations.md:2639
 msgid "Lost attempt leases"
@@ -9421,6 +9423,19 @@ msgstr ""
 
 #: ../developer/operations.md:4420
 msgid ""
+"A terminal's owner sees the same script message when the script runs "
+"because they opened a terminal, and never the text of a Docker or host "
+"error. When the workspace cannot be reached or started for a terminal, "
+"the owner sees only `terminal is unavailable`. The sandbox manager logs "
+"the cause as `terminal request failed`, with the environment's Secrets "
+"masked."
+msgstr ""
+"如果脚本是因为所有者打开终端而运行的，终端的所有者会看到同样的脚本消息，但绝不会看到 Docker 或主机错误的原文。如果无法为终端连接或启动工作区，所有者只会看到 "
+"`terminal is unavailable`。sandbox manager 以 `terminal request failed` "
+"记录原因，其中环境的 Secrets 已遮盖。"
+
+#: ../developer/operations.md:4426
+msgid ""
 "The output of tests, preparation and actions is stored masked and "
 "bounded, with each NUL and unpaired surrogate replaced by U+FFFD, because"
 " Postgres stores neither. Archived, unreferenced environment versions are"
@@ -9430,7 +9445,7 @@ msgstr ""
 "测试、准备和操作的输出会经过屏蔽并限制大小后保存，其中每个 NUL 和未配对的代理字符都会替换为 U+FFFD，因为 Postgres "
 "两者都无法存储。归档且不再被引用的环境版本会在 30 天后回收；已有的工作区和测试绑定会保留其加密值，用于屏蔽。"
 
-#: ../developer/operations.md:4426
+#: ../developer/operations.md:4432
 msgid ""
 "Setup, startup and actions share executable package data in `/workspace"
 "/.cloud-agent-tools`, excluded through Git's local exclude file, and "
@@ -9441,7 +9456,7 @@ msgstr ""
 "安装脚本、启动脚本和操作共享 `/workspace/.cloud-agent-tools` 中的可执行包数据，该目录通过 Git "
 "的本地排除文件排除，成员的凭据主目录保持私有。运行时刷新从下一轮开始生效，正在运行的服务保留旧值。启动恢复只允许接下来再进行一轮人工对话，从不算作永久成功。"
 
-#: ../developer/operations.md:4432
+#: ../developer/operations.md:4438
 msgid ""
 "Owner-provided credentials can be read and sent outside by user code over"
 " the normal network. Masking known values does not cover encoded secrets,"
@@ -9452,11 +9467,11 @@ msgstr ""
 "所有者提供的凭据可以被用户代码读取，并通过普通网络发送出去。对已知值的屏蔽不覆盖编码后的秘密、所有者直接打开的终端或文件，也不覆盖 Git "
 "推送，平台也不会扫描任何推送。平台持有的长期凭据、保留的变量名和固定的网络仍受保护。"
 
-#: ../developer/operations.md:4438
+#: ../developer/operations.md:4444
 msgid "Team environments"
 msgstr "团队环境"
 
-#: ../developer/operations.md:4440
+#: ../developer/operations.md:4446
 msgid ""
 "A team's owner and admins can create environments for the team: in "
 "**Settings → Environments**, **New environment** or **Copy** offers the "
@@ -9474,7 +9489,7 @@ msgstr ""
 " 403），创建、编辑和移除团队环境都会记录在团队的审计日志中。见[团队](../agents/specs/2026-10-15-team-"
 "shared-workspace-design.zh-CN.md)第 6 节。"
 
-#: ../developer/operations.md:4449
+#: ../developer/operations.md:4455
 msgid ""
 "**Each member's own container.** A team environment is shared "
 "configuration, not a shared workspace. A member's task runs in that "
@@ -9488,7 +9503,7 @@ msgstr ""
 " MCP "
 "连接，并且只在运行时加入该成员的个人全局变量（仅安装阶段的变量不加入，同名变量以团队的定义为准）。因此每个成员的安装结果都相同，团队才能共享快照。"
 
-#: ../developer/operations.md:4456
+#: ../developer/operations.md:4462
 msgid ""
 "**Secrets are shared.** Every member who can run a task with a team "
 "environment can read its Secrets from inside that task, as the dialog "
@@ -9498,7 +9513,7 @@ msgstr ""
 "**Secrets 是共享的**。每个能用团队环境运行任务的成员，都能在任务内部读取它的 "
 "Secrets，对话框中也会这样提示。请把它们视为整个团队都知道的内容，有不应继续持有的成员离开后，及时轮换。"
 
-#: ../developer/operations.md:4460
+#: ../developer/operations.md:4466
 msgid ""
 "**Leaving.** A binding records the team and the member's access "
 "generation. When a member leaves or is removed, or the team is deleted, "
@@ -9518,7 +9533,7 @@ msgstr ""
 " 409；成员仍然可以关闭自己已打开的终端，在关闭之前，终端的 shell "
 "会保留它已经读到的内容。重新加入不会让旧对话恢复，成员的仓库默认设置如果指向他已无法使用的团队环境，会在他下次创建任务时被清除。"
 
-#: ../developer/operations.md:4471
+#: ../developer/operations.md:4477
 msgid ""
 "**Removal.** Removing a team environment clears every member's default "
 "that names it; conversations already bound keep their fixed "

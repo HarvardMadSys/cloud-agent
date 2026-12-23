@@ -7,8 +7,6 @@ import re
 from typing import TYPE_CHECKING, Any, override
 from uuid import uuid4
 
-import asyncpg
-
 from cloud_agent.domain.sandbox_deletion import (
     DELETION_RETRY_MAX_ATTEMPTS,
     DELETION_RETRY_WINDOW_SECONDS,
@@ -23,7 +21,10 @@ from cloud_agent.ports.sandbox import DeletionFailureDecision, SandboxRepository
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.storage._sql.admin_audit import insert_audit_row, report_final_outcome
 from cloud_agent.storage._sql.hosts import GONE_HOST_SQL, RECLAIMED_HOST_SQL
-from cloud_agent.storage._sql.jobs import fail_unrunnable_follow_ups
+from cloud_agent.storage._sql.jobs import (
+    fail_unrunnable_follow_ups,
+    try_lock_queued_turns,
+)
 from cloud_agent.storage._sql.sandbox_transitions import (
     CLAIM_DUE_DELETION_SQL,
     COMPLETE_ADMIN_DELETION_SQL,
@@ -46,6 +47,8 @@ from cloud_agent.storage.repositories.sandbox._common import (
 if TYPE_CHECKING:
     from datetime import datetime
 
+    import asyncpg
+
     from cloud_agent.domain.audit import FinalOutcome
 
 #: The rows a deletion's final result is reported against, the newest one: a resumed request keeps
@@ -54,14 +57,6 @@ _DELETION_REQUESTS = ("agent.sandbox.delete.requested", "agent.sandbox.delete.re
 _DELETION_WORKER = "sandbox-deletion-worker"
 _DELETION_ATTEMPT_TELEMETRY_TIMEOUT_SECONDS = 0.25
 _DELETION_RETRY_EXHAUSTION_BATCH = 50
-
-#: The queued turns of a group's chats, taken without waiting: a restore claim holds the queued
-#: turn it hands out while it waits for the group's row.
-_LOCK_QUEUED_TURNS_NOWAIT_SQL = """
-    SELECT id FROM agent_jobs
-    WHERE thread_id = ANY($1::text[]) AND state = 'queued'
-    ORDER BY id FOR UPDATE NOWAIT
-"""
 
 #: Retire a deleted group's checkpoint receipts. Their objects stay in S3, under the bucket's
 #: lifecycle rules.
@@ -404,14 +399,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
             busy = await conn.fetchval(_GROUP_WORK_PENDING_SQL, sandbox_id)
             if busy or group["active_operation_count"]:
                 return "busy"
-            try:
-                # A savepoint: a refused lock leaves this transaction usable.
-                async with conn.transaction():
-                    await conn.fetch(
-                        _LOCK_QUEUED_TURNS_NOWAIT_SQL,
-                        [member["thread_id"] for member in members],
-                    )
-            except asyncpg.LockNotAvailableError:
+            if not await try_lock_queued_turns(conn, [member["thread_id"] for member in members]):
                 return "claimed"
             request_id = str(uuid4())
             await self._record_trajectory_event(
