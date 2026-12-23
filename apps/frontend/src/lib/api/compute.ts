@@ -154,6 +154,8 @@ export interface ComputeAllocation {
   policy: RenewalPolicy;
   revision: number;
   management_mode?: 'observe' | 'manage';
+  /** `absent` once the server's release has begun. */
+  desired_state?: 'present' | 'absent';
   rotation?: ComputeRotation;
   allowed_actions: string[];
   blocked_reasons: BlockedReason[];

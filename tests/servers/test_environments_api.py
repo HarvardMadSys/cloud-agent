@@ -125,6 +125,39 @@ async def test_cross_owner_environment_is_not_visible(client):
     repo.get_environment.assert_awaited_once_with("alice", "foreign")
 
 
+@pytest.mark.parametrize("environment_id", ["env", None])
+async def test_import_keeps_when_each_saved_variable_is_available(client, environment_id):
+    """An import carries no phase, so it must not widen the one its owner chose."""
+    http, repo = client
+    saved = {
+        "id": environment_id,
+        "repo": None,
+        "name": "Main",
+        "revision": 3,
+        "variables": [
+            {"name": "BUILD", "secret": True, "phase": "setup"},
+            {"name": "SERVE", "secret": False, "phase": "runtime"},
+        ],
+    }
+    repo.get_environment.return_value = saved
+    if environment_id is None:
+        repo.get_global_environment.return_value = saved
+    repo.save_environment = AsyncMock(return_value=saved)
+    batch = {
+        "environment_id": environment_id,
+        "revision": 3,
+        "text": "BUILD=another-value\nSERVE=another-value\nADDED=another-value",
+    }
+    expected = {"BUILD": "setup", "SERVE": "runtime", "ADDED": "both"}
+
+    preview = await http.post("/v1/agent/environment-import/preview", json=batch)
+    assert {v["name"]: v["phase"] for v in preview.json()["variables"]} == expected
+
+    assert (await http.post("/v1/agent/environment-import", json=batch)).status_code == 200
+    edits = repo.save_environment.await_args.kwargs["edits"]
+    assert {e["name"]: e["phase"] for e in edits} == expected
+
+
 async def test_withdrawn_test_owner_gets_no_credentials_or_container(monkeypatch):
     from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory
 

@@ -171,6 +171,39 @@ def rotation_kept_last_copy(result: dict[str, Any]) -> bool:
     return last_copy_reason(result) == SOURCE_ENDED_COPY_KEPT
 
 
+def rotation_switching(result: dict[str, Any]) -> bool:
+    """Whether a move began to stop the old node or bound the Host to the new one.
+
+    From then on only its worker can bring the Host back, so the move cannot be cancelled.
+    """
+    return any(result.get(key) for key in ("source_stopping", "source_stopped", "rebound"))
+
+
+def rotation_stuck(move: Mapping[str, Any]) -> bool:
+    """Whether a move stopped where it cannot be cancelled and only a retry takes it further.
+
+    An administrator may then release the old server, or both would stay rented when every retry
+    fails. The release still waits until that node holds no sandbox. Cancelling the move
+    afterwards keeps the replacement (``rotation_outlived_source``).
+    """
+    return move["state"] == "blocked" and rotation_switching(move.get("result") or {})
+
+
+def rotation_needs_source(move: Mapping[str, Any], source: Mapping[str, Any]) -> bool:
+    """Whether a move is open that still needs its old server, so that none may release it.
+
+    After that release no worker takes the move further, and its replacement stays rented. Once
+    the Host is verified on the replacement, the move asks for the release itself. A server that
+    has ended is not needed any more, and only its records are left to settle.
+    """
+    return (
+        move["state"] not in {"succeeded", "failed", "cancelled"}
+        and not (move.get("result") or {}).get("verified")
+        and not source.get("release_committed_at")
+        and source.get("observed_state") not in {"terminated", "absent"}
+    )
+
+
 def rotation_outlived_source(operation: dict[str, Any], source: dict[str, Any] | None) -> bool:
     """Whether a move's old server is released and proven gone, so that it may be cancelled.
 

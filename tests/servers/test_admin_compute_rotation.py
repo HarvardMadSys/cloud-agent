@@ -140,6 +140,47 @@ async def test_a_second_move_is_refused_while_one_runs(compute_api, monkeypatch)
     assert response.json()["detail"]["code"] == "rotation_in_progress"
 
 
+@pytest.mark.parametrize(
+    ("action", "refusal", "told"),
+    [
+        # The release of a stuck move's old server has reached the node.
+        (
+            "retry",
+            ConflictCode.RESOURCE_RETIRING,
+            "cannot be cancelled: wait until it has finished",
+        ),
+        ("cancel", ConflictCode.ROTATION_SWITCHING, "wait until it has finished, then cancel"),
+        # A move whose replacement may exist cannot be cancelled at once either.
+        ("release", ConflictCode.ROTATION_IN_PROGRESS, "resolve that acquisition before"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_refusal_between_a_move_and_a_release_names_the_next_step(
+    compute_api, monkeypatch, action, refusal, told
+):
+    client, repo, _ = compute_api
+    row = await movable(client, repo)
+    body = {"request_id": "move", "expected_revision": row["revision"]}
+    server = f"/admin/agent/compute-allocations/{row['id']}"
+    queued = await client.post(f"{server}/rotate", headers=ADMIN, json=body)
+    move = queued.json()["operation"]["id"]
+    repo.operations[move]["state"] = "blocked"
+
+    async def refuse(*_args, **_kwargs):
+        raise StorageConflict(refusal)
+
+    for method in ("retry_operation", "cancel_operation", "create_operation"):
+        monkeypatch.setattr(repo, method, refuse, raising=False)
+    path, body = f"{server}/retire", {**body, "request_id": "release"}
+    if action != "release":
+        path, body = f"/admin/agent/compute-operations/{move}/{action}", {}
+    response = await client.post(path, headers=ADMIN, json=body)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == refusal.value
+    assert told in response.json()["detail"]["message"]
+
+
 @pytest.mark.asyncio
 async def test_rotation_policy_needs_nodes_that_register_their_keys(compute_api):
     client, repo, _ = compute_api

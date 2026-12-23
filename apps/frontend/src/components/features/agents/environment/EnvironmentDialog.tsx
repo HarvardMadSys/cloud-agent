@@ -25,7 +25,7 @@ import { useEnvironmentTestRun } from './useEnvironmentTestRun';
 import { EnvironmentDialogFooter } from './EnvironmentDialogFooter';
 import { EnvironmentFields, environmentHeading } from './EnvironmentDialogHeader';
 import { HistoryTab } from './HistoryTab';
-import { ScriptsTab, type ScriptSuggestion } from './ScriptsTab';
+import { scriptProblem, ScriptsTab, type ScriptSuggestion } from './ScriptsTab';
 import { TestTab } from './TestTab';
 import { VariablesTab, type ImportPreview } from './VariablesTab';
 import '@/lib/i18n/dictionaries/environmentEditor';
@@ -163,6 +163,11 @@ export function EnvironmentDialog({
     if (!global) {
       if (!value.name.trim()) throw new Error(t('environment.nameRequired'));
       if (!value.repo) throw new Error(t('environment.repositoryRequired'));
+      const script = scriptProblem(t, value);
+      if (script) {
+        setTab('scripts');
+        throw new Error(script);
+      }
       const problem = actionProblem(value.actions);
       if (problem) {
         setTab('actions');

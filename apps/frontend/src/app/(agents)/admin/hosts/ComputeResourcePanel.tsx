@@ -489,6 +489,7 @@ export default function ComputeResourcePanel({
                 : 'Releases the entire cloud resource and every node in it.'}{' '}
               Existing sandboxes must be cleared first.
             </p>
+            <BlockedMove rotation={allocation.rotation} />
             <button
               type="button"
               className={buttonClass}
@@ -578,6 +579,21 @@ const ROTATION_STATES: Record<string, string> = {
   succeeded: 'completed',
   cancelled: 'cancelled',
 };
+
+/** What becomes of a blocked move when its old server is released. */
+function BlockedMove({ rotation }: { rotation?: ComputeRotation }) {
+  if (rotation?.last?.state !== 'blocked') return null;
+  return (
+    <p className="text-sm leading-6 text-secondary">
+      The move of this server’s Host to a replacement node is blocked. Retry the move first if you
+      can. Once the release has started on this node, it cannot be taken back, and the move can no
+      longer be retried. When the release has finished, cancel the move in Activity: the replacement
+      then stays as a server of its own. The move may have stopped Docker on this node. The release
+      then waits until you start Docker there. It needs an empty node, so save the files you need
+      and remove the sandboxes.
+    </p>
+  );
+}
 
 function RotationSummary({ rotation }: { rotation: ComputeRotation }) {
   const { last } = rotation;

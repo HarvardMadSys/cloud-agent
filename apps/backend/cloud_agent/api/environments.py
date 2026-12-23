@@ -40,6 +40,7 @@ from cloud_agent_shared.environment import (
     MIN_SECRET_CHARS,
     EnvironmentInputError,
     EnvironmentScripts,
+    EnvironmentVariable,
     VariableEdit,
     environment_payload,
     parse_env,
@@ -488,6 +489,15 @@ async def restore_globals(
     )
 
 
+def _imported_variables(body: ImportInput, current: dict[str, Any]) -> list[EnvironmentVariable]:
+    """The batch's variables, each keeping the phase it was saved with: a .env names none."""
+    phases = {v["name"]: v["phase"] for v in current["variables"]}
+    return [
+        v.model_copy(update={"phase": phases.get(v.name, v.phase)})
+        for v in parse_env(body.text, ordinary_names=body.ordinary_names)
+    ]
+
+
 @router.post("/environment-import/preview")
 async def preview_import(
     body: ImportInput,
@@ -512,7 +522,7 @@ async def preview_import(
                 "phase": v.phase,
                 "operation": "replace" if v.name in names else "add",
             }
-            for v in parse_env(body.text, ordinary_names=body.ordinary_names)
+            for v in _imported_variables(body, current)
         ],
     }
 
@@ -548,7 +558,7 @@ async def import_variables(
         },
         edits=[
             {**v.model_dump(exclude={"source"}), "operation": "replace"}
-            for v in parse_env(body.text, ordinary_names=body.ordinary_names)
+            for v in _imported_variables(body, current)
         ],
         expected_global_revision=body.global_revision,
     )
