@@ -38,6 +38,7 @@ from cloud_agent.application.pending_messages import (
 )
 from cloud_agent.application.session_fork import ForkHostFailed, fork_settled_turn
 from cloud_agent.domain.conversation_refusals import ClientRequestConflict, PendingMessageConflict
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.domain.pending_messages import PreparedHead, SettleOutcome
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
@@ -313,6 +314,34 @@ async def _settle_without_app(
     return await _settled(settling, thread_id)
 
 
+async def _made_by_key(
+    job_store: _TurnsStorage,
+    *,
+    user: dict[str, Any],
+    client_request_id: str | None,
+    fingerprint: str | None,
+) -> AgentThreadMessageResult | None:
+    """The message an earlier send under this key left waiting, or the turn it became."""
+    if client_request_id is None:
+        return None
+    key = {
+        "user_id": user["user_id"],
+        "client_request_id": client_request_id,
+        "fingerprint": fingerprint,
+    }
+    # The message first: it leaves in the commit that makes its turn, so one that is gone by
+    # this read has a turn by the next.
+    waiting = await job_store.pending_messages.replayed_message(**key)
+    if waiting is not None:
+        return AgentThreadMessageResult(pending=_pending_response(waiting["message"]))
+    job = await job_store.conversation_commands.replayed_submission(**key)
+    if job is None:
+        return None
+    return AgentThreadMessageResult(
+        job=_job_response(await _owned_job(job_store.conversation_queries, str(job["id"]), user))
+    )
+
+
 @router.post(
     "/threads/{thread_id}/messages",
     response_model=AgentThreadMessageResult,
@@ -347,34 +376,33 @@ async def submit_thread_message(
         if idempotency_key is not None
         else None
     )
-    if idempotency_key is not None:
-        # Before the checks that can change between two sends: a first send whose response was
-        # lost must still reach what it made.
-        replayed_job = await job_store.conversation_commands.replayed_submission(
-            user_id=user["user_id"], client_request_id=idempotency_key, fingerprint=fingerprint
-        )
-        if replayed_job is not None:
-            return AgentThreadMessageResult(
-                job=_job_response(
-                    await _owned_job(job_store.conversation_queries, str(replayed_job["id"]), user)
-                )
-            )
-        replayed = await job_store.pending_messages.replayed_message(
-            user_id=user["user_id"], client_request_id=idempotency_key, fingerprint=fingerprint
-        )
-        if replayed is not None:
-            return AgentThreadMessageResult(pending=_pending_response(replayed["message"]))
-    prepared = await prepare_follow_up(
-        latest,
-        user=user,
-        skill_ids=body.skill_ids,
-        attachment_ids=body.attachment_ids,
-        model=body.model,
-        model_connection_id=body.model_connection_id,
-        reasoning_effort=body.reasoning_effort,
-        store=job_store,
-        app_credentials=app_credentials,
+    # Before the checks that can change between two sends: a first send whose response was lost
+    # must still reach what it made.
+    replayed = await _made_by_key(
+        job_store, user=user, client_request_id=idempotency_key, fingerprint=fingerprint
     )
+    if replayed is not None:
+        return replayed
+    try:
+        prepared = await prepare_follow_up(
+            latest,
+            user=user,
+            skill_ids=body.skill_ids,
+            attachment_ids=body.attachment_ids,
+            model=body.model,
+            model_connection_id=body.model_connection_id,
+            reasoning_effort=body.reasoning_effort,
+            store=job_store,
+            app_credentials=app_credentials,
+        )
+    except Refused:
+        # The first send may have made its turn since that look, and the turn has the uploads.
+        replayed = await _made_by_key(
+            job_store, user=user, client_request_id=idempotency_key, fingerprint=fingerprint
+        )
+        if replayed is None:
+            raise
+        return replayed
     submitted = await job_store.pending_messages.submit_message(
         thread_id=thread_id,
         user_id=user["user_id"],
