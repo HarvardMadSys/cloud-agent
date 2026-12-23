@@ -910,10 +910,17 @@ class ComputeRotation:
                 code = deployed.blocked_reasons[0] if deployed.blocked_reasons else "not_ready"
                 await self._start_rollback(operation, allocation, "takeover_failed", code)
                 return
-            await self.steps.checkpoint(operation, "verifying_target", {"target_started": True})
+            await self.steps.checkpoint(
+                operation,
+                "verifying_target",
+                {"target_started": True, "target_started_at": _now().isoformat()},
+            )
+        # Read again: a checkpoint replaces the result, and an earlier takeover left its times.
+        result = operation["result"]
         issued = _moment(result.get("token_issued_at")) or _now()
+        started = _moment(result.get("target_started_at")) or issued
         if not await self._serving(slot["host"], target, profile, intent, since=issued):
-            if _now() - issued > _VERIFY_TIMEOUT:
+            if _now() - started > _VERIFY_TIMEOUT:
                 await self._start_rollback(operation, allocation, "takeover_failed", "not_verified")
                 return
             await self.steps.wait(
@@ -1138,13 +1145,27 @@ class ComputeRotation:
                         critical=True,
                     )
                     return
-                rollback["restart_completed"] = True
+                rollback.update(restart_completed=True, restart_completed_at=_now().isoformat())
                 await self.steps.checkpoint(operation, "rolling_back", {"rollback": rollback})
             restarted = _moment(rollback["restarted_at"]) or _now()
             if not await self._serving(
                 slot["host"], source, source_profile, source_intent, since=restarted
             ):
-                if _now() - restarted > _VERIFY_TIMEOUT:
+                if _now() - (_moment(rollback.get("restart_completed_at")) or restarted) > (
+                    _VERIFY_TIMEOUT
+                ):
+                    # A retry restarts the Host and waits for it anew.
+                    await self.steps.checkpoint(
+                        operation,
+                        "rolling_back",
+                        {
+                            "rollback": {
+                                **rollback,
+                                "restart_completed": False,
+                                "restart_since": None,
+                            }
+                        },
+                    )
                     await self._block(
                         operation,
                         slot,
