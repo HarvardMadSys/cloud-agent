@@ -2,6 +2,7 @@
 
 import type { McpCapabilityKind, McpInvocationApi } from '@/lib/api/mcp';
 import { useNow } from '@/lib/useNow';
+import { Callout } from '@/components/ui/Callout';
 
 const INVOCATION_VERBS: Record<McpCapabilityKind, string> = {
   tool: 'call',
@@ -83,7 +84,7 @@ function HeldCallTiming({
   }
   if (!parts.length) return null;
   return (
-    <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300">
+    <p className="mt-0.5 text-xs text-secondary">
       {parts.flatMap((part, index) => (index ? [' · ', part] : [part]))}
     </p>
   );
@@ -117,7 +118,7 @@ function HeldCallArguments({ invocation }: { invocation: McpInvocationApi }) {
   const { arguments: args } = invocation;
   return (
     <>
-      <p className="mt-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-amber-800 dark:text-amber-300">
+      <p className="mt-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-secondary">
         Arguments
       </p>
       {args && Object.keys(args).length ? (
@@ -149,8 +150,8 @@ export function McpInvocationCard({
   const expired = Number.isFinite(expires) && expires <= now;
   const canDecide = () => !busy && (!Number.isFinite(expires) || expires > Date.now());
   return (
-    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-500/25 dark:bg-amber-500/10">
-      <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
+    <Callout className="mt-3">
+      <p className="text-sm font-medium">
         {connectionName(invocation)} wants to {invocationAction(invocation)}
       </p>
       <HeldCallTiming
@@ -195,6 +196,6 @@ export function McpInvocationCard({
           Deny
         </button>
       </div>
-    </div>
+    </Callout>
   );
 }

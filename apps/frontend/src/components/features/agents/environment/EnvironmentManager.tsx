@@ -1,5 +1,6 @@
 'use client';
 
+import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
@@ -300,27 +301,6 @@ export function EnvironmentManager() {
               const editable = item.can_edit !== false;
               const menu = rowActions(t, item, snapshotsEnabled);
               const test = testStatus(item, globals.revision);
-              const confirm = (
-                text: string,
-                label: string,
-                onCancel: () => void,
-                onConfirm: () => void,
-              ) => (
-                <div className={`${DETAILS} flex flex-wrap items-center gap-2`}>
-                  <p className="mr-auto text-sm leading-5 text-foreground">{text}</p>
-                  <button type="button" className={ROW_GHOST} onClick={onCancel}>
-                    {t('environment.cancel')}
-                  </button>
-                  <button
-                    type="button"
-                    className={`${ROW_HEIGHT} ui-button ui-button-danger ui-button-held`}
-                    aria-disabled={busy}
-                    onClick={onConfirm}
-                  >
-                    {label}
-                  </button>
-                </div>
-              );
               return (
                 <li key={item.id} data-environment-row={item.id}>
                   <SettingsRow
@@ -329,29 +309,36 @@ export function EnvironmentManager() {
                     description={<RowDescription environment={item} snapshots={snapshotsEnabled} />}
                     details={
                       discarding === item.id ? (
-                        confirm(
-                          t('environment.snapshot.deleteConfirm', { name: item.name }),
-                          t('environment.snapshot.delete'),
-                          () => {
+                        <ConfirmInline
+                          className={DETAILS}
+                          title={t('environment.snapshot.deleteConfirm', { name: item.name })}
+                          confirmLabel={t('environment.snapshot.delete')}
+                          cancelLabel={t('environment.cancel')}
+                          busy={busy}
+                          onCancel={() => {
                             setDiscarding(null);
                             rowMenu(item.id)?.focus();
-                          },
-                          () =>
+                          }}
+                          onConfirm={() =>
                             void perform(async () => {
                               await deleteEnvironmentSnapshot(item.id);
                               setDiscarding(null);
                               rowMenu(item.id)?.focus();
-                            }),
-                        )
+                            })
+                          }
+                        />
                       ) : removing === item.id ? (
-                        confirm(
-                          t('environment.removeConfirm', { name: item.name }),
-                          t('environment.remove'),
-                          () => {
+                        <ConfirmInline
+                          className={DETAILS}
+                          title={t('environment.removeConfirm', { name: item.name })}
+                          confirmLabel={t('environment.remove')}
+                          cancelLabel={t('environment.cancel')}
+                          busy={busy}
+                          onCancel={() => {
                             setRemoving(null);
                             rowMenu(item.id)?.focus();
-                          },
-                          () => {
+                          }}
+                          onConfirm={() => {
                             // The row that takes its place, else the one before, else the heading.
                             const index = order.indexOf(item.id);
                             const next = order[index + 1] ?? order[index - 1];
@@ -360,8 +347,8 @@ export function EnvironmentManager() {
                               setRemoving(null);
                               (rowControl(next) ?? heading.current)?.focus();
                             });
-                          },
-                        )
+                          }}
+                        />
                       ) : copying?.id === item.id ? (
                         <div className={`${DETAILS} space-y-3`}>
                           <div

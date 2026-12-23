@@ -2,6 +2,7 @@ import Link from 'next/link';
 
 import { conversationHref } from '@/lib/api/adminConversations';
 import type { AdminSandboxMember } from '@/lib/api/adminSandboxes';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { AccountName } from '../accountNames';
 
 /** The sessions that share the sandbox, each linked to its conversation. */
@@ -27,7 +28,7 @@ export function SandboxMembers({ members }: { members: AdminSandboxMember[] }) {
         ))}
       </ul>
       {members.length === 0 && (
-        <p className="text-xs text-secondary">No member sessions are recorded.</p>
+        <EmptyState className="text-xs">No member sessions are recorded.</EmptyState>
       )}
     </>
   );

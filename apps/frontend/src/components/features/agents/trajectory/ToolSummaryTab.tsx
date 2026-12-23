@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Fact, Facts } from '@/components/ui/Facts';
 
 import { DelegationReplyDetails, ToolActivityDetails } from '../conversation/ToolActivityDetails';
 import {
@@ -15,10 +16,9 @@ import {
   type ToolCallReading,
 } from '../conversation/toolCallReading';
 import { OutputTail, ToolCallReadingDetails } from '../conversation/ToolCallReadingView';
-import { isRecord, isTruncatedPayload } from './payload';
+import { isTruncatedPayload } from './payload';
+import { isRecord } from '@/lib/record';
 import {
-  DetailRow,
-  DetailRows,
   DetailSection,
   EmptyNote,
   STATUS_LABEL,
@@ -181,8 +181,8 @@ export function ToolSummaryTab({
 
   return (
     <>
-      <DetailRows>
-        <DetailRow label={t('stepDetails.hierarchy')}>
+      <Facts look="small">
+        <Fact label={t('stepDetails.hierarchy')}>
           {parent && onSelectStep ? (
             <button
               type="button"
@@ -194,16 +194,16 @@ export function ToolSummaryTab({
           ) : (
             <span className="text-muted">{t('stepDetails.notRecorded')}</span>
           )}
-        </DetailRow>
-        <DetailRow
+        </Fact>
+        <Fact
           label={t('stepDetails.status')}
           tone={
             step.status === 'failed' ? 'error' : step.status === 'waiting' ? 'muted' : 'default'
           }
         >
           {t(STATUS_LABEL[step.status])}
-        </DetailRow>
-      </DetailRows>
+        </Fact>
+      </Facts>
       {reading ? (
         <ToolCallReadingDetails
           reading={reading}

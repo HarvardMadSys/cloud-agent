@@ -10,6 +10,11 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent_shared.environment_snapshots import SNAPSHOT_LABEL
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.host_settings import (
+    DEFAULT_RESIDENT_SLOTS,
+    DEFAULT_SANDBOX_CPU_LIMIT,
+    DEFAULT_SANDBOX_DISK_MIB,
+    DEFAULT_SANDBOX_MEMORY_LIMIT,
+    DEFAULT_SANDBOX_STOP_TIMEOUT_S,
     MAX_RESIDENT_SLOTS,
     MAX_SANDBOX_DISK_MIB,
     MIN_RESIDENT_SLOTS,
@@ -182,11 +187,11 @@ class ChatSandboxSpec:
     runtime_id: str
     runtime_version: str | None = None
     sandbox_image_digest: str | None = None
-    memory_limit: str = "4g"
-    cpu_limit: str = "2"
-    disk_limit_mib: int = 0
-    stop_timeout_s: int = 10
-    resident_slot_capacity: int = 8
+    memory_limit: str = DEFAULT_SANDBOX_MEMORY_LIMIT
+    cpu_limit: str = DEFAULT_SANDBOX_CPU_LIMIT
+    disk_limit_mib: int = DEFAULT_SANDBOX_DISK_MIB
+    stop_timeout_s: int = DEFAULT_SANDBOX_STOP_TIMEOUT_S
+    resident_slot_capacity: int = DEFAULT_RESIDENT_SLOTS
     labels: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

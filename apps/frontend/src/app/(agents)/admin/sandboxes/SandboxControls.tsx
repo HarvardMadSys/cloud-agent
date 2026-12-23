@@ -158,8 +158,8 @@ function DeleteControl({ actionState, pendingAction, busy, loading, onAction }: 
 /**
  * Delete without archive, which stays disabled while a deletion's retries are
  * stopped. The files are lost for good, so it opens a typed confirmation; its
- * red button then asks the browser's confirmation with the full consequences.
- * The panel closes once the request is sent. A declined browser confirmation
+ * red button then asks the confirmation with the full consequences.
+ * The panel closes once the request is sent. A declined confirmation
  * or a review too old to act on sends nothing, so the panel and the typed
  * phrase stay for another try.
  */

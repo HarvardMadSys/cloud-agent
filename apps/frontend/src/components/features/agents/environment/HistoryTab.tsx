@@ -4,6 +4,8 @@ import { Disclosure } from '@/components/ui/Disclosure';
 import { useT } from '@/components/providers';
 import { restoreEnvironment } from '@/lib/api/environments';
 import type { EnvironmentConfig } from '@/lib/api/environments';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { variableCount } from './EnvironmentStatus';
 import { RestoreVersion } from './RestoreVersion';
 import { SCRIPTS } from './ScriptsTab';
@@ -34,11 +36,9 @@ export function HistoryTab({
 }) {
   const t = useT();
   return !history ? (
-    <p role="status" className="text-sm text-muted">
-      {t('environment.loading')}
-    </p>
+    <LoadingLine>{t('environment.loading')}</LoadingLine>
   ) : history.length === 0 ? (
-    <p className="text-sm text-secondary">{t('environment.historyEmpty')}</p>
+    <EmptyState>{t('environment.historyEmpty')}</EmptyState>
   ) : (
     <ol className="space-y-2">
       {history.map((version) => (

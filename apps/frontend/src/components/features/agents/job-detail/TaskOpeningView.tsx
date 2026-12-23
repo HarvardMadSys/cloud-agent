@@ -5,12 +5,11 @@ import { useT } from '@/components/providers/LocaleProvider';
 import '@/lib/i18n/dictionaries/taskPage';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import type { SkeletonPhase } from '@/lib/useSkeleton';
+import { Bone } from '@/components/ui/Bone';
 import { UserMessage } from '../conversation/MessageBubbles';
 import type { TaskOpening } from '../taskOpening';
 import { CHAT_COLUMN_MAX_WIDTH, CHAT_PROSE_MEASURE } from './TranscriptOverlays';
 import { useHeaderRows } from './useHeaderRows';
-
-const BONE = 'rounded-md bg-surface-hover motion-safe:animate-pulse';
 
 /**
  * Over the conversation that has just been read, the outline is a picture that stands where the
@@ -73,7 +72,7 @@ export function TaskOpeningView({
 }) {
   const t = useT();
   const view = useLeavingPicture(leaving);
-  const bone = `${BONE} ${phase === 'waiting' ? 'invisible' : ''}`;
+  const hidden = phase === 'waiting' ? 'invisible' : '';
   const outline = phase === 'shown' && !carried ? 'ui-enter' : '';
   const repo = opening?.repo;
   // The rows the task's header will have at this width (`JobDetailHeader`).
@@ -109,7 +108,7 @@ export function TaskOpeningView({
                   {opening.title}
                 </h1>
               ) : (
-                <span aria-hidden="true" className={`h-4 w-48 max-w-full ${bone} ${outline}`} />
+                <Bone aria-hidden="true" className={`h-4 w-48 max-w-full ${hidden} ${outline}`} />
               )}
               {repo && !isTemporaryWorkspace(repo) ? (
                 <span className="agent-conversation-repo min-w-0 truncate text-xs text-secondary">
@@ -142,12 +141,12 @@ export function TaskOpeningView({
                 <UserMessage text={opening.prompt} />
               </div>
             ) : (
-              <div aria-hidden="true" className={`my-3 ml-auto h-10 w-56 max-w-[88%] ${bone}`} />
+              <Bone aria-hidden="true" className={`my-3 ml-auto h-10 w-56 max-w-[88%] ${hidden}`} />
             )}
             <div aria-hidden="true" className={`mt-5 space-y-3 ${outline}`}>
-              <div className={`h-3.5 w-11/12 ${bone}`} />
-              <div className={`h-3.5 w-4/5 ${bone}`} />
-              <div className={`h-3.5 w-3/5 ${bone}`} />
+              <Bone className={`h-3.5 w-11/12 ${hidden}`} />
+              <Bone className={`h-3.5 w-4/5 ${hidden}`} />
+              <Bone className={`h-3.5 w-3/5 ${hidden}`} />
             </div>
             {leaving ? null : (
               <p role="status" className="sr-only">

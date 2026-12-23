@@ -309,7 +309,7 @@ export function JobComposer({
               />
             ) : null}
             {isArchived ? (
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-4 dark:border-white/10 dark:bg-gray-900">
+              <div className="flex flex-wrap items-center justify-between gap-4 ui-card p-4">
                 <div className="min-w-0 flex-1 basis-64">
                   <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
                     {t('sessionArchive.title')}

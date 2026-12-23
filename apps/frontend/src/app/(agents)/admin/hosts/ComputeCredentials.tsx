@@ -7,8 +7,10 @@ import {
   type ComputeConnection,
   type ComputeProvider,
 } from '@/lib/api/compute';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { Notice, SECTION_HEADING } from '../console';
+import { Notice } from '../console';
 import {
   Field,
   initialFields,
@@ -201,10 +203,10 @@ export function CredentialPicker({
       </legend>
       <div className="clear-both" />
       {saved.length === 0 && (
-        <p className="text-sm text-secondary">
+        <EmptyState>
           No {ssh ? 'SSH key' : label} is saved yet. Add {ssh ? 'one' : 'it'} under Settings →
           Compute, then choose it here.
-        </p>
+        </EmptyState>
       )}
       {selected && !choosing && (
         <div className="flex items-center justify-between gap-3">

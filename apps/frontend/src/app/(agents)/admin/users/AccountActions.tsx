@@ -6,22 +6,16 @@
 // erasing a closed account is the only permanent delete. Withdrawing access,
 // suspending, closing and erasing say what they reach before they apply.
 import { useId, useRef, useState } from 'react';
+import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { Select } from '@/components/ui/Select';
 import { useT } from '@/components/providers/LocaleProvider';
 import { updateAccount, type AccountAction, type AccountEntry } from '@/lib/api/accounts';
 import { eraseAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
-import {
-  DETAIL_COLUMN,
-  Section,
-  SECTION_HEADING,
-  FORM_HELP,
-  FORM_STACK,
-  STACK_LABEL,
-  Notice,
-} from '../console';
-import { ConfirmBar } from './AccountDetails';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { DETAIL_COLUMN, FORM_HELP, FORM_STACK, STACK_LABEL, Notice } from '../console';
+import { SECTION_HEADING, Section } from '@/components/ui/Section';
 import { ENDS_ACCESS, ImpactList, stillStopping, useAccountImpact } from './AccountImpact';
 import { ActionComparison } from './ActionComparison';
 import { FLAT_CONFIRMATION, RESULT_NOTE } from './detail';
@@ -202,7 +196,7 @@ export function ActionEditor({
         </div>
         <div className="space-y-3 pt-3">
           {actions.length === 0 ? (
-            <p className="text-sm text-secondary">{t('adminAccounts.erasedNothing')}</p>
+            <EmptyState>{t('adminAccounts.erasedNothing')}</EmptyState>
           ) : (
             <div>
               <div className={FORM_STACK}>
@@ -368,18 +362,18 @@ function ActionButtons({
   const counted = useAccountImpact(accountId, confirming && ends);
   if (action && confirming) {
     return (
-      <ConfirmBar
-        details={
-          ends && <ImpactList impact={counted.impact} error={counted.error} action={action} />
-        }
-        confirm={busy ? t('adminAccounts.applying') : t(LABELS[action])}
-        cancel={t('adminAccounts.confirm.back')}
-        disabled={counted.loading}
+      // A step that loses data for good asks for typed confirmation instead.
+      <ConfirmInline
+        title={t('adminAccounts.confirmAction', { action: t(LABELS[action]), label })}
+        confirmLabel={busy ? t('adminAccounts.applying') : t(LABELS[action])}
+        cancelLabel={t('adminAccounts.confirm.back')}
+        busy={busy}
+        held={counted.loading}
         onConfirm={onApply}
         onCancel={() => onConfirm(false)}
       >
-        {t('adminAccounts.confirmAction', { action: t(LABELS[action]), label })}
-      </ConfirmBar>
+        {ends && <ImpactList impact={counted.impact} error={counted.error} action={action} />}
+      </ConfirmInline>
     );
   }
   return (

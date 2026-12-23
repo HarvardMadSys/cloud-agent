@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { ChevronIcon } from '@/components/features/settings/icons';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { CompositionEntryApi, ContextPointApi, RequestCompositionApi } from '@/lib/api/agents';
 import { formatTokens } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
@@ -27,7 +28,7 @@ import {
 } from '../RequestComposition';
 import { filterEntries, type EntryOrder } from '../requestPresent';
 import { useLateContent } from '../lateContent';
-import { DashCard, Toggle, shareText } from './DashCard';
+import { DashCard, shareText } from './DashCard';
 import { labelOf, swatchOf } from './palette';
 import { PrefixRows } from './PrefixRows';
 import { requestLedger, type LedgerCategory } from './requestLedger';
@@ -245,11 +246,14 @@ function BrowserNav({
     'ui-focus-ring rounded px-1.5 text-sm disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
   return (
     <div className="flex items-center gap-1.5">
-      <Toggle
+      <SegmentedControl
+        kind="pressed"
+        size="sm"
+        className="-my-1"
         label={t('dashboard.browser.base')}
         value={base}
         onChange={onBase}
-        options={[
+        items={[
           { value: 'step', label: t('dashboard.trend.step') },
           { value: 'turn', label: t('dashboard.trend.turn') },
         ]}

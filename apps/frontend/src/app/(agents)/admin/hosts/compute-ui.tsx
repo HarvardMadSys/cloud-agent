@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, type ReactNode, type Ref, type SyntheticEvent } from 'react';
+import { useId, type ReactNode, type SyntheticEvent } from 'react';
 
 import type {
   BlockedReason,
@@ -8,10 +8,12 @@ import type {
   ComputeField,
   ComputeOperation,
 } from '@/lib/api/compute';
+import { DialogFrame } from '@/components/ui/DialogFrame';
 import { Select } from '@/components/ui/Select';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { BackLink } from '@/components/ui/BackLink';
 
-import { BackArrow, FINE_PRINT, SECTION_HEADING, Status, type StatusTone } from '../console';
+import { Status, type StatusTone } from '../console';
 import { SETTING_LABEL, SETTING_ROW } from '../settings/settingRows';
 import { Time } from '../shared';
 
@@ -50,124 +52,43 @@ export const CHECK_ROW = `${FORM_ROW} flex items-start gap-3 text-sm leading-6 t
 export const TEXT_LINK =
   'ui-focus-ring rounded text-accent underline underline-offset-2 hover:text-accent-hover';
 
-/**
- * One section of a panel or a form: a heading with its actions at the far
- * end, a hairline, then its content. Drawn as the admin detail pages' sections
- * are, with the heading one level down because a panel's title is the `h2`.
- */
-export function PanelSection({
-  title,
-  label = title,
-  note,
-  actions,
-  className = '',
-  children,
-}: {
-  title: string;
-  /** The section's accessible name, when it is not its heading. */
-  label?: string;
-  note?: ReactNode;
-  actions?: ReactNode;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section aria-label={label} className={`min-w-0 ${className}`}>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border pb-2">
-        <div className="min-w-0 flex-1">
-          <h3 className={SECTION_HEADING}>{title}</h3>
-          {note ? <p className={FINE_PRINT}>{note}</p> : null}
-        </div>
-        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
-      </div>
-      <div className="pt-1">{children}</div>
-    </section>
-  );
-}
-
+/** A server's or an operation's own dialog. What it holds is not lost to a press outside it. */
 export function Panel({
   title,
   status,
   onClose,
   onBack,
-  titleRef,
   actions,
   children,
 }: {
   title: string;
-  /** The state of what the panel is about, beside its name. */
+  /** The state of what the panel is about, under its name. */
   status?: ReactNode;
   onClose: () => void;
   onBack?: () => void;
-  titleRef?: Ref<HTMLHeadingElement>;
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (typeof element.showModal === 'function') element.showModal();
-    else element.setAttribute('open', '');
-    return () => {
-      element.close?.();
-      // React has already taken the dialog off the page when this runs, so the
-      // browser restores no focus and a keyboard user is left on <body>. Put
-      // it back on what opened the panel, unless something else took it.
-      const lost = document.activeElement === null || document.activeElement === document.body;
-      if (lost && opener?.isConnected) opener.focus();
-    };
-  }, []);
   return (
-    <dialog
-      ref={dialog}
-      aria-label={title}
-      onCancel={onClose}
-      // The entrance starts when `showModal` first displays the dialog. Its
-      // backdrop is the scrim.
-      className="ui-dialog-panel backdrop:ui-scrim m-auto max-h-[calc(100dvh-1rem)] w-[min(46rem,calc(100vw-1rem))] max-w-none overflow-y-auto rounded-xl border border-border bg-surface p-0 text-foreground shadow-xl sm:max-h-[calc(100dvh-2rem)] sm:w-[min(46rem,calc(100vw-2rem))]"
+    <DialogFrame
+      size="3xl"
+      title={title}
+      description={status && <div className="text-foreground">{status}</div>}
+      back={
+        onBack && (
+          <div className="mb-2 flex">
+            <BackLink onClick={onBack}>Back</BackLink>
+          </div>
+        )
+      }
+      headerEnd={actions}
+      closeLabel="Close panel"
+      closeOnScrim={false}
+      onClose={onClose}
+      lang="en"
     >
-      <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-surface px-4 py-3 sm:px-6">
-        <div className="min-w-0 py-0.5 [@media(pointer:coarse)]:py-2">
-          {onBack && (
-            <button type="button" className="ui-button ui-button-ghost mb-2 -ml-3" onClick={onBack}>
-              <BackArrow />
-              Back
-            </button>
-          )}
-          <h2
-            ref={titleRef}
-            tabIndex={titleRef ? -1 : undefined}
-            className="ui-focus-ring break-words rounded text-[1.375rem] font-semibold leading-7 tracking-[-0.02em] text-foreground"
-          >
-            {title}
-          </h2>
-          {status ? <div className="mt-1 text-sm leading-5 text-foreground">{status}</div> : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {actions}
-          <button
-            className="ui-icon-button ui-button-ghost"
-            type="button"
-            onClick={onClose}
-            aria-label="Close panel"
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 20 20"
-              className="h-5 w-5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            >
-              <path d="m5 5 10 10M5 15 15 5" />
-            </svg>
-          </button>
-        </div>
-      </div>
-      <div className="p-4 sm:p-6">{children}</div>
-    </dialog>
+      {children}
+    </DialogFrame>
   );
 }
 

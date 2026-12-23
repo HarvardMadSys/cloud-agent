@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Select } from '@/components/ui/Select';
 
 import { countOf } from '../hosts/format';
-import { FINE_PRINT, HEAD_ACTIONS, Notice, PAGE_HEAD, PAGE_STACK } from '../console';
+import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
 import { Outlined } from '../outlines';
 import { BUTTON, Time, TOOLBAR_SELECT } from '../shared';
 import type { FilterChange } from '../users/filters';
@@ -19,6 +19,7 @@ import { FleetSummary, LiveBatchSandboxManagement } from './SandboxLiveValues';
 import { defaultSortDirection, selectSandboxes, type SandboxSortKey } from './inventory';
 import { useAccountNames } from '../accountNames';
 import type { ServerName } from '@/lib/api/serverNames';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { useServerNames } from '../serverNames';
 
 type FilterSetter = (change: FilterChange<SandboxFilters>) => void;
@@ -40,8 +41,8 @@ export function SandboxResults({
   notices,
 }: {
   onDenied: () => void;
-  /** The page's heading, which takes the list's actions at the far end of its row. */
-  head?: ReactNode;
+  /** The page's heading, with the list's actions. */
+  head?: (actions: ReactNode) => ReactNode;
   /** What the page shows under its heading, before the list. */
   notices?: ReactNode;
   /**
@@ -167,7 +168,7 @@ export function SandboxResults({
 
   if (denied) return null;
   const actions = (
-    <div className={HEAD_ACTIONS}>
+    <>
       <label className="flex min-h-8 items-center gap-2 text-sm text-secondary [@media(pointer:coarse)]:min-h-11">
         <input
           type="checkbox"
@@ -194,7 +195,7 @@ export function SandboxResults({
       <button type="button" className={BUTTON} disabled={loading || batchBusy} onClick={refresh}>
         Refresh
       </button>
-    </div>
+    </>
   );
   const reading = stateFilter === 'running' ? 'running sandboxes…' : 'sandboxes…';
   return (
@@ -202,12 +203,9 @@ export function SandboxResults({
       {/* The page's heading takes the actions at its far end; without one
           (Activity's Sandboxes level) they are a row of their own. */}
       {head ? (
-        <div className={PAGE_HEAD}>
-          {head}
-          {actions}
-        </div>
+        head(actions)
       ) : (
-        <div className="flex">{actions}</div>
+        <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
       )}
       {notices}
       <h2 className="sr-only">
@@ -263,11 +261,11 @@ export function SandboxResults({
         )}
         {snapshot &&
           (snapshot.sandboxes.length === 0 ? (
-            <p className="text-sm text-secondary">
+            <EmptyState>
               {stateFilter === 'running' ? 'No running sandboxes.' : 'No sandboxes.'}
-            </p>
+            </EmptyState>
           ) : visibleSandboxes.length === 0 ? (
-            <p className="text-sm text-secondary">No sandboxes match your filters.</p>
+            <EmptyState>No sandboxes match your filters.</EmptyState>
           ) : (
             <SandboxesTable
               sandboxes={visibleSandboxes}

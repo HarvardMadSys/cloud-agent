@@ -21,6 +21,9 @@ import { formatTeamTime, teamErrorMessage } from './teamUi';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { TeamJoinIcon } from './TeamJoinIcon';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { Callout } from '@/components/ui/Callout';
+import { PageHeader } from '@/components/ui/PageHeader';
 import '@/lib/i18n/dictionaries/teams';
 
 const JOIN_PATH = '/teams/join';
@@ -180,11 +183,7 @@ export function JoinTeamView() {
       </>
     );
   } else if (token === undefined || state.loading) {
-    body = (
-      <p role="status" className="text-sm text-muted">
-        {t('teams.loading')}
-      </p>
-    );
+    body = <LoadingLine>{t('teams.loading')}</LoadingLine>;
   } else if (!token) {
     body = (
       <>
@@ -253,22 +252,14 @@ export function JoinTeamView() {
               <TeamJoinIcon kind={kind} />
             </span>
             <p className="mb-1.5 text-xs font-medium text-secondary">{t('teams.join.eyebrow')}</p>
-            <h1
-              id="join-team-heading"
-              className="text-2xl font-semibold tracking-tight text-foreground"
-            >
-              {heading}
-            </h1>
+            <PageHeader title={heading} titleId="join-team-heading" />
           </div>
           <div className="flex flex-col gap-4 px-6 pb-7 pt-5 sm:px-8 sm:pb-8" aria-busy={busy}>
             {body}
             {error ? (
-              <ErrorText
-                role="alert"
-                className="rounded-xl bg-status-error/5 px-4 py-3 text-sm leading-6"
-              >
-                {error}
-              </ErrorText>
+              <Callout tone="error" role="alert" className="text-sm leading-6">
+                <ErrorText>{error}</ErrorText>
+              </Callout>
             ) : null}
           </div>
         </section>

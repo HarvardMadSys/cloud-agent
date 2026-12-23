@@ -5,9 +5,10 @@ import { Fragment, memo, useState } from 'react';
 
 import { conversationHref } from '@/lib/api/adminConversations';
 import type { ServerName } from '@/lib/api/serverNames';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import { AccountName } from '../accountNames';
-import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC, TABLE_SCROLL } from '../console';
 import { TableOutline } from '../outlines';
 import { HostName } from '../serverNames';
 import { BUTTON } from '../shared';
@@ -95,12 +96,7 @@ export function SandboxesTable({
   const allSelected = sandboxes.every(({ sandbox }) => selectedIds.has(sandbox.id));
   const someSelected = sandboxes.some(({ sandbox }) => selectedIds.has(sandbox.id));
   return (
-    <div
-      role="region"
-      aria-label="Sandboxes table"
-      tabIndex={0}
-      className={`ui-focus-ring rounded-sm [container-type:inline-size] ${TABLE_SCROLL}`}
-    >
+    <TableScroll label="Sandboxes table" container>
       <table className={`${DATA_TABLE} min-w-[1080px]`}>
         <caption className="sr-only">Sandboxes across users and hosts</caption>
         <thead>
@@ -157,7 +153,7 @@ export function SandboxesTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 

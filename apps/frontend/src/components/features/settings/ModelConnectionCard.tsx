@@ -1,5 +1,6 @@
 'use client';
 
+import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useState, type Ref } from 'react';
 import { RowMenu, type RowMenuItem } from '@/components/ui/RowMenu';
@@ -33,9 +34,7 @@ import { StatusText } from './layout';
 // keeps focus.
 const WAITING =
   'min-h-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
-const buttonClass = `ui-button ui-button-secondary ${WAITING}`;
 const editClass = `ui-button ui-button-ghost ${WAITING}`;
-const confirmDeleteClass = `ui-button ui-button-danger ${WAITING}`;
 
 /** The card's actions. A control's `data-focus` is `<connection id>:<control>`. */
 const ACTIONS = ['edit', 'more'];
@@ -157,26 +156,18 @@ function Confirmation({
 }) {
   const t = useT();
   return (
-    <div role="group" aria-label={t('connections.confirm')} className="mt-4">
-      <p className="max-w-xl text-pretty text-sm leading-6 text-foreground">
-        {t(kind === 'delete' ? 'connections.confirmDelete' : 'connections.confirmDisable', {
-          name,
-        })}
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          type="button"
-          className={kind === 'delete' ? confirmDeleteClass : buttonClass}
-          aria-disabled={busy}
-          onClick={onConfirm}
-        >
-          {t('connections.confirm')}
-        </button>
-        <button type="button" className={buttonClass} aria-disabled={busy} onClick={onCancel}>
-          {t('connections.cancel')}
-        </button>
-      </div>
-    </div>
+    <ConfirmInline
+      className="mt-4"
+      title={t(kind === 'delete' ? 'connections.confirmDelete' : 'connections.confirmDisable', {
+        name,
+      })}
+      confirmLabel={t('connections.confirm')}
+      cancelLabel={t('connections.cancel')}
+      danger={kind === 'delete'}
+      busy={busy}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
   );
 }
 

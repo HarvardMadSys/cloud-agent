@@ -1,6 +1,6 @@
 """Sharded CI jobs still run every test exactly once per commit.
 
-Every event splits the slow tiers over two hosted VMs, except a pull request
+Every event splits the slow tiers over two runners, except a pull request
 whose default tier is only the few test files that read docs/ or the web app.
 The split itself is `scripts/ci_shard.py`'s and is tested there. What is pinned here is the wiring around it: each shard
 asks for the tier that its pytest then runs, the steps that must run once per
@@ -313,7 +313,7 @@ def test_the_real_docker_checks_run_once_per_commit_beside_pytest() -> None:
     assert "strategy" not in job, "a sharded job would run every check once per shard"
     assert job["if"] == "needs.changes.outputs.backend == 'true'"
     assert job["needs"] == "changes"
-    assert job["runs-on"] == jobs["test"]["runs-on"]
+    assert job["runs-on"] == ["ubuntu-24.04"], "a pool machine's Docker stalled past their limits"
     names = [step.get("name") for step in job["steps"]]
     assert [name for name in names if name in DOCKER_CHECKS] == list(DOCKER_CHECKS)
     assert all("if" not in step for step in job["steps"])

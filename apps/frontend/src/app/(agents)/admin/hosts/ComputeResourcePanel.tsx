@@ -17,8 +17,10 @@ import {
   type RetirementImpact,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { Fact, Facts } from '@/components/ui/Facts';
+import { Section } from '@/components/ui/Section';
 
-import { EMPTY_VALUE, Fact, Facts, FINE_PRINT, Notice, Stat, StatStrip } from '../console';
+import { EMPTY_VALUE, FINE_PRINT, Notice, Stat, StatStrip } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import { Time } from '../shared';
 import {
@@ -28,7 +30,6 @@ import {
   Field,
   inputClass,
   neverCreated,
-  PanelSection,
   primaryClass,
   Reasons,
   remainingTime,
@@ -121,9 +122,10 @@ export default function ComputeResourcePanel({
         </div>
       )}
       {(section === 'all' || section === 'details') && (
-        <PanelSection
+        <Section
+          level={3}
           title="Resource"
-          note={
+          description={
             allocation.check_interval_seconds != null && (
               <>
                 Periodic provider checks: about {everyInterval(allocation.check_interval_seconds)}.
@@ -167,7 +169,7 @@ export default function ComputeResourcePanel({
               <Time value={allocation.observed_at} fallback="Not observed" />
             </Fact>
           </Facts>
-        </PanelSection>
+        </Section>
       )}
       {(section === 'all' || section === 'lease') && allows('policy') && (
         <form
@@ -198,7 +200,7 @@ export default function ComputeResourcePanel({
             }
           }}
         >
-          <PanelSection title="Automatic renewal">
+          <Section level={3} title="Automatic renewal">
             {allocation.management_mode === 'observe' && (
               <label className={CHECK_ROW}>
                 <input
@@ -390,7 +392,7 @@ export default function ComputeResourcePanel({
                 Save renewal policy
               </button>
             </div>
-          </PanelSection>
+          </Section>
         </form>
       )}
 

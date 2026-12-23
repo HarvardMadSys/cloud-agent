@@ -3,7 +3,7 @@
 // `background_task_ended` or the agent's own stop or read of it. A `&` or `nohup` in a command
 // proves nothing.
 
-import { asRecord } from '../trajectory/payload';
+import { asRecord } from '@/lib/record';
 import type { AgentEvent, ToolUseEvent } from '../types';
 
 export const BACKGROUND_TASK_ENDED = 'background_task_ended';

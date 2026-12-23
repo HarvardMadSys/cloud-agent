@@ -2,6 +2,8 @@
 // right number and whose they are, and what to type before deleting them
 // without an archive, which loses their files for good.
 
+import type { ConfirmQuestion } from '@/components/ui/useConfirm';
+
 import { countOf } from '../hosts/format';
 import type { SandboxAction } from './sandboxActions';
 
@@ -38,6 +40,24 @@ export function sandboxActionButton(kind: SandboxAction, count: number, owners: 
   if (kind === 'discard') return `Permanently delete ${sandboxes}`;
   if (kind === 'archive') return `Remove ${sandboxes} from inventory`;
   return `Restore ${sandboxes} to inventory`;
+}
+
+const ACTION_VERBS: Record<SandboxAction, string> = {
+  stop: 'Stop',
+  archive: 'Remove',
+  restore: 'Restore',
+  delete: 'Archive and delete',
+  discard: 'Permanently delete',
+};
+
+/** The question before `kind` is applied to `count` sandboxes: `text` says what follows from it. */
+export function sandboxQuestion(kind: SandboxAction, count: number, text: string): ConfirmQuestion {
+  return {
+    title: sandboxActionButton(kind, count, []),
+    danger: DESTRUCTIVE.has(kind),
+    confirmLabel: ACTION_VERBS[kind],
+    children: text,
+  };
 }
 
 /** The phrase typed before deleting `count` sandboxes without an archive. */

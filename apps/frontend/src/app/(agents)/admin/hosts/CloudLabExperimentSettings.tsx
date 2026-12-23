@@ -6,8 +6,11 @@ import {
   type CloudLabPreferredNodesSnapshot,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Section } from '@/components/ui/Section';
 
-import { NodeTypesField, NumericField, RegisteredHostKeys, Section } from './autoscaling-ui';
+import { NodeTypesField, NumericField, RegisteredHostKeys } from './autoscaling-ui';
 import { Time } from '../shared';
 import { FINE_PRINT } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
@@ -111,9 +114,7 @@ function PreferredNodeInventory({
         )}
       </div>
       {availabilityLoading && !availability && (
-        <p role="status" className="text-sm text-muted">
-          Loading preferred-node availability…
-        </p>
+        <LoadingLine>Loading preferred-node availability…</LoadingLine>
       )}
       {availabilityError && (
         <p role="status" className="text-sm text-status-warning">
@@ -121,9 +122,7 @@ function PreferredNodeInventory({
         </p>
       )}
       {availability && availability.nodes.length === 0 && (
-        <p className="text-sm text-secondary">
-          No node types currently pass the preferred-node filters.
-        </p>
+        <EmptyState>No node types currently pass the preferred-node filters.</EmptyState>
       )}
       {availability && availability.nodes.length > 0 && (
         <ul className="divide-y divide-border/60" aria-label="Preferred node availability">
@@ -216,7 +215,7 @@ export default function CloudLabExperimentSettings({
   }
 
   return (
-    <Section title="CloudLab experiment">
+    <Section level={3} title="CloudLab experiment">
       <>
         <Field label="CloudLab project">
           <input

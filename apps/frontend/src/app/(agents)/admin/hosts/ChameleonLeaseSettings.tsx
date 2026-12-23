@@ -1,12 +1,7 @@
 import type { CloudLabAutoscalingConfiguration, ComputeCatalog } from '@/lib/api/compute';
+import { Section } from '@/components/ui/Section';
 
-import {
-  fieldDefault,
-  NodeTypesField,
-  NumericField,
-  RegisteredHostKeys,
-  Section,
-} from './autoscaling-ui';
+import { fieldDefault, NodeTypesField, NumericField, RegisteredHostKeys } from './autoscaling-ui';
 import { Field, FORM_ROW, inputClass } from './compute-ui';
 
 type TextKey = 'image' | 'flavor' | 'network' | 'public_network' | 'ssh_username';
@@ -47,7 +42,7 @@ export default function ChameleonLeaseSettings({
 }) {
   const durationDefault = fieldDefault(catalog, 'chameleon', 'duration');
   return (
-    <Section title="Chameleon lease">
+    <Section level={3} title="Chameleon lease">
       <p className={`${FORM_ROW} text-xs leading-5 text-secondary`}>
         Each Host is a one-node bare-metal lease with a reserved floating IP. Leave a field blank to
         use the default shown.

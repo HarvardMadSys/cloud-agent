@@ -1312,8 +1312,8 @@ describe('JobDetail', () => {
     const trigger = screen.getByRole('button', { name: 'Task actions' });
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
-    const input = screen.getByRole('textbox', { name: 'Task name' });
-    fireEvent.keyDown(input, { key: 'Tab', shiftKey: true });
+    screen.getByRole('button', { name: 'Close' }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
     expect(screen.getByRole('button', { name: 'Save' })).toHaveFocus();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

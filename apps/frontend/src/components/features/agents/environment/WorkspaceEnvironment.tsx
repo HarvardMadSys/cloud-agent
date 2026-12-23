@@ -36,6 +36,8 @@ import {
 } from './EnvironmentStatus';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useLoadWhen } from '@/lib/onDemand';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { Callout } from '@/components/ui/Callout';
 
 type Status = 'none' | 'pending' | 'preparing' | 'ready' | 'failed';
 const STATUS: Record<
@@ -286,9 +288,7 @@ export function WorkspaceEnvironment({
             {say(t, shownError)}
           </ErrorText>
         ) : (
-          <p role="status" className="text-sm text-muted">
-            {t('environment.loading')}
-          </p>
+          <LoadingLine>{t('environment.loading')}</LoadingLine>
         )}
       </section>
     );
@@ -332,7 +332,7 @@ export function WorkspaceEnvironment({
         ) : null}
         <EnvironmentSteps steps={bound.steps} />
         {failed ? (
-          <div className="space-y-2 rounded-md bg-status-error/5 p-2">
+          <Callout tone="error" className="space-y-2">
             <ErrorText className="text-sm font-medium">
               {t('environment.failedStep', { phase: phase(failed.phase) })}
             </ErrorText>
@@ -374,7 +374,7 @@ export function WorkspaceEnvironment({
                 {t(skipArmed ? 'environment.skipArmed' : 'environment.skipHint')}
               </p>
             ) : null}
-          </div>
+          </Callout>
         ) : null}
       </div>
 

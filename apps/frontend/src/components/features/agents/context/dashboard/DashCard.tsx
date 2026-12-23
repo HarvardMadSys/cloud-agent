@@ -1,7 +1,6 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { TERM_CLASS } from '@/components/ui/Term';
 import { CardInfo, type CardNote } from '../CardInfo';
 
 /** One dashboard section, set apart by the space around it. */
@@ -28,41 +27,6 @@ export function DashCard({
       </div>
       {children}
     </section>
-  );
-}
-
-/** A two-or-more way switch in the dashboard's cards (Step/Turn, Total/Delta…). */
-export function Toggle<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: { value: T; label: string; disabled?: boolean; tip?: string }[];
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div role="group" aria-label={label} className="inline-flex gap-3 text-[13px]">
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          aria-pressed={value === option.value}
-          disabled={option.disabled}
-          title={option.tip}
-          onClick={() => onChange(option.value)}
-          className={`ui-focus-ring rounded py-0.5 ui-press-wide [@media(pointer:coarse)]:min-h-11 ${
-            value === option.value
-              ? 'font-medium text-foreground'
-              : 'text-secondary hover:text-foreground'
-          } disabled:cursor-not-allowed disabled:opacity-50`}
-        >
-          {option.tip ? <span className={TERM_CLASS}>{option.label}</span> : option.label}
-        </button>
-      ))}
-    </div>
   );
 }
 

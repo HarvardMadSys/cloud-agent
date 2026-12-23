@@ -11,19 +11,11 @@ import type {
 } from '@/lib/api/adminUsage';
 import { formatUsd, formatUsdCost } from '@/lib/money';
 import { saveFile } from '@/lib/saveFile';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 
 import { AccountName, useAccountNames } from '../accountNames';
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  Meter,
-  NUMERIC,
-  Status,
-  TABLE_SCROLL,
-  type StatusTone as DotTone,
-} from '../console';
+import { Meter, Status, type StatusTone as DotTone } from '../console';
 import { number } from '../shared';
 import { compactCount, reportedTokens, share } from './dashboard';
 import { MAX_FILTER_LENGTH, runsHref } from './present';
@@ -76,7 +68,8 @@ export function Ranking(props: RankingProps) {
       <h3 id={headingId} className="sr-only">
         {title}
       </h3>
-      <div className={TABLE_SCROLL}>
+      {/* Fixed columns that fit any width. Positioned, to hold the labels for screen readers. */}
+      <div className="relative">
         <table className={`${DATA_TABLE} table-fixed`}>
           <thead>
             <tr>
@@ -129,7 +122,7 @@ export function Ranking(props: RankingProps) {
         </table>
       </div>
       {rows.length === 0 ? (
-        <p className="px-2 py-2 text-sm text-secondary">No {noun}s.</p>
+        <EmptyState className="px-2 py-2 text-sm">No {noun}s.</EmptyState>
       ) : (
         <DownloadRows ranking={props} rows={rows} />
       )}

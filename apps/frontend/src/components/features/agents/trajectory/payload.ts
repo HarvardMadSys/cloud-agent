@@ -1,13 +1,6 @@
 // Readers for a stored event's payload, whose fields the API leaves untyped.
 
-/** An object that is neither null nor an array. */
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-export function asRecord(value: unknown): Record<string, unknown> {
-  return isRecord(value) ? value : {};
-}
+import { asRecord } from '@/lib/record';
 
 /**
  * A string parsed as JSON, and any other value as it is. A string that is not JSON reads as

@@ -14,6 +14,7 @@ import { relativeTime } from '@/components/features/settings/usagePresent';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import { useLoadWhen } from '@/lib/onDemand';
+import { Callout } from '@/components/ui/Callout';
 import { DeferredMcpSessionPanel } from '../../mcp/DeferredMcpSessionPanel';
 import type { CardNote } from '../CardInfo';
 import { useLateContent } from '../lateContent';
@@ -225,9 +226,9 @@ function Caption({ reading }: { reading: Reading }) {
   const { t } = useLocale();
   if (reading.nearFull) {
     return (
-      <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[12px] text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300">
+      <Callout as="p" className="mt-2 text-[12px]">
         {t('dashboard.window.nearFullShort', { pct: reading.nearFull })}
-      </p>
+      </Callout>
     );
   }
   if (!reading.latest?.compacted_after) return null;

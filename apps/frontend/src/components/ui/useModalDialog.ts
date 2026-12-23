@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { popupOpenIn } from './useTopLayerEscape';
 
 const FOCUSABLE =
   'button, input:not([type="hidden"]), select, textarea, a[href], summary, [tabindex]';
@@ -48,6 +49,7 @@ function popupOwner(element: Element | null): HTMLElement | null {
 
 /** Whether an open popup inside the dialog closes itself on this Escape first. */
 function popupTakesEscape(event: KeyboardEvent, panel: HTMLElement): boolean {
+  if (event.key === 'Escape' && popupOpenIn(panel)) return true;
   const target = event.target instanceof Element ? event.target : null;
   if (event.key !== 'Escape' || !target || !panel.contains(target)) return false;
   if (target.closest(`[${MODAL_POPUP}]`)) return true;
@@ -57,6 +59,19 @@ function popupTakesEscape(event: KeyboardEvent, panel: HTMLElement): boolean {
     [...panel.querySelectorAll(`[${MODAL_POPUP}]`)].some(
       (popup) => popup.getAttribute(MODAL_POPUP) === target.id,
     )
+  );
+}
+
+/** Whether focus is in an open menu, which closes on Tab and goes on from its own trigger. */
+function popupTakesTab(event: KeyboardEvent, panel: HTMLElement): boolean {
+  const focused = document.activeElement;
+  return (
+    event.key === 'Tab' &&
+    focused !== panel &&
+    panel.contains(focused) &&
+    !popupOwner(focused) &&
+    !controls(panel).includes(focused as HTMLElement) &&
+    popupOpenIn(panel)
   );
 }
 
@@ -155,7 +170,7 @@ export function useModalDialog(
     };
     const keyboard = (event: KeyboardEvent) => {
       if (!isTop() || (event.key !== 'Escape' && event.key !== 'Tab')) return;
-      if (popupTakesEscape(event, node)) return;
+      if (popupTakesEscape(event, node) || popupTakesTab(event, node)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (event.key === 'Escape') {

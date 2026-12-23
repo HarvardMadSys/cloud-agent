@@ -316,6 +316,14 @@ def test_mcp_only_listener_receives_the_connection_decryption_key() -> None:
     assert "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY" in relay_env["AGENT_SOURCE_CONTROL_ENCRYPTION_KEY"]
 
 
+@pytest.mark.parametrize("service", ["control-plane", "github-relay", "model-relay"])
+def test_a_service_holding_many_sockets_raises_its_descriptor_limit(service: str) -> None:
+    """A container can start with 1,024 descriptors, which a few hundred users exceed."""
+    services = yaml.safe_load(_CONTROL_PLANE_COMPOSE.read_text())["services"]
+
+    assert services[service]["ulimits"]["nofile"] == {"soft": 65536, "hard": 65536}
+
+
 def test_complete_local_host_data_is_docker_owned(local_compose: dict):
     """Runner/sandbox manager may control Docker but may not map app data from the host."""
     named = set(local_compose["volumes"])

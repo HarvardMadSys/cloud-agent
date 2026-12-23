@@ -3,8 +3,11 @@
 import Link from 'next/link';
 import { useId, type ReactNode } from 'react';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
-import { DETAIL_LINK, FINE_PRINT, Notice, Section } from '../console';
+import { Section } from '@/components/ui/Section';
+
+import { DETAIL_LINK, FINE_PRINT, Notice } from '../console';
 
 /** One read behind an area: what it holds, and whether it is still coming or failed. */
 export interface AreaRead<T> {
@@ -17,9 +20,6 @@ export interface AreaRead<T> {
 export const settled = ({ data, error }: AreaRead<unknown>) => data !== null || error !== null;
 
 const RETRY = 'ui-focus-ring ml-2 rounded-sm font-medium underline';
-
-/** A line in an area when there is nothing to count. */
-export const EMPTY_LINE = 'text-sm leading-6 text-secondary';
 
 /** One row of a list in an area: a name, and what is said of it at the far end. */
 export const LIST_ROW =
@@ -128,5 +128,5 @@ function AreaState<T>({
       />
     );
   }
-  return <Notice>Loading…</Notice>;
+  return <LoadingLine className="text-sm leading-6">Loading…</LoadingLine>;
 }

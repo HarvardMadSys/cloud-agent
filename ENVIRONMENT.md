@@ -367,17 +367,12 @@ restarts. The MCP tunnel is a host setting
 
 ### Sandbox settings from the admin pages
 
-These host settings are set from the admin pages, not in each host's `.env`:
-`AGENT_TIMEOUT_S`, `AGENT_LEASE_TTL`, `AGENT_CHAT_IDLE_TIMEOUT_S`,
-`AGENT_SOURCE_IMPORT_MAX_MIB`, `AGENT_SHARED_RESIDENT_CAPACITY`,
-`AGENT_STORAGE_MIN_AVAILABLE_MIB`, `AGENT_SANDBOX_CPU_MILLICORES`,
-`AGENT_SANDBOX_MEMORY_MIB`, `AGENT_SANDBOX_DISK_MIB`,
-`AGENT_TERMINAL_IDLE_TTL_SECONDS`, `AGENT_TERMINAL_HARD_TTL_SECONDS`,
-`AGENT_TERMINAL_MAX_SESSIONS` and the limits in the table below. **Admin →
-Settings → Sandbox** sets a value for every server (`PUT /admin/agent/host-settings`),
-with the terminal, workspace and storage limits and **Turn lease** under
-Advanced, and a server's details on **Servers** set one for that server alone
-(`PUT /admin/agent/runner-hosts/<host>/settings`). A host uses, highest first:
+The host settings in the table below are set from the admin pages, not in each
+host's `.env`. **Admin → Settings → Sandbox** sets a value for every server
+(`PUT /admin/agent/host-settings`), with the terminal, workspace and storage
+limits and **Turn lease** under Advanced, and a server's details on **Servers**
+set one for that server alone (`PUT /admin/agent/runner-hosts/<host>/settings`).
+A host uses, highest first:
 
 1. the value set for that server;
 2. the value set for every server;
@@ -388,9 +383,7 @@ change within about 30 seconds, without a redeploy; clearing a value falls back
 to the next level. A host's environment values apply only until its first
 settings answer. Its first complete heartbeat also imports its non-default values
 once as that server's values, unless an administrator has already set or reset
-them. The registry, units and bounds are in
-[`cloud_agent_shared/host_settings.py`](apps/backend/cloud_agent_shared/host_settings.py);
-the bounds are typo guards, not capacity statements.
+them. The ranges are typo guards, not capacity statements.
 
 Nothing running is interrupted. A turn keeps the time limit it started with, and
 a sandbox keeps the session capacity and CPU, memory and disk limits it was
@@ -399,8 +392,7 @@ limits from its next sweep. The page shows a value as *applying* until the host
 confirms it.
 
 CPU is entered in vCPU and stored in millicores (1 vCPU = 1000); memory and disk
-take MiB or GiB. The defaults are `AGENT_SANDBOX_CPU_MILLICORES=2000`,
-`AGENT_SANDBOX_MEMORY_MIB=4096` and `AGENT_SANDBOX_DISK_MIB=0` (no disk quota).
+take MiB or GiB.
 
 A positive disk limit sets Docker's `--storage-opt size=<MiB>M` on the writable
 layer: the workspace, caches and installed files, not the image or memory-backed
@@ -412,20 +404,49 @@ untrusted work; it logs a warning, and the Servers page shows **No container
 disk quota**. Apart from this limit, disk is guarded only at admission, by
 `AGENT_STORAGE_MIN_AVAILABLE_MIB`.
 
-| Variable | Initial default / purpose |
-|---|---|
-| `AGENT_TERMINAL_MAX_SESSIONS_PER_WORKSPACE` | 4 open terminals per shared workspace. |
-| `AGENT_WORKSPACE_COMMAND_TIMEOUT_S` | 60 seconds for workspace commands and Git inspection. |
-| `AGENT_WORKSPACE_FILE_WRITE_MAX_MIB` | 2 MiB for one workspace file replacement. |
-| `AGENT_WORKSPACE_FILE_PREVIEW_MAX_KIB` | 512 KiB for one file preview. |
-| `AGENT_WORKSPACE_COMMAND_OUTPUT_MAX_MIB` | 2 MiB of workspace command output. |
-| `AGENT_WORKSPACE_DIRECTORY_MAX_ENTRIES` | 5,000 entries per directory listing. |
-| `AGENT_WORKSPACE_DOWNLOAD_MAX_MIB` | 1,024 MiB for one whole-workspace download, measured before compression. |
-| `AGENT_TERMINAL_BUFFER_MAX_MIB` / `AGENT_TERMINAL_BUFFER_MAX_EVENTS` | 2 MiB / 4,096 events retained for terminal reconnects. |
-| `AGENT_TERMINAL_OUTPUT_MAX_MIB` | 32 MiB of output over one terminal's lifetime. |
-| `AGENT_TERMINAL_INPUT_MAX_KIB` | 64 KiB of input per terminal request. |
-| `AGENT_TERMINAL_MAX_STREAMS_PER_SESSION` | 4 concurrent viewers per terminal. |
-| `AGENT_KATA_GUEST_NETWORK_RESYNC_S` | 0 seconds: every activation of a running Kata sandbox rewrites `/etc/hosts` and `/etc/resolv.conf` inside its guest. Above 0, the sandbox manager skips that while both files read back current. Not yet qualified on a Kata host ([#1056](https://github.com/HarvardMadSys/cloud-agent/issues/1056)): keep 0. |
+`AGENT_KATA_GUEST_NETWORK_RESYNC_S` at 0 makes every activation of a running
+Kata sandbox rewrite `/etc/hosts` and `/etc/resolv.conf` inside its guest; above
+0, the sandbox manager skips that while both files read back current. It is not
+yet qualified on a Kata host
+([#1056](https://github.com/HarvardMadSys/cloud-agent/issues/1056)): keep 0.
+
+The table is generated from
+[`cloud_agent_shared/host_settings.py`](apps/backend/cloud_agent_shared/host_settings.py),
+the registry the admin pages and the hosts check values against. After changing
+the registry, run `uv run python scripts/render_environment_settings.py`;
+`tests/unit/test_environment_inventory.py` fails while the table is out of date.
+
+<!-- host-settings:begin: generated, edit the registry instead -->
+
+| Variable | Admin label | Default | Range | What it sets |
+|---|---|---|---|---|
+| `AGENT_SANDBOX_CPU_MILLICORES` | Container CPU | 2,000 millicores | 100 to 256,000 millicores | CPU limit shared by all sessions in one new sandbox. Existing sandboxes and their forks keep the limit they were created with. |
+| `AGENT_SANDBOX_MEMORY_MIB` | Container memory | 4,096 MiB | 128 to 1,048,576 MiB | Memory limit shared by all sessions in one new sandbox. Existing sandboxes and their forks keep the limit they were created with. |
+| `AGENT_SANDBOX_DISK_MIB` | Container disk | 0 MiB | 0 to 16,777,216 MiB | Writable disk limit for one new sandbox; 0 means no quota. Needs XFS with project quotas. Existing sandboxes keep their limit. |
+| `AGENT_TIMEOUT_S` | Turn time limit | 7,200 seconds | 60 to 86,400 seconds | How long one agent turn may run before the host stops it. Applies to turns that start after the server picks the value up. |
+| `AGENT_SOURCE_IMPORT_MAX_MIB` | Repository size limit | 1,024 MiB | 1 to 65,536 MiB | Largest repository a session's first turn may import, files and Git objects together. A larger one fails before the agent starts. |
+| `AGENT_CHAT_IDLE_TIMEOUT_S` | Sandbox idle timeout | 1,800 seconds | 60 to 604,800 seconds | How long an unused sandbox keeps running before it is stopped; it restarts on the next turn. Applies from each sandbox's next idle period. |
+| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | Storage reserve for new sandboxes | 1,024 MiB | 1 to 1,048,576 MiB | New sandboxes are declined while the server's sandbox storage has less free space than this. Existing sessions can resume. |
+| `AGENT_SHARED_RESIDENT_CAPACITY` | Sessions per sandbox | 8 | 2 to 128 | How many sessions, a conversation and its forks, one new sandbox can hold. Fork is refused once it is full. Existing sandboxes keep theirs. |
+| `AGENT_LEASE_TTL` | Turn lease | 120 seconds | 41 to 900 seconds | How long a claimed turn stays with its server between renewals before another server may take it. Applies to turns claimed later. |
+| `AGENT_TERMINAL_IDLE_TTL_SECONDS` | Terminal idle timeout | 1,800 seconds | 60 to 86,400 seconds | How long an interactive terminal may sit with no input or output before it is closed. Applies to open terminals too. |
+| `AGENT_TERMINAL_HARD_TTL_SECONDS` | Terminal max lifetime | 28,800 seconds | 60 to 86,400 seconds | The longest one terminal may stay open, even in use. A shorter value also closes open terminals already past it. |
+| `AGENT_TERMINAL_MAX_SESSIONS` | Terminals per server | 64 | 1 to 4,096 | How many interactive terminals one server may hold open at once, across all sessions. A lower value refuses new terminals and closes none. |
+| `AGENT_TERMINAL_MAX_SESSIONS_PER_WORKSPACE` | Terminals per workspace | 4 | 1 to 4 | Maximum open terminals in one shared workspace. A lower value refuses new terminals and closes none. |
+| `AGENT_WORKSPACE_COMMAND_TIMEOUT_S` | Workspace command timeout | 60 seconds | 1 to 120 seconds | Default time limit for commands and Git inspection in the workspace. Applies to new requests. |
+| `AGENT_WORKSPACE_FILE_WRITE_MAX_MIB` | File write size limit | 2 MiB | 1 to 2 MiB | Largest UTF-8 file replacement accepted by the workspace editor. Applies to new requests. |
+| `AGENT_WORKSPACE_FILE_PREVIEW_MAX_KIB` | File preview size limit | 512 KiB | 1 to 512 KiB | Largest file preview returned by the workspace browser. Applies to new requests. |
+| `AGENT_WORKSPACE_COMMAND_OUTPUT_MAX_MIB` | Command output size limit | 2 MiB | 1 to 2 MiB | Maximum output from a workspace command or Git inspection. Larger command output stops the command. |
+| `AGENT_WORKSPACE_DIRECTORY_MAX_ENTRIES` | Directory listing limit | 5,000 | 1 to 5,000 | Maximum entries returned for one directory in the workspace browser. Applies to new requests. |
+| `AGENT_WORKSPACE_DOWNLOAD_MAX_MIB` | Workspace download size limit | 1,024 MiB | 1 to 16,384 MiB | Largest workspace one archive download may hold, before compression; a larger one is refused. Applies to new requests. |
+| `AGENT_TERMINAL_BUFFER_MAX_MIB` | Terminal output buffer size | 2 MiB | 1 to 2 MiB | Output history retained for reconnecting terminal viewers. Applies to open terminals too. |
+| `AGENT_TERMINAL_BUFFER_MAX_EVENTS` | Terminal output buffer events | 4,096 | 2 to 4,096 | Maximum events retained in a terminal's output history. Applies to open terminals too. |
+| `AGENT_TERMINAL_OUTPUT_MAX_MIB` | Terminal total output limit | 32 MiB | 1 to 32 MiB | Total output allowed during one terminal's lifetime. An open terminal exceeding a lower limit stops on its next output. |
+| `AGENT_TERMINAL_INPUT_MAX_KIB` | Terminal input size limit | 64 KiB | 1 to 64 KiB | Maximum input accepted in one terminal request, including pasted text. Applies to new requests. |
+| `AGENT_TERMINAL_MAX_STREAMS_PER_SESSION` | Viewers per terminal | 4 | 1 to 4 | Maximum concurrent streams viewing one terminal. A lower value refuses new viewers and disconnects none. |
+| `AGENT_KATA_GUEST_NETWORK_RESYNC_S` | Kata guest network rewrite interval | 0 seconds | 0 to 600 seconds | Keep 0 until qualified on a Kata host. Above 0, a Kata sandbox's network files are rewritten less often. Applies from the next activation. |
+
+<!-- host-settings:end -->
 
 The Sandbox Manager runs at most 16 workspace commands and Git inspections at
 once per host and 4 per workspace; one more is refused with 429. A command that
@@ -473,8 +494,8 @@ Compose: they name the stack rather than configure it.
 | Variable | Notes |
 |---|---|
 | `AGENT_HOST_CREDENTIAL` | What `/v1/agent/host/register` returns. It authenticates and names this machine's heartbeats and claims; there is no shared claim credential. Removing the host revokes it. The runner normally reads the persisted file (`AGENT_HOST_CREDENTIAL_FILE`) instead. |
-| `AGENT_LEASE_TTL` | Attempt lease length, default 120 seconds. *Host bootstrap*: the admin **Turn lease** setting (41 to 900 seconds, for all servers or one) replaces it from the next heartbeat, and a host imports this value once as its own server setting. A turn renews with the lease it was claimed with. See [Runner lease failures](docs/developer/runner-lease-troubleshooting.md). |
-| `AGENT_TIMEOUT_S` | Hard limit on one running Agent CLI turn, default 7200 seconds (two hours). Reaching it fails and fences the turn; it has nothing to do with chat idleness or the sandbox lifecycle. The admin pages override it. |
+| `AGENT_LEASE_TTL` | Attempt lease length. *Host bootstrap*: the admin **Turn lease** setting (for all servers or one) replaces it from the next heartbeat, and a host imports this value once as its own server setting. Default and range: [admin pages](#sandbox-settings-from-the-admin-pages). A turn renews with the lease it was claimed with. See [Runner lease failures](docs/developer/runner-lease-troubleshooting.md). |
+| `AGENT_TIMEOUT_S` | Hard limit on one running Agent CLI turn. Reaching it fails and fences the turn; it has nothing to do with chat idleness or the sandbox lifecycle. The [admin pages](#sandbox-settings-from-the-admin-pages) override it and give its default and range. |
 | `AGENT_RUNNER_HOST` | Execution environment name redeemed by `AGENT_ENROLL_TOKEN` at first registration. After enrollment the credential decides the identity, and changing this value renames nothing; use `AGENT_PHYSICAL_HOST` to group environments for display. |
 
 ### Sandbox Manager, runtime and reporting
@@ -490,16 +511,16 @@ Compose: they name the stack rather than configure it.
 | `AGENT_CONTROL_PLANE_URL` | Runner URL for registration, claims and heartbeats. Standalone Compose derives it from the main-API tunnel alias `AGENT_CONTROL_PLANE_HOSTNAME`, not the MCP alias. Pointing it at the MCP-only listener returns 404 for control requests. |
 | `AGENT_WORKER_ID` | Worker-name prefix, default `runner`. The runner appends process identity so concurrent turn children have distinct worker names. |
 | `AGENT_REPO_CLONE_BASE_URL` | Base the trusted runner builds source clone URLs from, default `https://github.com`; deployment configuration, never job input. The complete local stack points it at its private `git://local-repo` fixture. `http`, `https` and `git` work for trusted mirrors, but a clone token is sent only over HTTPS. |
-| `AGENT_SOURCE_IMPORT_MAX_MIB` | Largest repository a new chat's first turn may import, in MiB; default 1024, accepted 1 to 65536. It counts the working tree **and** the fetched commit's Git objects, which store most content a second time, so 600 MB of files can already exceed 1024. Past it the turn fails before the agent starts with `source checkout … exceeds this host's … retained import size limit`, and a follow-up fails the same way: raise the limit or shrink the repository. The clone stops at the limit, so it never fills the disk. Each concurrent first turn spools the archive to the runner container's disk, not memory, and the `docker cp` timeout grows by two minutes per GiB. The admin pages override it. |
-| `AGENT_TERMINAL_IDLE_TTL_SECONDS` | Closes an interactive terminal after this long with no input or output, default 1800 seconds. It never stops the chat container. The admin pages override it. |
-| `AGENT_TERMINAL_HARD_TTL_SECONDS` | Longest lifetime of one terminal, even while in use, default 8 hours; it bounds how long a terminal's credentials stay exposed. The admin pages override it. |
-| `AGENT_TERMINAL_MAX_SESSIONS` | Interactive terminals the sandbox manager holds open at once across all chats, default 64, accepted 1 to 4096. The admin pages override it. |
+| `AGENT_SOURCE_IMPORT_MAX_MIB` | Largest repository a new chat's first turn may import, in MiB. It counts the working tree **and** the fetched commit's Git objects, which store most content a second time, so 600 MB of files can already exceed the default. Past it the turn fails before the agent starts with `source checkout … exceeds this host's … retained import size limit`, and a follow-up fails the same way: raise the limit or shrink the repository. The clone stops at the limit, so it never fills the disk. Each concurrent first turn spools the archive to the runner container's disk, not memory, and the `docker cp` timeout grows by two minutes per GiB. The [admin pages](#sandbox-settings-from-the-admin-pages) override it and give its default and range. |
+| `AGENT_TERMINAL_IDLE_TTL_SECONDS` | Closes an interactive terminal after this long with no input or output. It never stops the chat container. The [admin pages](#sandbox-settings-from-the-admin-pages) override it and give its default and range. |
+| `AGENT_TERMINAL_HARD_TTL_SECONDS` | Longest lifetime of one terminal, even while in use; it bounds how long a terminal's credentials stay exposed. The [admin pages](#sandbox-settings-from-the-admin-pages) override it and give its default and range. |
+| `AGENT_TERMINAL_MAX_SESSIONS` | Interactive terminals the sandbox manager holds open at once across all chats. The [admin pages](#sandbox-settings-from-the-admin-pages) override it and give its default and range. |
 | `AGENT_RETAINED_DOCKER_DATA_ROOT` | Expected daemon `DockerRootDir`; host and local Compose default `/var/lib/docker`. A mismatch at sandbox manager startup fails retained mode closed. To keep sandboxes on a data disk, bind `<disk>/docker` onto `/var/lib/docker` and `<disk>/containerd` onto `/var/lib/containerd` and leave this at `/var/lib/docker`; a non-default daemon `data-root` or containerd `root` is rejected ([Retained Docker storage](docs/developer/operations.md#retained-docker-storage-on-a-host)). The path is never mounted into sandbox managers or sandboxes. It is not a checkpoint or an off-node backup. |
 | `AGENT_CONTAINERD_CONTENT_DIR` | Where the Sandbox Manager sees containerd's content store, read-only. Code and host Compose default `/var/lib/hybridinference/containerd-content`, bound from `AGENT_HOST_CONTAINERD_CONTENT_DIR` (default `/var/lib/containerd/io.containerd.content.v1.content`, the system containerd Docker uses for its image store). A restorable checkpoint then copies only the commit's new layers; without the store it streams the whole image through `docker image save`, slower but equivalent. Docker's own managed containerd keeps the store under `/var/lib/docker/containerd/daemon/io.containerd.content.v1.content`. |
 | `AGENT_UPLOAD_RECEIPT_DIR` | Attachment-import receipts, shared read-write by the runner and sandbox manager. Host Compose sets `/var/lib/hybridinference/upload-receipts` and binds only `${AGENT_HOST_STATE_ROOT}/upload-receipts` into the sandbox manager, not the directory holding the host credential. Keep it durable so imports stay incremental across service replacement. Unset, direct execution uses `upload-receipts` beside `AGENT_HOST_CREDENTIAL_FILE`. |
 | `AGENT_SANDBOX_ARCHIVE_STATE_DIR` | Sandbox Manager-only directory for stopped-container exports, deletion receipts and checkpoint state (`checkpoints/`, `checkpoint-spool/`). Code default `/var/lib/hybridinference/sandbox-archives`; host Compose binds `${AGENT_HOST_STATE_ROOT}/sandbox-archives` there. Keep it durable so a replacement sandbox manager can finish a verified deletion, and never mount it into a sandbox. Exports are mode 0600 and hold repository files and native session state, without credential tmpfs. Archives over 5 GiB are refused and the original kept; at most four requests hold pending archives per sandbox manager. |
-| `AGENT_SHARED_RESIDENT_CAPACITY` | Member slots (separate UIDs and private tmpfs) built into each new shared container, default 8, accepted 2 to 128. Fork reserves a free slot first. It bounds the chats in one group; `AGENT_HOST_SLOTS` bounds the turns a machine runs at once. The admin pages override it. |
-| `AGENT_CHAT_IDLE_TIMEOUT_S` | The one inactivity clock for a retained chat group, default 1800 seconds. Turns, file and Git operations and terminal activity all advance it. When it expires, the host runs `docker stop`, releases the group's bridge and keeps the container and its writable layer; it never removes them. Waking rebuilds the bridge and host rules before `docker start`. The admin pages override it. |
+| `AGENT_SHARED_RESIDENT_CAPACITY` | Member slots (separate UIDs and private tmpfs) built into each new shared container. Fork reserves a free slot first. It bounds the chats in one group; `AGENT_HOST_SLOTS` bounds the turns a machine runs at once. The [admin pages](#sandbox-settings-from-the-admin-pages) override it and give its default and range. |
+| `AGENT_CHAT_IDLE_TIMEOUT_S` | The one inactivity clock for a retained chat group. Turns, file and Git operations and terminal activity all advance it. When it expires, the host runs `docker stop`, releases the group's bridge and keeps the container and its writable layer; it never removes them. Waking rebuilds the bridge and host rules before `docker start`. The [admin pages](#sandbox-settings-from-the-admin-pages) override it and give its default and range. |
 | `AGENT_ENROLL_TOKEN` | One-time enrollment token, minted at `POST /admin/agent/runner-hosts/enroll-token` for a named `host` and redeemed once at `POST /v1/agent/host/register` for the host credential. It lasts 15 minutes, is hashed at rest and is shown once: if you lose it, issue another. Registration under any other host name is refused without spending it, so a typo cannot revoke a live machine's credential. |
 | `AGENT_HOST_CREDENTIAL_FILE` | Where the host credential persists, written mode 0600. The code default is `/var/lib/hybridinference/agent-host-credential`, but host Compose sets `${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/credential`, so **on a deployed host it lives under `AGENT_HOST_STATE_ROOT`**; name that path when rebuilding or re-enrolling. `AGENT_HOST_CREDENTIAL` in the environment wins over the file. |
 | `AGENT_DEPLOYMENT_SHA` / `AGENT_SHARED_LIVE_READY_FILE` | The rolling-deployment fence, managed by the deploy scripts; never set them to choose behavior. `deploy/host/deploy.sh` supplies the SHA and `sandbox_host.sh` keeps the marker under `AGENT_HOST_STATE_ROOT`. A runner does not poll for work until the `shared-sandbox-deployment:<sha>` marker for its commit is complete. |
@@ -507,7 +528,7 @@ Compose: they name the stack rather than configure it.
 | `AGENT_RUNNER_VERSION` | Free-text version for the pool listing; never a compatibility gate. |
 | `AGENT_HOST_CAPACITY_ENABLED` | Whether the runner samples its Docker host's CPU, memory and retained-container count for the Servers page; default on, `0`/`false`/`no`/`off` turns it off (shown as not measured). Host Compose mounts only `/proc/stat`, `/proc/meminfo` and `/proc/sys/kernel/random/boot_id` read-only under `/run/host-metrics`, never all of `/proc` or `pid: host`, because a shared pid namespace would show sandbox neighbours every process on the machine. Sampling is best effort: a missing file is a missing figure. |
 | `AGENT_HOST_STORAGE_PROBE` | How the Servers page's Storage column measures the filesystem under the sandbox writable layers. `overlay_root` (default) reads the runner's own root filesystem, which under OverlayFS describes that disk; `off` stops measuring and reaches running replicas only after `up`. The host script refuses any other value. A figure is published only after `sandbox_host.sh` has attested the topology in `.storage-probe/verdict.json`, comparing the container's numbers with `df` of the mount root holding the upper directory. A failed check never blocks a deployment: the runner reports `unverified`. |
-| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | Free space a host keeps for new sandboxes, in MiB; default 1024, accepted 1 to 1048576. Before a turn creates a sandbox, the runner reads available space through the attested storage probe and declines the turn when less remains; its launch error suggests freeing storage or changing this setting. Existing sandboxes still resume. Unknown or unverified capacity never counts as pressure. An admission guard, not a quota ([storage measurement](docs/developer/operations.md#how-full-is-the-sandbox-storage)). The admin pages override it. |
+| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | Free space a host keeps for new sandboxes, in MiB. Before a turn creates a sandbox, the runner reads available space through the attested storage probe and declines the turn when less remains; its launch error suggests freeing storage or changing this setting. Existing sandboxes still resume. Unknown or unverified capacity never counts as pressure. An admission guard, not a quota ([storage measurement](docs/developer/operations.md#how-full-is-the-sandbox-storage)). The [admin pages](#sandbox-settings-from-the-admin-pages) override it and give its default and range. |
 | `AGENT_LOG_LEVEL` | Log level, default `INFO`. The control plane imports it once into Admin → Settings and applies changes without restarting; host processes read it at startup. |
 | `AGENT_LOG_FORMAT` | `text` (default), each line followed by its structured `extra` fields as `key=value`, or `json`, one object per record with those fields, uvicorn's included. The control plane imports it once into Admin → Settings and applies changes without restarting; host processes read it at startup. An unknown value warns and uses text. Pipe `docker logs …` to `jq` to read JSON. |
 | `AGENT_OPERATION_PROFILING_RUN` | The static run environment mode collects for, as a JSON descriptor: `run_id`, a non-empty `operations` list, an absolute UTC `expires_at`, a positive `max_operations` and an optional `target` naming `host`, `job_id`, `thread_id` or `sandbox_id`. The operations are `attempt.startup`, which the runner roots, and `files.list`, `files.open` and `terminal.open`, which the control plane roots. An invalid descriptor leaves profiling off with one warning. A run cannot outlast `expires_at`, even across restarts; at expiry its record is emitted as partial (`profiling_stopped: "expired"`). `max_operations` is a per-process budget, not a fleet-wide one. |
@@ -787,3 +808,8 @@ Decide these per deployment; record the answers in the private overlay.
    `tests/unit/test_environment_inventory.py` and
    `tests/unit/test_env_classification.py` fail on a variable the code reads
    without a row here or an entry there.
+
+A host setting in `cloud_agent_shared/host_settings.py` gets its row in
+[Sandbox settings from the admin pages](#sandbox-settings-from-the-admin-pages)
+from the registry: run `uv run python scripts/render_environment_settings.py`
+instead of writing it.

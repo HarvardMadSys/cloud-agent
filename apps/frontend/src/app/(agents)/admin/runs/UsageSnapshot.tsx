@@ -1,6 +1,7 @@
 import type { AgentJobUsageApi } from '@/lib/api/agents';
+import { Section } from '@/components/ui/Section';
+import { DATA_ROW, DATA_TABLE, DATA_TD, NUMERIC } from '@/components/ui/dataTable';
 
-import { DATA_ROW, DATA_TABLE, DATA_TD, NUMERIC, Section } from '../console';
 import { number } from '../shared';
 import { SECTION_TEXT } from './detail';
 

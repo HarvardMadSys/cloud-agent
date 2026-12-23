@@ -5,8 +5,8 @@ import {
   saveCloudLabDefaults,
   type CloudLabDefaults,
 } from '@/lib/api/compute';
+import { Section } from '@/components/ui/Section';
 
-import { SettingsSection } from '../SettingsSection';
 import {
   DefaultField,
   NODE_TYPES_LABEL,
@@ -46,10 +46,11 @@ export default function CloudLabSettings(page: ProviderDefaultsProps) {
     >
       {(editor) => (
         <>
-          <SettingsSection
+          <Section
+            level={3}
+            ruled={false}
             title="Allocation defaults"
             description="Choose the project, initial lifetime, and preferred hardware for new CloudLab servers."
-            className=""
           >
             <DefaultField
               id="cloudlab-setting-project"
@@ -78,12 +79,13 @@ export default function CloudLabSettings(page: ProviderDefaultsProps) {
               rows={6}
               hint="New allocations try each type from top to bottom. Put one type per line, or separate with commas. The curated defaults favor newer general-purpose types with more than 20 nodes in total. Leave blank to use the profile’s hardware."
             />
-          </SettingsSection>
+          </Section>
 
-          <SettingsSection
+          <Section
+            level={3}
+            ruled={false}
             title="Machine template and access"
             description="Customize the machine template, and the user new servers are signed in as with the SSH key in Settings → Compute."
-            className=""
           >
             <DefaultField
               id="cloudlab-setting-profile_project"
@@ -122,7 +124,7 @@ export default function CloudLabSettings(page: ProviderDefaultsProps) {
               value={editor.draft.ssh_username}
               onValue={(value) => editor.edit({ ssh_username: value })}
             />
-          </SettingsSection>
+          </Section>
         </>
       )}
     </ProviderDefaults>
