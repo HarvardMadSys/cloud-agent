@@ -5788,7 +5788,7 @@
                 "type": "null"
               }
             ],
-            "description": "Opaque caller metadata: at most 64 keys and 16 KiB as JSON.",
+            "description": "Opaque caller metadata: at most 64 keys, 16 levels and 16 KiB as JSON.",
             "title": "Metadata"
           },
           "model": {
@@ -39951,6 +39951,7 @@
               "anyOf": [
                 {
                   "maxLength": 128,
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
@@ -40542,6 +40543,7 @@
               "anyOf": [
                 {
                   "maxLength": 128,
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
@@ -41572,6 +41574,7 @@
               "anyOf": [
                 {
                   "maxLength": 256,
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
@@ -42368,6 +42371,7 @@
               "anyOf": [
                 {
                   "maxLength": 256,
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
@@ -44000,6 +44004,7 @@
             "required": true,
             "schema": {
               "maxLength": 128,
+              "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -50925,6 +50930,7 @@
               "anyOf": [
                 {
                   "maxLength": 256,
+                  "minLength": 1,
                   "type": "string"
                 },
                 {

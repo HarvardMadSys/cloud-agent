@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cloud_agent.api._body_limits import HostBodyLimitRoute
 from cloud_agent.api._environment_route_policy import EnvironmentSensitiveRoute
@@ -40,6 +40,7 @@ from cloud_agent_shared.environment import (
     environment_payload,
     parse_env,
 )
+from cloud_agent_shared.event_payloads import flattened_event_payload
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
@@ -168,6 +169,12 @@ class TestUpdate(BaseModel):
         A host stops a test whose report is refused.
         """
         return storable_json(data)
+
+    @field_validator("steps")
+    @classmethod
+    def _flattened(cls, value: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Keep each step no deeper than the owner's list of runs can answer with."""
+        return [flattened_event_payload(step) for step in value]
 
 
 def _snapshots(store: Any) -> Any:
@@ -399,7 +406,7 @@ async def set_default(
 async def copy_environment(
     environment_id: str,
     body: CopyInput,
-    idempotency_key: str | None = Header(None, max_length=128),
+    idempotency_key: str | None = Header(None, min_length=1, max_length=128),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
@@ -552,7 +559,7 @@ async def import_variables(
 @router.post("/environment-runs", status_code=201)
 async def test_environment(
     body: TestInput,
-    idempotency_key: str | None = Header(None, max_length=128),
+    idempotency_key: str | None = Header(None, min_length=1, max_length=128),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
@@ -830,7 +837,7 @@ async def _action_context(
 async def start_action(
     job_id: str,
     action_id: str,
-    idempotency_key: str = Header(..., max_length=128),
+    idempotency_key: str = Header(..., min_length=1, max_length=128),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
