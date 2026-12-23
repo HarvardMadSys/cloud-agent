@@ -753,7 +753,7 @@ async def test_the_rows_are_reduced_off_the_loop_after_the_connection_is_release
             raise ValueError("refused")
         return scan_operations(rows)
 
-    monkeypatch.setattr("cloud_agent.storage.repositories.file_activity.scan_operations", observed)
+    monkeypatch.setattr("cloud_agent.storage._sql.file_activity.scan_operations", observed)
 
     async def answer():
         if read == "files":

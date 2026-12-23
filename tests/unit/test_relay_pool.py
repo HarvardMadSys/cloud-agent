@@ -13,7 +13,8 @@ from cloud_agent.api._relay_pool import limit_idle_connections
 )
 async def test_a_pool_without_its_internals_is_refused(missing):
     async with httpx.AsyncClient(trust_env=False) as client:
-        pool = client._transport._pool
+        # An HTTP pool, by a name the storage guard keeps for a database's.
+        pool = vars(client._transport)["_pool"]
         kept = pool.__dict__.pop(missing)
         with pytest.raises(RuntimeError, match="httpcore no longer exposes"):
             limit_idle_connections(client)

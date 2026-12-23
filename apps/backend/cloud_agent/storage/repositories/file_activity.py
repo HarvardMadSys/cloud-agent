@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import TYPE_CHECKING, Any, NamedTuple, override
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
 from cloud_agent.file_activity.aggregate import (
@@ -27,14 +27,13 @@ from cloud_agent.file_activity.models import (
     FileOperationsPage,
     OperationsCursor,
 )
-from cloud_agent.file_activity.scan import Scan, scan_operations
 from cloud_agent.ports.file_activity import FileActivityQueries
 from cloud_agent.storage._sql.file_activity import (
     FILE_ACTIVITY_COVERAGE_SQL,
     FILE_ACTIVITY_CWD_SQL,
     FILE_ACTIVITY_EVENT_SQL,
+    RecordedRows,
 )
-from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -45,33 +44,6 @@ if TYPE_CHECKING:
 #: is clipped to the time left.
 READ_DEADLINE_S = 8.0
 STATEMENT_TIMEOUT_MS = 5_000
-
-
-def _decoded(row: Any) -> dict[str, Any]:
-    payload = load_json(row["payload"])
-    return {**dict(row), "payload": payload if isinstance(payload, dict) else {}}
-
-
-class RecordedRows(NamedTuple):
-    """One bounded read's undecoded rows, in ledger order, and what it covered."""
-
-    #: Each attempt's cwd, read to resolve paths and not a scanned event.
-    cwds: Sequence[Mapping[str, Any]]
-    events: Sequence[Mapping[str, Any]]
-    coverage: FileActivityCoverage
-
-    def scan(self) -> Scan:
-        """Decode the rows and reduce them to operations: seconds of CPU, so off the loop."""
-        rows: list[dict[str, Any]] = [
-            {
-                "event_type": "lifecycle",
-                "attempt_id": int(row["attempt_id"]),
-                "payload": {"id": 0, "attempt_id": int(row["attempt_id"]), "cwd": row["cwd"]},
-            }
-            for row in self.cwds
-        ]
-        rows.extend(_decoded(row) for row in self.events)
-        return Scan(scan_operations(rows), self.coverage)
 
 
 class PostgresFileActivityQueries(FileActivityQueries):
@@ -95,7 +67,7 @@ class PostgresFileActivityQueries(FileActivityQueries):
                 user_id,
             )
 
-    async def _read(
+    async def _recorded_rows(
         self,
         conn: Any,
         *,
@@ -162,7 +134,7 @@ class PostgresFileActivityQueries(FileActivityQueries):
                 left_ms = max(1, int((deadline - time.monotonic()) * 1000))
                 timeout_ms = min(STATEMENT_TIMEOUT_MS, left_ms)
                 await conn.execute(f"SET LOCAL statement_timeout = {timeout_ms}")
-                return await self._read(
+                return await self._recorded_rows(
                     conn,
                     thread_id=thread_id,
                     user_id=user_id,
