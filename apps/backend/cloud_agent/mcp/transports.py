@@ -542,6 +542,9 @@ async def exchange(
     4xx or 5xx answer comes back without its body, unread. A failure to send or to
     read is the caller's to word, so it propagates: :class:`httpx.HTTPError` from
     sending, and :class:`TransportError` from a body cut off or over the cap.
+
+    ``timeout.read`` also bounds the whole exchange, which httpx applies to each read: past it,
+    :class:`httpx.ReadTimeout`.
     """
     http = client or pinned_client(timeout)
     try:
@@ -553,11 +556,14 @@ async def exchange(
             headers=headers,
             timeout=timeout,
         )
-        response = await http.send(request, stream=True)
-        if not read_refusal and response.status_code >= 400:
-            await response.aclose()
-            return Reply(response.status_code, b"")
-        return Reply(response.status_code, await read_bounded(response))
+        async with asyncio.timeout(timeout.read):
+            response = await http.send(request, stream=True)
+            if not read_refusal and response.status_code >= 400:
+                await response.aclose()
+                return Reply(response.status_code, b"")
+            return Reply(response.status_code, await read_bounded(response))
+    except TimeoutError as exc:
+        raise httpx.ReadTimeout("the exchange passed its deadline", request=request) from exc
     finally:
         if client is None:
             await http.aclose()
