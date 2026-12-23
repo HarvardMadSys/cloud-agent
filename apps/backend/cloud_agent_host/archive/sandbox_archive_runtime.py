@@ -525,10 +525,14 @@ class SandboxArchiveController:
         *,
         expected_container_id: str,
         preparation_id: str,
+        marker_payload: bytes | None,
     ) -> dict[str, object]:
-        """Probe using the immutable service revision acquired for this call."""
-        slot, marker, payload = self._acquire_initial_slot(
-            backend, expected_container_id=expected_container_id
+        """Probe using the immutable service revision acquired for this call.
+
+        ``marker_payload`` is as for :meth:`capture_initial`.
+        """
+        slot, marker = self._acquire_initial_slot(
+            backend, marker_payload, expected_container_id=expected_container_id
         )
         if slot is None:
             return {"enabled": False, "prepared": False, "stored": False}
@@ -540,7 +544,7 @@ class SandboxArchiveController:
                 backend,
                 expected_container_id=expected_container_id,
                 preparation_id=effective_preparation_id,
-                marker_payload=payload,
+                marker_payload=marker_payload,
             )
         except ArchiveNoSpace as exc:
             self._report_no_space(backend.spec, expected_container_id, exc)
@@ -555,15 +559,19 @@ class SandboxArchiveController:
         expected_container_id: str,
         preparation_id: str,
         base_sha: str,
+        marker_payload: bytes | None,
     ) -> dict[str, object]:
         """Capture using the immutable service revision acquired for this call.
+
+        ``marker_payload`` is the initial marker the supervisor read from this exact container under
+        the barrier it still holds, or ``None``: nothing else writes one there.
 
         The answer is ``upload: pending`` once the bundle is durable in this host's hand-off spool,
         and ``upload: skipped`` for a workspace too large to archive, whose chat goes on without
         an initial archive.
         """
-        slot, marker, payload = self._acquire_initial_slot(
-            backend, expected_container_id=expected_container_id
+        slot, marker = self._acquire_initial_slot(
+            backend, marker_payload, expected_container_id=expected_container_id
         )
         if slot is None:
             return {"enabled": False, "stored": False}
@@ -575,7 +583,7 @@ class SandboxArchiveController:
                     backend,
                     expected_container_id=expected_container_id,
                     preparation_id=marker.preparation_id,
-                    marker_payload=payload,
+                    marker_payload=marker_payload,
                 )
             try:
                 receipt = slot.service.capture_initial(
@@ -583,7 +591,7 @@ class SandboxArchiveController:
                     expected_container_id=expected_container_id,
                     preparation_id=preparation_id,
                     base_sha=base_sha,
-                    marker_payload=payload,
+                    marker_payload=marker_payload,
                 )
             except (ArchiveExportTooLarge, ArchiveBuildTooSlow) as exc:
                 # Only the build raises these, before anything is marked or stored. The person
@@ -1291,22 +1299,15 @@ class SandboxArchiveController:
     def _acquire_initial_slot(
         self,
         backend: RetainedChatBackend,
+        payload: bytes | None,
         *,
         expected_container_id: str,
-    ) -> tuple[_ServiceSlot | None, SandboxInitialArchiveMarker | None, bytes | None]:
+    ) -> tuple[_ServiceSlot | None, SandboxInitialArchiveMarker | None]:
         """Resolve a prepared baseline before consulting the current policy.
 
         The root-owned marker is authoritative: recovery reconstructs its exact original service
-        even after the policy was disabled or rotated. The marker is returned too, as read, so the
-        service need not read it again inside the same frozen boundary.
+        even after the policy was disabled or rotated.
         """
-        with self._condition:
-            self._running_policy_locked()
-
-        payload = self._manager.read_initial_archive_marker(
-            backend.spec,
-            expected_container_id=expected_container_id,
-        )
         marker = None if payload is None else SandboxInitialArchiveMarker.decode(payload)
         if marker is not None and carried_by_checkpoint(marker, backend.spec):
             marker = None
@@ -1323,7 +1324,7 @@ class SandboxArchiveController:
             slot = self._current if marker is None else self._slot_for_policy_locked(marker.policy)
             if slot is not None:
                 slot.active += 1
-            return slot, marker, payload
+            return slot, marker
 
     def _release(self, slot: _ServiceSlot) -> None:
         with self._condition:
