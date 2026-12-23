@@ -40,6 +40,7 @@ const AgentReadContext = createContext<AgentReadScope>({
   shownTasks: NO_SHOWN_TASKS,
   prefetch: () => {},
   takeEvents: () => undefined,
+  readEventsEarly: () => undefined,
   invalidate: () => {},
 });
 const QuestionReadContext = createContext<QuestionReadScope>({

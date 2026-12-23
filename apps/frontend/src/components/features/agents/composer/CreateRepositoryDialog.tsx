@@ -1,6 +1,7 @@
 'use client';
 
 import { DialogFrame } from '@/components/ui/DialogFrame';
+import { FormField } from '@/components/ui/FormField';
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -16,8 +17,6 @@ import {
 import { useMountedRef } from '@/lib/useMountedRef';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-const FIELD =
-  'mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus disabled:opacity-60 dark:border-white/10 dark:text-gray-100';
 const BUTTON = 'ui-button ui-button-secondary';
 const PRIMARY = 'ui-button ui-button-primary';
 
@@ -180,8 +179,7 @@ export function CreateRepositoryDialog({
         </>
       ) : (
         <div className="space-y-4">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-            {t('repositoryCreate.name')}
+          <FormField label={t('repositoryCreate.name')}>
             <input
               name="name"
               value={name}
@@ -191,11 +189,10 @@ export function CreateRepositoryDialog({
               pattern="[A-Za-z0-9][A-Za-z0-9_.-]*"
               autoComplete="off"
               disabled={busy}
-              className={FIELD}
+              className="ui-input w-full"
             />
-          </label>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-            {t('repositoryCreate.repositoryDescription')}
+          </FormField>
+          <FormField label={t('repositoryCreate.repositoryDescription')}>
             <textarea
               name="description"
               value={description}
@@ -203,9 +200,9 @@ export function CreateRepositoryDialog({
               maxLength={350}
               rows={2}
               disabled={busy}
-              className={FIELD}
+              className="ui-input w-full"
             />
-          </label>
+          </FormField>
           <fieldset disabled={busy} className="space-y-2 text-sm text-gray-700 dark:text-gray-200">
             <legend className="mb-2 font-medium">{t('repositoryCreate.visibility')}</legend>
             <label className="flex items-start gap-2">

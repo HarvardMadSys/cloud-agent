@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/menuStyles';
 import type { SshChoice } from './useComposerSsh';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { PlusIcon, TerminalIcon } from '@/components/ui/icons';
 
 // Registering a server and opening it to a chat are separate choices, so nothing is on by default.
 
@@ -22,15 +23,7 @@ function ServerMark() {
       aria-hidden="true"
       className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-muted text-muted"
     >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.8}
-        className="h-3.5 w-3.5"
-      >
-        <path strokeLinecap="round" strokeLinejoin="round" d="m5 8 4 4-4 4m6 0h8" />
-      </svg>
+      <TerminalIcon size={14} />
     </span>
   );
 }
@@ -108,16 +101,7 @@ export function SshSubmenu({
       <div className={`${MENU_DIVIDER} m-0`} role="presentation" />
       <div className="p-1.5">
         <Link href={SETTINGS_PATHS.ssh} className={MENU_FOOTER_ACTION}>
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.8}
-            aria-hidden="true"
-            className="h-4 w-4"
-          >
-            <path strokeLinecap="round" d="M12 5v14M5 12h14" />
-          </svg>
+          <PlusIcon />
           {t('attach.sshManage')}
         </Link>
       </div>

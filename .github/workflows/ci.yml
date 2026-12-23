@@ -63,6 +63,7 @@ jobs:
       backend: ${{ steps.classify.outputs.backend }}
       web: ${{ steps.classify.outputs.web }}
       docker: ${{ steps.classify.outputs.docker }}
+      images: ${{ steps.classify.outputs.images }}
       docs: ${{ steps.classify.outputs.docs }}
       kata: ${{ steps.classify.outputs.kata }}
       image_scope: ${{ steps.classify.outputs.image_scope }}
@@ -133,6 +134,7 @@ jobs:
               echo "backend=true"
               echo "web=true"
               echo "docker=true"
+              echo "images=true"
               echo "docs=true"
               echo "kata=true"
               echo "image_scope=all"
@@ -215,11 +217,30 @@ jobs:
             fi
           fi
 
+          # A pull request that changes only application source builds no image:
+          # its own tests cover the source, and the push to dev after the merge
+          # builds and starts every image before a release. What stays is any
+          # other input, such as a Dockerfile, a lock file, a migration or the
+          # web app's build configuration, and anything named after MCP, whose
+          # real-CLI cases run in the sandbox and `mcp` jobs alone. `compose`
+          # does not follow this: its container tests run host source that no
+          # other job runs.
+          images="${docker}"
+          if [ "${GITHUB_EVENT_NAME}" = pull_request ] && [ "${docker}" = true ] && [ -n "${image_files}" ] \
+             && ! printf '%s\n' "${image_files}" \
+               | grep -vE '^apps/(backend/(cloud_agent|cloud_agent_host|cloud_agent_shared)/|backend/openapi\.json$|frontend/(src|e2e|scripts|public)/|frontend/(eslint-ratchet\.json|eslint-test-ratchet\.json|vitest\.setup\.ts|playwright\.config\.ts)$)' \
+               | grep . >/dev/null \
+             && ! printf '%s\n' "${image_files}" | grep -i mcp >/dev/null; then
+            echo "only application source changed: its images are built after the merge"
+            images=false
+          fi
+
           {
             echo "image_scope=${image_scope}"
             echo "backend=${backend}"
             echo "web=${web}"
             echo "docker=${docker}"
+            echo "images=${images}"
             echo "docs=${docs}"
             echo "kata=${kata}"
           } | tee -a "${GITHUB_OUTPUT}"
@@ -1161,7 +1182,7 @@ jobs:
   artifacts:
     name: ${{ matrix.artifact.name }} (${{ matrix.artifact.arch }})
     needs: changes
-    if: needs.changes.outputs.docker == 'true'
+    if: needs.changes.outputs.images == 'true'
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && (matrix.artifact.arch == 'arm64' && '["ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') || (matrix.artifact.arch == 'arm64' && needs.changes.outputs.arm64 || matrix.artifact.runner)) }}
     timeout-minutes: 45
     # The builder lives in a config directory of the runner's own, so its layer
@@ -1451,7 +1472,7 @@ jobs:
   mcp:
     name: MCP conformance (kilo, ${{ matrix.case }})
     needs: changes
-    if: needs.changes.outputs.docker == 'true' && needs.changes.outputs.image_scope != 'web'
+    if: needs.changes.outputs.images == 'true' && needs.changes.outputs.image_scope != 'web'
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || matrix.artifact.runner) }}
     timeout-minutes: 45
     strategy:

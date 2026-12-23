@@ -4,6 +4,7 @@ import { useCallback, useRef, useState, type ReactNode, type Ref, type RefObject
 
 import { ReviewChangesDialog, type ReviewOutcome, type ReviewRow } from './ReviewChangesDialog';
 import { GROUP_HEAD } from './settingRows';
+import { PencilIcon } from '@/components/ui/icons';
 
 export function EditButton({
   label,
@@ -28,16 +29,7 @@ export function EditButton({
       className={`ui-button ui-button-ghost shrink-0 gap-1.5 px-2.5 text-xs hover:bg-surface-hover ${hidden ? 'hidden' : ''}`}
       onClick={onClick}
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 20 20"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        className="h-4 w-4"
-      >
-        <path d="m12.5 4.5 3 3M4 16l3.5-.5L16 7a2.1 2.1 0 0 0-3-3l-8.5 8.5L4 16Z" />
-      </svg>
+      <PencilIcon />
       Edit
     </button>
   );

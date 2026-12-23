@@ -5,12 +5,15 @@ import toast from 'react-hot-toast';
 
 import { Markdown } from '@/components/ui/Markdown';
 import { CopyMark, useCopy } from '@/components/ui/CopyFeedback';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useT } from '@/components/providers';
 import { announce } from '@/lib/announce';
 import type { AttachedFile } from '../types';
 import { RewindIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
+import { ReplyActions } from './replyActions';
 import { SentAttachments } from './SentAttachments';
+import { TURN_ACTION } from './TurnActionRow';
 import { useTextReveal } from './useTextReveal';
 
 /**
@@ -25,28 +28,6 @@ function useCopyMessage(text: string) {
     else toast.error(t('transcript.copyFailed'));
   };
   return { copied: state === 'copied', press };
-}
-
-function MessageActionButton({
-  label,
-  onClick,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      title={label}
-      className="ui-focus-ring ui-press inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-secondary hover:bg-gray-100 dark:hover:bg-white/10 hover:text-foreground"
-    >
-      {children}
-    </button>
-  );
 }
 
 /** Actions stay visible on touch; hover and keyboard focus reveal them on desktop. */
@@ -109,7 +90,7 @@ export function AssistantMessage({
   streaming?: boolean;
   extraActions?: ReactNode;
   footer?: ReactNode;
-  /** The last message of a turn that has ended: Copy stands in the row under it. */
+  /** The last message of a turn that has ended: Copy stands in the turn's last row. */
   endsTurn?: boolean;
   /** Stable row identity, so a layout change never moves a reader off it. */
   blockKey?: string;
@@ -120,13 +101,25 @@ export function AssistantMessage({
   // every sentence, and Copy floating over the text covered it.
   const interim = !footer && !extraActions && !endsTurn;
   const actions = interim ? null : (
-    <MessageActions>
-      <MessageActionButton label={t('transcript.copyMessage')} onClick={() => void press()}>
-        <CopyMark copied={copied} />
-        {t('transcript.copy')}
-      </MessageActionButton>
+    <ReplyActions
+      under={(controls) => (
+        <MessageActions className="ui-quiet-row">
+          <span className="ui-quiet-group">{controls}</span>
+        </MessageActions>
+      )}
+    >
+      <Tooltip content={t('transcript.copyMessage')}>
+        <button
+          type="button"
+          aria-label={t('transcript.copyMessage')}
+          onClick={() => void press()}
+          className={`${TURN_ACTION} ui-button-quiet-icon`}
+        >
+          <CopyMark copied={copied} />
+        </button>
+      </Tooltip>
       {extraActions}
-    </MessageActions>
+    </ReplyActions>
   );
   return (
     <div
@@ -134,14 +127,8 @@ export function AssistantMessage({
       className={`group relative text-gray-800 dark:text-gray-200 ${interim ? 'py-2' : 'py-3'}`}
     >
       <ReplyText text={text} streaming={streaming} />
-      {footer ? (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          {footer}
-          {actions}
-        </div>
-      ) : (
-        actions
-      )}
+      {footer ? <div className="mt-2">{footer}</div> : null}
+      {actions}
     </div>
   );
 }
@@ -184,6 +171,7 @@ export function UserMessage({
         <MessageActions align="end" className="mt-0">
           <ForkActionButton
             label={t('transcript.rewind')}
+            showLabel
             icon={<RewindIcon />}
             busy={busy}
             onClick={onRewind}

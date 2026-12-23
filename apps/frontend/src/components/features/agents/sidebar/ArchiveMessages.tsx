@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useLocale } from '@/components/providers';
+import { CheckCircleIcon, CloseIcon, SearchIcon } from '@/components/ui/icons';
 import { FLIP_KEY } from '@/lib/useFlipRows';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { ARCHIVE_FOCUS, ArchiveIcon } from './ArchiveControls';
@@ -45,7 +46,7 @@ export function ArchiveNotice({
       {...{ [FLIP_KEY]: 'notice' }}
       className="ui-arrive mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-white/10 dark:bg-white/5"
     >
-      <ArchiveIcon name="check" className="h-4 w-4 shrink-0 text-status-success" />
+      <CheckCircleIcon className="text-status-success" />
       <p role="status" className="min-w-0 flex-1 text-xs text-gray-700 dark:text-gray-200">
         {noticeText}
       </p>
@@ -66,7 +67,7 @@ export function ArchiveNotice({
         onClick={onDismiss}
         className={`ui-press rounded-md p-1.5 text-muted hover:bg-surface-hover hover:text-foreground ${ARCHIVE_FOCUS}`}
       >
-        <ArchiveIcon name="close" />
+        <CloseIcon />
       </button>
     </div>
   );
@@ -77,10 +78,9 @@ export function ArchiveEmpty({ filtered, onClear }: { filtered: boolean; onClear
   const { t } = useLocale();
   return (
     <div className="ui-enter rounded-xl border border-dashed border-gray-200 px-5 py-16 text-center dark:border-white/10">
-      <ArchiveIcon
-        name={filtered ? 'search' : 'archive'}
-        className="mx-auto mb-4 h-7 w-7 text-gray-300 dark:text-gray-600"
-      />
+      <span className="mx-auto mb-4 flex w-fit text-muted">
+        {filtered ? <SearchIcon size={20} /> : <ArchiveIcon name="archive" className="h-5 w-5" />}
+      </span>
       <h2 className="text-sm font-medium text-gray-700 dark:text-gray-200">
         {t(filtered ? 'archive.noResults' : 'archive.empty')}
       </h2>

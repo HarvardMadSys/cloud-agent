@@ -1,8 +1,10 @@
 'use client';
 
+import { StatusText } from '@/components/ui/StatusText';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
+import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import {
   generateComputeSshKey,
@@ -29,8 +31,8 @@ import {
   initialCredential,
   saveNewCredential,
 } from './ComputeCredentials';
-import { buttonClass, Field, inputClass, primaryClass, Reasons, WARNING_TEXT } from './compute-ui';
-import { Notice, Status } from '../console';
+import { buttonClass, inputClass, primaryClass, Reasons, WARNING_TEXT } from './compute-ui';
+import { Notice } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
@@ -105,7 +107,10 @@ function withSignInKeys(
   return all;
 }
 
-const STATUS_TONES: Record<string, 'good' | 'bad'> = { verified: 'good', rejected: 'bad' };
+const STATUS_TONES: Record<string, 'success' | 'error'> = {
+  verified: 'success',
+  rejected: 'error',
+};
 
 function statusText(connection: ComputeConnection): string {
   if (connection.status === 'verified') return 'Verified';
@@ -519,14 +524,14 @@ function AddConnectionForm({
       <h3 className={SECTION_HEADING}>{title}</h3>
       <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
         {!ssh && clouds.length > 1 && (
-          <Field label="Provider">
+          <FormField layout="setting" label="Provider">
             <Select
               className={inputClass}
               value={provider.id}
               onValueChange={onProvider}
               options={clouds.map((item) => ({ value: item.id, label: item.label }))}
             />
-          </Field>
+          </FormField>
         )}
         <CredentialFields
           provider={provider}
@@ -593,7 +598,7 @@ function GenerateKeyForm({
         public key is ever shown, to put on the machines the key signs in to.
       </p>
       <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
-        <Field label="Key name">
+        <FormField layout="setting" label="Key name">
           <input
             className={inputClass}
             value={name}
@@ -602,7 +607,7 @@ function GenerateKeyForm({
             autoComplete="off"
             onChange={(event) => setName(event.target.value)}
           />
-        </Field>
+        </FormField>
         <Notice error className="my-3">
           {error}
         </Notice>
@@ -662,9 +667,9 @@ function ConnectionRow({
         <div className="min-w-0">
           <p className="text-xs leading-5 text-secondary">
             {label} ·{' '}
-            <Status tone={STATUS_TONES[connection.status] ?? 'off'}>
+            <StatusText tone={STATUS_TONES[connection.status] ?? 'neutral'}>
               {statusText(connection)}
-            </Status>
+            </StatusText>
           </p>
           {connection.provider_id === SSH ? (
             <SshKeyName sshKey={connection} className="mt-1" />

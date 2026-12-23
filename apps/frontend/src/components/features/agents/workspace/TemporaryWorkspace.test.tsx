@@ -131,6 +131,27 @@ describe('a temporary workspace where a repository would be', () => {
     expect(screen.queryByRole('link', { name: 'Open PR' })).not.toBeInTheDocument();
   });
 
+  it('keeps its word while the download is prepared, and says under the row why one failed', async () => {
+    const finish = held<{ blob: Blob; filename: string }>();
+    vi.mocked(downloadAgentWorkspace).mockReturnValue(finish.promise);
+    render(<OutcomeCard job={job()} onOpenDiff={() => {}} />);
+    const download = screen.getByRole('button', { name: 'Download workspace' });
+    expect(download).toHaveTextContent(/^Download$/);
+
+    fireEvent.click(download);
+    expect(download).toHaveAccessibleName('Preparing download…');
+    expect(download).toHaveTextContent(/^Download$/);
+    expect(download).toBeDisabled();
+    expect(download).toHaveAttribute('aria-busy', 'true');
+
+    await finish.refuse(new Error('The workspace is too large.'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not download the workspace. The workspace is too large.',
+    );
+    expect(screen.getByRole('alert')).toHaveClass('order-last', 'basis-full');
+    expect(download).toBeEnabled();
+  });
+
   it('keeps the download for a run that failed, whose files are still there', async () => {
     render(<OutcomeCard job={job({ state: 'failed' })} onOpenDiff={() => {}} />);
 

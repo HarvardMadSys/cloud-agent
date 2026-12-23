@@ -6,6 +6,7 @@
 // who can no longer use Agent shows why in place of the plain membership, and
 // an owner who cannot is said first.
 
+import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -37,14 +38,7 @@ import { AdminNavigation } from '../../../AdminNavigation';
 import { describeTeamEvent } from '../describe';
 import { cannotAct, OwnerNotice, OwnerStanding, StandingPill } from '../standing';
 import { ADMIN_PAGE } from '../../../adminPage';
-import {
-  DETAIL_COLUMN,
-  DETAIL_LINK,
-  FINE_PRINT,
-  PAGE_STACK,
-  Status,
-  DetailLines,
-} from '../../../console';
+import { DETAIL_COLUMN, DETAIL_LINK, FINE_PRINT, PAGE_STACK, DetailLines } from '../../../console';
 import { accessDenied, AdminRequired, LoadMore, Time } from '../../../shared';
 
 /** A cell of the members table that stays on one line; the table scrolls sideways instead. */
@@ -244,11 +238,11 @@ export default function AdminTeamPage() {
           <DetailLines
             states={
               team?.state === 'deleted' && (
-                <Status tone="off">
+                <StatusText tone="neutral">
                   <span>
                     Deleted <Time value={team.deleted_at} />
                   </span>
-                </Status>
+                </StatusText>
               )
             }
             id={teamId}

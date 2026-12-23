@@ -67,6 +67,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   getAgentConfig: api.config,
   getAgentJob: api.get,
   getAgentJobThread: api.thread,
+  listAgentThreadEvents: async () => Promise.reject(new Error('offline')),
   listAllAgentThreadEvents: api.events,
   getAgentJobGit: api.git,
   getAgentJobGitMetadata: api.git,
@@ -79,18 +80,10 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   pinAgentJob: api.pin,
   unpinAgentJob: api.pin,
 }));
-vi.mock('@/lib/api/agents/readReceipts', () => ({
-  listAgentReadReceipts: vi.fn(async () => ({
-    user_id: api.user,
-    receipts: [],
-    next_cursor: null,
-  })),
-  saveAgentReadReceipts: vi.fn(async () => ({
-    user_id: api.user,
-    receipts: [],
-    next_cursor: null,
-  })),
-}));
+vi.mock('@/lib/api/agents/readReceipts', () => {
+  const none = vi.fn(async () => ({ user_id: api.user, receipts: [], next_cursor: null }));
+  return { listAgentReadReceipts: none, saveAgentReadReceipts: none };
+});
 import { AgentsSidebar } from './AgentsSidebar';
 import { SkillDialog } from '../skills/SkillDialog';
 import { AgentReadProvider } from '../AgentReadProvider';

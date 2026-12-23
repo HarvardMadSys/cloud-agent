@@ -1,5 +1,6 @@
 'use client';
 
+import { FormField } from '@/components/ui/FormField';
 import { formatBytes } from '@/lib/attachmentLimits';
 
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -13,7 +14,6 @@ import {
   SkillErrorMessage,
   SKILL_BUSY,
   SKILL_BUTTON,
-  SKILL_FIELD,
   SKILL_PRIMARY,
 } from './SkillDialog';
 
@@ -86,8 +86,7 @@ export function SkillEditor({
       }
     >
       <form id={formId} onSubmit={(event) => void save(event)} className="space-y-4">
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-          Name
+        <FormField label="Name">
           {/* Read-only, not disabled, while the skill is saved: Enter here submits it, and a
               disabled field would lose focus. */}
           <input
@@ -97,11 +96,13 @@ export function SkillEditor({
             readOnly={busy}
             onChange={(event) => setName(event.target.value)}
             placeholder="e.g. Code review"
-            className={SKILL_FIELD}
+            className="ui-input w-full"
           />
-        </label>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-          Description
+        </FormField>
+        <FormField
+          label="Description"
+          hint="Help the agent understand when this skill is relevant."
+        >
           <textarea
             required
             maxLength={limits?.max_description_length}
@@ -110,14 +111,17 @@ export function SkillEditor({
             disabled={busy}
             onChange={(event) => setDescription(event.target.value)}
             placeholder="When should the agent use this skill?"
-            className={SKILL_FIELD}
+            className="ui-input w-full"
           />
-          <span className="mt-1 block text-xs font-normal text-secondary">
-            Help the agent understand when this skill is relevant.
-          </span>
-        </label>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-          Instructions
+        </FormField>
+        <FormField
+          label="Instructions"
+          hint={
+            <>
+              Markdown supported{limits ? ` · up to ${formatBytes(limits.max_skill_bytes)}` : ''}.
+            </>
+          }
+        >
           <textarea
             required
             rows={8}
@@ -125,12 +129,9 @@ export function SkillEditor({
             disabled={busy}
             onChange={(event) => setInstructions(event.target.value)}
             placeholder="Describe the steps, conventions, and expected output…"
-            className={`${SKILL_FIELD} font-mono leading-relaxed`}
+            className="ui-input w-full font-mono leading-relaxed"
           />
-          <span className="mt-1 block text-xs font-normal text-secondary">
-            Markdown supported{limits ? ` · up to ${formatBytes(limits.max_skill_bytes)}` : ''}.
-          </span>
-        </label>
+        </FormField>
         <SkillDefault checked={defaultEnabled} onChange={setDefaultEnabled} disabled={busy} />
         <SkillErrorMessage message={error} />
       </form>

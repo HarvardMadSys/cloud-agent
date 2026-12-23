@@ -4,6 +4,7 @@
 // hands it to one of them first, as the owner's own ownership transfer would.
 // A team the account owns alone is deleted when it is erased.
 import { useCallback, useEffect, useState } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { useT } from '@/components/providers/LocaleProvider';
 import { listOwnedTeams, transferOwnedTeam, type OwnedTeam } from '@/lib/api/accountAdmin';
@@ -54,17 +55,15 @@ function TeamRow({
         <p className="text-xs text-secondary">{t('adminAccounts.teams.alone')}</p>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <label className="text-sm text-secondary" htmlFor={`team-owner-${team.id}`}>
-            {t('adminAccounts.teams.newOwner')}
-          </label>
-          <Select
-            id={`team-owner-${team.id}`}
-            value={member}
-            disabled={busy}
-            onValueChange={setMember}
-            placeholder={t('adminAccounts.teams.chooseOwner')}
-            options={options}
-          />
+          <FormField layout="inline" label={t('adminAccounts.teams.newOwner')}>
+            <Select
+              value={member}
+              disabled={busy}
+              onValueChange={setMember}
+              placeholder={t('adminAccounts.teams.chooseOwner')}
+              options={options}
+            />
+          </FormField>
           <button
             type="button"
             className="ui-button ui-button-secondary"

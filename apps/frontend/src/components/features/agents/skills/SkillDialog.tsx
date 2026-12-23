@@ -3,8 +3,6 @@
 import { DialogFrame, type DialogFrameProps } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-export const SKILL_FIELD =
-  'mt-1 w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-3 py-2 text-sm text-gray-900 dark:text-gray-100 disabled:opacity-60';
 export const SKILL_BUTTON = 'ui-button ui-button-secondary';
 export const SKILL_PRIMARY = 'ui-button ui-button-primary';
 // For a control the owner just pressed: aria-disabled while its change is sent, not disabled, so it

@@ -270,9 +270,12 @@ tests also read the documentation, `ENVIRONMENT.md` and the web app's sources.
 Depending on the paths, CI adds Ruff and mypy, the PostgreSQL tier, frontend
 checks, Compose rendering, image builds and smoke tests, and selected real CLI,
 session and MCP flows. Pull-request image jobs build and smoke-test without
-publishing. Real-Kata qualification runs only for trusted `dev` events, after
-review; for a push, only when the runner or sandbox image or CI changed since
-the newest release. [Releases](releases.md) cover publication.
+publishing, and a pull request that changes only application source, none of it
+named after MCP, skips them and the MCP cases: the push to `dev` after the
+merge runs them all before a release. Real-Kata qualification runs only for
+trusted `dev` events, after review; for a push, only when the runner or sandbox
+image or CI changed since the newest release. [Releases](releases.md) cover
+publication.
 
 A new commit on a pull request cancels that pull request's run in progress. A
 push to `dev` waits for the run in progress instead, and only the newest

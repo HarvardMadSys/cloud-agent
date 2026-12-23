@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, useId } from 'react';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
+import { SearchField } from '@/components/ui/SearchField';
 import { McpImportStep } from './McpImportStep';
 import { McpServerIcon } from './McpServerIcon';
 import {
@@ -12,9 +14,6 @@ import {
   type McpConnectionApi,
 } from '@/lib/api/mcp';
 import { LoadingLine } from '@/components/ui/LoadingLine';
-
-const FIELD =
-  'mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm dark:border-white/10';
 
 const BUTTON = 'ui-button ui-button-secondary text-[13px]';
 
@@ -63,6 +62,7 @@ export function McpCatalogBrowser({
   onBusyChange: (busy: boolean) => void;
 }) {
   const [query, setQuery] = useState('');
+  const searchId = useId();
   const [offset, setOffset] = useState(0);
   const [retry, setRetry] = useState(0);
   const [data, setData] = useState<McpCatalogApi | null>(null);
@@ -153,8 +153,7 @@ export function McpCatalogBrowser({
           </a>
         ) : null}
         {selected.configurations.length > 1 ? (
-          <label className="mt-4 block text-xs font-medium text-gray-700 dark:text-gray-300">
-            Connection method
+          <FormField label="Connection method" className="mt-4">
             <Select
               aria-label="Connection method"
               value={String(option)}
@@ -163,29 +162,28 @@ export function McpCatalogBrowser({
                 setOption(Number(next));
                 setUseToken(false);
               }}
-              className={FIELD}
+              className="ui-input w-full"
               options={selected.configurations.map((item, index) => ({
                 value: String(index),
                 label: item.label,
               }))}
             />
-          </label>
+          </FormField>
         ) : null}
         {canUseToken ? (
-          <label className="mt-4 block text-xs font-medium text-gray-700 dark:text-gray-300">
-            Authentication
+          <FormField label="Authentication" className="mt-4">
             <Select
               aria-label="Authentication"
               value={useToken ? 'token' : 'auto'}
               disabled={blocked}
               onValueChange={(next) => setUseToken(next === 'token')}
-              className={FIELD}
+              className="ui-input w-full"
               options={[
                 { value: 'auto', label: 'Detect from server' },
                 { value: 'token', label: 'Bearer access token' },
               ]}
             />
-          </label>
+          </FormField>
         ) : null}
         {configuration ? (
           <div className="mt-4">
@@ -213,21 +211,25 @@ export function McpCatalogBrowser({
   const available = Boolean(data?.synced_at);
   return (
     <div>
-      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">
+      <label
+        htmlFor={searchId}
+        className="mb-2 block text-xs font-medium text-gray-700 dark:text-gray-300"
+      >
         Search MCP servers
-        <input
-          type="search"
-          disabled={blocked}
-          value={query}
-          maxLength={200}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setOffset(0);
-          }}
-          placeholder="Search all servers by name, publisher or description"
-          className="mt-2 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 dark:border-white/10 dark:text-gray-100"
-        />
       </label>
+      <SearchField
+        id={searchId}
+        size="lg"
+        label="Search MCP servers"
+        disabled={blocked}
+        value={query}
+        maxLength={200}
+        onChange={(next) => {
+          setQuery(next);
+          setOffset(0);
+        }}
+        placeholder="Search all servers by name, publisher or description"
+      />
       <div className="mb-4 mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-secondary">
         <a
           href="https://registry.modelcontextprotocol.io/"

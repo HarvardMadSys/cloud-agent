@@ -221,7 +221,7 @@ describe('sandbox archive settings card', () => {
       expect(screen.getByRole('alert')).toHaveTextContent(refusal.message);
 
       fireEvent.change(field, { target: { value: 'example-archives-2' } });
-      expect(field).toHaveAttribute('aria-invalid', 'false');
+      expect(field).toBeValid();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       fireEvent.change(field, { target: { value: 'example-archives' } });
       expect(screen.getByRole('alert')).toHaveTextContent(refusal.message);
@@ -250,7 +250,7 @@ describe('sandbox archive settings card', () => {
       );
 
       expect(field).toHaveValue('example-archives');
-      expect(field).toHaveAttribute('aria-invalid', 'false');
+      expect(field).toBeValid();
       expect(screen.queryByText(refusal.message)).not.toBeInTheDocument();
     });
   });

@@ -1,0 +1,43 @@
+import type { ReactNode } from 'react';
+
+/** What a state means, for every state shown in colour: `StatusText`'s dot and `Badge`'s fill. */
+export type StatusTone = 'success' | 'info' | 'warning' | 'error' | 'neutral';
+
+const DOT: Record<StatusTone, string> = {
+  success: 'bg-status-success',
+  info: 'bg-status-info',
+  warning: 'bg-status-warning',
+  error: 'bg-status-error',
+  neutral: 'bg-border-strong',
+};
+
+/**
+ * A state in words, with a dot in front that repeats it in colour. The words carry the state; the
+ * dot is hidden from a screen reader and out of the baseline, so the words line up with the text
+ * beside them. They take the size and ink of the text around them; `neutral` is quieter.
+ */
+export function StatusText({
+  tone = 'neutral',
+  dot = true,
+  className = '',
+  children,
+}: {
+  tone?: StatusTone;
+  dot?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={`inline-flex items-baseline gap-2 ${tone === 'neutral' ? 'text-secondary' : ''} ${className}`}
+    >
+      {dot ? (
+        <span
+          aria-hidden="true"
+          className={`h-1.5 w-1.5 shrink-0 self-center rounded-full ${DOT[tone]}`}
+        />
+      ) : null}
+      {children}
+    </span>
+  );
+}

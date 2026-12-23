@@ -3,6 +3,7 @@
 // The named tokens automation calls the admin API with. Revoked and expired ones stay listed, so
 // the Audit log's names can always be looked up here.
 
+import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -21,7 +22,7 @@ import { SECTION_HEADING } from '@/components/ui/Section';
 import { Fact, Facts } from '@/components/ui/Facts';
 
 import { adminUserHref } from '../adminLinks';
-import { FINE_PRINT, Status } from '../console';
+import { FINE_PRINT } from '../console';
 import { ago, accessDenied, dateTime } from '../shared';
 import {
   AdminTokenSecretDialog,
@@ -116,7 +117,7 @@ function TokenCard({ token, onRevoke }: { token: AdminToken; onRevoke: () => voi
               {token.name}
             </span>
             <span className="text-xs">
-              <Status tone={badge.tone}>{badge.label}</Status>
+              <StatusText tone={badge.tone}>{badge.label}</StatusText>
             </span>
           </p>
           <p className="mt-1 break-words text-sm text-secondary">{token.purpose}</p>

@@ -5,6 +5,8 @@
 // administrator's language on People.
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
+
 import { BUTTON, DANGER_BUTTON } from './shared';
 
 export function TypedConfirmation({
@@ -69,30 +71,31 @@ export function TypedConfirmation({
         {warning}
       </p>
       {children}
-      <div className="space-y-1">
-        <label htmlFor={`${id}-input`} className="block text-sm">
-          {prompt}
-        </label>
-        <code
-          id={`${id}-phrase`}
-          className="block select-all break-all font-mono text-sm text-foreground"
-        >
-          {phrase}
-        </code>
-        <input
-          id={`${id}-input`}
-          className="ui-input w-full font-mono"
-          aria-describedby={`${id}-phrase`}
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          // A panel opened by the administrator's own click puts the field next.
-          autoFocus={autoFocus}
-          value={typed}
-          disabled={busy}
-          onChange={(event) => setTyped(event.target.value)}
-        />
-      </div>
+      <FormField label={prompt}>
+        {(control) => (
+          <>
+            <code
+              id={`${id}-phrase`}
+              className="block select-all break-all font-mono text-sm text-foreground"
+            >
+              {phrase}
+            </code>
+            <input
+              {...control}
+              className="ui-input w-full font-mono"
+              aria-describedby={`${id}-phrase`}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              // A panel opened by the administrator's own click puts the field next.
+              autoFocus={autoFocus}
+              value={typed}
+              disabled={busy}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+          </>
+        )}
+      </FormField>
       <div className="flex flex-wrap gap-2">
         <button type="submit" className={DANGER_BUTTON} disabled={!ready}>
           {confirm}

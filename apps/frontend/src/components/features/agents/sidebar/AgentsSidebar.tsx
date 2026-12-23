@@ -44,9 +44,9 @@ import { flatListRows, pinnedListRows, visibleRows } from './sidebarListRows';
 import { SidebarViewMenu, viewChanged } from './SidebarViewMenu';
 import { SearchControls } from './SearchControls';
 import { AddWorkspace } from './AddWorkspace';
-import { ActiveRowSlide } from './ActiveRowBar';
+import { ActiveRowSlide, ROW_VIEW } from './ActiveRowBar';
 import { useRowGuard } from './useRowGuard';
-import { useActiveRowKey } from './useActiveRowKey';
+import { ARCHIVED_ROW, markedRow, useActiveRowKey } from './useActiveRowKey';
 import { useConversationReadState } from './useConversationReadState';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import {
@@ -97,6 +97,7 @@ export function AgentsSidebar({
   const { state } = useAuth();
   const userId = state.user?.id;
   const [shortcuts] = useKeyboardShortcuts(userId);
+  const sidebarRef = useRef<HTMLElement>(null);
   const scrollRef = useSidebarScroll(shown, userId);
   const reads = useAgentReads();
   const [preferences, updatePreferences] = useSidebarPreferences(userId);
@@ -199,6 +200,7 @@ export function AgentsSidebar({
     knownRows,
   });
   const activeKey = useActiveRowKey(current?.key ?? null, pathname, knownRows);
+  const marked = markedRow(activeKey, sectionPath);
   const activeRepo = pathname === '/' ? params.get('repo') : (current?.job.repo ?? null);
   const search = useSearchResults(searchState, {
     active,
@@ -389,21 +391,23 @@ export function AgentsSidebar({
         />
       )}
       <aside
+        ref={sidebarRef}
         id={shown ? 'agents-sidebar' : undefined}
         hidden={!shown}
         style={{ width: pane.width }}
         // A phone's list arrives with its frame instead (`AgentsShell`).
         className={`${!shown ? 'hidden' : wasDrawn ? 'flex' : 'md:ui-enter flex'} min-h-0 shrink-0 flex-col bg-surface-muted ${stale}`}
       >
+        <ActiveRowSlide on={marked} list={sidebarRef} />
         <SidebarBrand action={shown && headerAction} />
         {/* Under a phone's header the list has no top row of its own, so it keeps a margin. */}
         <div
           ref={scrollRef}
+          {...ROW_VIEW}
           // Positioned, so a row's place in the list can be read from the layout
           // and a row that left can be drawn where it was (`useFlipRows`).
           className={`relative min-h-0 flex-1 overflow-y-auto px-2 pb-2 ${headerAction ? '' : 'pt-2'}`}
         >
-          <ActiveRowSlide on={activeKey} list={scrollRef} />
           <NewTaskLink current={sectionPath === '/'} />
 
           {!searching && (pinnedRows.length > 0 || pinnedList.error) && (
@@ -629,7 +633,7 @@ export function AgentsSidebar({
         {shown && <GettingStarted />}
 
         <div className="shrink-0 px-2 pb-2">
-          <ArchivedTasksLink current={sectionPath === '/archived'} />
+          <ArchivedTasksLink current={marked === ARCHIVED_ROW} />
           <div aria-hidden="true" className="mx-2 my-2 h-px bg-border" />
           {shown && <AccountMenu variant="sidebar" />}
         </div>

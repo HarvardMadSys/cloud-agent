@@ -32,6 +32,8 @@ interface TooltipState {
   hovering: boolean;
   focused: boolean;
   expanded: boolean;
+  /** Opened by a touch press, so the next press anywhere hides it. */
+  touched: boolean;
   /** Shown without the fade, as the next of a row read in one pass. */
   instant: boolean;
   show: (instant?: boolean) => void;
@@ -128,6 +130,7 @@ function useTooltipState() {
       hovering: false,
       focused: false,
       expanded: false,
+      touched: false,
       instant: false,
       show(instant) {
         window.clearTimeout(self.timer);
@@ -141,6 +144,7 @@ function useTooltipState() {
       },
       hide() {
         window.clearTimeout(self.timer);
+        self.touched = false;
         if (shown === self) shown = null;
         setOpen(false);
       },
@@ -155,19 +159,23 @@ function useTooltipState() {
  * Wrap a single element that has an accessible name of its own. When `content`
  * is that `aria-label` the tooltip is hidden from assistive technology;
  * otherwise it becomes the control's `aria-describedby` and stays in the
- * document while hidden. `shortcut` is only drawn: the control's
+ * document while hidden. A touch shows it only with `onTouch`, for a control whose press does
+ * nothing but say why. `shortcut` is only drawn: the control's
  * `aria-keyshortcuts` gives the keys.
  */
 export function Tooltip({
   content,
   side,
   shortcut,
+  onTouch = false,
   children,
 }: {
   content: string;
   /** The side to show on when it fits. */
   side?: TooltipSide;
   shortcut?: string;
+  /** A touch press opens it, until the next press anywhere. */
+  onTouch?: boolean;
   children: ReactElement;
 }) {
   const id = useId();
@@ -176,6 +184,7 @@ export function Tooltip({
   const childRef = (child as unknown as { ref?: Ref<HTMLElement> }).ref;
   const trigger = useRef<HTMLElement | null>(null);
   const tip = useRef<HTMLDivElement>(null);
+  const pressedByTouch = useRef(false);
   const [open, self] = useTooltipState();
   const [layer, setLayer] = useState<{ container: HTMLElement | null; lang?: string }>({
     container: null,
@@ -224,6 +233,20 @@ export function Tooltip({
     };
   }, [visible, content, side, shortcut]);
 
+  // What it explained is over.
+  useEffect(() => {
+    if (!onTouch && self.touched) self.hide();
+  }, [onTouch, self]);
+
+  useEffect(() => {
+    if (!visible) return undefined;
+    const pressed = () => {
+      if (self.touched) self.hide();
+    };
+    window.addEventListener('pointerdown', pressed, true);
+    return () => window.removeEventListener('pointerdown', pressed, true);
+  }, [visible, self]);
+
   const hideUnlessHeld = () => {
     if (!self.hovering && !self.focused) self.hide();
   };
@@ -254,11 +277,19 @@ export function Tooltip({
     },
     onPointerDown(event: PointerEvent<HTMLElement>) {
       props.onPointerDown?.(event);
+      pressedByTouch.current = event.pointerType === 'touch';
       self.hide();
     },
     onClick(event: MouseEvent<HTMLElement>) {
       props.onClick?.(event);
-      self.hide();
+      const byTouch = pressedByTouch.current;
+      pressedByTouch.current = false;
+      if (!onTouch || !byTouch) {
+        self.hide();
+        return;
+      }
+      self.show();
+      self.touched = true;
     },
     onFocus(event: FocusEvent<HTMLElement>) {
       props.onFocus?.(event);

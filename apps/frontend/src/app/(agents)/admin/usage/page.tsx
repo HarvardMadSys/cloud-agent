@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Select } from '@/components/ui/Select';
+import { CloseIcon } from '@/components/ui/icons';
 import {
   getAdminUsage,
   type AdminUsage,
@@ -400,9 +401,7 @@ function FilterChip({
         aria-label={`Remove the ${label.toLowerCase()} filter`}
         className="ui-icon-button ui-button-ghost h-8 w-8 shrink-0"
       >
-        <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" className="h-3 w-3">
-          <path strokeWidth={1.6} strokeLinecap="round" d="M4.5 4.5l7 7m0-7l-7 7" />
-        </svg>
+        <CloseIcon size={12} />
       </button>
     </span>
   );

@@ -3,10 +3,10 @@
 // With Turnstile configured, every code needs a fresh token, from this form's own challenge unless
 // the page shares one.
 import { useCallback, useEffect, useState } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { sendPhoneCode, type PhonePurpose } from '@/lib/api/accounts';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { AccountField } from './AccountFrame';
 import { TurnstileWidget } from './TurnstileWidget';
 
 export function PhoneCodeFields({
@@ -76,7 +76,7 @@ export function PhoneCodeFields({
       {fixedPhone ? (
         <p className="text-sm text-secondary">{t('phone.codeTo', { phone: fixedPhone })}</p>
       ) : (
-        <AccountField id={`phone-${purpose}`} label={t('phone.number')}>
+        <FormField label={t('phone.number')}>
           <input
             id={`phone-${purpose}`}
             className="ui-input w-full"
@@ -89,14 +89,14 @@ export function PhoneCodeFields({
             value={phone}
             onChange={(e) => onPhone(e.target.value)}
           />
-        </AccountField>
+        </FormField>
       )}
       {needsToken && !shared && siteKey && (
         <TurnstileWidget siteKey={siteKey} onToken={onToken} resetKey={resetKey} />
       )}
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1">
-          <AccountField id={`code-${purpose}`} label={t('phone.code')}>
+          <FormField label={t('phone.code')}>
             <input
               id={`code-${purpose}`}
               className="ui-input w-full"
@@ -108,7 +108,7 @@ export function PhoneCodeFields({
               value={code}
               onChange={(e) => onCode(e.target.value.replace(/\D/g, ''))}
             />
-          </AccountField>
+          </FormField>
         </div>
         <button
           type="button"

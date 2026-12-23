@@ -3,9 +3,11 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { useT } from '@/components/providers';
+import { PencilIcon } from '@/components/ui/icons';
 import { SectionLink } from '../SectionLink';
 import { returnToPage } from '../sectionOpening';
-import { NewTaskIcon, SIDEBAR_SECTION_LABEL } from './SidebarBrand';
+import { ActiveRowBar } from './ActiveRowBar';
+import { SIDEBAR_SECTION_LABEL } from './SidebarBrand';
 
 // The task list's fixed parts, which the list itself and the frame the server draws for it
 // (`OpeningShell`) share, so that neither moves when one takes the other's place.
@@ -21,7 +23,7 @@ export function NewTaskLink({ current }: { current: boolean }) {
       aria-current={current ? 'page' : undefined}
       className="ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md bg-surface-raised px-2 text-[13.5px] font-medium leading-5 text-foreground shadow-xs ring-1 ring-inset ring-border transition-[background-color,box-shadow] hover:ring-border-control active:bg-surface-hover [@media(pointer:coarse)]:min-h-11"
     >
-      <NewTaskIcon />
+      <PencilIcon className="text-accent" />
       {t('sidebar.newTask')}
     </Link>
   );
@@ -46,16 +48,17 @@ export function ArchivedTasksLink({ current }: { current: boolean }) {
       aria-current={current ? 'page' : undefined}
       className={`ui-focus-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 text-[13.5px] leading-5 transition-colors [@media(pointer:coarse)]:min-h-11 ${
         current
-          ? 'relative bg-surface-hover font-medium text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-accent active:bg-border'
+          ? 'relative bg-surface-hover font-medium text-foreground active:bg-border'
           : 'text-secondary hover:bg-surface-hover hover:text-foreground active:bg-border'
       }`}
     >
+      {current ? <ActiveRowBar /> : null}
       <svg
-        className="h-[15px] w-[15px] shrink-0"
+        className="h-4 w-4 shrink-0"
         viewBox="0 0 16 16"
         fill="none"
         stroke="currentColor"
-        strokeWidth={1.3}
+        strokeWidth={1.2}
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"

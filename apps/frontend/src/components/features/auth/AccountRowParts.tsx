@@ -1,12 +1,12 @@
 'use client';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountIdentity, AuthOptions, SignInProvider } from '@/lib/api/accounts';
 import type { OwnerProof } from '@/lib/api/accountSelf';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { StatusLine } from '@/components/ui/ErrorText';
 import { SettingsRow } from '@/components/features/settings/layout';
-import { AccountField } from './AccountFrame';
 import { PasswordInput } from './PasswordInput';
 import { PhoneCodeFields } from './PhoneCodeFields';
 import { ProviderSignInAgain } from './ProviderSignIn';
@@ -189,7 +189,7 @@ function OwnerProofFields({
   const t = useT();
   if (account.has_password)
     return (
-      <AccountField id={`proof-${purpose}`} label={t('security.currentPassword')}>
+      <FormField label={t('security.currentPassword')}>
         <PasswordInput
           id={`proof-${purpose}`}
           className="ui-input w-full"
@@ -199,7 +199,7 @@ function OwnerProofFields({
           value={proof.password ?? ''}
           onChange={(e) => onProof({ password: e.target.value })}
         />
-      </AccountField>
+      </FormField>
     );
   if (account.phone)
     return (

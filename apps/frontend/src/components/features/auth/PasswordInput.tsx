@@ -3,6 +3,7 @@
 import { forwardRef, useState, type InputHTMLAttributes } from 'react';
 
 import { useT } from '@/components/providers/LocaleProvider';
+import { TickIcon } from '@/components/ui/icons';
 
 function EyeIcon({ crossed }: { crossed: boolean }): JSX.Element {
   return (
@@ -97,19 +98,7 @@ export function PasswordRules({ value, hint }: { value: string; hint: string }):
                   : 'border border-gray-300 dark:border-gray-600'
               }`}
             >
-              {rule.met ? (
-                <svg
-                  className="h-2.5 w-2.5"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={3}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="m5 10.5 3.2 3L15 6.5" />
-                </svg>
-              ) : null}
+              {rule.met ? <TickIcon size={10} /> : null}
             </span>
             {rule.label}
           </span>

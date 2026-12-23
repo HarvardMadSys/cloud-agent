@@ -6,10 +6,10 @@
 // stored events: estimates. The totals, bar and rows are the request's ledger, which the window
 // card draws too, and a change is counted by item identity.
 
+import { BackIcon, ForwardIcon } from '@/components/ui/icons';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';
-import { ChevronIcon } from '@/components/features/settings/icons';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { CompositionEntryApi, ContextPointApi, RequestCompositionApi } from '@/lib/api/agents';
@@ -265,7 +265,7 @@ function BrowserNav({
         onClick={() => onStep(-1)}
         className={button}
       >
-        <ChevronIcon className="h-3.5 w-3.5 rotate-180" />
+        <BackIcon size={14} />
       </button>
       <button
         type="button"
@@ -274,7 +274,7 @@ function BrowserNav({
         onClick={() => onStep(1)}
         className={button}
       >
-        <ChevronIcon className="h-3.5 w-3.5" />
+        <ForwardIcon size={14} />
       </button>
     </div>
   );

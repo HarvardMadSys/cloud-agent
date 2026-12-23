@@ -1,5 +1,6 @@
 'use client';
 
+import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
 
 import { formatShare } from '@/components/features/settings/usagePresent';
@@ -13,9 +14,11 @@ import { formatUsd, formatUsdCost } from '@/lib/money';
 import { saveFile } from '@/lib/saveFile';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { DownloadIcon } from '@/components/ui/icons';
 
+import type { StatusTone } from '@/components/ui/StatusText';
 import { AccountName, useAccountNames } from '../accountNames';
-import { Meter, Status, type StatusTone as DotTone } from '../console';
+import { Meter } from '../console';
 import { number } from '../shared';
 import { compactCount, reportedTokens, share } from './dashboard';
 import { MAX_FILTER_LENGTH, runsHref } from './present';
@@ -27,17 +30,9 @@ import {
   type RankedCosts,
   type RankedNoun,
   type RankingRow,
-  type StatusTone,
 } from './rows';
 
 export type RankedDimension = 'user_id' | 'model';
-
-const DOTS: Record<StatusTone, DotTone> = {
-  info: 'active',
-  warning: 'warning',
-  error: 'bad',
-  neutral: 'off',
-};
 
 // Two rankings sit side by side, so a cell is padded less than a full-width table's.
 const HEAD = `${DATA_TH} !px-2`;
@@ -259,7 +254,7 @@ function RowName({
       )}
       {status && (
         <span className="whitespace-nowrap text-xs">
-          <Status tone={DOTS[status.tone]}>{status.label}</Status>
+          <StatusText tone={status.tone}>{status.label}</StatusText>
         </span>
       )}
     </span>
@@ -319,7 +314,7 @@ function DownloadRows({ ranking, rows }: { ranking: RankingProps; rows: RankingR
         title={title}
         onClick={download}
       >
-        <DownloadIcon />
+        <DownloadIcon size={14} />
         {label}
       </button>
     </div>
@@ -334,19 +329,6 @@ export function ArrowIcon() {
         strokeLinecap="round"
         strokeLinejoin="round"
         d="M3 8h9.5M8.5 4l4 4-4 4"
-      />
-    </svg>
-  );
-}
-
-function DownloadIcon() {
-  return (
-    <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" className="h-3.5 w-3.5">
-      <path
-        strokeWidth={1.5}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"
       />
     </svg>
   );

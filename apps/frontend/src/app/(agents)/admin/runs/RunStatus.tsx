@@ -1,11 +1,11 @@
-import { Status, type StatusTone } from '../console';
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 
 const TONES: Record<string, StatusTone> = {
-  succeeded: 'good',
-  failed: 'bad',
-  running: 'active',
-  queued: 'off',
-  cancelled: 'off',
+  succeeded: 'success',
+  failed: 'error',
+  running: 'info',
+  queued: 'neutral',
+  cancelled: 'neutral',
 };
 
 /**
@@ -14,8 +14,8 @@ const TONES: Record<string, StatusTone> = {
  */
 export function RunStatus({ state }: { state: string }) {
   return (
-    <Status tone={TONES[state] ?? 'off'}>
+    <StatusText tone={TONES[state] ?? 'neutral'}>
       <span className="capitalize">{state}</span>
-    </Status>
+    </StatusText>
   );
 }

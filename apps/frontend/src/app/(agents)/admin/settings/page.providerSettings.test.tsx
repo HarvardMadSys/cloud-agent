@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getAgentAdminSettings } from '@/lib/api/adminSettings';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import AdminSettingsPage from './page';
+import { settingsRead } from './settingsRead';
 import { accountProviderSnapshot } from './settingsTestFixtures';
 import { followAddressBar } from '../searchParamsTestFixtures';
 
@@ -66,7 +67,7 @@ describe('settings search over provider settings', () => {
       accountProviderSnapshot({ 'accounts.sms_provider': 'tencent' }),
     );
     render(<AdminSettingsPage />);
-    await screen.findByRole('tab', { name: 'Accounts' });
+    await settingsRead();
 
     expect(searchResults('SMTP host')).toEqual(['Open SMTP host in Accounts']);
     expect(searchResults('Tencent SES sender')).toEqual([]);
@@ -86,7 +87,7 @@ describe('settings search over provider settings', () => {
   it('follows an unsaved provider choice and never opens a field it hides', async () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(accountProviderSnapshot());
     render(<AdminSettingsPage />);
-    await screen.findByRole('tab', { name: 'Accounts' });
+    await settingsRead();
     fireEvent.click(screen.getByRole('button', { name: 'Edit Account email settings' }));
     chooseOption(screen.getByRole('combobox', { name: 'Email provider' }), 'Tencent SES');
 

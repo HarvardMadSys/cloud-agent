@@ -15,6 +15,7 @@ import {
   type AgentTerminalApi,
   type OpenedTerminalStream,
 } from '@/lib/api/agents';
+import { PlusIcon, TerminalIcon, TrashIcon } from '@/components/ui/icons';
 
 // xterm paints to a canvas from a JS palette, which `dark:` classes cannot reach. Theme changes
 // swap the palette on the live terminal: a rebuild would drop the scrollback.
@@ -120,33 +121,11 @@ function terminalLabel(
   return t('terminal.label', { number });
 }
 
-function NewIcon() {
-  return (
-    <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 24 24">
-      <path d="M12 5v14M5 12h14" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-    </svg>
-  );
-}
-
 function SplitIcon() {
   return (
     <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 24 24">
       <rect x="3.5" y="4" width="17" height="16" rx="2" stroke="currentColor" strokeWidth="1.6" />
       <path d="M12 4v16" stroke="currentColor" strokeWidth="1.6" />
-    </svg>
-  );
-}
-
-function KillIcon() {
-  return (
-    <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 24 24">
-      <path
-        d="M5 7h14M9 7V4h6v3m2 0-.7 13H7.7L7 7m3 4v5m4-5v5"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.6"
-      />
     </svg>
   );
 }
@@ -479,24 +458,7 @@ export function TerminalPane({
     >
       <header className="flex min-h-11 shrink-0 items-center gap-1 border-b border-gray-200 dark:border-white/10 px-2.5">
         <span aria-hidden="true" className="ml-0.5 text-gray-500 dark:text-gray-400">
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24">
-            <rect
-              x="3.5"
-              y="4"
-              width="17"
-              height="16"
-              rx="2"
-              stroke="currentColor"
-              strokeWidth="1.6"
-            />
-            <path
-              d="m7 9 3 3-3 3m5 0h4"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="1.6"
-            />
-          </svg>
+          <TerminalIcon />
         </span>
         <div
           ref={tabListRef}
@@ -562,7 +524,7 @@ export function TerminalPane({
             disabled={!canCreate || busy}
             className="rounded-md p-1.5 text-gray-500 transition-colors dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 disabled:cursor-not-allowed disabled:opacity-35"
           >
-            <NewIcon />
+            <PlusIcon />
           </button>
           <button
             type="button"
@@ -582,7 +544,7 @@ export function TerminalPane({
             disabled={busy}
             className="rounded-md p-1.5 text-gray-500 transition-colors dark:text-gray-400 hover:bg-red-50 dark:hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-35"
           >
-            <KillIcon />
+            <TrashIcon />
           </button>
         </div>
       </header>

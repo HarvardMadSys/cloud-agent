@@ -10,10 +10,12 @@
 // team.
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import Link from 'next/link';
 import { Fragment, type MouseEvent, type ReactNode } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { WarningIcon } from '@/components/ui/icons';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
 import { useOpenedAfterMount } from '@/lib/useOpenedAfterMount';
 import type { Locale } from '@/lib/i18n/locales';
@@ -29,14 +31,7 @@ import {
   PINNED_GROUND,
 } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
-import {
-  EMPTY_VALUE,
-  FINE_PRINT,
-  Status,
-  type StatusTone,
-  HEAD_STATE,
-  HEAD_STATES,
-} from '../console';
+import { EMPTY_VALUE, FINE_PRINT, HEAD_STATE, HEAD_STATES } from '../console';
 import { dateTime, Time } from '../shared';
 import type { Density } from './density';
 import { accountLabel, accountName, signInLabel } from './naming';
@@ -66,15 +61,15 @@ const TEAM_ROLES: Partial<Record<AccountTeam['role'], TranslationKey>> = {
  * normal state and has no dot; waiting is the one that asks for something.
  */
 const ACCESS_TONES: Partial<Record<string, StatusTone>> = {
-  pending: 'active',
-  rejected: 'bad',
-  revoked: 'bad',
-  not_applied: 'off',
+  pending: 'info',
+  rejected: 'error',
+  revoked: 'error',
+  not_applied: 'neutral',
 };
 /** The account's own state; active is the normal one and has no dot. */
 const STATE_TONES: Partial<Record<string, StatusTone>> = {
   suspended: 'warning',
-  deleted: 'off',
+  deleted: 'neutral',
 };
 /**
  * The interactive parts of a row, whose clicks are their own and not the
@@ -181,7 +176,7 @@ function AccessState({ account }: { account: AccountEntry }) {
 
 /** A state in words: with a dot when it has a tone, plain when it is the normal one. */
 function State({ tone, label }: { tone: StatusTone | undefined; label: string }) {
-  if (tone) return <Status tone={tone}>{label}</Status>;
+  if (tone) return <StatusText tone={tone}>{label}</StatusText>;
   return <span className="text-foreground">{label}</span>;
 }
 
@@ -191,13 +186,7 @@ function Unverified({ compact }: { compact: boolean }) {
   if (!compact) return <span className="shrink-0 text-status-warning">{label}</span>;
   return (
     <span className="inline-flex shrink-0 text-status-warning" title={label}>
-      <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5">
-        <path
-          fillRule="evenodd"
-          d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 6a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 6zm0 9a1 1 0 100-2 1 1 0 000 2z"
-          clipRule="evenodd"
-        />
-      </svg>
+      <WarningIcon size={14} />
       <span className="sr-only">{label}</span>
     </span>
   );

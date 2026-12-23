@@ -4,6 +4,7 @@
 // signed-out visitor to sign in and drop the link's fragment. The token moves from the address bar
 // into tab storage first, and is only claimed when they choose to.
 
+import { Badge } from '@/components/ui/Badge';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useDocumentTitle } from '@/components/DocumentTitle';
@@ -153,10 +154,9 @@ export function JoinTeamView() {
         </div>
         {request.state === 'pending' ? (
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-status-warning/10 px-2.5 py-1 font-medium text-status-warning">
-              <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+            <Badge dot tone="warning">
               {t('teams.join.pendingBadge')}
-            </span>
+            </Badge>
             <span className="text-muted">
               {t('teams.join.expires', { expires: formatTeamTime(locale, request.expires_at) })}
             </span>

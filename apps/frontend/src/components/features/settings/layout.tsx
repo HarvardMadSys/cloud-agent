@@ -1,5 +1,6 @@
 'use client';
 
+import { Badge } from '@/components/ui/Badge';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { Section } from '@/components/ui/Section';
 
@@ -116,7 +117,7 @@ export function SettingsRow({
               <span id={titleId} className={`min-w-0 break-words text-foreground ${titleClass}`}>
                 {title}
               </span>
-              {badge ? <SettingsBadge>{badge}</SettingsBadge> : null}
+              {badge ? <Badge>{badge}</Badge> : null}
             </div>
           ) : null}
           {description ? (
@@ -130,7 +131,7 @@ export function SettingsRow({
         </div>
         {children ? (
           <div
-            className={`flex min-w-0 items-center gap-x-2.5 gap-y-1.5 ${fill ? 'grow' : 'flex-wrap'}`}
+            className={`flex min-w-0 items-center gap-x-2.5 gap-y-1.5 text-[13px] leading-5 ${fill ? 'grow' : 'flex-wrap'}`}
           >
             {children}
           </div>
@@ -151,53 +152,5 @@ export function SettingsLoading({ children }: { children: React.ReactNode }) {
     <SettingsGroup>
       <SettingsRow description={<span role="status">{children}</span>} />
     </SettingsGroup>
-  );
-}
-
-export function SettingsBadge({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="inline-flex h-[1.125rem] items-center rounded-[5px] bg-surface-hover px-1.5 text-xs font-medium text-foreground/80">
-      {children}
-    </span>
-  );
-}
-
-export type StatusTone = 'success' | 'warning' | 'error' | 'neutral';
-
-const DOT: Record<StatusTone, string> = {
-  success: 'bg-status-success',
-  warning: 'bg-status-warning',
-  error: 'bg-status-error',
-  neutral: 'bg-border-strong',
-};
-
-const STATUS_TEXT: Record<StatusTone, string> = {
-  success: 'text-foreground/80',
-  warning: 'text-status-warning',
-  error: 'text-status-error',
-  neutral: 'text-foreground/80',
-};
-
-/** A state in words, with a dot that repeats it in colour. */
-export function StatusText({
-  tone = 'neutral',
-  dot = true,
-  children,
-  className = '',
-}: {
-  tone?: StatusTone;
-  dot?: boolean;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 text-[13px] leading-5 ${STATUS_TEXT[tone]} ${className}`}
-    >
-      {dot ? (
-        <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[tone]}`} />
-      ) : null}
-      {children}
-    </span>
   );
 }

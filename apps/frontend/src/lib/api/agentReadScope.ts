@@ -39,6 +39,15 @@ export interface AgentReadScope {
    * count as complete only beside the row read before them.
    */
   takeEvents: (row: AgentJobApi, after: number) => Promise<AgentThreadEventsPage> | undefined;
+  /**
+   * The first page of a conversation's events, asked for beside its turn's row and not after it. It
+   * may lack the last events of a turn whose row says that it ended. Undefined when it could not be
+   * read, and when `prefetch` is reading that page already.
+   */
+  readEventsEarly: (
+    jobId: string,
+    signal: AbortSignal,
+  ) => Promise<AgentThreadEventsPage | undefined> | undefined;
   invalidate: (jobId?: string) => void;
 }
 
@@ -228,6 +237,10 @@ export function createAgentReadScope({
       events = null;
       return read;
     },
+    readEventsEarly: (jobId, signal) =>
+      events?.row.id === jobId
+        ? undefined
+        : listAgentThreadEvents(jobId, 0, signal).catch(() => undefined),
     invalidate: (jobId) => {
       // Not `shownTasks`: a page that shows one reads the task again behind it.
       if (jobId === undefined || events?.row.id === jobId) events = null;

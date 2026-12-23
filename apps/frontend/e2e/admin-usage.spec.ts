@@ -14,7 +14,7 @@ const users = (page: Page) => page.getByRole('region', { name: 'Users' });
 const under = (page: Page, label: string) =>
   page
     .locator('dt', { hasText: new RegExp(`^${label}$`) })
-    .locator('xpath=following-sibling::dd[1]/span[2]');
+    .locator('xpath=following-sibling::dd[2]');
 
 const ranked = (ranking: Locator) => ranking.locator('tbody tr');
 

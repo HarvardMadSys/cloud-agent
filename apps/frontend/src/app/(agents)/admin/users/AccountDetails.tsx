@@ -5,6 +5,7 @@
 // HybridInference's user detail.
 import Link from 'next/link';
 import { useId, useState } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import {
@@ -17,7 +18,7 @@ import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { Section } from '@/components/ui/Section';
-import { FORM_ACTIONS, FORM_STACK, STACK_LABEL, Notice } from '../console';
+import { FORM_ACTIONS, Notice } from '../console';
 import { dateTime, timeTitle } from '../shared';
 import { TypedConfirmation } from '../TypedConfirmation';
 import { FLAT_CONFIRMATION } from './detail';
@@ -86,10 +87,7 @@ export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSa
   }
   return (
     <Section id={`${id}-notes`} title={t('adminAccounts.heading.notes')}>
-      <div className={FORM_STACK}>
-        <label className={STACK_LABEL} htmlFor="admin-note">
-          {t('adminAccounts.notes.note')}
-        </label>
+      <FormField layout="divided" label={t('adminAccounts.notes.note')}>
         <textarea
           id="admin-note"
           className="ui-input w-full"
@@ -98,11 +96,8 @@ export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSa
           value={note}
           onChange={(e) => setNote(e.target.value)}
         />
-      </div>
-      <div className={FORM_STACK}>
-        <label className={STACK_LABEL} htmlFor="suspension-message">
-          {t('adminAccounts.notes.message')}
-        </label>
+      </FormField>
+      <FormField layout="divided" label={t('adminAccounts.notes.message')}>
         <textarea
           id="suspension-message"
           className="ui-input w-full"
@@ -111,7 +106,7 @@ export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSa
           value={message}
           onChange={(e) => setMessage(e.target.value)}
         />
-      </div>
+      </FormField>
       {error && <Notice error>{error}</Notice>}
       <div className={FORM_ACTIONS}>
         <button

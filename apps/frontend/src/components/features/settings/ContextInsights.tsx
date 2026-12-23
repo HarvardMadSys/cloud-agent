@@ -23,7 +23,8 @@ import { ContextActivityHeatmap, HeatmapFrame } from './ContextActivityHeatmap';
 import { Bar, ContextCompositionChart } from './ContextCompositionChart';
 import { ContextInsightsFilterBar, ContextProjectGroups } from './ContextInsightsFilters';
 import { NO_FILTERS, hasFilters, recordedSlices } from './contextInsightsPresent';
-import { SettingsBadge, SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { Badge } from '@/components/ui/Badge';
 import { CompositionOutline } from './UsageOutlines';
 import {
   FOOTNOTE,
@@ -31,11 +32,10 @@ import {
   LoadError,
   MORE_ROW,
   RangeNote,
-  StatStrip,
-  Tile,
   errorKey,
   useFocusAdded,
 } from './UsageParts';
+import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { cachedShare, compactCount, formatShare, relativeTime } from './usagePresent';
 import '@/lib/i18n/dictionaries/contextParity';
 import '@/lib/i18n/dictionaries/contextRequest';
@@ -291,26 +291,26 @@ function InsightsTiles({ page, loading }: { page: ContextInsightsPage | null; lo
     subagents = t('contextInsights.requestsSubagent', { count: count(summary.subagent_requests) });
   }
   return (
-    <StatStrip busy={loading}>
-      <Tile
+    <StatStrip framed busy={loading}>
+      <Stat
         label={t('contextInsights.conversations')}
         value={count(summary?.conversations)}
-        detail={observed}
+        note={observed}
       />
-      <Tile
+      <Stat
         label={t('contextInsights.requests')}
         value={count(summary?.main_requests)}
-        detail={subagents}
+        note={subagents}
       />
-      <Tile
+      <Stat
         label={t('contextInsights.compactions')}
         value={count(summary?.compactions)}
-        detail={t('contextInsights.compactionsDetail')}
+        note={t('contextInsights.compactionsDetail')}
       />
-      <Tile
+      <Stat
         label={t('contextInsights.peak')}
         value={compactCount(summary?.peak_prompt_tokens)}
-        detail={t('contextInsights.peakDetail')}
+        note={t('contextInsights.peakDetail')}
       />
     </StatStrip>
   );
@@ -377,7 +377,7 @@ function ConversationRow({
           >
             {title}
           </Link>
-          {row.archived ? <SettingsBadge>{t('settings.usage.archived')}</SettingsBadge> : null}
+          {row.archived ? <Badge>{t('settings.usage.archived')}</Badge> : null}
         </div>
         <p className="mt-0.5 truncate text-[13px] text-secondary">
           {[row.repo, row.runtimes.join(', '), row.models.join(', ')].filter(Boolean).join(' · ')}
@@ -427,15 +427,15 @@ function ConversationRow({
           </p>
         ) : null}
       </div>
-      <Stat
+      <RowFigure
         label={t('contextInsights.col.compactions')}
         value={observed ? row.compactions.toLocaleString(locale) : '—'}
       />
-      <Stat
+      <RowFigure
         label={t('contextInsights.col.requests')}
         value={observed ? row.main_requests.toLocaleString(locale) : '—'}
       />
-      <Stat
+      <RowFigure
         label={t('contextInsights.col.cache')}
         value={formatShare(usage ? cachedShare(usage) : null)}
       />
@@ -489,7 +489,7 @@ function ColumnHeads() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function RowFigure({ label, value }: { label: string; value: string }) {
   return (
     <p className="flex items-baseline justify-between gap-2 text-[13px] lg:block lg:text-right">
       <span className="text-secondary lg:hidden">{label}</span>
