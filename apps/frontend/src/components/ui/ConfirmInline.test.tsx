@@ -56,6 +56,15 @@ describe('a question asked in place', () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    'leaves an Escape that drops an input method’s word alone (%o)',
+    (composing) => {
+      open();
+      fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape', ...composing });
+      expect(onCancel).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     ['its button', () => fireEvent.click(screen.getByRole('button', { name: 'Keep it' }))],
     ['Escape', () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' })],

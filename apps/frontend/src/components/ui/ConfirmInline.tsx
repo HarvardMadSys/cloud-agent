@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 
 // Compact with a mouse, a full target under a finger.
 const BUTTON = 'ui-button-held min-h-8 [@media(pointer:coarse)]:min-h-11';
@@ -67,7 +68,7 @@ export function ConfirmInline({
       aria-labelledby={`${id}-title`}
       aria-describedby={children ? `${id}-body` : undefined}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+        if (event.key !== 'Escape' || isComposingText(event.nativeEvent)) return;
         event.stopPropagation();
         if (!busy) onCancel();
       }}

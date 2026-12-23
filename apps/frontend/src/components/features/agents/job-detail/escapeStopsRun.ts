@@ -1,3 +1,5 @@
+import { isComposingText } from '@/lib/keyboardShortcuts';
+
 /**
  * Marks the conversation's message box, where Escape stops the running turn while the box is
  * empty.
@@ -19,7 +21,6 @@ export function isEmptyMessageBoxEscape(event: KeyboardEvent): boolean {
     target instanceof HTMLTextAreaElement &&
     target.hasAttribute(ESCAPE_STOPS_RUN_ATTRIBUTE) &&
     target.value === '' &&
-    !event.isComposing &&
-    event.keyCode !== 229
+    !isComposingText(event)
   );
 }

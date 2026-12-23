@@ -159,6 +159,16 @@ it('keeps the draft on Escape in the preview, and claims the key', async () => {
   expect(draft()).toHaveFocus();
 });
 
+it('keeps its questions on an Escape that is an input method’s, and drops them on the next', async () => {
+  render(<Composer onApply={vi.fn()} />);
+  await ask();
+  const answer = screen.getByRole('textbox', { name: 'Who will use it?' });
+  fireEvent.keyDown(answer, { key: 'Escape', keyCode: 229 });
+  expect(answer).toBeInTheDocument();
+  fireEvent.keyDown(answer, { key: 'Escape' });
+  expect(answer).not.toBeInTheDocument();
+});
+
 it('Revert puts the owner’s draft back, and is offered only until the improved prompt is edited', async () => {
   const onApply = vi.fn();
   const focusDraft = vi.fn(() => draft().focus());

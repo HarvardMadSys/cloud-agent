@@ -9,6 +9,7 @@ import type { ModelStatus } from '@/lib/api/modelConnections';
 import { isModelId, withModel } from './modelConnectionChanges';
 import { ModelSuggestions } from './ModelSuggestions';
 import type { Suggestions } from './useModelSuggestions';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 
 const inputClass = 'ui-input w-full min-w-0 font-mono';
 
@@ -104,7 +105,7 @@ export function ModelIdsField({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+    if (event.key === 'Enter' && !isComposingText(event.nativeEvent)) {
       // Enter keeps the ID; the form is saved with its own button.
       event.preventDefault();
       add();
