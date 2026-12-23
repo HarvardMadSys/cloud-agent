@@ -383,12 +383,9 @@ def protected_policy(
 
 def policy_from_environment() -> EgressPolicy:
     """The deployment's MCP egress policy, from its two switches (default off) and protected blocks."""
-    from cloud_agent.settings import setting_env
-
-    def on(name: str) -> bool:
-        return (setting_env(name) or "").lower() in ("1", "true", "yes")
+    from cloud_agent.settings import boolean_setting
 
     return protected_policy(
-        allow_private=on("AGENT_MCP_ALLOW_PRIVATE_TARGETS"),
-        allow_plain_http=on("AGENT_MCP_ALLOW_PLAIN_HTTP"),
+        allow_private=boolean_setting("mcp_allow_private_targets"),
+        allow_plain_http=boolean_setting("mcp_allow_plain_http"),
     )

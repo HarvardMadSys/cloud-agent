@@ -23,7 +23,7 @@ from cloud_agent.api.client_address import EDGE, forwarded_address, is_local
 from cloud_agent.api.errors import AgentConfigurationError, error_detail, typed_error
 from cloud_agent.domain.admin_tokens import SHARED_ADMIN_TOKEN_ACTOR
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.settings import number_setting, setting_env
+from cloud_agent.settings import boolean_setting, number_setting
 from cloud_agent.source_control.source_control_runtime import (
     GitHubAppState,
     LoadStatus,
@@ -243,10 +243,6 @@ AGENT_TOKEN_PREFIX = "ajt."
 
 ENV_ADMIN_TOKEN = "ADMIN_TOKEN"
 
-#: Off by default: ``X-Forwarded-For`` is the caller's input except for the entry a
-#: trusted proxy wrote into it.
-ENV_TRUST_PROXY_HEADERS = "AGENT_TRUST_PROXY_HEADERS"
-
 
 def looks_like_agent_token(api_key: str | None) -> bool:
     """Whether a credential has a worker token's shape; not a validation."""
@@ -420,7 +416,7 @@ async def require_local_admission(request: Request, user_id: str) -> None:
 
 def _believes_forwarded(peer: str) -> bool:
     """Whether to believe ``X-Forwarded-For`` from ``peer``: the shipped edge, or any if told to."""
-    if (setting_env(ENV_TRUST_PROXY_HEADERS) or "").strip().lower() in ("1", "true", "yes"):
+    if boolean_setting("trust_proxy_headers"):
         return True
     address = forwarded_address(peer)
     return address is not None and is_local(address) and EDGE.include(address)

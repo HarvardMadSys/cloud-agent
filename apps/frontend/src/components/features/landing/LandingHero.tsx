@@ -63,7 +63,7 @@ export function LandingHero({
         <Operator />
         <h1
           id="landing-title"
-          className="break-keep text-[clamp(38px,6.4vw,68px)] font-semibold leading-[1.04] tracking-[-0.04em] text-foreground"
+          className="break-keep font-title text-[clamp(42px,7vw,76px)] font-semibold leading-[1.03] tracking-[-0.022em] text-foreground"
         >
           {t('landing.titleLead')}
           <span className="inline-block">{t('landing.titleTail')}</span>

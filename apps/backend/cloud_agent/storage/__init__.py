@@ -49,15 +49,23 @@ change applies to the next claim.
 A foreign key counts: inserting a row that references a conversation or a job,
 or pointing a row's reference at another one, share-locks it. So a transcript
 message is written after its conversation is locked, and a chat's first
-reservation takes its conversation before its turn. Writing a row again in the
-transaction that already wrote it checks every foreign key of the row again,
-changed or not: a claim restoring a cold group writes the group twice, and so
-key-share-locks the group's origin conversation after the group. A writer that
-holds that conversation while it waits for the group takes it ``FOR NO KEY
-UPDATE``, which such a check does not wait for. Rows that only ever change
+reservation takes its conversation before its turn. Rows that only ever change
 under their conversation's lock, such as its waiting messages, are ordered by
 that lock. A lock taken with ``SKIP LOCKED`` or
 ``NOWAIT`` never waits, so it may come out of order; the locks after it may not.
+
+Writing a row again in the transaction that already wrote it checks every
+foreign key of the row again, changed or not, and key-share-locks what it
+names. A claim restoring a cold group, a heartbeat and a Fork each write a
+membership or a group twice. That locks, after the membership or the group and
+so against the order, its conversation, the one it was forked from, their turns
+it names and its Fork operation. So every lock on a conversation, a turn or a
+Fork operation is taken ``FOR NO KEY UPDATE``: two such locks exclude each
+other, and a foreign-key check waits for neither. ``FOR UPDATE``, which a check
+does wait for, is for the erasure of an account, which deletes the rows, and
+for a queued turn, which no membership names yet. An attempt may be locked
+``FOR UPDATE``: nothing writes the membership or the group of a running turn
+twice without holding its attempt.
 
 A trigger counts too. The admin inventory marks a changed group or host in
 ``agent_admin_sandbox_changes`` right after that row: a membership write's

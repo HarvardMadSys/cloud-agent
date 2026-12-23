@@ -90,7 +90,8 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn)
             # The attempt, then the conversation, then the turn: a first reservation's foreign
-            # keys share-lock the conversation, and a cancel holds it while waiting for the turn.
+            # keys share-lock the conversation, and an account's erasure holds it while it
+            # deletes the turn.
             await conn.execute("SELECT id FROM agent_attempts WHERE id = $1 FOR SHARE", attempt_id)
             await conn.execute(
                 "SELECT id FROM agent_threads WHERE id = $1 FOR KEY SHARE", thread_id
@@ -375,13 +376,13 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             if locked_attempt is None:
                 return None
             locked_thread = await conn.fetchrow(
-                "SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE",
+                "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE",
                 thread_id,
             )
             if locked_thread is None:
                 return None
             locked_job = await conn.fetchval(
-                "SELECT id FROM agent_jobs WHERE id = $1 AND thread_id = $2 FOR UPDATE",
+                "SELECT id FROM agent_jobs WHERE id = $1 AND thread_id = $2 FOR NO KEY UPDATE",
                 job_id,
                 thread_id,
             )
@@ -531,7 +532,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 # Then the conversation: failing the queued turns after the membership would
                 # cross a deletion, which holds those turns while it waits for the membership.
                 await conn.execute(
-                    "SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE", thread_id
+                    "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id
                 )
             else:
                 if not await lock_running_attempt(

@@ -1388,3 +1388,41 @@ async def test_scale_down_keeps_the_servers_that_take_chats(
     await autoscaler(repository, pool).reconcile()
 
     assert [queued["allocation_id"] for queued in repository.scale_downs] == released
+
+
+@pytest.mark.parametrize(("fenced", "released"), [(False, ["broken"]), (True, [])])
+@pytest.mark.parametrize("cause", ["awaiting_host_apply", "just_recovered"])
+@pytest.mark.asyncio
+async def test_scale_down_keeps_a_server_that_may_soon_take_chats(
+    cause: str, fenced: bool, released: list[str]
+) -> None:
+    """The newer server is healthy; only its slot limit is not confirmed at this pass."""
+    waiting = {
+        "outcome": "awaiting_host_apply",
+        "blocker_code": None,
+        "slots_desired": 6,
+        "slots_total": 4,
+    }
+    repository = Repository(
+        configured_policy=policy(min_hosts=1, max_hosts=4, scale_down_enabled=True),
+        configured_runtime=runtime(
+            idle_since=NOW - timedelta(hours=1),
+            slot_status=[unready("broken", minutes=60), unready("healthy", minutes=1)],
+        ),
+        members=[
+            member("broken", created_at=NOW - timedelta(days=2)),
+            member("healthy", created_at=NOW - timedelta(days=1)),
+        ],
+        slot_results={"healthy": waiting} if cause == "awaiting_host_apply" else None,
+    )
+    pool = HostPool(
+        hosts=[
+            host("broken", launch_error="sandbox launch failed", drain_fence_active=fenced),
+            host("healthy"),
+        ]
+    )
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert slot(repository, "healthy")["readiness"] == "settling"
+    assert [queued["allocation_id"] for queued in repository.scale_downs] == released

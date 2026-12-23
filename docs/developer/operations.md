@@ -2044,6 +2044,11 @@ server's **Activity** tab shows:
 - an operation whose outcome is `unknown`, such as an acquisition whose create
   request timed out: retry it or, for an acquisition, adopt the experiment it
   created;
+- on a server that was never created, a `discard` that has not succeeded: it
+  frees what the acquisition had set aside, such as a public IP. It normally
+  ends within seconds. Retry one that stopped. If it keeps waiting or stops
+  again, for example because the provider no longer answers, use **Force
+  removal**;
 - on a server that never recorded its provider resource, an operation suggesting
   the provider has one: release the server, after checking the provider for a
   resource the request created.
@@ -2078,6 +2083,13 @@ cancelled, a stopped sandbox its checkpoint covers continues on another server,
 and the sandboxes only the machine held are marked `lost`, failing their chats'
 queued messages with a reason. The records are then removed with the checks
 above, and the Audit log shows the statement as an entry of its own.
+
+For a server that was never created, **Force removal** is offered while its
+`discard` holds the records, whether that is waiting or has stopped. It cancels
+the `discard` and removes the records. A public IP or a lease may then stay
+allocated at the provider, and Cloud Agent keeps no record of it: check there
+and delete it yourself. On Chameleon such an IP carries the description
+`cloud-agent allocation <server ID>`.
 
 Force removal changes nothing while one of the server's hosts reported in the
 last 10 minutes, an operation is running, the server is moving to a replacement
@@ -2207,7 +2219,10 @@ every 10 minutes (`sandbox_initial_archive_deferred_retry`). Until it is
 uploaded, that directory holds the only copy of the pre-prompt workspace, so keep
 it on persistent disk and let it drain before removing a host. When it is full
 (8 GiB) or unwritable, the capture uploads before the prompt instead
-(`sandbox_initial_archive_handoff_unavailable`).
+(`sandbox_initial_archive_handoff_unavailable`). A bundle that is still waiting
+when its sandbox is deleted, or restored here under a newer generation, is
+dropped (`sandbox_initial_archive_dropped`): the control plane signs uploads only
+for a sandbox the host holds.
 
 A stop the Sandbox Manager did not perform cleanly (a host crash or reboot, a
 Sandbox Manager that exited, a `docker stop` behind its back) has no final
@@ -2337,6 +2352,17 @@ permissions, and each object is written once.
 
 - A checkpoint never fails a stop: it runs after the final archive, within the
   same deadline, and a failure logs `sandbox_checkpoint_failed`.
+- A Sandbox Manager that is killed during a clean stop leaves a record of the
+  checkpoint. The next one takes it (`sandbox_checkpoint_resumed`), unless the
+  container has started again, and gives up after two more managers were killed
+  during it. One killed in the instant before it writes the record leaves a stop
+  whose checkpoint covers nothing.
+- It takes such checkpoints in the background, one at a time. Each sandbox's chats
+  wait for its own and for those ahead of it, other background recoveries queue
+  behind them, and a final archive can wait for the one being taken.
+- At its start a Sandbox Manager removes the checkpoint images of its deployment
+  that no container uses (`sandbox_checkpoint_image_left`). An image that Docker
+  finishes for a killed manager after that is removed at the start after.
 - The Sandbox Manager reads the new layers from containerd's content store,
   mounted read-only at `AGENT_CONTAINERD_CONTENT_DIR` from
   `AGENT_HOST_CONTAINERD_CONTENT_DIR` (default
@@ -2352,8 +2378,23 @@ permissions, and each object is written once.
 - A receipt covers its group only while the group's start fence (`start_seq`) is
   still the one its stop ended. Every path that can start the container advances
   the fence first, and a stale request is refused with 409 and retried.
+- A workspace request (Files, Terminal, Git or an environment retry) advances the
+  fence only after the host's Sandbox Manager has answered its registration, so
+  opening a chat whose host is down leaves its checkpoint usable. If another
+  host has taken the group by then, the fence stays as it is and the request is
+  refused with 409. Listing terminals, attaching to one, typing into it and
+  resuming paused ones cannot start the container and leave the fence alone.
 - The checkpoint holds the writable layer (workspace, native session state and
   anything installed outside `/workspace`), not the credential tmpfs mounts.
+- A heartbeat that reports the container stopped, with a receipt that covers the
+  group, records the stop whatever is left of the idle window. While a turn runs
+  or an operation is open, the stop is not recorded; a later heartbeat records it
+  once that work has ended.
+- A heartbeat that reports the container running takes the group's checkpoint out
+  of use. A Fork request sent again can start the container without advancing the
+  fence. When a heartbeat reports the container running and repeats a receipt
+  recorded under the current fence, that checkpoint becomes `superseded` and
+  never covers the group again.
 
 #### Restoring a removed host's sandboxes
 
@@ -2403,6 +2444,11 @@ returns to `cold` and the turn to the queue without spending an attempt, and is
 not claimed again for 30 seconds, 5 minutes and 30 minutes after its first three
 failures; the fourth marks it lost and fails its queued turns.
 
+The Sandbox Manager gives the load 12 minutes, including its wait for a capture
+slot. The runner waits 15 minutes for the whole request, and counts a restore
+without an answer by then as failed. A Stop during a restore ends the turn when
+the Sandbox Manager answers.
+
 A turn that was running when its host disappeared is not covered and ends as
 LOST. A group created from a locally built image cannot move, so autoscaled hosts
 should pull the published image (`AGENT_SANDBOX_IMAGE_PULL=true`, see
@@ -2443,6 +2489,9 @@ stored like a checkpoint.
 - **Failed loads.** A snapshot whose object does not match its record (size,
   SHA-256 or archive checks) is deleted. Any other failure to fetch or load one
   logs `environment_snapshot_unavailable` and leaves it on offer.
+  The runner waits 15 minutes for a load, as for a restore. Without an answer
+  the turn goes back to the queue. From its third attempt on it fails instead,
+  whatever ended the attempts before.
 - **Retention.** A newer snapshot, or a change to the install script or a
   setup-time variable or Secret, supersedes older ones, which are deleted after
   24 hours. A snapshot is not offered after 25 days, and is deleted after 7 days

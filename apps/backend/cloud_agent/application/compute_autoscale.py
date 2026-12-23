@@ -534,6 +534,7 @@ class CloudLabAutoscaler:
         # attention stops the pool.
         reporting = _reporting(slot_status)
         ready = _with_readiness(slot_status, readiness.READY) & _staying(members)
+        unsized = _with_readiness(slot_status, readiness.UNSIZED)
         active = {
             str(member["allocation_id"]): member
             for member in members
@@ -548,8 +549,11 @@ class CloudLabAutoscaler:
             and not bool(host.get("drain_fence_active"))
             and int(host.get("slots_used") or 0) == 0
             and int(host.get("retained_groups") or 0) == 0
-            # One that takes chats goes only while enough others do.
-            and (str(host["allocation_id"]) not in ready or len(ready) > minimum)
+            # One that takes chats, or may soon, goes only while enough others take them.
+            and (
+                str(host["allocation_id"]) in unsized
+                or len(ready - {str(host["allocation_id"])}) >= minimum
+            )
         ]
         if not candidates:
             return None
@@ -558,6 +562,7 @@ class CloudLabAutoscaler:
         return max(
             candidates,
             key=lambda host: (
+                str(host["allocation_id"]) in unsized,
                 str(host["allocation_id"]) not in ready,
                 _moment(active[str(host["allocation_id"])].get("created_at"))
                 or datetime.min.replace(tzinfo=UTC),

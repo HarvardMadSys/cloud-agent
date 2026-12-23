@@ -44,6 +44,7 @@ from cloud_agent_shared.operation_profiling import (
     MODE_ENVIRONMENT,
     profile_mode,
 )
+from cloud_agent_shared.storable_fields import BIGINT_MAX
 
 logger = get_logger(__name__)
 
@@ -267,9 +268,10 @@ def _as_int(value: Any) -> int:
     if isinstance(value, bool) or value is None:
         return -1
     try:
-        return int(value)
-    except (TypeError, ValueError):
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
         return -1
+    return number if 0 <= number <= BIGINT_MAX else -1
 
 
 def _as_operations(value: Any) -> list[str]:

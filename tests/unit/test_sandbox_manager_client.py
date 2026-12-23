@@ -16,6 +16,10 @@ from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerError,
     sandbox_manager_from_env,
 )
+from cloud_agent_host.session_lifecycle import (
+    ARCHIVE_OPERATION_TIMEOUT_S,
+    LOADING_ACQUIRE_TIMEOUT_S,
+)
 
 
 def _spec() -> ChatSandboxSpec:
@@ -139,6 +143,67 @@ _ORDINARY_REQUESTS = [
         id="ssh-access",
     ),
 ]
+
+
+def _refused_acquire(
+    failure: httpx.TransportError, **loads: Any
+) -> tuple[dict[str, float], SandboxManagerError]:
+    """The timeouts of an acquire that ends in ``failure``, and what its caller gets."""
+    seen: list[dict[str, float]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"])
+        raise failure
+
+    client = _client(handler)
+    try:
+        with pytest.raises(SandboxManagerError) as raised:
+            client.acquire_shared(
+                _spec(),
+                thread_id="athr_origin",
+                activation_generation=1,
+                owner="attempt:1",
+                has_settled_context=False,
+                members=[],
+                **loads,
+            )
+    finally:
+        client.close()
+    [timeouts] = seen
+    return timeouts, raised.value
+
+
+@pytest.mark.parametrize(
+    ("loads", "waited"),
+    [
+        ({}, 5.0),
+        ({"restore": {"checkpoint_id": "c" * 32}}, LOADING_ACQUIRE_TIMEOUT_S),
+        ({"environment_snapshot": {"snapshot_id": "s" * 32}}, LOADING_ACQUIRE_TIMEOUT_S),
+    ],
+)
+def test_an_acquire_that_loads_an_archive_outwaits_the_hosts_own_deadline(loads, waited):
+    timeouts, raised = _refused_acquire(httpx.ReadTimeout("timed out"), **loads)
+
+    assert (timeouts["read"], raised.timed_out) == (waited, True)
+    assert LOADING_ACQUIRE_TIMEOUT_S > ARCHIVE_OPERATION_TIMEOUT_S
+
+
+@pytest.mark.parametrize(
+    ("failure", "carried_out"),
+    [
+        (httpx.ReadTimeout("timed out"), True),
+        (httpx.WriteTimeout("timed out"), True),
+        (httpx.ConnectTimeout("timed out"), False),
+        (httpx.PoolTimeout("timed out"), False),
+        (httpx.ConnectError("refused"), False),
+    ],
+)
+def test_only_a_request_that_was_sent_may_have_been_carried_out(failure, carried_out):
+    timeouts, raised = _refused_acquire(failure, restore={"checkpoint_id": "c" * 32})
+
+    assert (raised.status_code, raised.timed_out) == (503, carried_out)
+    # A sandbox manager that is not there is not waited for as long as its answer.
+    assert timeouts["connect"] == timeouts["pool"] == 10.0
 
 
 def test_initial_archive_sends_the_exact_sandbox_identity_with_a_long_timeout():

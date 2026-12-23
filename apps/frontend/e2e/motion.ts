@@ -44,7 +44,9 @@ export async function settled(locator: Locator): Promise<void> {
 
 /**
  * Plays the page's animations at `rate` times their speed. A busy machine draws only a few frames
- * of a short movement, so a test that reads the way between two places slows it down.
+ * of a short movement, so a test that reads the way between two places slows it down. Wait for
+ * `settled` first: Chromium can put the start of an animation under way far into the future, and
+ * then it never ends.
  */
 export async function playbackRate(page: Page, rate: number): Promise<void> {
   const session = await page.context().newCDPSession(page);

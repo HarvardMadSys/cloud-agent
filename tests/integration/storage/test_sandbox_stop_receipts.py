@@ -16,6 +16,7 @@ from tests.support import sandbox_restores as restores
 from tests.support.admin_sandboxes import seed
 from tests.support.follow_ups import append_follow_up
 from tests.support.host_heartbeats import reported
+from tests.support.session_forks import materialized
 
 from cloud_agent.api import hosts
 from cloud_agent.schemas.hosts import HostHeartbeatRequest
@@ -197,7 +198,9 @@ async def test_a_late_checkpoint_of_an_earlier_run_does_not_stop_the_next_one(
     """A file request starts the container again; a beat from before it arrives after."""
     job, group = await _idle_group(job_pool, job_store)
     earlier = restores.receipt(group, job)
-    await job_store.sandbox.fence_workspace_start(thread_id=job["thread_id"])
+    await job_store.sandbox.fence_workspace_start(
+        thread_id=job["thread_id"], host="runner-a", generation=1
+    )
 
     # Before the host has reported the new run, and after.
     for _ in range(2):
@@ -400,3 +403,51 @@ async def test_a_running_beat_retires_no_checkpoint_of_another_sandbox(
     await _beat(job_store, group, job, running=True, checkpoint=restores.receipt(group, job))
 
     assert await _checkpoint_states(job_pool) == {CHECKPOINT: "reported"}
+
+
+@pytest.mark.parametrize("carried", [False, True], ids=["left out", "carried"])
+async def test_a_stop_requested_of_a_running_container_keeps_no_older_restore_point(
+    job_pool, job_store: Storage, carried: bool
+):
+    """A Fork sent again starts the container; a stop is requested before the next beat.
+
+    The host's sandbox manager restarted during the first request, so the
+    group has the checkpoint of that run as its restore point. The host leaves
+    the receipt out of most beats, since the control plane holds it.
+    """
+    job, group = await restores.settled_stopped_group(job_pool, job_store)
+    fork = {"source_job_id": job["id"], "user_id": "user-1", "idempotency_key": "fork-again"}
+    first = await job_store.session_fork.prepare_session_fork(**fork)
+    assert first is not None
+    receipt = restores.receipt(group, job, start_seq=first["start_seq"])
+    await _beat(job_store, group, job, running=False, checkpoint=receipt)
+    assert (await _group(job_pool))["restore_checkpoint_id"] == CHECKPOINT
+    again = await job_store.session_fork.prepare_session_fork(**fork)
+    assert again is not None and again["start_seq"] is None
+    assert await job_store.session_fork.claim_session_fork_materialization(
+        operation_id=again["id"], coordinator_token="coordinator", lease_seconds=990
+    )
+    residencies = await job_store.session_fork.establish_session_fork_residencies(
+        operation_id=again["id"], coordinator_token="coordinator", ttl_seconds=120
+    )
+    await materialized(job_store, {**again, "residencies": residencies})
+    assert await job_store.session_fork.finalize_session_fork(operation_id=again["id"])
+    await _moving_out(job_pool)
+    assert (
+        await job_store.sandbox.request_move_out_stop(
+            sandbox_id=SANDBOX,
+            generation=group["generation"],
+            container_id="container-aa",
+            actor_id="host-move-out",
+        )
+        == "accepted"
+    )
+
+    repeated = receipt if carried else None
+    await _beat(job_store, group, job, running=True, checkpoint=repeated)
+    row = await _group(job_pool)
+    assert (row["state"], row["restore_checkpoint_id"]) == ("stopping", None)
+    await _beat(job_store, group, job, running=False, checkpoint=repeated)
+
+    row = await _group(job_pool)
+    assert (row["state"], row["restore_checkpoint_id"]) == ("stopped", None)

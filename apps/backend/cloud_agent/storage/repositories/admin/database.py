@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, override
@@ -100,7 +100,7 @@ def _typed_value(data_type: str, value: str) -> object:  # noqa: PLR0912 complex
             instant = datetime.fromisoformat(value.replace("Z", "+00:00"))
             if (instant.utcoffset() is not None) != (data_type == "timestamp with time zone"):
                 raise ValueError
-            return instant
+            return instant if instant.tzinfo is None else instant.astimezone(UTC)
         if data_type == "uuid":
             return UUID(value)
     except (ValueError, InvalidOperation, OverflowError):

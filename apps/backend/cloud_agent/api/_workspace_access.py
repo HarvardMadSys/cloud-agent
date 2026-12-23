@@ -13,7 +13,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerErr
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     hydrate_shared_sandbox_manager,
     sandbox_manager_for_host,
-    sandbox_manager_for_job,
 )
 
 if TYPE_CHECKING:
@@ -23,13 +22,12 @@ if TYPE_CHECKING:
     from fastapi import HTTPException
 
     from cloud_agent.domain.execution import JobRow
-    from cloud_agent.ports import HostPoolRepository, SandboxRepository
+    from cloud_agent.ports import SandboxRepository
     from cloud_agent.ports.sandbox import TerminalControlRoute
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 
 
 class _WorkspaceAccessStorage(Protocol):
-    host_pool: HostPoolRepository
     sandbox: SandboxRepository
 
 
@@ -56,18 +54,36 @@ def _workspace_host_removed() -> HTTPException:
     )
 
 
+def _workspace_moved() -> HTTPException:
+    return typed_error(
+        409,
+        "workspace_not_ready",
+        "This workspace has just moved to another server. Try again.",
+    )
+
+
 async def fence_workspace_start(store: _WorkspaceAccessStorage, job: JobRow) -> int | None:
     """Fence a request that may start the chat's stopped container.
 
     Counting the start before the request leaves stops the last checkpoint from covering a group
     whose files are about to change. A group only a checkpoint holds, or on a host that left the
-    pool, is refused. Returns the new ``start_seq``, which the request must hand the sandbox
-    manager: ``job`` was read before the fence, so its own is one behind.
+    pool, is refused. So is one another host took after ``job`` was read: the request is about to
+    go to the host ``job`` names, whose container is no longer the chat's. Returns the new
+    ``start_seq``, which the request must hand the sandbox manager: ``job`` was read before the
+    fence, so its own is one behind.
+
+    The restore point is gone from here on, and only a stop of the started container brings a new
+    one. So it is the last step before the request (:func:`_fenced_sandbox_manager`).
     """
     thread_id = job.get("thread_id")
-    if not thread_id:
+    sandbox = job.get("thread_sandbox")
+    if not thread_id or sandbox is None:
         return None
-    fenced = await store.sandbox.fence_workspace_start(thread_id=str(thread_id))
+    fenced = await store.sandbox.fence_workspace_start(
+        thread_id=str(thread_id),
+        host=str(sandbox["host"]),
+        generation=int(sandbox["generation"]),
+    )
     if fenced is None:
         return None
     state, start_seq = fenced
@@ -75,6 +91,8 @@ async def fence_workspace_start(store: _WorkspaceAccessStorage, job: JobRow) -> 
         raise _workspace_restoring()
     if state == "host_revoked":
         raise _workspace_host_removed()
+    if state == "moved":
+        raise _workspace_moved()
     return start_seq
 
 
@@ -89,17 +107,61 @@ def _workspace_id(job: Mapping[str, Any]) -> str:
     return str(thread_id)
 
 
+async def _registered_sandbox_manager(
+    store: _WorkspaceAccessStorage,
+    job: JobRow,
+) -> SandboxManagerClient | None:
+    """The owning sandbox manager, once it answered and knows the chat's group.
+
+    Counts no start, so it serves as it is every request that cannot start the container, such as
+    listing the terminals: a start counted for one would leave the run's checkpoint one behind the
+    group. A group only a checkpoint holds, or on a host that left the pool, is refused, and so is
+    one another host took after ``job`` was read: ``job`` is what the manager is told.
+    """
+    route = await store.sandbox.terminal_control_route(job_id=job["id"], user_id=job["user_id"])
+    if route is None:
+        return None
+    if route.group_state in _RESTORE_STATES:
+        raise _workspace_restoring()
+    if route.host_revoked:
+        # Hands on a group that a late checkpoint covers, and refuses either way.
+        await fence_workspace_start(store, job)
+        raise _workspace_host_removed()
+    sandbox = job.get("thread_sandbox")
+    if route.host is None or sandbox is None:
+        return None
+    if route.host["host"] != sandbox["host"]:
+        raise _workspace_moved()
+    manager = sandbox_manager_for_host(route.host)
+    try:
+        return await hydrate_shared_sandbox_manager(job, manager)
+    except SandboxManagerError as exc:
+        raise _sandbox_manager_http_error(exc) from exc
+
+
+async def _fenced_sandbox_manager(
+    store: _WorkspaceAccessStorage,
+    job: JobRow,
+    sandbox_manager: SandboxManagerClient,
+) -> SandboxManagerClient:
+    """``sandbox_manager`` for the next request, which may start the chat's container."""
+    return sandbox_manager.with_start_seq(await fence_workspace_start(store, job))
+
+
 async def _sandbox_manager_for_job(
     store: _WorkspaceAccessStorage,
     job: JobRow,
 ) -> SandboxManagerClient | None:
-    """Resolve the owning sandbox manager and restore shared aliases before use."""
-    start_seq = await fence_workspace_start(store, job)
-    sandbox_manager = await sandbox_manager_for_job(store.host_pool, job["id"])
-    try:
-        return await hydrate_shared_sandbox_manager(job, sandbox_manager, start_seq=start_seq)
-    except SandboxManagerError as exc:
-        raise _sandbox_manager_http_error(exc) from exc
+    """The owning sandbox manager, for a request that may start the chat's container.
+
+    The start is counted only after the manager answered the registration: a host that is down
+    starts nothing, and its chat must keep the restore point another host can take it from. The
+    group may be taken while the manager answers, so the fence compares the host again.
+    """
+    sandbox_manager = await _registered_sandbox_manager(store, job)
+    if sandbox_manager is None:
+        return None
+    return await _fenced_sandbox_manager(store, job, sandbox_manager)
 
 
 def _terminal_control_manager(route: TerminalControlRoute) -> SandboxManagerClient | None:

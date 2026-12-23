@@ -1205,8 +1205,15 @@ class ComputeRotation:
     # ---- the discard operation ------------------------------------------
 
     async def discard(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
-        """Release a replacement node that never took its Host over."""
-        if not allocation.get("release_committed_at"):
+        """Release a replacement node that never took its Host over.
+
+        Also ends any other acquisition given up before its provider made a resource,
+        to free what the provider set aside for it.
+        """
+        given_up = allocation.get("observed_state") == "absent" and not allocation.get(
+            "predecessor_id"
+        )
+        if not allocation.get("release_committed_at") and not given_up:
             committed = await self.repository.commit_candidate_release(
                 allocation_id=allocation["id"], **self.steps.fence(operation)
             )
@@ -1230,6 +1237,7 @@ class ComputeRotation:
         # The cancelled acquisition may hold the only record of the experiment.
         ref = await self.reconciler.release.provider_resource(allocation)
         if ref is None:
+            await self.reconciler.release.release_unacquired(operation, allocation)
             await self.repository.observe_allocation(
                 allocation_id=allocation["id"],
                 observation={
@@ -1240,7 +1248,7 @@ class ComputeRotation:
                 **self.steps.fence(operation),
             )
             await self.reconciler.release.released(
-                operation, NEVER_CREATED, "The replacement node was never created."
+                operation, NEVER_CREATED, "The provider never created this server."
             )
             return
         # It never ran its Host, so its node scope needs no review.

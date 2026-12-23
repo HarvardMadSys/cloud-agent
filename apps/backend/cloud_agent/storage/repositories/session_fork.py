@@ -258,7 +258,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 """
                 SELECT * FROM agent_session_forks
                 WHERE user_id = $1 AND idempotency_key = $2
-                FOR UPDATE
+                FOR NO KEY UPDATE
                 """,
                 user_id,
                 idempotency_key,
@@ -270,7 +270,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
             )
             owned_thread = await conn.fetchval(
                 "SELECT id FROM agent_threads "
-                "WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL FOR UPDATE",
+                "WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL FOR NO KEY UPDATE",
                 thread_id,
                 user_id,
             )
@@ -289,7 +289,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 raise ForkRefused("session_archived")
 
             source = await conn.fetchrow(
-                f"{JOB_SELECT} WHERE j.id = $1 AND j.user_id = $2 FOR UPDATE OF j",
+                f"{JOB_SELECT} WHERE j.id = $1 AND j.user_id = $2 FOR NO KEY UPDATE OF j",
                 source_job_id,
                 user_id,
             )
@@ -501,7 +501,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
             raise ValueError("session fork coordinator token is invalid")
         async with self._pool.acquire() as conn, conn.transaction():
             operation = await conn.fetchrow(
-                "SELECT * FROM agent_session_forks WHERE id = $1 FOR UPDATE",
+                "SELECT * FROM agent_session_forks WHERE id = $1 FOR NO KEY UPDATE",
                 operation_id,
             )
             if (
@@ -622,7 +622,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
         async with self._pool.acquire() as conn, conn.transaction():
             locked = await conn.fetchval(
                 "SELECT id FROM agent_session_forks "
-                "WHERE id = $1 AND state = 'preparing' FOR UPDATE",
+                "WHERE id = $1 AND state = 'preparing' FOR NO KEY UPDATE",
                 operation_id,
             )
             if locked is None:
@@ -658,7 +658,8 @@ class PostgresSessionForkRepository(SessionForkRepository):
         async with self._pool.acquire() as conn, conn.transaction():
             locked = await conn.fetchval(
                 "SELECT id FROM agent_session_forks "
-                "WHERE id = $1 AND state = 'preparing' AND coordinator_token = $2 FOR UPDATE",
+                "WHERE id = $1 AND state = 'preparing' AND coordinator_token = $2 "
+                "FOR NO KEY UPDATE",
                 operation_id,
                 coordinator_token,
             )
@@ -688,7 +689,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
     ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn, conn.transaction():
             operation = await conn.fetchrow(
-                "SELECT * FROM agent_session_forks WHERE id = $1 FOR UPDATE",
+                "SELECT * FROM agent_session_forks WHERE id = $1 FOR NO KEY UPDATE",
                 operation_id,
             )
             if operation is None or operation["state"] not in {"preparing", "materialized"}:
@@ -782,7 +783,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
         anchor_id: str | None = None
         async with self._pool.acquire() as conn, conn.transaction():
             operation = await conn.fetchrow(
-                "SELECT * FROM agent_session_forks WHERE id = $1 FOR UPDATE",
+                "SELECT * FROM agent_session_forks WHERE id = $1 FOR NO KEY UPDATE",
                 operation_id,
             )
             if operation is None:
@@ -799,7 +800,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                     await conn.execute(target_lock, operation["target_thread_id"])
                 thread = await conn.fetchrow(
                     "SELECT repo, title, setup_script, execution_profile "
-                    "FROM agent_threads WHERE id = $1 FOR UPDATE",
+                    "FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE",
                     operation["source_thread_id"],
                 )
                 if thread is None:
@@ -807,7 +808,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 if not target_first:
                     await conn.execute(target_lock, operation["target_thread_id"])
                 source = await conn.fetchrow(
-                    f"{JOB_SELECT} WHERE j.id = $1 FOR UPDATE OF j",
+                    f"{JOB_SELECT} WHERE j.id = $1 FOR NO KEY UPDATE OF j",
                     operation["source_job_id"],
                 )
                 # Then both members, in thread order, before either, as a heartbeat takes them.
@@ -1020,7 +1021,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
             operations = []
             for candidate in candidates:
                 operation = await conn.fetchrow(
-                    "SELECT * FROM agent_session_forks WHERE id = $1 FOR UPDATE SKIP LOCKED",
+                    "SELECT * FROM agent_session_forks WHERE id = $1 FOR NO KEY UPDATE SKIP LOCKED",
                     candidate["id"],
                 )
                 if operation is not None:
