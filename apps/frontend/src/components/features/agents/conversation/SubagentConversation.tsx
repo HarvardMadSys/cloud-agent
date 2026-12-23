@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
 import {
+  subagentDurationMs,
   subagentFinalMessage,
   subagentReturn,
   subagentStatus,
@@ -74,7 +75,7 @@ export function SubagentConversation({
 
   const title = activity.description ?? activityTitle(t, activity.title);
   const status = subagentStatus(agent);
-  const duration = formatDuration(agent.sourceEvent.durationMs);
+  const duration = formatDuration(subagentDurationMs(agent));
   const calls = events.filter((event) => event.kind === 'tool_use').length;
   const meta = [
     activity.agentType,
