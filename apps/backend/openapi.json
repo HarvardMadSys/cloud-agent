@@ -44004,6 +44004,7 @@
             "required": true,
             "schema": {
               "maxLength": 128,
+              "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
             }

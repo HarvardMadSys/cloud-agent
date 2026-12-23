@@ -831,7 +831,8 @@ async def _action_context(
 async def start_action(
     job_id: str,
     action_id: str,
-    idempotency_key: IdempotencyKey = Header(..., max_length=128),
+    # ``= Header(...)`` would drop what the type itself requires.
+    idempotency_key: Annotated[IdempotencyKey, Header(max_length=128)],
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
