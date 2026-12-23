@@ -50813,7 +50813,7 @@
         "summary": "Get Agent Goal"
       },
       "put": {
-        "description": "Create, replace or edit the conversation's completion condition.\n\nA new objective is a new authorization: it mints a new goal, starts the round count over and\nbecomes active. Editing the bound leaves all three alone. A write against an outdated\n``expected_revision`` is refused with a 409; omitted, it writes whatever the goal currently\nsays.",
+        "description": "Create, replace or edit the conversation's completion condition.\n\nA new objective is a new authorization: it mints a new goal and starts the round count over.\nEditing only the bound leaves both alone, unless the goal was complete: that authorizes it\nagain, as a new goal. The goal is active afterwards, except that a paused one stays paused\nuntil it is resumed. A write against an outdated ``revision`` is refused with a 409; omitted,\nit overwrites whatever the goal currently says.",
         "operationId": "set_agent_goal_v1_agent_threads__thread_id__goal_put",
         "parameters": [
           {
