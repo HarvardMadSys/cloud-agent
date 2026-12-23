@@ -4719,6 +4719,13 @@ msgstr "有操作的结果为 `unknown`，例如创建请求超时的申请：�
 
 #: ../developer/operations.md:2047
 msgid ""
+"on a server that was never created, a `discard` that has not succeeded: "
+"it frees what the acquisition had set aside, such as a public IP. It "
+"normally ends within seconds; if it stopped, retry it;"
+msgstr "服务器从未创建，而 `discard` 尚未成功：它会释放这次申请事先占用的资源，例如公网 IP。它通常几秒内完成；如果停住了，就重试它；"
+
+#: ../developer/operations.md:2025
+msgid ""
 "on a server that never recorded its provider resource, an operation "
 "suggesting the provider has one: release the server, after checking the "
 "provider for a resource the request created."

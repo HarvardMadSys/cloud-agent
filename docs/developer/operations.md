@@ -2044,6 +2044,9 @@ server's **Activity** tab shows:
 - an operation whose outcome is `unknown`, such as an acquisition whose create
   request timed out: retry it or, for an acquisition, adopt the experiment it
   created;
+- on a server that was never created, a `discard` that has not succeeded: it
+  frees what the acquisition had set aside, such as a public IP. It normally
+  ends within seconds; if it stopped, retry it;
 - on a server that never recorded its provider resource, an operation suggesting
   the provider has one: release the server, after checking the provider for a
   resource the request created.

@@ -302,8 +302,14 @@ def autoscaling_acquire_is_terminal(
 def autoscaling_operation_is_terminal(
     operation: dict[str, Any], allocation: dict[str, Any] | None
 ) -> bool:
-    """Identify an owned lifecycle whose provider-terminal result is authoritative."""
+    """Identify an owned lifecycle whose provider-terminal result is authoritative.
+
+    The discard of a server that was never created is not one: the slot is recycled before
+    it frees what the acquisition set aside.
+    """
     if autoscaling_retirement_needs_settlement(operation, allocation):
+        return False
+    if operation.get("kind") == "discard" and (allocation or {}).get("observed_state") == "absent":
         return False
     return bool(
         allocation

@@ -335,6 +335,12 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if any(
                 operation["state"] in {"running", "unknown"}
                 or (operation["state"] == "waiting" and operation["result"].get("external_pending"))
+                # What a given-up acquisition set aside is known only to its release.
+                or (
+                    operation["kind"] == "discard"
+                    and operation["state"] not in _SETTLED
+                    and row["observed_state"] != "terminated"
+                )
                 for operation in operations
             ):
                 raise StorageConflict(ConflictCode.EXTERNAL_OPERATION_UNRESOLVED)

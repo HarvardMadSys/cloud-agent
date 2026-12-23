@@ -6,7 +6,7 @@ import pytest
 from tests.support.compute_resources import autoscale_acquisition, fence, operation, resource
 from tests.support.compute_rotation import rig, run_all
 
-from cloud_agent.ports.external.compute_provider import ProviderReceipt
+from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -162,6 +162,46 @@ async def test_a_cancelled_autoscaled_acquisition_frees_what_it_set_aside(
     await r.repo.cancel_operation(op["id"])
 
     await _freed(r, host_pool_db, allocation_id)
+
+
+async def test_a_server_stays_until_what_its_acquisition_set_aside_is_freed(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    """Its records are the only trace of that; a release that stopped can be retried."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    await run_all(r, host_pool_db)
+    allocation_id, op = await autoscale_acquisition(
+        host_pool_db, host_pool_store, request_id="kept", result={"external_pending": False}
+    )
+    await r.repo.cancel_operation(op["id"])
+
+    async def remove() -> None:
+        row = await r.repo.get_allocation(allocation_id)
+        await r.repo.remove_allocation(
+            allocation_id=allocation_id, expected_revision=row["revision"]
+        )
+
+    with pytest.raises(ValueError, match=r"^external_operation_unresolved$"):
+        await remove()
+
+    release = r.cloud.release_unacquired
+
+    async def unanswered(intent):
+        raise ProviderError("result_unknown", "The provider did not answer")
+
+    monkeypatch.setattr(r.cloud, "release_unacquired", unanswered)
+    await run_all(r, host_pool_db)
+    [discard] = await r.repo.list_operations(allocation_id=allocation_id, kinds=["discard"])
+    assert discard["state"] in {"blocked", "unknown"}, discard
+    with pytest.raises(ValueError, match=r"^external_operation_unresolved$"):
+        await remove()
+    assert "retry" in (await r.commands.operation_view(discard))["allowed_actions"]
+
+    monkeypatch.setattr(r.cloud, "release_unacquired", release)
+    await r.repo.retry_operation(discard["id"])
+    await _freed(r, host_pool_db, allocation_id)
+    await remove()
+    assert await r.repo.get_allocation(allocation_id) is None
 
 
 async def test_an_acquisition_whose_server_is_being_retired_stays_as_it_was(
