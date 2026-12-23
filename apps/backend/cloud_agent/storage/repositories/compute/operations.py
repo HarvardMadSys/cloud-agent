@@ -76,6 +76,9 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     raise StorageConflict(ConflictCode.REVISION_CONFLICT)
                 if allocation["release_committed_at"] is not None and kind != "inspect":
                     raise StorageConflict(ConflictCode.RELEASE_COMMITTED)
+                if kind == "rotate" and await self._release_requested(conn, allocation):
+                    # The move could not begin, and would keep the server's records.
+                    raise StorageConflict(ConflictCode.RESOURCE_RETIRING)
                 if kind == "retire":
                     existing = await self._existing_request(conn, request_id, fingerprint)
                     if existing is not None:
@@ -103,6 +106,18 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 if exc.constraint_name == "idx_compute_one_active_rotation":
                     raise StorageConflict(ConflictCode.ROTATION_IN_PROGRESS) from None
                 raise
+
+    @staticmethod
+    async def _release_requested(conn: Any, allocation: Any) -> bool:
+        """Whether a release is open, also one that has not run and marked the server yet."""
+        return allocation["desired_state"] != "present" or bool(
+            await conn.fetchval(
+                """SELECT 1 FROM agent_compute_operations
+                   WHERE allocation_id=$1 AND kind='retire'
+                     AND state NOT IN ('succeeded','failed','cancelled') LIMIT 1""",
+                allocation["id"],
+            )
+        )
 
     @override
     async def get_operation(self, operation_id: str) -> dict[str, Any] | None:

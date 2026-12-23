@@ -9,6 +9,7 @@ import jsonschema
 import pytest
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 
+from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent.domain.thread_stats import (
     AttemptStatsAccumulator,
     attempt_rollup_from_payload,
@@ -218,6 +219,53 @@ def test_two_turns_on_one_resident_thread_count_each_call_once_with_its_subagent
         "cache_write": 0,
         "reasoning": 30,
     }
+
+
+def _estimate(thread: str, turn: str, *, last: dict, total: dict) -> dict:
+    """Codex's own estimate of the context: a total with every count beside it 0."""
+    notification = _usage(thread, turn, last=(0, 0, 0, 0), total=(0, 0, 0, 0))
+    usage = notification["params"]["tokenUsage"]
+    usage["last"].update(last)
+    usage["total"].update(total)
+    _USAGE_SCHEMA.validate(notification["params"])
+    return notification
+
+
+@pytest.mark.parametrize(
+    ("last", "total"),
+    [
+        # Codex 0.174.0's ``recompute_token_usage`` after compacting: the total is the thread's.
+        ({"totalTokens": 9_000}, _counts(1000, 0, 50, 20)),
+        # Its ``fill_to_context_window`` when a request exceeds the window, with room left ...
+        ({"totalTokens": 198_950}, {"totalTokens": 200_000}),
+        # ... and once the thread's total has passed the window.
+        ({"totalTokens": 0}, {"totalTokens": 200_000}),
+    ],
+)
+def test_codexs_own_estimate_is_no_model_call(tmp_path, last, total):
+    process, session = _session(tmp_path)
+    call = _usage("thread-a", "turn-a", last=(1000, 0, 50, 20), total=(1000, 0, 50, 20))
+    estimate = _estimate("thread-a", "turn-a", last=last, total=total)
+    events = _run(process, session, "turn-a", call, estimate, _completed("thread-a", "turn-a"))
+    assert _counted(events) == ["codex:thread-a:1050"]
+    # Kept as it came, with the total that tells it from a call without counts.
+    assert _uncounted(events) == [estimate["params"]]
+    assert _summary(events)["tokens_in"] == 1000
+
+    profile = ContextProfileAccumulator(attempt_id=1, job_id="job")
+    profile.extend(
+        {"event_type": event.event_type, "payload": event.payload, "seq": seq, "id": seq}
+        for seq, event in enumerate(events, 1)
+    )
+    summary = profile.finish()["summary"]
+    assert (summary["main_requests"], summary["latest_prompt_tokens"]) == (1, 1000)
+
+
+def test_a_call_whose_endpoint_reports_no_counts_is_still_a_call(tmp_path):
+    process, session = _session(tmp_path)
+    call = _usage("thread-a", "turn-a", last=(0, 0, 0, 0), total=(0, 0, 0, 0))
+    events = _run(process, session, "turn-a", call, _completed("thread-a", "turn-a"))
+    assert _counted(events) == ["codex:thread-a:0"]
 
 
 def test_a_resumed_thread_counts_only_the_calls_of_the_turn_it_runs(tmp_path):
