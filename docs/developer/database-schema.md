@@ -74,7 +74,8 @@ account row is never deleted, only scrubbed to a tombstone when the account is
 erased. The column's name is what matters: erasing an account deletes the
 owner's rows in every table with a `user_id` column, together with the rows
 that reference them, which it finds by walking the foreign keys in the catalog
-(`apps/backend/cloud_agent/storage/_sql/local_erasure.py`).
+(`apps/backend/cloud_agent/storage/_sql/local_erasure.py`). The few tables whose
+`thread_id` has no foreign key are listed there and deleted by it.
 A table that stores an owner's data therefore names the column `user_id`, and
 the account tables themselves avoid that name.
 
@@ -535,7 +536,10 @@ sandbox group and host are ids the control plane resolved, not foreign keys.
    `CREATE INDEX CONCURRENTLY` in an autocommit block, dropping the leftover of
    an interrupted try first and every index `IF EXISTS`, so running the
    migration again finishes it.
-5. Name a new table's owner column `user_id`, so erasure finds its rows. Give
+5. Name a new table's owner column `user_id`, so erasure finds its rows, or
+   reference the owner's rows with a foreign key that is `NOT NULL`.
+   `tests/integration/storage/test_account_erasure_store.py` fails on a table
+   with a `thread_id` or `job_id` that erasure cannot reach. Give
    the table a reader and a row on this page, and remove a dropped table's
    row. `tests/unit/test_migration_hygiene.py` fails on a table no
    Python code reads, and on a table this page does not list with the
