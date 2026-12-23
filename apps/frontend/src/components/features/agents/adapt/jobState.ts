@@ -37,8 +37,29 @@ const INFRASTRUCTURE_FAILURE_PATTERNS = [
 const REPOSITORY_TOO_LARGE =
   /source (?:checkout|archive)(?: \((\S+ \S+) including its Git objects\))? exceeds this host's (\S+ \S+) retained import size limit/i;
 
+/**
+ * An environment's or a repository's own script failed. The rest of the message is the script's
+ * output, whose words say nothing about the platform.
+ */
+const SCRIPT_FAILED = /^(?:Environment (setup|update|start)|setup) failed \((-?\d+)\): ?([\s\S]*)$/;
+
+/** The line `scriptFailureMessage` writes, which a script's output may follow. */
+const SCRIPT_FAILURE_LINE =
+  /^The environment’s (?:setup|update|start) script failed with exit code -?\d+\.(?:\n|$)/;
+
+/** Says which of the environment's scripts failed, over its output; undefined for any other. */
+export function scriptFailureMessage(detail: string): string | undefined {
+  const [, phase, code, output] = SCRIPT_FAILED.exec(detail) ?? [];
+  if (!phase) return undefined;
+  return `The environment’s ${phase} script failed with exit code ${code}.\n${output}`.trim();
+}
+
+export function isScriptFailureMessage(text: string): boolean {
+  return SCRIPT_FAILURE_LINE.test(text);
+}
+
 export function isRepositoryTooLarge(detail: string | null | undefined): boolean {
-  return Boolean(detail && REPOSITORY_TOO_LARGE.test(detail));
+  return Boolean(detail && !SCRIPT_FAILED.test(detail) && REPOSITORY_TOO_LARGE.test(detail));
 }
 
 /** The site's own setup made the turn impossible; the message ends by asking for an admin. */
@@ -48,6 +69,7 @@ const SITE_MISCONFIGURED = /^Site misconfigured:\s*/;
 const SIGN_IN_REQUIRED = /\(subscription_sign_in_required\)/;
 
 export function failureCauseOf(detail: string | null | undefined): AgentJob['failureCause'] {
+  if (detail && SCRIPT_FAILED.test(detail)) return undefined;
   if (isRepositoryTooLarge(detail)) return 'repository_too_large';
   if (detail && SITE_MISCONFIGURED.test(detail)) return 'site_misconfigured';
   if (detail && SIGN_IN_REQUIRED.test(detail)) return 'subscription_sign_in_required';
@@ -62,6 +84,7 @@ export function siteMisconfiguredReason(detail: string): string {
 
 /** Translate infrastructure failures only; task errors stay as they are. */
 export function ownerFailureMessage(detail: string): string {
+  if (SCRIPT_FAILED.test(detail)) return scriptFailureMessage(detail) ?? detail;
   const reported = /^agent reported an error: ([\s\S]+)$/.exec(detail);
   if (reported) return reported[1].trim();
   if (/^sandbox failed: /.test(detail)) {
