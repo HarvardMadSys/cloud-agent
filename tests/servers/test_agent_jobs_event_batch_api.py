@@ -27,7 +27,7 @@ pytestmark = pytest.mark.asyncio
 async def _worker_auth(client: AsyncClient) -> tuple[str, dict[str, str]]:
     """Create a job, claim it as a worker, and return its id and the worker's header."""
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})
     return job_id, {"Authorization": f"Bearer {claim.json()['worker_token']}"}
 
 

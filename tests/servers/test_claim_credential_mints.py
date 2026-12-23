@@ -47,7 +47,7 @@ async def _claim(store: _ClaimStore, github: Any) -> Response:
     app = _app(store)
     app.dependency_overrides[get_agent_app_credentials] = lambda: github
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        return await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
+        return await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})
 
 
 @pytest.mark.parametrize("answer", ["ok", "missing", "error"])

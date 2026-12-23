@@ -988,12 +988,12 @@ async def test_a_claim_while_the_app_is_unloaded_leaves_the_job_queued(
     app = _app_with_unloaded_github(store, key, clock, minter)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        refused = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
+        refused = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})
         while_down = dict(store.jobs[job_id])
 
         key.write_text(app_private_pem)
         clock.now += 30
-        claimed = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
+        claimed = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})
 
     assert refused.status_code == 503
     assert refused.json()["detail"]["error"]["type"] == "source_control_unavailable"
@@ -1011,7 +1011,7 @@ async def test_a_turn_finishes_while_the_app_is_unloaded_and_its_wakeup_waits(
         transport=ASGITransport(app=_build_app(store)), base_url="http://test"
     ) as client:
         job_id = await _create_job(client)
-        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
+        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     claimed_wakeups: list[str | None] = []
     original_claim = store.goal_wakeups.claim_wakeups
@@ -1043,7 +1043,7 @@ async def test_a_finish_drains_only_its_own_conversations_goal_wakeups(
 ):
     """The goal drain a finish runs names the finished turn's conversation."""
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     claims: list[str | None] = []
     original_claim = store.goal_wakeups.claim_wakeups

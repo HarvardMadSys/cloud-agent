@@ -404,7 +404,7 @@ async def test_the_claim_hands_the_runner_the_job_s_bindings(
     async with AsyncClient(transport=transport, base_url="http://test") as runner:
         claimed = await runner.post(
             "/v1/agent/worker/claim",
-            json={"worker_id": "w-1", "lease_ttl_seconds": 60},
+            json={"worker_id": "w-1", "lease_ttl_seconds": 60, "attestation": {}},
         )
     assert claimed.status_code == 200
     body = claimed.json()
@@ -424,7 +424,7 @@ async def test_the_claim_hands_over_no_mcp_credential_and_names_no_relay_address
     monkeypatch.setenv("AGENT_SANDBOX_MCP_URL", "http://agent-mcp:8000")
     await _create_job(client)
 
-    body = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
+    body = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})).json()
 
     assert "mcp_token" not in body
     worker_tokens = [
@@ -453,7 +453,7 @@ async def test_web_search_provider_enables_mcp_without_exposing_keys(
     created = await client.post("/v1/agent/jobs", json=_job_body(runtime="claude-code"))
     assert created.status_code == 201, created.text
 
-    body = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
+    body = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})).json()
 
     assert body["mcp_bindings"] == [
         web_search.RUNTIME_SERVER_ID,

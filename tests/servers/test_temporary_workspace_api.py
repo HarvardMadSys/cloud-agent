@@ -178,7 +178,7 @@ async def test_a_temporary_claim_carries_its_owners_memories_and_no_repository_c
     app.dependency_overrides[get_agent_app_credentials] = lambda: FakeApp()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         job = await _create_temporary(client)
-        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
+        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})
 
     assert claim.status_code == 200, claim.text
     body = claim.json()

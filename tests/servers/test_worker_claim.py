@@ -163,7 +163,7 @@ async def claim():
     async def _drive(store: _ClaimStore, owners: _Owners | None = None):
         transport = ASGITransport(app=_app(store, owners))
         async with AsyncClient(transport=transport, base_url="http://test") as client:
-            return await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
+            return await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})
 
     return _drive
 

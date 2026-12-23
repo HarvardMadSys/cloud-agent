@@ -1321,10 +1321,25 @@ async def test_request_body_host_identity_is_rejected(claim_client):
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
-        json={
-            "worker_id": "w1",
-            "host": "runner-b",
-        },
+        json={"worker_id": "w1", "attestation": {}, "host": "runner-b"},
+        headers={"Authorization": f"Bearer {credential}"},
+    )
+
+    assert response.status_code == 422
+    assert store.claims == []
+
+
+async def test_a_claim_without_an_attestation_is_rejected(claim_client):
+    """Every host proves what it runs; a claim that does not is malformed."""
+    async_client, store = claim_client
+    from cloud_agent.tokens import mint_host_token
+
+    credential = mint_host_token(host="runner-a")
+    store.seed("runner-a", credential_hash=hash_secret(credential), enrolled=True)
+
+    response = await async_client.post(
+        "/v1/agent/worker/claim",
+        json={"worker_id": "w1"},
         headers={"Authorization": f"Bearer {credential}"},
     )
 
@@ -1342,7 +1357,7 @@ async def test_a_revoked_host_credential_cannot_claim(claim_client):
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
-        json={"worker_id": "w1"},
+        json={"worker_id": "w1", "attestation": {}},
         headers={"Authorization": f"Bearer {credential}"},
     )
 

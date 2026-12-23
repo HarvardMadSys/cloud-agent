@@ -24,6 +24,7 @@ from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import FAILED, RUNNING
 from cloud_agent.environments.environments import EnvironmentAccessRevoked
 from cloud_agent.memory import memory_tool
+from cloud_agent.schemas.workers import WorkerClaimAttestation
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable, RepoNotAllowed
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 from cloud_agent_shared.kept_logins import KeptLogin
@@ -151,7 +152,7 @@ async def test_a_repository_not_allowed_ends_the_turn(monkeypatch) -> None:
 async def test_a_chat_without_an_environment_reads_none() -> None:
     store = _store()
 
-    assert await claim_environment(store, _claim(), None) == (None, None)
+    assert await claim_environment(store, _claim(), WorkerClaimAttestation()) == (None, None)
 
     store.environments.environment_for_claim.assert_not_awaited()
 
@@ -160,7 +161,7 @@ async def test_an_environment_that_requires_nothing_is_not_handed_over() -> None
     store = _store()
     store.environments.environment_for_claim.return_value = SimpleNamespace(required=False)
 
-    result = await claim_environment(store, _claim(environment_binding_id="aenv_1"), None)
+    result = await claim_environment(store, _claim(environment_binding_id="aenv_1"), WorkerClaimAttestation())
 
     assert result == (None, None)
     store.environment_snapshots.snapshot_for_claim.assert_not_awaited()
@@ -180,7 +181,7 @@ async def test_a_host_without_a_sandbox_manager_gets_an_environment_claim_back(
     )
 
     with pytest.raises(Unavailable) as raised:
-        await claim_environment(store, _claim(environment_binding_id="aenv_1"), None)
+        await claim_environment(store, _claim(environment_binding_id="aenv_1"), WorkerClaimAttestation())
 
     assert raised.value.type is None
     assert raised.value.message.startswith("Waiting for environment-capable host")
@@ -192,7 +193,7 @@ async def test_a_revoked_team_environment_ends_the_turn() -> None:
     store.environments.environment_for_claim.side_effect = EnvironmentAccessRevoked("left team")
 
     with pytest.raises(Refused) as raised:
-        await claim_environment(store, _claim(environment_binding_id="aenv_1"), None)
+        await claim_environment(store, _claim(environment_binding_id="aenv_1"), WorkerClaimAttestation())
 
     assert raised.value.type == "team_environment_revoked"
     _failed(store, "left team")
@@ -265,7 +266,7 @@ async def test_a_refusal_stops_the_steps(monkeypatch, answer, error) -> None:
             _claim(),
             app_credentials=None,
             owners=object(),
-            attestation=None,
+            attestation=WorkerClaimAttestation(),
             host="runner-a",
         )
 

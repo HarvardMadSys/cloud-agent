@@ -102,7 +102,7 @@ def claim_payload(
     host_credential: str,
     worker_id: str,
     lease_ttl: float,
-    attestation: dict[str, Any] | None = None,
+    attestation: dict[str, Any],
     client: httpx.Client,
 ) -> dict[str, Any] | None:
     """Claim the next queued job and return the control plane's raw answer.
@@ -110,9 +110,7 @@ def claim_payload(
     The child that runs the turn parses it, in the process that uses the
     credentials it carries.
     """
-    payload: dict[str, Any] = {"worker_id": worker_id, "lease_ttl_seconds": lease_ttl}
-    if attestation:
-        payload["attestation"] = attestation
+    payload = {"worker_id": worker_id, "lease_ttl_seconds": lease_ttl, "attestation": attestation}
     try:
         response = client.post(
             f"{base_url.rstrip('/')}/v1/agent/worker/claim",
