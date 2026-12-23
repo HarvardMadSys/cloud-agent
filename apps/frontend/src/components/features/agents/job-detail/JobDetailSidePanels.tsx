@@ -1,5 +1,6 @@
 'use client';
 
+import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
 import { useT } from '@/components/providers';
 import type { AgentConfigApi, AgentJobApi } from '@/lib/api/agents';
 import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
@@ -123,6 +124,7 @@ function TabPanel({
 function WorkspacePanelsView({
   job,
   userId,
+  presentation,
   config,
   threadJobs,
   workspaceKey,
@@ -152,6 +154,8 @@ function WorkspacePanelsView({
 }: {
   job: WorkspaceJob;
   userId?: string;
+  /** The level of Chat, for the side chats too. */
+  presentation?: TranscriptPresentation;
   config: AgentConfigApi | null;
   threadJobs: AgentJobApi[];
   workspaceKey: string;
@@ -270,6 +274,7 @@ function WorkspacePanelsView({
             sourceJob={job}
             sourceJobs={threadJobs}
             userId={userId}
+            presentation={presentation}
             config={config}
             active={open && tab === chat.id}
           />
@@ -391,6 +396,7 @@ export function JobDetailSidePanels({
   panels,
   job,
   userId,
+  presentation,
   config,
   events,
   eventsLoading,
@@ -405,6 +411,8 @@ export function JobDetailSidePanels({
   panels: JobDetailPanels;
   job: AgentJob;
   userId?: string;
+  /** The level of Chat, for the side chats too. */
+  presentation?: TranscriptPresentation;
   config: AgentConfigApi | null;
   events: StoredEvent[];
   /** The page is still reading the events, or could not read them all. */
@@ -498,6 +506,7 @@ export function JobDetailSidePanels({
           <WorkspacePanels
             job={workspaceJob}
             userId={userId}
+            presentation={presentation}
             config={config}
             threadJobs={threadJobs}
             workspaceKey={workspaceScope}

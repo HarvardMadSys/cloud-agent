@@ -319,6 +319,33 @@ def test_the_sandbox_image_is_required_not_defaulted(compose: dict) -> None:
     assert ":?" in compose["services"]["runner"]["environment"]["AGENT_SANDBOX_IMAGE"]
 
 
+def _dockerfile_command() -> list[str]:
+    """The control plane's own command, which the relays' in the Compose file replace."""
+    dockerfile = (REPO / "deploy/control-plane/Dockerfile").read_text()
+    cmd = re.search(r"^CMD (\[.*?\])\s*$", dockerfile, re.MULTILINE | re.DOTALL)
+    assert cmd is not None
+    return json.loads(cmd.group(1).replace("\\\n", ""))
+
+
+@pytest.mark.parametrize("service", ["control-plane", "mcp-relay"])
+def test_a_listener_that_stops_is_not_killed_during_a_token_refresh(service: str) -> None:
+    """Docker's own ten seconds end before the shutdown that waits for one begins.
+
+    uvicorn waits for open requests first, and without a limit of its own an
+    event stream would hold it there until the kill.
+    """
+    from cloud_agent.mcp.refresh import REFRESH_LEASE_SECONDS
+
+    path = REPO / "deploy/control-plane/docker-compose.yml"
+    declared = yaml.safe_load(path.read_text())["services"][service]
+    command = declared.get("command") or _dockerfile_command()
+    open_requests = int(command[command.index("--timeout-graceful-shutdown") + 1])
+    grace = re.fullmatch(r"(?:(\d+)m)?(?:(\d+)s)?", declared["stop_grace_period"])
+    assert grace is not None
+    minutes, seconds = (int(value or 0) for value in grace.groups())
+    assert open_requests + REFRESH_LEASE_SECONDS < minutes * 60 + seconds
+
+
 def test_no_control_plane_listener_believes_a_forwarded_address() -> None:
     """Every uvicorn of the control plane runs with `--no-proxy-headers`.
 
@@ -334,10 +361,7 @@ def test_no_control_plane_listener_believes_a_forwarded_address() -> None:
         for service in services.values()
         if isinstance(service.get("command"), list) and service["command"][:1] == ["uvicorn"]
     ]
-    dockerfile = (control / "Dockerfile").read_text()
-    cmd = re.search(r"^CMD (\[.*?\])\s*$", dockerfile, re.MULTILINE | re.DOTALL)
-    assert cmd is not None
-    commands.append(json.loads(cmd.group(1).replace("\\\n", "")))
+    commands.append(_dockerfile_command())
     assert len(commands) == 4, commands
     for command in commands:
         assert "--no-proxy-headers" in command, command

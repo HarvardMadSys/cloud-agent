@@ -40,6 +40,7 @@ from cloud_agent_host.manager_api.context import shared_manifest, shared_spec, s
 from cloud_agent_host.manager_api.models import SharedSandboxAcquireRequest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
+from cloud_agent_host.service import attempt_lease
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     CONTAINER_ACTION_HEADER,
@@ -433,6 +434,7 @@ def _clocked(monkeypatch, supervisor: SharedChatSessionSupervisor, *, on_wait=No
     for module in (
         shared_live_attempt,
         acquire_retry,
+        attempt_lease,
         shared_sessions,
         session_lifecycle,
         group_registration,
@@ -560,6 +562,7 @@ def _fake_clock(monkeypatch, *, on_sleep=None) -> SimpleNamespace:
     fake = SimpleNamespace(monotonic=lambda: clock.now, sleep=sleep)
     monkeypatch.setattr(shared_live_attempt, "time", fake)
     monkeypatch.setattr(acquire_retry, "time", fake)
+    monkeypatch.setattr(attempt_lease, "time", fake)
     return clock
 
 

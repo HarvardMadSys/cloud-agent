@@ -361,6 +361,79 @@ def test_guest_marks_are_taken_even_when_the_message_arrived_after_the_call_ran(
     assert (outcome.message_duration_ms, outcome.exact_duration_ms) == (70, 21)
 
 
+def _marked_call(*, closed: float, post: float, clock_error_s: float = 0.0):
+    """One call announced at 1.0, marked from 1.5 to ``post`` on a guest clock 1 s behind."""
+    tracker = ToolWindowTracker()
+    tracker.observe("tool_use", {"id": "t1", "name": "Bash"}, mono=1.0)
+    tracker.observe("tool_result", {"tool_use_id": "t1"}, mono=closed)
+    report = tracker.apply_marks(
+        [
+            ToolMark(1.5, "pre", "t1", guest_mono_ns=500_000_000),
+            ToolMark(post, "post", "t1", guest_mono_ns=round((post - 1) * 1_000_000_000)),
+        ],
+        clock_error_s=clock_error_s,
+    )
+    return tracker.windows()[0], report.outcomes[0]
+
+
+def test_a_post_mark_later_than_the_result_ends_the_call_at_its_result():
+    """A CLI may run its post hook only when the model collects a finished command's output."""
+    window, outcome = _marked_call(closed=2.5, post=60.0, clock_error_s=0.25)
+    assert (window.source, window.duration_ms) == ("exact", 1250)
+    assert (window.closed_mono, window.closed_guest_ns) == (2.75, 1_750_000_000)
+    # How late the mark itself was stays in the diagnosis.
+    assert (outcome.status, outcome.close_lag_ms) == ("applied", -57_500)
+
+
+def test_a_post_mark_the_clock_error_explains_is_taken_as_it_is():
+    window, _outcome = _marked_call(closed=2.5, post=2.625, clock_error_s=0.25)
+    assert (window.closed_mono, window.closed_guest_ns) == (2.625, 1_625_000_000)
+
+
+def test_a_file_mark_after_the_result_is_refused_unless_its_cli_marks_that_late():
+    """Claude Code reports a result after its hook, so a later mark there is a stepped clock."""
+    marks = [ToolMark(1.5, "pre", "t1"), ToolMark(4.0, "post", "t1")]
+    for lines, status, source, duration_ms in (
+        ([], "outside_window", "message", 1500),
+        ([{"starting_tool_use_id": "t1"}], "applied", "exact", 1000),
+    ):
+        tracker = ToolWindowTracker()
+        for payload in lines:
+            tracker.observe("line", payload, mono=1.0)
+        tracker.observe("tool_use", {"id": "t1", "name": "Bash"}, mono=1.0)
+        tracker.observe("tool_result", {"tool_use_id": "t1"}, mono=2.5)
+
+        report = tracker.apply_marks(marks, clock_error_s=9.0)
+
+        (window,) = tracker.windows()
+        assert report.outcomes[0].status == status
+        assert (window.source, window.duration_ms) == (source, duration_ms)
+
+
+def test_a_call_that_ended_before_its_pre_mark_keeps_its_message_window():
+    window, outcome = _marked_call(closed=1.25, post=60.0)
+    assert (window.source, window.duration_ms) == ("message", 250)
+    assert outcome.status == "misordered"
+
+
+def test_a_call_opens_when_it_was_about_to_run_if_its_cli_said_so():
+    tracker = ToolWindowTracker()
+    tracker.observe("line", {"starting_tool_use_id": "t1"}, mono=1.0)
+    tracker.observe("line", {}, mono=1.1)
+    tracker.observe("tool_use", {"id": "t1", "name": "Bash"}, mono=1.5)
+    tracker.observe("tool_use", {"id": "t2", "name": "Bash"}, mono=1.6)
+    assert [window.opened_mono for window in tracker.windows()] == [1.0, 1.6]
+
+
+def test_calls_that_never_open_after_their_start_are_kept_up_to_a_bound(monkeypatch):
+    monkeypatch.setattr(tool_windows, "MAX_TOOL_CALLS", 2)
+    tracker = ToolWindowTracker()
+    for index in range(3):
+        tracker.observe("line", {"starting_tool_use_id": f"t{index}"}, mono=float(index))
+    tracker.observe("line", {"starting_tool_use_id": "x" * 1000}, mono=3.0)
+    assert tracker._starting == {"t0": 0.0, "t1": 1.0}
+
+
 def test_half_a_pair_of_marks_leaves_the_call_alone():
     """Both boundaries or neither; a one-sided window is not a measurement."""
     tracker = ToolWindowTracker()

@@ -424,11 +424,29 @@ class ComputeReconciler:
             await self.steps.finish(operation, "blocked", operation["step"], message, result=result)
 
     async def _hold_changed_identity(self, operation: dict[str, Any]) -> None:
+        """Stop every claim of a server that answered under another identity."""
+        await self._set_identity_hold(operation, operation["allocation_id"], "all_claims")
+
+    async def _release_confirmed_identity(
+        self, operation: dict[str, Any], allocation: dict[str, Any]
+    ) -> None:
+        """End that pause once the store accepted a complete list: every known node is itself."""
+        source = self._identity_source(allocation["id"])
+        if any(hold["source_id"] == source for hold in allocation.get("holds") or []):
+            await self._set_identity_hold(operation, allocation["id"], None)
+
+    @staticmethod
+    def _identity_source(allocation_id: str) -> str:
+        return f"identity:{allocation_id}"
+
+    async def _set_identity_hold(
+        self, operation: dict[str, Any], allocation_id: str, scope: str | None
+    ) -> None:
         await self.repository.set_admission_hold(
-            allocation_id=operation["allocation_id"],
+            allocation_id=allocation_id,
             purpose="lease_deadline",
-            source_id=f"identity:{operation['allocation_id']}",
-            scope="all_claims",
+            source_id=self._identity_source(allocation_id),
+            scope=scope,
             **self.steps.fence(operation),
         )
 
@@ -931,6 +949,33 @@ class ComputeReconciler:
         )
         return True
 
+    @staticmethod
+    def _require_known_nodes(allocation: dict[str, Any], observation: ResourceObservation) -> None:
+        """Refuse a read of a server being released unless it shows exactly the known nodes.
+
+        A list without some of them is no changed identity: CloudLab lists every node only
+        while the experiment is ready.
+        """
+        expected = {
+            (node["provider_node_id"], node["instance_identity"])
+            for node in allocation.get("nodes", [])
+        }
+        actual = {(node.provider_node_id, node.instance_identity) for node in observation.nodes}
+        if observation.scope_complete and actual == expected:
+            return
+        if observation.scope_complete or not actual <= expected:
+            raise ProviderError(
+                "resource_identity_changed", "The allocation's complete node scope has changed"
+            )
+        # Nodes disappear from the list while a committed release is carried out.
+        if not (allocation.get("release_committed_at") and observation.state == "pending"):
+            raise ProviderError(
+                "resource_scope_incomplete",
+                "The provider does not list every node of this server now, as during a "
+                "restart. The release needs the whole list.",
+                retryable=observation.state != "failed",
+            )
+
     async def _save_observation(
         self,
         operation: dict[str, Any],
@@ -938,21 +983,7 @@ class ComputeReconciler:
         observation: ResourceObservation,
     ) -> None:
         if allocation.get("desired_state") != "present" and observation.state != "terminated":
-            expected = {
-                (node["provider_node_id"], node["instance_identity"])
-                for node in allocation.get("nodes", [])
-            }
-            actual = {(node.provider_node_id, node.instance_identity) for node in observation.nodes}
-            committed_pending = (
-                allocation.get("release_committed_at")
-                and observation.state == "pending"
-                and not observation.scope_complete
-                and actual <= expected
-            )
-            if not committed_pending and (not observation.scope_complete or expected != actual):
-                raise ProviderError(
-                    "resource_identity_changed", "The allocation's complete node scope has changed"
-                )
+            self._require_known_nodes(allocation, observation)
         saved = await self.repository.observe_allocation(
             allocation_id=allocation["id"],
             observation={
@@ -983,6 +1014,8 @@ class ComputeReconciler:
         ):
             # The resource's terminal proof stood.
             return
+        if observation.state != "terminated" and observation.scope_complete:
+            await self._release_confirmed_identity(operation, allocation)
         policy = RenewalPolicy.model_validate(allocation.get("policy") or {})
         scope = None
         if observation.expires_at is not None:

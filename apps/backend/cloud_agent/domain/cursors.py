@@ -6,6 +6,7 @@ import base64
 import binascii
 import hashlib
 import json
+from datetime import UTC, datetime
 from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -23,6 +24,16 @@ def encode_cursor(cursor: BaseModel) -> str:
     return base64.urlsafe_b64encode(cursor.model_dump_json().encode()).decode().rstrip("=")
 
 
+def refuse_unstorable_times(cursor: BaseModel) -> None:
+    """Raise ``ValueError`` for a time UTC cannot hold, which no query can take."""
+    for _, value in cursor:
+        if isinstance(value, datetime):
+            try:
+                value.astimezone(UTC)
+            except OverflowError:
+                raise ValueError("Invalid cursor time.") from None
+
+
 def decode_cursor(cursor: str | None, schema: type[_Cursor], scope: str) -> _Cursor | None:
     """Reject malformed, oversized or filter-mismatched cursors before SQL."""
     if cursor is None:
@@ -34,6 +45,7 @@ def decode_cursor(cursor: str | None, schema: type[_Cursor], scope: str) -> _Cur
         parsed = schema.model_validate_json(raw)
         if getattr(parsed, "scope", None) != scope:
             raise ValueError
+        refuse_unstorable_times(parsed)
         return parsed
     except (ValueError, binascii.Error, ValidationError):
         raise ValueError("Invalid pagination cursor for these filters.") from None

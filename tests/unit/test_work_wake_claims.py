@@ -11,6 +11,7 @@ from tests.unit.test_host_pool_api import wait_client as wait_client
 
 from cloud_agent.api import worker
 from cloud_agent.domain.host_pool import hash_secret
+from cloud_agent.schemas.workers import WorkerClaimResponse
 from cloud_agent.tokens import mint_host_token
 
 if TYPE_CHECKING:
@@ -35,8 +36,18 @@ def claims(wait_client, monkeypatch) -> dict[str, dict[str, Any]]:
         await recorded(**kwargs)
         return taken.pop(kwargs["host"], None)
 
-    async def hand_over_claim(*_args: Any, **_kwargs: Any) -> None:
-        return None
+    async def hand_over_claim(_store: Any, claim: Any, **_kwargs: Any) -> WorkerClaimResponse:
+        return WorkerClaimResponse(
+            job_id=claim["id"],
+            thread_id="athr_1",
+            attempt_id=1,
+            attempt_no=1,
+            repo=None,
+            task_prompt="x",
+            runtime="claude-code",
+            model="m",
+            worker_token="t",
+        )
 
     monkeypatch.setattr(store, "claim_job", claim_job)
     monkeypatch.setattr(worker, "hand_over_claim", hand_over_claim)
@@ -61,11 +72,12 @@ async def _park(async_client, signal, headers: dict, timeouts: dict[str, float])
     return parked
 
 
-async def _claim(async_client, headers: dict, host: str) -> None:
+async def _claim(async_client, headers: dict, host: str, *, takes: str | None = None) -> None:
     answer = await async_client.post(
         "/v1/agent/worker/claim", json={"worker_id": f"{host}-1"}, headers=headers[host]
     )
-    assert answer.status_code == 200 and answer.json() is None
+    assert answer.status_code == 200
+    assert (answer.json() or {}).get("job_id") == takes
 
 
 async def test_work_any_host_may_take_wakes_one_host_and_its_empty_claim_the_next(
@@ -104,7 +116,7 @@ async def test_a_claim_reports_the_turn_it_took_and_closes_its_change(wait_clien
     await asyncio.wait_for(parked["runner-a"], 5)
     claims["runner-a"] = {"id": "ajob_new", "thread_sandbox": None}
 
-    await _claim(async_client, headers, "runner-a")
+    await _claim(async_client, headers, "runner-a", takes="ajob_new")
 
     assert open_changes(signal) == 0
     await asyncio.sleep(0.05)
@@ -127,7 +139,7 @@ async def test_a_pinned_new_chat_taken_leaves_a_restore_chain_running(wait_clien
     await asyncio.wait_for(parked["runner-pinned"], 5)
     claims["runner-pinned"] = {"id": "ajob_pinned_chat", "thread_sandbox": None}
 
-    await _claim(async_client, headers, "runner-pinned")
+    await _claim(async_client, headers, "runner-pinned", takes="ajob_pinned_chat")
     await _claim(async_client, headers, "runner-a")
 
     response = await asyncio.wait_for(parked["runner-b"], 5)

@@ -27,7 +27,7 @@ from cloud_agent.source_control.github_user_token import (
     UserTokenUnavailable,
     user_access_token,
 )
-from cloud_agent.source_control.source_control import SourceControlCipher
+from cloud_agent.source_control.source_control import SourceControlCipher, SourceControlError
 
 _USER = "user-owner"
 _OTHER = "user-other"
@@ -151,7 +151,7 @@ class _Accounts:
         self.pool = _Pool(pool_size)
         self.rows: dict[str, dict[str, Any]] = {}
         self.locks: dict[str, asyncio.Lock] = {}
-        #: Times anyone went for an account lock, either way.
+        #: Times anyone tried an account lock.
         self.lock_attempts = 0
         self.reads = 0
         #: Raised by the next try of the lock, as a lost connection would be.
@@ -190,12 +190,6 @@ class _Accounts:
         for waited, count, reached in self._waiters:
             if waited == counter and getattr(self, counter) >= count:
                 reached.set()
-
-    @asynccontextmanager
-    async def serialize_github_account(self, *, user_id: str):
-        self._count("lock_attempts")
-        async with self.pool.connection(), self.lock(user_id):
-            yield _Session(self)
 
     @asynccontextmanager
     async def try_serialize_github_account(self, *, user_id: str):
@@ -443,6 +437,20 @@ async def test_a_caller_without_the_lease_waits_for_a_lapsed_token_to_be_renewed
     assert app.refreshed_with == []
 
 
+@pytest.mark.parametrize("expires_in", [timedelta(minutes=2), -timedelta(hours=1)])
+async def test_a_token_this_key_cannot_read_is_said_at_once_not_renewed(expires_in):
+    """A renewal needs the same key, and its lease would have the next callers wait and retry."""
+    app = _App()
+    store = _Store(app, expires_in=expires_in)
+    app.cipher = SourceControlCipher("the key that replaced it")
+
+    for _ in range(2):
+        with pytest.raises(SourceControlError):
+            await user_access_token(_USER, store=store, app_credentials=app)
+
+    assert app.refreshed_with == [] and not store.lease_held
+
+
 async def test_no_stored_token_means_connect_again():
     app = _App()
     store = _Store(app, expires_in=timedelta(hours=2))
@@ -503,11 +511,17 @@ async def test_a_disconnect_waits_for_the_renewal_and_revokes_the_renewed_token(
     # Held across the GitHub call, where disconnect and connect wait for it.
     assert accounts.lock(_USER).locked()
 
-    async def disconnect() -> str:
-        async with accounts.serialize_github_account(user_id=_USER):
-            return app.cipher.decrypt(accounts.rows[_USER]["access_token_ciphertext"])
+    async def disconnect(_session: _Session) -> str:
+        return app.cipher.decrypt(accounts.rows[_USER]["access_token_ciphertext"])
 
-    disconnecting = asyncio.create_task(disconnect())
+    disconnecting = asyncio.create_task(
+        token_renewal.when_unlocked(
+            lambda: accounts.try_serialize_github_account(user_id=_USER),
+            disconnect,
+            wait_s=1,
+            busy=TimeoutError("the renewal kept the lock"),
+        )
+    )
     app.refresh_gate.set()
     assert await asyncio.wait_for(disconnecting, timeout=1) == "ghu_new"
     token = await renewing

@@ -19,6 +19,7 @@ from cloud_agent.api._job_views import (
     mid_turn_input_supported,
 )
 from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
+from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_job_event_signal,
@@ -322,7 +323,7 @@ async def _settle_without_app(
 async def submit_thread_message(
     thread_id: str,
     body: AgentThreadMessageCreate,
-    idempotency_key: str | None = Header(None, alias="Idempotency-Key", max_length=256),
+    idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _TurnsStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
@@ -708,7 +709,7 @@ async def resume_thread_queue(
 async def fork_agent_job(
     job_id: str,
     body: AgentForkRequest | None = None,
-    idempotency_key: str | None = Header(None, alias="Idempotency-Key", max_length=256),
+    idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _TurnsStorage | None = Depends(get_storage),
 ) -> AgentJobResponse:

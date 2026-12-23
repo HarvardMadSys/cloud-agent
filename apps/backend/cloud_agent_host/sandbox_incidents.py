@@ -4,7 +4,7 @@ Three sources, one outbox ("Sandbox incidents" in ``docs/developer/operations.md
 
 - **Docker events**: a container's ``oom`` and ``die``. A ``die`` preceded by Docker's
   ``kill`` was asked for, and is not an incident.
-- **Resource readings** near a limit.
+- **Resource readings** near a limit, and archives skipped for their size.
 - **In-sandbox journals**: the browser service and each slot's MCP runner append failures
   to a bounded JSONL journal, read in one exec per sandbox from the last cursor held.
 
@@ -551,6 +551,17 @@ class SandboxIncidents:
                 observed_at=now,
                 details={"peak": int(value), "limit": int(limit)},
             )
+
+    def observe_archive_too_large(self, sandbox_id: str, container_id: str, limit: int) -> None:
+        """A workspace was not archived: ``limit`` is the most bytes an archive may have."""
+        now = self._clock()
+        self.outbox.observe(
+            sandbox_id,
+            "archive_too_large",
+            incident_id=f"archive:{container_id[:12]}:{int(now)}",
+            observed_at=now,
+            details={"limit": limit},
+        )
 
     def _watch_events(self) -> None:
         since = self._clock()

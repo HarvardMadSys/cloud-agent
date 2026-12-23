@@ -631,12 +631,15 @@ class OwnedTeamMember(BaseModel):
 
 
 class OwnedTeamEntry(BaseModel):
-    """A team the account owns, with its other active members."""
+    """A team the account owns, with the members it can be handed to."""
 
     id: str
     name: str
     revision: int
     members: list[OwnedTeamMember]
+    ineligible_members: int = Field(
+        description="Other active members, whose account may not use Agent now."
+    )
 
 
 class OwnedTeamsResponse(BaseModel):

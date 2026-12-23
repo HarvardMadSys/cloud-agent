@@ -13,7 +13,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, ValidationError
 
-#: ``memory_high`` and ``pids_high`` are the host's own peaks.
+#: ``memory_high`` and ``pids_high`` are the host's own peaks. ``archive_too_large`` is a workspace
+#: that was not archived because of its size.
 INCIDENT_KINDS = frozenset(
     {
         "out_of_memory",
@@ -22,6 +23,7 @@ INCIDENT_KINDS = frozenset(
         "pids_high",
         "browser_crashed",
         "mcp_server_failed",
+        "archive_too_large",
     }
 )
 REPEATED_SUFFIX = ".repeated"

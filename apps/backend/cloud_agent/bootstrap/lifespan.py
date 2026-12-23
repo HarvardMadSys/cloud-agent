@@ -219,6 +219,8 @@ async def _shutdown_lifespan(
     reset_settings: Any,
 ) -> list[BaseException]:
     """Release everything opened after the pool, and return every step that failed."""
+    from cloud_agent.mcp.refresh import drain_refreshes
+
     errors: list[BaseException] = []
     owner = asyncio.current_task()
     cancels_before = owner.cancelling() if owner is not None else 0
@@ -266,6 +268,8 @@ async def _shutdown_lifespan(
         # and needs the App's client and the pool to keep the new one.
         await _invoke(source_control.drain_token_rotations, errors)
         await _invoke(source_control.aclose, errors)
+    # An MCP token refresh needs only the pool. It keeps running during the steps above.
+    await _invoke(drain_refreshes, errors)
     if http is not None:
         await _invoke(http.aclose, errors)
     await _invoke(pool.close, errors)

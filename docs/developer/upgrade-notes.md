@@ -385,6 +385,17 @@ A program already running in a sandbox keeps the key it was started with, also
 after its server is disconnected. Rotating the key at its provider is the only
 way to revoke it at once.
 
+### Erasing an account that ran a turn
+
+Erasure refused every account that had ever run a turn. One of the two causes
+was the history of the account's sandboxes: a trigger refuses to delete it.
+`0169_erase_sandbox_events` replaces the trigger's function, which now lets a
+row go while the transaction erases the account that owns the sandbox, and
+refuses every other delete, update and truncate as before. No row changes and
+no table is locked. The control plane being replaced serves on this revision,
+and still refuses to erase such an account until its replacement does. The
+downgrade restores the function that refuses every change.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

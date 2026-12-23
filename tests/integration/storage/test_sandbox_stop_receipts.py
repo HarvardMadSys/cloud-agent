@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.integration.storage.test_host_move_out_store import _moving_out, _on_machine
 from tests.support import sandbox_restores as restores
+from tests.support.admin_sandboxes import seed
 from tests.support.follow_ups import append_follow_up
 from tests.support.host_heartbeats import reported
 
@@ -340,3 +341,62 @@ async def test_a_repeated_receipt_does_not_replace_a_newer_restore_point(
     )
 
     assert (await _group(job_pool))["restore_checkpoint_id"] == "d" * 32
+
+
+async def _checkpoint_states(pool) -> dict[str, str]:
+    async with pool.acquire() as conn:
+        rows = await conn.fetch("SELECT id, state FROM agent_sandbox_checkpoints")
+    return {row["id"]: row["state"] for row in rows}
+
+
+async def test_a_checkpoint_from_before_a_start_nothing_fenced_is_not_used_again(
+    job_pool, job_store: Storage
+):
+    """The container runs again under the same fence, and its own checkpoint fails."""
+    job, group = await restores.covered(job_pool, job_store)
+    receipt = restores.receipt(group, job)
+
+    await _beat(job_store, group, job, running=True, checkpoint=receipt)
+    assert await _checkpoint_states(job_pool) == {CHECKPOINT: "superseded"}
+    answer = await _beat(job_store, group, job, running=False, checkpoint=receipt)
+
+    row = await _group(job_pool)
+    assert (row["state"], row["restore_checkpoint_id"]) == ("stopped", None)
+    # Held, so the host does not send it on every beat.
+    assert answer.checkpoints_held == [CHECKPOINT]
+
+
+async def test_a_run_nothing_fenced_is_covered_by_its_own_checkpoint(job_pool, job_store: Storage):
+    job, group = await restores.covered(job_pool, job_store)
+    await _beat(job_store, group, job, running=True, checkpoint=restores.receipt(group, job))
+
+    later = restores.receipt(group, job, checkpoint_id="d" * 32)
+    await _beat(job_store, group, job, running=False, checkpoint=later)
+
+    row = await _group(job_pool)
+    assert (row["state"], row["restore_checkpoint_id"]) == ("stopped", "d" * 32)
+
+
+async def test_a_checkpoint_first_seen_on_a_running_beat_still_counts(job_pool, job_store: Storage):
+    """The container stopped while the host listed it: sampled running, receipt already there."""
+    job, group = await _idle_group(job_pool, job_store)
+    receipt = restores.receipt(group, job)
+
+    await _beat(job_store, group, job, running=True, checkpoint=receipt)
+    assert await _checkpoint_states(job_pool) == {CHECKPOINT: "reported"}
+    await _beat(job_store, group, job, running=False, checkpoint=receipt)
+
+    row = await _group(job_pool)
+    assert (row["state"], row["restore_checkpoint_id"]) == ("stopped", CHECKPOINT)
+
+
+async def test_a_running_beat_retires_no_checkpoint_of_another_sandbox(
+    job_pool, job_store: Storage
+):
+    job, group = await restores.covered(job_pool, job_store)
+    await seed(job_pool, job_store, "asbx_other")
+    await _execute(job_pool, "UPDATE agent_sandbox_checkpoints SET sandbox_id = 'asbx_other'")
+
+    await _beat(job_store, group, job, running=True, checkpoint=restores.receipt(group, job))
+
+    assert await _checkpoint_states(job_pool) == {CHECKPOINT: "reported"}

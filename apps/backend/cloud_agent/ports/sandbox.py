@@ -395,6 +395,11 @@ class SandboxRepository(Protocol):
 
         ``fork_helper_version`` is the image's ``claude-session-fork`` version;
         it is recorded with a new group and ignored for one that already exists.
+
+        Returns ``None`` when the attempt lost its lease, or its chat's sandbox can take no
+        turn. Raises :class:`~cloud_agent.domain.reservation_refusals.ReservationDeferred`
+        for a refusal that will pass, after which the caller hands the turn back to the
+        queue, and ``ValueError`` for one that will not.
         """
         ...
 
@@ -551,7 +556,9 @@ class SandboxRepository(Protocol):
         restore point first, so a receipt repeated by a later beat, or first
         delivered after such a start, never covers the group again. A receipt
         without a sequence, from a run that a request without a fence joined,
-        never covers it. The object is not verified here: the restoring host
+        never covers it. Nor does one the host still repeats while it reports
+        the container running, under the same sequence: the container has
+        started since, whatever started it. The object is not verified here: the restoring host
         checks size and digest against this receipt. Its key is: a restore is
         signed a read of exactly the recorded key, so a receipt naming any key
         but the one this sandbox, generation and checkpoint id name (another

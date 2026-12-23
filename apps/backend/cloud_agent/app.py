@@ -391,7 +391,12 @@ def create_github_relay_app() -> FastAPI:
             github_relay.relay_client() as client,
         ):
             app.state.github_relay_http = client
-            yield
+            try:
+                yield
+            finally:
+                # While the database is still open: a pull request not recorded yet gets one last
+                # try.
+                await github_relay.close_records()
 
     app = FastAPI(
         title="Cloud Agent — GitHub relay",

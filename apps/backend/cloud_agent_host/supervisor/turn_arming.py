@@ -1,11 +1,11 @@
 """What a member's prompt is fenced by, armed just before the prompt is written.
 
 Each of these is a ``docker exec`` paid by every turn: the member-process census,
-the baseline the turn's end reaps against; under runc, for Claude Code, where the
-tool-mark file ends; and under Kata, the guest observer's fence and the member
-window opened on it. The census and the tool-mark fence cannot see each other, so
-they run side by side. Under Kata the census ends before the fence is taken: it
-runs as the member's own UID, and would be counted in the turn's window.
+the baseline the turn's end reaps against; under runc, for a CLI whose hooks mark its
+tool calls, where the tool-mark file ends; and under Kata, the guest observer's fence
+and the member window opened on it. The census and the tool-mark fence cannot see each
+other, so they run side by side. Under Kata the census ends before the fence is taken:
+it runs as the member's own UID, and would be counted in the turn's window.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.observe.member_resources import MemberWindowSampler
 from cloud_agent_host.observe.member_window_census import MemberWindow
+from cloud_agent_host.runtimes.live import member_launch
 from cloud_agent_shared.turn_resources import parse_cpu_capacity
 
 if TYPE_CHECKING:
@@ -142,7 +143,7 @@ def _arm(
         )
 
     kata = manager.backend.runtime == KATA_RUNTIME
-    if runtime_id == "claude-code" and not kata:
+    if member_launch(runtime_id).marks_tool_calls and not kata:
         fences.activation_processes, fences.tool_mark_reader = run_beside(
             census, lambda: manager.tool_mark_reader(spec), name="turn-member-census"
         )

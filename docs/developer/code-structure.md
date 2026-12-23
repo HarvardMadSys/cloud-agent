@@ -170,6 +170,8 @@ each claim carries. Each claimed turn runs in a child process,
 
 - `turn/group_reservation.py` checks and reserves the turn's sandbox group;
 - `turn/shared_live_attempt.py` runs the attempt as a sequence of stages;
+- `turn/startup_requests.py` repeats the requests made before the prompt, and
+  decides when a turn goes back to the queue;
 - `turn/turn_stream.py` relays the admitted turn;
 - `turn/source_preparation.py` does the trusted Git work on the chat's source,
   outside the sandbox.

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
+from cloud_agent_host.service.attempt_lease import pause_unless
 from cloud_agent_host.session_lifecycle import CONFLICT_CHANGED, CONFLICT_TRANSITION
 
 if TYPE_CHECKING:
@@ -19,8 +20,6 @@ logger = get_logger("cloud_agent_host.runner")
 ACQUIRE_RETRY_BUDGET_S = 10.0
 #: The pause before the first repeat; each later one doubles.
 _ACQUIRE_RETRY_FIRST_DELAY_S = 0.5
-#: How often a pause looks for a Stop or a lost lease.
-_ACQUIRE_RETRY_POLL_S = 0.1
 #: An operation in progress, and a group that moved on during the request. Never
 #: a stale lease: a newer activation owns the member.
 _RETRIED_CONFLICTS = frozenset({CONFLICT_TRANSITION, CONFLICT_CHANGED})
@@ -37,17 +36,6 @@ def acquire_container_action(refused: list[str | None], answered: str) -> str:
     if "start" in actions:
         return "start"
     return answered
-
-
-def _pause_unless_stopped(seconds: float, stopped: Callable[[], bool]) -> bool:
-    """Sleep ``seconds``, or less if ``stopped`` turns true; whether it stayed false."""
-    deadline = time.monotonic() + seconds
-    while not stopped():
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return True
-        time.sleep(min(remaining, _ACQUIRE_RETRY_POLL_S))
-    return False
 
 
 class AcquireStopped(Exception):
@@ -99,7 +87,7 @@ def acquire_retrying_conflicts(
                 exc.conflict in _RETRIED_CONFLICTS
                 and refused_at - first_refused + delay <= ACQUIRE_RETRY_BUDGET_S
             )
-            cut_short = retryable and not _pause_unless_stopped(delay, stopped)
+            cut_short = retryable and not pause_unless(delay, stopped)
             # The refusal's words stay out, as in every runner failure record.
             logger.warning(
                 "supervisor_acquire_conflict job_id=%s conflict=%s retrying=%s stopped=%s "

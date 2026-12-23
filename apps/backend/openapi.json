@@ -5788,7 +5788,7 @@
                 "type": "null"
               }
             ],
-            "description": "Opaque caller metadata: at most 64 keys and 16 KiB as JSON.",
+            "description": "Opaque caller metadata: at most 64 keys, 16 levels and 16 KiB as JSON.",
             "title": "Metadata"
           },
           "model": {
@@ -19830,11 +19830,16 @@
         "type": "object"
       },
       "OwnedTeamEntry": {
-        "description": "A team the account owns, with its other active members.",
+        "description": "A team the account owns, with the members it can be handed to.",
         "properties": {
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "ineligible_members": {
+            "description": "Other active members, whose account may not use Agent now.",
+            "title": "Ineligible Members",
+            "type": "integer"
           },
           "members": {
             "items": {
@@ -19856,7 +19861,8 @@
           "id",
           "name",
           "revision",
-          "members"
+          "members",
+          "ineligible_members"
         ],
         "title": "OwnedTeamEntry",
         "type": "object"
@@ -21878,6 +21884,11 @@
               }
             ],
             "title": "Default"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
           }
         },
         "title": "RepoBranchesResponse",
@@ -39951,6 +39962,7 @@
               "anyOf": [
                 {
                   "maxLength": 128,
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
@@ -40542,6 +40554,7 @@
               "anyOf": [
                 {
                   "maxLength": 128,
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
@@ -41572,6 +41585,7 @@
               "anyOf": [
                 {
                   "maxLength": 256,
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
@@ -42368,6 +42382,7 @@
               "anyOf": [
                 {
                   "maxLength": 256,
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
@@ -44000,6 +44015,7 @@
             "required": true,
             "schema": {
               "maxLength": 128,
+              "minLength": 1,
               "title": "Idempotency-Key",
               "type": "string"
             }
@@ -50925,6 +50941,7 @@
               "anyOf": [
                 {
                   "maxLength": 256,
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
