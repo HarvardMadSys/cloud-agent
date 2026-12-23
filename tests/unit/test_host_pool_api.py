@@ -1311,8 +1311,11 @@ def test_a_claim_warns_about_a_new_untrusted_group_without_a_disk_quota(
         assert events[0].job_id == "ajob_1"  # type: ignore[attr-defined]
 
 
-async def test_request_body_host_identity_is_rejected(claim_client):
-    """A stale or malicious caller cannot supply a host name in JSON."""
+@pytest.mark.parametrize(
+    "body", [{"worker_id": "w1", "attestation": {}, "host": "runner-b"}, {"worker_id": "w1"}]
+)
+async def test_a_host_name_or_a_missing_attestation_is_rejected(claim_client, body):
+    """A caller cannot name a host in JSON, nor claim without saying what it runs."""
     async_client, store = claim_client
     from cloud_agent.tokens import mint_host_token
 
@@ -1321,25 +1324,7 @@ async def test_request_body_host_identity_is_rejected(claim_client):
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
-        json={"worker_id": "w1", "attestation": {}, "host": "runner-b"},
-        headers={"Authorization": f"Bearer {credential}"},
-    )
-
-    assert response.status_code == 422
-    assert store.claims == []
-
-
-async def test_a_claim_without_an_attestation_is_rejected(claim_client):
-    """Every host proves what it runs; a claim that does not is malformed."""
-    async_client, store = claim_client
-    from cloud_agent.tokens import mint_host_token
-
-    credential = mint_host_token(host="runner-a")
-    store.seed("runner-a", credential_hash=hash_secret(credential), enrolled=True)
-
-    response = await async_client.post(
-        "/v1/agent/worker/claim",
-        json={"worker_id": "w1"},
+        json=body,
         headers={"Authorization": f"Bearer {credential}"},
     )
 

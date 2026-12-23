@@ -161,7 +161,9 @@ async def test_an_environment_that_requires_nothing_is_not_handed_over() -> None
     store = _store()
     store.environments.environment_for_claim.return_value = SimpleNamespace(required=False)
 
-    result = await claim_environment(store, _claim(environment_binding_id="aenv_1"), WorkerClaimAttestation())
+    result = await claim_environment(
+        store, _claim(environment_binding_id="aenv_1"), WorkerClaimAttestation()
+    )
 
     assert result == (None, None)
     store.environment_snapshots.snapshot_for_claim.assert_not_awaited()
@@ -181,7 +183,9 @@ async def test_a_host_without_a_sandbox_manager_gets_an_environment_claim_back(
     )
 
     with pytest.raises(Unavailable) as raised:
-        await claim_environment(store, _claim(environment_binding_id="aenv_1"), WorkerClaimAttestation())
+        await claim_environment(
+            store, _claim(environment_binding_id="aenv_1"), WorkerClaimAttestation()
+        )
 
     assert raised.value.type is None
     assert raised.value.message.startswith("Waiting for environment-capable host")
@@ -193,7 +197,9 @@ async def test_a_revoked_team_environment_ends_the_turn() -> None:
     store.environments.environment_for_claim.side_effect = EnvironmentAccessRevoked("left team")
 
     with pytest.raises(Refused) as raised:
-        await claim_environment(store, _claim(environment_binding_id="aenv_1"), WorkerClaimAttestation())
+        await claim_environment(
+            store, _claim(environment_binding_id="aenv_1"), WorkerClaimAttestation()
+        )
 
     assert raised.value.type == "team_environment_revoked"
     _failed(store, "left team")

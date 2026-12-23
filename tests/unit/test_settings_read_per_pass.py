@@ -15,7 +15,7 @@ from cloud_agent.api import worker
 from cloud_agent.application import compute_autoscale
 from cloud_agent.deployment import operational_health
 from cloud_agent.metrics import turns
-from cloud_agent.schemas.workers import WorkerClaimRequest
+from cloud_agent.schemas.workers import WorkerClaimAttestation, WorkerClaimRequest
 from cloud_agent.workers import recovery_maintenance
 
 
@@ -108,7 +108,7 @@ async def test_every_claim_reads_the_cap_on_running_turns(monkeypatch):
     for cap in (0, 2):
         saved["turns.max_running_per_user"] = cap
         answer = await worker.worker_claim(
-            WorkerClaimRequest(worker_id="w1"),
+            WorkerClaimRequest(worker_id="w1", attestation=WorkerClaimAttestation()),
             claiming_host={"host": "runner-a", "credential_hash": "hash"},
             store=store,
             app_credentials=None,

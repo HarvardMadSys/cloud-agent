@@ -74,7 +74,9 @@ async def _park(async_client, signal, headers: dict, timeouts: dict[str, float])
 
 async def _claim(async_client, headers: dict, host: str, *, takes: str | None = None) -> None:
     answer = await async_client.post(
-        "/v1/agent/worker/claim", json={"worker_id": f"{host}-1", "attestation": {}}, headers=headers[host]
+        "/v1/agent/worker/claim",
+        json={"worker_id": f"{host}-1", "attestation": {}},
+        headers=headers[host],
     )
     assert answer.status_code == 200
     assert (answer.json() or {}).get("job_id") == takes

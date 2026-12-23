@@ -10,6 +10,7 @@ import pytest
 # ruff: noqa: F811
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
+    _claim_body,
     _create_job,
     client,
     store,
@@ -27,7 +28,7 @@ pytestmark = pytest.mark.asyncio
 async def _worker_auth(client: AsyncClient) -> tuple[str, dict[str, str]]:
     """Create a job, claim it as a worker, and return its id and the worker's header."""
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})
+    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
     return job_id, {"Authorization": f"Bearer {claim.json()['worker_token']}"}
 
 

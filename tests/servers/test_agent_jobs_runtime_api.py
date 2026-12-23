@@ -36,6 +36,7 @@ from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _attach_shared_workspace,
     _build_app,
+    _claim_body,
     _create_job,
     _next_turn,
     _send,
@@ -67,7 +68,7 @@ pytestmark = pytest.mark.asyncio
 async def test_the_owner_sees_what_their_turn_consumed(client: AsyncClient, store: FakeStorage):
     """The footer's numbers, end to end: runner posts, owner reads."""
     job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})).json()
+    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
 
     ack = await client.post(
@@ -90,7 +91,7 @@ async def test_shared_member_accounting_refuses_container_attribution(
 ):
     """The semantic version is a server-enforced promise, not runner trust."""
     job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})).json()
+    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
     endpoint = f"/v1/agent/worker/jobs/{job_id}/resources"
     base = {"sampler_version": "shared-member-v1"}
@@ -143,7 +144,7 @@ async def test_resource_sequences_and_process_references_are_consistent(
 ):
     """Malformed worker evidence is a 422, never a database primary-key 500."""
     job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})).json()
+    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
     endpoint = f"/v1/agent/worker/jobs/{job_id}/resources"
     call = {
@@ -190,7 +191,7 @@ async def test_per_call_rows_survive_the_wire_in_both_directions(
 ):
     """Posted by the runner, read by the owner, over the real request models."""
     job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})).json()
+    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
 
     ack = await client.post(
@@ -294,7 +295,7 @@ async def test_more_calls_than_the_cap_are_refused_rather_than_truncated_server_
 ):
     """The runner caps and flags; the server must not quietly cap a second time."""
     job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})).json()
+    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
 
     async def post(count: int) -> Response:
@@ -321,7 +322,7 @@ async def test_a_superseded_attempt_cannot_relabel_what_the_live_one_used(
 ):
     """Fenced like every other worker write."""
     job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})).json()
+    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
     # A takeover moves the fence to a new attempt generation.
     store.live_fence = (101, 2)
@@ -391,7 +392,7 @@ async def test_a_stale_or_disagreeing_snapshot_is_refused_with_409(
 ):
     """``conflict`` is not ``lease_lost``: the worker keeps going, the post does not."""
     job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})).json()
+    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
     endpoint = f"/v1/agent/worker/jobs/{job_id}/turn-resources"
     assert (
@@ -415,7 +416,7 @@ async def test_a_superseded_attempt_cannot_file_a_turn_resource_snapshot(
 ):
     """The fence is the same one every other worker write uses."""
     job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})).json()
+    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
     store.live_fence = (101, 2)
 
@@ -435,7 +436,7 @@ async def test_an_oversized_turn_resource_snapshot_is_refused_before_parsing(
 ):
     """The 16 KiB cap is on the bytes that crossed the wire, not on the model."""
     job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})).json()
+    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
     body = _turn_resources_body()
     body["padding"] = "x" * (16 * 1024)
@@ -454,7 +455,7 @@ async def test_a_turn_resource_response_never_echoes_body_identity(
 ):
     """Identity comes from the signed claims, so the body cannot name anything."""
     job_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})).json()
+    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
     body = _turn_resources_body()
     body.update({"attempt_id": 999, "lease_generation": 7, "job_id": "ajob_someone_else"})
@@ -677,7 +678,7 @@ async def test_a_thread_read_returns_what_earlier_turns_did(
 ):
     """A follow-up must not make the previous turn's tool activity unreachable."""
     first_id = await _create_job(client)
-    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})).json()
+    claim = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
     await client.post(
         f"/v1/agent/worker/jobs/{first_id}/events:batch",
@@ -1313,7 +1314,7 @@ async def test_selected_skills_are_snapshotted_and_delivered_only_to_worker(
     )
     assert replay.json()["id"] == job["id"]
     lookup.assert_not_awaited()
-    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})
+    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
     assert claim.status_code == 200, claim.text
     assert "Inspect tests and edge cases." in claim.json()["task_prompt"]
     assert "A later edit." not in claim.json()["task_prompt"]
@@ -1356,7 +1357,7 @@ async def test_a_turn_that_never_started_goes_back_to_the_queue(store: FakeStora
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         job_id = await _create_job(client)
-        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "worker-1", "attestation": {}})
+        claim = await client.post("/v1/agent/worker/claim", json=_claim_body("worker-1"))
         auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
 
         released = await client.post(
@@ -1381,7 +1382,7 @@ async def test_a_turn_that_started_cannot_be_returned(store: FakeStorage):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         job_id = await _create_job(client)
-        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "worker-1", "attestation": {}})
+        claim = await client.post("/v1/agent/worker/claim", json=_claim_body("worker-1"))
         auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
         store.jobs[job_id]["admitted"] = True
 
@@ -1402,7 +1403,7 @@ async def test_returning_a_turn_needs_that_turn_own_worker_token(store: FakeStor
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         job_id = await _create_job(client)
-        await client.post("/v1/agent/worker/claim", json={"worker_id": "worker-1", "attestation": {}})
+        await client.post("/v1/agent/worker/claim", json=_claim_body("worker-1"))
 
         unauthenticated = await client.post(
             f"/v1/agent/worker/jobs/{job_id}/release", json={"reason": "launch_failed"}
@@ -1422,7 +1423,7 @@ async def test_a_release_reason_outside_the_audit_vocabulary_is_refused(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         job_id = await _create_job(client)
-        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "worker-1", "attestation": {}})
+        claim = await client.post("/v1/agent/worker/claim", json=_claim_body("worker-1"))
         auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
 
         refused = await client.post(
@@ -1514,7 +1515,7 @@ async def test_claim_loads_current_default_servers_and_skips_unavailable_ones(
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as runner:
         claimed = await runner.post(
             "/v1/agent/worker/claim",
-            json={"worker_id": "w-1", "lease_ttl_seconds": 60, "attestation": {}},
+            json=_claim_body("w-1", lease_ttl_seconds=60),
         )
     assert claimed.status_code == 200, claimed.text
     assert claimed.json()["mcp_bindings"] == [
@@ -1541,7 +1542,7 @@ async def test_claim_puts_durable_memories_with_their_ids_before_the_task(
         json=on_connection({"repo": "owner/name", "model": "glm-5.1", "task_prompt": "fix it"}),
     )
     assert created.status_code == 201, created.text
-    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})
+    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
     assert claim.status_code == 200, claim.text
     prompt = claim.json()["task_prompt"]
     read.assert_awaited_once_with(_OWNER, "owner/name")
@@ -1561,7 +1562,7 @@ async def test_unavailable_durable_memory_never_blocks_a_claim(client, store, mo
         json=on_connection({"repo": "owner/name", "model": "glm-5.1", "task_prompt": "fix it"}),
     )
     assert created.status_code == 201, created.text
-    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1", "attestation": {}})
+    claim = await client.post("/v1/agent/worker/claim", json=_claim_body())
     assert claim.status_code == 200, claim.text
     # A chat's first turn is told about the browser; no memory is added.
     assert claim.json()["task_prompt"] == BROWSER_NOTE + "fix it"
