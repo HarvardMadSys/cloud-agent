@@ -24,6 +24,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.session_fork import ForkRefusalCode, ForkRefused
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     ENVIRONMENT_PREPARATION_TIMEOUT_S,
+    SHARED_FORK_END_TIMEOUT_S,
     SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S,
     SHARED_SANDBOX_TIMEOUT_S,
     SHARED_SESSION_FORK_TIMEOUT_S,
@@ -261,17 +262,28 @@ async def _end_on_host(
         Refused: the recorded failure, once the host has ended the Fork.
     """
     operation_id = str(operation["id"])
+    reason = storable_text(str(failure))
+    # The host closes an idle child. Once another request has taken the Fork over, that child may
+    # be the chat its owner was given.
+    if not await job_store.session_fork.claim_session_fork_materialization(
+        operation_id=operation_id,
+        coordinator_token=coordinator_token,
+        lease_seconds=SHARED_FORK_END_TIMEOUT_S + _LEASE_MARGIN_S,
+    ):
+        return
     try:
-        # Another request that has taken the Fork over meanwhile is refused by the host, and
-        # ends the Fork itself.
         ended = await sandbox_manager.end_shared_fork(
             str(operation["source_thread_id"]),
             operation_id=operation_id,
             target_thread_id=str(operation["target_thread_id"]),
         )
-    except SandboxManagerError:
+    except SandboxManagerError as exc:
+        if not exc.answered:
+            # The host may have ended it. A repeated request asks again before anything else.
+            await job_store.session_fork.note_session_fork_failure(
+                operation_id=operation_id, coordinator_token=coordinator_token, error=reason
+            )
         return
-    reason = storable_text(str(failure))
     if ended and await job_store.session_fork.fail_ended_session_fork(
         operation_id=operation_id, coordinator_token=coordinator_token, error=reason
     ):
@@ -312,6 +324,17 @@ async def materialize_session_fork(
             "sandbox_host_unavailable",
             "The host retaining this chat is not reachable for native Fork.",
         )
+    coordinator_token = secrets.token_urlsafe(32)
+    if operation.get("last_error"):
+        # An earlier request failed for this reason, and only the host's word that it has ended
+        # the Fork was lost.
+        await _end_on_host(
+            job_store,
+            sandbox_manager,
+            operation,
+            coordinator_token,
+            _recorded_failure(str(operation["last_error"])),
+        )
     # Validate every immutable host input before rotating either residency.
     source_job = await _fork_source_job(job_store, operation)
     source_thread_id = str(operation["source_thread_id"])
@@ -335,7 +358,6 @@ async def materialize_session_fork(
         "mcp_base_url": "",
         "mcp_credential": "",
     }
-    coordinator_token = secrets.token_urlsafe(32)
     environment = await _required_environment(job_store, source_job)
     if environment is not None:
         launch_common["environment"] = environment_payload(environment)

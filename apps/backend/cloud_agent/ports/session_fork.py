@@ -119,6 +119,16 @@ class SessionForkRepository(Protocol):
         """
         ...
 
+    async def note_session_fork_failure(
+        self, *, operation_id: str, coordinator_token: str, error: str
+    ) -> None:
+        """Keep why a Fork failed that its host may have ended without the answer arriving.
+
+        The Fork stays PREPARING, and a replay reads ``error`` as its ``last_error``. Does
+        nothing when another coordinator has taken the Fork over.
+        """
+        ...
+
     async def record_session_fork_materialized(
         self, *, operation_id: str, coordinator_token: str, receipt: dict[str, Any]
     ) -> dict[str, Any] | None:

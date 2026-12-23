@@ -37,7 +37,7 @@ from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
     from tests.integration.servers.test_pending_message_queue import Api
 
@@ -94,6 +94,10 @@ class _Host(httpx.AsyncBaseTransport):
         self.cli_fails = False
         #: ``answer`` loses the answer to the next Fork, ``wait`` gives up on it while it runs.
         self.lose: str | None = None
+        #: ``answer`` loses the answer to the next request to end a Fork, ``request`` that request.
+        self.lose_end: str | None = None
+        #: Runs once a Fork is answered, before its request reads the answer.
+        self.before_answer: Callable[[], Awaitable[None]] | None = None
         self.cli_may_finish = threading.Event()
         self.cli_may_finish.set()
         self._cli_started = threading.Event()
@@ -109,9 +113,18 @@ class _Host(httpx.AsyncBaseTransport):
 
     @override
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if self.lose_end is not None and request.url.path.endswith("/fork/end"):
+            lose_end, self.lose_end = self.lose_end, None
+            if lose_end == "answer":
+                await self._app.handle_async_request(request)
+            raise httpx.ReadTimeout("no answer", request=request)
         lose, is_fork = self.lose, request.url.path.endswith("/fork")
         if lose is None or not is_fork:
-            return await self._app.handle_async_request(request)
+            response = await self._app.handle_async_request(request)
+            if is_fork and (before_answer := self.before_answer) is not None:
+                self.before_answer = None
+                await before_answer()
+            return response
         self.lose = None
         answer = asyncio.create_task(self._app.handle_async_request(request))
         if lose == "wait":
@@ -170,7 +183,7 @@ async def test_a_second_fork_succeeds_once_the_cli_has_refused_the_first(
 
     assert refused == {
         "type": "native_fork_failed",
-        "message": "the CLI could not fork this session",
+        "message": "chat could not be forked",
     }
     assert await _fork(api, job, "one") == refused, "a replay reads the recorded failure"
     assert await _open_residencies(api) == 0
@@ -253,11 +266,59 @@ async def test_a_repeat_that_fails_leaves_no_child_of_the_request_whose_answer_w
     refused = await _fork(api, job, "one")
     host.processes.broken = set()
 
-    assert refused == {"type": "native_fork_failed", "message": "the CLI did not start"}
+    assert refused == {"type": "native_fork_failed", "message": "chat could not be forked"}
     assert not first_child.alive
     # The next Fork's child gets the slot the first one had.
     child = await _forked(api, job, "two")
     assert set(host.supervisor.state.members) == {job["thread_id"], child}
+
+
+async def test_a_request_that_lost_its_fork_to_a_retry_does_not_end_it(
+    api: Api, host: _Host
+) -> None:
+    """It reads the host's error only after its claim ran out and the retry made the child."""
+    job = await _settled_chat(api)
+    host.cli_fails = True
+    made: list[str] = []
+
+    async def retry() -> None:
+        host.cli_fails = False
+        await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
+        made.append(await _forked(api, job, "one"))
+
+    host.before_answer = retry
+    stalled = await _fork(api, job, "one")
+
+    assert stalled == {"type": "workspace_unavailable", "message": "chat could not be forked"}
+    assert await _forks(api) == ["ready"]
+    assert set(host.supervisor.state.members) == {job["thread_id"], *made}
+    assert host.processes.transports[-1].alive
+    assert await _forked(api, job, "one") == made[0]
+
+
+@pytest.mark.parametrize("lost", ["answer", "request"])
+async def test_a_retry_ends_a_failed_fork_whose_end_was_not_confirmed(
+    api: Api, host: _Host, lost: str
+) -> None:
+    job = await _settled_chat(api)
+    host.cli_fails = True
+    host.lose_end = lost
+    first = await _fork(api, job, "one")
+    assert first == {"type": "workspace_unavailable", "message": "chat could not be forked"}
+    assert await _forks(api) == ["preparing"]
+    before = await _group(api, job["thread_id"])
+    await api.pool.execute(_EXPIRE_COORDINATOR_SQL)
+
+    ended = await _fork(api, job, "one")
+
+    assert ended == {"type": "native_fork_failed", "message": "chat could not be forked"}
+    after = await _group(api, job["thread_id"])
+    assert after["start_seq"] == before["start_seq"], "the retry counted a start it never made"
+    assert len(host.native_forks) == 1
+    assert await _open_residencies(api) == 0
+    host.cli_fails = False
+    await _forked(api, job, "two")
+    assert await _forks(api) == ["failed", "ready"]
 
 
 async def test_a_credential_refused_once_the_residencies_exist_ends_the_fork(

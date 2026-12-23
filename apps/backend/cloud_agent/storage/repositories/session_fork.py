@@ -748,7 +748,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 SET target_native_session_id = $2,
                     source_process_generation = $3,
                     target_process_generation = $4,
-                    host_receipt = $5::jsonb, state = 'materialized',
+                    host_receipt = $5::jsonb, state = 'materialized', last_error = NULL,
                     coordinator_token = NULL, coordinator_lease_expires_at = NULL,
                     updated_at = NOW()
                 WHERE id = $1
@@ -1025,6 +1025,19 @@ class PostgresSessionForkRepository(SessionForkRepository):
             await lock_memberships(conn, [source, target])
             await self._undo_failed_fork(conn, failed)
         return True
+
+    @override
+    async def note_session_fork_failure(
+        self, *, operation_id: str, coordinator_token: str, error: str
+    ) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_session_forks SET last_error = $3, updated_at = NOW() "
+                "WHERE id = $1 AND state = 'preparing' AND coordinator_token = $2",
+                operation_id,
+                coordinator_token,
+                error,
+            )
 
     @staticmethod
     async def _undo_failed_fork(conn: Any, operation: Any) -> list[dict[str, Any]]:
