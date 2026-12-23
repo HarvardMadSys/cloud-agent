@@ -640,11 +640,12 @@ in the box until the server answers, and then shows in the queue above the
 box.
 
 A message sent into the running turn with **Steer now** shows where the turn
-took it, as the owner's bubble marked **Steer · during step N**, and the
-Trajectory lists it as a **User** step with the same mark. N is the number of
-the agent's last step in that turn before the message arrived, as the
-Trajectory numbers the turn's steps (`numberSteps`). Chat takes the number from
-the step count behind the composer's status line
+took it, as the owner's bubble marked **Steer · Trajectory step N**, and the
+Trajectory lists it as a **User** step marked **Steer · during step N**. N is
+the number of the agent's last step in that turn before the message arrived, as
+the Trajectory numbers the turn's steps (`numberSteps`). Chat's mark names the
+Trajectory because Chat counts a turn's steps in its own way, by its calls. Chat
+takes the number from the step count behind the composer's status line
 ([Conversation numbers](#conversation-numbers)). While the turn runs, that count
 can take up to 15 seconds to read a new message; until then the mark keeps its
 line over the bubble but is not shown, and it then appears once, with the
@@ -941,9 +942,11 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
 - Below that line, or with the running call's own row, is a running command's
   latest output: its last line that is not empty, cut to the width, with the
   lines before it in the tooltip (`LatestOutputLine.tsx`). It changes at most
-  once every 300 ms. Below the line its place is kept for the whole run, so
-  output that appears or ends moves nothing. The Trajectory's own row shows the
-  last three lines in a box of fixed height. Three agents' events carry a
+  once every 300 ms. Below the line above the composer its place is kept for
+  the whole run, so output that appears or ends moves nothing. In Chat the line
+  has no such place: it is as tall as a step's row, so the next call's row takes
+  its place and moves nothing. The Trajectory's own row shows the last three
+  lines in a box of fixed height. Three agents' events carry a
   command's output while it runs. Codex sends each piece
   (`item/commandExecution/outputDelta`). OpenCode and Kilo send all of the
   output again with each piece, and the host keeps the first 4,000 characters

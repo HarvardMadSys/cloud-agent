@@ -221,7 +221,11 @@ function SteerMessage({
       text={event.text}
       blockKey={blockKey}
       badge={
-        <SteerBadge steer={{ duringStep: duringStep ?? null }} pending={duringStep === undefined} />
+        <SteerBadge
+          steer={{ duringStep: duringStep ?? null }}
+          pending={duringStep === undefined}
+          inChat
+        />
       }
     />
   );

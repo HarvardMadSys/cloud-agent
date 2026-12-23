@@ -30,6 +30,8 @@ export const trajectoryStepsEn = {
   'trajectory.lane.other': 'Other',
   'trajectory.steer': 'Steer',
   'trajectory.steerDuringStep': 'Steer · during step {step}',
+  // In Chat, whose own count of a turn's steps is another.
+  'trajectory.steerInChat': 'Steer · Trajectory step {step}',
   'trajectory.steerTitle': 'Sent while the turn ran',
   'trajectory.steerDuringStepTitle':
     'Sent while the turn ran. It arrived during step {step} of the turn’s trajectory.',
