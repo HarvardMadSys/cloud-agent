@@ -12,7 +12,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
   {
     name: 'closing on a press outside',
     use: 'components/ui/useDismissOutside',
-    pattern: /addEventListener\(\s*'(?:pointerdown|mousedown)'/,
+    pattern: /addEventListener\(\s*['"`](?:pointerdown|mousedown)['"`]/,
     allowed: {
       'components/ui/useDismissOutside.ts': 'the hook',
       // These listen to presses for something other than closing a popup.
@@ -28,7 +28,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
   {
     name: 'an arrow key',
     use: 'components/ui/listKeys, or choiceItems for tabs',
-    pattern: /['" ]Arrow(?:Up|Down|Left|Right)\b/,
+    pattern: /['"` ]Arrow(?:Up|Down|Left|Right)\b/,
     allowed: {
       'components/ui/listKeys.ts': 'the keys',
       // What opens a list, or leads into and out of one.
@@ -63,7 +63,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
   {
     name: 'files dropped on the page',
     use: `${AGENTS}/attachments/useFileDrop`,
-    pattern: /types\.includes\('Files'\)/,
+    pattern: /types\.includes\(['"`]Files['"`]\)/,
     allowed: { [`${AGENTS}/attachments/useFileDrop.ts`]: 'the hook' },
   },
 ];
