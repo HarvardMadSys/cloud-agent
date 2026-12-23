@@ -493,7 +493,7 @@
   min-height: 0;
   flex: 1;
   overflow: hidden;
-  padding: 16px 16px 6px;
+  padding: 16px 4px 6px;
   transition: opacity 0.3s ease;
 }
 
@@ -693,13 +693,14 @@
 
 /* ---------- the conversation ---------- */
 
-/* Moved up by `useFollowLatest`. */
+/* Moved up by `useFollowLatest`. Its sides are the steps' ground's, which its fade would cut off. */
 .thread {
   position: relative;
   display: flex;
   width: 100%;
-  max-width: 560px;
+  max-width: 584px;
   margin: 0 auto;
+  padding: 0 12px;
   flex-direction: column;
   gap: 10px;
   transition: transform 0.5s var(--ease-out);
@@ -733,14 +734,28 @@
   font-weight: 600;
 }
 
-/* A row for each call: its icon, what it does with what came of it, and how long it took. */
+/*
+ * A row for each call: its icon, what it does with what came of it, and how long it took. From the
+ * first call on they share a ground, which reaches past the text's column as the app's does.
+ */
 .steps {
   display: flex;
   flex-direction: column;
-  margin: 0;
-  padding: 0;
+  margin: 0 -12px;
+  padding: 0 12px;
+  border-radius: 10px;
   list-style: none;
   font-size: 13px;
+  transition: background-color 0.2s ease;
+}
+
+.steps[data-ground='true'] {
+  padding-block: 4px;
+  background: rgb(var(--ui-surface-muted));
+}
+
+:global(.dark) .steps[data-ground='true'] {
+  background: rgb(var(--ui-surface-raised));
 }
 
 /* A call takes its place only when it starts, so the newest is always the last line. */
@@ -749,7 +764,7 @@
   align-items: baseline;
   grid-template-columns: 14px minmax(0, 1fr) auto;
   column-gap: 10px;
-  line-height: 27px;
+  line-height: 28px;
   white-space: nowrap;
 }
 
@@ -786,7 +801,7 @@
 .stepLine b {
   min-width: 0;
   overflow: hidden;
-  font-weight: 500;
+  font-weight: 400;
   text-overflow: ellipsis;
 }
 
@@ -816,7 +831,7 @@
   overflow: hidden;
   padding: 4px 9px;
   border-radius: 7px;
-  background: rgb(var(--ui-surface-muted));
+  background: rgb(var(--ui-surface));
   color: rgb(var(--ui-ink-secondary));
   font-size: 12px;
   line-height: 1.55;
@@ -825,7 +840,7 @@
 
 .thinking {
   display: flex;
-  height: 27px;
+  height: 28px;
   align-items: center;
   gap: 10px;
   color: rgb(var(--ui-muted));
