@@ -503,6 +503,8 @@ describe('typing while a request is out', () => {
   it('keeps the text over an import, beside the variables it adds', async () => {
     const answer = held<SavedEnvironment>();
     vi.mocked(previewEnvironmentImport).mockResolvedValue({
+      revision: 1,
+      global_revision: 0,
       variables: [{ name: 'DEBUG', operation: 'add', secret: false, secret_allowed: true }],
     });
     vi.mocked(importEnvironmentVariables).mockReturnValue(answer.promise);
