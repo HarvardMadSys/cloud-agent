@@ -5,7 +5,7 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as admin from '@/lib/api/accountAdmin';
-import type { MailEntry } from '@/lib/api/accountAdmin';
+import type { MailEntry, MailRecipient } from '@/lib/api/accountAdmin';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { setBrowserLocale } from '@/test/browserLocale';
 import { LanguageMenu } from '@/test/locale';
@@ -18,8 +18,10 @@ vi.mock('@/lib/api/adminSettings', () => ({
 vi.mock('@/lib/api/accountAdmin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/accountAdmin')>()),
   listMail: vi.fn(),
+  mailDetail: vi.fn(),
   previewMail: vi.fn(),
   createMail: vi.fn(),
+  cancelMail: vi.fn(),
 }));
 
 function entry(overrides: Partial<MailEntry> = {}): MailEntry {
@@ -114,6 +116,61 @@ describe('mail to one account', () => {
     await previewToOne('2026-12-01T11:00');
     fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
     expect(screen.getByText(/^Schedule this message to 1 account for .+\?$/)).toBeInTheDocument();
+  });
+});
+
+describe('refreshing the messages', () => {
+  const detail = (status: MailRecipient['status']) => ({
+    broadcast: entry(),
+    recipients: [{ account_id: 'account-1', email: 'ada@example.edu', status, error: null }],
+    total_recipients: 1,
+  });
+  const refresh = () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+  beforeEach(() => {
+    vi.mocked(admin.listMail).mockResolvedValue({ broadcasts: [entry()], total: 1 });
+  });
+
+  it('reads the open recipients again', async () => {
+    vi.mocked(admin.mailDetail).mockResolvedValue(detail('pending'));
+    render(<AccountMailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Recipients' }));
+    expect(await screen.findByText('ada@example.edu · Pending')).toBeInTheDocument();
+
+    vi.mocked(admin.mailDetail).mockResolvedValue(detail('sent'));
+    refresh();
+    expect(await screen.findByText('ada@example.edu · Sent')).toBeInTheDocument();
+  });
+
+  it('drops an error of the list once a read succeeds', async () => {
+    vi.mocked(admin.listMail).mockRejectedValueOnce(new Error('The list failed.'));
+    render(<AccountMailPage />);
+    expect(await screen.findByText('The list failed.')).toBeInTheDocument();
+    refresh();
+    expect(await screen.findByText('Upgrade')).toBeInTheDocument();
+    expect(screen.queryByText('The list failed.')).not.toBeInTheDocument();
+  });
+
+  it('drops the error of a cancel that failed', async () => {
+    vi.mocked(admin.cancelMail).mockRejectedValueOnce(new Error('It was already sent.'));
+    render(<AccountMailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel message' }));
+    expect(await screen.findByText('It was already sent.')).toBeInTheDocument();
+    refresh();
+    expect(screen.queryByText('It was already sent.')).not.toBeInTheDocument();
+  });
+
+  it('drops an error of the recipients once a read succeeds', async () => {
+    vi.mocked(admin.mailDetail)
+      .mockResolvedValue(detail('sent'))
+      .mockRejectedValueOnce(new Error('The recipients failed.'));
+    render(<AccountMailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Recipients' }));
+    expect(await screen.findByText('The recipients failed.')).toBeInTheDocument();
+    refresh();
+    expect(await screen.findByText('ada@example.edu · Sent')).toBeInTheDocument();
+    expect(screen.queryByText('The recipients failed.')).not.toBeInTheDocument();
   });
 });
 
