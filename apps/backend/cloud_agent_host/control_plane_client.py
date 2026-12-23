@@ -395,12 +395,14 @@ class ControlPlane:
         if refused is not None:
             logger.warning("agent_resources_refused job_id=%s first_error=%s", self.job_id, refused)
 
-    def report_turn_resources(self, payload: dict[str, Any]) -> None:
+    def report_turn_resources(
+        self, payload: dict[str, Any], *, timeout: float | None = None
+    ) -> None:
         """Report one cumulative whole-turn member execution snapshot. Best-effort.
 
         Never retried: the next snapshot supersedes a lost one.
         """
-        self._post_best_effort("turn-resources", payload)
+        self._post_best_effort("turn-resources", payload, timeout=timeout)
 
     def reserve_chat_sandbox(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Reserve immutable thread/container identity under this attempt fence."""
