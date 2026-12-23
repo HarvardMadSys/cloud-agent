@@ -73,6 +73,7 @@ const ERASING: Count[] = [
   counted('adminAccounts.impact.erase.alone', (i) => i.teams_alone),
   counted('adminAccounts.impact.erase.environments', (i) => i.team_environments),
   counted('adminAccounts.impact.erase.archives', (i) => i.retained_archives),
+  counted('adminAccounts.impact.erase.snapshots', (i) => i.retained_snapshots),
 ];
 
 interface Line {

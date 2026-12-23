@@ -57,6 +57,9 @@ export const accountImpactZhCN: Record<keyof typeof accountImpactEn, string> = {
   'adminAccounts.impact.erase.archivesNone': '没有沙箱归档',
   'adminAccounts.impact.erase.archivesOne': '1 个沙箱归档保留在对象存储中',
   'adminAccounts.impact.erase.archives': '{count} 个沙箱归档保留在对象存储中',
+  'adminAccounts.impact.erase.snapshotsNone': '没有环境快照',
+  'adminAccounts.impact.erase.snapshotsOne': '1 个环境快照保留在对象存储中',
+  'adminAccounts.impact.erase.snapshots': '{count} 个环境快照保留在对象存储中',
 
   'adminAccounts.compare.show': '比较“撤销权限”“停用”“关闭”和“擦除”',
   'adminAccounts.compare.caption': '这四个操作分别会对账号做什么',
@@ -78,7 +81,7 @@ export const accountImpactZhCN: Record<keyof typeof accountImpactEn, string> = {
   'adminAccounts.compare.work.erase': '必须先已停止',
   'adminAccounts.compare.data': '是否保留数据',
   'adminAccounts.compare.data.kept': '保留',
-  'adminAccounts.compare.data.erase': '不保留；只留下审计日志和沙箱归档',
+  'adminAccounts.compare.data.erase': '不保留；只留下审计日志、沙箱归档和环境快照',
   'adminAccounts.compare.undo': '如何撤销',
   'adminAccounts.compare.undo.withdraw': '重新批准使用',
   'adminAccounts.compare.undo.suspend': '恢复账号，再批准使用',

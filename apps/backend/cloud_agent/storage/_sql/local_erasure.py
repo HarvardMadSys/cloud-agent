@@ -17,8 +17,8 @@ What runs outside the database is the caller's precondition: the account is
 deleted, its termination acknowledged, none of its turns queued, running or
 resident, every sandbox it owns already deleted, and every environment run of
 it cleaned up by its host (:func:`require_hosts_clean`): a host learns what to
-clean only from those rows. Sandbox deletion archives are objects the control
-plane may not delete; their keys are returned for the operator.
+clean only from those rows. Sandbox deletion archives and environment snapshots
+are objects in the bucket whose rows go; their keys are returned for the operator.
 
 **Teams** (:func:`settle_teams`) are shared, so the walk does not reach them
 by ``user_id``. Before it runs, a team the account owns alone is deleted as
@@ -378,3 +378,20 @@ async def retained_archives(conn: Any, account_id: str) -> list[str]:
     """The archive object keys of the account's deleted sandboxes, which stay in the bucket."""
     rows = await conn.fetch(RETAINED_ARCHIVES_SQL, account_id)
     return [row["deletion_archive_key"] for row in rows]
+
+
+#: The installation snapshot objects of the account that no host has deleted.
+RETAINED_SNAPSHOTS_SQL = (
+    "SELECT object_key FROM agent_environment_snapshots "
+    "WHERE user_id = $1 AND object_key IS NOT NULL AND state <> 'deleted' ORDER BY id"
+)
+
+
+async def retained_snapshots(conn: Any, account_id: str) -> list[str]:
+    """The object keys of the account's environment snapshots, which stay in the bucket.
+
+    A host learns what to delete only from their rows, and erasure does not
+    wait for one that may be offline or lack the permission to delete.
+    """
+    rows = await conn.fetch(RETAINED_SNAPSHOTS_SQL, account_id)
+    return [row["object_key"] for row in rows]

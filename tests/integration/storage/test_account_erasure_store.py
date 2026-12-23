@@ -1,6 +1,7 @@
 """What erasing an account reaches beyond its own rows, on real Postgres.
 
-A deleted team's environment another person's conversation still names.
+A deleted team's environment another person's conversation still names, and
+the stored objects of its installation snapshots.
 """
 
 from __future__ import annotations
@@ -157,3 +158,32 @@ async def test_a_former_members_chat_never_keeps_a_deleted_teams_environment(
     assert (await environments.get_environment_binding(member, fresh)).environment_id is None
     [deletion] = await storage.environment_snapshots.deletions("host-a")
     assert (deletion["snapshot_id"], deletion["owner"]) == ("a" * 32, owner_hash(member))
+
+
+async def test_erasing_reports_the_snapshot_objects_left_in_the_bucket(storage, pool):
+    """Only their rows name the objects: the keys come back, and stay in the audit row."""
+    account = await make_account(storage, "builder@lab.edu")
+    other = await make_account(storage, "other@lab.edu")
+    keys = {
+        state: await _snapshot(pool, account, "env-1", digit, state)
+        for digit, state in zip(
+            "abcde", ("ready", "superseded", "deleting", "deleted", "failed"), strict=True
+        )
+    }
+    await _snapshot(pool, other, "env-2", "0", "ready")
+    left = [keys["ready"], keys["superseded"], keys["deleting"]]
+    counted = await storage.admin_account_impact.account_impact(account)
+    assert counted["retained_snapshots"] == len(left)
+
+    result = await _erase(storage, account)
+
+    assert result.retained_snapshots == left and result.retained_archives == []
+    async with pool.acquire() as conn:
+        audited = await conn.fetchval(
+            "SELECT details->'retained_snapshots' FROM agent_admin_audit_log "
+            "WHERE target_user_id = $1 AND action = 'agent.local_account.erase'",
+            account,
+        )
+        owners = await conn.fetch("SELECT user_id FROM agent_environment_snapshots")
+    assert json.loads(audited) == left
+    assert [row["user_id"] for row in owners] == [other]

@@ -58,6 +58,7 @@ const NO_IMPACT: admin.AccountImpact = {
   sandboxes: 0,
   unsettled_environment_runs: 0,
   retained_archives: 0,
+  retained_snapshots: 0,
   team_environments: 0,
   termination_open: false,
 };
@@ -121,6 +122,7 @@ describe('account decisions', () => {
       account: { ...base, status: 'deleted', erased_at: 'now' },
       deleted: { agent_jobs: 3, agent_threads: 1 },
       retained_archives: ['sandbox-archives/x'],
+      retained_snapshots: [],
     });
     const done = vi.fn();
     render(
@@ -207,6 +209,7 @@ describe('account decisions', () => {
       account: { ...base, status: 'deleted', erased_at: 'now' },
       deleted: { agent_jobs: 1 },
       retained_archives: [],
+      retained_snapshots: [],
       deleted_teams: ['team-alone'],
       handed_environments: ['env-1', 'env-2'],
     });

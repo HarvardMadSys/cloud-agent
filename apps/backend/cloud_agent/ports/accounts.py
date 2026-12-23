@@ -127,11 +127,13 @@ class PasswordReset:
 
 @dataclass(frozen=True)
 class ErasureResult:
-    """An erased account, the Agent rows deleted per table, and archives left in the bucket."""
+    """An erased account, the Agent rows deleted per table, and the objects left in the bucket."""
 
     account: AccountRecord
     deleted: dict[str, int]
     retained_archives: list[str]
+    #: Its environment snapshots' objects, which no host learns to delete any more.
+    retained_snapshots: list[str] = field(default_factory=list)
     #: Teams it owned alone, deleted with it, and team environments it made,
     #: now its team owner's.
     deleted_teams: list[str] = field(default_factory=list)

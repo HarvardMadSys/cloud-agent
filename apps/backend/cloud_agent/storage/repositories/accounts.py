@@ -53,6 +53,7 @@ from cloud_agent.storage._sql.local_erasure import (
     erase_owner_rows,
     require_hosts_clean,
     retained_archives,
+    retained_snapshots,
     settle_teams,
 )
 from cloud_agent.storage.repositories.account_broadcasts import BroadcastsMixin
@@ -777,6 +778,7 @@ class PostgresLocalAccountRepository(
                 await require_hosts_clean(conn, account_id)
                 teams = await settle_teams(conn, account_id)
                 retained = await retained_archives(conn, account_id)
+                snapshots = await retained_snapshots(conn, account_id)
                 deleted = await erase_owner_rows(conn, account_id)
                 await self._erase_identity(conn, account_id)
                 await write_audit(
@@ -789,6 +791,7 @@ class PostgresLocalAccountRepository(
                         "version": current.version + 1,
                         "rows": deleted,
                         "retained_archives": retained,
+                        "retained_snapshots": snapshots,
                         **teams,
                     },
                 )
@@ -796,6 +799,7 @@ class PostgresLocalAccountRepository(
                     account=await read_account(conn, account_id),
                     deleted=deleted,
                     retained_archives=retained,
+                    retained_snapshots=snapshots,
                     deleted_teams=teams["deleted_teams"],
                     handed_environments=teams["handed_environments"],
                 )

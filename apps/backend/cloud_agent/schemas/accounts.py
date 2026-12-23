@@ -490,6 +490,9 @@ class AccountImpactResponse(BaseModel):
     sandboxes: int = Field(description="Its sandboxes not yet deleted; erasure waits for them.")
     unsettled_environment_runs: int = Field(description="Runs a host has yet to clean up.")
     retained_archives: int = Field(description="Archives that stay in storage after erasure.")
+    retained_snapshots: int = Field(
+        description="Environment snapshots that stay in storage after erasure."
+    )
     team_environments: int = Field(description="Team environments it made, which erasure keeps.")
     termination_open: bool = Field(description="An earlier action is still stopping its work.")
 
@@ -609,11 +612,12 @@ class BroadcastDetailResponse(BaseModel):
 
 
 class EraseAccountResponse(BaseModel):
-    """An erased account, the Agent rows removed per table, and archives left in storage."""
+    """An erased account, the Agent rows removed per table, and the objects left in storage."""
 
     account: AccountEntry
     deleted: dict[str, int]
     retained_archives: list[str]
+    retained_snapshots: list[str]
     deleted_teams: list[str] = []
     handed_environments: list[str] = []
 
