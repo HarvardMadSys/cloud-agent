@@ -289,8 +289,8 @@ starts in the top third, with its controls and **Run** above the fold, and a
 414px phone shows the whole box on its first screen. Above the box are only
 the heading, with the avatar beside it, and what must be dealt with before a
 task can run: the model set-up notice and GitHub's unavailable or
-no-repository steps. The keys hint, the Getting started checklist and the
-suggestions are below it.
+no-repository steps. The Getting started checklist and the suggestions are below
+it.
 
 A signed-in reader's page arrives with the app's frame in its HTML: the
 sidebar with its links, the heading and the task box (`OpeningShell.tsx`). The
@@ -300,13 +300,13 @@ where it was, and keeps the text and the caret. Enter runs nothing until the
 choices have loaded. What a first visit adds around the box comes with them,
 at once, and leaves the box where it is (`NewTaskHeading.tsx`).
 
-The keys hint shows until the account has started three tasks from the box in
-this browser (`keysHint.ts`); the box is still described by it. Each suggestion
-is a chip with its title. Its reason and advice describe the chip, and show in a
-line under the chips for the chip last pointed at, focused or pressed, so a
-touch screen shows them too. Pressing a chip adds opening words for that part of
-the request to the box, on a line of their own after the draft, such as
-*Expected behavior:*, and puts the caret after them, with a long draft scrolled
+The keys that run the task describe the box to a screen reader and are not
+drawn: **Run**'s mark and title show them. Each suggestion is a chip with its
+title. Its reason and advice describe the chip, and show in a line under the
+chips for the chip last pointed at, focused or pressed, so a touch screen shows
+them too. Pressing a chip adds opening words for that part of the request to the
+box, on a line of their own after the draft, such as *Expected behavior:*, and
+puts the caret after them, with a long draft scrolled
 to its end. A draft that already ends with those words is left as it is
 ([`UserHomeInsights.tsx`](../../apps/frontend/src/components/features/agents/composer/UserHomeInsights.tsx),
 [`suggestionStarter.ts`](../../apps/frontend/src/components/features/agents/composer/suggestionStarter.ts)).
