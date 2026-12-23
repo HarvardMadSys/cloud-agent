@@ -136,6 +136,20 @@ for (const { width, rows, shows } of [
       expect(place.x).toBeGreaterThanOrEqual(before[1].x + before[1].width);
       expect(place.x + place.width).toBeLessThanOrEqual(before[2].x);
     }
+
+    // A request whose size was not reported: a dash where the words do not fit.
+    await emit(request, { job: 'source', events: [requestOf(id + 1, 0)] });
+    await expect(meter(page)).toHaveAccessibleName(
+      'Latest request: size not reported, in a 200K token window',
+    );
+    const words = meter(page).getByText('Not reported');
+    await expect(words).toBeVisible({ visible: shows !== 'share' });
+    await expect(meter(page).getByText('—')).toBeVisible({ visible: shows === 'share' });
+    await expect(meter(page).getByText('/ 200K')).toBeVisible({ visible: shows === 'all' });
+    expect([await box(header), await box(title), await box(pill(page))]).toEqual(before);
+    const place = await box(meter(page));
+    expect(place.x).toBeGreaterThanOrEqual(before[1].x + before[1].width);
+    expect(place.x + place.width).toBeLessThanOrEqual(before[2].x);
     expect(contextReads).toEqual([]);
   });
 }

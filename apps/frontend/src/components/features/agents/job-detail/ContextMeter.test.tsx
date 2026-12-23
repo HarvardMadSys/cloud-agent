@@ -99,6 +99,19 @@ it('stops warning once the agent compacted the conversation, and says that it di
   expect(button).toHaveAccessibleDescription(/has compacted the conversation since/);
 });
 
+it('says when the size was not reported, with the window that was', () => {
+  const { rerender } = render(meter([request(1, 190_000), request(2, 0)]));
+  const button = screen.getByRole('button', {
+    name: 'Latest request: size not reported, in a 200K token window',
+  });
+  expect(button).toHaveTextContent('Not reported—/ 200K');
+  expect(button).not.toHaveTextContent(/\b0\b|%/);
+  expect(button).toHaveClass('text-muted');
+  expect(button).toHaveAccessibleDescription(/did not report how large the input/);
+  rerender(meter([request(1, 0, null)]));
+  expect(screen.getByRole('button', { name: 'Latest request: size not reported' })).toBeVisible();
+});
+
 it('shows nothing while nothing is recorded', () => {
   render(meter([]));
   expect(screen.queryByRole('button')).toBeNull();

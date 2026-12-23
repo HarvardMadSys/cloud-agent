@@ -86,6 +86,22 @@ def version_at_least(version: str | None, minimum: tuple[int, ...]) -> bool:
     return parts >= minimum
 
 
+#: What a call's usage says of its input, which is the sum of the three.
+_INPUT_COUNTS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
+def _input_size(source: Any) -> dict[str, int]:
+    """The input counts in ``source``'s usage; empty when they come to nothing.
+
+    No request has an empty input, so a zero is a size the endpoint did not report.
+    """
+    usage = source.get("usage") if isinstance(source, dict) else None
+    if not isinstance(usage, dict):
+        return {}
+    counts = {key: usage[key] for key in _INPUT_COUNTS if type(usage.get(key)) is int}
+    return counts if sum(counts.values()) > 0 else {}
+
+
 class ClaudeCodeRuntime(AgentRuntime):
     """Claude Code headless, over stream-json (``claude -p``)."""
 
@@ -136,8 +152,10 @@ class ClaudeCodeRuntime(AgentRuntime):
         self._summary_anchor: str | None = None
         #: When the main agent's current content block started streaming.
         self._block_started: float | None = None
-        #: The output the main agent's current model call has reported so far.
+        #: The output the main agent's current model call has reported so far, and whether
+        #: it has reported the size of its input.
         self._call_output = 0
+        self._call_sized = False
 
     def prepare_live(
         self,
@@ -426,6 +444,7 @@ class ClaudeCodeRuntime(AgentRuntime):
             self._message_id = str(message_id) if message_id else None
             self._text_block = None
             self._call_output = 0
+            self._call_sized = bool(_input_size(message))
             return None
         if kind == "message_delta":
             return self._call_usage(stream)
@@ -458,15 +477,26 @@ class ClaudeCodeRuntime(AgentRuntime):
         output yet; the cumulative count arrives in the call's ``message_delta`` lines.
         Under the blocks' ``usage_id`` it raises the call's output in the running stats
         before the turn's ``result``. A gateway's delta may also restate the input, which
-        is left out. A subagent's stream is not forwarded.
+        is left out unless the call began without one: an endpoint translated from chat
+        completions counts the input only as the answer ends. A subagent's stream is not
+        forwarded.
         """
+        if self._message_id is None:
+            return None
+        size = {} if self._call_sized else _input_size(stream)
         usage = stream.get("usage")
         output = usage.get("output_tokens") if isinstance(usage, dict) else None
-        if self._message_id is None or type(output) is not int or output <= self._call_output:
+        if type(output) is int and output > self._call_output:
+            self._call_output = output
+        elif not size:
             return None
-        self._call_output = output
+        self._call_sized = self._call_sized or bool(size)
         return NormalizedEvent(
-            USAGE, {"usage": {"output_tokens": output}, "usage_id": self._message_id}
+            USAGE,
+            {
+                "usage": {**size, "output_tokens": self._call_output},
+                "usage_id": self._message_id,
+            },
         )
 
     def _from_assistant(self, line: str, event: dict[str, Any]) -> NormalizedEvent:

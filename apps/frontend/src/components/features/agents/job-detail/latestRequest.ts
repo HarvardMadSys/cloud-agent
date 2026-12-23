@@ -18,8 +18,8 @@ interface MeasuredTools {
 }
 
 export interface LatestRequest {
-  /** The request's whole input, cache reads and writes included. */
-  tokens: number;
+  /** The request's whole input, cache reads and writes included; null when not reported. */
+  tokens: number | null;
   window: number | null;
   /** The window was reported by an earlier run on the same agent and model. */
   windowFromEarlierRun: boolean;
@@ -30,7 +30,8 @@ export interface LatestRequest {
 }
 
 interface Request {
-  tokens: number;
+  /** Null when the endpoint reported no size: it is never 0, since no input is empty. */
+  tokens: number | null;
   window: number | null;
 }
 
@@ -44,7 +45,8 @@ function count(value: unknown): number | null {
 function splitInput(input: unknown, read: unknown, write: unknown): Request | null {
   const uncached = count(input);
   if (uncached === null) return null;
-  return { tokens: uncached + (count(read) ?? 0) + (count(write) ?? 0), window: null };
+  const tokens = uncached + (count(read) ?? 0) + (count(write) ?? 0);
+  return { tokens: tokens || null, window: null };
 }
 
 /** The records Claude Code puts a response's usage on. */
@@ -63,7 +65,8 @@ function claudeRequest(payload: Payload): Request | null {
 function codexRequest(params: Payload): Request | null {
   const usage = asRecord(params.tokenUsage);
   const tokens = count(asRecord(usage.last).inputTokens);
-  return tokens === null ? null : { tokens, window: count(usage.modelContextWindow) || null };
+  if (tokens === null) return null;
+  return { tokens: tokens || null, window: count(usage.modelContextWindow) || null };
 }
 
 /** The event an OpenCode or Kilo raw line holds, when its text has one of `markers`. */
@@ -91,13 +94,25 @@ function rawRequest(event: StoredEvent, payload: Payload): Request | null {
   return splitInput(tokens.input, cache.read, cache.write);
 }
 
+/**
+ * pi's request, or the input size that a Claude Code request reported only as its answer ended.
+ * Without a size here, the request's own blocks stand for it.
+ */
+function usageRequest(payload: Payload): Request | null {
+  const late = claudeRequest(payload);
+  if (late?.tokens) return late;
+  return splitInput(payload.input_tokens, payload.cache_read_tokens, payload.cache_write_tokens);
+}
+
+function isDelegated(payload: Payload): boolean {
+  return Boolean(payload.parent_tool_use_id || payload.agent_thread_id);
+}
+
 function requestOf(event: StoredEvent): Request | null {
   const payload = asRecord(event.payload);
-  if (payload.parent_tool_use_id || payload.agent_thread_id) return null;
+  if (isDelegated(payload)) return null;
   if (CLAUDE_BLOCKS.has(event.event_type)) return claudeRequest(payload);
-  if (event.event_type === 'usage') {
-    return splitInput(payload.input_tokens, payload.cache_read_tokens, payload.cache_write_tokens);
-  }
+  if (event.event_type === 'usage') return usageRequest(payload);
   return event.event_type === 'raw' ? rawRequest(event, payload) : null;
 }
 
@@ -109,7 +124,7 @@ function codexUsageKey(event: StoredEvent): string | null {
   const usage = asRecord(asRecord(notification.params).tokenUsage);
   if (!usage.last) return null;
   const payload = asRecord(event.payload);
-  const delegated = Boolean(payload.parent_tool_use_id || payload.agent_thread_id);
+  const delegated = isDelegated(payload);
   const sorted = (counts: unknown) => Object.entries(asRecord(counts)).sort(byName);
   return JSON.stringify([delegated, sorted(usage.total), sorted(usage.last)]);
 }
@@ -133,9 +148,25 @@ function isResent(events: readonly StoredEvent[], index: number): boolean {
   return false;
 }
 
+/**
+ * Whether the Claude Code answer whose block is at `index` still streams: only its own blocks and
+ * raw records follow. Its size may come with its end (`_streaming` on the server).
+ */
+function isStreaming(events: readonly StoredEvent[], index: number): boolean {
+  const block = events[index];
+  if (!CLAUDE_BLOCKS.has(block.event_type)) return false;
+  const answer = asRecord(block.payload).usage_id;
+  return events.slice(index + 1).every((event) => {
+    const payload = asRecord(event.payload);
+    if (event.event_type === 'raw' || isDelegated(payload)) return true;
+    if (scopeOf(event) !== scopeOf(block)) return true;
+    return CLAUDE_BLOCKS.has(event.event_type) && payload.usage_id === answer;
+  });
+}
+
 function isCompaction(event: StoredEvent): boolean {
   const payload = asRecord(event.payload);
-  if (payload.parent_tool_use_id || payload.agent_thread_id) return false;
+  if (isDelegated(payload)) return false;
   if (event.event_type === 'lifecycle') {
     return payload.phase === 'compact_boundary' && payload.completed !== false;
   }
@@ -260,6 +291,7 @@ export function readLatestRequest(
       continue;
     }
     if (isResent(events, index)) continue;
+    if (request.tokens === null && isStreaming(events, index)) continue;
     const byAttempt = factEvents(events);
     const facts = attemptFacts(byAttempt.get(scopeOf(event)) ?? []);
     const own = request.window ?? facts.window;

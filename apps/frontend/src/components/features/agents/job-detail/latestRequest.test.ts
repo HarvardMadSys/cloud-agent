@@ -257,6 +257,50 @@ describe('readLatestRequest', () => {
     expect(readLatestRequest(log)?.tools).toEqual({ count: 34, tokens: 35 });
   });
 
+  describe('when the endpoint counts no input as the answer begins', () => {
+    const before: Row = ['message', claude('msg_1', 10, 1000, 200)];
+    const unsized: Row = ['thinking', claude('msg_2', 0, 0, 0)];
+    const outputOnly: Row = ['usage', { usage_id: 'msg_2', usage: { output_tokens: 7 } }];
+
+    it('takes the size that the end of the answer reports', () => {
+      const sized: Row = ['usage', claude('msg_2', 100, 48_000, 0)];
+      expect(readLatestRequest(events(before, unsized, sized))?.tokens).toBe(48_100);
+      // Answered wholly from the cache: it has a size all the same.
+      const cached: Row = ['usage', claude('msg_2', 0, 48_000, 0)];
+      expect(readLatestRequest(events(before, unsized, cached))?.tokens).toBe(48_000);
+    });
+
+    it('says that the size is unknown when nothing reports it, and never 0', () => {
+      const window: Row = ['lifecycle', { phase: 'result', context_windows: { m: 200_000 } }];
+      expect(readLatestRequest(events(before, unsized, outputOnly, window))).toMatchObject({
+        tokens: null,
+        window: 200_000,
+      });
+      const pi: Row = ['usage', { input_tokens: 0, cache_read_tokens: 0 }];
+      const step = bridge({
+        type: 'message.part.updated',
+        properties: { part: { type: 'step-finish', tokens: { input: 0, output: 7 } } },
+      });
+      for (const row of [['raw', codex(0)], ['raw', step], pi] as Row[]) {
+        expect(readLatestRequest(events(before, row))).toMatchObject({ tokens: null });
+      }
+    });
+
+    it('keeps the request before it while the answer still streams', () => {
+      const own: Row[] = [
+        unsized,
+        ['raw', { preview_id: 'msg_2:1', delta: 'I am' }],
+        ['thinking', { ...claude('msg_9', 5, 5, 5), parent_tool_use_id: 'toolu_1' }],
+        ['message', claude('msg_2', 0, 0, 0)],
+      ];
+      expect(readLatestRequest(events(before, ...own))?.tokens).toBe(1210);
+      expect(readLatestRequest(events(...own))).toBeNull();
+      for (const end of [outputOnly, ['tool_result', {}], ['lifecycle', {}]] as Row[]) {
+        expect(readLatestRequest(events(before, ...own, end))).toMatchObject({ tokens: null });
+      }
+    });
+  });
+
   it('is null when no event reports a request', () => {
     expect(readLatestRequest([])).toBeNull();
     expect(

@@ -82,6 +82,8 @@ export const contextDashboardEn = english({
   'dashboard.window.observedNote':
     'Input of that request as the provider reported it, cache reads and writes included; not the live window.',
   'dashboard.window.free': '{free} left in the reported window',
+  'dashboard.window.noSize':
+    'The provider did not report how large this request’s input was, so no share is shown.',
   'dashboard.window.noWindow': 'The window size was not reported, so no share is shown.',
   'dashboard.window.beforeCompaction': 'Last request before the compaction',
   'dashboard.window.parts': 'Parts, estimated',
@@ -95,6 +97,8 @@ export const contextDashboardEn = english({
     'The part of the reported input that no record itemizes: text that was stored clipped, runs a fork copied, and the error of the estimate. It is drawn without a size.',
   'dashboard.window.estimate':
     'They add up to {estimate}, estimated from the text’s size. The provider reported {observed} for the whole request.',
+  'dashboard.window.estimateAlone':
+    'They add up to {estimate}, estimated from the text’s size. The provider reported no size for the whole request.',
   'dashboard.window.exceeds':
     'They add up to {estimate}, estimated from the text’s size, more than the {observed} the provider reported: the estimate is rough, or the CLI sent less than was stored.',
   'dashboard.window.noRecorded': 'No recorded composition for this request.',
@@ -144,6 +148,7 @@ export const contextDashboardEn = english({
   'dashboard.trend.observedLegend': 'Observed input (reported)',
   'dashboard.trend.durationLegend': 'Duration',
   'dashboard.trend.missing': '{count} without categories (gaps)',
+  'dashboard.trend.unsized': '{count} without a reported size (gaps in the line)',
   'dashboard.trend.dnaLoading': 'Reading items…',
   'dashboard.trend.dnaNote': 'Items are recorded estimates.',
   'dashboard.trend.window': 'Showing {from}–{to} of {count}',

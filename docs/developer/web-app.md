@@ -605,11 +605,17 @@ triangle in place of **High** and a filled octagon in place of **Nearly
 full**, and the rest is in its name. Below 22rem, as on a 320px phone, the
 header has no meter, so the title stays readable.
 
+Some endpoints report no input size, or count it as 0. No request has an empty
+input, so the size is then unknown: the meter says **Not reported**, beside the
+window where one is known, and the Context tab and the insights in Settings say
+the same. An endpoint translated from chat completions counts the input only as
+an answer ends. Until then the meter keeps the size of the request before it.
+
 Where the header is one row, the meter shows what fits in the room the controls
 leave beside a title of 10rem, so it never sends the header to two rows. With
 42.5rem of that room it shows everything. From 36rem it shows the size, the
-share and the mark, and from 32.5rem the share and the mark alone, or the size
-when no window was reported. A header that takes one row leaves at least that.
+share and the mark, and from 32.5rem the share and the mark alone, the size
+when no window was reported, or a dash when the size was not. A header that takes one row leaves at least that.
 Below 32.5rem, as in one that keeps its one row while it is narrowed to 72rem,
 there is no meter.
 
@@ -1505,8 +1511,9 @@ apply to the plot, as **Advanced (1 on)**; DNA kept on while the trend shows
 runs is not counted.
 
 The trend's axis is in tokens. A dashed line marks the context window over the
-requests whose agent reported one, and the legend gives each window's size. A
-window over ten times the largest request is left above the scale, as the legend
+requests whose agent reported one, and the legend gives each window's size. The
+reported line has a gap at a request whose size was not reported, and the legend
+counts them. A window over ten times the largest request is left above the scale, as the legend
 then says. The hatched area up
 to the reported line is input that no area itemizes. It includes the system
 prompt and tool schemas, which the areas never show.

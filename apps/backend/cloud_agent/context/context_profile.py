@@ -5,12 +5,15 @@ It adds no measurement of its own. *Prompt tokens* is a request's whole input
 at that request, never the live occupancy of the CLI's window, which no pinned CLI
 streams. A window is kept only when a CLI reported it, and a compaction is only one
 the CLI reported: a falling request size is not one. Content and prefix sizes are
-estimates from character counts, an undercount where a preview was clipped.
+estimates from character counts, an undercount where a preview was clipped. No request
+has an empty input, so a reported size of zero is one the endpoint left out: it is kept
+as unknown, never as 0.
 
 What each runtime reports:
 
 - Claude Code: ``usage`` + ``usage_id`` on assistant block events (repeated on each
-  block of a response), ``compact_boundary``, and ``context_windows`` on the result.
+  block of a response), ``compact_boundary``, and ``context_windows`` on the result. Where
+  the call began without its input size, a ``usage`` event of the same id may name it.
 - Codex: ``thread/tokenUsage/updated`` raw events, whose ``last`` is the latest
   request and which name the window; ``contextCompaction`` items.
 - pi: one ``usage`` event per assistant message, and ``compact_boundary``.
@@ -34,7 +37,7 @@ from cloud_agent.context.context_running import (
 from cloud_agent_shared.text_tokens import ESTIMATE_BASIS, estimate_from_counts
 
 #: A semantic change bumps this so every stored profile is rebuilt from the ledger.
-CONTEXT_PROFILE_VERSION = 7
+CONTEXT_PROFILE_VERSION = 8
 #: Request points one attempt keeps: past it, the first and last halves. Peaks and
 #: counts still see every request.
 MAX_ATTEMPT_POINTS = 2_000
@@ -123,7 +126,8 @@ class _Request:
     seq: int
     event_id: int | None
     at: str | None
-    prompt: int
+    #: None when the endpoint reported no size; the three parts are unknown with it.
+    prompt: int | None
     cache_read: int | None
     cache_write: int | None
     uncached: int | None
@@ -160,25 +164,28 @@ POINT_FIELDS = (
 )
 
 
-def _anthropic_request(usage: Mapping[str, Any]) -> tuple[int, int | None, int | None, int] | None:
-    """(prompt, cache read, cache write, uncached) from Anthropic-shaped usage."""
-    uncached = _count(usage.get("input_tokens"))
-    if uncached is None:
-        return None
-    read = _count(usage.get("cache_read_input_tokens"))
-    write = _count(usage.get("cache_creation_input_tokens"))
-    return uncached + (read or 0) + (write or 0), read, write, uncached
+#: (prompt, cache read, cache write, uncached), all unknown when none was reported.
+_InputParts = tuple[int | None, int | None, int | None, int | None]
+_UNSIZED: _InputParts = (None, None, None, None)
 
 
-def _split_request(
-    *, uncached: Any, read: Any, write: Any
-) -> tuple[int, int | None, int | None, int] | None:
-    """(prompt, cache read, cache write, uncached) where input excludes the cache."""
+def _split_request(*, uncached: Any, read: Any, write: Any) -> _InputParts | None:
+    """The request's input where the uncached count excludes the cache; None without one."""
     base = _count(uncached)
     if base is None:
         return None
     cache_read, cache_write = _count(read), _count(write)
-    return base + (cache_read or 0) + (cache_write or 0), cache_read, cache_write, base
+    prompt = base + (cache_read or 0) + (cache_write or 0)
+    return (prompt, cache_read, cache_write, base) if prompt else _UNSIZED
+
+
+def _anthropic_request(usage: Mapping[str, Any]) -> _InputParts | None:
+    """The request's input from Anthropic-shaped usage."""
+    return _split_request(
+        uncached=usage.get("input_tokens"),
+        read=usage.get("cache_read_input_tokens"),
+        write=usage.get("cache_creation_input_tokens"),
+    )
 
 
 @dataclass
@@ -235,6 +242,8 @@ class ContextProfileAccumulator:
         self.unparsed_raw = 0
         self._requests: list[_Request] = []
         self._by_usage_id: dict[str, _Request] = {}
+        #: The newest Claude request while its size is unknown and its answer still streams.
+        self._streaming: _Request | None = None
         self._last_codex: Any = None
         self._seen_parts: set[str] = set()
         self._compactions: list[_Compaction] = []
@@ -274,6 +283,7 @@ class ContextProfileAccumulator:
         subagent = bool(payload.get("parent_tool_use_id") or payload.get("agent_thread_id"))
         self._timing.event(event_type, event.get("created_at"), payload.get("tool_id"))
         if not subagent:
+            self._follow_answer(event_type, payload.get("usage_id"))
             self._block(event_type, payload.get("block_ms"))
         if event_type == "lifecycle":
             if not (subagent and payload.get("phase") in {"context_injection", "context_prune"}):
@@ -291,6 +301,7 @@ class ContextProfileAccumulator:
             self._windows(payload.get("context_windows"))
         elif event_type == "usage":
             self._pi_usage(payload, meta)
+            self._claude_size(payload)
         elif event_type == "raw":
             self._raw(payload, meta, subagent=subagent)
         if event_type in _CONTENT_EVENT:
@@ -299,6 +310,13 @@ class ContextProfileAccumulator:
                 self._add_content(_CONTENT_EVENT[event_type], payload)
         if not subagent:
             self._main_tool(event_type, payload.get("tool_name"), meta)
+
+    def _follow_answer(self, event_type: str, usage_id: Any) -> None:
+        """Note the end of a streaming answer: anything but its own blocks and raw records."""
+        if self._streaming is None or event_type == "raw":
+            return
+        if event_type not in _CONTENT_EVENT or usage_id != self._streaming.usage_id:
+            self._streaming = None
 
     def _main_tool(
         self, event_type: str, tool: Any, meta: tuple[int, int | None, str | None]
@@ -312,8 +330,7 @@ class ContextProfileAccumulator:
     def _record(self, request: _Request, *, subagent: bool, after_output: bool = True) -> None:
         if subagent:
             self.subagent_requests += 1
-            peak = self.subagent_peak
-            self.subagent_peak = request.prompt if peak is None else max(peak, request.prompt)
+            self.subagent_peak = _peak([self.subagent_peak, request.prompt])
             self._subagent_list.append(request)
             return
         request.categories = self._running.point(output_after_usage=after_output)
@@ -344,14 +361,24 @@ class ContextProfileAccumulator:
             if output is not None:
                 known.output = max(known.output or 0, output)
             return
-        prompt, read, write, uncached = parts
-        request = _Request(*meta, prompt, read, write, uncached, output)
+        request = _Request(*meta, *parts, output)
         if key:
             self._by_usage_id[key] = request
         if isinstance(usage_id, str) and usage_id:
             request.usage_id = usage_id[:128]
         # Claude reports usage on the first block of the answer, before it.
         self._record(request, subagent=subagent, after_output=False)
+        if not subagent and request.prompt is None:
+            self._streaming = request
+
+    def _claude_size(self, payload: Mapping[str, Any]) -> None:
+        """Take the input size a call reported only as it ended, for a request without one."""
+        usage = payload.get("usage")
+        known = self._by_usage_id.get(f"main:{payload.get('usage_id')}")
+        if known is None or known.prompt is not None or not isinstance(usage, Mapping):
+            return
+        parts = _anthropic_request(usage) or _UNSIZED
+        known.prompt, known.cache_read, known.cache_write, known.uncached = parts
 
     def _pi_usage(
         self, payload: Mapping[str, Any], meta: tuple[int, int | None, str | None]
@@ -364,15 +391,11 @@ class ContextProfileAccumulator:
         if parts is None:
             return
         self.sources.add("pi_usage")
-        prompt, read, write, uncached = parts
         model = payload.get("model")
         self._record(
             _Request(
                 *meta,
-                prompt,
-                read,
-                write,
-                uncached,
+                *parts,
                 _count(payload.get("output_tokens")),
                 model=model[:256] if isinstance(model, str) and model else None,
             ),
@@ -410,13 +433,12 @@ class ContextProfileAccumulator:
         window = _count(usage.get("modelContextWindow")) or None
         # Codex's input already includes cache reads and writes.
         cache_parts = (read or 0) + (write or 0)
+        uncached = prompt - cache_parts if read is not None and cache_parts <= prompt else None
+        parts = (prompt, read, write, uncached) if prompt else _UNSIZED
         self._record(
             _Request(
                 *meta,
-                prompt,
-                read,
-                write,
-                prompt - cache_parts if read is not None and cache_parts <= prompt else None,
+                *parts,
                 _count(last.get("outputTokens")),
                 window=window,
             ),
@@ -442,15 +464,11 @@ class ContextProfileAccumulator:
         if parts is None:
             return
         self.sources.add("opencode_step")
-        prompt, read, write, uncached = parts
         output = _count(tokens.get("output"))
         reasoning = _count(tokens.get("reasoning"))
         if output is not None and reasoning is not None:
             output += reasoning
-        self._record(
-            _Request(*meta, prompt, read, write, uncached, output),
-            subagent=False,
-        )
+        self._record(_Request(*meta, *parts, output), subagent=False)
 
     def _compacted(self, compaction: _Compaction) -> None:
         self._compactions.append(compaction)
@@ -739,6 +757,9 @@ class ContextProfileAccumulator:
         """The attempt's stored profile and its sortable summary columns."""
         window = self._main_window()
         requests = self._requests
+        if self._streaming is not None and requests[-1] is self._streaming:
+            # Its size may still come with the end of its answer.
+            requests = requests[:-1]
         if window is not None:
             for request in requests:
                 request.window = request.window or window
@@ -786,7 +807,7 @@ class ContextProfileAccumulator:
             "summary": {
                 "main_requests": len(requests),
                 "subagent_requests": self.subagent_requests,
-                "peak_prompt_tokens": max((r.prompt for r in requests), default=None),
+                "peak_prompt_tokens": _peak(r.prompt for r in requests),
                 "latest_prompt_tokens": latest.prompt if latest else None,
                 "latest_observed_at": latest.at if latest else None,
                 "context_window": windows[-1] if windows else None,
@@ -821,11 +842,16 @@ class ContextProfileAccumulator:
         return self._snapshot_window if not self.windows else None
 
 
+def _peak(sizes: Iterable[int | None]) -> int | None:
+    """The largest reported size, or None when none was."""
+    return max((size for size in sizes if size is not None), default=None)
+
+
 def _totals(requests: list[_Request]) -> dict[str, int]:
     """Every request's reported sizes summed; an unreported output is counted apart."""
     return {
         "requests": len(requests),
-        "prompt_tokens": sum(r.prompt for r in requests),
+        "prompt_tokens": sum(r.prompt or 0 for r in requests),
         "cache_read_tokens": sum(r.cache_read or 0 for r in requests),
         "cache_write_tokens": sum(r.cache_write or 0 for r in requests),
         "output_tokens": sum(r.output or 0 for r in requests),

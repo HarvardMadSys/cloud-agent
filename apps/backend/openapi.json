@@ -13285,9 +13285,16 @@
             "title": "Output Tokens"
           },
           "prompt_tokens": {
-            "minimum": 0.0,
-            "title": "Prompt Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
           },
           "seq": {
             "title": "Seq",
@@ -13336,8 +13343,7 @@
           "job_id",
           "turn_no",
           "attempt_id",
-          "seq",
-          "prompt_tokens"
+          "seq"
         ],
         "title": "ContextPoint",
         "type": "object"
