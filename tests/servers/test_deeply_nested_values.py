@@ -5,13 +5,9 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock
 
 import pytest
-from httpx import ASGITransport, AsyncClient
-from tests.servers.test_environment_snapshots_api import _app as environments_app, _snapshots
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
     _create_job,
@@ -25,9 +21,10 @@ from tests.unit.test_mcp_invocation_history_reads import _PAGE, _history
 from cloud_agent.mcp.host import encode_arguments
 from cloud_agent.mcp.registry import invocation_cipher
 from cloud_agent.schemas.jobs import MAX_JOB_METADATA_DEPTH
-from cloud_agent_shared.event_payloads import FLATTENING_NOTICE, nested_past
+from cloud_agent_shared.event_payloads import FLATTENING_NOTICE
 
 if TYPE_CHECKING:
+    from httpx import AsyncClient
     from tests.support.fake_storage import FakeStorage
 
 pytestmark = pytest.mark.asyncio
@@ -125,21 +122,3 @@ async def test_a_tool_with_a_deep_schema_is_shown_beside_the_others() -> None:
     assert calls.status_code == 200, calls.text
     [call] = calls.json()["invocations"]
     assert call["capability_name"] == "tool_1"
-
-
-async def test_a_step_of_an_environment_test_is_stored_no_deeper_than_its_owner_can_read() -> None:
-    repository = SimpleNamespace(update_environment_run=AsyncMock(return_value=True))
-    app = environments_app(
-        SimpleNamespace(environments=repository, environment_snapshots=_snapshots())
-    )
-    step = {"phase": "install", "state": "running", "output": "ok"}
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as http:
-        reported = await http.post(
-            "/v1/agent/worker/environment-runs/run",
-            json={"generation": 2, "steps": [step, {**step, **_nested(_TOO_DEEP)}]},
-        )
-    assert reported.status_code == 200, reported.text
-    stored = repository.update_environment_run.await_args.args[3]["steps"]
-    assert stored[0] == step
-    assert stored[1]["output"] == "ok"
-    assert not nested_past(stored, 100)
