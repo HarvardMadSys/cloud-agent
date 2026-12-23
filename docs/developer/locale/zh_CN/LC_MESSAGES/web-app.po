@@ -4741,12 +4741,16 @@ msgid ""
 "characters. When it is full, an imported memory is archived first, the "
 "least recently used, and then the least recently used one an agent saved;"
 " owner-written or edited ones never are, so a scope full of them refuses "
-"a new one. Archived memories can be restored for 90 days."
+"a new one. Archived memories can be restored for 90 days. A scope never "
+"takes the same rule twice, letter case and final punctuation aside: "
+"adding it again returns the one saved, and an edit, restore or approval "
+"that would repeat one is refused with `memory_exists` (409)."
 msgstr ""
 "任务开始时，控制平面把仓库和用户的有效记忆放在请求前面，最多 12,000 "
 "个字符，仓库记忆和最近编辑的排在前面。每个范围有自己的开关。一个范围最多有 30 条有效记忆，每条最多 240 "
 "个字符。范围满了时，最先归档的是最久未使用的导入记忆，其次是 agent "
 "保存的记忆中最久未使用的一条；所有者写入或编辑过的记忆从不会这样被归档，所以全是这类记忆的范围会拒绝新记忆。已归档的记忆在 90 天内可以恢复。"
+"同一范围不会重复保存同一条规则（不计大小写和末尾标点）：再次添加时返回已保存的那条；会造成重复的编辑、恢复或批准会以 `memory_exists`（409）拒绝。"
 
 #: ../developer/web-app.md:2278
 #, python-brace-format

@@ -110,6 +110,7 @@ export const settingsEn = english({
   'settings.memory.invalid':
     'A memory must be one lasting rule of at most 240 characters, without credentials.',
   'settings.memory.full': 'This scope holds 30 memories you wrote. Delete one first.',
+  'settings.memory.exists': 'This rule is already saved here.',
   'settings.projectMemory.hint': 'Only for this project; takes precedence over user memory.',
   'settings.projectMemory.project': 'Project',
   'settings.projectMemory.select': 'Select a project',

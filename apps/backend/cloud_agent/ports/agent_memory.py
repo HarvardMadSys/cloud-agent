@@ -34,7 +34,11 @@ class AgentMemoryRepository(Protocol):
         repo: str | None,
         expected_version: int,
     ) -> dict[str, Any]:
-        """Rewrite or move an active memory at the version the owner examined; the edit makes it manual."""
+        """Rewrite or move an active memory at the version the owner examined; the edit makes it manual.
+
+        Refused with ``AgentMemoryExists`` when the scope already has another
+        active memory with that text, as restoring and approving one are.
+        """
         ...
 
     async def delete_memory(self, user_id: str, memory_id: str, *, expected_version: int) -> None:

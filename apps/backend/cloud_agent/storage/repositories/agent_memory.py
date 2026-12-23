@@ -14,6 +14,7 @@ from cloud_agent.memory.agent_memory import (
     PENDING_LIMIT,
     AgentMemoryConflict,
     AgentMemoryDisabled,
+    AgentMemoryExists,
     AgentMemoryFull,
     AgentMemoryNotFound,
     AgentMemoryScopeView,
@@ -113,6 +114,13 @@ async def _pending(conn: Any, user_id: str, repo: str) -> list[asyncpg.Record]:
         user_id,
         repo,
     )
+
+
+def _refuse_repeat(active: list[Any], content: str, *besides: str | None) -> None:
+    """Refuse ``content`` that an active memory other than ``besides`` already holds."""
+    key = memory_key(content)
+    if any(row["id"] not in besides and memory_key(row["content"]) == key for row in active):
+        raise AgentMemoryExists("This scope already holds this memory.")
 
 
 async def _make_room(conn: Any, user_id: str, repo: str | None, active: list[Any]) -> None:
@@ -551,8 +559,10 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
                 version=expected_version,
                 action="saving",
             )
+            active = await _active(conn, user_id, repo)
+            _refuse_repeat(active, content, memory_id)
             if repo != row["repo"]:
-                await _make_room(conn, user_id, repo, await _active(conn, user_id, repo))
+                await _make_room(conn, user_id, repo, active)
             row = await conn.fetchrow(
                 f"""
                 UPDATE agent_memories
@@ -592,7 +602,9 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
                 action="restoring it",
             )
             repo = row["repo"]
-            await _make_room(conn, user_id, repo, await _active(conn, user_id, repo))
+            active = await _active(conn, user_id, repo)
+            _refuse_repeat(active, row["content"])
+            await _make_room(conn, user_id, repo, active)
             row = await conn.fetchrow(
                 f"""
                 UPDATE agent_memories
@@ -621,6 +633,7 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
             )
             repo = row["repo"]
             earlier = await _approved_earlier_version(conn, user_id, memory_id)
+            _refuse_repeat(await _active(conn, user_id, repo), row["content"], earlier)
             if earlier is not None:
                 await _archive(conn, earlier, superseded_by=memory_id)
             await _make_room(conn, user_id, repo, await _active(conn, user_id, repo))
