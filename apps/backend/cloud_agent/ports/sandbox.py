@@ -395,6 +395,11 @@ class SandboxRepository(Protocol):
 
         ``fork_helper_version`` is the image's ``claude-session-fork`` version;
         it is recorded with a new group and ignored for one that already exists.
+
+        Returns ``None`` when the attempt lost its lease, or its chat's sandbox can take no
+        turn. Raises :class:`~cloud_agent.domain.reservation_refusals.ReservationDeferred`
+        for a refusal that will pass, after which the caller hands the turn back to the
+        queue, and ``ValueError`` for one that will not.
         """
         ...
 
