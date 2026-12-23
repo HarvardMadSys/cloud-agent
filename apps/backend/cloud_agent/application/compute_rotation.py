@@ -331,13 +331,17 @@ class ComputeRotation:
             return
         try:
             await self._resume(operation, allocation)
-        except (ProviderError, ComputeRefusal, ComputeSecretError, ValueError) as exc:
+        except Exception as exc:
             if isinstance(exc, StorageConflict) and exc.code is ConflictCode.OPERATION_LEASE_LOST:
                 raise
-            await self._stop_for_attention(operation, exc)
+            await self.stop_for_attention(operation, exc)
 
-    async def _stop_for_attention(self, operation: dict[str, Any], exc: Exception) -> None:
-        """Block after an unexpected failure, keeping a stopped Host's claims paused."""
+    async def stop_for_attention(self, operation: dict[str, Any], exc: Exception) -> None:
+        """Block after an unexpected failure and alert.
+
+        Claims resume when the original node was not stopped, and stay paused when it
+        was. A move already verified on its new node keeps serving there instead.
+        """
         result = operation.get("result") or {}
         slot = result.get("slot")
         # Our own codes only: any other error text may carry remote or stored data.
@@ -345,8 +349,14 @@ class ComputeRotation:
             code = exc.code
         elif isinstance(exc, ComputeSecretError):
             code = "credential_unavailable"
-        else:
+        elif isinstance(exc, ValueError):
             code = "resource_state_conflict"
+        else:
+            code = "internal_error"
+            logger.error(
+                "compute_rotation_interrupted",
+                extra={"operation_id": operation["id"], "error_type": type(exc).__name__},
+            )
         if result.get("verified") and slot:
             await self._defer_cleanup(operation, slot["host"], code)
             return
@@ -1285,10 +1295,13 @@ class ComputeRotation:
         result = operation.get("result") or {}
         if (
             slot is not None
-            and result.get("hold_set")
             and not result.get("source_stopping")
             and not result.get("source_stopped")
         ):
+            # A run cut short between two writes must never leave ``hold_set`` with claims
+            # open. So the pause is stored before that mark and lifted after it, and lifted
+            # here whatever the mark says.
+            await self.steps.checkpoint(operation, operation["step"], {"hold_set": False})
             await self.repository.set_rotation_hold(
                 host=slot["host"],
                 allocation_id=operation["allocation_id"],
@@ -1296,7 +1309,6 @@ class ComputeRotation:
                 scope=None,
                 **self.steps.fence(operation),
             )
-            await self.steps.checkpoint(operation, operation["step"], {"hold_set": False})
         await self._alert(
             operation,
             "compute_rotation_failed" if critical else "compute_rotation_blocked",

@@ -5,13 +5,16 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 
+import asyncpg
 import pytest
 from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all, successor_of
 
+from cloud_agent.application import compute_rotation
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.schemas.compute import RotateComputeRequest
+from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.workers.compute_resources import ComputeResourceWorker
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -160,8 +163,6 @@ async def test_an_original_node_that_cannot_restart_alerts_and_keeps_claims_paus
     host_pool_db, host_pool_store, hosts, monkeypatch, code
 ):
     """With the Host down on both nodes, the move stops for an administrator, urgently."""
-    from cloud_agent.application import compute_rotation
-
     r = await rig(host_pool_store, hosts, monkeypatch)
     source, host = await ready_slot(r, host_pool_db)
     r.nodes.fail_final_copy = True
@@ -232,6 +233,138 @@ async def test_an_unexpected_failure_before_the_stop_resumes_claims(
             "SELECT 1 FROM agent_host_admission_holds WHERE host=$1 AND purpose='rotation'", host
         )
     assert ("stop", "first-node") not in r.nodes.calls
+
+
+@pytest.mark.parametrize("failing", ["running_attempts", "checkpoint_operation"])
+async def test_a_database_error_after_claims_paused_resumes_them_and_alerts(
+    host_pool_db, host_pool_store, hosts, monkeypatch, failing
+):
+    """The pause is stored before the checkpoint that records it, so either may fail."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
+    alerts = []
+
+    async def deliver(event, details):
+        alerts.append((event, details["reason"]))
+
+    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    original = getattr(r.repo, failing)
+    failed = False
+
+    async def deadlock_once_paused(**kwargs):
+        nonlocal failed
+        async with host_pool_db.acquire() as conn:
+            paused = await conn.fetchval(
+                "SELECT 1 FROM agent_host_admission_holds WHERE host=$1 AND purpose='rotation'",
+                host,
+            )
+        if paused and not failed:
+            failed = True
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+        return await original(**kwargs)
+
+    monkeypatch.setattr(r.repo, failing, deadlock_once_paused)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+    rotation = await rotation_of(r, r.allocation_id)
+    assert failed
+    assert rotation["state"] == "blocked", rotation
+    assert rotation["result"]["blocked_reasons"][0]["code"] == "internal_error"
+    assert alerts == [("compute_rotation_blocked", "internal_error")]
+    assert ("stop", "first-node") not in r.nodes.calls
+    async with host_pool_db.acquire() as conn:
+        assert await host_compute_admission(conn, host) == (True, True)
+    await r.repo.retry_operation(rotation["id"])
+    await run_all(r, host_pool_db)
+    assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
+
+
+async def test_the_source_never_stops_with_claims_open_after_an_error_while_blocking(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    """Resuming claims takes two writes; the run may be cut short between them."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
+
+    async def paused():
+        async with host_pool_db.acquire() as conn:
+            return bool(
+                await conn.fetchval(
+                    "SELECT 1 FROM agent_host_admission_holds WHERE host=$1 AND purpose='rotation'",
+                    host,
+                )
+            )
+
+    running, checkpoint = r.repo.running_attempts, r.repo.checkpoint_operation
+    failures = []
+
+    async def fail_once_paused(**kwargs):
+        if not failures and await paused():
+            failures.append("pass")
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+        return await running(**kwargs)
+
+    async def fail_while_blocking(**kwargs):
+        if failures == ["pass"] and (kwargs.get("result") or {}).get("hold_set") is False:
+            failures.append("block")
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+        return await checkpoint(**kwargs)
+
+    stop, stopped_while_paused = r.nodes.stop, []
+
+    async def stop_source(node, *args):
+        if node.display_name == "first-node":
+            stopped_while_paused.append(await paused())
+        await stop(node, *args)
+
+    monkeypatch.setattr(r.repo, "running_attempts", fail_once_paused)
+    monkeypatch.setattr(r.repo, "checkpoint_operation", fail_while_blocking)
+    monkeypatch.setattr(r.nodes, "stop", stop_source)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+    rotation = await rotation_of(r, r.allocation_id)
+    assert failures == ["pass", "block"]
+    if rotation["state"] != "succeeded":
+        await r.repo.retry_operation(rotation["id"])
+        await run_all(r, host_pool_db)
+    assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
+    assert stopped_while_paused == [True]
+
+
+async def test_a_database_error_after_the_stop_alerts_urgently_and_keeps_claims_paused(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
+    alerts = []
+
+    async def deliver(event, details):
+        alerts.append((event, details["reason"]))
+
+    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    original = r.repo.rebind_slot_host
+    failed = False
+
+    async def rebind(**kwargs):
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+        return await original(**kwargs)
+
+    monkeypatch.setattr(r.repo, "rebind_slot_host", rebind)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+    rotation = await rotation_of(r, r.allocation_id)
+    assert rotation["state"] == "blocked", rotation
+    assert alerts == [("compute_rotation_failed", "internal_error")]
+    async with host_pool_db.acquire() as conn:
+        assert await host_compute_admission(conn, host) == (False, False)
+    # A retry goes on from the final copy it had already made.
+    await r.repo.retry_operation(rotation["id"])
+    await run_all(r, host_pool_db)
+    assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
+    assert r.nodes.calls.count(("transfer-final", "first-node->t1-node")) == 1
 
 
 async def test_an_unexpected_failure_after_takeover_only_retries_cleanup(
