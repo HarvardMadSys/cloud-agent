@@ -48,8 +48,14 @@ def test_requests_without_a_placeholder_share_one_bound_below_the_pool():
 
 def test_a_place_never_given_back_is_given_back_with_its_request():
     limits = RelayLimits(per_caller=1)
-    limits.admit(_CALLER)  # dropped at once, as a request that ended unreleased
-    gc.collect()
+    # A full collection, but of what this test made only: in a whole run the
+    # objects of every test module before it would take it seconds to walk.
+    gc.freeze()
+    try:
+        limits.admit(_CALLER)  # dropped at once, as a request that ended unreleased
+        gc.collect()
+    finally:
+        gc.unfreeze()
     assert limits.in_flight == 0
     limits.admit(_CALLER).release()
 
