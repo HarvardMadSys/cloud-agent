@@ -4,14 +4,14 @@
 # (import-boundary tests), and the archive below is for automatic Server setup.
 
 # Only this credential-free archive reaches the runtime filesystem.
-FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS host-release
+FROM python:3.12.16-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS host-release
 ARG SOURCE_COMMIT=unknown
 COPY deploy/release/build_host_bundle.py /builder/build_host_bundle.py
 RUN --mount=type=bind,source=.,target=/source,ro \
     python /builder/build_host_bundle.py --root /source --source-commit "${SOURCE_COMMIT}" \
     --output /compute-host-release --allow-unknown
 
-FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
+FROM python:3.12.16-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS base
 
 # asyncpg and cryptography compile where they have no wheel; git publishes;
 # pg_dump makes Admin's backup download, of any server up to its own major
