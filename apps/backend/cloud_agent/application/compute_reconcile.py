@@ -1163,6 +1163,7 @@ class ComputeReconciler:
             return
         if observation.state != "terminated" and observation.scope_complete:
             await self._release_confirmed_identity(operation, allocation)
+            await self.retirement.node_list_was_whole(operation)
         policy = RenewalPolicy.model_validate(allocation.get("policy") or {})
         scope = None
         if observation.expires_at is not None:
