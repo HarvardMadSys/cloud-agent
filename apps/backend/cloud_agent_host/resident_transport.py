@@ -8,6 +8,7 @@ never inherit the worker credential used to mutate jobs.
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 import logging
@@ -56,6 +57,7 @@ from cloud_agent_host.launch.facets import (
 from cloud_agent_host.launch.github_relay import GitHubRelayFacet
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.launch.sandbox_mcp import SandboxMcpFacet
+from cloud_agent_host.launch.side_steps import SideSteps
 from cloud_agent_host.member_setup.member_homes import (
     NEW_PRIVATE_MEMBER_HOME_PROLOGUE,
     PRIVATE_MEMBER_STATE_ROOTS,
@@ -313,6 +315,17 @@ class ResidentTransportFactory:
         A CLI that has not answered by ``deadline``, on the monotonic clock, is killed;
         without one, a start has the time the runner waits for one.
         """
+        with SideSteps() as side:
+            return self._open(spec, launch, deadline=deadline, side=side)
+
+    def _open(
+        self,
+        spec: ChatSandboxSpec,
+        launch: ResidentLaunch,
+        *,
+        deadline: float | None,
+        side: SideSteps,
+    ) -> ResidentTransport[DialectRuntime]:
         if deadline is None:
             deadline = resident_start_deadline(plugins=bool(launch.plugins))
         if not launch.credential and not launch.inference_subscription:
@@ -323,7 +336,7 @@ class ResidentTransportFactory:
         driver = get_driver(runtime_id)
         state_dir = member_state_dir(launch)
         preparation, member_processes_reaped = self._member_preparation(spec, launch, state_dir)
-        sandbox_served = self._prepare_before_launch(spec, launch)
+        sandbox_served = self._prepare_before_launch(spec, launch, side)
         context = self._launch_context(
             spec,
             launch,
@@ -333,10 +346,13 @@ class ResidentTransportFactory:
             member_processes_reaped=member_processes_reaped,
             preparation=preparation,
             sandbox_served=sandbox_served,
+            side=side,
         )
         if launch.plugins:
-            # Every installer finds its slot reaped and its home prepared.
+            # Every installer finds its slot reaped, its home prepared and an earlier launch's
+            # sandbox MCP servers revoked.
             preparation.run()
+            side.finish()
             context.base_env.update(
                 member_launch(runtime_id).install_plugins(
                     self._manager, spec, launch, state_dir=state_dir, env=context.base_env
@@ -489,19 +505,21 @@ class ResidentTransportFactory:
                     + result.stderr.decode("utf-8", "replace")[-300:]
                 )
 
-    def _prepare_before_launch(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> bool:
-        """Run the facets whose steps decide what the CLI is told, before the member's reap.
+    def _prepare_before_launch(
+        self, spec: ChatSandboxSpec, launch: ResidentLaunch, side: SideSteps
+    ) -> bool:
+        """Admit the launch's sandbox MCP servers, and begin the other facets' steps on ``side``.
 
-        Returns whether the launch's sandbox MCP servers are served.
+        Returns whether the servers are served, which the CLI's configuration follows.
         """
         context = PrepareContext(self._manager, spec, launch.slot_id)
         served = False
         for kind in PREPARE_BEFORE_LAUNCH:
             facet = launch.facet(kind)
-            if isinstance(facet, SandboxMcpFacet):
+            if isinstance(facet, SandboxMcpFacet) and facet.decides_configuration:
                 served = facet.admit(context)
             else:
-                facet.prepare(context)
+                side.start(functools.partial(facet.prepare, context))
         return served
 
     def _prepare_runtime_helpers(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> None:
@@ -594,12 +612,14 @@ class ResidentTransportFactory:
         member_processes_reaped: bool = False,
         preparation: MemberPreparation | None = None,
         sandbox_served: bool = False,
+        side: SideSteps | None = None,
     ) -> LaunchContext:
         """Build the launch seam one member's CLI starts through.
 
         The first spawn runs ``preparation`` with its own steps added. ``sandbox_served``
         says the launch's sandbox MCP servers were admitted and their gateway holds its
-        address; the CLI is told of them only then.
+        address; the CLI is told of them only then. Every step on ``side`` ends before the
+        CLI starts.
         """
         uid = MEMBER_UID_BASE + launch.slot_id
         runtime_id = launch.runtime_id
@@ -636,6 +656,8 @@ class ResidentTransportFactory:
                         batch=preparation,
                     )
                 preparation.run()
+                if side is not None:
+                    side.finish()
                 if inference_script:
                     # An exec of its own, after the reap has run: a process an earlier launch
                     # left as this UID could read it from the exec that reaps.

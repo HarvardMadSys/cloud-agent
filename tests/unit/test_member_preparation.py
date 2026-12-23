@@ -7,6 +7,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -363,8 +365,7 @@ def _name(argv: list[str]) -> str:
 
 #: The sandbox's shared browser service, started as its own user before each CLI,
 #: and the first launch's revoke of any sandbox MCP admission the slot held. Both
-#: run before the CLI is configured, ahead of the member's own queue: whether a
-#: launch's sandbox servers are served decides whether its CLI is told of them.
+#: run beside the member's own queue and end before any code of the member's runs.
 _BROWSER = ("exec", LAUNCHER, BROWSER_SERVICE_UID)
 _MCP_REVOKE = ("exec", GATEWAY, 0)
 
@@ -393,6 +394,21 @@ class _Guest:
         self.events.append(("exec", name, kwargs.get("user_uid")))
         status = self.statuses.get(name, [0]).pop(0) if self.statuses.get(name) else 0
         return subprocess.CompletedProcess(argv, status, b"", b"")
+
+
+def _launched(guest: _Guest, *beside: tuple[str, Any, int | None]) -> list[tuple[str, Any, Any]]:
+    """The launch's own steps in order, once each of ``beside`` is known to have run with them.
+
+    ``beside`` (the browser and the revoke by default) ran once, before the first of the
+    member's code: a plugin installer or the CLI.
+    """
+    beside = beside or (_BROWSER, _MCP_REVOKE)
+    own = [event for event in guest.events if event not in beside]
+    code = next((event for event in own if event[0] in ("install", "spawn")), None)
+    before = guest.events if code is None else guest.events[: guest.events.index(code)]
+    assert sorted(event for event in before if event in beside) == sorted(beside)
+    assert len(guest.events) == len(own) + len(beside)
+    return own
 
 
 def _manager(guest: _Guest) -> ChatSandboxManager:
@@ -486,9 +502,7 @@ def test_a_launch_runs_its_member_steps_in_one_exec_in_their_order(driver, runti
 
     factory.open(_SPEC, _launch(runtime_id))
 
-    assert guest.events == [
-        _BROWSER,
-        _MCP_REVOKE,
+    assert _launched(guest) == [
         ("runner", queue, MEMBER_UID_BASE + 1),
         ("spawn", None, None),
     ]
@@ -502,8 +516,7 @@ def test_owner_credentials_are_written_by_their_own_exec_after_the_reap(driver, 
 
     factory.open(_SPEC, _launch(runtime_id, environment=_OWNER_SECRET))
 
-    (browser, revoke, runner, write, spawn) = guest.events
-    assert (browser, revoke) == (_BROWSER, _MCP_REVOKE)
+    (runner, write, spawn) = _launched(guest)
     assert runner[0] == "runner" and "reap" in runner[1]
     assert write == ("exec", "inference-env", MEMBER_UID_BASE + 1)
     assert spawn[0] == "spawn"
@@ -537,9 +550,7 @@ def test_plugin_installers_find_their_slot_reaped_and_home_prepared(
 
     home = {"claude-code": ["claude-home"], "codex": ["home"], "pi": []}[runtime_id]
     hooks = [("exec", "hooks", MEMBER_UID_BASE + 1)] if runtime_id == "claude-code" else []
-    assert guest.events == [
-        _BROWSER,
-        _MCP_REVOKE,
+    assert _launched(guest) == [
         ("runner", ["reap", "stale", *home], MEMBER_UID_BASE + 1),
         ("install", None, None),
         # After the installers, alone, as before: its failure is the driver's to report.
@@ -547,6 +558,48 @@ def test_plugin_installers_find_their_slot_reaped_and_home_prepared(
         ("exec", "inference-env", MEMBER_UID_BASE + 1),
         ("spawn", None, None),
     ]
+
+
+def test_the_browser_and_the_revoke_run_beside_the_members_queue(driver):
+    """Each waits here for the other two to have begun, which one after another never ends."""
+    guest = _Guest()
+    manager = _manager(guest)
+    together = threading.Barrier(3, timeout=10)
+    recorded = manager.exec_capture
+
+    def meet(spec, argv, **kwargs):
+        together.wait()
+        return recorded(spec, argv, **kwargs)
+
+    manager.exec_capture = meet
+
+    ResidentTransportFactory(manager).open(_SPEC, _launch("claude-code"))
+
+    assert [event[0] for event in _launched(guest)] == ["runner", "spawn"]
+
+
+def test_a_launch_that_fails_leaves_no_step_running(driver):
+    """A revoke still running then could undo the admission of the slot's next launch."""
+    guest = _Guest({"home": [1]})
+    manager = _manager(guest)
+    failed = threading.Event()
+    recorded = manager.exec_capture
+
+    def late_revoke(spec, argv, **kwargs):
+        if argv[0] == GATEWAY:
+            assert failed.wait(10)
+            time.sleep(0.05)
+        result = recorded(spec, argv, **kwargs)
+        if argv == ["python3", "-I", "-c", RUNNER]:
+            failed.set()
+        return result
+
+    manager.exec_capture = late_revoke
+
+    with pytest.raises(DriverError, match="codex member state could not be prepared"):
+        ResidentTransportFactory(manager).open(_SPEC, _launch("codex"))
+
+    assert guest.events[-1] == _MCP_REVOKE
 
 
 def test_a_failed_hook_merge_in_the_queue_still_starts_the_cli(driver, capsys):
@@ -566,9 +619,7 @@ def test_a_home_that_cannot_be_prepared_stops_the_launch_before_its_reap(driver)
     with pytest.raises(DriverError, match="codex member state could not be prepared"):
         factory.open(_SPEC, _launch("codex"))
 
-    assert guest.events == [
-        _BROWSER,
-        _MCP_REVOKE,
+    assert _launched(guest) == [
         ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
     ]
 
@@ -579,9 +630,7 @@ def test_an_untrusted_collection_is_secured_and_the_queue_resumed_from_the_home(
 
     factory.open(_SPEC, _launch("opencode"))
 
-    assert guest.events == [
-        _BROWSER,
-        _MCP_REVOKE,
+    assert _launched(guest) == [
         ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
         ("exec", "collections", None),  # as the sandbox user, never a member
         ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
@@ -627,7 +676,7 @@ def test_a_cli_is_not_told_of_sandbox_servers_its_launch_could_not_serve(driver,
 
     ResidentTransportFactory(_manager(guest)).open(_SPEC, _with_sandbox_server())
 
-    assert guest.events[: 1 + len(steps)] == [_BROWSER, *steps]
+    assert _launched(guest, _BROWSER)[: len(steps)] == steps
     (context,) = driver
     assert context.mcp_config.sandbox is False
     endpoints = AgentRuntime.relay_urls(context.mcp_config)
@@ -643,8 +692,7 @@ def test_a_cli_is_told_of_its_sandbox_servers_once_they_are_served(driver):
     ResidentTransportFactory(_manager(guest)).open(_SPEC, _with_sandbox_server())
 
     # All before the member's own queue, which the CLI's configuration follows.
-    assert guest.events[:5] == [
-        _BROWSER,
+    assert _launched(guest, _BROWSER)[:4] == [
         _ADMIT,
         _GATEWAY_START,
         _RUNNER_START,
@@ -681,7 +729,7 @@ def test_the_hooks_reach_the_members_own_settings_through_the_queue(driver):
 
 
 def test_claude_slot_is_reaped_before_new_member_launch_state(monkeypatch):
-    """Moved from test_shared_session_supervisor; the browser service starts before the CLI."""
+    """Moved from test_shared_session_supervisor; the side steps end before the CLI starts."""
     events: list[str] = []
     contexts: list[Any] = []
     manager = SimpleNamespace(
@@ -716,5 +764,11 @@ def test_claude_slot_is_reaped_before_new_member_launch_state(monkeypatch):
 
     factory.open(_SPEC, _launch("claude-code", native_session_id=None, thread_id="athr_new"))
 
-    assert events == ["reap", "prepare", "browser", "mcp", "helper", "spawn"]
+    assert [event for event in events if event not in ("browser", "mcp")] == [
+        "reap",
+        "prepare",
+        "helper",
+        "spawn",
+    ]
+    assert {"browser", "mcp"} < set(events[: events.index("spawn")])
     assert contexts[0].member_config_dir == claude_member_config_dir(1, "athr_new")

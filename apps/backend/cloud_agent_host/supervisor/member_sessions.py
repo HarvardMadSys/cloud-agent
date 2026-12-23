@@ -257,8 +257,10 @@ class MemberSessions:
             wait_until=wait_until,
         )
         if facts.container_action in ("create", "start"):
-            # This activation booted the guest: warm its observer beside the preparation.
+            # This activation booted the guest: warm its observer, and what its first agent
+            # launch needs, beside the preparation.
             self._manager.warm_guest_observer(group.spec, inspection.container_id)
+            self._manager.warm_first_launch(group.spec, inspection.container_id)
         with self._state.lock:
             if not self._state.holds_locked(group, member):
                 raise SessionLeaseLost("shared sandbox lifecycle changed during activation")

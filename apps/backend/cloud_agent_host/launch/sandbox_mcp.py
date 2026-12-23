@@ -32,6 +32,11 @@ class SandboxMcpFacet(LaunchFacet):
     def fingerprint(self) -> Mapping[str, object]:
         return {"mcp": self.servers}
 
+    @property
+    def decides_configuration(self) -> bool:
+        """Whether :meth:`admit` can answer that servers are served; without any it only revokes."""
+        return bool(self.servers)
+
     @override
     def prepare(self, context: PrepareContext) -> None:
         self.admit(context)
