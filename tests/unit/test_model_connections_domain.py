@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 
-from cloud_agent.application import model_connection_check
+from cloud_agent.application import model_connection_check, model_connection_save
 from cloud_agent.application.model_connection_check import (
     CheckStop,
     check_connection,
@@ -607,40 +607,170 @@ async def test_a_save_verifies_more_models_once_the_provider_takes_the_first(
     assert model_connection_check.MOST_MODELS_AT_ONCE == 8
 
 
-async def _verify_with_places(monkeypatch, places: int, **limits: float) -> list[str]:
-    """Each API's outcome for 16 models, from a provider that serves ``places`` checks at once."""
-    busy = 0
+class _VirtualClockLoop(asyncio.SelectorEventLoop):
+    """An event loop whose waits take no real time, so a check may last as long as a real one."""
 
-    async def check(*, protocol: str, pace: Any, **kwargs: Any) -> Any:
+    def __init__(self) -> None:
+        super().__init__()
+        self._virtual = 0.0
+        select = self._selector.select
+
+        def skip(timeout: float | None = None) -> Any:
+            self._virtual += timeout or 0.0
+            return select(0)
+
+        self._selector.select = skip
+
+    def time(self) -> float:
+        return self._virtual
+
+
+def _save(
+    monkeypatch,
+    *,
+    models: int = 16,
+    request_s: float,
+    places: int = 1000,
+    a_minute: int = 1000,
+) -> tuple[list[str], float]:
+    """Each API's outcome and the seconds a save took, from a provider with these limits."""
+    busy = 0
+    sent: list[float] = []
+
+    async def stream(*args: Any, accepted: Any, **kwargs: Any) -> None:
         nonlocal busy
-        if busy >= places:
-            pace.rate_limited(None)
-            return model_connection_check.CheckResult(protocol, "rate_limited", 429)
+        now = asyncio.get_running_loop().time()
+        if busy >= places or sum(at > now - 60 for at in sent) >= a_minute:
+            raise CheckStop("rate_limited", http_status=429)
+        sent.append(now)
         busy += 1
         try:
-            await pace.accepted()
-            await asyncio.sleep(0.005)
+            await accepted()
+            await asyncio.sleep(request_s)
         finally:
             busy -= 1
+
+    async def check(*, protocol: str, pace: Any, **kwargs: Any) -> Any:
+        budget = model_connection_check._WaitBudget()
+        try:
+            for _ in range(2):
+                await model_connection_check._stream_retrying(
+                    None, "", "", {}, None, budget=budget, pace=pace
+                )
+        except CheckStop as stop:
+            return model_connection_check.CheckResult(protocol, stop.category, stop.http_status)
         return model_connection_check.CheckResult(protocol, "supported")
 
+    monkeypatch.setattr(model_connection_check, "_stream", stream)
+    # In place of the module's instant pauses and their clock: waits here take the loop's time.
+    monkeypatch.setattr(model_connection_check, "_pause", asyncio.sleep)
+    monkeypatch.setattr(model_connection_check, "_now", lambda: asyncio.get_running_loop().time())
     monkeypatch.setattr(model_connection_check, "check_connection", check)
-    for name, value in limits.items():
-        monkeypatch.setattr(model_connection_check, name, value)
-    results = await model_connection_check.verify_models(
-        base_url=_BASE, api_key=_KEY, models=[f"m{i}" for i in range(16)]
-    )
-    return [api["category"] for facts in results.values() for api in facts["protocols"].values()]
+
+    async def save() -> tuple[list[str], float]:
+        results = await model_connection_check.verify_models(
+            base_url=_BASE, api_key=_KEY, models=[f"m{i}" for i in range(models)]
+        )
+        found = [
+            api["category"] for facts in results.values() for api in facts["protocols"].values()
+        ]
+        return found, asyncio.get_running_loop().time()
+
+    with asyncio.Runner(loop_factory=_VirtualClockLoop) as runner:
+        return runner.run(save())
 
 
-async def test_a_cap_on_concurrent_requests_costs_no_model_its_api(monkeypatch):
-    """Twelve places served the four models a save starts with, and refuse the eight after."""
-    assert await _verify_with_places(monkeypatch, 12) == ["supported"] * 48
+@pytest.mark.parametrize("request_s", [5.0, 25.0])
+@pytest.mark.parametrize("places", [12, 15, 21])
+def test_a_cap_on_concurrent_requests_costs_a_save_nothing(monkeypatch, places, request_s):
+    """It serves the four models a save starts with; going on to eight neither loses an API nor
+    makes a slow provider's save outlast its limit."""
+    found, seconds = _save(monkeypatch, places=places, request_s=request_s)
+    assert found == ["supported"] * 48
+    # Four rounds of four models, two requests each, as if it had never tried eight.
+    assert seconds == pytest.approx(8 * request_s, abs=1.0)
+    assert seconds < model_connection_save.SAVE_TIMEOUT_S
 
 
-async def test_checks_with_no_time_left_to_repeat_keep_their_rate_limit(monkeypatch):
-    found = await _verify_with_places(monkeypatch, 12, _REPEAT_BY_S=0.0)
+def test_a_provider_that_takes_eight_models_halves_the_save(monkeypatch):
+    found, seconds = _save(monkeypatch, places=24, request_s=5.0)
+    assert found == ["supported"] * 48
+    assert seconds == pytest.approx(20.0, abs=1.0)
+
+
+def test_a_limit_a_minute_is_asked_again_after_that_minute(monkeypatch):
+    found, seconds = _save(monkeypatch, a_minute=60, request_s=5.0)
+    assert found == ["supported"] * 48
+    assert 60 < seconds < model_connection_check._REPEAT_BY_S
+
+
+def test_checks_with_no_time_left_to_repeat_keep_their_rate_limit(monkeypatch):
+    monkeypatch.setattr(model_connection_check, "_REPEAT_BY_S", 0.0)
+    found, _ = _save(monkeypatch, a_minute=60, request_s=5.0)
     assert set(found) == {"supported", "rate_limited"}
+
+
+async def test_the_newest_models_are_put_back_and_run_again(monkeypatch):
+    """The first rate limit past four models costs the oldest four nothing; one after it does."""
+    starts: list[str] = []
+    finished: list[str] = []
+    paces: list[Any] = []
+    go = asyncio.Event()
+
+    async def verify(*, model: str, pace: Any, **kwargs: Any) -> dict[str, Any]:
+        starts.append(model)
+        paces.append(pace)
+        await pace.accepted()
+        await go.wait()
+        finished.append(model)
+        return {"checked_at": "", "protocols": {}}
+
+    monkeypatch.setattr(model_connection_check, "verify_model", verify)
+    models = [f"m{i}" for i in range(8)]
+    save = asyncio.create_task(
+        model_connection_check.verify_models(base_url=_BASE, api_key=_KEY, models=models)
+    )
+    while len(starts) < 8:
+        await asyncio.sleep(0)
+    pace = paces[0]
+    pace.rate_limited(None)
+    # What the put-back models had asked may still be refused.
+    pace.rate_limited(None)
+    assert pace.models_at_once == model_connection_check.VERIFY_CONCURRENCY
+    monkeypatch.setattr(model_connection_check, "_PUT_BACK_SETTLES_S", 0.0)
+    pace.rate_limited(None)
+    assert pace.models_at_once == model_connection_check._FEWEST_MODELS_AT_ONCE
+    go.set()
+
+    assert list(await save) == models
+    assert finished[:4] == models[:4]
+    assert sorted(starts) == sorted([*models, *models[4:]])
+
+
+async def test_a_cancelled_save_does_not_start_a_model_it_put_back(monkeypatch):
+    starts: list[str] = []
+    paces: list[Any] = []
+
+    async def verify(*, model: str, pace: Any, **kwargs: Any) -> dict[str, Any]:
+        starts.append(model)
+        paces.append(pace)
+        await pace.accepted()
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    monkeypatch.setattr(model_connection_check, "verify_model", verify)
+    save = asyncio.create_task(
+        model_connection_check.verify_models(
+            base_url=_BASE, api_key=_KEY, models=[f"m{i}" for i in range(8)]
+        )
+    )
+    while len(starts) < 8:
+        await asyncio.sleep(0)
+    paces[0].rate_limited(None)
+    save.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await save
+    assert len(starts) == 8 and not paces[0]._running
 
 
 async def test_only_an_answer_the_provider_begins_counts_as_taken():
