@@ -72,7 +72,10 @@ attempts `finish` even if uploads fail, and the reaper is the last backstop.
 
 The turn loop numbers, redacts and queues each event, and one sender thread
 posts the queue in order to `POST /v1/agent/worker/jobs/<job>/events:batch`, up
-to 100 events or 256 KiB per request. A batch is retried whole for up to 60
+to 100 events or 256 KiB per request. Each streamed text (an answer's preview,
+Codex reasoning and command output, OpenCode and Kilo reasoning) has a redactor
+of its own. It holds back an ending that may begin a secret until the next
+piece, the end of that item or the end of the attempt. A batch is retried whole for up to 60
 seconds on transport failures and HTTP 408, 429, 500, 502, 503 and 504, with
 delays doubling from one second to eight; the event numbers make the retry safe.
 Past 1,000 queued events or 4 MiB the turn loop waits, so a CLI whose events
@@ -80,6 +83,12 @@ cannot be recorded stops being read. A 409 ends the turn as a refused heartbeat
 does, and if the sender gives up, the turn fails before it settles. `finish`,
 the release and terminal suspend and resume wait for the events queued before
 them.
+
+The runner waits 180 seconds for the Agent CLI to start, or 960 when its plugin
+packages are installed first. Ten seconds before that, the sandbox manager kills
+a CLI that has not answered and reports why. A start that still waits then for
+another call of the same chat, such as an earlier start, is refused as busy
+(HTTP 409).
 
 A failure in post-claim preparation, such as image inspection or manifest
 validation, still attempts a terminal failure before heartbeat renewal stops,

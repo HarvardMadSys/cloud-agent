@@ -54,6 +54,7 @@ export const countsZhCN: Record<keyof typeof countsEn, string> = {
   'adminAccounts.waitedOne': '1 天',
   'adminAccounts.sameNameOne': '另有 1 个账号也叫“{name}”：',
   'adminAccounts.erase.archivesOne': '1 个沙箱归档仍留在对象存储中，按其保留策略处理。',
+  'adminAccounts.erase.snapshotsOne': '1 个环境快照仍留在对象存储中，按其保留策略处理。',
   'adminAccounts.erase.teamsOne': '已删除它独自拥有的 1 个团队。',
   'adminAccounts.erase.environmentsOne': '它创建的 1 个团队环境保留在所属团队中。',
   'goal.roundsRunOne': '已执行 1 轮',

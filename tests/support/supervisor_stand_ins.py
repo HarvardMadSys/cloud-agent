@@ -385,7 +385,9 @@ class StandInTransportFactory:
         self.opened: list[ResidentLaunch] = []
         self.transports: list[StandInTransport] = []
 
-    def open(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> StandInTransport:
+    def open(
+        self, spec: ChatSandboxSpec, launch: ResidentLaunch, *, deadline=None
+    ) -> StandInTransport:
         self.opened.append(launch)
         transport = StandInTransport(launch)
         self.transports.append(transport)

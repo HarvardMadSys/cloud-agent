@@ -15,7 +15,7 @@ import json
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 
 from cloud_agent.api._mcp_relay_approval import decide_call, finish_dispatches
 from cloud_agent.api._mcp_relay_callers import (
@@ -28,6 +28,13 @@ from cloud_agent.api._mcp_relay_callers import (
     residency_fence,
     resolve_live_binding,
 )
+from cloud_agent.api._model_relay_limits import (
+    BODY_DEADLINE_S,
+    RETRY_AFTER_S,
+    RelayBusy,
+    RelayLimits,
+)
+from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import app_http_client, get_storage
 from cloud_agent.domain.agent_memory import MemoryTask
 from cloud_agent.logging_utils import get_logger
@@ -63,6 +70,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     from cloud_agent.api._mcp_relay_callers import Authorized
+    from cloud_agent.api._model_relay_limits import RelaySlot
     from cloud_agent.ports import (
         AgentMemoryRepository,
         CredentialQueries,
@@ -89,6 +97,7 @@ router = APIRouter(prefix="/v1/agent/mcp")
 _HOST_KEEPALIVE_S = 15.0
 
 _SSE_HEADERS = {
+    "Content-Type": "text/event-stream; charset=utf-8",
     "Cache-Control": "no-cache, no-transform",
     "X-Accel-Buffering": "no",
 }
@@ -99,16 +108,34 @@ MAX_RELAY_BODY_BYTES = MAX_MESSAGE_BYTES
 #: The most messages one JSON-RPC batch may carry.
 MAX_RELAY_BATCH_MESSAGES = 32
 
+#: What this process holds at once. A request counts, with its body, until it is answered,
+#: however long its tool runs. One residency may have 64: a dozen subagents calling several
+#: tools each at once. Its 64 MiB is sixteen bodies of the largest size.
+_LIMITS = RelayLimits(
+    name="MCP",
+    per_residency=64,
+    total=1000,
+    residency_body_bytes=16 * MAX_RELAY_BODY_BYTES,
+    body_bytes=128 * MAX_RELAY_BODY_BYTES,
+)
+
 
 class _BodyRefused(Exception):
     """A request this relay will not read or run, carrying the reply that says so."""
 
-    def __init__(self, status_code: int, message: str) -> None:
+    def __init__(self, status_code: int, message: str, *, retry_after: int | None = None) -> None:
         """Build the JSON-RPC refusal, with the null id an unread request gets."""
         super().__init__(message)
         self.response = JSONResponse(
-            error_reply(None, message, INVALID_REQUEST), status_code=status_code
+            error_reply(None, message, INVALID_REQUEST),
+            status_code=status_code,
+            headers=None if retry_after is None else {"Retry-After": str(retry_after)},
         )
+
+
+def _busy(busy: RelayBusy) -> _BodyRefused:
+    """A request past :data:`_LIMITS`: refused at once, with when to try again."""
+    return _BodyRefused(429, f"{busy.message} Try again shortly.", retry_after=RETRY_AFTER_S)
 
 
 def _require_body_size(size: int) -> None:
@@ -117,8 +144,8 @@ def _require_body_size(size: int) -> None:
         raise _BodyRefused(413, f"An MCP request body is limited to {MAX_RELAY_BODY_BYTES} bytes.")
 
 
-async def _read_body(request: Request) -> bytes:
-    """Read a POST body under :data:`MAX_RELAY_BODY_BYTES`, or refuse it.
+async def _read_body(request: Request, slot: RelaySlot) -> bytes:
+    """Read a POST body under :data:`MAX_RELAY_BODY_BYTES`, counted in ``slot``, or refuse it.
 
     Bounded again as the bytes stream in, because ``Content-Length`` is only the sender's claim.
     """
@@ -127,10 +154,17 @@ async def _read_body(request: Request) -> bytes:
         _require_body_size(int(declared))
     chunks: list[bytes] = []
     size = 0
-    async for chunk in request.stream():
-        size += len(chunk)
-        _require_body_size(size)
-        chunks.append(chunk)
+    try:
+        async with asyncio.timeout(BODY_DEADLINE_S):
+            async for chunk in request.stream():
+                size += len(chunk)
+                _require_body_size(size)
+                slot.hold(size)
+                chunks.append(chunk)
+    except RelayBusy as busy:
+        raise _busy(busy) from None
+    except TimeoutError:
+        raise _BodyRefused(408, "The MCP request body did not arrive in time.") from None
     return b"".join(chunks)
 
 
@@ -176,10 +210,14 @@ async def _host_post(
     store: McpRelayStorage,
     request: Request,
     authorization: str | None,
+    slot: RelaySlot,
 ) -> Any:
-    """Dispatch one JSON-RPC message addressed to the merged surface."""
+    """Dispatch one JSON-RPC message addressed to the merged surface.
+
+    An answer that is streamed gives ``slot`` back when it ends; any other leaves it to the caller.
+    """
     try:
-        body = await _read_body(request)
+        body = await _read_body(request, slot)
         try:
             document = _bounded_batch(json.loads(body or b"{}"))
         except (ValueError, RecursionError) as exc:
@@ -198,7 +236,11 @@ async def _host_post(
         in {protocol.TOOLS_CALL, protocol.RESOURCES_READ, protocol.PROMPTS_GET}
         and _accepts_event_stream(request)
     ):
-        return StreamingResponse(
+
+        async def answered() -> None:
+            slot.release()
+
+        return RelayedAnswer(
             _host_call_stream(
                 document=document,
                 identity=identity,
@@ -206,8 +248,9 @@ async def _host_post(
                 request=request,
                 authorization=authorization,
             ),
-            media_type="text/event-stream",
+            status_code=200,
             headers=_SSE_HEADERS,
+            on_end=answered,
         )
     return await _host_document(
         document=document,
@@ -825,9 +868,20 @@ async def mcp_host_post(
     """Serve every connection of one job from a single MCP endpoint."""
     store = require_relay_store(store)
     identity = await authorize_fence(authorization, store)
-    return await _host_post(
-        identity=identity, store=store, request=request, authorization=authorization
-    )
+    try:
+        slot = _LIMITS.admit((identity["thread_id"], identity["residency_generation"]))
+    except RelayBusy as busy:
+        return _busy(busy).response
+    try:
+        response = await _host_post(
+            identity=identity, store=store, request=request, authorization=authorization, slot=slot
+        )
+    except BaseException:
+        slot.release()
+        raise
+    if not isinstance(response, RelayedAnswer):
+        slot.release()
+    return response
 
 
 @router.get("")

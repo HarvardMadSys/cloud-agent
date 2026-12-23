@@ -463,7 +463,21 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             params["delta"],
             line,
             lambda merged, merged_line: _raw_row(merged, merged_line, owner),
+            item=self._stream_item(params, params["itemId"]),
+            channel=value["method"],
+            part=params.get("summaryIndex", params.get("contentIndex")),
         )
+
+    def _stream_item(self, params: dict[str, Any], item_id: Any) -> str:
+        """An item's name among every thread's; a notification may leave out our own thread."""
+        return f"{params.get('threadId') or self.runtime.session_id}/{item_id}"
+
+    def ended_item(self, value: dict[str, Any]) -> str | None:
+        """The item an ``item/completed`` notification names."""
+        if value.get("method") != "item/completed":
+            return None
+        params = _mapping(value.get("params"))
+        return self._stream_item(params, _mapping(params.get("item")).get("id"))
 
     #: What only reports on the turn; an ``agentMessage`` item is the answer.
     _REPORTS = frozenset(

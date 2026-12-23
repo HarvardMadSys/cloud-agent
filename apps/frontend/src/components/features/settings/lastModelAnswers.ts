@@ -5,7 +5,7 @@
 
 import type { KeptModelOffer, ModelConnectionList } from '@/lib/api/modelConnections';
 import { appQueryClient } from '@/lib/query/appQueryClient';
-import { MODEL_CONNECTIONS_CHANGED } from '../agents/composer/modelConnectionEvents';
+import { onModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
 
 interface Answers {
   'model-connections': ModelConnectionList;
@@ -29,19 +29,6 @@ export function keepModelAnswer<K extends keyof Answers>(
   answer: Answers[K],
 ) {
   if (account) appQueryClient.setQueryData<Answers[K]>([read, account], answer);
-}
-
-/** Calls `changed` whenever a connection changes, in this tab or another. */
-export function onModelConnectionsChanged(changed: () => void): () => void {
-  const storage = (event: StorageEvent) => {
-    if (event.key === MODEL_CONNECTIONS_CHANGED) changed();
-  };
-  window.addEventListener(MODEL_CONNECTIONS_CHANGED, changed);
-  window.addEventListener('storage', storage);
-  return () => {
-    window.removeEventListener(MODEL_CONNECTIONS_CHANGED, changed);
-    window.removeEventListener('storage', storage);
-  };
 }
 
 // For as long as the app is open: no view that reads these may be mounted when one changes. Added

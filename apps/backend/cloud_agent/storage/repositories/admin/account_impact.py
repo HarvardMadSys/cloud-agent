@@ -17,6 +17,7 @@ from cloud_agent.storage._sql.local_erasure import (
     LIVE_ACTION_RUNS_SQL,
     OWNED_TEAMS_SQL,
     RETAINED_ARCHIVES_SQL,
+    RETAINED_SNAPSHOTS_SQL,
     UNDELETED_SANDBOXES_SQL,
 )
 from cloud_agent.storage.repositories.owner_work import OWNED_LIVE_GROUPS_SQL
@@ -61,6 +62,7 @@ _COUNTS = {
     "sandboxes": _count(UNDELETED_SANDBOXES_SQL),
     "unsettled_environment_runs": _count(HOST_UNSETTLED_RUNS_SQL),
     "retained_archives": _count(RETAINED_ARCHIVES_SQL),
+    "retained_snapshots": _count(RETAINED_SNAPSHOTS_SQL),
     # Environments the account made in a team still active, which erasure hands over.
     "team_environments": (
         "SELECT count(*) FROM agent_environments e JOIN agent_teams t ON t.id = e.team_id "

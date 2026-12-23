@@ -117,6 +117,28 @@ async def test_an_address_over_its_hourly_limit_adds_nothing_to_the_account(
     assert await _login(http, _OWNER_ADDRESS) == 200
 
 
+async def test_refused_attempts_leave_one_event_per_address(http, pool, monkeypatch):
+    """Otherwise anyone could grow the sign-in history without end, one row a request."""
+    monkeypatch.setenv("AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP", "2")
+    for address in ("198.51.100.20", "198.51.100.21"):
+        statuses = [
+            await _login(http, address, _WRONG, email=f"user{index}@example.org")
+            for index in range(6)
+        ]
+        assert statuses == [401] * 2 + [429] * 4
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT ip, failure_reason, count(*) AS n FROM agent_local_login_events "
+            "GROUP BY ip, failure_reason"
+        )
+    assert {(row["ip"], row["failure_reason"]): row["n"] for row in rows} == {
+        ("198.51.100.20", "user_not_found"): 2,
+        ("198.51.100.20", "rate_limited"): 1,
+        ("198.51.100.21", "user_not_found"): 2,
+        ("198.51.100.21", "rate_limited"): 1,
+    }
+
+
 async def test_two_addresses_fill_the_account_window(http, pool):
     first = [await _login(http, "198.51.100.1", _WRONG) for _ in range(7)]
     assert first == [401] * 5 + [429] * 2

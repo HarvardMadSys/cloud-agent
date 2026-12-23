@@ -708,7 +708,7 @@ def test_a_nested_prefix_record_is_dropped() -> None:
 
     records = PrefixRecords()
     assert records.feed(line + "\nleft\n") == "left\n"
-    assert records.dropped == 1
+    assert records.take() == []
 
 
 def test_a_nested_tool_input_string_is_an_empty_input() -> None:

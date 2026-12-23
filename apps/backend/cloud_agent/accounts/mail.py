@@ -52,9 +52,6 @@ MailKind = Literal[
     "broadcast",
 ]
 
-#: Kinds whose link is a credential: proof of the mailbox that receives it.
-CREDENTIAL_KINDS = frozenset({"verify_email", "reset_password", "account_exists", "bind_email"})
-
 
 @dataclass(frozen=True)
 class AccountMail:

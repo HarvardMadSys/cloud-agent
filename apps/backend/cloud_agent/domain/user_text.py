@@ -6,13 +6,18 @@ import re
 import unicodedata
 from typing import Any
 
+# It scans text a sandbox writes, on an event loop, so no alternative may rescan a run of text
+# from each place in it that could start a match: an encoded token is looked for once per run,
+# and a URL's user name ends at its first colon.
 CREDENTIAL = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----|"
     r"\b(?:sk-[A-Za-z0-9_-]{12,}|github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9]+|"
-    r"(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b|"
+    r"(?:AKIA|ASIA)[A-Z0-9]{16})\b|"
+    r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*\beyJ[A-Za-z0-9_-])"
+    r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b|"
     r"\b(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|auth[_ -]?token|"
     r"password|passwd|secret|credential|token)[\"'`]?\s*(?:[:=]|\bis\b)\s*\S+|"
-    r"\bbearer\s+[A-Za-z0-9._~+/-]{8,}|https?://[^\s/@]+:[^\s/@]+@",
+    r"\bbearer\s+[A-Za-z0-9._~+/-]{8,}|https?://[^\s/@:]*:[^\s/@]+@",
     re.IGNORECASE,
 )
 

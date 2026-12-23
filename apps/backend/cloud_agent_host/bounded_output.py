@@ -13,6 +13,7 @@ import time
 from collections import deque
 from typing import TYPE_CHECKING, Generic, TypeVar
 
+from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_shared.errors import SandboxError
 
 if TYPE_CHECKING:
@@ -26,6 +27,10 @@ MAX_PROTOCOL_LINE_BYTES = 8 * 1024 * 1024
 STDERR_TAIL_BYTES = 256 * 1024
 OUTPUT_QUEUE_ITEMS = 4
 OVERFLOW_TAIL_BYTES = 4096
+#: The most of a CLI's output one accumulator keeps in memory: far past any honest answer.
+MAX_HELD_OUTPUT_BYTES = 32 * 1024 * 1024
+#: What keeping one more text costs besides its bytes, so countless empty ones count too.
+_HELD_ENTRY_BYTES = 64
 #: No larger than one atomic pipe write, so a write the selector allowed never blocks.
 _INPUT_PIECE_BYTES = select.PIPE_BUF
 _T = TypeVar("_T")
@@ -120,6 +125,44 @@ class TextTail:
         """Return the retained diagnostic tail."""
         with self._lock:
             return b"".join(self._chunks).decode("utf-8", "replace")
+
+
+def _utf8_bytes(text: str) -> int:
+    return len(text) if text.isascii() else len(text.encode("utf-8", "replace"))
+
+
+class HeldOutput:
+    """Counts the output one accumulator keeps of a CLI, and refuses more than the limit.
+
+    The sandbox chooses how much a CLI prints. Passing the limit fails the session.
+    """
+
+    def __init__(self, what: str) -> None:
+        """``what`` names the output in the error its owner reads."""
+        self._what = what
+        self._bytes = 0
+
+    def hold(self, text: str) -> None:
+        """Count one more kept text."""
+        self._add(_utf8_bytes(text) + _HELD_ENTRY_BYTES)
+
+    def release(self, text: str) -> None:
+        """Stop counting a text :meth:`hold` counted."""
+        self._bytes -= _utf8_bytes(text) + _HELD_ENTRY_BYTES
+
+    def change(self, *, added: str, dropped: str = "") -> None:
+        """Count a change to the texts already kept."""
+        self._add(_utf8_bytes(added) - _utf8_bytes(dropped))
+
+    def clear(self) -> None:
+        """Nothing is kept any more."""
+        self._bytes = 0
+
+    def _add(self, size: int) -> None:
+        self._bytes += size
+        if self._bytes > MAX_HELD_OUTPUT_BYTES:
+            limit = MAX_HELD_OUTPUT_BYTES // (1024 * 1024)
+            raise DriverError(f"the agent's {self._what} passed the {limit} MiB limit")
 
 
 class OutputLimitExceeded(SandboxError):

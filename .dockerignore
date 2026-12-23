@@ -16,23 +16,19 @@ node_modules
 apps/frontend/node_modules
 .next
 apps/frontend/.next
-apps/frontend/test-results
-apps/frontend/playwright-report
 out
 *.tsbuildinfo
 
-# At any depth: the web build copies apps/frontend whole, and Next puts a
-# .env.production it finds there into the image.
 **/.env
 **/.env.*
 **/*.pem
 **/*.key
+**/.compute-secrets
 
 workspaces
 .DS_Store
 .idea
 .vscode
 *.swp
-api_key
 .shared-live-ready
 .buildx

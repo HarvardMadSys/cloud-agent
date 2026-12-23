@@ -66,7 +66,6 @@ export const archiveZhCN: Record<keyof typeof archiveEn, string> = {
   'archive.deletedOne': '已删除 1 个任务',
   'archive.deleted': '已删除 {count} 个任务',
   'archive.cancel': '取消',
-  'archive.close': '关闭',
   'archive.loading': '正在加载已归档任务…',
   'archive.loadFailed': '无法加载已归档任务。',
   'archive.refreshFailed': '无法刷新归档列表，当前显示的数量可能不是最新的。',

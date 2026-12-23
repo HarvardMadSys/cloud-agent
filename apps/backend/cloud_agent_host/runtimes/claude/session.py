@@ -13,7 +13,7 @@ from collections import deque
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.bounded_output import OutputPump
+from cloud_agent_host.bounded_output import HeldOutput, OutputPump
 from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
 from cloud_agent_host.driver_errors import UnreadableLine
 from cloud_agent_host.drivers import (
@@ -693,11 +693,15 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         self._live_turn = turn
         return turn
 
-    def ensure_started(self, *, model: str, reasoning_effort: str | None) -> None:
+    def ensure_started(
+        self, *, model: str, reasoning_effort: str | None, deadline: float | None = None
+    ) -> None:
         """Spawn and probe the resident transport without injecting a prompt.
 
-        The CLI reads its model and effort once, so another needs another process.
+        The CLI reads its model and effort once, so another needs another process. Nothing
+        here waits on the CLI past :data:`CLAUDE_MODELS_S`, so ``deadline`` is not needed.
         """
+        del deadline
         if self._closed:
             raise DriverError("session is closed")
         if self._process is None:
@@ -758,6 +762,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             raise DriverError(f"resident process is gone: {exc}") from exc
         deadline = time.monotonic() + CLAUDE_MODELS_S
         unread: list[str] = []
+        held = HeldOutput("output before its turn")
         with contextlib.suppress(queue.Empty):
             while (remaining := deadline - time.monotonic()) > 0 and (
                 line := self.next_line(remaining)
@@ -779,6 +784,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                         ]
                     )
                     break
+                held.hold(line)
                 unread.append(line)
         self._pushed_back.extend(unread)
 

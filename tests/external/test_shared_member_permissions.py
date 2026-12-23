@@ -163,8 +163,8 @@ def test_claude_process_registry_does_not_break_member_settlement(
     assert observed["workspace_mode"] & 0o060 == 0o060, observed
     if deny_history:
         # A sibling's history the member cannot search fails the pass, not
-        # skipped as a sibling's directory is in the workspace. What find
-        # prints is thrown away, so the message names the root, not the entry.
+        # skipped as a sibling's directory is in the workspace. The
+        # message names the root, not the entry, so a hostile tree cannot make it long.
         assert observed["returncode"] != 0, observed
         assert observed["stderr"] == (
             "files under /agent-state/claude/projects could not be opened to the group\n"

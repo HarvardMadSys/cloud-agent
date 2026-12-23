@@ -51,6 +51,7 @@ from cloud_agent.source_control.github_relay_policy import (
     Decision,
     Outcome,
     PushRefused,
+    check_pull_request_head,
     check_push_commands,
     check_ref_creation,
     decide,
@@ -586,9 +587,14 @@ async def _forward_as_owner(
         content_type="application/json" if decision.inspect_json else None,
         buffer=decision.records_pull_request,
     )
-    if response.status_code == 401 and await _token_refused(http, token.value):
-        # Forgotten, so the owner reconnects.
-        await forget_revoked_token(str(caller["user_id"]), token, store=store.source_control)
+    try:
+        if response.status_code == 401 and await _token_refused(http, token.value):
+            # Forgotten, so the owner reconnects.
+            await forget_revoked_token(str(caller["user_id"]), token, store=store.source_control)
+    except BaseException:
+        if isinstance(response, RelayedAnswer):
+            await response.close()
+        raise
     if decision.records_pull_request and response.status_code == 201:
         await _record_pull_request(store, caller, response)
     return response
@@ -613,15 +619,19 @@ async def _checked_body(
         return None, _push_refusal(refusal)
     if not decision.inspect_json:
         return None, None
+    status = 403 if decision.inspect_ref_creation else 400
     try:
         document, written = await _bounded_json(request)
+        status = 403
         if decision.inspect_ref_creation:
             check_ref_creation(document.get("ref") if isinstance(document, dict) else None)
+        if decision.records_pull_request:
+            check_pull_request_head(document, str(caller["repo"]))
     except _BodyLate:
         return None, _refusal(host, 408, "The request body did not arrive in time.")
     except PushRefused as exc:
         _log_refusal(caller, request.method, host)
-        return None, _refusal(host, 403 if decision.inspect_ref_creation else 400, str(exc))
+        return None, _refusal(host, status, str(exc))
     return written, None
 
 

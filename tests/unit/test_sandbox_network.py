@@ -17,7 +17,6 @@ from cloud_agent_shared.egress import (
     RelayEndpoint,
     SandboxNetworkError,
     network_from_env,
-    render_relay_update,
     render_ruleset,
 )
 from cloud_agent_shared.errors import SandboxError
@@ -244,21 +243,6 @@ def test_relays_are_exact_in_both_the_routed_and_the_bridged_path() -> None:
     bridged = [line for line in text.splitlines() if line.startswith("add rule bridge")]
     assert any("meta ibrname . ip daddr . tcp dport @relays accept" in line for line in bridged)
     assert bridged[-1].endswith("counter drop")
-
-
-def test_relay_updates_touch_only_the_relay_sets() -> None:
-    network = _network()
-    bridge = network.bridge_name("freeinference-chat-net-x")
-    text = render_relay_update(
-        network,
-        remove={"inet": [(bridge, "10.240.0.3", 8080)]},
-        add=[(bridge, "10.240.0.4", 8080)],
-    )
-    lines = text.splitlines()
-    assert lines[0].startswith(f"delete element inet {network.table} relays")
-    assert sum(line.startswith("add element") for line in lines) == 2
-    assert all(f'"{bridge}"' in line for line in lines)
-    assert render_relay_update(network, remove={}, add=[]) == ""
 
 
 def test_ssh_targets_sit_between_the_protected_set_and_the_public_ports() -> None:

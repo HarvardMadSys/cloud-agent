@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 from tests.support.member_loopback import HELPER_IN_PLACE
+from tests.support.native_answers import answer_question
 from tests.support.owners import launch_connection
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
@@ -526,7 +527,7 @@ def test_blocked_answer_retires_process_before_replacement_activation_can_reuse_
     values = [f"{index}:" + "x" * 9_990 for index in range(20)]
     outcomes = []
     answer_thread = threading.Thread(
-        target=lambda: outcomes.append(first.answer_question(request_id, {"q": values})),
+        target=lambda: outcomes.append(answer_question(first, request_id, {"q": values})),
         daemon=True,
     )
     recovery = None
@@ -700,7 +701,7 @@ def test_failed_transport_write_consumes_an_ambiguous_answer_without_reoffering_
     )
     request_id = turn.pending_questions()[0]["request_id"]
 
-    assert turn.answer_question(request_id, {"q": ["accepted"]}) == InputOutcome(
+    assert answer_question(turn, request_id, {"q": ["accepted"]}) == InputOutcome(
         False, INPUT_PROCESS_GONE
     )
     assert turn.pending_questions() == []

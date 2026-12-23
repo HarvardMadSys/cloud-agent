@@ -37,4 +37,8 @@ class RelayedAnswer(StreamingResponse):
         try:
             await super().__call__(scope, receive, send)
         finally:
-            await self._on_end()
+            await self.close()
+
+    async def close(self) -> None:
+        """Close what an answer that will not be sent held."""
+        await self._on_end()

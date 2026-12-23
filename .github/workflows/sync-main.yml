@@ -24,7 +24,6 @@ jobs:
     # Never the shared `chameleon` pool, whose machines run other repositories'
     # jobs as root: one could read this `contents: write` token or plant a git
     # hook.
-    # repository.
     runs-on: [ubuntu-24.04]
     timeout-minutes: 10
     steps:

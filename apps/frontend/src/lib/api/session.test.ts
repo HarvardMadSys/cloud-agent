@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ACCOUNT_SWITCHED_EVENT, pinAccount } from './client';
 import { endSession, getSessionUser } from './session';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -55,6 +56,27 @@ describe('ending the session', () => {
       method: 'POST',
       credentials: 'include',
     });
+  });
+
+  it('names the account this tab shows, so that a stale tab ends no other session', async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ detail: { error: { type: 'account_switched' } } }), {
+        status: 409,
+      }),
+    );
+    const events = new EventTarget();
+    const switched = vi.fn();
+    events.addEventListener(ACCOUNT_SWITCHED_EVENT, switched);
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('window', events);
+    pinAccount('shown');
+    try {
+      await expect(endSession()).rejects.toMatchObject({ statusCode: 409 });
+    } finally {
+      pinAccount(null);
+    }
+    expect(new Headers(fetch.mock.calls[0][1].headers).get('X-Agent-Account')).toBe('shown');
+    expect(switched).toHaveBeenCalledOnce();
   });
 
   it.each([502])('reports HTTP %i, which left the cookie in place', async (status) => {

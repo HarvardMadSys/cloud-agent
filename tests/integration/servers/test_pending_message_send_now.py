@@ -647,7 +647,11 @@ async def test_send_now_refuses_what_it_cannot_do_and_leaves_the_message_as_it_w
 
     # A turn being stopped takes nothing more.
     later = (await api.send(thread_id, "while it stops")).json()["pending"]
+    polled = await api.client.get(f"/v1/agent/threads/{thread_id}/messages")
+    assert polled.json()["mid_turn_input_supported"] is True
     await api.client.post(f"/v1/agent/jobs/{job['id']}/cancel")
+    polled = await api.client.get(f"/v1/agent/threads/{thread_id}/messages")
+    assert polled.json()["mid_turn_input_supported"] is False
     refused = await _send_now(api, thread_id, later)
     assert refused.status_code == 409
     assert refused.json()["detail"]["error"]["type"] == "not_running"
