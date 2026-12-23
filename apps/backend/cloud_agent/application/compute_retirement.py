@@ -86,17 +86,13 @@ class ComputeRetirement:
     async def node_list_was_whole(self, operation: dict[str, Any]) -> None:
         """End the run of incomplete lists: the next one counts, waits and alerts from the start."""
         result = operation.get("result") or {}
-        if not result.get("incomplete_reads"):
+        alert_again = self.reconciler.untold(operation, RESOURCE_SCOPE_INCOMPLETE)
+        if not result.get("incomplete_reads") and not alert_again:
             return
         ended = ["incomplete_reads"]
         if (result.get("retry_streak") or {}).get("code") == RESOURCE_SCOPE_INCOMPLETE:
             ended.append("retry_streak")
-        await self.steps.checkpoint(
-            operation,
-            operation["step"],
-            self.reconciler.untold(operation, RESOURCE_SCOPE_INCOMPLETE),
-            drop=tuple(ended),
-        )
+        await self.steps.checkpoint(operation, operation["step"], alert_again, drop=tuple(ended))
 
     async def _retire(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         if not allocation.get("release_committed_at"):

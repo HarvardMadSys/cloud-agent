@@ -211,6 +211,22 @@ async def test_a_whole_node_list_ends_the_count_of_incomplete_ones(monkeypatch, 
 
 
 @pytest.mark.asyncio
+async def test_a_whole_node_list_ends_a_mark_left_without_its_count(monkeypatch, alerts):
+    """A control plane that does not know the mark ends only the count."""
+    h = harness(monkeypatch, kind="retire", identified=True)
+    _marks_absent(h)
+    whole = h.provider.inspect.return_value
+    h.repository.retirement_impact.return_value = {"blocked_reasons": ["retained_groups"]}
+    await _run(h, _UNLISTED, 9)
+    del h.operation["result"]["incomplete_reads"]
+
+    await _run(h, whole)
+    await _run(h, _UNLISTED, 9)
+
+    assert alerts == [_WAITS, _WAITS]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("before", [8, 9, 20])
 async def test_a_release_alerts_from_the_ninth_incomplete_list_until_somebody_was_told(
     monkeypatch, before

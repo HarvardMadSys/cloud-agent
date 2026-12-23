@@ -221,9 +221,13 @@ class ComputeRotation:
         now: datetime,
         expires: datetime,
     ) -> str | None:
-        """Return why this allocation's Host must move now, if it must."""
+        """Return why this allocation's Host must move now, if it must.
+
+        A server being released is not replaced, however its renewal ends.
+        """
         if (
             not policy.rotation_enabled
+            or row.get("desired_state") != "present"
             or row.get("autoscaling_owned")
             or row.get("mode") != "provision"
             or row.get("management_mode") != "manage"
