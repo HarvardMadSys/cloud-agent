@@ -2069,8 +2069,7 @@ msgstr ""
 "**recovered**，其他情况写作“15 steps, 2 failed”。agent "
 "工作期间，当前这段工作的那一行写出它正在做什么，以及此前完成了多少步。只有 agent 的话而没有步骤的一段显示 **Agent "
 "notes**。无论轮次是在运行、已完成、失败还是被停止，工作都以同样的方式折叠。展开这一行，看到的是 **Standard** "
-"显示的各行。最终回答是 agent 在最后一个步骤之后说的话，所以回答在书写过程中就会显示。agent "
-"的提问或计划等待所有者答复时，它在此之前刚说的话也保持显示。"
+"显示的各行。最终回答是 agent 在最后一个步骤之后说的话，所以回答在书写过程中就会显示。agent 的提问或计划等待所有者答复时，它在此之前刚说的话也保持显示。"
 
 #: ../developer/web-app.md:1045
 msgid ""
@@ -2450,8 +2449,7 @@ msgid ""
 msgstr ""
 "这一行不显示主机的进程数字，Chat 也不读取它们。任务的时间和工具调用在输入框的状态行上。一次运行测得的数据在 Trajectory "
 "中，位于运行详情的 **Measurements** 下。**View execution** 会在 **Overview** "
-"标签页打开这些详情，其中的 **Measurements** 一节可以打开该标签页。在 **Detailed** 中，这一行还有 "
-"**Measurements** 链接，可以直接打开该标签页。"
+"标签页打开这些详情，其中的 **Measurements** 一节可以打开该标签页。在 **Detailed** 中，这一行还有 **Measurements** 链接，可以直接打开该标签页。"
 
 #: ../developer/web-app.md:1242
 msgid ""
