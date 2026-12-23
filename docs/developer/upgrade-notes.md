@@ -443,7 +443,9 @@ records still open, with less detail:
   protocol shows as a raw step, and a Claude progress counter that a run kept
   as a diagnostic shows as a step of its own.
 - **Audit log.** A sandbox archive settings change recorded without the
-  settings before and after it reads *Changed sandbox archive settings*.
+  settings before and after it reads *Changed sandbox archive settings*. A
+  server request whose server was removed by an earlier build lost its result,
+  and reads *Outcome no longer recorded*.
 
 ## When a change needs a note here
 

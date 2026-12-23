@@ -182,7 +182,7 @@ test.describe('in a 1046x685 window', () => {
     await expect(totals).toHaveText('Elapsed 3m 24s · 2 tool calls');
   });
 
-  test('Back to bottom covers no row’s tool call or View execution where Chat has room beside them', async ({
+  test('Back to bottom covers no step’s row or View execution where Chat has room beside them', async ({
     page,
     request,
   }) => {
@@ -190,13 +190,14 @@ test.describe('in a 1046x685 window', () => {
     await configure(request, { jobs: { source: RUNNING }, threadEvents: { source: steps(12) } });
     await open(page);
     const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
-    const controls = page.getByRole('button', { name: /^(Inspect .*|View execution)$/ });
+    const controls = page.getByRole('button', { name: /^(Run ls part\d+|View execution$)/ });
     await outlineGone(page);
     await page.mouse.move(600, 300);
     await page.mouse.wheel(0, -40);
     const back = page.getByRole('button', { name: /^Back to bottom/ });
     await expect(back).toBeVisible();
     // With one turn there is no rail: the button is in the column's margin, beside the rows.
+    await expect(page.getByRole('button', { name: /^Run ls part\d+/ })).toHaveCount(12);
     let checked = 0;
     // Every place a row's controls can pass beside it, 12px at a time.
     for (let step = 0; step < 30; step += 1) {

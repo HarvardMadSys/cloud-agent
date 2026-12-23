@@ -4,6 +4,13 @@
 
 export const TEMPORARY_WORKSPACE = ':temporary';
 
+/**
+ * The empty commit that every temporary workspace starts from, `TEMPORARY_WORKSPACE_BASE_SHA` in
+ * `cloud_agent_shared/git/temporary_workspace.py`. Its date is made up, so that its id is the same
+ * everywhere. No other commit has the id, whatever its author, message or date.
+ */
+export const TEMPORARY_WORKSPACE_COMMIT = '77bbec2039abcd5c7663078db4f90f3c860a751a';
+
 export function isTemporaryWorkspace(repo: string | null | undefined): boolean {
   return repo === null || repo === TEMPORARY_WORKSPACE;
 }

@@ -17,6 +17,7 @@ from starlette.requests import Request
 from tests.support.owners import SESSIONS, FakeOwners, use_session_secret
 from tests.support.refusals import raises_http
 from tests.support.storage import AllCapabilities, OneFake
+from tests.support.unstorable import refuse_unstorable
 
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.api import mcp_authorization, mcp_connections
@@ -196,6 +197,7 @@ class FakeStore(AllCapabilities):
         return True
 
     async def set_mcp_connection_status(self, **kwargs: Any) -> bool:
+        refuse_unstorable(kwargs)
         row = self.connections.get(kwargs["connection_id"])
         if row is None or row["deleted_at"] is not None:
             return False
@@ -285,6 +287,7 @@ class FakeStore(AllCapabilities):
         return self.capabilities.get(connection_id)
 
     async def save_mcp_capabilities(self, **kwargs: Any) -> int:
+        refuse_unstorable(kwargs)
         row = self.connections[kwargs["connection_id"]]
         if row["deleted_at"] is not None or row["config_revision"] != kwargs["config_revision"]:
             return 0
@@ -294,17 +297,8 @@ class FakeStore(AllCapabilities):
                 return 0
         row["capability_revision"] += 1
         self.capabilities[kwargs["connection_id"]] = {
-            "connection_id": kwargs["connection_id"],
+            **{key: value for key, value in kwargs.items() if not key.startswith("expected_")},
             "capability_revision": row["capability_revision"],
-            "config_revision": kwargs["config_revision"],
-            "protocol_version": kwargs["protocol_version"],
-            "server_name": kwargs["server_name"],
-            "server_version": kwargs["server_version"],
-            "tools": kwargs["tools"],
-            "resources": kwargs["resources"],
-            "resource_templates": kwargs["resource_templates"],
-            "prompts": kwargs["prompts"],
-            "support": kwargs["support"],
             "discovered_at": datetime.now(UTC),
         }
         return row["capability_revision"]

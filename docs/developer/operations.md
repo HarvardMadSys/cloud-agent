@@ -54,7 +54,11 @@ card links to the page where an administrator acts on it:
   applications.
 - **Failed turns**: turns created in the last 24 hours that ended failed,
   linked to Activity filtered the same way. A turn that is still running is
-  counted once it fails.
+  counted once it fails. The turns a Fork copied from its source are not
+  counted, because they ran in the source. Activity's **Turns** leaves them out
+  too; the Fork's session page lists them, each linked to the original.
+  **Sessions** lists a Fork by its own turns. It lists a Fork without any as
+  well, unless a turn result is selected.
 - **Servers**: how many are online, the ones that are not, and the five leases
   that end first, linked to Servers.
 - **Top token users**: the accounts with the most reported tokens over the
@@ -982,10 +986,14 @@ its target (`target_type`, `target_id`) and the user it affected
 - **Outcome** is `applied`, `refused`, `failed`, `replayed`, or `requested` for
   work that runs later. A requested sandbox deletion or compute operation
   carries its final result; the worker's steps are in the sandbox's trajectory.
-  While a compute operation runs, `progress_at` is when it last changed. A
-  request with no result and no change for 6 hours reads as stale, with how
-  long since that change; one with no operation to read (a sandbox deletion,
-  or an operation removed with its server) counts from the request.
+  Removing a server deletes its operations and keeps their results. One that
+  had not ended is kept as `cancelled`, but the release of a server already
+  gone as `applied`. While a compute operation runs, `progress_at` is when it
+  last changed. A request with no result and no change for 6 hours reads as
+  stale, with how long since that change; a sandbox deletion, which has no
+  operation to read, counts from the request. A server request whose operation
+  is gone and whose result was not kept has the result `unrecorded` and reads
+  *Outcome no longer recorded*.
 - **Filters.** `user=<account id>` shows everything about an account, and
   `target_type=` with `target_id=` everything about one host, sandbox or server
   operation. `action=` keeps one exact action; `actor=` matches text in the
@@ -2520,7 +2528,10 @@ sandbox manager reconciliation stops running orphans before readmitting work; a
 group it cannot reconcile is logged as `shared_sandbox_reconcile_group_failed`
 without affecting the others. Closing a terminal by hand counts as activity, and
 a running container found with no attempt or deadline gets one fresh 30-minute
-window.
+window. A sandbox manager that restarts while a terminal is open stops the
+container under it. That sandbox gets the same window: unless it is used again,
+the control plane keeps it as running until the window ends and then records it
+as stopped.
 
 #### Lost attempt leases
 

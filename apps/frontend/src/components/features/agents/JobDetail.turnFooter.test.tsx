@@ -3,9 +3,10 @@ import { settledTurn } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  getAgentAttemptTelemetry,
   getAgentJobGit,
   type AgentJobApi,
   type AgentThreadApi,
@@ -218,33 +219,16 @@ describe('the footer every turn ends with', () => {
     expect(screen.getByRole('button', { name: /^Changes/ })).toBeEnabled();
   });
 
-  it('leaves saying a running turn is in progress to the transcript’s status line, above its call count', async () => {
+  it('leaves what a running turn does to the transcript’s status line, and its figures to the Trajectory', async () => {
     render(
       <JobDetail
         {...conversation({ state: 'running', conversation_state: 'running' }, { calls: 3 })}
       />,
     );
-    const footer = footerOf('newest-turn');
-    await waitFor(() =>
-      expect(
-        within(footer).getByRole('button', { name: 'Tool call measurements' }),
-      ).toBeInTheDocument(),
-    );
-    // The transcript's line says what the agent is doing; the footer does not repeat it.
-    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(
+    expect(await screen.findByRole('status', { name: 'Agent status' })).toHaveTextContent(
       'Running npm test -- 3',
     );
-    expect(within(footer).queryByText('In progress')).not.toBeInTheDocument();
-    // The count comes after View execution, in its row, so the first call moves no button.
-    const count = within(footer).getByRole('button', { name: 'Tool call measurements' });
-    expect(within(footer).getAllByRole('button')).toEqual([
-      within(footer).getByRole('button', { name: 'View execution' }),
-      count,
-    ]);
-    expect(count.closest('section')).not.toHaveClass('border');
-    expect(count).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(count);
-    expect(within(footer).getByRole('region', { name: 'Tool call measurements' })).toBeVisible();
+    expect(footerOf('newest-turn')).toHaveTextContent(/^View execution$/);
   });
 
   it('leaves a running turn’s state before its first output to the status line and the pill, and a queued one’s too', async () => {
@@ -271,23 +255,16 @@ describe('the footer every turn ends with', () => {
     expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
   });
 
-  it('keeps the opened measurements open, and the focus on Hide, when the turn settles', async () => {
-    const { rerender } = render(
-      <JobDetail
-        {...conversation({ state: 'running', conversation_state: 'running' }, { calls: 3 })}
-      />,
-    );
-    const count = await within(footerOf('newest-turn')).findByRole('button', {
-      name: 'Tool call measurements',
-    });
-    count.focus();
-    fireEvent.click(count);
-    expect(screen.getByRole('button', { name: 'Hide' })).toHaveFocus();
-
-    rerender(<JobDetail {...conversation({}, { calls: 3 })} />);
-    expect(footerOf('newest-turn')).not.toHaveTextContent('In progress');
-    expect(screen.getByRole('region', { name: 'Tool call measurements' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Hide' })).toHaveFocus();
+  it.each([
+    ['running', { state: 'running', conversation_state: 'running' }],
+    ['finished', {}],
+    ['stopped', { state: 'cancelled' }],
+  ] as const)('reads and shows no process figures of a %s turn', async (_name, turn) => {
+    vi.mocked(getAgentAttemptTelemetry).mockClear();
+    render(<JobDetail {...conversation(turn, { calls: 3 })} />);
+    await act(async () => {});
+    expect(getAgentAttemptTelemetry).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Tool call measurements|peak memory/)).toBeNull();
   });
 
   it('keeps Copy and Fork from here on the page, focus and tick too, when the turn is stored', async () => {

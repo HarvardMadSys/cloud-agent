@@ -433,6 +433,22 @@ describe('admin Audit log', () => {
     expect(screen.getByText(/Still in progress/)).toBeInTheDocument();
   });
 
+  it('does not call a request stale whose operation was removed with its server', async () => {
+    const old = {
+      action: 'agent.compute.server.add',
+      outcome: 'requested',
+      details: {},
+      created_at: new Date(Date.now() - 5 * 86_400_000).toISOString(),
+    } as const;
+    list.mockResolvedValue(page([entry(2, { ...old, result: 'unrecorded' }), entry(1, old)]));
+    render(<AdminAuditLogPage />);
+    const [lost, running] = (await screen.findAllByRole('rowheader')).map((by) => by.closest('tr'));
+    expect(lost).toHaveTextContent('Outcome no longer recorded');
+    expect(lost).not.toHaveTextContent(/Stale|in progress/);
+    // One that is really still running, with no news for as long, stays stale.
+    expect(running).toHaveTextContent('Stale: still in progress, no update for 5 d');
+  });
+
   it('says when actions could not be recorded', async () => {
     list.mockResolvedValue(page([entry(1)], null, 2));
     render(<AdminAuditLogPage />);

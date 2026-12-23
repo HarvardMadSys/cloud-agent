@@ -1,0 +1,54 @@
+# One slot of a throwaway-VM CI host: boots a VM from the image, lets it take one
+# job, deletes its disk, and starts over. Installed by install.sh, which adds the
+# drop-in that names the addresses a VM may not reach; without it `sealed` fails.
+[Unit]
+Description=Throwaway CI virtual machine, slot %i
+Requires=ci-vm-ticket@%i.service
+After=ci-vm-ticket@%i.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+# Everything below runs as an account that exists only while this VM does, so an
+# escape from the guest lands in an account that owns nothing but the VM's disk.
+# Named, or every slot would share one.
+DynamicUser=yes
+User=ci-vm-%i
+SupplementaryGroups=kvm
+StateDirectory=ci-vm-slots/%i
+StateDirectoryMode=0700
+LoadCredential=jitconfig:/run/ci-vm-tickets/%i/jitconfig
+ExecStartPre=/usr/local/libexec/ci-vm/ci-vm sealed
+ExecStartPre=/usr/local/libexec/ci-vm/ci-vm disk
+ExecStart=/usr/local/libexec/ci-vm/ci-vm run
+ExecStopPost=/bin/rm -f ${STATE_DIRECTORY}/disk.qcow2
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+
+CapabilityBoundingSet=
+DevicePolicy=closed
+DeviceAllow=/dev/kvm rw
+LimitCORE=0
+# The console is the job's to write to, and this machine's journal keeps it.
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=1000
+LockPersonality=yes
+NoNewPrivileges=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+# seccomp: QEMU puts itself in a sandbox of its own.
+SystemCallFilter=@system-service seccomp
+
+[Install]
+WantedBy=multi-user.target

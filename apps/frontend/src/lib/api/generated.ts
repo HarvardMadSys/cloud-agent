@@ -217,8 +217,8 @@ export interface ApiSchemas {
     progress_at?: string | null;
     /** Why, in the administrator's words. */
     reason?: string | null;
-    /** A ``requested`` row's final result; null while it still runs. */
-    result?: 'applied' | 'failed' | 'cancelled' | null;
+    /** A ``requested`` row's final result; null while it still runs. ``unrecorded``: its operation was removed with its server, and what came of it was not kept. */
+    result?: 'applied' | 'failed' | 'cancelled' | 'unrecorded' | null;
     result_at?: string | null;
     /** The affected user has since been deleted. */
     subject_deleted?: boolean;

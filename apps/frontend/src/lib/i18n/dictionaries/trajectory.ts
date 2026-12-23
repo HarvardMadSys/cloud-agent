@@ -107,6 +107,36 @@ export const trajectoryEn = english({
 
   'stepDetails.gone': 'This step is no longer in the stored trajectory.',
   'stepDetails.heading': '{kind} · Run {turn} · Step {step}',
+  'stepDetails.headingUnnumbered': '{kind} · Run {turn}',
+  'trajectory.setup.took': 'From the host taking the run until the sandbox was ready',
+  'trajectory.setup.workspaceTook':
+    'Preparing the workspace. When the host took the run is not recorded.',
+  'stepDetails.setup.stages': 'Setup stages',
+  'stepDetails.setup.stage': 'Stage',
+  'stepDetails.setup.offset': 'At',
+  'stepDetails.setup.offsetTip': 'When the stage was recorded',
+  'stepDetails.setup.took': 'Took',
+  'stepDetails.setup.tookTip': 'Time since the stage above it was recorded',
+  'stepDetails.setup.container': 'Container',
+  'stepDetails.setup.workspace': 'Workspace',
+  'stepDetails.setup.notRun': 'did not run',
+  'stepDetails.setup.running': 'Still setting up',
+  'stepDetails.setup.failedHere':
+    'The attempt failed after this stage, before the sandbox was ready.',
+  'stepDetails.setup.stoppedHere':
+    'The run was stopped after this stage, before the sandbox was ready.',
+  'stepDetails.setup.unfinishedHere': 'The attempt did not finish. No later stage was recorded.',
+  'stepDetails.setup.unknownHere': 'No later stage was recorded.',
+  'stepDetails.setup.unfinished': 'Did not finish',
+  'stepDetails.setup.leaseExpired':
+    'The platform ended it because its host stopped renewing the lease.',
+  'stepDetails.setup.fromClaim': 'Times count from the host taking the run.',
+  'stepDetails.setup.fromFirst': 'Times count from the first recorded stage.',
+  'stepDetails.setup.scriptsNote':
+    'A script that ran in an earlier run keeps its result and time from then.',
+  'stepDetails.setup.script.setup': 'Setup script',
+  'stepDetails.setup.script.update': 'Update script',
+  'stepDetails.setup.script.start': 'Start script',
   'stepDetails.kind.user': 'User',
   'stepDetails.kind.assistant': 'Assistant',
   'stepDetails.kind.tool': 'Tool',
@@ -267,6 +297,15 @@ export const trajectoryEn = english({
   'runDetails.attemptIdEvents.other': 'Attempt ID {id} · {count} events',
   'runDetails.exportNote':
     'This export covers Run {number} only. The Download log button above the trajectory list exports the whole task.',
+  'runDetails.measurementsNote':
+    'CPU, peak memory and network of each attempt, with its tool calls and processes.',
+  'runDetails.measurementsTitle': 'Run {number} measurements',
+  'runDetails.notMeasured': 'CPU, memory and network were not measured.',
+  'runDetails.measuredAtEnd': 'CPU, memory and network are reported when the run ends.',
+  'runDetails.eventsUnread':
+    'The run’s records could not all be read, so tool calls may be missing here.',
+  'runDetails.noToolCalls': 'No tool calls were recorded.',
+  'runDetails.noAttempts': 'This run has no recorded attempts.',
   'runDetails.runtime': 'Runtime',
   'runDetails.reasoning': 'Reasoning effort',
   'runDetails.attempts': 'Attempts',
@@ -280,4 +319,40 @@ export const trajectoryEn = english({
   'runDetails.diffNote':
     'The workspace diff is the current shared workspace, not this run’s changes.',
   'runDetails.openDraftPr': 'Open draft pull request',
+
+  'measurements.peakMemory': 'peak memory',
+  'measurements.network': 'network',
+  'measurements.notAvailable': 'Not available',
+  'measurements.shared': 'Includes other calls running at the same time; an upper bound.',
+  'measurements.accounted': 'Child processes only; peak memory is the largest single process.',
+  'measurements.accountedPartial':
+    'At least this much; some usage is missing. Child processes only; peak memory is the largest single process.',
+  'measurements.timeSplit': 'Of {duration}: {tools} using tools, {rest} on other work.',
+  'measurements.longestCall': 'Longest call: {tool} · {duration}',
+  'measurements.toolCalls': 'Tool call measurements',
+  'measurements.col.tool': 'Tool',
+  'measurements.col.detail': 'Detail',
+  'measurements.col.duration': 'Duration',
+  'measurements.col.processes': 'Processes',
+  'measurements.col.peakMemory': 'Peak memory',
+  'measurements.col.program': 'Program',
+  'measurements.col.started': 'Started',
+  'measurements.col.lifetime': 'Lifetime',
+  'measurements.col.exit': 'Exit',
+  'measurements.col.toolCalls': 'Tool calls',
+  'measurements.ioTitle':
+    'Storage reads and writes, recorded when the process exits. Cached reads are excluded.',
+  'measurements.toolCallsTitle': 'Related tool call numbers',
+  'measurements.failed': 'failed',
+  'measurements.approximate': 'Approximate duration',
+  'measurements.unfinished': 'unfinished',
+  'measurements.processesFloor': 'At least this many processes; some data is missing.',
+  'measurements.truncated': 'This run made more calls than are listed here.',
+  'measurements.stillRunning': 'still running',
+  'measurements.processesIncomplete': 'Process data is incomplete.',
+  'measurements.partialDetail':
+    'Usage is available for {percent}% of this run. Actual usage may be higher.',
+  'measurements.processDetails': 'Process details',
+  'measurements.loadingAttempt': 'Loading this run’s details…',
+  'measurements.attemptUnavailable': 'Could not load this run’s details.',
 });

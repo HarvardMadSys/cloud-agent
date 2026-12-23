@@ -63,7 +63,11 @@ describe('a message sent into a running turn', () => {
 
     // The prompt is step 1 and the two calls steps 2 and 3: the second call
     // was running when the turn took the message.
-    const badge = screen.getByText('Steer · during step 3');
+    const badge = screen.getByText('Steer · Trajectory step 3');
+    expect(badge).toHaveAttribute(
+      'title',
+      'Sent while the turn ran. It arrived during step 3 of the turn’s trajectory.',
+    );
     expect(badge.closest('[data-block-key="ajob_1:event:5"]')).not.toBeNull();
     expect(steps.find((step) => step.anchorEventId === 5)).toMatchObject({
       stepNo: 4,
@@ -82,7 +86,7 @@ describe('a message sent into a running turn', () => {
     // No "Steer" first and the number later: the mark appears once.
     const badge = document.querySelector('[data-steer-badge]')!;
     expect(badge).toHaveClass('invisible');
-    expect(await screen.findByText('Steer · during step 3')).not.toHaveClass('invisible');
+    expect(await screen.findByText('Steer · Trajectory step 3')).not.toHaveClass('invisible');
   });
 
   it('is marked as a steer from its stored copy, which does not say when it arrived', () => {

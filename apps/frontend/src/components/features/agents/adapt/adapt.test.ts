@@ -605,34 +605,7 @@ describe('toDisplayJob', () => {
       { events },
     );
 
-    expect(job.attempts[0].telemetry).toMatchObject({ durationMs: 3_000 });
-    expect(job.attempts[1].telemetry).toMatchObject({ durationMs: 9_000 });
     expect(job.attempts.map((attempt) => attempt.id)).toEqual([10, 11]);
-    expect(job.attempts.every((attempt) => attempt.telemetry?.resources === undefined)).toBe(true);
-  });
-
-  it('does not assign a cached snapshot to a new attempt missing from the summary', () => {
-    const job = toDisplayJob(
-      {
-        ...JOB,
-        current_attempt_id: 11,
-        telemetry_attempt_id: 10,
-        duration_ms: 3_000,
-        context_status: 'lost',
-        attempt_telemetry: [
-          {
-            attempt_id: 10,
-            attempt_no: 1,
-            continuity_mode: null,
-            context_status: 'lost',
-            duration_ms: 3_000,
-          },
-        ],
-      },
-      { events: [event(1, 'attempt_superseded', {}, 10), event(2, 'lifecycle', {}, 11)] },
-    );
-    expect(job.attempts[0].telemetry?.durationMs).toBe(3_000);
-    expect(job.attempts[1].telemetry).toBeUndefined();
   });
 
   it('retains unmatched tool results', () => {

@@ -251,6 +251,11 @@ const SUBAGENT_AT_WORK = new Set([
   'running',
 ]);
 
+/** Whether its last recorded state is that it has yet to end. */
+export function subagentAtWork(agent: OverviewSubagent): boolean {
+  return SUBAGENT_AT_WORK.has(subagentStatus(agent) ?? '');
+}
+
 /**
  * The place in a delegated agent's `events` of its last message, or -1 until
  * the agent is recorded to have ended, however it ended.
@@ -259,8 +264,7 @@ export function subagentFinalMessage(
   agent: OverviewSubagent,
   events: readonly AgentEvent[],
 ): number {
-  const status = subagentStatus(agent);
-  if (status === undefined || SUBAGENT_AT_WORK.has(status)) return -1;
+  if (subagentStatus(agent) === undefined || subagentAtWork(agent)) return -1;
   return events.findLastIndex((event) => event.kind === 'message');
 }
 

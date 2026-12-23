@@ -260,3 +260,21 @@ describe('a disclosure the reader toggles', () => {
     expect(toggle.getBoundingClientRect().top).toBe(before - 300);
   });
 });
+
+describe('a level of Chat that closes the rows', () => {
+  it('holds the row being read when the page gets shorter than the reader’s offset', async () => {
+    layout = { content: 2000, toggle: 1010, row: 1060, calls: 0 };
+    const { region } = renderTranscript();
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'jump' }));
+    await settle();
+    const before = screen.getByTestId('row').getBoundingClientRect().top;
+
+    // The browser clamps the offset, and its scroll event comes before the observer's report.
+    layout = { content: 1200, toggle: 310, row: 360, calls: 0 };
+    region.scrollTop = 600;
+    fireEvent.scroll(region);
+    await settle();
+    expect(screen.getByTestId('row').getBoundingClientRect().top).toBe(before);
+  });
+});

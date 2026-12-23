@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, override
 
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
+from cloud_agent.ports.change_wakes import OwnerChange
 from cloud_agent.ports.sandbox import SandboxRepository
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.fences import (
@@ -95,7 +96,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             )
             if earns is None or not await attempt_lease_is_live(conn, attempt_id):
                 return None
-            return await self._reserve_shared_thread_sandbox(
+            reserved = await self._reserve_shared_thread_sandbox(
                 conn,
                 thread_id=thread_id,
                 attempt_id=attempt_id,
@@ -115,6 +116,14 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 user_id=str(earns["user_id"]),
                 job_id=str(earns["id"]),
             )
+        # A conversation's first sandbox is what lets its running turn take a waiting message
+        # (``mid_turn_input_supported``). The claim woke the owner's tabs before there was one,
+        # and no trigger watches the sandbox tables. A later turn has its sandbox when claimed.
+        if reserved is not None and reserved["activation_generation"] == 1:
+            await self._wakes.committed(
+                owner_changes=[OwnerChange(str(earns["user_id"]), "queue", thread_id)]
+            )
+        return reserved
 
     @override
     async def mark_thread_sandbox_running(

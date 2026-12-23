@@ -42,7 +42,7 @@ export interface AgentRecordsChange {
   usage: string[];
   /** The newest usage sent for those jobs. A job in `usage` without one here is read again. */
   usageValues: Record<string, AgentJobUsageApi>;
-  /** Conversations whose waiting messages changed. */
+  /** Conversations whose waiting messages, or whether their turn can take one, changed. */
   queues: string[];
   /** Conversations whose native pending-question set changed. */
   questionThreads: string[];

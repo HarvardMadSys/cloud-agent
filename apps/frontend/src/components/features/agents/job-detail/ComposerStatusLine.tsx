@@ -39,7 +39,7 @@ export function figuresText(
   { elapsed, toolCalls }: Pick<ConversationMetrics, 'elapsed' | 'toolCalls'>,
   t: Translator,
 ) {
-  const words = toolCalls === 1 ? 'turnFooter.toolCalls.one' : 'turnFooter.toolCalls.other';
+  const words = toolCalls === 1 ? 'threadStats.toolCalls.one' : 'threadStats.toolCalls.other';
   const parts = [
     elapsed === null ? null : t('threadStats.elapsed', { duration: elapsed }),
     toolCalls !== null && toolCalls > 0 ? t(words, { count: toolCalls }) : null,

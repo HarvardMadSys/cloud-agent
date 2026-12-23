@@ -47,7 +47,8 @@ function attempts(events: StoredEvent[]): number[] {
 /** What a turn's build reads about one attempt from its row: whether it runs, and how it ended. */
 function attemptSignature(context: TurnContext, jobId: string, attempt: number): string {
   const active = context.isAttemptActive(jobId, attempt) ? 1 : 0;
-  return `${active}${context.attemptOutcome?.(jobId, attempt) ?? ''}`;
+  const replaced = context.attemptReplaced?.(jobId, attempt) ? 'replaced' : '';
+  return `${active}${context.attemptOutcome?.(jobId, attempt) ?? replaced}`;
 }
 
 function jobOf(event: StoredEvent): string | undefined {
@@ -107,6 +108,7 @@ export function createConversationStepsReader(build: BuildSteps): ConversationSt
           steps: build(turn.events, {
             isAttemptActive: context.isAttemptActive,
             attemptOutcome: context.attemptOutcome,
+            attemptReplaced: context.attemptReplaced,
             inputs: turn.input ? [turn.input] : [],
           }),
         };
@@ -169,7 +171,12 @@ export function turnContextFromJobs(
   }>,
 ): TurnContext {
   const byId = new Map(jobs.map((job) => [job.id, job]));
+  const attemptReplaced = (jobId: string, attemptId: number): boolean => {
+    const current = byId.get(jobId)?.current_attempt_id;
+    return current !== undefined && current !== attemptId;
+  };
   return {
+    attemptReplaced,
     inputs: jobs.flatMap((job) => {
       if (typeof job.task_prompt !== 'string') return [];
       return [
@@ -190,11 +197,7 @@ export function turnContextFromJobs(
     },
     attemptOutcome: (jobId, attemptId) => {
       const job = byId.get(jobId);
-      if (!job) return null;
-      if (job.current_attempt_id !== undefined && job.current_attempt_id !== attemptId) {
-        return null;
-      }
-      return runOutcomeOf(job);
+      return job && !attemptReplaced(jobId, attemptId) ? runOutcomeOf(job) : null;
     },
   };
 }

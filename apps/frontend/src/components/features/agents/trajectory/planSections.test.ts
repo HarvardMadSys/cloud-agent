@@ -2,9 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentThreadEventApi } from '@/lib/api/agents';
 import { storedOnClock } from '@/test/storedEvents';
-import { failedCount, lastMessage, planOf, sectionDuration } from './planSections';
+import {
+  failedCount,
+  lastMessage,
+  planOf,
+  sectionDuration,
+  withRecordsBetween,
+} from './planSections';
 import { buildTrajectorySteps, type TrajectoryStep } from './trajectorySteps';
-import { executionSteps } from './trajectoryStepText';
+import { executionSteps, listedSteps } from './trajectoryStepText';
 
 let id = 0;
 
@@ -279,5 +285,43 @@ describe('lastMessage', () => {
     const child = stepsOf(say('Working.'), say('Child', { parent_tool_use_id: 'agent' }));
     expect(lastMessage(child, 'job-1')?.text).toBe('Working.');
     expect(lastMessage(stepsOf(bash('one')), 'job-1')).toBeNull();
+  });
+});
+
+describe('withRecordsBetween', () => {
+  const said = (phase: string) => [event('lifecycle', { phase })];
+  const read = (...events: AgentThreadEventApi[][]) => {
+    const rows = listedSteps(buildTrajectorySteps(events.flat()));
+    const { sectionOf } = planOf(executionSteps(rows));
+    return { rows, sectionOf, all: withRecordsBetween(sectionOf, rows) };
+  };
+
+  it('puts a record in the section of the steps around it, without counting it', () => {
+    const { rows, sectionOf, all } = read(
+      create(1, 'Fix it'),
+      move(1, 'in_progress'),
+      bash('one'),
+      said('init'),
+      bash('two'),
+    );
+    const record = rows.find((row) => row.diagnostic)!;
+    const section = sectionOf.get(command(rows, 'one').key)!;
+    expect(all.get(record.key)).toBe(section);
+    expect(section.steps).not.toContain(record);
+  });
+
+  it('leaves a record after the last step out of its section', () => {
+    const { rows, all } = read(
+      create(1, 'Fix it'),
+      move(1, 'in_progress'),
+      bash('one'),
+      said('result'),
+    );
+    expect(all.has(rows.at(-1)!.key)).toBe(false);
+  });
+
+  it('is the plan’s own sections in a run without to-dos', () => {
+    const { sectionOf, all } = read(bash('one'), said('init'));
+    expect(all).toBe(sectionOf);
   });
 });

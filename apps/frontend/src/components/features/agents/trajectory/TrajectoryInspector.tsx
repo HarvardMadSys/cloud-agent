@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 
 import { useT } from '@/components/providers';
 import { getAgentAttemptTelemetry, type AgentJobApi } from '@/lib/api/agents';
+import type { Translator } from '@/lib/i18n/translate';
 
 import { AssistantStepDetails } from './AssistantStepDetails';
 import { HarnessDetails } from './HarnessDetails';
@@ -20,7 +21,9 @@ import {
   ValueBlock,
   recordedAt,
 } from './StepDetailParts';
+import { useAttemptNumbers } from '../job-detail/attemptNumbers';
 import { RunDetails, turnAttemptNumbers } from './RunDetails';
+import { isSetupStep, SetupStepDetails } from './SetupStepDetails';
 import { StepLinkButton } from './StepLinkButton';
 import { ToolStepDetails } from './ToolStepDetails';
 import type { ToolCallTelemetry } from './ToolTimingTab';
@@ -35,6 +38,8 @@ import {
   type StepTab,
   type ToolTab,
 } from './trajectoryInspectorTabs';
+import { runFacts } from './runFacts';
+import { runStart } from './sandboxSetup';
 import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
 import { stepLabel } from './trajectoryStepText';
 import type { StepFilter } from './trajectoryNavigation';
@@ -91,15 +96,39 @@ function useToolCallTelemetry(
   return loaded?.key === key ? loaded.value : null;
 }
 
-/** The number the attempt that recorded `step` has within its turn, when the page knows it. */
-function stepAttemptNo(
-  step: TrajectoryStep,
+/** What the page knows of the run that recorded an event step. */
+interface StepRun {
+  /** The attempt's number within its turn. Without one, the attempt is called by its id. */
+  attemptNo?: number;
+  /** When the turn's newest run started. */
+  startedAt?: string | null;
+  /** Why the turn's run failed or was stopped. */
+  failureNote?: string;
+}
+
+function useStepRun(
+  step: TrajectoryStep | undefined,
   jobs: AgentJobApi[],
   currentJob: AgentJob,
-): number | undefined {
+): StepRun {
+  const t = useT();
+  const numbers = useAttemptNumbers();
+  if (!step) return {};
   const record = jobs.find((job) => job.id === step.jobId);
   const loaded = currentJob.id === step.jobId ? currentJob : null;
-  return turnAttemptNumbers(record, loaded).get(step.attemptId);
+  return {
+    attemptNo: turnAttemptNumbers(record, loaded, numbers.get(step.jobId)).get(step.attemptId),
+    startedAt: runStart(step.jobId, jobs, currentJob),
+    failureNote: runFacts(record, loaded, t).failureNote,
+  };
+}
+
+/** What the step is and where: a record listed without a number says only its run. */
+function stepHeading(t: Translator, step: TrajectoryStep): string {
+  const place = { kind: t(`stepDetails.kind.${step.kind}`), turn: step.turnNo };
+  return step.diagnostic
+    ? t('stepDetails.headingUnnumbered', place)
+    : t('stepDetails.heading', { ...place, step: step.stepNo });
 }
 
 /** A session start whose runtime reported no harness, as pi's never does. */
@@ -116,13 +145,12 @@ function EventStepDetails({
   step,
   tab,
   idPrefix,
-  attemptNo,
+  run,
 }: {
   step: TrajectoryStep;
   tab: EventTab;
   idPrefix: string;
-  /** Without one, the attempt is called by its id. */
-  attemptNo?: number;
+  run: StepRun;
 }) {
   const t = useT();
   const payload = step.sourceEvents[0]?.payload ?? {};
@@ -151,6 +179,9 @@ function EventStepDetails({
       </TabPanel>
     );
   }
+  if (isSetupStep(step)) {
+    return <SetupStepDetails {...{ step, idPrefix, ...run }} />;
+  }
   return (
     <TabPanel idPrefix={idPrefix} tab="summary">
       <Facts look="small">
@@ -170,10 +201,10 @@ function EventStepDetails({
             <Fact label={t('stepDetails.seq')}>
               {step.sourceEvents[0]?.seq ?? t('stepDetails.notRecorded')}
             </Fact>
-            {attemptNo === undefined ? (
+            {run.attemptNo === undefined ? (
               <Fact label={t('stepDetails.attemptId')}>{step.attemptId}</Fact>
             ) : (
-              <Fact label={t('stepDetails.attempt')}>{attemptNo}</Fact>
+              <Fact label={t('stepDetails.attempt')}>{run.attemptNo}</Fact>
             )}
           </>
         ) : null}
@@ -195,6 +226,8 @@ export function TrajectoryInspector({
   selection,
   steps,
   events,
+  eventsLoading,
+  eventsFailed,
   jobs,
   currentJob,
   query,
@@ -209,6 +242,9 @@ export function TrajectoryInspector({
   selection: InspectorSelection;
   steps: TrajectoryStep[];
   events: StoredEvent[];
+  /** The page is still reading the events, or could not read them all. */
+  eventsLoading?: boolean;
+  eventsFailed?: boolean;
   jobs: AgentJobApi[];
   currentJob: AgentJob;
   /** The live search, so the panel can say when it hides the selected step. */
@@ -228,6 +264,7 @@ export function TrajectoryInspector({
 
   const byKey = useMemo(() => new Map(steps.map((step) => [step.key, step])), [steps]);
   const step = selection.kind === 'step' ? byKey.get(selection.stepKey) : undefined;
+  const stepRun = useStepRun(step, jobs, currentJob);
   const toolStep = step?.kind === 'tool' ? step : undefined;
   const telemetry = useToolCallTelemetry(
     toolStep?.jobId ?? '',
@@ -264,7 +301,8 @@ export function TrajectoryInspector({
           tab={selection.tab}
           job={threadJob}
           fallback={currentJob}
-          events={events}
+          {...{ events, eventsLoading, eventsFailed }}
+          onSelectTab={onSelectTab}
           onOpenGitDiff={onOpenGitDiff}
         />
       </div>
@@ -299,15 +337,12 @@ export function TrajectoryInspector({
   const delegatedSteps = (step.delegatedKeys ?? [])
     .map((key) => byKey.get(key))
     .filter((item): item is TrajectoryStep => Boolean(item));
-  const kindLabel = t(`stepDetails.kind.${step.kind}`);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
         <div className="min-w-0 flex-1">
-          <p className="text-[12px] font-medium text-muted">
-            {t('stepDetails.heading', { kind: kindLabel, turn: step.turnNo, step: step.stepNo })}
-          </p>
+          <p className="text-[12px] font-medium text-muted">{stepHeading(t, step)}</p>
           <h2 className="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-50">
             {stepLabel(t, step)}
           </h2>
@@ -369,7 +404,7 @@ export function TrajectoryInspector({
           step={step}
           tab={activeTab as EventTab}
           idPrefix={idPrefix}
-          attemptNo={stepAttemptNo(step, jobs, currentJob)}
+          run={stepRun}
         />
       )}
     </div>

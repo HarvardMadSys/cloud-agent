@@ -6,7 +6,7 @@ import { useCallback, useMemo, useRef, type MutableRefObject } from 'react';
 
 import type { InheritedSteps } from '../fork/forkLineage';
 import { isLiveRunState } from '../runState';
-import { planOf, type TodoSection, type TrajectoryPlan } from './planSections';
+import { planOf, withRecordsBetween, type TodoSection, type TrajectoryPlan } from './planSections';
 import type { TrajectoryLive } from './TrajectoryLiveRow';
 import { listItems, trajectoryRows, type ListItem } from './trajectoryRows';
 import type { StepFilter } from './trajectoryNavigation';
@@ -40,6 +40,7 @@ export function narrowingOf(query: string, filter: StepFilter | null): string | 
 
 export function usePlanView({
   steps,
+  rows,
   shown,
   context,
   inherited,
@@ -50,6 +51,8 @@ export function usePlanView({
   oneAgent,
 }: {
   steps: TrajectoryStep[];
+  /** The steps with the platform's records listed among them. */
+  rows: TrajectoryStep[];
   shown: TrajectoryStep[];
   context: ReadonlySet<string>;
   inherited?: InheritedSteps;
@@ -60,7 +63,10 @@ export function usePlanView({
   /** Only one subagent's steps are listed: the run's plan is not theirs. */
   oneAgent: boolean;
 }): PlanView {
-  const plan = useMemo(() => planOf(oneAgent ? [] : steps), [oneAgent, steps]);
+  const plan = useMemo(() => {
+    const read = planOf(oneAgent ? [] : steps);
+    return { ...read, sectionOf: withRecordsBetween(read.sectionOf, rows) };
+  }, [oneAgent, steps, rows]);
   const { items, dividerAfter, groupOf } = useMemo(() => {
     const list = trajectoryRows(shown, inherited?.steps, context);
     return {

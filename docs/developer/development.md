@@ -457,6 +457,11 @@ credential-free single-job disposable runners. Fork approval alone is not
 enough: approving a test run must never grant access to trusted CI's hosts or
 to a credential.
 
+[`deploy/ci-runner/vm`](../../deploy/ci-runner/vm/README.md) sets up such
+disposable runners on a server of ours: each job gets a virtual machine of its
+own, which cannot reach the server or its network and is deleted when the job
+ends. No workflow asks for them yet.
+
 Until the runner groups are restricted, the runners refuse a fork's code
 themselves. Every runner that `provision.sh` set up runs
 [`deploy/ci-runner/job-started.sh`](../../deploy/ci-runner/job-started.sh), from

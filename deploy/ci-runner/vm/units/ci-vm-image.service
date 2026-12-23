@@ -1,0 +1,16 @@
+# Builds the image every VM starts from. VMs already running keep the old one.
+[Unit]
+Description=Build the CI virtual machine image
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+SupplementaryGroups=kvm
+StateDirectory=ci-vm-image
+TimeoutStartSec=2h
+ExecStart=/usr/local/libexec/ci-vm/build-image.sh ${STATE_DIRECTORY}
+ExecStartPost=+/usr/bin/install -o root -g root -m 0644 /var/lib/private/ci-vm-image/image.qcow2 /var/lib/ci-vm/image.new
+ExecStartPost=+/usr/bin/mv -fT /var/lib/ci-vm/image.new /var/lib/ci-vm/image.qcow2
+ProtectHome=yes

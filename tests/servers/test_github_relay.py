@@ -79,7 +79,10 @@ class _Store:
 
 
 class _GitHub:
-    """GitHub, answering every request with ``status`` and recording what it got."""
+    """GitHub, answering every request with ``status`` and recording what it got.
+
+    As ``api.github.com`` does, it gzips the answer to a request that offers gzip.
+    """
 
     def __init__(
         self, status: int = 200, body: Any = None, headers: dict[str, str] | None = None
@@ -93,12 +96,13 @@ class _GitHub:
     async def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         self.bodies.append(await request.aread())
+        answer = json.dumps(self.body).encode()
+        headers = {"content-type": "application/json", **self.headers}
+        if "gzip" in request.headers.get("accept-encoding", ""):
+            answer = gzip.compress(answer)
+            headers["content-encoding"] = "gzip"
         # A stream, as from the network: the relay streams it back unread.
-        return httpx.Response(
-            self.status,
-            headers={"content-type": "application/json", **self.headers},
-            stream=httpx.ByteStream(json.dumps(self.body).encode()),
-        )
+        return httpx.Response(self.status, headers=headers, stream=httpx.ByteStream(answer))
 
 
 def _upstream(github: _GitHub) -> httpx.AsyncClient:
@@ -231,6 +235,49 @@ async def test_a_cookie_one_answer_sets_goes_out_with_no_later_request():
         )
     assert as_owner.status_code == as_nobody.status_code == 200
     assert [request.headers.get("cookie") for request in github.requests] == [None, None]
+
+
+async def _answer_as_received(
+    github: _GitHub, url: str, accept_encoding: str | None, **headers: str
+) -> tuple[httpx.Headers, bytes]:
+    """The answer's headers and its body as sent, for a client that offers ``accept_encoding``."""
+    async with _upstream(github) as upstream:
+        transport = ASGITransport(app=_app(_Store(), upstream, None))
+        async with AsyncClient(transport=transport) as client:
+            request = client.build_request("GET", url, headers=headers)
+            # The test client offers gzip unless told otherwise.
+            del request.headers["accept-encoding"]
+            if accept_encoding is not None:
+                request.headers["accept-encoding"] = accept_encoding
+            answer = await client.send(request, stream=True)
+            return answer.headers, b"".join([chunk async for chunk in answer.aiter_raw()])
+
+
+_RELEASE = "https://api.github.com/repos/cli/cli/releases/latest"
+
+
+@pytest.mark.parametrize("url", [_RELEASE, "https://api.github.com/repos/owner/repo"])
+async def test_a_client_that_offers_no_encoding_gets_a_plain_answer(url):
+    """Plain ``curl`` offers none, and what reads its output cannot decode gzip."""
+    github = _GitHub(body={"tag_name": "v1.2.3"})
+    headers, body = await _answer_as_received(
+        github, url, None, authorization=f"token {_placeholder()}"
+    )
+    assert "content-encoding" not in headers
+    assert json.loads(body) == {"tag_name": "v1.2.3"}
+
+
+# What gh, git and ``curl --compressed`` send, and a client that refuses every encoding.
+@pytest.mark.parametrize("offered", ["gzip", "deflate, gzip, br, zstd", "identity", ""])
+async def test_an_encoding_the_client_names_is_what_github_is_asked_for(offered):
+    github = _GitHub(body={"tag_name": "v1.2.3"})
+    headers, body = await _answer_as_received(github, _RELEASE, offered)
+    (sent,) = github.requests
+    assert sent.headers["accept-encoding"] == offered
+    if "gzip" in offered:
+        assert headers["content-encoding"] == "gzip"
+        body = gzip.decompress(body)
+    assert json.loads(body) == {"tag_name": "v1.2.3"}
 
 
 async def test_another_repository_is_reached_as_nobody():
