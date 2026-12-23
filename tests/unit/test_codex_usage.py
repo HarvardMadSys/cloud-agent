@@ -138,6 +138,20 @@ def _summary(events: list, *, attempt_id: int = 1) -> dict:
     }
 
 
+def _context(events: list) -> dict:
+    """The turn's context profile, from the events as they are stored."""
+    accumulator = ContextProfileAccumulator(attempt_id=1, job_id="job")
+    accumulator.extend(
+        {"seq": seq, "event_type": event.event_type, "payload": event.payload}
+        for seq, event in enumerate(events, 1)
+    )
+    return accumulator.finish()
+
+
+def _started(thread: str, turn: str) -> dict:
+    return {"method": "turn/started", "params": {"threadId": thread, "turn": {"id": turn}}}
+
+
 def _counted(events: list) -> list[str]:
     return [event.payload["usage_id"] for event in events if event.event_type == "usage"]
 
@@ -165,6 +179,7 @@ def test_two_turns_on_one_resident_thread_count_each_call_once_with_its_subagent
         process,
         session,
         "turn-a",
+        _started("thread-a", "turn-a"),
         first_call,
         # Repeated without a new model call: the same total, counted once.
         first_call,
@@ -197,6 +212,12 @@ def test_two_turns_on_one_resident_thread_count_each_call_once_with_its_subagent
         # Part of output, never added to it.
         "reasoning": 20 + 10 + 0,
     }
+
+    context = _context(first)
+    # Each call's own size: Codex's input already includes the 800 and 1000 cached tokens.
+    assert [point[3] for point in context["requests"]] == [1000, 1200]
+    assert context["summary"]["context_window"] == 200_000
+    assert (context["subagent_requests"], context["subagent_peak"]) == (1, 300)
 
     # The thread's total carries the first turn; the second counts only its own call.
     second = _run(
@@ -252,12 +273,7 @@ def test_codexs_own_estimate_is_no_model_call(tmp_path, last, total):
     assert _uncounted(events) == [estimate["params"]]
     assert _summary(events)["tokens_in"] == 1000
 
-    profile = ContextProfileAccumulator(attempt_id=1, job_id="job")
-    profile.extend(
-        {"event_type": event.event_type, "payload": event.payload, "seq": seq, "id": seq}
-        for seq, event in enumerate(events, 1)
-    )
-    summary = profile.finish()["summary"]
+    summary = _context(events)["summary"]
     assert (summary["main_requests"], summary["latest_prompt_tokens"]) == (1, 1000)
 
 
@@ -277,6 +293,7 @@ def test_a_resumed_thread_counts_only_the_calls_of_the_turn_it_runs(tmp_path):
         "turn-r",
         # Replayed for the turn the earlier process ran: not this one's.
         _usage("thread-prev", "turn-before", last=(800, 0, 30, 0), total=(90000, 0, 4000, 0)),
+        _started("thread-prev", "turn-r"),
         _usage("thread-prev", "turn-r", last=(500, 400, 20, 5), total=(90500, 400, 4020, 5)),
         _completed("thread-prev", "turn-r"),
     )
@@ -284,6 +301,7 @@ def test_a_resumed_thread_counts_only_the_calls_of_the_turn_it_runs(tmp_path):
     assert _summary(events)["tokens_in"] == 500
     assert _summary(events)["tokens_out"] == 20
     assert _summary(events)["reasoning"] == 5
+    assert [point[3] for point in _context(events)["requests"]] == [500]
 
 
 def test_a_subagent_spawned_before_this_process_is_not_credited_to_a_turn(tmp_path):
@@ -319,3 +337,15 @@ def test_a_malformed_report_is_kept_raw_rather_than_partly_counted(tmp_path, bro
     events = _run(process, session, "turn-a", notification, _completed("thread-a", "turn-a"))
     assert _counted(events) == []
     assert _summary(events) == {"status": "unavailable"}
+
+
+@pytest.mark.parametrize("window", [None, 0, -1, True, "200000"])
+def test_a_call_without_a_readable_window_still_counts_and_names_none(tmp_path, window):
+    process, session = _session(tmp_path)
+    call = _usage("thread-a", "turn-a", last=(10, 4, 1, 0), total=(10, 4, 1, 0))
+    call["params"]["tokenUsage"]["modelContextWindow"] = window
+    events = _run(process, session, "turn-a", call, _completed("thread-a", "turn-a"))
+    [usage] = [event.payload for event in events if event.event_type == "usage"]
+    assert "context_window" not in usage
+    assert _summary(events)["tokens_in"] == 10
+    assert _context(events)["summary"]["latest_prompt_tokens"] == 10

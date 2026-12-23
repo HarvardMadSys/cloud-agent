@@ -11,7 +11,12 @@ one of the few kinds that carry context evidence (see
 from __future__ import annotations
 
 #: Codex app-server notifications that carry context evidence.
-_CODEX_METHODS = ("thread/tokenUsage/updated", "thread/compacted", "item/completed")
+_CODEX_METHODS = (
+    "turn/started",
+    "thread/tokenUsage/updated",
+    "thread/compacted",
+    "item/completed",
+)
 _CODEX_METHODS_SQL = ", ".join(f"'{method}'" for method in _CODEX_METHODS)
 
 #: Stored OpenCode/Kilo bridge lines that may carry evidence. The match is a
@@ -32,6 +37,7 @@ CASE WHEN e.event_type = 'raw'
          'method', e.payload->'notification'->'method',
          'params', jsonb_build_object(
              'turnId', e.payload->'notification'->'params'->'turnId',
+             'turn', jsonb_build_object('id', e.payload->'notification'->'params'->'turn'->'id'),
              'tokenUsage', e.payload->'notification'->'params'->'tokenUsage',
              'item', jsonb_build_object(
                  'id', e.payload->'notification'->'params'->'item'->'id',
@@ -129,6 +135,7 @@ jsonb_strip_nulls(jsonb_build_object(
     'output_tokens', CASE WHEN e.event_type = 'usage' THEN e.payload->'output_tokens' END,
     'cache_read_tokens', CASE WHEN e.event_type = 'usage' THEN e.payload->'cache_read_tokens' END,
     'cache_write_tokens', CASE WHEN e.event_type = 'usage' THEN e.payload->'cache_write_tokens' END,
+    'context_window', CASE WHEN e.event_type = 'usage' THEN e.payload->'context_window' END,
     'notification', {_CODEX_NOTIFICATION_SQL.strip()},
     'raw_text', CASE WHEN e.event_type = 'raw' AND e.payload->>'protocol' IS NULL
                       AND {_RAW_TEXT_MARKERS_SQL.strip()}
