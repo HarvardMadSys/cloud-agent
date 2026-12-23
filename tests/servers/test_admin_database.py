@@ -47,7 +47,7 @@ async def database_api(monkeypatch):
         return httpx.Response(
             result["status"],
             headers=result["headers"],
-            stream=httpx.ByteStream(result["content"]),
+            stream=result.get("stream") or httpx.ByteStream(result["content"]),
         )
 
     def upstream_client():
@@ -713,3 +713,29 @@ async def test_the_first_request_of_a_pgadmin_session_is_audited_wherever_it_lan
         {"pgadmin_session": "existing"},
     ]
     assert all(call["actor_id"] == "admin-token" for call in calls)
+
+
+class _BreaksOff(httpx.AsyncByteStream):
+    async def __aiter__(self):
+        yield b"PI"
+        raise httpx.RemoteProtocolError("the answer broke off")
+
+
+@pytest.mark.parametrize("fails", ["the body", "the audit"])
+async def test_a_request_that_fails_leaves_no_connection_to_pgadmin_open(
+    database_api, monkeypatch, fails
+):
+    client, _, result, _, clients, _ = database_api
+
+    async def unavailable(*_args, **_kwargs):
+        raise RuntimeError("no audit")
+
+    if fails == "the body":
+        result["stream"] = _BreaksOff()
+        expected = httpx.RemoteProtocolError
+    else:
+        monkeypatch.setattr(admin_database, "log_admin_action", unavailable)
+        expected = RuntimeError
+    with pytest.raises(expected):
+        await client.get(f"{ROOT}/", headers=ADMIN)
+    assert clients[0].is_closed
