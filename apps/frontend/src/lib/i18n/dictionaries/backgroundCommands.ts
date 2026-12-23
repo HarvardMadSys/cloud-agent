@@ -12,5 +12,6 @@ export const backgroundCommandsEn = {
   'backgroundCommands.stopped.other': 'They ended when the run was stopped.',
   'backgroundCommands.asleep.one': 'It is no longer running, because the sandbox has stopped.',
   'backgroundCommands.asleep.other': 'They are no longer running, because the sandbox has stopped.',
+  'backgroundCommands.archived': 'Archiving a task stops its background commands.',
   'backgroundCommands.askAgent': 'Only the agent can read its output file.',
 };

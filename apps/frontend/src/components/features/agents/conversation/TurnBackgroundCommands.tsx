@@ -21,6 +21,7 @@ type TurnState = Parameters<typeof commandsEndedBy>[0];
 const STATUS = {
   stop: ['backgroundCommands.stopped.one', 'backgroundCommands.stopped.other'],
   sandbox: ['backgroundCommands.asleep.one', 'backgroundCommands.asleep.other'],
+  archive: ['backgroundCommands.archived', 'backgroundCommands.archived'],
   none: ['backgroundCommands.status.one', 'backgroundCommands.status.other'],
 } as const;
 

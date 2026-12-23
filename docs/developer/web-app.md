@@ -1755,8 +1755,9 @@ output goes to when the runtime named one, and **Open terminal**, which opens
 the chat's Terminal tab. The note says a command started and may still be
 running, never that it runs, because the platform does not watch the process.
 When the commands are known to have ended it says that instead: Stop ended the
-run, or the sandbox has stopped. A lost session or a restarting agent process
-does not prove that, because a command can outlive the process that started it.
+run, or the sandbox has stopped. On an archived task it says that archiving
+stops them. A lost session or a restarting agent process does not prove an end,
+because a command can outlive the process that started it.
 For a run that stopped or failed, the list is a part of its card, and **Open
 terminal** is one of the card's actions.
 
@@ -1765,6 +1766,11 @@ and through later turns, until it exits or one of these ends it:
 
 - **Stop** ends the commands that the stopped run started. Commands from
   earlier runs keep running.
+- Archiving or deleting the task ends them all. Deleting it does so at once.
+  An archived task's agent process is closed at the host's next heartbeat,
+  within about 30 seconds, and only once no turn or Fork is using it, so a turn
+  that is running finishes first. A task unarchived before then keeps its
+  commands. A goal that is reached ends none, because the conversation goes on.
 - Claude Code ends a command at its own time limit: 30 minutes, or up to
   2 hours when the agent asked for it.
 - Claude Code itself closes. That happens when the sandbox stops, including

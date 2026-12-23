@@ -13,5 +13,6 @@ export const backgroundCommandsZhCN: Record<keyof typeof backgroundCommandsEn, s
   'backgroundCommands.stopped.other': '运行停止时，它们也随之结束。',
   'backgroundCommands.asleep.one': '它已不再运行，因为沙箱已停止。',
   'backgroundCommands.asleep.other': '它们已不再运行，因为沙箱已停止。',
+  'backgroundCommands.archived': '任务归档后，它的后台命令会停止。',
   'backgroundCommands.askAgent': '输出文件只有 Agent 能读取。',
 };

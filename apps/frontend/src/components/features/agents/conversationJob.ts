@@ -44,17 +44,19 @@ export function lostContextCause(
   return job.contextStatus && !laterTurn ? 'sandbox' : 'unknown';
 }
 /**
- * What is known to have ended every command a settled turn left in the background, whatever the
- * turn recorded of them; `undefined` while one may still run. `stop`: Stop ends what its run
- * started. `sandbox`: the chat's sandbox stopped. A lost session or a restarting agent process
- * proves no end: a command can outlive the process that started it.
+ * What is known to end every command a settled turn left in the background, whatever the turn
+ * recorded of them; `undefined` while one may still run. `stop`: Stop ends what its run started.
+ * `sandbox`: the chat's sandbox stopped. `archive`: the platform ends an archived task's commands
+ * within a minute. A lost session or a restarting agent process proves no end: a command can
+ * outlive the process that started it.
  */
 export function commandsEndedBy(
-  job: Pick<AgentJob, 'state' | 'nativeState' | 'contextStatus' | 'residentState'>,
-): 'stop' | 'sandbox' | undefined {
+  job: Pick<AgentJob, 'state' | 'nativeState' | 'contextStatus' | 'residentState' | 'archivedAt'>,
+): 'stop' | 'sandbox' | 'archive' | undefined {
   if (hasLostContext(job)) return undefined;
   if (job.state === 'cancelled') return 'stop';
-  return job.nativeState === 'ready' && job.residentState === 'stopped' ? 'sandbox' : undefined;
+  if (job.nativeState === 'ready' && job.residentState === 'stopped') return 'sandbox';
+  return job.archivedAt ? 'archive' : undefined;
 }
 /** The sandbox stopped while idle with its session saved; the next message resumes it. */
 export function sandboxAsleep(

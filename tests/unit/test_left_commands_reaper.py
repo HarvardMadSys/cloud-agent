@@ -203,6 +203,36 @@ def test_a_process_is_read_until_its_last_thread_has_ended():
     assert ended is None
 
 
+@pytest.mark.parametrize(
+    ("read", "error"),
+    [
+        (PermissionError("denied"), "cannot read member process"),
+        (b"41 (cut short", "cannot parse the state of member process"),
+        (b"41 (sh) S one 41 41", "cannot parse the state of member process"),
+    ],
+)
+def test_a_process_that_cannot_be_read_fails_the_cleanup(monkeypatch, read, error):
+    """Taken for ended, it would go on with nobody told."""
+
+    def opened(_path: str, _mode: str) -> io.BytesIO:
+        if isinstance(read, OSError):
+            raise read
+        return io.BytesIO(read)
+
+    monkeypatch.setattr(reaper, "open", opened, raising=False)
+    with pytest.raises(RuntimeError, match=error):
+        reaper.read_process(os.getpid(), os.getuid())
+
+
+@pytest.mark.parametrize("gone", [FileNotFoundError(), ProcessLookupError()])
+def test_a_process_that_ends_while_it_is_read_has_ended(monkeypatch, gone):
+    def opened(_path: str, _mode: str) -> io.BytesIO:
+        raise gone
+
+    monkeypatch.setattr(reaper, "open", opened, raising=False)
+    assert reaper.read_process(os.getpid(), os.getuid()) is None
+
+
 def _reaper() -> reaper.Reaper:
     return reaper.Reaper(
         11001,

@@ -45,19 +45,28 @@ class Process(NamedTuple):
 
 
 def read_process(pid: int, uid: int) -> Process | None:
-    """One live process of ``uid``; ``None`` for another's, or one that has ended."""
+    """One live process of ``uid``; ``None`` for another's, or one that has ended.
+
+    Raises for one that cannot be read, which would otherwise go on unnoticed.
+    """
     try:
         if os.stat(f"/proc/{pid}").st_uid != uid:
             return None
         with open(f"/proc/{pid}/stat", "rb") as handle:
-            # The command name is in parentheses, and may hold any byte but NUL.
-            fields = handle.read().rsplit(b") ", 1)[1].split()
+            raw = handle.read()
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    except OSError as exc:
+        raise RuntimeError(f"cannot read member process {pid}: {exc}") from exc
+    try:
+        # The command name is in parentheses, and may hold any byte but NUL.
+        fields = raw.rsplit(b") ", 1)[1].split()
         # The state is the main thread's, which other threads can outlive: field 20 counts them all.
         if fields[0] in {b"Z", b"X"} and int(fields[17]) <= 1:
             return None
         return Process(started=int(fields[19]), parent=int(fields[1]), session=int(fields[3]))
-    except (OSError, IndexError, ValueError):
-        return None
+    except (IndexError, ValueError) as exc:
+        raise RuntimeError(f"cannot parse the state of member process {pid}") from exc
 
 
 def read_processes(uid: int) -> dict[int, Process]:

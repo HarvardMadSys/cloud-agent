@@ -29,6 +29,16 @@ _OWNER_ACCESS_ENDED = local_access_ended(
     "(SELECT t.user_id FROM agent_threads t WHERE t.id = m.thread_id)"
 )
 
+#: Nor for an archived conversation between turns: its owner is done with it, so its agent's
+#: process ends, and the commands that the agent left in the background with it. A running turn
+#: or a Fork finishes first.
+_ARCHIVED_AND_IDLE = """(
+    m.active_attempt_id IS NULL AND m.fork_operation_id IS NULL
+    AND EXISTS (
+        SELECT 1 FROM agent_threads t WHERE t.id = m.thread_id AND t.archived_at IS NOT NULL
+    )
+)"""
+
 #: A connection a residency may still run on: the owner's, live, enabled, and
 #: at the revision the residency was started with. ``b`` is its generation-bound binding.
 _STILL_CURRENT = """EXISTS (
@@ -864,6 +874,7 @@ EXTEND_MEMBERS_SQL = f"""
                       AND m.residency_lease_expires_at > clock_timestamp()
                       AND g.id = m.sandbox_id AND ($4::text IS NULL OR g.host = $4)
                       AND NOT {_OWNER_ACCESS_ENDED}
+                      AND NOT {_ARCHIVED_AND_IDLE}
                     RETURNING m.thread_id, m.residency_generation
                     """
 

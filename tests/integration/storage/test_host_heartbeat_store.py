@@ -699,6 +699,77 @@ async def test_residency_beats_lock_their_members_in_thread_order(ledger_db, led
     }
 
 
+async def _running_attempt(db, job: dict[str, Any]) -> int:
+    async with db.acquire() as conn:
+        return await conn.fetchval(
+            """
+            INSERT INTO agent_attempts (
+                job_id, thread_id, attempt_no, lease_owner, lease_generation, lease_expires_at
+            ) VALUES ($1, $2, 1, 'worker', 1, NOW() + INTERVAL '1 hour') RETURNING id
+            """,
+            job["id"],
+            job["thread_id"],
+        )
+
+
+async def _fork_under_way(db, store, sandbox_id: str, source: dict[str, Any]) -> str:
+    target = await _create_job(store)
+    async with db.acquire() as conn:
+        return await conn.fetchval(
+            """
+            INSERT INTO agent_session_forks (
+                id, user_id, idempotency_key, sandbox_id, sandbox_generation, container_id,
+                runtime_id, source_thread_id, source_job_id, source_native_session_id,
+                source_activation_generation, target_thread_id
+            ) VALUES ('fork-1', $1, 'key', $2, 1, 'container', 'claude-code', $3, $4, 'native',
+                      1, $5) RETURNING id
+            """,
+            source["user_id"],
+            sandbox_id,
+            source["thread_id"],
+            source["id"],
+            target["thread_id"],
+        )
+
+
+async def test_a_beat_closes_an_archived_chat_once_no_turn_or_fork_uses_it(ledger_db, ledger_store):
+    """Its agent's process goes, and with it the commands it left in the background."""
+    await _enrolled(ledger_store)
+    chat = await seed(ledger_db, ledger_store, "asbx_live")
+    thread_id = chat["thread_id"]
+    await _member(ledger_db, "asbx_live", chat, **_hot())
+    retained = [_retained(chat, "asbx_live", running=True, terminal_count=0)]
+    turn = await _running_attempt(ledger_db, chat)
+    fork = await _fork_under_way(ledger_db, ledger_store, "asbx_live", chat)
+
+    async def lost(*, attempt: int | None = None, fork: str | None = None) -> list[str]:
+        async with ledger_db.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_thread_sandbox_memberships "
+                "SET active_attempt_id = $2, fork_operation_id = $3 WHERE thread_id = $1",
+                thread_id,
+                attempt,
+                fork,
+            )
+        reply = await _beat(ledger_store, retained)
+        return [residency.thread_id for residency in reply.residencies_lost]
+
+    async def archive(archived: bool) -> None:
+        await ledger_store.conversation_commands.set_sessions_archived(
+            thread_ids=[thread_id], user_id=chat["user_id"], archived=archived
+        )
+
+    assert await lost() == []
+    await archive(True)
+    assert await lost(attempt=turn) == []
+    assert await lost(fork=fork) == []
+    assert await lost() == [thread_id]
+
+    # Restored before its host heard of it, the process goes on.
+    await archive(False)
+    assert await lost() == []
+
+
 async def test_only_a_residency_still_open_is_offered_for_release(ledger_db, ledger_store):
     origin = await _stopped_group(ledger_db, ledger_store, "asbx_release")
     held, rotated = [await _create_job(ledger_store) for _ in range(2)]

@@ -118,6 +118,17 @@ describe('commands a turn left in the background', () => {
       'It is no longer running, because the sandbox has stopped.',
       'They are no longer running, because the sandbox has stopped.',
     ],
+    [
+      'the task was archived',
+      {
+        state: 'done',
+        residentState: 'live',
+        nativeState: 'ready',
+        archivedAt: '2026-12-23T22:00:00Z',
+      },
+      'Archiving a task stops its background commands.',
+      'Archiving a task stops its background commands.',
+    ],
   ] as const)('says that they ended when %s', (_when, job, one, other) => {
     const events = [background('toolu_a', 'b1', LOOP), background('toolu_b', 'b2', './serve')];
     const { rerender } = render(
