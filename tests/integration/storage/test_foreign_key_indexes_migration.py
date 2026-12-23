@@ -12,7 +12,7 @@ from tests.support.migrations import REPO, apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_BEFORE = "0170_drop_mcp_sessions"
+_BEFORE = "0171_interrupted_operations"
 _REVISION = "0172_foreign_key_indexes"
 
 #: Each indexed foreign key: the referencing table and its columns.
