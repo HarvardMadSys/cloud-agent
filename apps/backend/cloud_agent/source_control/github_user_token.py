@@ -87,13 +87,18 @@ async def user_access_token(
 
     ``None`` is settled: there is no stored token, GitHub refused to renew it,
     or the account was disconnected while the refresh was in flight. A renewal
-    that has not finished yet raises :class:`UserTokenUnavailable`.
+    that has not finished yet raises :class:`UserTokenUnavailable`. A stored token
+    this deployment's key cannot read raises
+    :class:`~cloud_agent.source_control.source_control.SourceControlError`.
     """
     account = await store.get_github_account(user_id=user_id)
     if not account or not account.get("access_token_ciphertext"):
         return None
+    # Read also when a renewal is due: the renewal would fail on the same key, once per lease, and
+    # leave every other caller waiting for it.
+    stored = _stored(account, app_credentials.cipher)
     if not _renewal_due(account):
-        return _stored(account, app_credentials.cipher)
+        return stored
     return await _renewals.token(
         user_id, lambda: _renew(user_id, store=store, app_credentials=app_credentials)
     )

@@ -429,6 +429,7 @@ export function OutcomeCard({
   signIn,
   firstRun = false,
   onOpenRun,
+  onOpenMeasurements,
   laterTurn = false,
   recovery,
   left,
@@ -441,6 +442,7 @@ export function OutcomeCard({
   signIn?: OutcomeSignIn;
   firstRun?: boolean;
   onOpenRun?: () => void;
+  onOpenMeasurements?: (jobId: string, turnNo: number) => void;
   /** A later turn exists, which the page is about to show; the workspace's actions are its. */
   laterTurn?: boolean;
   recovery?: RunRecovery;
@@ -481,6 +483,9 @@ export function OutcomeCard({
           ) : undefined
         }
         onOpenRun={onOpenRun}
+        onOpenMeasurements={
+          onOpenMeasurements ? () => onOpenMeasurements(job.id, job.turnNo) : undefined
+        }
       />
     </>
   );

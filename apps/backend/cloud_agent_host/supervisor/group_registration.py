@@ -27,7 +27,7 @@ from cloud_agent_host.session_lifecycle import (
     SessionLeaseLost,
     conflict_deadline,
 )
-from cloud_agent_host.supervisor.group_lifecycle import Operation
+from cloud_agent_host.supervisor.group_lifecycle import Blocker, Operation
 from cloud_agent_host.supervisor.shared_session_state import (
     SharedMemberManifest,
     SharedSessionDescriptor,
@@ -47,6 +47,8 @@ if TYPE_CHECKING:
     from cloud_agent_shared.sandbox_manager_wire import ResidentState
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
+
+_OLDER_GENERATION_IN_USE = "an older generation of this shared sandbox is still in use"
 
 
 class GroupRegistration:
@@ -78,15 +80,7 @@ class GroupRegistration:
         slots = self._validated_slots(spec, members)
         with self._state.lock:
             deadline = conflict_deadline(wait_until)
-            group = self._state.groups.get(spec.sandbox_id)
-            if group is not None and group.spec.generation < spec.generation:
-                group = self._forget_superseded_locked(group)
-            while group is None and spec.sandbox_id in self._state.creating:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise SessionBusy("shared workspace creation is in progress")
-                self._state.condition.wait(timeout=min(remaining, 0.5))
-                group = self._state.groups.get(spec.sandbox_id)
+            group = self._current_group_locked(spec, deadline)
             if group is not None:
                 while group.life.check is not None:
                     remaining = deadline - time.monotonic()
@@ -271,19 +265,52 @@ class GroupRegistration:
             )
         return self._manager.create(spec, facts=facts, observer=observer), failure
 
-    def _forget_superseded_locked(self, group: _Group) -> _Group | None:
-        """Drop an older generation of a group, unless something here still uses it."""
-        if any(
-            member.lease_token or member.current_turn is not None or member.transport
+    def _current_group_locked(self, spec: ChatSandboxSpec, deadline: float) -> _Group | None:
+        """The sandbox's group once no creation of it is in progress, never an older generation.
+
+        The creation waited for may be an older generation's: a restore goes on after the
+        request that asked for it has ended. An older generation's exclusive hold is waited for
+        too: a preparation releases it shortly after its container has stopped.
+        """
+        groups, creating = self._state.groups, self._state.creating
+
+        def busy() -> str | None:
+            group = groups.get(spec.sandbox_id)
+            if group is None:
+                creation = spec.sandbox_id in creating
+                return "shared workspace creation is in progress" if creation else None
+            superseded = group.spec.generation < spec.generation
+            held = superseded and group.lifecycle.holds(Blocker.SNAPSHOTTING)
+            return _OLDER_GENERATION_IN_USE if held else None
+
+        self._state.wait_while_locked(busy, deadline=deadline)
+        group = groups.get(spec.sandbox_id)
+        if group is None or group.spec.generation >= spec.generation:
+            return group
+        self._forget_superseded_locked(group)
+        return None
+
+    def _forget_superseded_locked(self, group: _Group) -> None:
+        """Drop an older generation of a group, whose container the restore then removes.
+
+        Only the claim of a ``cold`` group advances the generation. Such a group's files are in
+        its checkpoint: its container stopped cleanly and no start was admitted since, or the
+        control plane never confirmed the restored container, and the runner writes nothing
+        there before that. A lease alone therefore does not keep the group. It is what a restore
+        leaves when its caller has gone, and nobody would release it.
+
+        Anything that can write to the workspace contradicts the control plane, so it refuses.
+        """
+        if group.lifecycle.holds(Blocker.OPEN_MUTATIONS) or any(
+            member.current_turn is not None or member.transport is not None
             for member in group.members.values()
         ):
-            raise SessionBusy("an older generation of this shared sandbox is still in use")
+            raise SessionBusy(_OLDER_GENERATION_IN_USE)
         self._state.groups.pop(group.spec.sandbox_id, None)
         for thread_id in list(group.members):
             if self._state.members.get(thread_id) is group:
                 self._state.members.pop(thread_id, None)
         self._state.condition.notify_all()
-        return None
 
     def _install_manifest_locked(
         self,

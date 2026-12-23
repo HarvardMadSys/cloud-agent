@@ -1021,7 +1021,7 @@ def attribute_processes(
     rows: list[dict[str, Any]] = []
     ordered = sorted(observation.processes, key=lambda item: item.process_seq)
     for process in ordered:
-        # Claude's boundary hook is instrumentation: its row stays, but it is not charged to a tool.
+        # A boundary hook is instrumentation: its row stays, but it is not charged to a tool.
         platform_process = process.executable == TOOL_MARK_HELPER
         call_seqs: list[int] = []
         if not platform_process and windows_complete:

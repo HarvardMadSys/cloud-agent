@@ -7,10 +7,11 @@ covered group over as ``cold``, for any restore-capable Host to claim.
 
 from __future__ import annotations
 
-import asyncio
+from functools import partial
 from typing import TYPE_CHECKING
 
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.workers.periodic import run_now_and_every
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -45,9 +46,10 @@ async def move_out_sandboxes(store: Storage) -> int:
 
 async def coordinate_move_out(store: Storage) -> None:
     """Run the move-out sweep until cancelled; a failed pass waits for the next."""
-    while True:
-        try:
-            await move_out_sandboxes(store)
-        except Exception as exc:
-            logger.warning("host_move_out_sweep_failed", extra={"error_type": type(exc).__name__})
-        await asyncio.sleep(MOVE_OUT_SWEEP_SECONDS)
+    await run_now_and_every(
+        MOVE_OUT_SWEEP_SECONDS,
+        partial(move_out_sandboxes, store),
+        lambda exc: logger.warning(
+            "host_move_out_sweep_failed", extra={"error_type": type(exc).__name__}
+        ),
+    )

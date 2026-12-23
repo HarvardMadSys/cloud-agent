@@ -395,6 +395,11 @@ class SandboxRepository(Protocol):
 
         ``fork_helper_version`` is the image's ``claude-session-fork`` version;
         it is recorded with a new group and ignored for one that already exists.
+
+        Returns ``None`` when the attempt lost its lease, or its chat's sandbox can take no
+        turn. Raises :class:`~cloud_agent.domain.reservation_refusals.ReservationDeferred`
+        for a refusal that will pass, after which the caller hands the turn back to the
+        queue, and ``ValueError`` for one that will not.
         """
         ...
 
@@ -515,12 +520,17 @@ class SandboxRepository(Protocol):
     ) -> dict[str, str]:
         """Return the host each of these checkpoint receipts is recorded from.
 
+        A recorded receipt is left out while its group should have it as its
+        restore point and has none: the stop it ended was not recorded yet when
+        it came. :meth:`record_sandbox_checkpoint` then sets the restore point.
+
         Read without locks. Hosts repeat their latest receipt until a beat's
         answer says it is held, and on every full beat, and
         :meth:`record_sandbox_checkpoint` takes the compute fence and the
         group's lock only to find a recorded id changes nothing. A receipt is
         never removed but with its group, and its host never changes, so what
-        this read finds stays true.
+        this read finds stays true. A restore point missed after it is set by
+        the next full beat.
         """
         ...
 
@@ -536,9 +546,10 @@ class SandboxRepository(Protocol):
         The receipt must name the group's current host, generation and exact
         container; anything else is a stale or foreign report and is ignored.
         Hosts repeat the latest receipt on every beat, so an existing id is a
-        no-op. Returns whether a new receipt was stored.
+        no-op, unless it sets a missing restore point. Returns whether the
+        receipt was stored or became the restore point.
 
-        A new receipt becomes the group's restore point only if nothing could
+        A receipt becomes the group's restore point only if nothing could
         have started the container since it was captured: the group is still
         stopped and its ``start_seq`` is the one the receipt carries. Every
         path that may start the container advances the sequence and clears the

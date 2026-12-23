@@ -22,7 +22,7 @@ from tests.support.model_connections import (
 )
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, on_connection
 
-from cloud_agent.api import routes as agent_jobs_router
+from cloud_agent.api import routes as agent_jobs_router, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
@@ -315,6 +315,31 @@ async def test_environment_maintenance_lock_does_not_delay_attempt_reaper(api, m
     )
     assert maintenance_completed.is_set(), "releasing the lock must let maintenance finish"
     await assert_pool_idle(pool, "worker shutdown must return every pool connection")
+
+
+async def test_a_claim_the_database_holds_up_goes_back_to_the_queue(api, monkeypatch):
+    """The host stops waiting for a claim, so a late one is returned, not left to its lease."""
+    client, _store, pool = api
+    monkeypatch.setattr(worker, "CLAIM_HAND_OVER_DEADLINE_S", 1.0)
+    created = await client.post(
+        "/v1/agent/jobs",
+        json=on_connection({"repo": "owner/name", "task_prompt": "slow", "model": _TEST_MODEL}),
+    )
+    job_id = created.json()["id"]
+    async with asyncio.timeout(10), pool.acquire() as conn, conn.transaction():
+        # The hand-over reads this table once the claim has committed.
+        await conn.execute("LOCK TABLE agent_job_attachments IN ACCESS EXCLUSIVE MODE")
+        late = await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))
+
+    assert late.status_code == 503, late.text
+    assert late.json()["detail"]["error"]["type"] == "claim_failed"
+    states = "SELECT j.state, a.status FROM agent_jobs j JOIN agent_attempts a ON a.job_id = j.id"
+    assert [tuple(row) for row in await pool.fetch(states)] == [("queued", "aborted")]
+
+    await pool.execute("UPDATE agent_jobs SET claim_retry_at = NULL WHERE id = $1", job_id)
+    retry = await client.post("/v1/agent/worker/claim", json=_claim_body("w2"))
+    assert retry.json()["job_id"] == job_id
+    await assert_pool_idle(pool, "a hand-over cut short must return its pool connection")
 
 
 async def test_cancel_running_job_is_delivered_via_heartbeat_and_the_next_event_upload(api):

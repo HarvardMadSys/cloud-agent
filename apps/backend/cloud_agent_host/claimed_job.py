@@ -19,7 +19,7 @@ class LeaseLost(Exception):
 
 
 class ClaimUnreachable(Exception):
-    """The control plane could not be reached *to claim*, so no job was taken."""
+    """No answer to a claim, or to a wait for work, arrived, so this host has no turn to run."""
 
 
 @dataclass

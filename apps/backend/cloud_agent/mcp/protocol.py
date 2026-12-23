@@ -183,7 +183,7 @@ def request_headers(
     if isinstance(params, Mapping):
         name = params.get("name") or params.get("uri")
         if isinstance(name, str) and name:
-            headers["mcp-name"] = name
+            headers["mcp-name"] = _encode_header_value(name)
         arguments = params.get("arguments")
         if (
             method == TOOLS_CALL

@@ -19,6 +19,7 @@ from tests.support.agent_jobs import (
 from tests.support.db import db_config
 from tests.support.host_pool import enrol as _enrol, resident_chat as _resident_chat
 
+from cloud_agent.storage._sql.local_erasure import ERASING_SETTING
 from cloud_agent.storage.assembly import Storage
 
 if TYPE_CHECKING:
@@ -63,6 +64,36 @@ async def test_sandbox_events_reject_every_destructive_table_mutation(job_pool, 
             )
             != "rewritten"
         )
+
+
+async def test_only_the_erasure_of_its_owner_deletes_a_sandboxes_events(job_pool, job_store):
+    """The exception covers one account's deletes and ends with the transaction."""
+    job, _, _ = await _reserve_shared_chat(job_store)
+    delete = "DELETE FROM agent_sandbox_events"
+
+    async with job_pool.acquire() as conn:
+
+        async def erasing(account_id: str, statement: str) -> str:
+            async with conn.transaction():
+                await conn.execute("SELECT set_config($1, $2, true)", ERASING_SETTING, account_id)
+                return await conn.execute(statement)
+
+        for account_id, statement in (
+            ("someone-else", delete),
+            ("", delete),
+            (job["user_id"], "UPDATE agent_sandbox_events SET event_type = 'rewritten'"),
+            (job["user_id"], "TRUNCATE TABLE agent_sandbox_events"),
+        ):
+            with pytest.raises(asyncpg.RaiseError, match="agent_sandbox_events is append-only"):
+                await erasing(account_id, statement)
+
+        kept = await conn.fetchval("SELECT COUNT(*) FROM agent_sandbox_events")
+        assert kept > 0
+        assert await erasing(job["user_id"], delete) == f"DELETE {kept}"
+        # The same connection, once that transaction has ended: a new event stays.
+        await conn.execute("UPDATE agent_sandboxes SET archived_at = NOW()")
+        with pytest.raises(asyncpg.RaiseError, match="agent_sandbox_events is append-only"):
+            await conn.execute(delete)
 
 
 async def test_a_memberships_native_session_locator_is_never_blank(job_pool, job_store):

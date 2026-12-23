@@ -33,6 +33,9 @@ class MemberLaunch:
     #: Whether a native fork moves the live process itself onto the child, so the source is
     #: closed before the files the fork wrote are shared.
     fork_moves_process: ClassVar[bool] = False
+    #: Whether the launch gives the CLI the hooks that mark each tool call's boundaries, so a
+    #: turn outside Kata reads the marks back from the sandbox's file.
+    marks_tool_calls: ClassVar[bool] = False
 
     def prepare_member(
         self,

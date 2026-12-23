@@ -157,6 +157,27 @@ async def count_hit(conn: Any, *, bucket: str, key_hash: bytes, window_s: int) -
     return int(row["hits"]), max(1.0, float(row["remaining"]))
 
 
+async def delete_login_events(conn: Any, account_id: str) -> int:
+    """Delete an account's sign-in events, also those recorded without its id; how many.
+
+    An attempt refused before the account was looked up is recorded under the identifier
+    alone. Each kind is matched in the form its sign-in route records.
+    """
+    status = await conn.execute(
+        """
+        DELETE FROM agent_local_login_events
+        WHERE account_id = $1 OR (account_id IS NULL AND identifier IN (
+            SELECT left(CASE kind WHEN 'email' THEN value_normalized
+                                  WHEN 'login_name' THEN 'raw:' || value_normalized
+                                  WHEN 'phone' THEN 'phone:' || value_normalized
+                                  WHEN 'provider' THEN 'provider:' || value END, 320)
+            FROM agent_local_login_identities WHERE account_id = $1))
+        """,
+        account_id,
+    )
+    return int(status.split()[-1])
+
+
 async def write_audit(
     conn: Any,
     *,

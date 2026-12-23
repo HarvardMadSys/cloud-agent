@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import asyncpg
@@ -18,6 +19,13 @@ from tests.support.agent_jobs import (
     create_job as _create_job,
     expire_attempt as _expire_attempt,
     reserve_shared_chat as _reserve_shared_chat,
+)
+from tests.support.context_queries import (
+    BASE as _HISTORY_START,
+    OWNER as _HISTORY_OWNER,
+    claude as _claude,
+    events as _events,
+    thread as _thread,
 )
 from tests.support.db import close_a_cycle as _close_a_cycle, settle_task as _settle
 from tests.support.environment_snapshots import (
@@ -40,6 +48,10 @@ from tests.support.session_forks import (
 )
 
 from cloud_agent.accounts import config as account_config
+from cloud_agent.storage._sql.attempt_rollups import (
+    refresh_attempt_rollups,
+    store_attempt_rollups,
+)
 from cloud_agent.storage._sql.sandbox import fence_sandbox_start
 from cloud_agent.storage.repositories import session_fork as session_fork_module
 from cloud_agent.storage.repositories.attempt_commands import (
@@ -693,7 +705,7 @@ _LOCK_MEMBER = (
 
 
 @pytest.mark.parametrize("target_sorts_first", [True, False], ids=["target-first", "source-first"])
-@pytest.mark.parametrize("writer", ["establish", "finalize", "reap", "delete"])
+@pytest.mark.parametrize("writer", ["establish", "finalize", "fail", "reap", "delete"])
 async def test_a_write_to_both_fork_members_takes_them_in_a_heartbeats_order(
     job_pool, job_store: Storage, monkeypatch, writer: str, target_sorts_first: bool
 ):
@@ -703,6 +715,15 @@ async def test_a_write_to_both_fork_members_takes_them_in_a_heartbeats_order(
         await _materialized(job_store, operation)
     if writer == "delete":
         assert await job_store.session_fork.finalize_session_fork(operation_id=operation["id"])
+    if writer == "fail":
+        # Refused before its residencies were minted, with no coordinator at work.
+        async with job_pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_session_forks SET coordinator_token = NULL, "
+                "coordinator_lease_expires_at = NULL, source_residency_generation = NULL "
+                "WHERE id = $1",
+                operation["id"],
+            )
     if writer == "reap":
         # Its coordinator stopped before the host's receipt was recorded.
         async with job_pool.acquire() as conn:
@@ -718,6 +739,9 @@ async def test_a_write_to_both_fork_members_takes_them_in_a_heartbeats_order(
         ),
         "finalize": lambda: job_store.session_fork.finalize_session_fork(
             operation_id=operation["id"]
+        ),
+        "fail": lambda: job_store.session_fork.fail_unstarted_session_fork(
+            operation_id=operation["id"], error="the host is busy"
         ),
         "reap": lambda: job_store.session_fork.reap_stalled_session_forks(stall_seconds=0),
         "delete": lambda: job_store.conversation_commands.delete_sessions(
@@ -1223,3 +1247,88 @@ async def test_fork_finalization_takes_its_target_before_the_turns_it_copies(
             target,
         )
     assert activity is not None and activity["stored"] == activity["due"]
+
+
+async def _stored_around(pool, held: str, attempt_id: int, *reads) -> None:
+    """Run two reads that store the same attempts, both under way before either can finish.
+
+    ``held`` writes the row of ``attempt_id``, one between their first and their last, so each
+    read has stored what comes before it in its own order and waits.
+    """
+    async with pool.acquire() as holder, pool.acquire() as observer:
+        hold = holder.transaction()
+        await hold.start()
+        await holder.execute(held, attempt_id)
+        tasks = [asyncio.create_task(read) for read in reads]
+        try:
+            async with asyncio.timeout(10):
+                while await observer.fetchval(
+                    "SELECT count(DISTINCT pid) FROM pg_locks JOIN pg_stat_activity "
+                    "USING (pid) WHERE NOT granted AND datname = current_database()"
+                ) < len(tasks):
+                    await asyncio.sleep(0.01)
+            await hold.rollback()
+            await asyncio.wait_for(asyncio.gather(*tasks), timeout=10)
+        finally:
+            for task in tasks:
+                await _settle(task)
+
+
+async def _reported_turns(pool, store: Storage) -> tuple[list[str], list[int]]:
+    """Three turns of one chat that each reported usage no read has reduced yet."""
+    jobs = await _thread(pool, store, "athr_lock_order", turns=3)
+    for number, job in enumerate(jobs):
+        await _events(pool, job, [_claude(f"m{number}", 1000)])
+    rows = await pool.fetch("SELECT id, job_id FROM agent_attempts ORDER BY id")
+    attempts = {row["job_id"]: row["id"] for row in rows}
+    return jobs, [attempts[job] for job in jobs]
+
+
+async def test_the_context_view_and_the_insights_store_profiles_in_one_order(
+    job_pool, job_store: Storage
+):
+    """The view reads a chat's turns from the oldest, the insights from the newest."""
+    jobs, attempts = await _reported_turns(job_pool, job_store)
+    queries = job_store.context_queries
+    await _stored_around(
+        job_pool,
+        "INSERT INTO agent_attempt_context_profiles (attempt_id, event_seq, reducer_version, "
+        "main_requests, subagent_requests, compactions, profile) "
+        "VALUES ($1, 1, 1, 0, 0, 0, '{}'::jsonb)",
+        attempts[1],
+        queries.thread_context(job_id=jobs[0], user_id=_HISTORY_OWNER),
+        queries.insights_page(
+            user_id=_HISTORY_OWNER,
+            since=_HISTORY_START - timedelta(days=1),
+            until=_HISTORY_START + timedelta(days=1),
+            sort="peak",
+            cursor=None,
+            limit=10,
+            refresh_attempts=10,
+            refresh_events=10_000,
+            pending_cap=100,
+        ),
+    )
+
+
+async def test_two_usage_reads_store_rollups_in_one_order(job_pool, job_store: Storage):
+    """A chat's token stats go by turn and the Usage page by turn id, which is random."""
+    jobs, attempts = await _reported_turns(job_pool, job_store)
+    stale = [
+        {"attempt_id": attempt, "job_id": job, "event_seq": 1, "resume": None}
+        for job, attempt in zip(jobs, attempts, strict=True)
+    ]
+
+    async def read(targets: list[dict]) -> None:
+        async with job_pool.acquire() as conn:
+            rollups = await refresh_attempt_rollups(conn, targets)
+            await store_attempt_rollups(conn, targets, rollups)
+
+    await _stored_around(
+        job_pool,
+        "INSERT INTO agent_attempt_thread_stats (attempt_id, event_seq, reducer_version, rollup) "
+        "VALUES ($1, 1, 1, '{}'::jsonb)",
+        attempts[1],
+        read([dict(target) for target in stale]),
+        read([dict(target) for target in reversed(stale)]),
+    )

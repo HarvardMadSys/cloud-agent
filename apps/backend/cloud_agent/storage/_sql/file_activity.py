@@ -133,12 +133,14 @@ _INPUT_JSON = f"""CASE WHEN {_INPUT} IS NOT NULL THEN (
     ) END"""
 
 #: A MultiEdit's pairs, each side clipped, with the whole side's length so a
-#: clipped pair can be recognized instead of summed.
+#: clipped pair can be recognized instead of summed. ``replace_all`` is compared
+#: as text: the call is stored as the model wrote it, and a cast raises for a
+#: value that is not a JSON boolean.
 _EDITS_JSON = f"""CASE WHEN jsonb_typeof({_INPUT}->'edits') = 'array' THEN (
         SELECT jsonb_agg(jsonb_build_object(
             'old_string', left(COALESCE(pair.value->>'old_string', pair.value->>'old_str'), $3::integer),
             'new_string', left(COALESCE(pair.value->>'new_string', pair.value->>'new_str'), $3::integer),
-            'replace_all', COALESCE((pair.value->'replace_all')::boolean, FALSE),
+            'replace_all', COALESCE(pair.value->>'replace_all' = 'true', FALSE),
             'old_chars', length(COALESCE(pair.value->>'old_string', pair.value->>'old_str')),
             'new_chars', length(COALESCE(pair.value->>'new_string', pair.value->>'new_str'))
         ))

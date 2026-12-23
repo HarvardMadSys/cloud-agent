@@ -10,6 +10,7 @@ import pytest
 from tests.support.agent_jobs import (
     create_job as _create_job,
 )
+from tests.support.archive_policy import hooked_supervisor
 from tests.support.db import waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_restores import (
@@ -29,10 +30,15 @@ from tests.support.sandbox_restores import (
     state as _state,
 )
 from tests.support.session_forks import refused_fork
+from tests.unit.test_sandbox_restore import _RestoringManager
 
 from cloud_agent.ports.session_fork import ForkRefused
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
+from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
+from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
+from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import (
     MAX_RESTORE_ATTEMPTS,
     RESTORE_RETRY_DELAYS_S,
@@ -40,6 +46,7 @@ from cloud_agent_shared.sandbox_restore import (
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
+    from cloud_agent_host.supervisor.shared_session_state import SharedSessionLease
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -512,6 +519,65 @@ async def test_an_expired_restore_returns_the_group_and_requeues_the_turn(
     await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[0])
     retry = await _claim(job_store, "runner-c", _RESTORE_HOST)
     assert retry is not None and retry["thread_sandbox"]["generation"] == 3
+
+
+async def test_a_restore_its_runner_left_unconfirmed_is_replaced_by_the_next_claim(
+    job_pool, job_store: Storage
+):
+    """The manager granted a lease nobody confirmed; the same host claims the chat again."""
+    manager = _RestoringManager()
+    supervisor = hooked_supervisor(manager, restore_checkpoint=lambda _sandbox, _restore: "image")
+
+    def acquire(claim: dict, reserved: dict) -> SharedSessionLease:
+        """What the host's sandbox manager does with this claim's acquire."""
+        return supervisor.acquire(
+            ChatSandboxSpec.from_reservation(reserved, origin_thread_id=job["thread_id"]),
+            thread_id=job["thread_id"],
+            owner=f"attempt:{claim['attempt_id']}",
+            activation_generation=reserved["activation_generation"],
+            has_settled_context=True,
+            manifest=[SharedMemberManifest(**m) for m in member_manifest([reserved])],
+            restore=CheckpointRestore(**reserved["restore"]),
+        )
+
+    job, _ = await _covered(job_pool, job_store)
+    follow_up = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
+    )
+    assert follow_up is not None
+    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
+    assert claim is not None
+    acquire(claim, await _reserve(job_store, follow_up, claim, "runner-c"))
+    # The runner is gone before it confirms the container.
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 second' "
+            "WHERE id = $1",
+            claim["attempt_id"],
+        )
+    await job_store.attempt_commands.reap_expired()
+    assert (await _state(job_pool))["state"] == "cold"
+    await _age_restore_failure(job_pool, RESTORE_RETRY_DELAYS_S[0])
+
+    retry = await _claim(job_store, "runner-c", _RESTORE_HOST)
+    assert retry is not None and retry["id"] == follow_up["id"]
+    reserved = await _reserve(job_store, follow_up, retry, "runner-c")
+    lease = acquire(retry, reserved)
+    assert await job_store.sandbox.mark_thread_sandbox_running(
+        **_fence(follow_up, retry, reserved),
+        container_id=lease.container_id,
+        context_status=lease.context_status,
+    )
+
+    state = await _state(job_pool)
+    assert (state["state"], state["generation"], state["container_id"]) == (
+        "running",
+        3,
+        lease.container_id,
+    )
+    assert [item.container_id for item in manager.list()] == [lease.container_id]
 
 
 async def test_a_turn_finished_during_restore_keeps_the_context(job_pool, job_store: Storage):
