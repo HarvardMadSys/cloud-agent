@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from cloud_agent.domain.cursors import cursor_scope
 from cloud_agent_shared.host_settings import MAX_SANDBOX_DISK_MIB
 from cloud_agent_shared.sandbox_resources import parse_sandbox_resource_sample
+from cloud_agent_shared.storable_fields import DbBigint
 
 SANDBOX_TRAJECTORY_MEMBER_LIMIT = 128
 RESOURCE_STALE_SECONDS = 90.0
@@ -237,7 +238,7 @@ class AdminSandboxStopRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    generation: int = Field(ge=1)
+    generation: DbBigint = Field(ge=1)
     container_id: str = Field(min_length=1, max_length=256)
     last_activity_at: datetime
 
@@ -250,7 +251,7 @@ class AdminSandboxDeleteRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    generation: int = Field(ge=1)
+    generation: DbBigint = Field(ge=1)
     container_id: str | None = Field(min_length=1, max_length=256)
     last_activity_at: datetime
 
@@ -260,7 +261,7 @@ class AdminSandboxArchiveRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    generation: int = Field(ge=1)
+    generation: DbBigint = Field(ge=1)
     container_id: str | None = Field(min_length=1, max_length=256)
     last_activity_at: datetime
 

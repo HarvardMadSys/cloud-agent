@@ -28,8 +28,18 @@ class GroupArchivePolicy(Protocol):
         """Whether a moved group can be recreated here from its checkpoint."""
         ...
 
-    def prepare_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
-        """Durably bind the next exact stop to the current policy, before Docker stop."""
+    def prepare_final(
+        self,
+        spec: ChatSandboxSpec,
+        inspection: ChatSandboxInspection,
+        members: tuple[SharedMemberManifest, ...],
+        *,
+        start_seq: int | None,
+    ) -> None:
+        """Durably bind the next exact stop to the current policy, before Docker stop.
+
+        ``members`` and ``start_seq`` are what :meth:`stopped` will be given.
+        """
         ...
 
     def stopped(
@@ -70,7 +80,15 @@ class GroupArchivePolicy(Protocol):
     def checkpoint_seq(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
     ) -> int | None:
-        """The start fence of this host's last checkpoint of exactly this container."""
+        """The start fence of this exact container's last run that has or owes a checkpoint."""
+        ...
+
+    def owes_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
+        """Whether an earlier manager was killed before it took this container's checkpoint."""
+        ...
+
+    def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
+        """Drop what is kept for a sandbox whose container, older than ``before``, is gone."""
         ...
 
 
@@ -88,7 +106,14 @@ class NullArchivePolicy:
         """No checkpoints to restore."""
         return False
 
-    def prepare_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
+    def prepare_final(
+        self,
+        spec: ChatSandboxSpec,
+        inspection: ChatSandboxInspection,
+        members: tuple[SharedMemberManifest, ...],
+        *,
+        start_seq: int | None,
+    ) -> None:
         """Nothing to bind."""
 
     def stopped(
@@ -130,6 +155,13 @@ class NullArchivePolicy:
         """No checkpoint is kept here."""
         return None
 
+    def owes_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
+        """No checkpoint is taken here."""
+        return False
+
+    def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
+        """Nothing is kept."""
+
 
 @dataclass(frozen=True)
 class ControllerArchivePolicy:
@@ -147,9 +179,16 @@ class ControllerArchivePolicy:
         """The controller restores with its current policy."""
         return True
 
-    def prepare_final(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
-        """Write the pre-stop policy marker."""
-        self.controller.prepare_final(spec, inspection)
+    def prepare_final(
+        self,
+        spec: ChatSandboxSpec,
+        inspection: ChatSandboxInspection,
+        members: tuple[SharedMemberManifest, ...],
+        *,
+        start_seq: int | None,
+    ) -> None:
+        """Write the pre-stop policy marker, and what the stop's checkpoint has to cover."""
+        self.controller.prepare_final(spec, inspection, members, start_seq=start_seq)
 
     def stopped(
         self,
@@ -191,5 +230,13 @@ class ControllerArchivePolicy:
     def checkpoint_seq(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
     ) -> int | None:
-        """Read the controller's checkpoint receipts."""
+        """Read the controller's checkpoint receipts and what is still owed."""
         return self.controller.checkpoint_start_seq(spec, inspection)
+
+    def owes_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
+        """Read the controller's record of what is still owed."""
+        return self.controller.owes_checkpoint(spec, inspection)
+
+    def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
+        """Drop the controller's owed checkpoint and waiting initial archives."""
+        self.controller.forget_sandbox(sandbox_id, before=before)

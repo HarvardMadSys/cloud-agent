@@ -197,6 +197,7 @@ class GroupRegistration:
             raise SandboxRestoreFailed("this sandbox manager cannot restore checkpoints")
         try:
             self._manager.remove_superseded(spec, keep_checkpoint=restore.checkpoint_id)
+            self._archive.forget(spec.sandbox_id, before=spec.generation)
             image = self._archive.restore_checkpoint(spec.sandbox_id, restore)
             return self._manager.create(
                 spec,
@@ -423,6 +424,12 @@ class GroupRegistration:
         on_absent: Callable[[str], None] | None = None,
     ) -> bool:
         """Prove a stale sandbox absent, optionally fencing an absence callback."""
+
+        def forget(container_name: str) -> None:
+            assert on_absent is not None
+            on_absent(container_name)
+            self._archive.forget(sandbox_id)
+
         return prove_admin_deletion_target_absent(
             manager=self._manager,
             condition=self._state.condition,
@@ -432,5 +439,5 @@ class GroupRegistration:
             thread_id=thread_id,
             sandbox_id=sandbox_id,
             container_id=container_id,
-            on_absent=on_absent,
+            on_absent=None if on_absent is None else forget,
         )

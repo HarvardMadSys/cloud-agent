@@ -20,6 +20,7 @@ from cloud_agent_shared.host_settings import (
     MAX_SANDBOX_DISK_MIB,
     MIN_RESIDENT_SLOTS,
 )
+from cloud_agent_shared.storable_fields import DbBigint, StorableName
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -53,10 +54,10 @@ def member_manifest(members: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]
 class HeartbeatMember(BaseModel):
     """What a host heartbeat carries of one listed member: only what the control plane reads."""
 
-    thread_id: str
-    activation_generation: int = 0
-    process_generation: int = 0
-    residency_generation: int = 0
+    thread_id: StorableName
+    activation_generation: DbBigint = Field(0, ge=0)
+    process_generation: DbBigint = Field(0, ge=0)
+    residency_generation: DbBigint = Field(0, ge=0)
     resident_state: ResidentState = "stopped"
 
 

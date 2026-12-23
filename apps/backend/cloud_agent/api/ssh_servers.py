@@ -48,6 +48,7 @@ from cloud_agent_shared.ssh_access import (
     require_server_name,
     require_username,
 )
+from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
     from cloud_agent.ports import HostPoolRepository, SshServerRepository
@@ -154,7 +155,7 @@ class SshServerCreate(_Fields):
 class SshServerUpdate(_Fields):
     """Changes at the revision the owner examined; any connection field resets the check."""
 
-    revision: int = Field(ge=1)
+    revision: DbBigint = Field(ge=1)
     name: str | None = None
     address: str | None = Field(default=None, min_length=1, max_length=MAX_ADDRESS_CHARS)
     port: int | None = Field(default=None, ge=1, le=65535)
@@ -166,7 +167,7 @@ class SshAtRevision(BaseModel):
     """The revision the owner examined."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    revision: int = Field(ge=1)
+    revision: DbBigint = Field(ge=1)
 
 
 class SshServerVerify(SshAtRevision):
