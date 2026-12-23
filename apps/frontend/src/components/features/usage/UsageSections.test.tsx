@@ -22,6 +22,7 @@ import {
 } from '@/lib/api/ownerUsage';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { STALLED_READ_MS } from '@/lib/usePoll';
 import { held } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { fakePollTimers } from '@/test/pollTimers';
@@ -299,6 +300,34 @@ describe('UsageSections', () => {
         list({ total_count: 2, containers: [box({ id: 'asbx_2', chats: [], repo: 'two' })] }),
       ),
     );
+    expect(screen.getByText('two')).toBeInTheDocument();
+  });
+
+  it('goes on refreshing after a Show more that never answers, and offers it again', async () => {
+    const rows = (repo: string) =>
+      list({ total_count: 2, containers: [box({ chats: [], repo })], next_cursor: '1' });
+    const more = [held<OwnerContainerList>(), held<OwnerContainerList>()];
+    let sent = 0;
+    let first = rows('one');
+    vi.mocked(getOwnerContainers).mockImplementation(async ({ cursor } = {}) =>
+      cursor ? more[sent++].promise : first,
+    );
+    fakePollTimers();
+    section();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 1 more' }));
+    first = rows('newer');
+    await act(async () => vi.advanceTimersByTimeAsync(STALLED_READ_MS + CONTAINER_REFRESH_MS));
+    expect(screen.getByText('newer')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 more' }));
+    expect(sent).toBe(2);
+    const answer = (repo: string) => list({ containers: [box({ id: repo, chats: [], repo })] });
+    // The late answer changes neither the rows nor the button, which waits for the second.
+    await act(async () => more[0].resolve(answer('late')));
+    expect(screen.queryByText('late')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Loading…' })).toBeInTheDocument();
+    await act(async () => more[1].resolve(answer('two')));
+    expect(screen.getByText('newer')).toBeInTheDocument();
     expect(screen.getByText('two')).toBeInTheDocument();
   });
 

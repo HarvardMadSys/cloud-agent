@@ -47,6 +47,18 @@ function subscribe(listener: () => void) {
   return stop;
 }
 
+/**
+ * The clock stands still while nobody listens, so the first view to read it again brings it up to
+ * date. The other reads of that render get the same time, as React asks.
+ */
+function read(): number {
+  if (listeners.size === 0) {
+    const now = performance.now();
+    if (now - nowMs > 1_000) nowMs = now;
+  }
+  return nowMs;
+}
+
 const identity = (value: number) => value;
 
 /**
@@ -59,7 +71,7 @@ export function useLiveClock<T>(select: (now: number) => T): T;
 export function useLiveClock(select: (now: number) => unknown = identity) {
   return useSyncExternalStore(
     subscribe,
-    () => select(nowMs),
+    () => select(read()),
     () => select(0),
   );
 }

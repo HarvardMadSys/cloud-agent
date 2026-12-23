@@ -63,3 +63,19 @@ it('redraws a part only when what it selects changes', async () => {
   expect(drawn).toHaveBeenCalledTimes(before + 1);
   expect(drawn).toHaveBeenLastCalledWith(1);
 });
+
+it('draws the right time first when it is read again after a pause', async () => {
+  const drawn = vi.fn();
+  const errors = vi.spyOn(console, 'error');
+  const open = () =>
+    renderHook(() => {
+      drawn(useLiveClock(), performance.now());
+    });
+  open().unmount();
+  await pass(90_000);
+  drawn.mockClear();
+  open();
+  const [shown, now] = drawn.mock.calls[0];
+  expect(shown).toBe(now);
+  expect(errors).not.toHaveBeenCalled();
+});
