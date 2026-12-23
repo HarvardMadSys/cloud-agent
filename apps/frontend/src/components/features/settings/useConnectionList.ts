@@ -11,14 +11,12 @@ import {
 } from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 import { accountSession } from '../profile/accountResource';
-import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
-import { ConnectionOps, type Operate, type Settlement } from './connectionOps';
 import {
-  keepModelAnswer,
-  lastModelAnswer,
-  modelConnectionChanges,
+  announceModelConnectionsChanged,
   onModelConnectionsChanged,
-} from './lastModelAnswers';
+} from '../agents/composer/modelConnectionEvents';
+import { ConnectionOps, type Operate, type Settlement } from './connectionOps';
+import { keepModelAnswer, lastModelAnswer, modelConnectionChanges } from './lastModelAnswers';
 
 interface Listed {
   data: ModelConnectionList | null;
