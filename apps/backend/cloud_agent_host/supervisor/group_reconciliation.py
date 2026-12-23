@@ -188,7 +188,10 @@ class GroupReconciler:
                 inspection,
                 discovered=discovered,
                 read_marker=read_marker,
-                background=background_recovery,
+                # Startup reconciles before the manager serves anything, and an owed checkpoint
+                # takes as long as the container is large.
+                background=background_recovery
+                or (discovered and self._archive.owes_checkpoint(spec, inspection)),
             )
             with self._state.lock:
                 if reconciled is None:
@@ -490,7 +493,8 @@ class GroupReconciler:
                 self._lifecycle.retry_stopped_archive(group)
             else:
                 if inspection.running:
-                    self._archive.prepare_final(spec, inspection)
+                    # The manager that began this stop recorded the run it ends.
+                    self._archive.prepare_final(spec, inspection, members, start_seq=None)
                 inspection = self._manager.stop(
                     spec,
                     expected_container_id=inspection.container_id,

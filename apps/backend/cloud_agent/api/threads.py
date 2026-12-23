@@ -12,7 +12,7 @@ import asyncio
 import contextlib
 import json
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, Protocol, TypeVar
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request
 from fastapi.responses import Response, StreamingResponse
@@ -51,6 +51,7 @@ from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI re
     JobEventSignal,
 )
 from cloud_agent_shared.event_payloads import flattened_event_payload
+from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -217,7 +218,9 @@ async def get_agent_thread_stats(
 async def list_agent_thread_events(
     request: Request,
     job_id: str,
-    after: int = Query(0, ge=0, description="Return events with a global id greater than this."),
+    after: Annotated[
+        DbBigint, Query(ge=0, description="Return events with a global id greater than this.")
+    ] = 0,
     limit: int = Query(_EVENT_PAGE_SIZE, ge=1, le=1000),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ThreadsStorage | None = Depends(get_storage),
@@ -252,7 +255,9 @@ async def list_agent_thread_events(
 async def list_agent_job_events(
     request: Request,
     job_id: str,
-    after: int = Query(0, ge=0, description="Return events with a global id greater than this."),
+    after: Annotated[
+        DbBigint, Query(ge=0, description="Return events with a global id greater than this.")
+    ] = 0,
     limit: int = Query(_EVENT_PAGE_SIZE, ge=1, le=1000),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ThreadsStorage | None = Depends(get_storage),
@@ -345,7 +350,7 @@ async def stream_agent_job_events(
     job_id: str,
     request: Request,
     last_event_id: str | None = Header(None, alias="Last-Event-ID"),
-    after: int = Query(0, ge=0),
+    after: Annotated[DbBigint, Query(ge=0)] = 0,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ThreadsStorage | None = Depends(get_storage),
     signal: JobEventSignal | None = Depends(get_job_event_signal),
@@ -363,7 +368,9 @@ async def stream_agent_job_events(
     cursor = after
     if last_event_id:
         with contextlib.suppress(ValueError):
-            cursor = int(last_event_id)
+            # An id this server cannot have sent is ignored, as text is.
+            if 0 <= (resumed := int(last_event_id)) <= BIGINT_MAX:
+                cursor = resumed
 
     async def event_source() -> AsyncIterator[Any]:
         nonlocal cursor

@@ -7,7 +7,7 @@ created it, and a malformed request is refused without echoing its input.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import JSONResponse
@@ -46,6 +46,7 @@ from cloud_agent.schemas.teams import (
     TeamResponse,
     TransferOwnershipRequest,
 )
+from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
     from cloud_agent.accounts.directory import LocalOwnerDirectory
@@ -160,7 +161,7 @@ async def rename_team(
 @router.delete("/teams/{team_id}", status_code=204)
 async def delete_team(
     team_id: str,
-    expected_revision: int = Query(ge=1),
+    expected_revision: Annotated[DbBigint, Query(ge=1)],
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _TeamStorage | None = Depends(get_storage),
 ) -> Response:
@@ -343,7 +344,7 @@ async def decide_join_request(
 @router.get("/teams/{team_id}/audit-events", response_model=TeamAuditEventListResponse)
 async def list_audit_events(
     team_id: str,
-    before: int | None = Query(default=None, ge=1),
+    before: DbBigint | None = Query(default=None, ge=1),
     limit: int = Query(default=50, ge=1, le=AUDIT_PAGE_LIMIT),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _TeamStorage | None = Depends(get_storage),

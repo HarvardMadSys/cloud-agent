@@ -12,7 +12,7 @@ from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all
 from cloud_agent.application import compute_rotation
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
-from cloud_agent.ports.external.compute_provider import ProviderError
+from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
 from cloud_agent.schemas.compute import RotateComputeRequest
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent.workers.compute_resources import ComputeResourceWorker
@@ -865,3 +865,75 @@ async def test_even_an_urgent_move_waits_for_running_turns(
     rotation = await rotation_of(r, r.allocation_id)
     assert rotation["state"] == "succeeded", rotation
     assert "compute_rotation_drain_overdue" in rotation["result"]["alerts"]
+
+
+async def test_a_failed_type_deleted_just_before_a_crash_gives_way_to_the_next(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    """The provider answers the DELETE once; a later read of the experiment proves nothing."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    r.cloud.failing_types = {"t1"}
+    original = r.repo.observe_allocation
+    crashed = False
+
+    async def observe(**kwargs):
+        nonlocal crashed
+        if kwargs["observation"]["observed_state"] == "terminated" and not crashed:
+            crashed = True
+            raise asyncio.CancelledError
+        return await original(**kwargs)
+
+    monkeypatch.setattr(r.repo, "observe_allocation", observe)
+    await queue_move(r, source)
+    await restart_after_crash(r, host_pool_db)
+    rotation = await rotation_of(r, r.allocation_id)
+    assert rotation["state"] == "succeeded", rotation
+    [attempt] = rotation["result"]["attempts"]
+    assert (attempt["class"], attempt["code"]) == ("no_capacity", "resource_failed")
+    assert r.cloud.created == ["first", "t1", "t2"]
+    failed, _ = await successor_of(host_pool_db, r.allocation_id)
+    assert failed["observed_state"] == "terminated"
+    assert r.cloud.released.count(failed["external_id"]) == 1
+
+
+async def test_a_replacement_whose_delete_went_unanswered_is_released_after_its_lease_end(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    r.nodes.fail_final_copy = True
+    original = r.cloud.release
+    lost = []
+
+    async def release(ref, intent):
+        receipt = await original(ref, intent)
+        if lost:
+            return receipt
+        lost.append(ref.external_id)
+        return ProviderReceipt(outcome="unknown", resource=ref)
+
+    monkeypatch.setattr(r.cloud, "release", release)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+    [failed] = await successor_of(host_pool_db, r.allocation_id)
+    [discard] = await r.repo.list_operations(allocation_id=failed["id"], kinds=["discard"])
+    # While its lease runs, a 404 may only mean that the account cannot see it.
+    assert lost == [failed["external_id"]]
+    assert discard["state"] == "blocked", discard
+    assert discard["result"]["blocked_reasons"][0]["code"] == "resource_visibility_unknown"
+
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_allocations SET expires_at=NOW()-interval '1 hour' WHERE id=$1",
+            failed["id"],
+        )
+    await r.repo.retry_operation(discard["id"])
+    await run_all(r, host_pool_db)
+    discard = await r.repo.get_operation(discard["id"])
+    assert discard["state"] == "succeeded", discard
+    assert discard["result"]["release_evidence"]["source"] == "expired_not_found"
+    await r.repo.retry_operation((await rotation_of(r, r.allocation_id))["id"])
+    await run_all(r, host_pool_db)
+    assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
+    assert r.cloud.released.count(failed["external_id"]) == 1

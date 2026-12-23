@@ -33,6 +33,7 @@ from cloud_agent_shared.operation_profiling import (
     V3_SPAN_FIELDS,
     V3_STAGE_FIELDS,
 )
+from cloud_agent_shared.storable_fields import BIGINT_MAX, INTEGER_MAX
 
 #: Longest record accepted, in bytes; bounds what no per-collection cap covers.
 MAX_RECORD_BYTES: Final = 64 * 1024
@@ -481,12 +482,14 @@ def _validate_timing(record: Mapping[str, Any]) -> tuple[int, int, bool, bool]:
     duration_us = record.get("duration_us")
     if not isinstance(duration_us, int) or isinstance(duration_us, bool):
         raise MeasurementRejected("duration_us must be an integer")
-    if duration_us < 0:
-        raise MeasurementRejected("duration_us must not be negative")
+    if not 0 <= duration_us <= BIGINT_MAX:
+        raise MeasurementRejected(f"duration_us must be from 0 to {BIGINT_MAX}")
 
     boundary_version = record.get("boundary_version")
     if not isinstance(boundary_version, int) or isinstance(boundary_version, bool):
         raise MeasurementRejected("boundary_version must be an integer")
+    if not 0 <= boundary_version <= INTEGER_MAX:
+        raise MeasurementRejected(f"boundary_version must be from 0 to {INTEGER_MAX}")
 
     collection_complete = record.get("collection_complete")
     if not isinstance(collection_complete, bool):
@@ -531,7 +534,7 @@ def validate_measurement(
         raise MeasurementRejected(f"record exceeds {MAX_RECORD_BYTES} bytes")
 
     schema_version = record.get("schema_version")
-    if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
+    if not isinstance(schema_version, int) or schema_version not in SUPPORTED_SCHEMA_VERSIONS:
         raise MeasurementRejected(f"unsupported schema_version: {schema_version!r}")
 
     operation, producer, coverage_scope, request_kind = _validate_operation(record)
@@ -676,9 +679,9 @@ def validate_run(run: Mapping[str, Any]) -> dict[str, Any]:
     if (
         not isinstance(config_version, int)
         or isinstance(config_version, bool)
-        or config_version <= 0
+        or not 0 < config_version <= INTEGER_MAX
     ):
-        raise MeasurementRejected("run.config_version must be a positive integer")
+        raise MeasurementRejected(f"run.config_version must be an integer from 1 to {INTEGER_MAX}")
     return {
         "run_id": run_id,
         "operations": operations,

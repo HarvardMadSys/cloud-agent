@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.goals.models import MAX_OBJECTIVE_CHARS, GoalView
+from cloud_agent_shared.storable_fields import DbInteger
 
 
 class GoalInput(BaseModel):
@@ -17,7 +18,7 @@ class GoalInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     objective: str = Field(min_length=1, max_length=MAX_OBJECTIVE_CHARS)
-    max_rounds: int | None = Field(
+    max_rounds: DbInteger | None = Field(
         None,
         ge=1,
         description="A number bounds the automatic rounds, null lifts the bound, omitted keeps it.",
@@ -33,13 +34,13 @@ class GoalRequest(BaseModel):
     """A goal write; omitting ``revision`` overwrites whatever is there."""
 
     goal: GoalInput
-    revision: int | None = Field(None, ge=0)
+    revision: DbInteger | None = Field(None, ge=0)
 
 
 class GoalRevisionRequest(BaseModel):
     """An optional compare-and-set guard on a goal operation; omitted acts on the current goal."""
 
-    revision: int | None = Field(None, ge=0)
+    revision: DbInteger | None = Field(None, ge=0)
 
 
 class GoalResponse(BaseModel):

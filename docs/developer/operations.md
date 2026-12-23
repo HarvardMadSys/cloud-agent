@@ -2044,6 +2044,11 @@ server's **Activity** tab shows:
 - an operation whose outcome is `unknown`, such as an acquisition whose create
   request timed out: retry it or, for an acquisition, adopt the experiment it
   created;
+- on a server that was never created, a `discard` that has not succeeded: it
+  frees what the acquisition had set aside, such as a public IP. It normally
+  ends within seconds. Retry one that stopped. If it keeps waiting or stops
+  again, for example because the provider no longer answers, use **Force
+  removal**;
 - on a server that never recorded its provider resource, an operation suggesting
   the provider has one: release the server, after checking the provider for a
   resource the request created.
@@ -2078,6 +2083,13 @@ cancelled, a stopped sandbox its checkpoint covers continues on another server,
 and the sandboxes only the machine held are marked `lost`, failing their chats'
 queued messages with a reason. The records are then removed with the checks
 above, and the Audit log shows the statement as an entry of its own.
+
+For a server that was never created, **Force removal** is offered while its
+`discard` holds the records, whether that is waiting or has stopped. It cancels
+the `discard` and removes the records. A public IP or a lease may then stay
+allocated at the provider, and Cloud Agent keeps no record of it: check there
+and delete it yourself. On Chameleon such an IP carries the description
+`cloud-agent allocation <server ID>`.
 
 Force removal changes nothing while one of the server's hosts reported in the
 last 10 minutes, an operation is running, the server is moving to a replacement
@@ -2207,7 +2219,10 @@ every 10 minutes (`sandbox_initial_archive_deferred_retry`). Until it is
 uploaded, that directory holds the only copy of the pre-prompt workspace, so keep
 it on persistent disk and let it drain before removing a host. When it is full
 (8 GiB) or unwritable, the capture uploads before the prompt instead
-(`sandbox_initial_archive_handoff_unavailable`).
+(`sandbox_initial_archive_handoff_unavailable`). A bundle that is still waiting
+when its sandbox is deleted, or restored here under a newer generation, is
+dropped (`sandbox_initial_archive_dropped`): the control plane signs uploads only
+for a sandbox the host holds.
 
 A stop the Sandbox Manager did not perform cleanly (a host crash or reboot, a
 Sandbox Manager that exited, a `docker stop` behind its back) has no final
@@ -2339,6 +2354,17 @@ permissions, and each object is written once.
 
 - A checkpoint never fails a stop: it runs after the final archive, within the
   same deadline, and a failure logs `sandbox_checkpoint_failed`.
+- A Sandbox Manager that is killed during a clean stop leaves a record of the
+  checkpoint. The next one takes it (`sandbox_checkpoint_resumed`), unless the
+  container has started again, and gives up after two more managers were killed
+  during it. One killed in the instant before it writes the record leaves a stop
+  whose checkpoint covers nothing.
+- It takes such checkpoints in the background, one at a time. Each sandbox's chats
+  wait for its own and for those ahead of it, other background recoveries queue
+  behind them, and a final archive can wait for the one being taken.
+- At its start a Sandbox Manager removes the checkpoint images of its deployment
+  that no container uses (`sandbox_checkpoint_image_left`). An image that Docker
+  finishes for a killed manager after that is removed at the start after.
 - The Sandbox Manager reads the new layers from containerd's content store,
   mounted read-only at `AGENT_CONTAINERD_CONTENT_DIR` from
   `AGENT_HOST_CONTAINERD_CONTENT_DIR` (default

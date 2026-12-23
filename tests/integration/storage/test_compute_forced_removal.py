@@ -7,7 +7,13 @@ from uuid import uuid4
 import pytest
 from tests.support.admin_sandboxes import seed
 from tests.support.attempt_ledger import seed_attempt
-from tests.support.compute_resources import audit_results, operation, record_request, resource
+from tests.support.compute_resources import (
+    audit_results,
+    autoscale_acquisition,
+    operation,
+    record_request,
+    resource,
+)
 from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_restores import covered, settled_stopped_group, state
 
@@ -279,6 +285,88 @@ async def test_an_autoscaled_server_forced_out_is_removed_in_the_same_request(
             "SELECT 1 FROM agent_cloudlab_autoscaling_members WHERE allocation_id=$1",
             allocation_id,
         )
+
+
+@pytest.mark.parametrize("autoscaled", [False, True])
+@pytest.mark.parametrize("state", ["waiting", "blocked", "unknown", "running"])
+async def test_a_server_never_created_goes_although_its_discard_never_finishes(
+    host_pool_db, host_pool_store, state, autoscaled
+):
+    """Its provider no longer answers, so nothing frees what the acquisition set aside."""
+    repo = host_pool_store.compute_resources
+    allocation_id, discard = await _discarding(host_pool_db, host_pool_store, autoscaled)
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_operations SET state=$2 WHERE id=$1", discard["id"], state
+        )
+    server = await repo.get_allocation(allocation_id)
+    assert server is not None
+    assert (server["observed_state"], bool(server.get("autoscaling_owned"))) == (
+        "absent",
+        autoscaled,
+    )
+    ended: list[str] = []
+
+    async def on_ended() -> None:
+        ended.append(allocation_id)
+
+    async def force() -> ConflictCode | None:
+        return await _commands(host_pool_store).force_remove_server(
+            allocation_id, expected_revision=server["revision"], on_ended=on_ended
+        )
+
+    # An ordinary removal never gives it up.
+    with pytest.raises(ValueError, match=r"^external_operation_unresolved$"):
+        await repo.remove_allocation(
+            allocation_id=allocation_id, expected_revision=server["revision"]
+        )
+
+    if state == "running":
+        with pytest.raises(ValueError, match=r"^operation_in_flight$"):
+            await force()
+        assert ended == []
+        assert (await repo.get_operation(discard["id"]))["state"] == "running"
+        assert await repo.get_allocation(allocation_id) == server
+        return
+
+    assert await force() is None
+    assert ended == [allocation_id]
+    assert await repo.get_allocation(allocation_id) is None
+    assert await repo.get_operation(discard["id"]) is None
+
+
+async def _discarding(pool, store, autoscaled: bool) -> tuple[str, dict]:
+    """A server whose acquisition was given up before its provider made a resource."""
+    repo = store.compute_resources
+    if autoscaled:
+        allocation_id, acquire = await autoscale_acquisition(
+            pool, store, request_id="given-up", result={"external_pending": False}
+        )
+        await repo.cancel_operation(acquire["id"])
+    else:
+        acquire = await repo.create_allocation_operation(
+            request_id="unanswered",
+            fingerprint="unanswered",
+            kind="acquire",
+            allocation={
+                "name": "never-created",
+                "provider_id": "chameleon",
+                "mode": "provision",
+                "management_mode": "manage",
+                "release_supported": True,
+            },
+            parameters={},
+            requested_by="admin",
+        )
+        allocation_id = acquire["allocation_id"]
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_compute_operations SET state='unknown',step='acquiring' WHERE id=$1",
+                acquire["id"],
+            )
+        await repo.confirm_acquisition_absent(operation_id=acquire["id"])
+    [discard] = await repo.list_operations(allocation_id=allocation_id, kinds=["discard"])
+    return allocation_id, discard
 
 
 @pytest.mark.parametrize(

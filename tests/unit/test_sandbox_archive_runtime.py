@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import threading
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -14,11 +15,17 @@ from cloud_agent_host.archive import sandbox_archive_runtime as archive_runtime
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveReceipt
 from cloud_agent_host.archive.sandbox_archives import SandboxInitialArchiveMarker
+from cloud_agent_host.archive.sandbox_checkpoints import (
+    SandboxCheckpointCapture,
+    SandboxCheckpointStore,
+)
 from cloud_agent_host.container.chat_sandbox_markers import FINAL_ARCHIVE_MARKER_MAX_BYTES
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 
 _ACCOUNT = "123456789012"
@@ -840,7 +847,7 @@ class _CheckpointingService(_Service):
 
 
 def _checkpointing_controller(
-    manager: _MarkerManager,
+    manager: _MarkerManager, root: Path
 ) -> tuple[SandboxArchiveController, list[_CheckpointingService]]:
     services: list[_CheckpointingService] = []
 
@@ -853,14 +860,19 @@ def _checkpointing_controller(
         manager,  # type: ignore[arg-type]
         namespace="pool-east",
         service_factory=factory,
-        checkpoint_capture=object(),  # type: ignore[arg-type]
+        checkpoint_capture=SandboxCheckpointCapture(
+            docker_binary="docker",
+            spool_dir=root / "spool",
+            store=SandboxCheckpointStore(root / "checkpoints"),
+            run=lambda argv, **_kwargs: subprocess.CompletedProcess(argv, 0, "", ""),
+        ),
     )
     return controller, services
 
 
-def test_clean_stop_checkpoints_after_its_final_archive_is_durable() -> None:
+def test_clean_stop_checkpoints_after_its_final_archive_is_durable(tmp_path) -> None:
     manager = _MarkerManager()
-    controller, services = _checkpointing_controller(manager)
+    controller, services = _checkpointing_controller(manager, tmp_path)
     controller.start()
     # No switch in the policy: enabled archives checkpoint by default.
     controller.apply(_policy(1))
@@ -876,9 +888,9 @@ def test_clean_stop_checkpoints_after_its_final_archive_is_durable() -> None:
     controller.close()
 
 
-def test_a_failed_checkpoint_never_fails_the_clean_stop(caplog) -> None:
+def test_a_failed_checkpoint_never_fails_the_clean_stop(caplog, tmp_path) -> None:
     manager = _MarkerManager()
-    controller, services = _checkpointing_controller(manager)
+    controller, services = _checkpointing_controller(manager, tmp_path)
     controller.start()
     controller.apply({**_policy(1), "checkpoints_enabled": True})
     services[0].fail_checkpoint = True
@@ -895,9 +907,9 @@ def test_a_failed_checkpoint_never_fails_the_clean_stop(caplog) -> None:
     controller.close()
 
 
-def test_no_checkpoint_when_an_admin_opts_out() -> None:
+def test_no_checkpoint_when_an_admin_opts_out(tmp_path) -> None:
     manager = _MarkerManager()
-    controller, services = _checkpointing_controller(manager)
+    controller, services = _checkpointing_controller(manager, tmp_path)
     controller.start()
     controller.apply({**_policy(1), "checkpoints_enabled": False})
     spec = SimpleNamespace(sandbox_id="asbx", generation=3)
@@ -910,9 +922,9 @@ def test_no_checkpoint_when_an_admin_opts_out() -> None:
     controller.close()
 
 
-def test_a_skipped_final_is_never_checkpointed() -> None:
+def test_a_skipped_final_is_never_checkpointed(tmp_path) -> None:
     manager = _MarkerManager()
-    controller, services = _checkpointing_controller(manager)
+    controller, services = _checkpointing_controller(manager, tmp_path)
     controller.start()
     controller.apply({**_policy(1), "checkpoints_enabled": True})
     spec = SimpleNamespace(sandbox_id="asbx", generation=3)

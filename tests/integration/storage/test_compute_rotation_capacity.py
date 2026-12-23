@@ -312,6 +312,8 @@ async def assert_never_created_and_released(r, candidate: dict) -> None:
     [discard] = await operations_of(r, candidate["id"], "discard")
     assert discard["state"] == "succeeded"
     assert discard["result"]["release_evidence"] == NEVER_CREATED
+    # What the acquisition set aside before any resource was freed with it.
+    assert r.cloud.freed.count(candidate["id"]) == 1
 
 
 async def test_a_rate_limited_create_keeps_its_type_and_retries_it(

@@ -157,7 +157,10 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.ALLOCATION_NOT_FOUND)
             if row["revision"] != expected_revision:
                 raise StorageConflict(ConflictCode.REVISION_CONFLICT)
-            if row["observed_state"] in TERMINAL_STATES:
+            never_created = row["observed_state"] == "absent" and await self._discarding(
+                conn, allocation_id
+            )
+            if row["observed_state"] in TERMINAL_STATES and not never_created:
                 return None
             await self._refuse_ending(conn, allocation_id, row["predecessor_id"], quiet_seconds)
             await conn.execute(
@@ -167,6 +170,8 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 allocation_id,
                 _STATED_GONE,
             )
+            if never_created:
+                return int(row["revision"])
             await conn.execute(
                 "DELETE FROM agent_compute_node_registrations "
                 "WHERE allocation_id=$1 AND registered_at IS NULL",
@@ -189,6 +194,17 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     "SELECT revision FROM agent_compute_allocations WHERE id=$1", allocation_id
                 )
             )
+
+    @staticmethod
+    async def _discarding(conn: Any, allocation_id: str) -> bool:
+        """Whether what this server's acquisition set aside is not freed yet."""
+        return bool(
+            await conn.fetchval(
+                "SELECT 1 FROM agent_compute_operations WHERE allocation_id=$1 "
+                "AND kind='discard' AND state NOT IN ('succeeded','failed','cancelled') LIMIT 1",
+                allocation_id,
+            )
+        )
 
     async def _refuse_ending(
         self, conn: Any, allocation_id: str, predecessor_id: str | None, quiet_seconds: int
@@ -339,6 +355,12 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if any(
                 operation["state"] in {"running", "unknown"}
                 or (operation["state"] == "waiting" and operation["result"].get("external_pending"))
+                # What a given-up acquisition set aside is known only to its release.
+                or (
+                    operation["kind"] == "discard"
+                    and operation["state"] not in _SETTLED
+                    and row["observed_state"] != "terminated"
+                )
                 for operation in operations
             ):
                 raise StorageConflict(ConflictCode.EXTERNAL_OPERATION_UNRESOLVED)
