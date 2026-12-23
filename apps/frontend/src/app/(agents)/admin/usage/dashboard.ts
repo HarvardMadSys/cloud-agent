@@ -121,16 +121,6 @@ export function changeReading(
   return relative === null ? null : { text: relative, absolute: false, relative };
 }
 
-/** Null unless both sides are fully reported and counted the same way. */
-export function cachedShare(aggregate: AdminUsageAggregate): number | null {
-  const totals = aggregate.totals;
-  const unknown = aggregate.unknown_rows;
-  if (!totals || totals.tokens_in == null || totals.cache_read == null) return null;
-  if (unknown && (unknown.tokens_in > 0 || unknown.cache_read > 0)) return null;
-  if (totals.tokens_in <= 0 || totals.cache_read > totals.tokens_in) return null;
-  return totals.cache_read / totals.tokens_in;
-}
-
 function count(value: number, noun: string): string {
   return `${value.toLocaleString('en-US')} ${noun}${value === 1 ? '' : 's'}`;
 }
@@ -196,12 +186,4 @@ export function dayBarClass(shown: boolean, partial: boolean, height: number): s
       : 'outline outline-2 -outline-offset-2 outline-muted bg-muted/25 group-hover:outline-foreground group-hover:bg-foreground/25';
   }
   return shown ? 'bg-foreground' : 'bg-muted group-hover:bg-foreground';
-}
-
-/** Every day up to eight, otherwise five spread evenly. */
-export function tickIndexes(days: number): number[] {
-  if (days <= 8) return Array.from({ length: days }, (_, index) => index);
-  const ticks = 5;
-  const step = (days - 1) / (ticks - 1);
-  return Array.from({ length: ticks }, (_, index) => Math.round(index * step));
 }

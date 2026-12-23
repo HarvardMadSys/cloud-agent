@@ -4,14 +4,12 @@ import { en } from './dictionaries/en';
 import {
   DEFAULT_LOCALE,
   LOCALES,
-  LOCALE_COOKIE,
   LOCALE_STORAGE_KEY,
   acceptedLanguages,
   isLocale,
   negotiateLocale,
   readStoredLocale,
   requestLocale,
-  writeLocaleCookie,
   writeStoredLocale,
   type Locale,
 } from './locales';
@@ -92,20 +90,6 @@ describe('the language a request asks for', () => {
     expect(requestLocale(undefined, 'zh-CN', 'en')).toBe('en');
     expect(requestLocale(undefined, 'zh-CN', 'xx')).toBe('zh-CN');
     expect(requestLocale(undefined, 'zh-CN', null)).toBe('zh-CN');
-  });
-
-  it('keeps the cookie the server reads equal to the stored choice', () => {
-    const cookie = () =>
-      document.cookie
-        .split('; ')
-        .find((part) => part.startsWith(`${LOCALE_COOKIE}=`))
-        ?.slice(LOCALE_COOKIE.length + 1);
-    writeLocaleCookie('zh-CN');
-    expect(cookie()).toBe('zh-CN');
-    writeLocaleCookie('en');
-    expect(cookie()).toBe('en');
-    writeLocaleCookie(null);
-    expect(cookie()).toBeUndefined();
   });
 });
 

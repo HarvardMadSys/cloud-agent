@@ -1562,13 +1562,6 @@
   }
 }
 
-@keyframes landing-fade {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
 /* While parts of the page glide to their new places (`lib/glide.ts`), one
    sliding in from below does not make the page longer. Sideways nothing is
    cut. */

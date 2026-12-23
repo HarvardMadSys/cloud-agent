@@ -245,7 +245,9 @@ describe('chart days', () => {
 
   it('label every day up to a bound, then a few spread evenly', () => {
     expect(tickIndexes(7)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(tickIndexes(8)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect(tickIndexes(30)).toEqual([0, 7, 15, 22, 29]);
+    expect(tickIndexes(91)).toEqual([0, 23, 45, 68, 90]);
     expect(tickIndexes(7, 4)).toEqual([0, 2, 4, 6]);
     expect(tickIndexes(30, 4)).toEqual([0, 10, 19, 29]);
   });

@@ -4,7 +4,6 @@ import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
 import { contrast, NON_TEXT, surfaces, themeColor, THEMES } from '@/styles/colorTestSupport';
 
 import {
-  cachedShare,
   change,
   changeReading,
   compactCount,
@@ -21,7 +20,6 @@ import {
   reportedTokens,
   share,
   shortDay,
-  tickIndexes,
 } from './dashboard';
 
 function aggregate(overrides: Partial<AdminUsageAggregate> = {}): AdminUsageAggregate {
@@ -166,22 +164,6 @@ describe('the previous window', () => {
   });
 });
 
-describe('cachedShare', () => {
-  it('is the share of input tokens read from the cache', () => {
-    expect(cachedShare(aggregate())).toBeCloseTo(30_000 / 40_086);
-  });
-
-  it('is not shown when either side is partly unreported or they disagree', () => {
-    const unreported = aggregate({
-      unknown_rows: { ...aggregate().unknown_rows!, cache_read: 1 },
-    });
-    expect(cachedShare(unreported)).toBeNull();
-    const larger = aggregate({ totals: { ...aggregate().totals!, cache_read: 50_000 } });
-    expect(cachedShare(larger)).toBeNull();
-    expect(cachedShare(aggregate({ totals: null }))).toBeNull();
-  });
-});
-
 describe('notFinal', () => {
   it('says nothing when every turn is counted', () => {
     expect(notFinal(aggregate())).toEqual({ clauses: [], detail: [] });
@@ -247,12 +229,6 @@ describe('days', () => {
         usage,
       }),
     ).toBe(false);
-  });
-
-  it('labels every day of a week and five days of a longer window', () => {
-    expect(tickIndexes(8)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-    expect(tickIndexes(31)).toEqual([0, 8, 15, 23, 30]);
-    expect(tickIndexes(91)).toEqual([0, 23, 45, 68, 90]);
   });
 });
 

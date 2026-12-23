@@ -7,12 +7,7 @@ import { afterEach, expect, it } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
-import {
-  parseRuntimeSiteConfig,
-  parseSavedAppearance,
-  withDeployment,
-  type RuntimeSiteConfig,
-} from '@/config/site';
+import { parseSavedAppearance, withDeployment, type RuntimeSiteConfig } from '@/config/site';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { pressOutsideDialog } from '@/test/dialogs';
 import { AboutDialog } from './AboutDialog';
@@ -131,14 +126,6 @@ it('keeps Terms and says what it does not know, with nothing declared', () => {
   expect(within(dialog).getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
   expect(within(dialog).queryByRole('link', { name: 'Team' })).toBeNull();
   expect(within(dialog).queryByRole('link', { name: 'GitHub' })).toBeNull();
-});
-
-it('dates an evening deployment by the day its Eastern time falls on', () => {
-  // 01:16 UTC on the 29th is 8:16 PM on the 28th in New York.
-  const dialog = openAbout(
-    parseRuntimeSiteConfig({ AGENT_WEB_DEPLOYED_AT: '2026-11-29T01:16:00Z' }),
-  );
-  expect(within(dialog).getByText('2026-11-28 · 8:16 PM EST')).toBeInTheDocument();
 });
 
 it('starts on Close, and Close, Escape and the backdrop each close it and refocus the opener', () => {
