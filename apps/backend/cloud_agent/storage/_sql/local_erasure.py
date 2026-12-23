@@ -25,7 +25,9 @@ by ``user_id``. Before it runs, a team the account owns alone is deleted as
 its owner would delete it; one other members still use stops the erasure
 (``team_transfer_required``) until an administrator hands it to one of them;
 invitations the account issued stop working; and a team environment it
-created stays with its team, recorded as the team owner's. What stays are ids
+created stays with its team, recorded as the team owner's. One of a deleted
+team nobody may use again: it is erased, and the bindings and defaults of others
+that still name it let go of it, the one write to another owner's rows. What stays are ids
 in team, audit and invitation columns that name a person without owning a row.
 They name an erased account, which nothing can resolve to a person again.
 """
@@ -36,6 +38,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from cloud_agent.domain.sandbox_group import DeletionState
+from cloud_agent.storage._sql.environment_snapshots import (
+    discard_environment_snapshots,
+    lock_team_environment_snapshots,
+)
 
 #: Tables erased by the account flow itself, not by this walk.
 _SKIP_PREFIX = "agent_local_"
@@ -269,7 +275,46 @@ async def settle_teams(conn: Any, account_id: str) -> dict[str, list[str]]:
         "RETURNING e.id",
         account_id,
     )
+    await _release_team_environments(conn, account_id)
     return {"deleted_teams": deleted, "handed_environments": sorted(r["id"] for r in handed)}
+
+
+async def _release_team_environments(conn: Any, account_id: str) -> None:
+    """Free the account's environments of deleted teams from the people who used them.
+
+    The environments of active teams are handed over by now. A binding keeps
+    its ``team_id``, on which every read that hands its values out refuses, and
+    loses the pinned version with the copies of its values taken since.
+    """
+    rows = await conn.fetch(
+        "SELECT id FROM agent_environments WHERE user_id = $1 AND team_id IS NOT NULL "
+        "ORDER BY id FOR UPDATE",
+        account_id,
+    )
+    released = [row["id"] for row in rows]
+    if not released:
+        return
+    # Maintenance finds an archived environment's snapshots by its row, which goes.
+    owners = await lock_team_environment_snapshots(conn, released)
+    await discard_environment_snapshots(
+        conn, owners, released, "The team environment's owner was erased"
+    )
+    await conn.execute(
+        "UPDATE agent_environment_bindings SET environment_version_id = NULL, "
+        "setup_fingerprint = NULL, runtime_variables = NULL, "
+        "runtime_secret_history = '[]'::jsonb "
+        "WHERE user_id <> $1 AND environment_version_id IN ("
+        "SELECT id FROM agent_environment_versions WHERE environment_id = ANY($2::text[]))",
+        account_id,
+        released,
+    )
+    await conn.execute(
+        "UPDATE agent_repository_environment_defaults "
+        "SET environment_id = NULL, revision = revision + 1 "
+        "WHERE user_id <> $1 AND environment_id = ANY($2::text[])",
+        account_id,
+        released,
+    )
 
 
 #: The account's sandboxes not yet deleted: a host may still hold each one.
