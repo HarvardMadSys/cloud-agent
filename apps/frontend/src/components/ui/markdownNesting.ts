@@ -1,0 +1,92 @@
+// Whether a Markdown text nests too deeply to be parsed and rendered. The parser and the renderer
+// take time that grows faster than the depth, and recurse once per level: 2,000 list markers on one
+// line, a 4 KB text, took seconds and then overflowed the stack.
+
+/** No document nests lists, emphasis or brackets this far. */
+const MAX_DEPTH = 50;
+/** Quotes cost far less, and a row of `>` is also a separator that output draws. */
+const MAX_QUOTES = 500;
+
+const LINE_END = /\r\n?|\n/;
+const CONTAINER_MARKER = /[ \t]*(?:>|([-+*]|\d{1,9}[.)])(?=[ \t]|$))/y;
+/** `- - -` draws a line across the page. */
+const THEMATIC_BREAK = /^[ \t>]*([-*])(?:[ \t]*\1)*[ \t]*$/;
+
+/**
+ * Lists and quotes. A list inside another starts on its line or, on a later line, at least as far
+ * in as its text, so the lists a line is in are those whose text starts no further in than its
+ * marker.
+ */
+function containersTooDeep(text: string): boolean {
+  // Where the text of each open list starts.
+  const lists: number[] = [];
+  // Four columns is a tab's most.
+  for (const line of text.replaceAll('\t', '    ').split(LINE_END)) {
+    let quotes = 0;
+    CONTAINER_MARKER.lastIndex = 0;
+    for (;;) {
+      const match = CONTAINER_MARKER.exec(line);
+      if (match === null) break;
+      const end = CONTAINER_MARKER.lastIndex;
+      const marker = match[1];
+      if (marker === undefined) {
+        quotes += 1;
+      } else {
+        while (lists.length > 0 && lists[lists.length - 1] > end - marker.length) lists.pop();
+        lists.push(end + 1);
+      }
+      if (lists.length > MAX_DEPTH || quotes > MAX_QUOTES) {
+        if (!THEMATIC_BREAK.test(line)) return true;
+        lists.length = 0;
+        break;
+      }
+    }
+  }
+  return false;
+}
+
+const INLINE_MARK = /\*+|_+|~+|[[\]]|\n[ \t]*(?=\n)/g;
+
+/**
+ * Emphasis, strikethrough, links and images. Only marks that find their other half nest, and none
+ * does across a blank line.
+ */
+function inlineTooDeep(text: string): boolean {
+  // The marks still open, and how deeply what each holds so far nests.
+  let open: { mark: string; depth: number }[] = [];
+  let unmatched = new Map<string, number>();
+  const count = (mark: string, by: number) => unmatched.set(mark, (unmatched.get(mark) ?? 0) + by);
+  for (const { 0: run, index } of text.matchAll(INLINE_MARK)) {
+    if (run[0] === '\n') {
+      open = [];
+      unmatched = new Map();
+      continue;
+    }
+    const mark = run === ']' ? '[' : run[0];
+    const bracket = mark === '[';
+    const closes = bracket ? run === ']' : /\S/.test(text[index - 1] ?? ' ');
+    const opens = bracket ? run === '[' : /\S/.test(text[index + run.length] ?? ' ');
+    if (closes && unmatched.get(mark)) {
+      let depth = 0;
+      for (let last = open.pop(); last !== undefined; last = open.pop()) {
+        count(last.mark, -1);
+        depth = Math.max(depth, last.depth);
+        if (last.mark === mark) break;
+      }
+      // `****text****` is one strong text inside another.
+      depth += Math.ceil(run.length / 2);
+      if (depth > MAX_DEPTH) return true;
+      const parent = open.at(-1);
+      if (parent) parent.depth = Math.max(parent.depth, depth);
+    } else if (opens) {
+      open.push({ mark, depth: 0 });
+      count(mark, 1);
+    }
+  }
+  return false;
+}
+
+/** Decided in one pass over the text, erring on the side of too deep only near the limits. */
+export function nestsTooDeep(text: string): boolean {
+  return containersTooDeep(text) || inlineTooDeep(text);
+}
