@@ -156,6 +156,21 @@ def rotation_kept_last_copy(result: dict[str, Any]) -> bool:
     return any(reason.get("code") == SOURCE_ENDED_COPY_KEPT for reason in reasons)
 
 
+def rotation_outlived_source(operation: dict[str, Any], source: dict[str, Any] | None) -> bool:
+    """Whether a move's old server is released and proven gone, so it can only be cancelled.
+
+    No worker claims it after that release, and a retry is refused. While the release is still
+    being carried out, the move waits like every other operation of that server.
+    """
+    return bool(
+        source
+        and operation.get("kind") == "rotate"
+        and operation.get("state") in {"pending", "waiting", "blocked", "unknown"}
+        and source.get("release_committed_at")
+        and source.get("observed_state") in {"terminated", "absent"}
+    )
+
+
 def discard_request_id(allocation_id: str) -> str:
     """The one release request of an abandoned replacement node."""
     return "discard:" + allocation_id

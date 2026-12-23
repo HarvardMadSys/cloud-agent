@@ -791,8 +791,9 @@ class ComputeResourceRepository(Protocol):
         restriction is removed. A rotation can be cancelled until the old node
         stops: its claim pause is lifted and its replacement node, if any, is
         queued for release. Once the old server has ended, a rotation can be
-        cancelled only after it stopped to say what its replacement holds.
-        A cancelled acquisition also queues a discard, to free what the
+        cancelled only after it stopped to say what its replacement holds. Once
+        that server is released as well, its replacement stays as a server of its
+        own. A cancelled acquisition also queues a discard, to free what the
         provider set aside for it.
         """
         ...

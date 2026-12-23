@@ -7,17 +7,24 @@ administrator, or started.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import pytest
+from pydantic import SecretStr
 from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all, successor_of
 
 from cloud_agent.application import compute_rotation
 from cloud_agent.domain.compute import public_operation
+from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
-from cloud_agent.ports.external.compute_provider import ProviderError
-from cloud_agent.schemas.compute import RotateComputeRequest
+from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
+from cloud_agent.schemas.compute import (
+    ExtendComputeRequest,
+    RetireComputeRequest,
+    RotateComputeRequest,
+)
+from cloud_agent.storage._sql.compute_admission import host_compute_admission
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -341,3 +348,121 @@ async def test_cleanup_ends_when_the_old_server_ended_first(move, monkeypatch):
     rotation = await move.settle()
     assert rotation["state"] == "succeeded", rotation
     assert move.alerts == [("compute_rotation_cleanup_failed", "ssh_connection_failed")]
+
+
+@pytest.mark.parametrize("handed_over", [False, True])
+async def test_a_move_whose_old_server_was_released_leaves_its_replacement_a_server(
+    move, monkeypatch, handed_over
+):
+    """An administrator released the old server while the move was blocked."""
+    r = move.r
+    issued = []
+
+    async def interrupted(*args, **kwargs):
+        issued.extend(hash_secret(arg.get_secret_value()) for arg in args if _is_token(arg))
+        raise RuntimeError("the worker met a defect")
+
+    if handed_over:
+        monkeypatch.setattr(r.nodes, "deploy", interrupted)
+    else:
+        await move.until(move.staged)
+        monkeypatch.setattr(r.nodes, "stop", interrupted)
+        monkeypatch.setattr(r.worker.reconciler.rotation, "_drained", interrupted)
+    rotation = await move.settle()
+    assert (rotation["state"], move.reason(rotation)) == ("blocked", "internal_error")
+    assert len(issued) == (1 if handed_over else 0)
+    candidate = await move.candidate()
+
+    async def retire(server: dict, request_id: str) -> None:
+        await r.commands.retire(
+            server["id"],
+            RetireComputeRequest(request_id=request_id, expected_revision=server["revision"]),
+            actor="admin",
+        )
+
+    # Committed, but not carried out: the move still waits for the release.
+    release = r.cloud.release
+
+    async def unreachable(ref, intent):
+        raise ProviderError("temporarily_unavailable", "Try again", retryable=True)
+
+    monkeypatch.setattr(r.cloud, "release", unreachable)
+    await retire(await r.repo.get_allocation(r.allocation_id), "release-source")
+
+    async def committed() -> bool:
+        source = await r.repo.get_allocation(r.allocation_id)
+        return source["release_committed_at"] is not None
+
+    await move.until(committed)
+    assert (await r.commands.operation_view(rotation))["allowed_actions"] == []
+    with pytest.raises(StorageConflict) as releasing:
+        await r.repo.cancel_operation(rotation["id"])
+    assert releasing.value.code is ConflictCode.RELEASE_COMMITTED
+
+    monkeypatch.setattr(r.cloud, "release", release)
+    await run_all(r, move.db)
+    assert (await r.repo.get_allocation(r.allocation_id))["observed_state"] == "terminated"
+    assert (await r.commands.operation_view(rotation))["allowed_actions"] == ["cancel"]
+    async with move.db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_operations SET state='running' WHERE id=$1", rotation["id"]
+        )
+        with pytest.raises(StorageConflict) as running:
+            await r.repo.cancel_operation(rotation["id"])
+        assert running.value.code is ConflictCode.OPERATION_IN_FLIGHT
+        await conn.execute(
+            "UPDATE agent_compute_operations SET state='blocked' WHERE id=$1", rotation["id"]
+        )
+
+    assert (await r.repo.cancel_operation(rotation["id"]))["state"] == "cancelled"
+
+    await run_all(r, move.db)
+    kept = await r.repo.get_allocation(candidate["id"])
+    assert (kept["observed_state"], kept["desired_state"]) == ("ready", "present")
+    assert kept["predecessor_id"] is None
+    assert await r.repo.list_operations(kinds=["discard"]) == []
+    async with move.db.acquire() as conn:
+        assert not await conn.fetch(
+            "SELECT 1 FROM agent_host_admission_holds WHERE purpose='rotation'"
+        )
+        if handed_over:
+            assert await host_compute_admission(conn, move.host) == (True, True)
+    for token in issued:
+        assert not await r.hosts.consume_enroll_token(token_hash=token, host=move.host)
+    assert [host["host"] for host in kept["hosts"]] == ([move.host] if handed_over else [])
+
+    # The old server's records go while the replacement lives, which is extended and released.
+    await move.remove_source()
+    assert await r.repo.get_allocation(r.allocation_id) is None
+    await extend_lease(r, move.db, candidate["id"], monkeypatch)
+    await retire(await r.repo.get_allocation(candidate["id"]), "release-replacement")
+    await run_all(r, move.db)
+    kept = await r.repo.get_allocation(candidate["id"])
+    assert kept["observed_state"] == "terminated"
+    await r.repo.remove_allocation(allocation_id=kept["id"], expected_revision=kept["revision"])
+    assert await r.repo.get_allocation(candidate["id"]) is None
+
+
+def _is_token(value) -> bool:
+    return isinstance(value, SecretStr)
+
+
+async def extend_lease(r, db, allocation_id: str, monkeypatch) -> None:
+    target = datetime.now(UTC) + timedelta(hours=40)
+
+    async def extend(ref, request):
+        observation = r.cloud.experiments[ref.external_id].model_copy(
+            update={"expires_at": request.target_expires_at, "observed_at": datetime.now(UTC)}
+        )
+        r.cloud.experiments[ref.external_id] = observation
+        return ProviderReceipt(outcome="confirmed", resource=ref, observation=observation)
+
+    monkeypatch.setattr(r.cloud, "extend", extend)
+    operation = await r.commands.extend(
+        allocation_id,
+        ExtendComputeRequest(request_id="extend", target_expires_at=target, reason="Keep it"),
+        actor="admin",
+    )
+    await run_all(r, db)
+    assert (await r.repo.get_operation(operation["id"]))["state"] == "succeeded"
+    assert (await r.repo.get_allocation(allocation_id))["expires_at"] == target

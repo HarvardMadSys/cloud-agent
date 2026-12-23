@@ -2670,6 +2670,14 @@ msgid ""
 "answers, or **Cancel** to release the replacement."
 msgstr "替换节点在开始复制之后失败，而源节点的 Host 已经静默 90 秒时，也会保留替换节点（`source_silent_copy_kept`）：服务商可能还没有报告源节点已结束。等 Host 恢复应答后用 **Retry**，或者用 **Cancel** 释放替换节点。"
 
+#: ../developer/operations-compute.md:968
+msgid ""
+"A move that is still open when its old server has been released cannot "
+"go on. Once that release is finished, **Cancel** ends the move and keeps"
+" the replacement as a server of its own, with the Host if it had already"
+" moved. Release it like any other server when you no longer need it."
+msgstr "旧服务器已经释放、而迁移仍未结束时，迁移无法继续。等这次释放完成后，**Cancel** 会结束迁移，并把替换节点保留为一台独立的服务器；如果 Host 已经迁过去，也一并保留。不再需要时，像释放其他服务器一样释放它。"
+
 #: ../developer/operations-compute.md:1048
 msgid "Acceptance before enabling production traffic"
 msgstr "对生产流量开放之前的验收"
