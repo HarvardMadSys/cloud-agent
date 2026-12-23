@@ -173,7 +173,6 @@ def binding_from_row(row: Mapping[str, Any]) -> ThreadBinding:
                 rules[str(name)] = ToolRule(
                     name=str(name),
                     policy=ToolPolicy(str(value.get("policy") or ToolPolicy.DENY)),
-                    fingerprint=str(value.get("fingerprint") or ""),
                 )
     return ThreadBinding(
         thread_id=str(row["thread_id"]),

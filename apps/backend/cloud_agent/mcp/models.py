@@ -76,7 +76,7 @@ class ToolPolicy(StrEnum):
     """What happens when an agent calls one tool on one connection."""
 
     DENY = "deny"
-    #: Stored before calls stopped waiting for approval; runs as ``allow``.
+    #: Stored by earlier versions; runs as ``allow``.
     CONFIRM = "confirm"
     ALLOW = "allow"
 
@@ -239,24 +239,6 @@ class Capability:
     #: Untrusted, so for display only.
     annotations: Mapping[str, Any] = field(default_factory=dict)
 
-    def fingerprint(self) -> str:
-        """A stable digest of what the server advertised."""
-        import hashlib
-        import json
-
-        payload = json.dumps(
-            {
-                "kind": self.kind.value,
-                "name": self.name,
-                "description": self.description,
-                "input_schema": self.input_schema,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-            default=str,
-        )
-        return hashlib.sha256(payload.encode()).hexdigest()
-
 
 @dataclass(frozen=True)
 class CapabilitySnapshot:
@@ -285,11 +267,10 @@ class CapabilitySnapshot:
 
 @dataclass(frozen=True)
 class ToolRule:
-    """The decision for one capability name, and the capability's digest when it was decided."""
+    """The decision for one capability name."""
 
     name: str
     policy: ToolPolicy
-    fingerprint: str = ""
 
 
 @dataclass(frozen=True)
