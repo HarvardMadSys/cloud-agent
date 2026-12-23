@@ -340,6 +340,79 @@ class TestConfigImport:
         assert draft.launch is not None
         assert draft.launch.env["API_KEY"] == "secret://API_KEY"
 
+    @pytest.mark.parametrize(
+        ("pasted", "kept", "unsent"),
+        [
+            (
+                {"X-Api-Key": "k", "X-Region": "eu", "authorization": "Bearer tok"},
+                "authorization",
+                "X-Api-Key, X-Region",
+            ),
+            ({"X-Trace": "${env:TRACE}", "X-Api-Key": "k"}, "X-Api-Key", "X-Trace"),
+            ({"X-Region": "eu", "X-Org": "${env:ORG}"}, "X-Org", "X-Region"),
+            ({"X-Region": "eu"}, None, "X-Region"),
+        ],
+        ids=["authorization", "secret-name", "reference", "no-credential"],
+    )
+    def test_one_header_is_kept_and_the_others_are_named(
+        self, pasted: dict[str, str], kept: str | None, unsent: str
+    ) -> None:
+        """A connection sends one header, so the preview shows that one and says so."""
+        entry = {"url": "https://x.example/mcp", "headers": pasted}
+        result = config_import.parse_import(json.dumps({"mcpServers": {"docs": entry}}))
+        shown = result.drafts[0].summary()
+        assert [secret["name"] for secret in shown["secrets"]] == ([kept] if kept else [])
+        assert set(shown["headers"]) <= {kept}
+        [warning] = [text for text in shown["warnings"] if "will not be sent" in text]
+        assert warning.endswith(f": {unsent}")
+        assert not any("TRACE" in text for text in shown["warnings"])
+
+    def test_a_reference_in_an_argument_is_filled_or_left_to_the_host(self) -> None:
+        """The host fills only ``${NAME}``, from the chat's environment."""
+        document = {
+            "inputs": [{"id": "log-level", "value": "debug"}],
+            "servers": {
+                "docs": {
+                    "command": "npx",
+                    "args": ["docs@1.2.3", "--log=${input:log-level}", "${env:ROOT}", "${HOME}"],
+                }
+            },
+        }
+        [draft] = config_import.parse_import(json.dumps(document)).drafts
+        assert draft.launch is not None
+        assert draft.launch.args == ("docs@1.2.3", "--log=debug", "${ROOT}", "${HOME}")
+        assert draft.warnings == ("ROOT is read from the chat's environment; set it there",)
+
+    @pytest.mark.parametrize(
+        ("entry", "reference"),
+        [
+            ({"command": "npx", "args": ["--org=${input:org}"]}, "${input:org}"),
+            ({"command": "npx", "args": ["--with=${input:api-token}"]}, "${input:api-token}"),
+            ({"command": "npx", "args": ["--with=${input:login}"]}, "${input:login}"),
+            ({"command": "${env:RUNNER}"}, "${env:RUNNER}"),
+            ({"url": "https://x.example/${env:TENANT}/mcp"}, "${env:TENANT}"),
+            ({"url": "https://x.example/mcp?k=${input:login}"}, "${input:login}"),
+        ],
+        ids=["no-value", "secret-name", "password", "command", "url", "url-secret"],
+    )
+    def test_a_reference_nothing_may_fill_rejects_its_entry(
+        self, entry: dict[str, object], reference: str
+    ) -> None:
+        """Kept as it is, it would reach the server literally; a secret would be stored readable."""
+        document = {
+            "inputs": [
+                {"id": "org"},
+                {"id": "api-token", "value": "s3cret-value"},
+                {"id": "login", "password": True, "value": "s3cret-value"},
+            ],
+            "servers": {"docs": entry},
+        }
+        result = config_import.parse_import(json.dumps(document))
+        assert result.drafts == ()
+        [(_, reason)] = result.rejected
+        assert reference in reason
+        assert "s3cret-value" not in reason
+
     @pytest.mark.parametrize("declared", ["sse"])
     def test_an_http_sse_entry_is_refused_with_streamable_http_named(self, declared: str) -> None:
         """Importing it would save a connection the platform never opens."""
