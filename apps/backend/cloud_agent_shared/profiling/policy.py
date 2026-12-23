@@ -6,7 +6,6 @@ import logging
 import os
 import threading
 from dataclasses import dataclass, replace
-from typing import Any
 
 from .models import ControlState, ProfilingRun
 from .runs import parse_run
@@ -16,9 +15,7 @@ from .schema import (
     MODE_ADMIN,
     MODE_DISABLED,
     MODE_ENVIRONMENT,
-    PRODUCER_INSTANCE_ID,
     PROFILING_MODES,
-    STOP_REASON_UNAVAILABLE,
 )
 
 logger = logging.getLogger("cloud_agent_shared.operation_profiling")
@@ -44,11 +41,7 @@ class RuntimePolicyStore:
         Publishing a "no run" of a lower version would be refused as a rollback.
         """
         with self._lock:
-            self._state = replace(
-                self._state or ControlState(mode=MODE_ADMIN),
-                run=None,
-                stop_reason=STOP_REASON_UNAVAILABLE,
-            )
+            self._state = replace(self._state or ControlState(mode=MODE_ADMIN), run=None)
 
     def clear(self) -> None:
         """Forget the configuration entirely."""
@@ -185,24 +178,3 @@ def _release_budget(run_id: str) -> None:
         budget = _BUDGETS.get(run_id)
         if budget is not None and budget.used > 0:
             budget.used -= 1
-
-
-def budget_state(run_id: str) -> dict[str, Any]:
-    """This process's allowance and usage for one run, for the Admin surface."""
-    with _BUDGET_LOCK:
-        budget = _BUDGETS.get(run_id)
-        if budget is None:
-            return {
-                "scope": "producer_instance",
-                "instance": PRODUCER_INSTANCE_ID,
-                "max_operations": None,
-                "used": 0,
-                "exhausted": False,
-            }
-        return {
-            "scope": "producer_instance",
-            "instance": PRODUCER_INSTANCE_ID,
-            "max_operations": budget.max_operations,
-            "used": budget.used,
-            "exhausted": budget.used >= budget.max_operations,
-        }

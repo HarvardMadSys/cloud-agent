@@ -169,13 +169,11 @@ class _TurnRelay:
     def __init__(
         self,
         *,
-        job: ClaimedJob,
         control: ControlPlane,
         heart: Heartbeater,
         interrupter: _Interrupter,
         timeout_s: float,
     ) -> None:
-        self._job = job
         self._control = control
         self._heart = heart
         self._interrupter = interrupter
@@ -365,7 +363,6 @@ def _stream_shared_agent_turn(
     if measurement is not None and on_frozen is not None:
         on_frozen(measurement)
     relay = _TurnRelay(
-        job=job,
         control=control,
         heart=heart,
         interrupter=_Interrupter(supervisor, job, lease_token),

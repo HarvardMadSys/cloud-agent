@@ -134,7 +134,6 @@ def resolve_run_window(
     since: datetime | None,
     until: datetime | None,
     cursor: CreationWindowCursor | None,
-    now: datetime | None = None,
 ) -> tuple[datetime, datetime]:
     """Keep a seven-day default stable on later pages; bound each query to a year."""
     if cursor is not None:
@@ -143,7 +142,7 @@ def resolve_run_window(
         ):
             raise ValueError("The pagination cursor belongs to a different time window.")
         since, until = cursor.since, cursor.until
-    until = until or now or datetime.now(UTC)
+    until = until or datetime.now(UTC)
     try:
         since = since or until - timedelta(days=7)
         if since.tzinfo is None or until.tzinfo is None:

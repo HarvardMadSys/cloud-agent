@@ -222,33 +222,6 @@ async def test_token_is_cached_but_not_past_its_life(config):
     assert calls["n"] == 2
 
 
-async def test_a_caller_can_ask_for_a_token_that_outlives_its_work(config):
-    """A token with twenty minutes left serves a quick caller, not a long publish."""
-    calls = {"n": 0}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/installation"):
-            return httpx.Response(200, json={"id": 1})
-        calls["n"] += 1
-        expires = time.gmtime(time.time() + (1200 if calls["n"] == 1 else 3600))
-        return httpx.Response(
-            201,
-            json={
-                "token": f"ghs_{calls['n']}",
-                "expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", expires),
-            },
-        )
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        credentials = GitHubAppCredentials(config, client=client)
-        assert await credentials.token_for("o/n") == "ghs_1"
-        assert await credentials.token_for("o/n") == "ghs_1"
-        assert await credentials.token_for("o/n", min_ttl_s=1800) == "ghs_2"
-        assert await credentials.token_for("o/n", min_ttl_s=1800) == "ghs_2"
-
-    assert calls["n"] == 2
-
-
 async def test_malformed_repo_is_rejected_before_any_request(config):
     """'owner/name' is required; anything else never reaches GitHub."""
     creds = GitHubAppCredentials(config)
@@ -412,6 +385,7 @@ async def test_a_narrowed_token_is_not_served_from_the_full_token_cache(config):
     assert (write, read) == ("ghs_rw", "ghs_ro")
     assert read_again == "ghs_ro"
     assert len(minted) == 2, "the second read should have come from cache"
+    assert [payload["repositories"] for payload in minted] == [["n"], ["n"]]
 
 
 _WRITE = {"contents": "write", "pull_requests": "write"}
@@ -427,26 +401,8 @@ def _minting(minted: list[str]):
     return httpx.MockTransport(respond)
 
 
-async def test_a_token_handed_to_a_holder_is_its_own(config):
-    """A sandbox's token is neither the publisher's nor another conversation's."""
-    minted: list[str] = []
-    async with httpx.AsyncClient(transport=_minting(minted)) as client:
-        credentials = GitHubAppCredentials(config, client=client)
-
-        async def token(holder: str | None = None) -> str:
-            return await credentials.token_for(
-                "o/n", permissions=_WRITE, repository_scoped=True, holder=holder
-            )
-
-        publisher, first, second = await token(), await token("athr_1"), await token("athr_2")
-        # Each stays cached for its own holder, so a follow-up keeps its token.
-        assert [await token(), await token("athr_1"), await token("athr_2")] == minted
-
-    assert minted == [publisher, first, second] == ["ghs_1", "ghs_2", "ghs_3"]
-
-
-async def test_holder_token_cache_is_bounded_lru(config, monkeypatch):
-    """Holder churn cannot retain a token for every conversation ever seen."""
+async def test_token_cache_is_bounded_lru(config, monkeypatch):
+    """Repository churn cannot retain a token for every repository ever seen."""
     import cloud_agent.source_control.github_app as github_app
 
     monkeypatch.setattr(github_app, "_INSTALLATION_TOKEN_CACHE_MAX", 2)
@@ -454,15 +410,15 @@ async def test_holder_token_cache_is_bounded_lru(config, monkeypatch):
     async with httpx.AsyncClient(transport=_minting(minted)) as client:
         credentials = GitHubAppCredentials(config, client=client)
 
-        async def token(holder: str) -> str:
-            return await credentials.token_for("o/n", holder=holder)
+        async def token(repo: str) -> str:
+            return await credentials.token_for(repo)
 
-        first, second = await token("athr_1"), await token("athr_2")
+        first, second = await token("o/first"), await token("o/second")
         first_key, second_key = list(credentials._tokens)
         second_cached = credentials._tokens[second_key]
         assert second_cached.token == second
-        assert await token("athr_1") == first
-        third = await token("athr_3")
+        assert await token("o/first") == first
+        third = await token("o/third")
 
     assert {cached.token for cached in credentials._tokens.values()} == {first, third}
     assert first_key in credentials._tokens and second_key not in credentials._tokens
@@ -470,7 +426,7 @@ async def test_holder_token_cache_is_bounded_lru(config, monkeypatch):
 
 
 async def test_cache_access_prunes_expired_token_strings(config, monkeypatch):
-    """A cache hit also releases expired slots that belong to other holders."""
+    """A cache hit also releases expired slots that belong to other repositories."""
     import cloud_agent.source_control.github_app as github_app
 
     now = [1_000_000.0]
@@ -478,13 +434,13 @@ async def test_cache_access_prunes_expired_token_strings(config, monkeypatch):
     minted: list[str] = []
     async with httpx.AsyncClient(transport=_minting(minted)) as client:
         credentials = GitHubAppCredentials(config, client=client)
-        await credentials.token_for("o/n", holder="expired")
-        live = await credentials.token_for("o/n", holder="live")
+        await credentials.token_for("o/expired")
+        live = await credentials.token_for("o/live")
         expired_key, _ = list(credentials._tokens)
         expired = credentials._tokens[expired_key]
         expired.expires_at = now[0] - 1
 
-        assert await credentials.token_for("o/n", holder="live") == live
+        assert await credentials.token_for("o/live") == live
 
     assert expired_key not in credentials._tokens
     assert expired.token == ""
@@ -492,7 +448,7 @@ async def test_cache_access_prunes_expired_token_strings(config, monkeypatch):
 
 
 async def test_failed_mint_still_prunes_expired_token_strings(config, monkeypatch):
-    """A GitHub outage cannot keep already expired holder secrets resident."""
+    """A GitHub outage cannot keep already expired tokens resident."""
     import cloud_agent.source_control.github_app as github_app
 
     now = [1_000_000.0]
@@ -508,13 +464,13 @@ async def test_failed_mint_still_prunes_expired_token_strings(config, monkeypatc
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         credentials = GitHubAppCredentials(config, client=client)
-        await credentials.token_for("o/n", holder="expired")
+        await credentials.token_for("o/expired")
         expired = next(iter(credentials._tokens.values()))
         expired.expires_at = now[0] - 1
         fail_mint[0] = True
 
         with pytest.raises(GitHubAppError):
-            await credentials.token_for("o/n", holder="new")
+            await credentials.token_for("o/new")
 
     assert not credentials._tokens
     assert expired.token == ""
@@ -525,15 +481,15 @@ async def test_retirement_and_close_release_cached_token_strings(config):
     minted: list[str] = []
     async with httpx.AsyncClient(transport=_minting(minted)) as client:
         retired = GitHubAppCredentials(config, client=client)
-        await retired.token_for("o/n", holder="athr_1")
+        await retired.token_for("o/first")
         retired_cached = next(iter(retired._tokens.values()))
         retired.retire()
         assert not retired._tokens and retired_cached.token == ""
-        assert await retired.token_for("o/n", holder="athr_2") == "ghs_2"
+        assert await retired.token_for("o/second") == "ghs_2"
         assert not retired._tokens
 
         closed = GitHubAppCredentials(config, client=client)
-        await closed.token_for("o/n", holder="athr_3")
+        await closed.token_for("o/third")
         closed_cached = next(iter(closed._tokens.values()))
         await closed.aclose()
         assert not closed._tokens and closed_cached.token == ""
@@ -547,7 +503,7 @@ async def test_cross_thread_retirement_clears_tokens_on_the_owning_loop(config, 
     cleaned = asyncio.Event()
     async with httpx.AsyncClient(transport=_minting(minted)) as client:
         credentials = GitHubAppCredentials(config, client=client)
-        await credentials.token_for("o/n", holder="athr_1")
+        await credentials.token_for("o/first")
         cached = next(iter(credentials._tokens.values()))
         original_clear = credentials._clear_tokens
 
@@ -731,9 +687,7 @@ async def test_skill_contents_reuse_configured_client_and_bound_symbolic_ref_rea
         assert all(request.url.host == "api.test" for request in requests)
         assert requests[0].url.params["ref"] == "feature/review"
         assert requests[0].headers["authorization"] == "Bearer scoped-token"
-        credentials.token_for.assert_awaited_with(
-            "owner/repo", permissions={"contents": "read"}, repository_scoped=True
-        )
+        credentials.token_for.assert_awaited_with("owner/repo", permissions={"contents": "read"})
 
 
 async def test_the_connected_account_is_the_token_s_own_user(config):
@@ -1422,9 +1376,7 @@ async def _check(config, respond, sha: str, branch: str | None) -> str:
         try:
             return await credentials.require_commit_on_branch("o/n", sha, branch=branch)
         finally:
-            credentials.token_for.assert_awaited_with(
-                "o/n", permissions={"contents": "read"}, repository_scoped=True
-            )
+            credentials.token_for.assert_awaited_with("o/n", permissions={"contents": "read"})
 
 
 async def test_a_branch_tip_needs_no_comparison(config):

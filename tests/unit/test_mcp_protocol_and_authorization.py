@@ -152,9 +152,9 @@ class _FakeTransport:
             raise jsonrpc.JsonRpcError(jsonrpc.METHOD_NOT_FOUND, f"no {method}")
         return reply
 
-    async def notify(self, method: str, params: dict | None = None) -> None:
+    async def notify(self, method: str) -> None:
         """Record a notification."""
-        self.calls.append((method, params))
+        self.calls.append((method, None))
 
 
 class TestProtocol:
@@ -493,7 +493,7 @@ class TestHostRendering:
                     }
                 return {"resultType": "complete", "content": [{"type": "text", "text": "done"}]}
 
-            async def notify(self, method: str, params: dict | None = None) -> None:
+            async def notify(self, method: str) -> None:
                 return None
 
         transport = _Transport()

@@ -129,13 +129,10 @@ class PostgresProfilingControlRepository(ProfilingControl):
                 run_id=str(run["run_id"]),
                 actor_id=actor_id,
             )
-            state = await conn.fetchrow(_CONTROL_SQL, deployment)
             return ControlCommandResult(
                 kind=CONTROL_OUTCOME_APPLIED,
                 revision=revision,
                 run_id=str(run["run_id"]),
-                expires_at=run["expires_at"],
-                state=dict(state),
             )
 
     @override
@@ -169,7 +166,6 @@ class PostgresProfilingControlRepository(ProfilingControl):
                     kind=CONTROL_OUTCOME_REPLAYED,
                     revision=int(control["revision"]),
                     run_id=None,
-                    state=dict(control),
                 )
             if str(control["current_run_id"]) != run_id:
                 # A page left open on the previous experiment must not stop its replacement.
@@ -221,13 +217,11 @@ class PostgresProfilingControlRepository(ProfilingControl):
                 run_id=run_id,
                 actor_id=actor_id,
             )
-            state = await conn.fetchrow(_CONTROL_SQL, deployment)
             return ControlCommandResult(
                 kind=CONTROL_OUTCOME_APPLIED,
                 revision=revision,
                 run_id=run_id,
                 reason=reason,
-                state=dict(state),
             )
 
     @override

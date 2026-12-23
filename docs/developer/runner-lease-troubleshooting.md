@@ -12,7 +12,7 @@ prove that its native session can safely continue.
 | Heartbeat interval | 30 seconds | Renews that authority on a separate thread. |
 | Heartbeat HTTP timeout | 10 seconds | Limits each renewal request. |
 | Retry delay after heartbeat failure | 5 seconds | Retries while the current lease remains valid. |
-| Agent execution timeout | 3,600 seconds | Limits the turn itself. |
+| Agent execution timeout | 7,200 seconds | Limits the turn itself. |
 | Ordinary control RPC timeout | 30 seconds | Default for other control requests. |
 
 Renewal does not depend on model output, tool activity or progress events, so a

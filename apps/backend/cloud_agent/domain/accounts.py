@@ -64,7 +64,6 @@ class AccountVersionConflict(Exception):
 
     def __init__(self, current_version: int) -> None:
         super().__init__(f"account is at version {current_version}")
-        self.current_version = current_version
 
 
 class AccountTransitionRefused(Exception):

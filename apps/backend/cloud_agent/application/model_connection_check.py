@@ -305,8 +305,8 @@ class _Pace:
     A rate limit any check meets slows them all, so the others do not each run into it.
     """
 
-    def __init__(self, models_at_once: int = VERIFY_CONCURRENCY) -> None:
-        self.models_at_once = models_at_once
+    def __init__(self) -> None:
+        self.models_at_once = VERIFY_CONCURRENCY
         self._running = 0
         self._turn = asyncio.Condition()
         #: When the save may send again, on ``_now``'s clock; past is now.
@@ -724,8 +724,6 @@ async def verify_model(
     base_url: str,
     api_key: str,
     model: str,
-    resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
-    transport: httpx.AsyncBaseTransport | None = None,
     pace: _Pace | None = None,
 ) -> dict[str, Any]:
     """Which native APIs ``model`` streams a tool round trip on, as stored per model."""
@@ -737,8 +735,6 @@ async def verify_model(
                 api_key=api_key,
                 protocol=protocol,
                 model=model,
-                resolve=resolve,
-                transport=transport,
                 pace=pace,
             )
             for protocol in PROTOCOLS

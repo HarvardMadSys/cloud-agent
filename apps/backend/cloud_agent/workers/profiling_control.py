@@ -114,12 +114,7 @@ class ProfilingPolicyWorker:
                 },
             )
             return policy_store().publish(
-                ControlState(
-                    mode=MODE_ADMIN,
-                    config_version=revision,
-                    run=None,
-                    stop_reason="descriptor_unusable",
-                )
+                ControlState(mode=MODE_ADMIN, config_version=revision, run=None)
             )
         return policy_store().publish(
             ControlState(mode=MODE_ADMIN, config_version=revision, run=parsed)

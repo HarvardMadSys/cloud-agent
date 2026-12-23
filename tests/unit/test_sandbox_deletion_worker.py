@@ -109,11 +109,7 @@ def setup(monkeypatch, *, state="pending"):
         prepare_upload=AsyncMock(
             return_value=ArchiveUpload("https://s3.invalid/signed-capability", KEY, {})
         ),
-        verify_archive=AsyncMock(
-            side_effect=event(
-                "verify", ArchiveReceipt(URI, "test-archive-bucket", KEY, SHA256, 1024, "version")
-            )
-        ),
+        verify_archive=AsyncMock(side_effect=event("verify", ArchiveReceipt(URI, "version"))),
     )
     store = SimpleNamespace(
         sandbox=port,

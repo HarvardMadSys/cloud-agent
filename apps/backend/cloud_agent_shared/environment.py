@@ -382,25 +382,3 @@ def parse_env(text: str, *, ordinary_names: list[str] | None = None) -> list[Env
         raise EnvironmentInputError("An environment accepts at most 100 variables")
     validate_effective(result)
     return result
-
-
-def environment_limits() -> dict[str, int | str | list[str]]:
-    """Expose the same limits and reserved vocabulary used by execution."""
-    return {
-        "secret_min_chars": MIN_SECRET_CHARS,
-        "variables": MAX_VARIABLES,
-        "effective_variables": MAX_EFFECTIVE_VARIABLES,
-        "value_bytes": MAX_VALUE_BYTES,
-        "total_bytes": MAX_ENVIRONMENT_BYTES,
-        "script_chars": MAX_SCRIPT_CHARS,
-        "import_bytes": MAX_IMPORT_BYTES,
-        "actions": 20,
-        "setup_timeout_seconds": 900,
-        "start_timeout_seconds": 120,
-        "verify_timeout_seconds": 300,
-        "test_timeout_seconds": 1800,
-        "reserved_names": sorted(RESERVED_NAMES | DOCKER_CLIENT_ENV),
-        "reserved_prefixes": list(RESERVED_PREFIXES),
-        "inference_names": sorted(INFERENCE_NAMES),
-        "proxy_names": sorted(PROXY_ENV),
-    }

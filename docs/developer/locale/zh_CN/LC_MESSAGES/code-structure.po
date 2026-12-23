@@ -353,12 +353,178 @@ msgid "`providers/`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "External provider implementations"
-msgstr "外部服务商的具体实现"
+msgid "External provider implementations, compute adapters in `compute/`"
+msgstr "外部服务商的具体实现，计算资源适配器在 `compute/` 中"
 
 #: ../developer/code-structure.md
 msgid "A provider's integration behavior changes"
 msgstr "某个服务商的对接方式要变"
+
+#: ../developer/code-structure.md:93
+msgid ""
+"The other packages each own one feature or concern, which the flows and "
+"routes call:"
+msgstr "其余每个包各负责一项功能或一个关注点，供业务流程和路由调用："
+
+#: ../developer/code-structure.md
+msgid "Package"
+msgstr "包"
+
+#: ../developer/code-structure.md
+msgid "`accounts/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Sign-up, sign-in, sessions, the waiting list, admission and account mail"
+msgstr "注册、登录、会话、等候名单、准入和账号邮件"
+
+#: ../developer/code-structure.md
+msgid "`attachments/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "A task's uploaded files: their bounds, paths and prompt"
+msgstr "任务的上传文件：大小和数量限制、路径，以及写进提示词的内容"
+
+#: ../developer/code-structure.md
+msgid "`context/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "A conversation's context: its profile, timing, events, insights and views"
+msgstr "对话的上下文：概况、耗时、事件、洞察和视图"
+
+#: ../developer/code-structure.md
+msgid "`crypto/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Domain-separated encryption for stored credentials"
+msgstr "已保存凭据的加密，每类凭据使用各自的域"
+
+#: ../developer/code-structure.md
+msgid "`deployment/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Deployment commands and setup: keys, readiness, the host drain fence, "
+"pgAdmin, alerts and site content"
+msgstr "部署命令和部署配置：密钥、就绪检查、主机排空栅栏、pgAdmin、告警和站点内容"
+
+#: ../developer/code-structure.md
+msgid "`environments/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Owner environments: their domain failures and repository facts"
+msgstr "所有者的环境：相关的领域错误和仓库信息"
+
+#: ../developer/code-structure.md
+msgid "`file_activity/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "A conversation's recorded file operations, grouped per file"
+msgstr "对话中记录下来的文件操作，按文件分组"
+
+#: ../developer/code-structure.md
+msgid "`insights/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Work insights for the home page, from the owner's own requests"
+msgstr "首页的工作洞察，来自所有者自己的请求"
+
+#: ../developer/code-structure.md
+msgid "`measurement/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The operation measurements: taking in hosts' reports, finding each one's root operation, and storing them with the control plane's own"
+msgstr "操作测量数据：控制平面接收上报、确定根操作、持久化，并写入自己的测量"
+
+#: ../developer/code-structure.md
+msgid "`memory/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Durable memories, the memory tools, and memories made from an agent's own"
+" notes"
+msgstr "持久记忆、记忆工具，以及由 agent 自己的笔记生成的记忆"
+
+#: ../developer/code-structure.md
+msgid "`profile/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "An owner's display name, picture, avatar and model preference"
+msgstr "所有者的显示名称、照片、头像和模型偏好"
+
+#: ../developer/code-structure.md
+msgid "`profiling/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Which deployment's operation-profiling settings this process controls"
+msgstr "确定本进程控制哪个部署的操作性能剖析开关"
+
+#: ../developer/code-structure.md
+msgid "`sandbox_archive/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Sandbox deletion archives in S3, the encrypted access key, and signing "
+"hosts' archive requests"
+msgstr "S3 中的沙箱删除归档、加密保存的访问密钥，以及为主机的归档请求签名"
+
+#: ../developer/code-structure.md
+msgid "`sandbox_manager/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "The client for hosts' Sandbox Managers, its routing and its pools"
+msgstr "访问各主机 Sandbox Manager 的客户端，以及它的路由和连接池"
+
+#: ../developer/code-structure.md
+msgid "`skills/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "User-owned, versioned instructions for conversations"
+msgstr "用户自己的、带版本的对话指令"
+
+#: ../developer/code-structure.md
+msgid "`source_control/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"GitHub App and user credentials, repository access, and the GitHub "
+"relay's policy"
+msgstr "GitHub App 凭据和用户凭据、仓库访问权限，以及 GitHub 中继的策略"
+
+#: ../developer/code-structure.md
+msgid "`usage/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "What agents reported about their model calls, and its sums"
+msgstr "agent 上报的模型调用用量及其汇总"
+
+#: ../developer/code-structure.md:116
+msgid ""
+"The modules at the top level are `app.py`, `settings.py` and "
+"`setting_definition.py` (the saved admin settings and their rules), "
+"`tokens.py` (the capability tokens this control plane signs), "
+"`task_titles.py` and `logging_utils.py`."
+msgstr ""
+"顶层模块有 `app.py`、`settings.py` 和 "
+"`setting_definition.py`（保存的管理设置及其规则）、`tokens.py`（本控制平面签发的能力令牌）、`task_titles.py`"
+" 和 `logging_utils.py`。"
 
 #: ../developer/code-structure.md:92
 msgid "Storage and errors follow four rules:"
@@ -450,12 +616,60 @@ msgid "Event streams, measurements, files, terminals, and Git views"
 msgstr "事件流、测量数据、文件、终端和 Git 视图"
 
 #: ../developer/code-structure.md
-msgid "`workers`, `hosts`, `admin_hosts`"
+msgid "`workers`, `hosts`, `admin_hosts`, `capacity_protocol`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Worker requests, enrollment, heartbeats, and admin host controls"
-msgstr "worker 请求、主机注册、心跳和管理员的主机控制"
+msgid ""
+"Worker requests, enrollment, heartbeats, admin host controls, and the "
+"capacity a host reports"
+msgstr "worker 请求、主机注册、心跳、管理员的主机控制，以及主机上报的容量"
+
+#: ../developer/code-structure.md
+msgid "`accounts`, `user_profile`, `model_preferences`, `notification_state`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Accounts, the waiting list and their administration; an owner's display "
+"profile, last-used model, and notification cursors"
+msgstr "账号、等候名单及其管理；所有者的显示资料、上次使用的模型和通知游标"
+
+#: ../developer/code-structure.md
+msgid ""
+"`admin_overview`, `admin_security_checks`, `admin_observability`, "
+"`admin_conversations`, `admin_database`, `admin_tokens`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The admin Overview and its security checklist, stored observations, "
+"conversation metadata, the database browser, and named admin tokens"
+msgstr "管理员 Overview 页面及其安全检查清单、保存的观测数据、对话元数据、数据库浏览器和具名管理员令牌"
+
+#: ../developer/code-structure.md
+msgid "`admin_sandboxes`, `admin_sandbox_inventory`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Admin sandbox inventory and controls, and the inventory's synchronization"
+msgstr "管理员的沙箱清单和控制操作，以及清单的同步"
+
+#: ../developer/code-structure.md
+msgid "`compute`, `operator_models`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Servers and provider accounts, and the models a deployment provides"
+msgstr "服务器和服务商账号，以及部署提供的模型"
+
+#: ../developer/code-structure.md
+msgid "`prompt_rewrite`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Draft rewriting"
+msgstr "草稿改写"
 
 #: ../developer/code-structure.md
 msgid "`archive_settings`, `archive_requests`, `audit`, `config`"
@@ -520,10 +734,6 @@ msgid ""
 "The host package groups its modules by concern. Paths below are relative "
 "to `cloud_agent_host/`."
 msgstr "主机包按关注点组织模块。下文路径都相对于 `cloud_agent_host/`。"
-
-#: ../developer/code-structure.md
-msgid "Package"
-msgstr "包"
 
 #: ../developer/code-structure.md
 msgid "`service/`"
@@ -615,19 +825,161 @@ msgid ""
 "layer"
 msgstr "启动 facet、Agent CLI 适配器，以及 Sandbox Manager 的 HTTP 层"
 
-#: ../developer/code-structure.md:151
+#: ../developer/code-structure.md:185
 msgid ""
 "The top level keeps the process entry points (`runner.py`, "
 "`sandbox_manager.py`, `archive_relay.py`, `candidate_check.py`, and the "
 "`host_capacity` and `storage_attestation` commands that deployment runs "
 "inside a runner) and the modules several packages share, such as "
 "`claimed_job.py`, `control_plane_client.py`, `drivers.py`, "
-"`resident_transport.py` and `session_lifecycle.py`."
+"`resident_transport.py` and `session_lifecycle.py`:"
 msgstr ""
 "顶层保留进程入口（`runner.py`、`sandbox_manager.py`、`archive_relay.py`、`candidate_check.py`，以及部署在"
 " runner 里运行的 `host_capacity` 和 `storage_attestation` 命令），以及多个包共用的模块，例如 "
 "`claimed_job.py`、`control_plane_client.py`、`drivers.py`、`resident_transport.py`"
-" 和 `session_lifecycle.py`。"
+" 和 `session_lifecycle.py`："
+
+#: ../developer/code-structure.md
+msgid "Top-level modules"
+msgstr "顶层模块"
+
+#: ../developer/code-structure.md
+msgid "Own"
+msgstr "负责的内容"
+
+#: ../developer/code-structure.md
+msgid ""
+"`drivers`, `driver_errors`, `harness_event`, `line_guard`, "
+"`native_process_input`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The Driver, Session and Turn contract, its errors and stream items, and a"
+" CLI's stdin"
+msgstr "Driver、Session 和 Turn 契约，它的错误和流条目，以及 CLI 的 stdin"
+
+#: ../developer/code-structure.md
+msgid ""
+"`resident_transport`, `resident_launch_config`, `resident_probe`, "
+"`session_lifecycle`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Live CLI processes in retained containers, and how each is launched and "
+"reused"
+msgstr "保留容器中常驻的 CLI 进程，以及每个进程如何启动和复用"
+
+#: ../developer/code-structure.md
+msgid ""
+"`claimed_job`, `control_plane_client`, `event_sender`, "
+"`question_change_signals`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "A turn's claim, its worker HTTP calls and its event uploads"
+msgstr "轮次的认领、它的 worker HTTP 调用和事件上传"
+
+#: ../developer/code-structure.md
+msgid ""
+"`sandbox_manager_client`, `sandbox_manager_profiling_policy`, "
+"`operation_call`, `measurement_delivery`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The runner's client for the Sandbox Manager, the manager's copy of the "
+"profiling policy, and call measurements and their delivery"
+msgstr "runner 访问 Sandbox Manager 的客户端、Sandbox Manager 持有的性能剖析策略副本，以及调用测量数据及其投递"
+
+#: ../developer/code-structure.md
+msgid ""
+"`runtime_downloads`, `runtime_images`, `runtime_probe`, "
+"`runtime_probe_model`, `runtime_qualification`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Agent CLI versions downloaded on demand and their checks, and the Kata "
+"proof"
+msgstr "按需下载的 Agent CLI 版本及其检查，以及 Kata 证明"
+
+#: ../developer/code-structure.md
+msgid "`model_passthrough`, `protocol_translator`, `request_prefixes`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The loopback services beside a member's CLI: the request meter and the "
+"protocol translator"
+msgstr "与成员的 CLI 一起运行的回环服务：请求计量器和协议转换器"
+
+#: ../developer/code-structure.md
+msgid ""
+"`subscription_sign_in`, `kept_logins`, `github_relay_env`, "
+"`github_relay_trust`, `ssh_access`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"A member's vendor sign-in, its way to the GitHub relay, and its SSH "
+"servers"
+msgstr "成员的厂商登录、它访问 GitHub 中继的方式，以及它的 SSH 服务器"
+
+#: ../developer/code-structure.md
+msgid ""
+"`environment_preparation`, `environment_process`, `environment_tests`, "
+"`setup`, `action_receipts`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Repository environments: preparation, script processes, tests, the setup "
+"script and manual commands"
+msgstr "仓库环境：准备、脚本进程、测试、安装脚本和手动命令"
+
+#: ../developer/code-structure.md
+msgid ""
+"`retained_workspace`, `workspace_git`, `workspace_download`, "
+"`upload_import`, `terminal_session`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Workspace files, Git views, downloads, attachments and terminals"
+msgstr "工作区文件、Git 视图、下载、附件和终端"
+
+#: ../developer/code-structure.md
+msgid ""
+"`sandbox_browser`, `sandbox_mcp`, `native_memories`, "
+"`platform_instructions`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"The sandbox's browser and MCP servers, the notes a CLI keeps, and what "
+"the platform tells an agent"
+msgstr "沙箱的浏览器和 MCP 服务器、CLI 自己保存的笔记，以及平台告诉 agent 的内容"
+
+#: ../developer/code-structure.md
+msgid "`sandbox_incidents`, `sandbox_incident_routes`, `storage_admission`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Sandbox incidents, and refusing new sandboxes when storage is short"
+msgstr "沙箱异常事件，以及存储空间不足时拒绝新沙箱"
+
+#: ../developer/code-structure.md
+msgid ""
+"`stream_deltas`, `stream_redaction`, `bounded_output`, `guest_json`, "
+"`atomic_file`, `logging_utils`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Merging and masking streamed text, bounded reads of what a sandbox "
+"writes, durable files and logging"
+msgstr "流式文本的合并与脱敏、对沙箱写出内容的有界读取、持久文件和日志"
 
 #: ../developer/code-structure.md:158
 msgid ""
@@ -774,9 +1126,11 @@ msgstr ""
 msgid "Agent CLI adapters"
 msgstr "Agent CLI 适配器"
 
-#: ../developer/code-structure.md:223
-msgid "The adapters live in `cloud_agent_host/runtimes/`, one package per CLI:"
-msgstr "适配器位于 `cloud_agent_host/runtimes/`，每个 CLI 一个包："
+#: ../developer/code-structure.md:272
+msgid ""
+"The adapters live in `cloud_agent_host/runtimes/`, one package per CLI or"
+" shared protocol:"
+msgstr "适配器位于 `cloud_agent_host/runtimes/`，每个 CLI 或共用协议一个包："
 
 #: ../developer/code-structure.md
 msgid "Module"
@@ -872,6 +1226,19 @@ msgstr ""
 " 的 MCP 运行时（`kilo_mcp`），以及成员主目录、启动步骤和服务器锁（`member`）"
 
 #: ../developer/code-structure.md
+msgid "`acp/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Grok Build, Muse Code and Antigravity, over the Agent Client Protocol: "
+"their launch (`adapter`), live session (`session`), and launch steps "
+"(`member`)"
+msgstr ""
+"Grok Build、Muse Code 和 Antigravity，通过 Agent Client Protocol "
+"接入：它们的启动方式（`adapter`）、常驻会话（`session`），以及启动步骤（`member`）"
+
+#: ../developer/code-structure.md
 msgid "`registry.py`"
 msgstr ""
 
@@ -921,6 +1288,126 @@ msgstr ""
 "`cloud_agent_shared/runtime_catalog.py`，控制平面无需加载主机适配器就能对外声明它们。版本固定值在 "
 "`cloud_agent_shared/shared_protocol.py` 和镜像文件中。"
 
+#: ../developer/code-structure.md:305
+msgid "Shared contracts"
+msgstr "共用的契约"
+
+#: ../developer/code-structure.md:307
+msgid "`cloud_agent_shared/` holds what both images must agree on:"
+msgstr "`cloud_agent_shared/` 存放两个镜像必须一致的内容："
+
+#: ../developer/code-structure.md
+msgid "`shared_protocol`, `runtime_catalog`, `runtime_downloads`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Protocol versions and pins, the runtimes and what each supports, and CLIs"
+" downloaded on demand"
+msgstr "协议版本和固定版本、各运行时及其支持的功能，以及按需下载的 CLI"
+
+#: ../developer/code-structure.md
+msgid "`egress`, `ssh_access`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "The sandbox network's rules, and the SSH servers a group may reach"
+msgstr "沙箱网络的规则，以及沙箱组可以访问的 SSH 服务器"
+
+#: ../developer/code-structure.md
+msgid "`host_settings`, `host_capacity`, `sandbox_manager_wire`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Host settings and capacity, and a group's identity as the Sandbox "
+"Manager's callers send it"
+msgstr "主机设置和容量，以及 Sandbox Manager 的调用方发送的沙箱组身份"
+
+#: ../developer/code-structure.md
+msgid "`environment`, `environment_snapshots`, `plugins`, `sandbox_mcp`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"User environments and their snapshots, plugin selections, and MCP servers"
+" run in the sandbox"
+msgstr "用户环境及其快照、插件选择，以及在沙箱中运行的 MCP 服务器"
+
+#: ../developer/code-structure.md
+msgid "`model_connections`, `subscriptions`, `subscription_models`, `kept_logins`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Model connections, and an owner's own subscription: its vendors, models "
+"and kept sign-in"
+msgstr "模型连接，以及所有者自己的订阅：厂商、模型和保留的登录"
+
+#: ../developer/code-structure.md
+msgid "`protocol_compat/`, `request_prefix`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Responses and Anthropic Messages clients on a Chat Completions upstream, "
+"and the size a model request sends ahead of the conversation"
+msgstr ""
+"让 Responses 和 Anthropic Messages 客户端使用 Chat Completions "
+"上游，以及模型请求在对话内容之前所带内容的大小"
+
+#: ../developer/code-structure.md
+msgid ""
+"`sandbox_archive_keys`, `sandbox_archive_settings`, `s3_bucket_name`, "
+"`sandbox_restore`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Archive object keys and policy, bucket names, and moving a stopped group "
+"to another host"
+msgstr "归档的对象键和策略、存储桶名称，以及把已停止的沙箱组迁移到另一台主机"
+
+#: ../developer/code-structure.md
+msgid ""
+"`sandbox_incidents`, `sandbox_resources`, `turn_resources`, "
+"`operation_profiling`, `profiling/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "Incidents, resource readings and operation profiling"
+msgstr "异常事件、资源读数和操作性能剖析"
+
+#: ../developer/code-structure.md
+msgid ""
+"`event_payloads`, `secret_redaction`, `storable_text`, `storable_fields`, `text_tokens`, "
+"`native_memories`, `workspace_browser`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Bounded event previews, masking, storable text, token estimates, a CLI's "
+"own notes, and safe workspace paths"
+msgstr "有界的事件预览、脱敏、可存储的文本、token 估算、CLI 自己的笔记，以及安全的工作区路径"
+
+#: ../developer/code-structure.md
+msgid "`git/`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid ""
+"Branch names, the source-archive builders, and a temporary workspace's "
+"first commit"
+msgstr "分支名、源码归档的构建器，以及临时工作区的首次提交"
+
+#: ../developer/code-structure.md
+msgid "`errors`, `logging_utils`"
+msgstr ""
+
+#: ../developer/code-structure.md
+msgid "The error both sides raise, and the log formats"
+msgstr "两边都会抛出的错误，以及日志格式"
+
 #: ../developer/code-structure.md:254
 msgid "Shared operation profiling"
 msgstr "共用的操作性能剖析"
@@ -943,18 +1430,20 @@ msgstr ""
 msgid "Follow a browser action"
 msgstr "跟着一次浏览器操作走"
 
-#: ../developer/code-structure.md:264
+#: ../developer/code-structure.md:333
 msgid ""
 "Next.js routes live under `apps/frontend/src/app/`. Shared feature UI is "
 "under `components/features/` (`agents` for tasks and conversations, "
-"`settings`, `teams`, `profile` and `auth`), reusable presentation "
-"components under `components/`, and browser utilities and API clients "
-"under `lib/`. Server-only integrations belong in the existing server "
-"modules; a browser component must not pull server credentials into its "
-"import graph."
+"`settings`, `teams`, `profile`, `auth`, `admin` for the admin navigation,"
+" `landing` for the public home page, and `team` for the page about the "
+"people behind a deployment), reusable presentation components under "
+"`components/`, and browser utilities and API clients under `lib/`. "
+"Server-only integrations belong in the existing server modules; a browser"
+" component must not pull server credentials into its import graph."
 msgstr ""
 "Next.js 路由位于 `apps/frontend/src/app/`。共享的功能 UI 在 `components/features/` "
-"下（`agents` 负责任务和对话，另有 `settings`、`teams`、`profile` 和 `auth`），可复用的展示组件在 "
+"下（`agents` 负责任务和对话，`admin` 负责管理后台导航，`landing` 负责公开首页，`team` "
+"负责介绍部署背后人员的页面，另有 `settings`、`teams`、`profile` 和 `auth`），可复用的展示组件在 "
 "`components/` 下，浏览器工具和 API 客户端在 `lib/` "
 "下。仅服务端的集成放在现有的服务端模块里；浏览器组件不得把服务端凭据拉进自己的导入图。"
 
@@ -1197,4 +1686,3 @@ msgid ""
 "gates, and update the guide that owns any changed ownership, command or "
 "behavior."
 msgstr "测试可观察的行为及其跨越的边界，运行检查，并更新负责相关归属、命令或行为的指南。"
-

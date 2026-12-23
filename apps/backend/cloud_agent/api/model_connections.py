@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cloud_agent.api._owner_auth import require_agent_owner
-from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_json_response
+from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_422
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import error_detail, typed_error
 from cloud_agent.application.kept_models import kept_model_offers
@@ -97,13 +97,12 @@ class _ConnectionRoute(SensitiveRoute):
             }
             for error in errors[:10]
         ]
-        return encodable_json_response(
+        return encodable_422(
             error_detail(
                 "invalid_model_connection",
                 (fields[0]["message"] if fields else "Check the connection fields."),
                 fields=fields,
             ),
-            status_code=422,
         )
 
 

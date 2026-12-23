@@ -25,12 +25,10 @@ from tests.support.fake_storage import (
     FakeStorage,
 )
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
-    _TEST_MODELS,
     _api_key_secret,
     _build_app,
     _claim_body,
     _create_job,
-    _FakeOwners,
     _next_turn,
     _send,
     client,
@@ -350,26 +348,6 @@ async def test_a_follow_up_runs_when_an_account_connection_was_disconnected(
     follow_up = await _next_turn(client, store, job_id, {"prompt": "again"})
 
     assert follow_up["state"] == "queued"
-
-
-async def test_the_integrations_page_sees_every_connection_and_its_reason(
-    client: AsyncClient, store: FakeStorage
-):
-    """One request for one page, and an unusable connection is reported not hidden."""
-    working = store.connect_mcp(user_id=_OWNER, label="GitHub")
-    store.connect_mcp(user_id=_OTHER, label="Someone else's", template="sentry")
-    broken = store.connect_mcp(user_id=_OWNER, label="Broken", template="wiki")
-
-    response = await client.get("/v1/agent/integrations")
-
-    assert response.status_code == 200
-    rows = {entry["name"]: entry for entry in response.json()["mcp"]}
-    assert set(rows) == {"GitHub", "Broken"}
-    assert rows["GitHub"]["connected"] is True
-    assert rows["GitHub"]["configured"] is True
-    assert rows["GitHub"]["error"] is None
-    assert rows["Broken"]["connected"] is True
-    del working, broken
 
 
 async def test_the_claim_hands_the_runner_the_job_s_bindings(

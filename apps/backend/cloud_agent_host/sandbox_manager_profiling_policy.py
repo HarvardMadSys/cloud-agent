@@ -57,14 +57,7 @@ def apply_received_policy(payload: dict[str, Any]) -> dict[str, Any]:
             run = _parse_policy_run(descriptor) if isinstance(descriptor, dict) else None
             if run is None:
                 raise HTTPException(status_code=422, detail="the run descriptor is unusable")
-        policy_store().publish(
-            ControlState(
-                mode=mode,
-                config_version=revision,
-                run=run,
-                stop_reason="stopped" if mode == MODE_ADMIN and run is None else "",
-            )
-        )
+        policy_store().publish(ControlState(mode=mode, config_version=revision, run=run))
         _APPLIED.update(
             revision=revision,
             run_id=run.run_id if run is not None else None,

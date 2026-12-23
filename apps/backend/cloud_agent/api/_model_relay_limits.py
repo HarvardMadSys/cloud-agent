@@ -72,12 +72,11 @@ class ReadLane:
     def __init__(
         self,
         *,
-        deadline_s: float = READ_DEADLINE_S,
         reader: Callable[[bytes], ModelRequest] = read_model_request,
     ) -> None:
         """Start nothing until a body needs it; ``reader``, a module's own function, decodes."""
         self._executor: ProcessPoolExecutor | None = None
-        self._deadline_s = deadline_s
+        self._deadline_s = READ_DEADLINE_S
         self._reader = reader
         # Made on the loop that first reads: a lock waited on is bound to it.
         self._turn: asyncio.Lock | None = None

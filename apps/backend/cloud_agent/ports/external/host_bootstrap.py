@@ -157,7 +157,6 @@ class PreflightResult(ComputeValue):
     """Machine identity and supported-platform checks before installation."""
 
     ready: bool
-    machine_identity: str
     operating_system: str
     architecture: str
     checks: dict[str, bool]

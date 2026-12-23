@@ -4777,11 +4777,6 @@
             "title": "Disabled Model Connections",
             "type": "integer"
           },
-          "environment_limits": {
-            "additionalProperties": true,
-            "title": "Environment Limits",
-            "type": "object"
-          },
           "github_connected": {
             "default": false,
             "title": "Github Connected",
@@ -18290,80 +18285,6 @@
         "title": "McpBindingSummary",
         "type": "object"
       },
-      "McpIntegrationResponse": {
-        "description": "One catalogue MCP server, without credential or address, and the user's connection to it.",
-        "properties": {
-          "account_label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Label"
-          },
-          "capabilities": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Capabilities",
-            "type": "array"
-          },
-          "configured": {
-            "default": false,
-            "title": "Configured",
-            "type": "boolean"
-          },
-          "connect_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Connect Url"
-          },
-          "connected": {
-            "default": false,
-            "title": "Connected",
-            "type": "boolean"
-          },
-          "description": {
-            "default": "",
-            "title": "Description",
-            "type": "string"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "label"
-        ],
-        "title": "McpIntegrationResponse",
-        "type": "object"
-      },
       "MeasuredPrefix": {
         "additionalProperties": false,
         "description": "What the request's attempt sent ahead of the conversation, as its meter measured it.",
@@ -24682,13 +24603,6 @@
       "SourceControlIntegrationsResponse": {
         "description": "Everything the Integrations page shows the current user.",
         "properties": {
-          "mcp": {
-            "items": {
-              "$ref": "#/components/schemas/McpIntegrationResponse"
-            },
-            "title": "Mcp",
-            "type": "array"
-          },
           "providers": {
             "items": {
               "$ref": "#/components/schemas/SourceControlProviderResponse"
@@ -41111,7 +41025,7 @@
     },
     "/v1/agent/integrations": {
       "get": {
-        "description": "Return configured and connected state for source control and MCP.",
+        "description": "Return configured and connected state for source control.",
         "operationId": "list_source_control_integrations_v1_agent_integrations_get",
         "parameters": [
           {

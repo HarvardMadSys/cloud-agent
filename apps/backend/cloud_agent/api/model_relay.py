@@ -191,9 +191,9 @@ def close_limits() -> None:
     _LIMITS.close()
 
 
-async def close_pending(timeout: float = 10.0) -> None:
+async def close_pending() -> None:
     """Before the process stops: try each charge not written yet once more."""
-    await _PENDING.close(timeout)
+    await _PENDING.close(10.0)
 
 
 def get_relay_client(request: Request) -> httpx.AsyncClient | None:

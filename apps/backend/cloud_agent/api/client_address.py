@@ -79,14 +79,12 @@ class EdgePeers:
 
     def __init__(
         self,
-        name: str = EDGE_SERVICE,
         *,
         resolve: Callable[[str], frozenset[str]] = _resolve,
         refresh_s: float = EDGE_REFRESH_S,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        """Watch ``name``; ``resolve`` answers it, at most every ``refresh_s`` seconds."""
-        self._name = name
+        """Resolve the edge's name with ``resolve``, at most every ``refresh_s`` seconds."""
         self._resolve = resolve
         self._refresh_s = refresh_s
         self._clock = clock
@@ -112,7 +110,7 @@ class EdgePeers:
     def refresh(self) -> None:
         """Resolve the name now: what lookups match against until the next refresh."""
         try:
-            found = self._resolve(self._name)
+            found = self._resolve(EDGE_SERVICE)
         except OSError:
             # No edge on this network, or no resolver: nothing is the edge.
             found = frozenset()

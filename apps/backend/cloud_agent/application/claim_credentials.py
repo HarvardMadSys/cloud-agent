@@ -37,9 +37,7 @@ async def mint_clone_token(
     if app_credentials is None or repo is None:
         return None
     try:
-        return await app_credentials.token_for(
-            repo, permissions=_CLONE_SCOPE, repository_scoped=True
-        )
+        return await app_credentials.token_for(repo, permissions=_CLONE_SCOPE)
     except AppNotInstalled:
         logger.info(
             "agent_job_clone_token_unavailable",

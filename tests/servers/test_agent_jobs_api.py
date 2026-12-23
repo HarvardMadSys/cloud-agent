@@ -19,18 +19,15 @@ from tests.support.fake_storage import (
     FakeStorage,
 )
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
-    _TEST_MODELS,
     _api_key_secret,
     _attach_shared_workspace,
     _browser_session,
     _build_app,
     _claim_body,
     _create_job,
-    _create_job_raw,
     _EndlessTerminalStream,
     _events,
     _FakeOwners,
-    _FiniteTerminalStream,
     _next_turn,
     _send,
     _terminal_session_descriptor,
@@ -1787,7 +1784,6 @@ async def test_the_claim_carries_a_read_only_clone_credential(store: FakeStorage
         {
             "repo": claim.json()["repo"],
             "permissions": {"contents": "read"},
-            "repository_scoped": True,
         }
     ]
     # git and gh in the sandbox hold the residency's relay placeholder instead.
