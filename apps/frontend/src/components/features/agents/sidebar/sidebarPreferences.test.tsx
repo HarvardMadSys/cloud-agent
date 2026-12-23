@@ -75,6 +75,22 @@ describe('personal sidebar preferences', () => {
     act(() => result.current[1]((old) => ({ ...old, group: 'flat' })));
     expect(result.current[0].group).toBe('flat');
   });
+  it.each([sidebarPreferencesKey('alice'), null])(
+    'keeps what another tab saved, told of a change to %s',
+    (key) => {
+      const { result } = renderHook(() => useSidebarPreferences('alice'));
+      localStorage.setItem(
+        sidebarPreferencesKey('alice'),
+        JSON.stringify({ ...DEFAULT_PREFERENCES, addedProjects: ['owner/new'] }),
+      );
+      act(() => void window.dispatchEvent(new StorageEvent('storage', { key })));
+      act(() => result.current[1]((old) => ({ ...old, group: 'flat' })));
+      expect(readSidebarPreferences('alice')).toMatchObject({
+        addedProjects: ['owner/new'],
+        group: 'flat',
+      });
+    },
+  );
   it('preserves remembered positions as new tasks appear', () => {
     expect(manualOrder(['new', 'b', 'a'], ['a', 'b'], (id) => id)).toEqual(['a', 'b', 'new']);
   });
