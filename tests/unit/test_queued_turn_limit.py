@@ -11,10 +11,10 @@ from cloud_agent.storage._sql.queued_turns import queued_turn_limit_reached, req
 from cloud_agent.storage.repositories.pending_messages import _require_room_for_next_turn
 
 
-def test_the_setting_is_off_by_default():
+def test_the_setting_allows_twenty_by_default_and_zero_for_no_limit():
     setting = SETTINGS_BY_KEY[MAX_QUEUED_TURNS_SETTING]
 
-    assert setting.default == 0
+    assert setting.default == 20
     assert setting.minimum == 0
     assert setting.kind == "integer"
     assert (setting.category, setting.label) == ("Operations", "Queued turns per user")

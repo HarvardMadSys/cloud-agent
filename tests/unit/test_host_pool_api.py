@@ -1254,7 +1254,7 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
             "host": "runner-a",
             "host_credential_hash": hash_secret(credential),
             "expected_deployment_sha": "deployment-under-test",
-            "max_running_turns_per_user": 0,
+            "max_running_turns_per_user": 4,
             "running_turn_exceptions": True,
             "claim_attestation": {
                 "sandbox_runtime": "io.containerd.kata.v2",
