@@ -129,9 +129,8 @@ _PUSH_HEAD_DEADLINE_S = 60.0
 #: spend the owner's rate limit twice per request.
 _TOKEN_ACCEPTED_S = 60.0
 _TOKEN_ACCEPTED_MAX = 1024
-#: What reading the owner's token raises when GitHub's token endpoint fails for a moment, or when
-#: this deployment's key cannot read the stored one.
-_RENEWAL_FAILURES = (GitHubAppError, SourceControlError, httpx.RequestError)
+#: What a renewal of the owner's token raises when GitHub's token endpoint fails for a moment.
+_RENEWAL_FAILURES = (GitHubAppError, httpx.RequestError)
 #: When each token was last accepted, by its digest and the monotonic clock.
 _token_accepted: dict[str, float] = {}
 
@@ -562,6 +561,24 @@ async def _owner_token(
         )
     except (UserTokenUnavailable, *_RENEWAL_FAILURES):
         return _try_again(host, "The owner's GitHub token is being renewed. Try again.")
+    except SourceControlError:
+        # It does not pass by itself. Connecting again stores a token under the present key.
+        logger.error(
+            "agent_github_relay_token_unreadable",
+            extra={
+                "event": "agent_github_relay_token_unreadable",
+                "thread_id": caller["thread_id"],
+                "job_id": caller["job_id"],
+            },
+            exc_info=True,
+        )
+        return _refusal(
+            host,
+            403,
+            "This deployment cannot read the stored GitHub connection of this chat's owner. The "
+            f"owner must disconnect GitHub in {application_name()} and connect it again. If that "
+            "does not help, an administrator must check the deployment's encryption key.",
+        )
     if token is None:
         return _refusal(
             host,

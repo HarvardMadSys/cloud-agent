@@ -28,6 +28,10 @@ RETRY_DELAYS = (1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0)
 _TRY_S = 30.0
 #: How long the agent's answer waits for the record, which an owner's page then shows at once.
 _ANSWER_WAIT_S = 2.0
+#: How long a stopping process gives the last try of every waiting record, and then the ones it
+#: cancels. The service's `stop_grace_period` in deploy/control-plane/docker-compose.yml covers both.
+LAST_TRY_S = 5.0
+CANCEL_WAIT_S = 1.0
 
 _RECORDED = "agent_github_relay_pull_request_recorded"
 _RETRY = "agent_github_relay_pull_request_retry"
@@ -80,7 +84,7 @@ class PullRequestRecords:
         task.add_done_callback(self._tasks.discard)
         await asyncio.wait({task}, timeout=self._answer_wait_s)
 
-    async def close(self, timeout: float = 5.0) -> None:
+    async def close(self, timeout: float = LAST_TRY_S) -> None:
         """Before the process stops: try every waiting record once more now."""
         waiting = set(self._tasks)
         if not waiting:
@@ -91,7 +95,7 @@ class PullRequestRecords:
             for task in left:
                 task.cancel()
             if left:
-                await asyncio.wait(left, timeout=1.0)
+                await asyncio.wait(left, timeout=CANCEL_WAIT_S)
         finally:
             self._stopping.clear()
 

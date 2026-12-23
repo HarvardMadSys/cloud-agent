@@ -26,6 +26,7 @@ from cloud_agent.api._github_relay_records import PullRequestRecords
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.source_control import github_user_token
 from cloud_agent.source_control.github_app import GitHubAppError
+from cloud_agent.source_control.source_control import SourceControlCipher
 from cloud_agent.tokens import mint_residency_github_token
 from cloud_agent_shared.shared_protocol import RESIDENCY_GITHUB_CREDENTIAL_PREFIX
 
@@ -151,6 +152,7 @@ def _app(
     limits: RelayLimits | None,
     records: PullRequestRecords | None = None,
     renewal_failure: Exception | None = None,
+    cipher: Any = None,
 ) -> FastAPI:
     async def refresh_user_token(_refresh_token: str, *, timeout_s: float) -> None:
         assert renewal_failure is not None
@@ -160,7 +162,7 @@ def _app(
     app.include_router(github_relay.router)
     app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_agent_app_credentials] = lambda: SimpleNamespace(
-        cipher=SimpleNamespace(decrypt=lambda ciphertext: _OWNER_TOKEN),
+        cipher=cipher or SimpleNamespace(decrypt=lambda ciphertext: _OWNER_TOKEN),
         request_timeout_s=30.0,
         refresh_user_token=refresh_user_token,
     )
@@ -184,10 +186,11 @@ async def _send(
     limits: RelayLimits | None = None,
     records: PullRequestRecords | None = None,
     renewal_failure: Exception | None = None,
+    cipher: Any = None,
     **kwargs: Any,
 ) -> httpx.Response:
     client_for_github = upstream if upstream is not None else _upstream(github)
-    app = _app(store, client_for_github, limits, records, renewal_failure)
+    app = _app(store, client_for_github, limits, records, renewal_failure, cipher)
     headers = dict(kwargs.pop("headers", {}))
     if auth is not None:
         headers["Authorization"] = auth
@@ -611,6 +614,35 @@ async def test_an_ended_token_that_cannot_be_renewed_now_is_refused_for_now(
     assert int(response.headers["retry-after"]) > 0
     assert "Try again" in response.text
     assert github.requests == [] and store.cleared == []
+
+
+@pytest.mark.parametrize("expires_in", [timedelta(hours=1), -timedelta(hours=1)])
+async def test_a_stored_token_this_deployment_cannot_read_is_not_said_to_be_renewed(
+    caplog, expires_in
+):
+    """As after the key was replaced: only a new connection ends it, so no retry is offered."""
+    github, store = _GitHub(), _Store(expires_in=expires_in)
+    with caplog.at_level(logging.INFO, logger="cloud_agent.github_relay"):
+        answers = [
+            await _send(
+                store,
+                github,
+                "GET",
+                "https://api.github.com/repos/owner/repo",
+                auth=f"token {_placeholder()}",
+                cipher=SourceControlCipher("the key that replaced the token's own"),
+            )
+            for _ in range(2)
+        ]
+    for answer in answers:
+        assert answer.status_code == 403
+        assert "retry-after" not in answer.headers
+        assert "must disconnect GitHub in Cloud Agent and connect it again" in answer.text
+    assert github.requests == [] and store.cleared == []
+    logged = _logged(caplog.records, "agent_github_relay_token_unreadable")
+    assert [(record.levelno, record.thread_id) for record in logged] == [
+        (logging.ERROR, "athr_1")
+    ] * 2
 
 
 async def test_creating_a_tag_through_the_api_is_refused():
