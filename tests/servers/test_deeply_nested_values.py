@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
+    _claim_body,
     _create_job,
     client,
     store,
@@ -83,7 +84,7 @@ async def test_a_stored_task_with_deeper_metadata_is_listed_and_claimed(
     assert shown["metadata"]["origin"] == "script"
     assert FLATTENING_NOTICE.strip() in str(shown["metadata"]["value"])
 
-    claimed = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
+    claimed = await client.post("/v1/agent/worker/claim", json=_claim_body())
     assert claimed.status_code == 200, claimed.text
     assert claimed.json()["job_id"] == job_id
     assert claimed.json()["metadata"]["origin"] == "script"
