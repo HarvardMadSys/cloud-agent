@@ -9,7 +9,6 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from cloud_agent.domain.compute import move_out_window_seconds, provisioned_storage_path
-from cloud_agent.domain.sandbox_group import DeletionState
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
@@ -17,6 +16,7 @@ from cloud_agent.schemas.compute import RenewalPolicy
 from cloud_agent.storage._sql import environment_runs
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
+from cloud_agent.storage._sql.hosts import RETAINED_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase, _json, _row
 
@@ -854,8 +854,8 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.AUTOSCALING_MEMBER_NOT_IDLE)
             host_names = [host["host"] for host in hosts]
             if await conn.fetchval(
-                "SELECT 1 FROM agent_sandboxes "
-                f"WHERE host=ANY($1::text[]) AND deletion_state<>{DeletionState.DELETED.sql} LIMIT 1",
+                "SELECT 1 FROM agent_sandboxes g "
+                f"WHERE g.host=ANY($1::text[]) AND {RETAINED_GROUP_SQL} LIMIT 1",
                 host_names,
             ):
                 raise StorageConflict(ConflictCode.AUTOSCALING_MEMBER_NOT_IDLE)
