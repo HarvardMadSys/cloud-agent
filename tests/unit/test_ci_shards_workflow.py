@@ -1,6 +1,6 @@
 """Sharded CI jobs still run every test exactly once per commit.
 
-Every event splits the slow tiers over two hosted VMs, except a pull request
+Every event splits the slow tiers over two runners, except a pull request
 whose default tier is only the few test files that read docs/ or the web app.
 The split itself is `scripts/ci_shard.py`'s and is tested there. What is pinned here is the wiring around it: each shard
 asks for the tier that its pytest then runs, the steps that must run once per
