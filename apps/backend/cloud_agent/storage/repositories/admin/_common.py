@@ -15,12 +15,20 @@ if TYPE_CHECKING:
 
 @asynccontextmanager
 async def read_view(pool: asyncpg.Pool) -> AsyncIterator[asyncpg.Connection]:
-    """One read-only, repeatable-read view whose statements run five seconds at most."""
+    """One read-only, repeatable-read view whose statements run five seconds at most.
+
+    Its statements bind every filter an administrator may set as ``$n IS NULL OR column = $n``.
+    The plan PostgreSQL caches for any values estimates one row for that, and reads a whole
+    window to sort it; planned for the values bound, the same statement follows an index and
+    stops at its limit.
+    """
     async with (
         pool.acquire() as conn,
         conn.transaction(isolation="repeatable_read", readonly=True),
     ):
-        await conn.execute("SET LOCAL statement_timeout = '5s'")
+        await conn.execute(
+            "SET LOCAL statement_timeout = '5s'; SET LOCAL plan_cache_mode = 'force_custom_plan'"
+        )
         yield conn
 
 

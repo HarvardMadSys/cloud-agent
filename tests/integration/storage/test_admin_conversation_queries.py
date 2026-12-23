@@ -15,6 +15,7 @@ from cloud_agent.schemas.admin_conversations import (
     turns_scope,
 )
 from cloud_agent.schemas.admin_observability import RunFilters
+from cloud_agent.storage.repositories.admin._common import read_view
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -64,6 +65,19 @@ async def details(store, thread_id, filters=RunFilters(), cursor=None, limit=50)
     return await store.admin_conversations.detail(
         thread_id, filters=filters, since=START, until=END, cursor=cursor, limit=limit
     )
+
+
+async def test_a_read_view_plans_for_the_values_bound_and_leaves_nothing_behind(ledger_db):
+    async with ledger_db.acquire() as conn:
+        before = await conn.fetchval("SHOW plan_cache_mode")
+        assert before != "force_custom_plan"
+    async with read_view(ledger_db) as conn:
+        assert await conn.fetchval("SHOW plan_cache_mode") == "force_custom_plan"
+        assert await conn.fetchval("SHOW statement_timeout") == "5s"
+        assert await conn.fetchval("SHOW transaction_read_only") == "on"
+    async with ledger_db.acquire() as conn:
+        assert await conn.fetchval("SHOW plan_cache_mode") == before
+        assert await conn.fetchval("SHOW statement_timeout") == "0"
 
 
 async def test_multiple_turns_form_one_conversation_with_global_state_and_safe_title(
