@@ -9,6 +9,7 @@ with argv untouched, never through a shell. The config holds a credential, so it
 goes to the member's activation tmpfs, never the workspace.
 """
 
+import contextlib
 import json
 import os
 import sys
@@ -92,6 +93,27 @@ def mcp_servers() -> dict[str, object]:
         for alias, url in endpoints.items()
     }
 
+
+def skip_install_audit() -> None:
+    """Turn npm's audit off for what OpenCode installs into its own config directories.
+
+    ``serve`` installs ``@opencode-ai/plugin`` into each of them inside its own process.
+    The audit after it tests every published version of that package (about 12,000)
+    against the advisories on its dependencies, which holds the server's one thread for
+    minutes (#1910), and nothing reads the result. A file and not ``npm_config_audit``,
+    which the agent's own ``npm`` commands would inherit.
+    """
+    config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    config_dir = os.path.join(config_home, "opencode")
+    os.makedirs(config_dir, exist_ok=True)
+    for directory in (config_dir, os.path.expanduser("~/.opencode")):
+        # The second is the user's, and OpenCode reads it only if it exists. A file
+        # already there is kept, and one that cannot be written never stops the launch.
+        with contextlib.suppress(OSError):
+            with open(os.path.join(directory, ".npmrc"), "x", encoding="utf-8") as handle:
+                handle.write("audit=false\n")
+
+
 def main() -> None:
     """Write OpenCode's provider config from the environment and exec it."""
     try:
@@ -163,6 +185,7 @@ def main() -> None:
             "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",
         }
     )
+    skip_install_audit()
     os.execvp("opencode", ["opencode", *sys.argv[1:]])
 
 

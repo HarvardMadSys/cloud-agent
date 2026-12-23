@@ -1207,6 +1207,56 @@ def test_the_wrapper_writes_config_sets_offline_flags_and_execs(
     assert config["mcp"] == {}
 
 
+def _run_opencode_wrapper(tmp_path, **extra):
+    """Run OpenCode's wrapper with private XDG roots, returning its config directory and environment."""
+    config_home = tmp_path / "state" / "opencode" / "config"
+    result, seen = _run_mcp_wrapper(
+        tmp_path,
+        _OPENCODE_WRAPPER,
+        "OPENCODE",
+        "OPENCODE_GATEWAY_MODEL",
+        ["serve"],
+        XDG_CONFIG_HOME=str(config_home),
+        **extra,
+    )
+    assert result.returncode == 0, result.stderr
+    return config_home / "opencode", seen["env"]
+
+
+def test_opencode_installs_its_plugin_package_without_npms_audit(tmp_path):
+    """OpenCode's server stopped answering for minutes while npm audited that install (#1910)."""
+    config_dir, env = _run_opencode_wrapper(tmp_path)
+
+    assert (config_dir / ".npmrc").read_text() == "audit=false\n"
+    # The CLI installs only where there is no `node_modules` or its lock is out of date.
+    assert [path.name for path in config_dir.iterdir()] == [".npmrc"]
+    # An `npm install` the agent runs still audits, and no other directory is made or changed.
+    assert not [name for name in env if name.lower().startswith("npm_config_")]
+    assert not list((tmp_path / "home-OPENCODE").iterdir())
+
+
+def test_opencode_skips_the_audit_in_the_users_own_config_directory_too(tmp_path):
+    own = tmp_path / "home-OPENCODE" / ".opencode"
+    own.mkdir(parents=True)
+
+    _run_opencode_wrapper(tmp_path)
+
+    assert (own / ".npmrc").read_text() == "audit=false\n"
+
+
+def test_opencode_starts_where_it_cannot_set_the_audit(tmp_path):
+    config_dir = tmp_path / "state" / "opencode" / "config" / "opencode"
+    config_dir.mkdir(parents=True)
+    (config_dir / ".npmrc").write_text("registry=https://npm.example.com/\n")
+    # `~/.opencode` need not be a directory.
+    (tmp_path / "home-OPENCODE").mkdir()
+    (tmp_path / "home-OPENCODE" / ".opencode").write_text("")
+
+    _run_opencode_wrapper(tmp_path)
+
+    assert (config_dir / ".npmrc").read_text() == "registry=https://npm.example.com/\n"
+
+
 @pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
 def test_the_wrapper_declares_the_relay_and_references_the_token(
     tmp_path, name, wrapper, prefix, model_var, config_var
