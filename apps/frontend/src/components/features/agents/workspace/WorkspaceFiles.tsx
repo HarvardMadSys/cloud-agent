@@ -19,6 +19,7 @@ import { useSettledCount } from './useSettledCount';
 import { useWorkspaceChanges } from './useWorkspaceChanges';
 import { ErrorText, StatusLine } from '@/components/ui/ErrorText';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { BackIcon } from '@/components/ui/icons';
 
 /** Below this the tree and the file take turns instead of sharing the width. */
 const TWO_PANE_MIN_WIDTH = 560;
@@ -250,15 +251,7 @@ export function WorkspaceFiles({
             aria-label={t('workspaceFiles.backToList')}
             className="ui-button ui-button-ghost shrink-0 px-2 text-xs"
           >
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-4 w-4">
-              <path
-                d="m14 6-6 6 6 6"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <BackIcon />
             {t('workspaceFiles.back')}
           </button>
         ) : empty ? null : (
@@ -316,7 +309,7 @@ export function WorkspaceFiles({
           maxLength={4096}
           spellCheck={false}
           autoComplete="off"
-          className="min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 py-1.5 font-mono text-xs text-foreground placeholder:text-muted focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus"
+          className="ui-input min-w-0 flex-1 font-mono text-xs"
         />
         <button
           type="submit"

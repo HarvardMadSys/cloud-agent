@@ -16,6 +16,8 @@ from cloud_agent.ports.external.compute_provider import (
     ProviderReceipt,
 )
 from cloud_agent.ports.external.host_bootstrap import BootstrapResult
+from cloud_agent.providers.compute.chameleon import ChameleonProvider
+from cloud_agent.providers.compute.cloudlab import CloudLabProvider
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
 SECOND_NODE = NodeObservation(
@@ -47,6 +49,9 @@ VERIFY = ["readiness", "get_host"]
 # Saving an observation also refreshes both holds, in the shared step; not listed again here.
 HOLDS = {"set_admission_hold", "set_move_out_hold"}
 WAIT = ["finish waiting waiting_for_resource 30"]
+
+# Each provider adds its own diagnostics to a refusal of what it read.
+PROVIDERS = {"cloudlab": CloudLabProvider, "chameleon": ChameleonProvider}
 
 
 def _effects(h) -> list[str]:
@@ -212,6 +217,7 @@ async def test_a_server_of_two_nodes_is_kept_for_review_and_never_deployed(
 ):
     h = harness(monkeypatch, identified=True)
     h.allocation["provider_id"] = provider_id
+    h.provider.observation_diagnostics = PROVIDERS[provider_id].observation_diagnostics
     two = observed().model_copy(update={"nodes": (NODE, SECOND_NODE)})
     h.provider.inspect.side_effect = [observed(), two] if second_read else [two]
     effects = await _run(h)
@@ -231,6 +237,7 @@ async def test_a_server_of_two_nodes_is_kept_for_review_and_never_deployed(
 async def test_a_server_that_fails_at_the_second_read_is_released(monkeypatch, provider_id):
     h = harness(monkeypatch, identified=True)
     h.allocation["provider_id"] = provider_id
+    h.provider.observation_diagnostics = PROVIDERS[provider_id].observation_diagnostics
     h.provider.inspect.side_effect = [observed(), observed(state="failed")]
     effects = await _run(h)
     assert effects[: len(CONFIRM) + 5] == [
@@ -314,6 +321,7 @@ async def test_a_host_that_did_not_start_or_pass_its_checks_blocks_at_that_step(
 ):
     h = harness(monkeypatch, identified=True)
     h.allocation["provider_id"] = provider_id
+    h.provider.observation_diagnostics = PROVIDERS[provider_id].observation_diagnostics
     failing = h.bootstrap.deploy if step == "deploying" else h.bootstrap.readiness
     failing.return_value = NOT_READY
     done = DEPLOY[:-1] if step == "deploying" else [*DEPLOY, "readiness"]

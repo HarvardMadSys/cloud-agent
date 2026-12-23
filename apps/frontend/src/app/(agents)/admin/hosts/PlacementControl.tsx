@@ -3,6 +3,7 @@
 // Where new sandboxes go: automatic, or one server the admin picks. Existing
 // sandboxes stay where they are.
 
+import { FIELD_LABEL } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
@@ -38,7 +39,7 @@ export default function PlacementControl({
 }: PlacementControlProps) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-      <label htmlFor="server-placement" className="text-sm text-foreground">
+      <label htmlFor="server-placement" className={FIELD_LABEL}>
         New sandbox location
       </label>
       <Select

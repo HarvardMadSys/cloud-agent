@@ -529,8 +529,12 @@
       background-color var(--ui-duration-fast) var(--ui-ease);
   }
 
-  .ui-input:hover:not(:disabled):not(:focus-visible) {
+  .ui-input:hover:not(:disabled, :focus-visible, [aria-invalid='true']) {
     border-color: rgb(var(--ui-border-strong) / 0.75);
+  }
+
+  textarea.ui-input {
+    @apply block resize-y py-1.5;
   }
 
   /* Disabled until Edit, a settings card's fields show their values at full contrast. */
@@ -547,6 +551,11 @@
       var(--ui-shadow-xs);
   }
 
+  /* After the focus rule, so the border stays in the error colour inside the focus ring. */
+  .ui-input[aria-invalid='true'] {
+    border-color: rgb(var(--ui-status-error));
+  }
+
   .account-form .ui-input {
     min-height: 44px;
     border-radius: 10px;
@@ -558,7 +567,7 @@
       box-shadow var(--ui-duration-fast) var(--ui-ease);
   }
 
-  .account-form .ui-input:hover:not(:disabled):not(:focus-visible) {
+  .account-form .ui-input:hover:not(:disabled, :focus-visible, [aria-invalid='true']) {
     border-color: rgb(var(--ui-border-strong));
   }
 
@@ -569,14 +578,20 @@
     box-shadow: 0 0 0 1px rgb(var(--ui-focus));
   }
 
+  /* After the frame's focus rule, for the same reason as the rule for every field. */
+  .account-form .ui-input[aria-invalid='true'] {
+    border-color: rgb(var(--ui-status-error));
+  }
+
   .account-form .ui-button.w-full {
     min-height: 44px;
     border-radius: 10px;
     font-size: 15px;
   }
 
+  /* At the top of its line: its hidden labels would push it below a text baseline. */
   .ui-select {
-    @apply cursor-pointer text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+    @apply cursor-pointer align-top text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .ui-select:hover:not(:disabled) {
@@ -1131,7 +1146,7 @@
 
 /*
  * `useHeaderRows.ts` puts the title beside the controls (`data-rows`) where every control that can
- * show fits beside a title of 12rem.
+ * show fits beside a title of 11rem.
  */
 .agent-conversation-header[data-rows='one'] .agent-conversation-toolbar {
   flex-direction: row;
@@ -1331,7 +1346,6 @@
     order: -1;
   }
 
-  .agent-conversation-changes-size,
   .agent-conversation-slot[data-on-composer],
   .agent-conversation-changes-slot[data-shown='false'] {
     display: none;

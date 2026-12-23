@@ -64,3 +64,14 @@ export function useActiveRowKey(shown: string | null, pathname: string, rows: Ro
   for (const row of rows.values()) if (row.jobIds.includes(followed.jobId)) return row.key;
   return shown;
 }
+
+/** What `markedRow` answers for Archived, which is not a task's key. */
+export const ARCHIVED_ROW = '/archived';
+
+/**
+ * The row that has the bar: the open task's, or Archived where no task is open. A click on a task
+ * takes it from Archived before the address changes.
+ */
+export function markedRow(activeKey: string | null, sectionPath: string | null): string | null {
+  return activeKey ?? (sectionPath === ARCHIVED_ROW ? ARCHIVED_ROW : null);
+}

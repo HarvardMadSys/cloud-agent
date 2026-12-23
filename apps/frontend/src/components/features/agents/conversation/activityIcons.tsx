@@ -66,7 +66,7 @@ const OUTCOME_TONES: Record<CallOutcome, string> = {
   received: 'text-muted',
   failed: 'text-rose-700 dark:text-rose-400',
   skipped: 'text-muted',
-  waiting: 'text-amber-700 dark:text-amber-400',
+  waiting: 'text-status-info',
   stopped: 'text-muted',
   cancelled: 'text-muted',
   not_recorded: 'text-muted',

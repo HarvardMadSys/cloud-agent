@@ -270,9 +270,12 @@ tests also read the documentation, `ENVIRONMENT.md` and the web app's sources.
 Depending on the paths, CI adds Ruff and mypy, the PostgreSQL tier, frontend
 checks, Compose rendering, image builds and smoke tests, and selected real CLI,
 session and MCP flows. Pull-request image jobs build and smoke-test without
-publishing. Real-Kata qualification runs only for trusted `dev` events, after
-review; for a push, only when the runner or sandbox image or CI changed since
-the newest release. [Releases](releases.md) cover publication.
+publishing, and a pull request that changes only application source, none of it
+named after MCP, skips them and the MCP cases: the push to `dev` after the
+merge runs them all before a release. Real-Kata qualification runs only for
+trusted `dev` events, after review; for a push, only when the runner or sandbox
+image or CI changed since the newest release. [Releases](releases.md) cover
+publication.
 
 A new commit on a pull request cancels that pull request's run in progress. A
 push to `dev` waits for the run in progress instead, and only the newest
@@ -284,13 +287,14 @@ hours. Later pushes need the same jobs, so nothing is released meanwhile
 either way, but a push that fixes CI itself waits too: cancel the waiting run
 with `gh run cancel <run-id>`, and the newest push's run starts.
 
-Every run splits the default tier, the PostgreSQL tier, the frontend unit
-tests and `Web builds` over two runners each (`Tests (1/2)` and so on): hosted
-VMs for a pull request from a fork or Dependabot, and the general jobs' runners (see Runners
-and forks below) for everything else. `scripts/ci_shard.py` deals whole test
-files to the pytest shards; Vitest and Playwright use `--shard`. Each
-`Web builds` shard runs one of the two build guards and half of the browser
-tests. To run one shard locally:
+Every run splits the default tier, the PostgreSQL tier and the frontend unit
+tests over two runners each (`Tests (1/2)` and so on), and `Web builds` over
+four: hosted VMs for a pull request from a fork or Dependabot, and the general
+jobs' runners (see Runners and forks below) for everything else.
+`scripts/ci_shard.py` deals whole test files to the pytest shards; Vitest and
+Playwright use `--shard`. Each `Web builds` shard runs a quarter of the browser
+tests, and the first two each run one of the two build guards as well. To run
+one shard locally:
 
 ```bash
 uv run pytest -m "not external and not dbtest" \

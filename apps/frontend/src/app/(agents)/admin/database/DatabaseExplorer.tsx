@@ -1,5 +1,6 @@
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import {
   getDatabaseTables,
   queryDatabase,
@@ -10,12 +11,13 @@ import {
   type DatabaseTable,
 } from '@/lib/api/adminDatabase';
 import { Select } from '@/components/ui/Select';
+import { CloseIcon } from '@/components/ui/icons';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Bone } from '@/components/ui/Bone';
-import { FINE_PRINT, PAGE_STACK, RemoveIcon } from '../console';
+import { FINE_PRINT, PAGE_STACK } from '../console';
 import { Below, Outlined } from '../outlines';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
@@ -350,8 +352,7 @@ export function DatabaseExplorer({
                   />
                 </label>
                 <div className="ml-auto flex flex-wrap items-center gap-2">
-                  <label className="flex items-center gap-2 text-xs text-secondary">
-                    Rows per page
+                  <FormField layout="inline" label="Rows per page">
                     <Select
                       className={INPUT}
                       value={String(limit)}
@@ -364,7 +365,7 @@ export function DatabaseExplorer({
                         label: String(size),
                       }))}
                     />
-                  </label>
+                  </FormField>
                   <button
                     type="submit"
                     disabled={querying}
@@ -566,7 +567,7 @@ function FilterFields({
           title="Remove filter"
           onClick={onRemove}
         >
-          <RemoveIcon className="h-4 w-4" />
+          <CloseIcon />
         </button>
       </div>
     </div>

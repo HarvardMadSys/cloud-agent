@@ -62,6 +62,7 @@ jobs:
       backend: ${{ steps.classify.outputs.backend }}
       web: ${{ steps.classify.outputs.web }}
       docker: ${{ steps.classify.outputs.docker }}
+      images: ${{ steps.classify.outputs.images }}
       docs: ${{ steps.classify.outputs.docs }}
       kata: ${{ steps.classify.outputs.kata }}
       image_scope: ${{ steps.classify.outputs.image_scope }}
@@ -132,6 +133,7 @@ jobs:
               echo "backend=true"
               echo "web=true"
               echo "docker=true"
+              echo "images=true"
               echo "docs=true"
               echo "kata=true"
               echo "image_scope=all"
@@ -214,11 +216,30 @@ jobs:
             fi
           fi
 
+          # A pull request that changes only application source builds no image:
+          # its own tests cover the source, and the push to dev after the merge
+          # builds and starts every image before a release. What stays is any
+          # other input, such as a Dockerfile, a lock file, a migration or the
+          # web app's build configuration, and anything named after MCP, whose
+          # real-CLI cases run in the sandbox and `mcp` jobs alone. `compose`
+          # does not follow this: its container tests run host source that no
+          # other job runs.
+          images="${docker}"
+          if [ "${GITHUB_EVENT_NAME}" = pull_request ] && [ "${docker}" = true ] && [ -n "${image_files}" ] \
+             && ! printf '%s\n' "${image_files}" \
+               | grep -vE '^apps/(backend/(cloud_agent|cloud_agent_host|cloud_agent_shared)/|backend/openapi\.json$|frontend/(src|e2e|scripts|public)/|frontend/(eslint-ratchet\.json|eslint-test-ratchet\.json|vitest\.setup\.ts|playwright\.config\.ts)$)' \
+               | grep . >/dev/null \
+             && ! printf '%s\n' "${image_files}" | grep -i mcp >/dev/null; then
+            echo "only application source changed: its images are built after the merge"
+            images=false
+          fi
+
           {
             echo "image_scope=${image_scope}"
             echo "backend=${backend}"
             echo "web=${web}"
             echo "docker=${docker}"
+            echo "images=${images}"
             echo "docs=${docs}"
             echo "kata=${kata}"
           } | tee -a "${GITHUB_OUTPUT}"
@@ -932,11 +953,11 @@ jobs:
   # Markdown, the ESLint ratchets or the OpenAPI snapshot (`changes`), which
   # neither the builds nor the browser tests read.
   #
-  # Two VMs, each with half of the browser suite (Playwright's --shard) and one
-  # of the two build checks, because this job finished last in most web pull
-  # requests.
+  # Four runners, each with a quarter of the browser suite (Playwright's
+  # --shard), because this job finished last in most web pull requests. The first
+  # two each run one of the two build checks as well.
   web-build:
-    name: Web builds (${{ matrix.shard }}/2)
+    name: Web builds (${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.web == 'true' && needs.changes.outputs.web_build != 'false'
     runs-on: ${{ fromJSON(needs.changes.outputs.general) }}
@@ -944,9 +965,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     env:
-      SHARD: ${{ matrix.shard }}/2
+      SHARD: ${{ matrix.shard }}/4
       # `next build` lints the app and checks its types before it compiles
       # it. `check` runs both on every event, its type check over the route
       # types the build would check as well (`npm run type-check`), so the
@@ -1007,15 +1028,15 @@ jobs:
         working-directory: ./apps/frontend
         run: node scripts/check-runtime-site-config.mjs
 
-      # Shard 2 tests the root build the runtime check leaves. Shard 1 builds its
-      # own (BUILD), with the same environment, while the browser downloads.
+      # Shard 2 tests the root build the runtime check leaves. The others build
+      # their own (BUILD), with the same environment, while the browser downloads.
       - name: Install the browser
         id: browser-install
         continue-on-error: true
         working-directory: ./apps/frontend
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
-          BUILD: ${{ matrix.shard == 1 }}
+          BUILD: ${{ matrix.shard != 2 }}
         run: |
           set -euo pipefail
           build=""
@@ -1159,7 +1180,7 @@ jobs:
   artifacts:
     name: ${{ matrix.artifact.name }} (${{ matrix.artifact.arch }})
     needs: changes
-    if: needs.changes.outputs.docker == 'true'
+    if: needs.changes.outputs.images == 'true'
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && (matrix.artifact.arch == 'arm64' && '["ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') || (matrix.artifact.arch == 'arm64' && needs.changes.outputs.arm64 || matrix.artifact.runner)) }}
     timeout-minutes: 45
     # The builder lives in a config directory of the runner's own, so its layer
@@ -1448,7 +1469,7 @@ jobs:
   mcp:
     name: MCP conformance (kilo, ${{ matrix.case }})
     needs: changes
-    if: needs.changes.outputs.docker == 'true' && needs.changes.outputs.image_scope != 'web'
+    if: needs.changes.outputs.images == 'true' && needs.changes.outputs.image_scope != 'web'
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || matrix.artifact.runner) }}
     timeout-minutes: 45
     strategy:

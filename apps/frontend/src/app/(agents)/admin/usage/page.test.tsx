@@ -136,7 +136,7 @@ async function loaded() {
 
 function headline(label: string): HTMLElement {
   const term = screen.getAllByRole('term').find((element) => element.textContent === label);
-  const value = term?.nextElementSibling?.firstElementChild;
+  const value = term?.nextElementSibling;
   if (!value) throw new Error(`no headline ${label}`);
   return value as HTMLElement;
 }

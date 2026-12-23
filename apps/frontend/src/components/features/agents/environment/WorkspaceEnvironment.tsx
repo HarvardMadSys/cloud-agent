@@ -1,6 +1,8 @@
 'use client';
 
 import { Disclosure } from '@/components/ui/Disclosure';
+import { Badge } from '@/components/ui/Badge';
+import type { StatusTone } from '@/components/ui/StatusText';
 import Link from 'next/link';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { pollWhileVisible } from '@/lib/visiblePolling';
@@ -28,7 +30,6 @@ import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
 import { emptyEnvironment } from './emptyEnvironment';
 import {
   ACTIVE_STATES,
-  Badge,
   EnvironmentSteps,
   StateBadge,
   TeamBadge,
@@ -40,13 +41,10 @@ import { LoadingLine } from '@/components/ui/LoadingLine';
 import { Callout } from '@/components/ui/Callout';
 
 type Status = 'none' | 'pending' | 'preparing' | 'ready' | 'failed';
-const STATUS: Record<
-  Status,
-  { key: TranslationKey; tone: 'success' | 'error' | 'progress' | 'neutral' }
-> = {
+const STATUS: Record<Status, { key: TranslationKey; tone: StatusTone }> = {
   none: { key: 'environment.status.none', tone: 'neutral' },
   pending: { key: 'environment.status.pending', tone: 'neutral' },
-  preparing: { key: 'environment.status.preparing', tone: 'progress' },
+  preparing: { key: 'environment.status.preparing', tone: 'info' },
   ready: { key: 'environment.status.ready', tone: 'success' },
   failed: { key: 'environment.status.failed', tone: 'error' },
 };
@@ -325,7 +323,9 @@ export function WorkspaceEnvironment({
               </p>
             ) : null}
           </div>
-          <Badge tone={STATUS[state].tone}>{t(STATUS[state].key)}</Badge>
+          <Badge dot tone={STATUS[state].tone}>
+            {t(STATUS[state].key)}
+          </Badge>
         </div>
         {state === 'pending' ? (
           <p className="text-xs text-secondary">{t('environment.pendingHint')}</p>

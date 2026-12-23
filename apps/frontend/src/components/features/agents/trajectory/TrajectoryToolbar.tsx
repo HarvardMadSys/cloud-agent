@@ -6,7 +6,8 @@ import type { RefObject } from 'react';
 
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
-import { DownloadIcon } from './taskLog';
+import { DownloadIcon } from '@/components/ui/icons';
+import { SearchField } from '@/components/ui/SearchField';
 import { ShowKeysButton, StepFilterChips } from './TrajectoryFilters';
 import type { StepFilter } from './trajectoryNavigation';
 
@@ -57,15 +58,13 @@ export function TrajectoryToolbar({
     <div className="trajectory-toolbar">
       <div className="flex flex-wrap items-center gap-2">
         <StepFilterChips filter={filter} counts={counts} onChange={onFilterChange} />
-        <input
+        <SearchField
           ref={searchRef}
-          type="search"
           aria-keyshortcuts={singleKeys ? '/' : undefined}
           value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
-          placeholder={t('trajectory.search')}
-          aria-label={t('trajectory.search')}
-          className="ui-input min-w-36 flex-1"
+          onChange={onQueryChange}
+          label={t('trajectory.search')}
+          className="min-w-36 flex-1"
         />
         {subagents.length > 0 && onSubagentFilterChange ? (
           <Select
@@ -94,7 +93,7 @@ export function TrajectoryToolbar({
           title={t('trajectory.downloadLogTitle')}
           className={BUTTON}
         >
-          <DownloadIcon />
+          <DownloadIcon size={14} />
           <span className="trajectory-toolbar-word">{t('taskActions.downloadLog')}</span>
         </button>
         <ShowKeysButton singleKeys={singleKeys} onShowKeys={onShowKeys} />

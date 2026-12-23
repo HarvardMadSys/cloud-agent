@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { ago, configure } from './fixture';
-import { playbackRate, pressTwice, settled } from './motion';
+import { barSlide, playbackRate, pressTwice, settled } from './motion';
 import { expect, test } from './network-change';
 
 // How the task list opens, closes and marks its rows: a project's rows and the
@@ -281,6 +281,24 @@ test('a family folds and unfolds with the rows below moving, and lands as one wh
   // Dropped on the family's last fork, a task lands below the family.
   await target.dragTo(sidebar.locator('a[href="/f4"]'), { targetPosition: { x: 60, y: 6 } });
   await expect.poll(order).toEqual([...family, '/other']);
+});
+
+test('the bar slides from the open task to Archived at the foot, and back to a task', async ({
+  page,
+}) => {
+  await twoProjects(page);
+  const sidebar = await openTask(page);
+  const archivedLink = sidebar.getByRole('link', { name: 'Archived', exact: true });
+  const down = await barSlide(archivedLink);
+  expect(Math.abs(down.startsAt - down.pressedAt)).toBeLessThan(1);
+  expect(down.endsAt - down.startsAt).toBeGreaterThan(100);
+  await expect(page).toHaveURL(/\/archived$/);
+  await expect(archivedLink).toHaveAttribute('aria-current', 'page');
+  await settled(sidebar);
+  // Back from the foot it starts at the lower edge of the list that scrolls.
+  const up = await barSlide(sidebar.getByRole('link', { name: 'Other conversation' }));
+  expect(up.startsAt - up.endsAt).toBeGreaterThan(100);
+  await expect(page.locator(BAR)).toHaveCount(1);
 });
 
 test('the search panel has focus at once, and Escape half way turns it back', async ({ page }) => {

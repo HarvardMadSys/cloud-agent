@@ -21,10 +21,9 @@ import {
   SettingsLoading,
   SettingsRow,
   SettingsSection,
-  StatusText,
-  type StatusTone,
 } from '@/components/features/settings/layout';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import '@/lib/i18n/dictionaries/sshServers';
 
 const COARSE = '[@media(pointer:coarse)]:min-h-11';

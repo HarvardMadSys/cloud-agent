@@ -193,7 +193,6 @@ export function AdminSessionOutage() {
         />
         <AdminSectionLinks
           current={section?.key ?? null}
-          layout="row"
           className="-mx-3 mt-4 border-b border-border pb-3"
         />
         <div className="ui-card mt-6 max-w-2xl p-5">

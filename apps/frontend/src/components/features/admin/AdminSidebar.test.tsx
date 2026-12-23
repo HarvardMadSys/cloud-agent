@@ -29,6 +29,23 @@ describe('AdminSidebar', () => {
     expect(screen.getByTestId('account-menu')).toBeInTheDocument();
   });
 
+  it('names its two groups, in English, and opens the Overview at /admin', () => {
+    location.pathname = '/admin';
+    render(<AdminSidebar collapsed={false} pane={pane} backHref="/" />);
+    const nav = screen.getByRole('navigation', { name: 'Admin sections' });
+    expect(nav).toHaveAttribute('lang', 'en');
+    const names = (group: string) =>
+      within(within(nav).getByRole('group', { name: group }))
+        .getAllByRole('link')
+        .map((link) => link.textContent);
+    expect(names('Infrastructure')).toEqual(['Servers', 'Sandboxes']);
+    expect(names('Diagnostics')).toEqual(['Activity', 'Measurements', 'Database']);
+    expect(within(nav).getAllByRole('group')).toHaveLength(2);
+    const overview = within(nav).getByRole('link', { name: 'Overview' });
+    expect(overview).toHaveAttribute('href', '/admin');
+    expect(overview).toHaveAttribute('aria-current', 'page');
+  });
+
   it('marks Activity on a session page and nothing at an address that matches no page', () => {
     location.pathname = '/admin/conversations/thread_1';
     const view = render(<AdminSidebar collapsed={false} pane={pane} backHref="/" />);

@@ -1,8 +1,9 @@
 'use client';
 
+import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { useMemo, type ComponentProps, type ReactNode } from 'react';
 import { Fact, Facts } from '@/components/ui/Facts';
-import { EMPTY_VALUE, FINE_PRINT, Meter, Stat, StatStrip } from '../console';
+import { EMPTY_VALUE, FINE_PRINT, Meter } from '../console';
 import { DATA_TD, NUMERIC } from '@/components/ui/dataTable';
 import { countOf } from '../hosts/format';
 import { ago, Time, timeTitle } from '../shared';

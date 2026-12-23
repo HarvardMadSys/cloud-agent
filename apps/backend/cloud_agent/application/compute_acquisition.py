@@ -16,7 +16,6 @@ from pydantic import SecretStr
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import booting_message
 from cloud_agent.application.compute_diagnostic_values import (
-    cloudlab_observation_diagnostics,
     provider_receipt_diagnostic_result,
 )
 from cloud_agent.application.host_commands import HostCommands
@@ -129,24 +128,6 @@ def unplaced_types(operation: dict[str, Any], now: datetime) -> list[dict[str, s
     return recent
 
 
-def _observation_diagnostics(
-    allocation: dict[str, Any], observation: ResourceObservation, reason_code: str
-) -> dict[str, str | int | bool]:
-    """What CloudLab's observation adds to a refusal; other providers add nothing."""
-    if allocation.get("provider_id") != "cloudlab":
-        return {}
-    return cloudlab_observation_diagnostics(observation, reason_code=reason_code)
-
-
-def _require_one_node(allocation: dict[str, Any], observation: ResourceObservation) -> None:
-    if len(observation.nodes) != 1:
-        raise ProviderError(
-            "unsupported_node_count",
-            "This deployment profile supports one node; the full allocation remains visible for review",
-            diagnostics=_observation_diagnostics(allocation, observation, "unsupported_node_count"),
-        )
-
-
 class ComputeAcquisition:
     """The acquire and import workflows, executed by the compute reconciler."""
 
@@ -157,6 +138,23 @@ class ComputeAcquisition:
         self.repository = reconciler.repository
         self.host_pool = reconciler.host_pool
         self.bootstrap = reconciler.bootstrap
+
+    def _diagnostics(
+        self, allocation: dict[str, Any], observation: ResourceObservation, reason_code: str
+    ) -> dict[str, str | int | bool]:
+        """What the allocation's provider adds, from its own read, to a refusal of it."""
+        provider = self.commands.registry.get(allocation["provider_id"]).provider
+        return provider.observation_diagnostics(observation, reason_code=reason_code)
+
+    def _require_one_node(
+        self, allocation: dict[str, Any], observation: ResourceObservation
+    ) -> None:
+        if len(observation.nodes) != 1:
+            raise ProviderError(
+                "unsupported_node_count",
+                "This deployment profile supports one node; the full allocation remains visible for review",
+                diagnostics=self._diagnostics(allocation, observation, "unsupported_node_count"),
+            )
 
     async def acquire(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Acquire or import the resource, then deploy and verify its Host."""
@@ -201,8 +199,7 @@ class ComputeAcquisition:
             await self.reconciler._bootstrap_blocked(
                 operation,
                 blocked_reasons,
-                observation=observation,
-                provider_id=allocation.get("provider_id"),
+                diagnostics=self._diagnostics(allocation, observation, "experiment_ready"),
             )
             return
         if not await self._host_answers(operation, intent):
@@ -304,12 +301,10 @@ class ComputeAcquisition:
             raise ProviderError(
                 "resource_scope_incomplete",
                 "The provider has not reported the complete resource inventory.",
-                diagnostics=_observation_diagnostics(
-                    allocation, observation, "incomplete_resource_scope"
-                ),
+                diagnostics=self._diagnostics(allocation, observation, "incomplete_resource_scope"),
             )
         await self.steps.checkpoint(operation, "resource_ready", {"external_pending": False})
-        _require_one_node(allocation, observation)
+        self._require_one_node(allocation, observation)
         return True
 
     async def _confirmed_resource(
@@ -332,7 +327,7 @@ class ComputeAcquisition:
                 "Waiting for the provider to report one complete ready node before bootstrapping.",
             )
             return None
-        _require_one_node(allocation, latest)
+        self._require_one_node(allocation, latest)
         allocation = await self.steps.allocation(allocation["id"])
         if (
             not allocation.get("scope_complete")
@@ -364,7 +359,7 @@ class ComputeAcquisition:
             raise ProviderError(
                 "resource_failed",
                 "The provider could not set up this resource; it was released",
-                diagnostics=_observation_diagnostics(
+                diagnostics=self._diagnostics(
                     allocation, observation, "experiment_failed_no_provider_reason"
                 ),
             )

@@ -1,19 +1,20 @@
 'use client';
 
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import Link from 'next/link';
 
 import type { AdminSecurityChecks, SecurityCheckStatus } from '@/lib/api/adminOverview';
 
-import { DETAIL_LINK, Status, type StatusTone } from '../console';
+import { DETAIL_LINK } from '../console';
 import { dateTime } from '../shared';
 import { SECURITY_ID } from './attention';
 import { OverviewSection, type AreaRead } from './OverviewSection';
 import { checklistSummary, checkRow, type CheckFix, type CheckRow } from './security';
 
 const STATUS: Record<SecurityCheckStatus, { label: string; tone: StatusTone }> = {
-  failed: { label: 'Failed', tone: 'bad' },
+  failed: { label: 'Failed', tone: 'error' },
   warning: { label: 'Warning', tone: 'warning' },
-  passed: { label: 'Passed', tone: 'good' },
+  passed: { label: 'Passed', tone: 'success' },
 };
 
 const FIX_LINK = `w-fit ${DETAIL_LINK}`;
@@ -50,7 +51,7 @@ function Check({ row }: { row: CheckRow }) {
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-6 gap-y-1 border-b border-border/60 py-2.5 text-sm leading-5 sm:grid-cols-[5.5rem_10rem_minmax(0,1fr)_auto]">
       <span className="col-start-2 row-start-1 sm:col-start-1">
-        <Status tone={status.tone}>{status.label}</Status>
+        <StatusText tone={status.tone}>{status.label}</StatusText>
       </span>
       <span className="col-start-1 row-start-1 font-medium text-foreground sm:col-start-2">
         {row.title}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import {
   getCloudLabPreferredNodes,
   type CloudLabAutoscalingConfiguration,
@@ -14,7 +15,7 @@ import { NodeTypesField, NumericField, RegisteredHostKeys } from './autoscaling-
 import { Time } from '../shared';
 import { FINE_PRINT } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
-import { buttonClass, Field, FORM_ROW, inputClass, TEXT_LINK } from './compute-ui';
+import { buttonClass, FORM_ROW, inputClass, TEXT_LINK } from './compute-ui';
 
 export function parseBindings(value: string): Record<string, unknown> {
   const parsed = JSON.parse(value) as unknown;
@@ -217,7 +218,7 @@ export default function CloudLabExperimentSettings({
   return (
     <Section level={3} title="CloudLab experiment">
       <>
-        <Field label="CloudLab project">
+        <FormField layout="setting" label="CloudLab project">
           <input
             className={inputClass}
             required={required}
@@ -227,8 +228,8 @@ export default function CloudLabExperimentSettings({
               onConfiguration((current) => ({ ...current, project: event.target.value }))
             }
           />
-        </Field>
-        <Field label="Project group (optional)">
+        </FormField>
+        <FormField layout="setting" label="Project group (optional)">
           <input
             className={inputClass}
             maxLength={128}
@@ -237,8 +238,8 @@ export default function CloudLabExperimentSettings({
               onConfiguration((current) => ({ ...current, group: event.target.value }))
             }
           />
-        </Field>
-        <Field label="Template project">
+        </FormField>
+        <FormField layout="setting" label="Template project">
           <input
             className={inputClass}
             required={required}
@@ -251,8 +252,8 @@ export default function CloudLabExperimentSettings({
               }))
             }
           />
-        </Field>
-        <Field label="Template name">
+        </FormField>
+        <FormField layout="setting" label="Template name">
           <input
             className={inputClass}
             required={required}
@@ -265,7 +266,7 @@ export default function CloudLabExperimentSettings({
               }))
             }
           />
-        </Field>
+        </FormField>
         <NumericField
           label="Initial duration (hours)"
           value={configuration.duration ?? 4}
@@ -273,7 +274,7 @@ export default function CloudLabExperimentSettings({
           max={168}
           onChange={(value) => onConfiguration((current) => ({ ...current, duration: value }))}
         />
-        <Field label="CloudLab SSH user">
+        <FormField layout="setting" label="CloudLab SSH user">
           <input
             className={inputClass}
             required={required}
@@ -287,7 +288,7 @@ export default function CloudLabExperimentSettings({
               }))
             }
           />
-        </Field>
+        </FormField>
       </>
       <NodeTypesField value={nodeTypes} onChange={onNodeTypes} />
       <p className={`${FORM_ROW} text-xs leading-5 text-secondary`}>
@@ -295,7 +296,7 @@ export default function CloudLabExperimentSettings({
         commas. Free counts below do not change this order. Leave blank to use the profile’s
         hardware.
       </p>
-      <Field label="Node type profile parameter">
+      <FormField layout="setting" label="Node type profile parameter">
         <input
           className={inputClass}
           required={required}
@@ -309,7 +310,7 @@ export default function CloudLabExperimentSettings({
             }))
           }
         />
-      </Field>
+      </FormField>
       {selectedType && (
         <div className={`${FORM_ROW} flex flex-wrap items-center gap-3 text-sm text-foreground`}>
           <span>
@@ -321,7 +322,7 @@ export default function CloudLabExperimentSettings({
         </div>
       )}
       <PreferredNodeInventory selectedType={selectedType} onChoose={choosePreferredNode} />
-      <Field label="Profile parameters (JSON object)">
+      <FormField layout="setting" label="Profile parameters (JSON object)">
         <textarea
           className={inputClass}
           rows={4}
@@ -329,7 +330,7 @@ export default function CloudLabExperimentSettings({
           value={bindings}
           onChange={(event) => onBindings(event.target.value)}
         />
-      </Field>
+      </FormField>
       <RegisteredHostKeys />
     </Section>
   );

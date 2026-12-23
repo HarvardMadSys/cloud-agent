@@ -1,9 +1,9 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { DownloadIcon } from '@/components/ui/icons';
 import { Spinner } from '@/components/ui/Spinner';
 import { TURN_ACTION } from '../conversation/TurnActionRow';
-import { DownloadIcon } from '../trajectory/taskLog';
 import { DownloadError, useWorkspaceDownload } from '../workspace/TemporaryWorkspace';
 
 /**
@@ -26,7 +26,9 @@ export function TurnDownloadAction({ jobId }: { jobId: string }) {
         title={name}
         className={`${TURN_ACTION} disabled:cursor-wait disabled:opacity-70`}
       >
-        <span className="ui-quiet-mark">{downloading ? <Spinner /> : <DownloadIcon />}</span>
+        <span className="ui-quiet-mark">
+          {downloading ? <Spinner /> : <DownloadIcon size={14} />}
+        </span>
         <span>{t('temporaryWorkspace.downloadShort')}</span>
       </button>
       <DownloadError error={error} className="order-last basis-full px-1.5" />

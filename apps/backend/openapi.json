@@ -54986,7 +54986,7 @@
     },
     "/v1/session/logout": {
       "post": {
-        "description": "End the browser's active session, then clear the cookie with its last account.\n\nUnauthenticated, so an expired session can sign out. The server-side row is revoked\nfirst; a store that cannot revoke it answers 503.",
+        "description": "End the browser's active session, then clear the cookie with its last account.\n\nUnauthenticated, so an expired session can sign out. The server-side row is revoked\nfirst; a store that cannot revoke it answers 503. A tab left on another account\nis refused with 409, so it does not end the session of the one now active.",
         "operationId": "session_logout_v1_session_logout_post",
         "responses": {
           "200": {

@@ -9,7 +9,7 @@ export function UsageSkeleton() {
       <div aria-hidden>
         <div className="grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-4">
           {HEADLINE.map((item) => (
-            <Bone key={item.metric} className="h-20" />
+            <Bone key={item.metric} className="h-[4.5rem]" />
           ))}
         </div>
         <Bone className="mt-6 h-64" />

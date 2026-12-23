@@ -11,12 +11,8 @@ import {
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
-import {
-  SettingsGroup,
-  SettingsRow,
-  SettingsSection,
-  StatusText,
-} from '@/components/features/settings/layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
+import { StatusText } from '@/components/ui/StatusText';
 import {
   disconnectAgentIntegration,
   disconnectGitHubAccount,
@@ -31,11 +27,11 @@ import {
   type TranslationKey,
   type Translator,
 } from '@/lib/i18n/translate';
-import { GitHubMark } from './composer/GitHubMark';
 import { forgetComposerConfig } from './composer/keptComposerConfig';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Bone } from '@/components/ui/Bone';
+import { GitHubMark, MoreIcon } from '@/components/ui/icons';
 import '@/lib/i18n/dictionaries/integrations';
 import '@/lib/i18n/dictionaries/settings';
 
@@ -72,7 +68,7 @@ function emptyProvider(provider: AgentIntegrationProvider): AgentIntegrationProv
 
 function ProviderIcon({ provider }: { provider: AgentIntegrationProvider }) {
   return provider === 'github' ? (
-    <GitHubMark className="h-4 w-4 shrink-0" />
+    <GitHubMark />
   ) : (
     <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="m12 21.5-4.42-13.6h8.84L12 21.5Zm0 0L3.4 15.25l4.18-7.35L12 21.5Zm0 0 8.6-6.25-4.18-7.35L12 21.5ZM3.4 15.25l-1.1-3.38a.76.76 0 0 1 .03-.55L5.27 3.5a.38.38 0 0 1 .72.04L7.58 7.9 3.4 15.25Zm17.2 0 1.1-3.38a.76.76 0 0 0-.03-.55L18.73 3.5a.38.38 0 0 0-.72.04L16.42 7.9l4.18 7.35Z" />
@@ -202,11 +198,7 @@ function ProviderActions({
         onKeyDown={popup.triggerKeyDown}
         className={`ui-icon-button ui-button-ghost min-h-8 min-w-8 ${COARSE} [@media(pointer:coarse)]:min-w-11`}
       >
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-          <circle cx="5" cy="12" r="1.75" />
-          <circle cx="12" cy="12" r="1.75" />
-          <circle cx="19" cy="12" r="1.75" />
-        </svg>
+        <MoreIcon />
       </button>
       {open ? (
         <div

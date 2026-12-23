@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState, type RefObject } from 'react';
 
+import { FIELD_LABEL } from '@/components/ui/FormField';
 import type { RuntimeUpgradeItem, RuntimeVersions } from '@/lib/api/adminRuntimeUpgrades';
 import { Select } from '@/components/ui/Select';
 import type { SelectItem } from '@/components/ui/selectModel';
@@ -342,7 +343,7 @@ function VersionRow({
       }}
     >
       <div className="min-w-0">
-        <label htmlFor={`agent-version-${runtime}`} className="text-sm font-medium text-foreground">
+        <label htmlFor={`agent-version-${runtime}`} className={FIELD_LABEL}>
           {agentName(runtime)}
         </label>
         {unavailable && !pending && (

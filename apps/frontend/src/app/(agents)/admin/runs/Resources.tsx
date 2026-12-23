@@ -1,6 +1,7 @@
 'use client';
 
 import { Disclosure } from '@/components/ui/Disclosure';
+import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { useEffect, useState } from 'react';
 
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
@@ -16,7 +17,7 @@ import { TableScroll } from '@/components/ui/TableScroll';
 
 import { countOf } from '../hosts/format';
 import { turnSummaryRows } from './presentTurnResources';
-import { EMPTY_VALUE, FINE_PRINT, Stat, StatStrip } from '../console';
+import { EMPTY_VALUE, FINE_PRINT } from '../console';
 import { accessDenied } from '../shared';
 import { CAVEAT, SECTION_TEXT } from './detail';
 

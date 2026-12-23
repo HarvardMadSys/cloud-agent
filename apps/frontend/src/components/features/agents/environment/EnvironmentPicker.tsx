@@ -13,7 +13,8 @@ import type {
 } from '@/lib/api/environments';
 import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
 import { emptyEnvironment } from './emptyEnvironment';
-import { Badge, TeamBadge, TestBadge, variableCount } from './EnvironmentStatus';
+import { TeamBadge, TestBadge, variableCount } from './EnvironmentStatus';
+import { Badge } from '@/components/ui/Badge';
 import { useLoadWhen } from '@/lib/onDemand';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
@@ -295,11 +296,7 @@ export function EnvironmentPicker({
                   item.name,
                   <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-secondary">
                     {item.team ? <TeamBadge name={item.team.name} /> : null}
-                    {item.is_default ? (
-                      <Badge tone="neutral" dot={false}>
-                        {t('environment.default')}
-                      </Badge>
-                    ) : null}
+                    {item.is_default ? <Badge>{t('environment.default')}</Badge> : null}
                     {globals ? (
                       <TestBadge environment={item} globalRevision={globals.revision} />
                     ) : null}
