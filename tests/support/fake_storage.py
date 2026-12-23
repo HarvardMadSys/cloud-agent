@@ -77,8 +77,7 @@ class FakeGoalWakeups:
     (``tests/unit/test_goal_controller.py``).
     """
 
-    def __init__(self, store: FakeStorage) -> None:
-        self._store = store
+    def __init__(self) -> None:
         self.rows: list[dict[str, Any]] = []
 
     async def arm(
@@ -345,7 +344,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         #: ``agent_threads.user_input_seq``: messages a person sent. Every turn
         #: is stamped with it; only a person's turn moves it.
         self.thread_input_seqs: dict[str, int] = {}
-        self.goal_wakeups = FakeGoalWakeups(self)
+        self.goal_wakeups = FakeGoalWakeups()
         self.goals = FakeGoals(self)
         self.model_preferences = newest_turn_preferences(self.jobs)
         self.turn_telemetry: dict[str, dict[str, Any]] = {}

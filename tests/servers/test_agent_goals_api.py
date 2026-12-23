@@ -13,7 +13,6 @@ from tests.support.fake_storage import (
     FakeStorage,
 )
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
-    _build_app,
     _create_job,
     client,
     store,

@@ -67,10 +67,6 @@ def _attach_shared_workspace(store: FakeStorage, job_id: str) -> str:
     return thread_id
 
 
-# Every model id the tests submit must resolve.
-_TEST_MODELS = ("glm-5.1", "qwen-next", "m")
-
-
 class _FakeOwners:
     """The account directory, answered in-process: every owner holds ``agent.use``."""
 

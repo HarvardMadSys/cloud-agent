@@ -194,7 +194,6 @@ class SharedSupervisor:
         self.imports = self.workspace_backend.imports
         self.started = False
         self.closed = False
-        self.quiesced = False
         self.shutdown_stopped = False
         self.shutdown_error: Exception | None = None
         self.events = events if events is not None else []
@@ -205,7 +204,6 @@ class SharedSupervisor:
         self.events.append("supervisor.start")
 
     def quiesce(self):
-        self.quiesced = True
         self.events.append("supervisor.quiesce")
 
     def stop_all_for_shutdown(self):
