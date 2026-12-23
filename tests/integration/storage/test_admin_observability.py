@@ -183,6 +183,13 @@ async def _failed(ledger_db, ledger_store, detail, *, state="failed"):
             "sandbox_failed",
             None,
         ),
+        (
+            "sandbox could not be prepared for this message",
+            "failed",
+            "sandbox_not_prepared",
+            None,
+        ),
+        ("agent could not be started for this message", "failed", "agent_not_started", None),
         ("PRIVATE-ERROR", "failed", "unrecognized", None),
         ("  ", "failed", "not_recorded", None),
         (None, "failed", "not_recorded", None),

@@ -15,10 +15,14 @@ from cloud_agent_host.service.local_settings import (
     local_shared_resident_capacity,
     sandbox_resource_setting,
 )
+from cloud_agent_host.turn.run_failure import (
+    control_plane_failure,
+    log_hidden_cause,
+    with_reason,
+)
 from cloud_agent_host.turn.startup_requests import (
     HandBack,
     ask_control_plane,
-    owner_visible_error,
 )
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS, MIN_RESIDENT_SLOTS
@@ -236,7 +240,8 @@ def reserve_group(
     except (LeaseLost, HandBack):
         raise
     except Exception as exc:
-        raise GroupRefused(f"{_NOT_RESERVED}: {owner_visible_error(exc)}") from exc
+        log_hidden_cause(exc, stage="reserve", job_id=plan.job.job_id, redactor=control.redactor)
+        raise GroupRefused(with_reason(_NOT_RESERVED, control_plane_failure(exc))) from exc
 
     if any(reservation.get(key) != requested[key] for key in _CONFIRMED_LIMITS):
         raise GroupRefused(

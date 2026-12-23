@@ -17,6 +17,10 @@ const REASONS: Record<AdminRunFailureReason, string> = {
     'This site’s setup does not let the turn run, for example connected tools on a server without a tool relay.',
   sign_in_required: 'The agent is not signed in to its owner’s subscription in this session.',
   sandbox_failed: 'The sandbox failed while the turn ran.',
+  sandbox_not_prepared:
+    'The sandbox could not be prepared, so the agent never received the message. The server’s log has the cause, as “run failed”.',
+  agent_not_started:
+    'The agent could not be started in the sandbox, so it never received the message. The server’s log has the cause, as “run failed”.',
   agent_missing: 'The agent is not installed on the server that ran the turn.',
   dispatch_failed: 'The server could not start the turn.',
   host_error: 'The server hit an unexpected error while it ran the turn.',

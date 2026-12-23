@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.atomic_file import atomic_replace_bytes
 from cloud_agent_host.service.enrollment import credential_path
-from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.errors import SourceRefused
 from cloud_agent_shared.git.source_archive import (
     DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES,
     upload_archive_size,
@@ -115,7 +115,7 @@ def import_uploads(
             upload_archive_size((str(entry["path"]), int(entry["size_bytes"])) for entry in entries)
             > DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES
         ):
-            raise SandboxError("attached files exceed the upload import size limit")
+            raise SourceRefused("attached files exceed the upload import size limit")
         wanted = {str(entry["path"]): int(entry["id"]) for entry in entries}
         confirmed = receipt.get("files", {})
         missing = [

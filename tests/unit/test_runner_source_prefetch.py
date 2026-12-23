@@ -25,7 +25,7 @@ from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.setup import SetupResult
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, source_preparation
-from cloud_agent_host.turn.source_preparation import WorktreeError
+from cloud_agent_host.turn.source_preparation import RepositoryNotFetched, WorktreeError
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
@@ -204,7 +204,7 @@ def test_a_new_chat_clones_while_its_container_starts(monkeypatch):
 
 def test_a_failed_clone_fails_the_turn_at_its_checkout(monkeypatch):
     """The same failure, from the same stage, as when the clone came after the boot."""
-    source = Source(error=WorktreeError("could not fetch o/n@" + "a" * 40 + ": not found"))
+    source = Source(error=RepositoryNotFetched("could not fetch o/n@" + "a" * 40))
 
     turn = _run_turn(monkeypatch, source)
 
@@ -213,7 +213,7 @@ def test_a_failed_clone_fails_the_turn_at_its_checkout(monkeypatch):
     assert turn.imported == []
     status, detail = turn.finish.call_args.args[:2]
     assert status == "failed"
-    assert "could not fetch o/n@" in detail
+    assert detail == "could not fetch o/n@" + "a" * 40
 
 
 @pytest.mark.parametrize("clone_finished_first", [True, False])

@@ -18,7 +18,7 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.manager_api.calls import _EndingStreamingResponse
-from cloud_agent_host.manager_api.context import supervised
+from cloud_agent_host.manager_api.context import owner_readable, supervised
 from cloud_agent_host.manager_api.models import (
     SharedTurnRequest,  # noqa: TC001 — FastAPI resolves it.
 )
@@ -223,6 +223,7 @@ class _TurnStream:
                 {
                     "kind": "error",
                     "detail": str(exc),  # Whole, for the same reason.
+                    "owner_readable": owner_readable(exc),
                     "resources": resources
                     or build_turn_resources(telemetry, tool_windows, thread_id=thread_id),
                 }

@@ -23,6 +23,7 @@ from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     CONTAINER_ACTION_HEADER,
     LISTED_MODELS_HEADER,
+    OWNER_READABLE_HEADER,
     SessionBusy,
     SessionLeaseLost,
     conflict_kind,
@@ -99,8 +100,23 @@ StartSeq = Annotated[int | None, Depends(_start_fence)]
 ProfilingContext = Annotated[str | None, Depends(_profiling_context)]
 
 
+def owner_readable(exc: Exception) -> bool:
+    """Whether a failure's whole message is written for the chat's owner."""
+    return isinstance(exc, _OWNER_READABLE)
+
+
 def supervisor_error(exc: Exception, *, safe_detail: str | None = None) -> HTTPException:
-    """The status a supervisor failure answers with, and its detail."""
+    """The status a supervisor failure answers with, its detail, and whether an owner may read it.
+
+    A turn's runner records only a detail the answer marks as written for the owner.
+    """
+    answer = _translated(exc, safe_detail)
+    if owner_readable(exc):
+        answer.headers = {**(answer.headers or {}), OWNER_READABLE_HEADER: "1"}
+    return answer
+
+
+def _translated(exc: Exception, safe_detail: str | None) -> HTTPException:
     detail = str(exc) if safe_detail is None else safe_detail
     brief = str(exc)[:300] if safe_detail is None else safe_detail
     if isinstance(exc, SandboxRestoreFailed):

@@ -28,6 +28,7 @@ from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     CONTAINER_ACTION_HEADER,
     LISTED_MODELS_HEADER,
+    OWNER_READABLE_HEADER,
     SessionBusy,
     SessionInTransition,
     SessionLeaseLost,
@@ -362,6 +363,7 @@ async def _answer(monkeypatch: pytest.MonkeyPatch, route: Route, error: Exceptio
 
 
 def _assert_unexpected(response: Any, route: Route, error: str) -> None:
+    assert OWNER_READABLE_HEADER not in response.headers
     template = route.path.partition("?")[0].replace("term_1", "{terminal_id}")
     assert response.status_code == 500
     assert response.json() == {
@@ -377,6 +379,8 @@ def _assert_translated(response: Any, route: Route, failure: Failure) -> None:
     assert {name: response.headers[name] for name in named if name in response.headers} == (
         failure.headers
     )
+    # What tells a turn's runner that the chat's owner may read the detail.
+    assert response.headers.get(OWNER_READABLE_HEADER) == (None if failure.raw else "1")
 
 
 @pytest.mark.asyncio
@@ -428,6 +432,7 @@ async def test_no_route_translates_an_answer_a_runtime_refusal_or_an_unknown_fai
 
     refused = await _answer(monkeypatch, route, RuntimeEffortUnsupportedError("no such effort"))
     assert (refused.status_code, refused.json()) == (422, {"detail": "no such effort"})
+    assert refused.headers[OWNER_READABLE_HEADER] == "1"
 
     for error in (RuntimeError("private"), OSError("private")):
         _assert_unexpected(await _answer(monkeypatch, route, error), route, type(error).__name__)

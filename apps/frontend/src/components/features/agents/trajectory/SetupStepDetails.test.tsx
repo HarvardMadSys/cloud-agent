@@ -103,9 +103,8 @@ it('counts from the first stage when the claim is not recorded', () => {
   expect(screen.getByText(/Times count from the first recorded stage/)).toBeInTheDocument();
 });
 
-/** The sandbox manager's answer for a failure that is not a script's own. */
-const FAILURE =
-  'sandbox manager failed unexpectedly (SandboxError in POST /workspaces/{workspace_id}/environment/prepare)';
+/** The recorded reason of a failure that is not a script's own. */
+const FAILURE = 'sandbox could not be prepared for this message';
 
 it('says after which stage the setup failed, and the reason the attempt recorded', () => {
   open([...STAGES.slice(0, 2), record(7, 'error', { text: FAILURE })], { outcome: 'failed' });
