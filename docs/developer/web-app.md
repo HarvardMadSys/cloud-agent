@@ -2344,8 +2344,11 @@ off, and turning the import off keeps the memories already imported
 | `GET /v1/agent/memories/projects` | The repositories the owner worked in or keeps memories for |
 
 Refusals: `memory_changed` (409, stale version), `memory_scope_full` (409),
-`memory_invalid` (422: credentials, over 240 characters, or limited to the
-current task) and `memory_not_found` (404). No response echoes memory text.
+`memory_invalid` (422, whose `reason` is `credential`, `length`, `temporary` for
+a rule limited to one task, or `empty`) and `memory_not_found` (404). No response
+echoes memory text. An owner's text may name a credential in a rule, such as
+"Never commit a token: use environment variables."; an agent's text or note may
+not put `:`, `=` or "is" after a credential's name.
 
 ### Avatars and home suggestions
 

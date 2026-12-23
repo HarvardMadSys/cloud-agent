@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
-from cloud_agent.domain.user_text import CREDENTIAL, normalize_text
+from cloud_agent.domain.user_text import CREDENTIAL, holds_typed_credential, normalize_text
 from cloud_agent.logging_utils import get_logger
 from cloud_agent_shared.native_memories import keeps_native_memory
 
@@ -89,6 +89,32 @@ class AgentMemoryDisabled(ValueError):
     """The owner turned memory off for this scope."""
 
 
+InvalidReason = Literal["empty", "length", "credential", "temporary"]
+
+
+class AgentMemoryInvalid(ValueError):
+    """The text is no memory; its message says which rule it broke, never the text."""
+
+    def __init__(self, reason: InvalidReason) -> None:
+        """Word the refusal for whoever wrote the text."""
+        super().__init__(_INVALID_MESSAGES[reason])
+        self.reason = reason
+
+
+_INVALID_MESSAGES: dict[InvalidReason, str] = {
+    "empty": "Enter a rule to remember.",
+    "length": f"A memory must be at most {MEMORY_CONTENT_LIMIT} characters.",
+    "credential": (
+        "This text looks like it holds credentials. Name a credential without its value, "
+        "as in: Never commit an API key."
+    ),
+    "temporary": (
+        "This rule is limited to one task, branch or moment. Word it so that it holds for "
+        "every task."
+    ),
+}
+
+
 class AgentMemoryTaskEnded(ValueError):
     """The task's attempt is no longer the running one, so it may not write."""
 
@@ -100,9 +126,12 @@ def describe(content: str) -> str:
     return content[: DESCRIPTION_LIMIT - 1].rstrip() + "…"
 
 
+#: "The current branch" can also be whichever branch a later task is on, so ``current`` counts
+#: only where it limits the rule to something: "for the current branch".
 _TEMPORARY_SCOPE = re.compile(
-    r"\b(?:this|current)\s+(?:task|pr|pull\s+request|request|job|session|turn|chat|"
-    r"change|issue|branch|commit)\b|\b(?:for\s+now|just\s+this\s+time)\b",
+    r"\b(?:this|(?:for|during|until|within|in)\s+(?:the\s+)?current)\s+"
+    r"(?:task|pr|pull\s+request|request|job|session|turn|chat|change|issue|branch|commit)\b|"
+    r"\b(?:for\s+now|just\s+this\s+time)\b",
     re.IGNORECASE,
 )
 
@@ -110,24 +139,26 @@ _TEMPORARY_SCOPE = re.compile(
 #: Refused before it is read, whatever its whitespace would collapse to: an agent may send as
 #: much as the MCP relay accepts, and this runs on the relay's event loop.
 _RAW_CONTENT_LIMIT = 100 * MEMORY_CONTENT_LIMIT
-_TOO_LONG = "Memory content must be at most 240 characters."
 
 
-def normalize_memory(content: str) -> str:
-    """Accept one lasting rule without credentials, within the size limit."""
+def normalize_memory(content: str, *, by_owner: bool = False) -> str:
+    """Accept one lasting rule without credentials, within the size limit.
+
+    ``by_owner``: a person typed it, so it may name a credential that it holds no value of.
+    """
     if not isinstance(content, str):
         raise ValueError("Memory content must be text.")
     if len(content) > _RAW_CONTENT_LIMIT:
-        raise ValueError(_TOO_LONG)
+        raise AgentMemoryInvalid("length")
     content = normalize_text(content)
     if not content:
-        raise ValueError("Memory content must not be empty.")
-    if CREDENTIAL.search(content):
-        raise ValueError("Memory content must not contain credentials.")
+        raise AgentMemoryInvalid("empty")
+    if holds_typed_credential(content) if by_owner else CREDENTIAL.search(content):
+        raise AgentMemoryInvalid("credential")
     if len(content) > MEMORY_CONTENT_LIMIT:
-        raise ValueError(_TOO_LONG)
+        raise AgentMemoryInvalid("length")
     if _TEMPORARY_SCOPE.search(content.replace("`", "")):
-        raise ValueError("Memory must not be limited to a temporary task.")
+        raise AgentMemoryInvalid("temporary")
     return content
 
 
