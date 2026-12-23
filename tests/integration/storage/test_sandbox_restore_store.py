@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fastapi import HTTPException
 from tests.support.agent_jobs import (
     create_job as _create_job,
 )
@@ -32,7 +33,13 @@ from tests.support.sandbox_restores import (
 from tests.support.session_forks import refused_fork
 from tests.unit.test_sandbox_restore import _RestoringManager
 
+from cloud_agent.api._workspace_access import (
+    _registered_sandbox_manager,
+    _sandbox_manager_for_job,
+)
 from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.sandbox_manager import sandbox_manager_routing
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
@@ -656,6 +663,79 @@ async def test_a_checkpoint_after_a_workspace_request_still_covers_the_group(
         host="runner-a",
         thread_id=job["thread_id"],
         checkpoint=_receipt(group, job, start_seq=fenced[1]),
+    )
+    assert (await _state(job_pool))["restore_checkpoint_id"] == "c" * 32
+
+
+class _HostManager:
+    """The sandbox manager of the group's host, which may not answer."""
+
+    def __init__(self, *, answers: bool = True) -> None:
+        self._answers = answers
+        #: The start fence the last request named; the host labels its run with it.
+        self.start_seq: int | None = None
+
+    async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> None:
+        if not self._answers:
+            raise SandboxManagerError(503, "The shared chat supervisor is temporarily unavailable.")
+
+    def with_start_seq(self, start_seq: int | None) -> Any:
+        self.start_seq = start_seq
+        return self
+
+
+async def test_a_chat_opened_while_its_host_is_down_still_moves_to_another(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """The page reads Git status as it opens; that request starts nothing on a dead host.
+
+    Counted as a start, it dropped the restore point, and the next message waited for a host that
+    never came back.
+    """
+    job, _ = await _covered(job_pool, job_store)
+    monkeypatch.setattr(
+        sandbox_manager_routing, "_client_for", lambda _host: _HostManager(answers=False)
+    )
+    opened = await job_store.conversation_queries.get_job(job["id"])
+    assert opened is not None
+
+    with pytest.raises(HTTPException) as refused:
+        await _sandbox_manager_for_job(job_store, opened)
+    assert refused.value.status_code == 503
+
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_runner_hosts SET last_heartbeat_at = NOW() - interval '2 hours' "
+            "WHERE host = 'runner-a'"
+        )
+    follow_up = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
+    )
+    assert follow_up is not None
+    await _host(job_store, "runner-b", _RESTORE_HOST)
+    claim = await _claim(job_store, "runner-b", _RESTORE_HOST)
+    assert claim is not None and claim["id"] == follow_up["id"]
+    assert claim["thread_sandbox"]["restore"]["checkpoint_id"] == "c" * 32
+
+
+async def test_a_run_whose_terminals_were_listed_is_covered_by_its_checkpoint(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """A listing never tells the host a fence, so the run keeps the one its Git read named."""
+    job, group = await _settled_stopped_group(job_pool, job_store)
+    manager = _HostManager()
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: manager)
+    opened = await job_store.conversation_queries.get_job(job["id"])
+    assert opened is not None
+
+    assert await _sandbox_manager_for_job(job_store, opened) is manager
+    assert await _registered_sandbox_manager(job_store, opened) is manager
+    assert manager.start_seq == group["start_seq"] + 1
+
+    assert await job_store.sandbox.record_sandbox_checkpoint(
+        host="runner-a",
+        thread_id=job["thread_id"],
+        checkpoint=_receipt(group, job, start_seq=manager.start_seq),
     )
     assert (await _state(job_pool))["restore_checkpoint_id"] == "c" * 32
 

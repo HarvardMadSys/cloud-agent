@@ -43,9 +43,10 @@ class DeletionFailureDecision:
 class TerminalControlRoute:
     """What an attached terminal's input, resize or kill needs, read at once.
 
-    The answers of the three reads the general workspace path makes for the
-    job's owner: the job itself, :meth:`SandboxRepository.thread_workspace_ready`,
-    and the host ``host_for_job`` names.
+    The answers of three reads for the job's owner: the job itself,
+    :meth:`SandboxRepository.thread_workspace_ready`, and the host
+    ``host_for_job`` names. Every other workspace request takes its group's
+    state and host from here too, before it reaches the host.
     """
 
     thread_id: str | None
@@ -574,7 +575,9 @@ class SandboxRepository(Protocol):
         container through the sandbox manager, which records nothing here. The
         fence is taken before the request is forwarded, so the checkpoint of
         the last stop stops covering the group from that moment on, and the
-        request carries the new ``start_seq`` so the next one does. ``None``
+        request carries the new ``start_seq`` so the next one does. A request
+        that cannot start the container must not take it: the manager would
+        never hear of the count, and no later checkpoint would name it. ``None``
         when the chat has no group, and ``host_revoked`` with no fence when
         its host has left the pool: nothing may start it there.
         """

@@ -340,10 +340,12 @@ async def test_an_opened_terminal_runs_with_the_chats_environment_as_a_created_o
         create_terminal=AsyncMock(return_value=_terminal_session_descriptor()),
         stream_terminal=AsyncMock(return_value=stream),
     )
+    broker.with_start_seq = lambda _start_seq: broker
     bindings = SimpleNamespace(get_environment_binding=AsyncMock(return_value=bound))
     store = SimpleNamespace(
         local_accounts=SimpleNamespace(get_account=AsyncMock(return_value=account_record(_OWNER))),
         environments=bindings,
+        sandbox=SimpleNamespace(fence_workspace_start=AsyncMock(return_value=("stopped", 2))),
     )
     authorize = AsyncMock(return_value=(job, broker))
     monkeypatch.setattr(agent_workspace, "_terminal_owner_workspace", authorize)

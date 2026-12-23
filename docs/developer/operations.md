@@ -2352,6 +2352,11 @@ permissions, and each object is written once.
 - A receipt covers its group only while the group's start fence (`start_seq`) is
   still the one its stop ended. Every path that can start the container advances
   the fence first, and a stale request is refused with 409 and retried.
+- A workspace request (Files, Terminal, Git or an environment retry) advances the
+  fence only after the host's Sandbox Manager has answered its registration, so
+  opening a chat whose host is down leaves its checkpoint usable. Listing
+  terminals, attaching to one, typing into it and resuming paused ones cannot
+  start the container and leave the fence alone.
 - The checkpoint holds the writable layer (workspace, native session state and
   anything installed outside `/workspace`), not the credential tmpfs mounts.
 
