@@ -15,6 +15,7 @@ import {
 } from '@/components/features/profile/accountName';
 import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { SECTION_HEADING } from '@/components/ui/Section';
 import { SettingsGroup, SettingsRow } from './layout';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -141,7 +142,7 @@ export function ProfileSettings() {
           ref={heading}
           id="profile-heading"
           tabIndex={-1}
-          className="text-[13px] font-medium leading-5 text-secondary focus:outline-none"
+          className={`${SECTION_HEADING} focus:outline-none`}
         >
           {t('settings.profile.title')}
         </h2>

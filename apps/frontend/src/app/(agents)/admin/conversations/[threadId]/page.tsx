@@ -12,27 +12,24 @@ import {
   type AdminConversationDetail,
 } from '@/lib/api/adminConversations';
 import type { AdminRunFilters } from '@/lib/api/adminRuns';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { Section } from '@/components/ui/Section';
+import { Fact, Facts } from '@/components/ui/Facts';
+import { BackLink } from '@/components/ui/BackLink';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../AdminPageHeader';
+import { ADMIN_PAGE } from '../../adminPage';
 import {
-  BackLink,
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
   DETAIL_COLUMN,
   DETAIL_LINK,
-  DetailHead,
   EMPTY_VALUE,
-  Fact,
-  Facts,
   FINE_PRINT,
   Notice,
-  NUMERIC,
   PAGE_STACK,
-  Section,
-  TABLE_SCROLL,
+  DetailLines,
 } from '../../console';
 import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
@@ -122,18 +119,14 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
         />
         <AdminNavigation current="activity" />
         {error && <Notice error>{error}</Notice>}
-        {loading && (
-          <p role="status" className="text-sm text-muted">
-            Loading session…
-          </p>
-        )}
+        {loading && <LoadingLine>Loading session…</LoadingLine>}
         {page && (
           <div className={DETAIL_COLUMN}>
             <SessionFacts conversation={page.conversation} />
             <Section
               id="session-turns-heading"
               title={`Turns (${page.conversation.turn_count})`}
-              note="Newest first. Open a turn to inspect its usage, resources, and model requests."
+              description="Newest first. Open a turn to inspect its usage, resources, and model requests."
             >
               {linked.linked && (
                 <div className="mb-3">
@@ -170,39 +163,42 @@ function SessionHead({
   actions: ReactNode;
 }) {
   return (
-    <DetailHead
+    <PageHeader
       back={back}
-      name={conversation ? sessionHeading(conversation) : 'Session details'}
+      title={conversation ? sessionHeading(conversation) : 'Session details'}
       description="Inspect session activity, agent turns, and resource usage."
       actions={actions}
-      states={
-        conversation && (
-          <>
-            <RunStatus state={conversation.state} />
-            {(conversation.deleted_at || conversation.archived_at) && (
-              <span className="text-xs text-muted">
-                {conversation.deleted_at ? 'Deleted by user' : 'Archived'}
-              </span>
-            )}
-          </>
-        )
-      }
-      id={conversation?.thread_id}
-      idName="session ID"
     >
-      {conversation && !conversation.title && (
-        <p className={`mt-1 ${FINE_PRINT}`}>
-          Admin pages do not show titles taken from the owner’s prompt.
-        </p>
-      )}
-    </DetailHead>
+      <DetailLines
+        states={
+          conversation && (
+            <>
+              <RunStatus state={conversation.state} />
+              {(conversation.deleted_at || conversation.archived_at) && (
+                <span className="text-xs text-muted">
+                  {conversation.deleted_at ? 'Deleted by user' : 'Archived'}
+                </span>
+              )}
+            </>
+          )
+        }
+        id={conversation?.thread_id}
+        idName="session ID"
+      >
+        {conversation && !conversation.title && (
+          <p className={`mt-1 ${FINE_PRINT}`}>
+            Admin pages do not show titles taken from the owner’s prompt.
+          </p>
+        )}
+      </DetailLines>
+    </PageHeader>
   );
 }
 
 /** Who owns the session, where it works and when it was used. */
 function SessionFacts({ conversation }: { conversation: AdminConversationDetail['conversation'] }) {
   return (
-    <Facts columns>
+    <Facts look="columns">
       <Fact label="User">
         <AccountName id={conversation.user_id} />
       </Fact>
@@ -233,7 +229,7 @@ function TurnsTable({
   linked: boolean;
 }) {
   return (
-    <div className={TABLE_SCROLL}>
+    <TableScroll label="Turns table">
       <table className={`${DATA_TABLE} min-w-[720px]`}>
         <thead>
           <tr>
@@ -288,6 +284,6 @@ function TurnsTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }

@@ -90,7 +90,7 @@ export function AuditExport({
 
   const reading = state.kind === 'reading';
   return (
-    <div className="flex min-w-0 flex-col gap-1 sm:ml-auto sm:items-end">
+    <div className="flex min-w-0 flex-col gap-1 sm:items-end">
       <div className="flex flex-wrap items-center gap-2">
         {(['csv', 'json'] as const).map((format) => (
           <button

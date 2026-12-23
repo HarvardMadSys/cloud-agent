@@ -12,17 +12,13 @@ import {
 import { Select } from '@/components/ui/Select';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  FINE_PRINT,
-  PAGE_STACK,
-  RemoveIcon,
-  TABLE_SCROLL,
-} from '../console';
-import { Below, Bone, Outlined } from '../outlines';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Bone } from '@/components/ui/Bone';
+import { FINE_PRINT, PAGE_STACK, RemoveIcon } from '../console';
+import { Below, Outlined } from '../outlines';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 import { accessDenied, BUTTON, ICON_BUTTON } from '../shared';
 
 const INPUT = 'ui-input disabled:opacity-50';
@@ -295,9 +291,9 @@ export function DatabaseExplorer({
                 <span className={ROW_NAME}>{filters.length === 0 ? 'Where' : ''}</span>
                 <div className={ROW_CONTROLS}>
                   {filters.length === 0 && (
-                    <p className="flex min-h-8 items-center text-xs text-secondary [@media(pointer:coarse)]:min-h-11">
+                    <EmptyState className="flex min-h-8 items-center text-xs [@media(pointer:coarse)]:min-h-11">
                       No filters. Query all rows.
-                    </p>
+                    </EmptyState>
                   )}
                   <button
                     type="button"
@@ -384,11 +380,7 @@ export function DatabaseExplorer({
               content and credential fields are excluded. All filters must match.
             </p>
           </form>
-          {querying && (
-            <p role="status" className="text-sm text-secondary">
-              Running query…
-            </p>
-          )}
+          {querying && <LoadingLine>Running query…</LoadingLine>}
           {queryError && (
             <RetryNotice
               className="text-sm"
@@ -455,9 +447,7 @@ function Explorer({
           />
         )}
         {!error && none && (
-          <p role="status" className="text-sm text-secondary">
-            No tables are available to browse.
-          </p>
+          <EmptyState role="status">No tables are available to browse.</EmptyState>
         )}
         {children}
       </Outlined>
@@ -475,7 +465,7 @@ function TableColumns({ table }: { table: DatabaseTable }) {
       summary={`Columns and types (${table.columns.length})`}
       summaryClassName="min-h-8 px-2.5 text-secondary transition-colors"
     >
-      <div className={`mt-1 ${TABLE_SCROLL}`}>
+      <TableScroll label={`Columns in ${table.name}`} className="mt-1">
         <table className={DATA_TABLE}>
           <caption className="sr-only">Columns in {table.name}</caption>
           <thead>
@@ -502,7 +492,7 @@ function TableColumns({ table }: { table: DatabaseTable }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
     </Disclosure>
   );
 }
@@ -602,12 +592,7 @@ function QueryResults({
   return (
     <div className="flex flex-col gap-3">
       {result.rows.length > 0 && (
-        <div
-          role="region"
-          aria-label="Database query results"
-          tabIndex={0}
-          className={`ui-focus-ring ${TABLE_SCROLL}`}
-        >
+        <TableScroll label="Database query results">
           <table className={DATA_TABLE}>
             <caption className="sr-only">Query results for {result.table}</caption>
             <thead>
@@ -636,7 +621,7 @@ function QueryResults({
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <p role="status" className="flex-1 text-sm text-secondary">

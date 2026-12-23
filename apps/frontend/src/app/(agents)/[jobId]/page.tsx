@@ -20,6 +20,8 @@ import { useShownTaskOpening, type TaskOpening } from '@/components/features/age
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
 import { useAgentJob } from '@/components/features/agents/useAgentJob';
 import { useSkeleton } from '@/lib/useSkeleton';
+import { ScreenMessage } from '@/components/ui/ScreenMessage';
+import { PageNotFound } from '@/components/PageNotFound';
 
 export default function AgentJobPage() {
   // `showTurn` moves the address within this mounted conversation and `showTask` to another task:
@@ -31,21 +33,6 @@ export default function AgentJobPage() {
   // Another task starts anew, so nothing of the one being left is ever drawn as its own.
   const key = JSON.stringify([userId, conversationAt(jobId)]);
   return <AgentJobContent key={key} jobId={jobId} userId={userId} />;
-}
-
-/** An address no task can have, such as a mistyped `/pricing`: the page is missing, not a task. */
-function NoSuchPage() {
-  const t = useT();
-  useDocumentTitle({ key: 'notFound.title' });
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 px-4">
-      <h1 className="text-xl font-semibold text-foreground">{t('notFound.title')}</h1>
-      <p className="max-w-md text-center text-sm text-secondary">{t('notFound.body')}</p>
-      <Link href="/" className="text-sm font-medium ui-link">
-        {t('notFound.home')}
-      </Link>
-    </div>
-  );
 }
 
 /**
@@ -101,6 +88,15 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
   );
 }
 
+function BackHome() {
+  const t = useT();
+  return (
+    <Link href="/" className="ui-button ui-button-secondary">
+      {t('jobPage.backHome')}
+    </Link>
+  );
+}
+
 /** The conversation, or why there is none to show. */
 function AgentJobView({
   jobId,
@@ -113,35 +109,31 @@ function AgentJobView({
 }) {
   const t = useT();
   const failed = error && (!job || job.id !== jobId);
-  if ((failed || !job) && isUnknownTaskAddress(`/${jobId}`)) return <NoSuchPage />;
+  // An address no task can have, such as a mistyped `/pricing`: the page is missing, not a task.
+  if ((failed || !job) && isUnknownTaskAddress(`/${jobId}`)) return <PageNotFound />;
   if (failed) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-          {t('jobPage.loadFailed')}
-        </h1>
-        <p className="text-sm text-secondary">{error}</p>
-        <button type="button" onClick={reload} className="text-sm underline">
-          {t('common.retry')}
-        </button>
-        <Link href="/" className="text-sm font-medium ui-link">
-          {t('jobPage.backHome')}
-        </Link>
-      </div>
+      <ScreenMessage
+        title={t('jobPage.loadFailed')}
+        actions={
+          <>
+            <button type="button" onClick={reload} className="ui-button ui-button-secondary">
+              {t('common.retry')}
+            </button>
+            <BackHome />
+          </>
+        }
+      >
+        {error}
+      </ScreenMessage>
     );
   }
 
   if (!job) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-          {t('jobPage.notFound')}
-        </h1>
-        <p className="text-sm text-secondary">{t('jobPage.notFoundBody')}</p>
-        <Link href="/" className="text-sm font-medium ui-link">
-          {t('jobPage.backHome')}
-        </Link>
-      </div>
+      <ScreenMessage title={t('jobPage.notFound')} actions={<BackHome />}>
+        {t('jobPage.notFoundBody')}
+      </ScreenMessage>
     );
   }
 

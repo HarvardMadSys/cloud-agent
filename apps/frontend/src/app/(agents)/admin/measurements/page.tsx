@@ -6,10 +6,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { listProfilingRuns } from '@/lib/api/adminMeasurements';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { FINE_PRINT, Notice, PAGE_HEAD, PAGE_STACK } from '../console';
+import { ADMIN_PAGE } from '../adminPage';
+import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
 import { AdminRequired, BUTTON } from '../shared';
 import { MeasurementControlPanel } from './MeasurementControlPanel';
 import { keepNewestRun, keptNewestRun } from './newestRun';
@@ -101,15 +102,17 @@ export default function AdminMeasurementsPage() {
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        <div className={PAGE_HEAD}>
-          <AdminPageHeader
-            section="Measurements"
-            description="Explore operation timings and investigate slow sandbox interactions."
-          />
+        <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+          <div className="min-w-0 flex-1 basis-80">
+            <PageHeader
+              oneLine
+              title="Measurements"
+              description="Explore operation timings and investigate slow sandbox interactions."
+            />
+          </div>
           {!linkError && <MeasurementControlPanel onDenied={onDenied} refreshKey={refreshKey} />}
-          {/* Alone after the heading, Refresh takes the far end itself. */}
           <button
-            className={`${BUTTON} sm:[header+&]:ml-auto`}
+            className={BUTTON}
             type="button"
             onClick={() => setRefreshKey((value) => value + 1)}
           >

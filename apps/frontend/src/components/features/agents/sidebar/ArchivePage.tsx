@@ -6,6 +6,7 @@ import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import { AGENT_SESSION_SEARCH_MAX_CHARS } from '@/lib/api/agents';
 import { FLIP_KEY } from '@/lib/useFlipRows';
+import { PageHeader } from '@/components/ui/PageHeader';
 import type { ConversationState } from '../types';
 import { ArchiveIcon } from './ArchiveControls';
 import { projectTitle } from './conversations';
@@ -28,20 +29,12 @@ function ArchivePageImpl(
       className="relative mx-auto w-full max-w-5xl px-4 py-8 sm:px-5 sm:py-12 lg:px-6 lg:py-16"
       aria-labelledby="archive-page-title"
     >
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1
-            id="archive-page-title"
-            className="text-[1.75rem] font-semibold leading-tight tracking-[-0.024em] text-foreground"
-          >
-            {t('archive.title')}
-          </h1>
-          <p className="mt-2 max-w-xl text-pretty text-[15px] leading-[1.375rem] text-secondary">
-            {t('archive.subtitle')}
-          </p>
-        </div>
-        {action}
-      </div>
+      <PageHeader
+        title={t('archive.title')}
+        titleId="archive-page-title"
+        description={t('archive.subtitle')}
+        actions={action}
+      />
       {children}
     </section>
   );

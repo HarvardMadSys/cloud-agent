@@ -1,0 +1,45 @@
+/* Always drawn, so that its thumb says how far along the table is; the app's thin scrollbars can
+   be hidden until something scrolls. `div` outweighs the rule for those in globals.css. */
+div.scrollbar {
+  height: 13px;
+  overflow-x: scroll;
+  overflow-y: hidden;
+  border-radius: 6px;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+.scrollbar::-webkit-scrollbar {
+  height: 12px;
+}
+
+.scrollbar::-webkit-scrollbar-track,
+.scrollbar::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background-clip: padding-box;
+}
+
+.scrollbar::-webkit-scrollbar-track {
+  background-color: rgb(var(--ui-surface-hover));
+}
+
+.scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgb(var(--ui-border-strong));
+}
+
+.scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(var(--ui-muted));
+}
+
+.scrollbar::-webkit-scrollbar-button {
+  display: none;
+}
+
+/* Firefox uses the standard scrollbar properties instead of WebKit parts. */
+@supports not selector(::-webkit-scrollbar) {
+  div.scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--ui-border-strong)) rgb(var(--ui-surface-hover));
+  }
+}

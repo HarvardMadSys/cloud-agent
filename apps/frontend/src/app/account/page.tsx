@@ -7,6 +7,7 @@ import { AccountSecurity } from '@/components/features/auth/AccountSecurity';
 import { LocalAccountGate } from '@/components/features/auth/LocalAccountGate';
 import { useAuth, useT } from '@/components/providers';
 import { accountSignInUrl } from '@/lib/auth/signin';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 export default function AccountPage() {
   const t = useT();
@@ -15,8 +16,7 @@ export default function AccountPage() {
   return (
     <LocalAccountGate>
       <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-8">
-        <h1 className="text-2xl font-semibold">{t('security.title')}</h1>
-        <p className="text-sm text-secondary">{t('security.description')}</p>
+        <PageHeader title={t('security.title')} description={t('security.description')} />
         {state.loading ? (
           <p role="status">{t('common.loading')}</p>
         ) : state.user ? (

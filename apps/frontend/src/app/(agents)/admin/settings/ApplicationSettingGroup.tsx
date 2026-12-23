@@ -13,9 +13,10 @@ import {
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { SECTION_HEADING, Status } from '../console';
-import { useReportPending } from '../SettingsSection';
+import { Status } from '../console';
+import { useReportPending } from '../AdvancedSettings';
 import type { ApplicationSettingsState } from './ApplicationSettings';
 import {
   afterEdit,

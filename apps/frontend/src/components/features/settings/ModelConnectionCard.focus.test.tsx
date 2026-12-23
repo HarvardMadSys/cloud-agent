@@ -90,7 +90,7 @@ it('keeps focus through Disable: back on More after Cancel, on Confirm while it 
   await screen.findByRole('article', { name: first.name });
   const more = moreOf(first.name);
   choose(first.name, 'Disable');
-  expect(more).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
   press(screen.getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(more).toHaveFocus());
 
@@ -133,7 +133,7 @@ it('moves focus once a card is deleted: to the next card’s first action, else 
     press(within(card(name)).getByRole('menuitem', { name: 'Delete' }));
   };
   chooseDelete('Provider B');
-  expect(more).toHaveFocus();
+  expect(within(card('Provider B')).getByRole('button', { name: 'Cancel' })).toHaveFocus();
   press(within(card('Provider B')).getByRole('button', { name: 'Cancel' }));
   expect(more).toHaveFocus();
 

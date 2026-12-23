@@ -4,14 +4,9 @@
 // system prompt on the wire, and the System Prompt tab says so.
 
 import { useT } from '@/components/providers';
-import {
-  DetailRow,
-  DetailRows,
-  DetailSection,
-  EmptyNote,
-  TabPanel,
-  TruncationNote,
-} from './StepDetailParts';
+import { Callout } from '@/components/ui/Callout';
+import { DetailSection, EmptyNote, TabPanel, TruncationNote } from './StepDetailParts';
+import { Fact, Facts } from '@/components/ui/Facts';
 import type { HarnessInventory, TrajectoryStep } from './trajectorySteps';
 
 import type { HarnessTab } from './trajectoryInspectorTabs';
@@ -65,27 +60,24 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
           <ToolNames harness={harness} />
         </DetailSection>
         {harness.toolsTruncated ? (
-          <p
-            role="note"
-            className="rounded bg-amber-50 px-2 py-1 text-[12px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
-          >
+          <Callout as="p" role="note" className="text-[12px]">
             {t(
               harness.tools.length === 1
                 ? 'stepDetails.toolsTruncated.one'
                 : 'stepDetails.toolsTruncated.other',
               { count: harness.tools.length },
             )}
-          </p>
+          </Callout>
         ) : null}
         {harness.mcpServers.length ? (
           <DetailSection title={t('stepDetails.mcpServers')}>
-            <DetailRows>
+            <Facts look="small">
               {harness.mcpServers.map((server) => (
-                <DetailRow key={server.name} label={server.name}>
+                <Fact key={server.name} label={server.name}>
                   <Reported value={server.status} />
-                </DetailRow>
+                </Fact>
               ))}
-            </DetailRows>
+            </Facts>
           </DetailSection>
         ) : null}
         <p className="text-[12px] text-secondary">{t('stepDetails.toolsNote')}</p>
@@ -97,17 +89,17 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
     <TabPanel idPrefix={idPrefix} tab="systemPrompt">
       <TruncationNote payload={payload} />
       <p className="text-secondary">{t('stepDetails.systemPromptNote')}</p>
-      <DetailRows>
-        <DetailRow label={t('stepDetails.runtimeVersion')}>
+      <Facts look="small">
+        <Fact label={t('stepDetails.runtimeVersion')}>
           <Reported value={harness.runtimeVersion} />
-        </DetailRow>
-        <DetailRow label={t('stepDetails.model')}>
+        </Fact>
+        <Fact label={t('stepDetails.model')}>
           <Reported value={harness.model} />
-        </DetailRow>
-        <DetailRow label={t('stepDetails.permissionMode')}>
+        </Fact>
+        <Fact label={t('stepDetails.permissionMode')}>
           <Reported value={harness.permissionMode} />
-        </DetailRow>
-      </DetailRows>
+        </Fact>
+      </Facts>
       <p className="text-[12px] text-secondary">{t('stepDetails.permissionNote')}</p>
     </TabPanel>
   );

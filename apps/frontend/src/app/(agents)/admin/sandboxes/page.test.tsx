@@ -52,6 +52,7 @@ import AdminSandboxesPage from './page';
 import { getServerNames } from '@/lib/api/serverNames';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
+import { answerConfirmations } from '@/test/dialogs';
 
 type InventoryPage = Awaited<ReturnType<typeof getAdminSandboxes>>;
 const observedAt = '2026-10-10T10:00:00Z';
@@ -186,7 +187,7 @@ describe('running sandbox inventory', () => {
     vi.mocked(stopAdminSandbox).mockImplementation(async (id) =>
       detail({ ...rows.find((row) => row.id === id)!, state: 'stopping' }),
     );
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const confirm = answerConfirmations();
     render(<AdminSandboxesPage />);
     // The filters stay in reach while a row is selected.
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select sandbox hidden' }));
@@ -222,8 +223,8 @@ describe('running sandbox inventory', () => {
         .mock.calls.map(([id]) => id)
         .sort(),
     ).toEqual(['target-one', 'target-two']);
-    expect(window.confirm).toHaveBeenCalledOnce();
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/4 (member )?sessions/));
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/4 (member )?sessions/));
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
     expect(archiveAdminSandbox).not.toHaveBeenCalled();
     expect(restoreAdminSandbox).not.toHaveBeenCalled();
@@ -280,7 +281,7 @@ describe('running sandbox inventory', () => {
       if (id === 'refused') throw new APIError('CONFLICT', 'Sandbox activity changed', 409);
       return detail({ ...rows.find((row) => row.id === id)!, state: 'stopping' });
     });
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    answerConfirmations();
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all visible sandboxes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandboxes' }));
@@ -357,7 +358,7 @@ describe('running sandbox inventory', () => {
     vi.mocked(stopAdminSandbox).mockResolvedValue(
       detail({ ...idle, state: 'stopping', stop_requested_at: observedAt }),
     );
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    answerConfirmations();
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
     await waitFor(() =>
@@ -388,7 +389,7 @@ describe('running sandbox inventory', () => {
       .mockResolvedValue(page([stopping]));
     vi.mocked(getAdminSandbox).mockResolvedValue(detail(idle));
     vi.mocked(stopAdminSandbox).mockResolvedValue(detail(stopping));
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    answerConfirmations();
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
     await waitFor(() =>

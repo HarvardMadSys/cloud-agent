@@ -8,25 +8,17 @@ import type { AgentAttemptTelemetryApi, AttemptResourcesApi } from '@/lib/api/ag
 import { getAdminAttemptResources } from '@/lib/api/adminRuns';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { SECTION_HEADING, Section } from '@/components/ui/Section';
+import { Fact, Facts } from '@/components/ui/Facts';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import { countOf } from '../hosts/format';
 import { turnSummaryRows } from './presentTurnResources';
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  EMPTY_VALUE,
-  FINE_PRINT,
-  NUMERIC,
-  Section,
-  SECTION_HEADING,
-  Stat,
-  StatStrip,
-  TABLE_SCROLL,
-} from '../console';
+import { EMPTY_VALUE, FINE_PRINT, Stat, StatStrip } from '../console';
 import { accessDenied } from '../shared';
-import { CAVEAT, Reading, SECTION_TEXT } from './detail';
+import { CAVEAT, SECTION_TEXT } from './detail';
 
 const UNAVAILABLE = 'Unavailable';
 
@@ -85,9 +77,7 @@ export function Resources({
         />
       )}
       {loading ? (
-        <p role="status" className="text-sm text-muted">
-          Loading resources…
-        </p>
+        <LoadingLine>Loading resources…</LoadingLine>
       ) : (
         telemetry &&
         (telemetry.resources ? (
@@ -122,11 +112,19 @@ function TurnResourceSummary({ telemetry }: { telemetry: AgentAttemptTelemetryAp
         {summary.state === 'interrupted' ? ' · Collection interrupted' : ''}
         {summary.state === 'collecting' ? ' · Still collecting' : ''}
       </p>
-      <dl className="mt-1 border-t border-border/60">
+      <Facts className="mt-1 border-t border-border/60">
         {rows.map((row) => (
-          <Reading key={row.label} label={row.label} value={row.value} detail={row.detail} />
+          <Fact
+            key={row.label}
+            label={row.label}
+            figure
+            tone={row.value === 'Unavailable' ? 'muted' : 'default'}
+            detail={row.detail}
+          >
+            {row.value}
+          </Fact>
         ))}
-      </dl>
+      </Facts>
     </div>
   );
 }
@@ -196,7 +194,7 @@ function ToolCalls({ tools }: { tools: NonNullable<AttemptResourcesApi['tool_cal
   }
   const figure = `${DATA_TD} ${NUMERIC} whitespace-nowrap`;
   return (
-    <div className={TABLE_SCROLL}>
+    <TableScroll label="Tool calls table">
       <table className={DATA_TABLE}>
         <thead>
           <tr>
@@ -248,7 +246,7 @@ function ToolCalls({ tools }: { tools: NonNullable<AttemptResourcesApi['tool_cal
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 
@@ -279,7 +277,7 @@ function Processes({
     >
       <div className="pb-3">
         {processes.length ? (
-          <div className={TABLE_SCROLL}>
+          <TableScroll label="Processes table">
             <table className={DATA_TABLE}>
               <thead>
                 <tr>
@@ -330,7 +328,7 @@ function Processes({
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         ) : (
           <p className={FINE_PRINT}>No process records available.</p>
         )}

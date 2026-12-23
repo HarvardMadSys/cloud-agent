@@ -5,11 +5,11 @@ import type {
   ComputeConnection,
 } from '@/lib/api/compute';
 import { Select } from '@/components/ui/Select';
+import { Section } from '@/components/ui/Section';
 
 import {
   AUTOSCALING_PROVIDERS,
   connectionOptions,
-  Section,
   type AutoscalingProviderId,
 } from './autoscaling-ui';
 import { storagePlaceholder } from './autoscalingPolicy';
@@ -50,7 +50,7 @@ export default function AutoscalingCredentials({
 }) {
   const profileSet = new Set(policy.deployment_profiles);
   return (
-    <Section title="Credentials and deployment profiles">
+    <Section level={3} title="Credentials and deployment profiles">
       <Field label="Provider">
         <Select
           className={inputClass}

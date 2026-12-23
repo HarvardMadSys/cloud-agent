@@ -3,8 +3,8 @@ name: Publish
 # One green push to dev becomes one release: the images pushed by digest, the
 # deployment recipe, and one manifest naming all of it, as a GitHub release
 # whose tag is the commit. Nothing here deploys.
-# - `push` to dev starts building at once, alongside CI, and publishes only once
-# that commit's own CI has passed (the `ci` job).
+# - `push` to dev builds alongside CI, from when that commit's CI run gets its
+# turn, and publishes only once that run has passed (the `ci` job).
 # - `workflow_run` publishes a commit whose CI passed on a re-run, or after the
 # push stopped waiting for it.
 # - `workflow_dispatch` names a commit by hand whose own push run passed.
@@ -63,6 +63,7 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.conclusion == 'success') }}
     runs-on: [ubuntu-24.04]
+    timeout-minutes: 70
     # `actions: read` lets a job ask the API whether CI passed.
     permissions:
       contents: read
@@ -71,6 +72,7 @@ jobs:
       sha: ${{ steps.target.outputs.sha }}
       tag: ${{ steps.target.outputs.tag }}
       existing: ${{ steps.existing.outputs.existing }}
+      dropped: ${{ steps.turn.outputs.dropped }}
     steps:
       # The ancestry check below is against dev, whatever branch was dispatched.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -152,6 +154,53 @@ jobs:
               core.info(`${tag} does not exist yet`);
             }
 
+      # A push's CI run is `pending` while another push's is in progress, and a
+      # newer push cancels it there. In a burst of merges most commits end that
+      # way, and each took six hosted VMs to build what nothing publishes. One
+      # job waits instead, at most one push's at a time. If CI has no turn within
+      # the hour, build anyway: the `ci` job still decides.
+      - name: Wait until the commit's CI has its turn
+        id: turn
+        if: github.event_name == 'push' && steps.existing.outputs.existing == ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+        with:
+          script: |
+            const sha = process.env.SHA;
+            const newestRun = async () => {
+              try {
+                const { data } = await github.rest.actions.listWorkflowRuns({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  workflow_id: 'ci.yml',
+                  head_sha: sha,
+                  event: 'push',
+                  per_page: 20,
+                });
+                return data.workflow_runs.sort((a, b) => b.id - a.id)[0];
+              } catch (error) {
+                // Only this run can sign the sandbox, so an API error must not end it.
+                core.warning(`asking for CI's run failed, asking again: ${error.message}`);
+                return undefined;
+              }
+            };
+            const deadline = Date.now() + 60 * 60 * 1000;
+            while (Date.now() < deadline) {
+              const run = await newestRun();
+              if (run && run.status === 'completed' && run.conclusion !== 'success') {
+                core.setOutput('dropped', 'true');
+                core.notice(`CI ended ${run.conclusion} for ${sha}; nothing is built: ${run.html_url}`);
+                return;
+              }
+              if (run && ['queued', 'in_progress', 'completed'].includes(run.status)) {
+                core.info(`CI is ${run.status} for ${sha}: ${run.html_url}`);
+                return;
+              }
+              await new Promise((resolve) => setTimeout(resolve, 20000));
+            }
+            core.warning(`CI for ${sha} had no turn within the wait; building anyway`);
+
   # --- artifacts ---
   # The cells CI verifies, differing only in the runner
   # (`test_publish_workflow.py`). Each pushes by digest, pulls that digest back
@@ -159,7 +208,8 @@ jobs:
   artifacts:
     name: Publish ${{ matrix.artifact.name }} (${{ matrix.artifact.arch }})
     needs: commit
-    if: needs.commit.outputs.existing == ''
+    # Skipped, it skips every job after it.
+    if: needs.commit.outputs.existing == '' && needs.commit.outputs.dropped == ''
     runs-on: ${{ fromJSON(matrix.artifact.runner) }}
     # `id-token` and `attestations` are for the sandbox cell, which signs its
     # build provenance; permissions are per job, not per cell.

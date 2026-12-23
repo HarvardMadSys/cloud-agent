@@ -195,6 +195,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'taskActions.downloadLogStarted': '已开始下载：{file}',
   'taskActions.downloadingLog': '下载中…',
   'taskActions.cancel': '取消',
+  'taskActions.close': '关闭',
   'taskActions.save': '保存',
   'taskActions.saving': '保存中…',
   'taskActions.renameFailed': '无法重命名任务',

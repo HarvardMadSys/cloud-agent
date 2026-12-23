@@ -13,6 +13,9 @@ export const accountsZhCN: Record<keyof typeof accountsEn, string> = {
   'common.unavailable': '服务暂时不可用，请稍后再试。',
   'common.serverError': '服务器出错，请稍后再试。',
   'common.unknownError': '发生未知错误，请重试。',
+  'common.nextColumns': '显示后面的列',
+  'common.remainingColumns': '显示其余的列',
+  'common.firstColumns': '回到前面的列',
 
   'account.login': '登录',
   'signup.stepAccount': '账号',

@@ -90,7 +90,7 @@ describe('the More menu', () => {
     fireEvent.keyDown(refresh, { key: 'Escape' });
     expect(within(card(first.name)).queryByRole('menu')).toBeNull();
     expect(button).toHaveFocus();
-    expect(within(card(first.name)).queryByRole('group', { name: 'Confirm' })).toBeNull();
+    expect(within(card(first.name)).queryByRole('alertdialog')).toBeNull();
   });
 
   it('keeps Delete’s confirmation: choosing it sends nothing until Confirm', async () => {
@@ -101,10 +101,10 @@ describe('the More menu', () => {
     fireEvent.click(more(first.name));
     fireEvent.click(within(card(first.name)).getByRole('menuitem', { name: 'Delete' }));
 
-    const confirm = within(card(first.name)).getByRole('group', { name: 'Confirm' });
+    const confirm = within(card(first.name)).getByRole('alertdialog');
     expect(confirm).toHaveTextContent(/does not revoke the key at your provider/);
     expect(api.deleteModelConnection).not.toHaveBeenCalled();
-    expect(within(card(second.name)).queryByRole('group', { name: 'Confirm' })).toBeNull();
+    expect(within(card(second.name)).queryByRole('alertdialog')).toBeNull();
     fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(api.deleteModelConnection).toHaveBeenCalledWith(first.id));
     await waitFor(() => expect(screen.queryByRole('article', { name: first.name })).toBeNull());

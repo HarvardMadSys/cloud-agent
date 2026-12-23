@@ -6,12 +6,16 @@ import { useMemo } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
+import { useConfirm } from '@/components/ui/useConfirm';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { BackLink } from '@/components/ui/BackLink';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../AdminPageHeader';
-import { BackLink, DETAIL_COLUMN, DetailHead, Notice, PAGE_STACK, Status } from '../../console';
+import { ADMIN_PAGE } from '../../adminPage';
+import { DETAIL_COLUMN, Notice, PAGE_STACK, Status, DetailLines } from '../../console';
 import { useServerNames } from '../../serverNames';
-import { AdminRequired, BUTTON } from '../../shared';
+import { ADMIN_CONFIRM, AdminRequired, BUTTON } from '../../shared';
 import { isDeletionPending, observedAt } from '../sandboxActions';
 
 import { DeleteSandboxSection } from './DeleteSandboxSection';
@@ -69,14 +73,19 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
     deletionComplete,
   );
 
-  const requestDeletion = deletionRequest(page, {
-    sandbox,
-    memberCount,
-    forceDelete,
-    deleteBlocked,
-    discardBlocked,
-    deletionRetryExhausted,
-  });
+  const { confirm, confirmation } = useConfirm(ADMIN_CONFIRM);
+  const requestDeletion = deletionRequest(
+    page,
+    {
+      sandbox,
+      memberCount,
+      forceDelete,
+      deleteBlocked,
+      discardBlocked,
+      deletionRetryExhausted,
+    },
+    confirm,
+  );
 
   const events = useMemo(() => orderedEvents(trajectory?.events ?? []), [trajectory?.events]);
 
@@ -84,18 +93,11 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
 
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
+      {confirmation}
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <DetailHead
+        <PageHeader
           back={<BackLink href="/admin/sandboxes">All sandboxes</BackLink>}
-          name={sandbox ? (sandbox.title ?? sandbox.id) : 'Sandbox'}
-          states={
-            sandbox && (
-              <Status tone={sandbox.active_attempt_count > 0 ? 'active' : 'off'}>
-                {deletionComplete ? 'deleted' : sandbox.state.replaceAll('_', ' ')}
-              </Status>
-            )
-          }
-          id={sandbox?.id ?? sandboxId}
+          title={sandbox ? (sandbox.title ?? sandbox.id) : 'Sandbox'}
           actions={
             <>
               <Link
@@ -117,17 +119,24 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
               </button>
             </>
           }
-        />
+        >
+          <DetailLines
+            states={
+              sandbox && (
+                <Status tone={sandbox.active_attempt_count > 0 ? 'active' : 'off'}>
+                  {deletionComplete ? 'deleted' : sandbox.state.replaceAll('_', ' ')}
+                </Status>
+              )
+            }
+            id={sandbox?.id ?? sandboxId}
+          />
+        </PageHeader>
         <AdminNavigation current="sandboxes" />
 
         <div className="flex flex-col gap-3 empty:hidden">
           {loadError && <Notice error>{loadError}</Notice>}
           {actionError && <Notice error>{actionError}</Notice>}
-          {loading && !trajectory && (
-            <p role="status" className="text-sm text-muted">
-              Loading sandbox trajectory…
-            </p>
-          )}
+          {loading && !trajectory && <LoadingLine>Loading sandbox trajectory…</LoadingLine>}
           {sandbox && <DeletionNotices sandbox={sandbox} />}
         </div>
 

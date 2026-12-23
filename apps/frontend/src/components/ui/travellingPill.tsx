@@ -30,7 +30,7 @@ const PART = 'absolute left-0 top-0 h-full';
 
 /** The ground of the bar's chosen segment: a card on a tray, or a tint on the page. */
 const LOOKS = {
-  raised: { part: 'bg-surface-raised', shadow: 'drop-shadow-sm' },
+  raised: { part: 'bg-surface-raised dark:bg-surface-hover', shadow: 'drop-shadow-sm' },
   quiet: { part: 'bg-surface-hover', shadow: '' },
 };
 

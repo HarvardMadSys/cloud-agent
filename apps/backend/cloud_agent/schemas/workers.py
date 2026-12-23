@@ -19,6 +19,11 @@ from cloud_agent.schemas._host_reports import (
     _HostVersionMenu,
 )
 from cloud_agent_shared.host_settings import (
+    DEFAULT_RESIDENT_SLOTS,
+    DEFAULT_SANDBOX_CPU_LIMIT,
+    DEFAULT_SANDBOX_DISK_MIB,
+    DEFAULT_SANDBOX_MEMORY_LIMIT,
+    DEFAULT_SANDBOX_STOP_TIMEOUT_S,
     MAX_RESIDENT_SLOTS,
     MAX_SANDBOX_DISK_MIB,
     MIN_RESIDENT_SLOTS,
@@ -160,10 +165,12 @@ class WorkerThreadSandbox(BaseModel):
     runtime_version: str | None = None
     sandbox_image_digest: str | None = None
     execution_profile: str
-    memory_limit: str = "4g"
-    cpu_limit: str = "2"
-    disk_limit_mib: int = Field(0, ge=0, le=MAX_SANDBOX_DISK_MIB, strict=True)
-    stop_timeout_seconds: int = 10
+    memory_limit: str = DEFAULT_SANDBOX_MEMORY_LIMIT
+    cpu_limit: str = DEFAULT_SANDBOX_CPU_LIMIT
+    disk_limit_mib: int = Field(
+        DEFAULT_SANDBOX_DISK_MIB, ge=0, le=MAX_SANDBOX_DISK_MIB, strict=True
+    )
+    stop_timeout_seconds: int = DEFAULT_SANDBOX_STOP_TIMEOUT_S
     state: Literal[
         "provisioning", "starting", "running", "stopping", "stopped", "lost", "cold", "restoring"
     ]
@@ -309,11 +316,15 @@ class WorkerSandboxReserveRequest(BaseModel):
     sandbox_image_digest: str | None = Field(None, max_length=512)
     execution_profile: ExecutionProfile
     host: str = Field(..., min_length=1, max_length=253)
-    resident_slot_capacity: int = Field(8, ge=MIN_RESIDENT_SLOTS, le=MAX_RESIDENT_SLOTS)
-    memory_limit: str = Field("4g", min_length=1, max_length=32)
-    cpu_limit: str = Field("2", min_length=1, max_length=32)
-    disk_limit_mib: int = Field(0, ge=0, le=MAX_SANDBOX_DISK_MIB, strict=True)
-    stop_timeout_seconds: int = Field(10, ge=1, le=300)
+    resident_slot_capacity: int = Field(
+        DEFAULT_RESIDENT_SLOTS, ge=MIN_RESIDENT_SLOTS, le=MAX_RESIDENT_SLOTS
+    )
+    memory_limit: str = Field(DEFAULT_SANDBOX_MEMORY_LIMIT, min_length=1, max_length=32)
+    cpu_limit: str = Field(DEFAULT_SANDBOX_CPU_LIMIT, min_length=1, max_length=32)
+    disk_limit_mib: int = Field(
+        DEFAULT_SANDBOX_DISK_MIB, ge=0, le=MAX_SANDBOX_DISK_MIB, strict=True
+    )
+    stop_timeout_seconds: int = Field(DEFAULT_SANDBOX_STOP_TIMEOUT_S, ge=1, le=300)
     #: The image's claude-session-fork helper version, which native Fork asks of the group.
     fork_helper_version: str | None = Field(None, max_length=32)
 

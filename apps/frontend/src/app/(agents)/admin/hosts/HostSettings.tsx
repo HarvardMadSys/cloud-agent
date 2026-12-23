@@ -17,18 +17,12 @@ import { Select } from '@/components/ui/Select';
 
 import type { AgentRunnerHost, HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { SECTION_HEADING, Section } from '@/components/ui/Section';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  FINE_PRINT,
-  SECTION_HEADING,
-  TABLE_SCROLL,
-} from '../console';
+import { FINE_PRINT } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
-import { SettingsSection } from '../SettingsSection';
 
 import {
   amountIn,
@@ -265,7 +259,7 @@ const SETTINGS_LINK_CLASS =
 /** Points from the Servers page to the settings every server shares. */
 export function ServerDefaultsNote() {
   return (
-    <p className="mt-1 max-w-3xl text-sm leading-5 text-secondary">
+    <p className="mt-1 max-w-3xl text-[13px] leading-5 text-secondary max-sm:mt-3">
       Settings for every server:{' '}
       <Link href="/admin/settings?tab=sandbox" className={SETTINGS_LINK_CLASS}>
         sandbox defaults
@@ -313,7 +307,10 @@ export function ServerSettingsPanel({
       </p>
       <div className="mt-4 min-w-0" role="region" aria-label={`Sandbox settings table for ${name}`}>
         {organizeSettings(definitions).map((section) => (
-          <SettingsSection
+          <Section
+            level={3}
+            ruled={false}
+            className="mt-4"
             key={section.title}
             title={section.title}
             description={section.description}
@@ -321,12 +318,7 @@ export function ServerSettingsPanel({
             {section.groups.map((group) => (
               <div key={group.title} className="mt-5 first:mt-0">
                 <h4 className={SUBGROUP_HEADING}>{group.title}</h4>
-                <div
-                  className={`ui-focus-ring mt-1 rounded ${TABLE_SCROLL}`}
-                  tabIndex={0}
-                  role="region"
-                  aria-label={`${group.title} table for ${name}`}
-                >
+                <TableScroll label={`${group.title} table for ${name}`} className="mt-1">
                   <table className={`min-w-[36rem] ${DATA_TABLE}`}>
                     <caption className="sr-only">
                       {group.title} for {name}
@@ -389,10 +381,10 @@ export function ServerSettingsPanel({
                       })}
                     </tbody>
                   </table>
-                </div>
+                </TableScroll>
               </div>
             ))}
-          </SettingsSection>
+          </Section>
         ))}
       </div>
     </section>

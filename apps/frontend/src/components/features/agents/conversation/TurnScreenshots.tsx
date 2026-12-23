@@ -3,11 +3,10 @@
 // The images written under the workspace's artifacts directory, where browser tools save
 // screenshots, while the turn ran.
 
-import { useEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useId, useState } from 'react';
 import { useT } from '@/components/providers';
 import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
-import { useModalDialog } from '@/components/ui/useModalDialog';
+import { ModalLayer } from '@/components/ui/DialogFrame';
 import {
   listAgentJobArtifactImages,
   type AgentWorkspaceImageApi,
@@ -16,7 +15,6 @@ import {
 import { basename, useWorkspaceImage } from '../workspace/WorkspaceImage';
 import { hasSettledTurn } from './recordedTurnOutputs';
 import type { AgentJob } from '../types';
-import { ExitGhost } from '@/lib/exitGhost';
 
 /** How long one conversation's listing serves every turn that shows it. */
 const LISTING_TTL_MS = 20_000;
@@ -161,37 +159,30 @@ function ScreenshotDialog({
   onClose: () => void;
 }) {
   const t = useT();
-  const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  useModalDialog(panel, { onClose, initialFocus: 'button[data-close]' });
-  // Drawn at the document's root: a stored turn is contained (see `JobTranscript`), and would
-  // confine a fixed overlay to its own box.
-  return createPortal(
-    <div className="ui-scrim fixed inset-0 z-[60] flex items-center justify-center bg-gray-900/60 p-4 dark:bg-black/70">
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="ui-dialog-panel ui-card flex max-h-full w-full max-w-5xl flex-col gap-3 p-4"
-      >
-        <div className="flex items-center gap-3">
-          <h2 id={titleId} className="min-w-0 flex-1 truncate font-mono text-xs text-secondary">
-            {image.path}
-          </h2>
-          <DialogCloseButton label={t('turnScreenshots.close')} data-close onClick={onClose} />
-        </div>
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={url}
-            alt={t('workspaceFiles.previewAlt', { name: basename(image.path) })}
-            className="max-h-[80vh] max-w-full object-contain"
-          />
-        </div>
+  return (
+    <ModalLayer
+      labelledBy={titleId}
+      onClose={onClose}
+      initialFocus="button[data-close]"
+      // Darker than a dialog's, so the page behind does not show through around the picture.
+      scrimClassName="bg-gray-900/60 dark:bg-black/70"
+      className="ui-card max-w-5xl gap-3 p-4"
+    >
+      <div className="flex items-center gap-3">
+        <h2 id={titleId} className="min-w-0 flex-1 truncate font-mono text-xs text-secondary">
+          {image.path}
+        </h2>
+        <DialogCloseButton label={t('turnScreenshots.close')} data-close onClick={onClose} />
       </div>
-      <ExitGhost />
-    </div>,
-    document.body,
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={url}
+          alt={t('workspaceFiles.previewAlt', { name: basename(image.path) })}
+          className="max-h-[80vh] max-w-full object-contain"
+        />
+      </div>
+    </ModalLayer>
   );
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useId, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
@@ -126,30 +127,17 @@ export function ClearConfirm({
 }) {
   const { t } = useLocale();
   return (
-    <div role="group" aria-label={title} className="mt-3 px-4">
-      <p className="text-sm font-medium leading-5 text-foreground">{title}</p>
-      <p className="mt-0.5 max-w-lg text-pretty text-[13px] leading-5 text-secondary">
-        {t('settings.memory.confirmDescription')}
-      </p>
-      <div className="mt-2.5 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={onConfirm}
-          aria-disabled={pending}
-          className={`ui-button ui-button-secondary ${ROW_BUTTON} text-status-error ${BUSY}`}
-        >
-          {t('settings.memory.confirmClear')}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          aria-disabled={pending}
-          className={`ui-button ui-button-ghost ${ROW_BUTTON} ${BUSY}`}
-        >
-          {t('settings.memory.cancel')}
-        </button>
-      </div>
-    </div>
+    <ConfirmInline
+      className="mt-3 px-4"
+      title={title}
+      confirmLabel={t('settings.memory.confirmClear')}
+      cancelLabel={t('settings.memory.cancel')}
+      busy={pending}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      <p className="max-w-lg">{t('settings.memory.confirmDescription')}</p>
+    </ConfirmInline>
   );
 }
 
@@ -222,27 +210,14 @@ export function MemoryRow({
         </div>
       </form>
     ) : removing ? (
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-[13px] leading-5 text-secondary">
-          {t('settings.memory.removeTitle')}
-        </span>
-        <button
-          type="button"
-          onClick={onConfirmRemove}
-          aria-disabled={pending}
-          className={`ui-button ui-button-secondary ${ROW_BUTTON} text-status-error ${BUSY}`}
-        >
-          {t('settings.memory.confirmRemove')}
-        </button>
-        <button
-          type="button"
-          onClick={() => onRemove(false)}
-          aria-disabled={pending}
-          className={`ui-button ui-button-ghost ${ROW_BUTTON} ${BUSY}`}
-        >
-          {t('settings.memory.cancel')}
-        </button>
-      </div>
+      <ConfirmInline
+        title={t('settings.memory.removeTitle')}
+        confirmLabel={t('settings.memory.confirmRemove')}
+        cancelLabel={t('settings.memory.cancel')}
+        busy={pending}
+        onConfirm={onConfirmRemove}
+        onCancel={() => onRemove(false)}
+      />
     ) : null;
 
   return (

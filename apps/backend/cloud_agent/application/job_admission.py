@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Protocol
 
 from cloud_agent.application.model_connections import (
@@ -20,6 +21,7 @@ from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.domain.ssh_servers import SshServerUnavailable
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.mcp.authorization import binding_from_selection, binding_row
 from cloud_agent.mcp.binding_aliases import binding_aliases, default_alias
 from cloud_agent.mcp.models import ToolPolicy
 from cloud_agent.mcp.registry import resolve_connection
@@ -173,26 +175,18 @@ async def _resolve_mcp_bindings(
                 f"{', '.join(unknown)}. Run a connection test to refresh what "
                 "it advertises."
             )
-        rules: dict[str, Any] = {}
+        rules: dict[str, ToolPolicy] = {}
         for name, policy in selected.items():
             try:
-                parsed = ToolPolicy(policy)
+                rules[name] = ToolPolicy(policy)
             except ValueError as exc:
                 raise _invalid(
                     f"unknown tool policy {policy!r}; use deny, confirm or allow."
                 ) from exc
-            capability = next(
-                (item for item in (snapshot.tools if snapshot else ()) if item.name == name),
-                None,
-            )
-            rules[name] = {
-                "policy": parsed.value,
-                "fingerprint": capability.fingerprint() if capability else "",
-            }
         try:
             other_rules = {
                 kind: {
-                    str(name): ToolPolicy(str(policy)).value
+                    str(name): ToolPolicy(str(policy))
                     for name, policy in (getattr(entry, kind, None) or {}).items()
                 }
                 for kind in ("resources", "prompts")
@@ -200,28 +194,33 @@ async def _resolve_mcp_bindings(
         except ValueError as exc:
             raise _invalid("Unknown MCP capability policy; use deny, confirm or allow.") from exc
         defaults = bool(getattr(entry, "use_defaults", False))
-        has_selection = any(rule["policy"] != "deny" for rule in rules.values()) or any(
-            policy != "deny" for policies in other_rules.values() for policy in policies.values()
+        has_selection = any(
+            policy is not ToolPolicy.DENY
+            for policies in (rules, *other_rules.values())
+            for policy in policies.values()
+        )
+        binding = binding_from_selection(
+            thread_id="",
+            connection=resolved.connection,
+            alias="",
+            rules=rules,
+            resources=other_rules["resources"],
+            prompts=other_rules["prompts"],
+            capabilities=tuple(snapshot.tools if snapshot else ()),
         )
         prepared.append(
-            {
-                "connection_id": connection_id,
-                "alias": "",
-                "enabled": bool(getattr(entry, "enabled", True)) and (has_selection or defaults),
-                "selection_pending": defaults,
-                "config_revision": resolved.connection.config_revision,
-                "authorization_epoch": resolved.connection.authorization_epoch,
-                "capability_revision": resolved.connection.capability_revision,
-                "policy_revision": 1,
-                "rules": rules,
-                "resource_rules": other_rules["resources"],
-                "prompt_rules": other_rules["prompts"],
-            }
+            binding_row(
+                replace(
+                    binding,
+                    enabled=bool(getattr(entry, "enabled", True)) and (has_selection or defaults),
+                    selection_pending=defaults,
+                )
+            )
         )
         aliases.append((connection_id, getattr(entry, "alias", None), default_alias(row)))
     try:
-        for binding, alias in zip(prepared, binding_aliases(aliases), strict=True):
-            binding["alias"] = alias
+        for stored, alias in zip(prepared, binding_aliases(aliases), strict=True):
+            stored["alias"] = alias
     except ValueError as exc:
         raise _invalid(str(exc)) from exc
     return prepared

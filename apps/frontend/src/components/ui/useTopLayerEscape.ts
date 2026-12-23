@@ -3,7 +3,12 @@
 import { useEffect, useRef, type RefObject } from 'react';
 
 /** The open popups, innermost last. Escape belongs to the top one only. */
-const stack: symbol[] = [];
+const stack: { trigger: RefObject<HTMLElement | null> }[] = [];
+
+/** Whether the top popup was opened from `element`, a dialog that then leaves it its keys. */
+export function popupOpenIn(element: HTMLElement): boolean {
+  return element.contains(stack.at(-1)?.trigger.current ?? null);
+}
 
 /**
  * Let an open popup own Escape before anything behind it. Captured on the window, because in
@@ -18,7 +23,7 @@ export function useTopLayerEscape(
   closeRef.current = close;
   useEffect(() => {
     if (!open) return;
-    const token = Symbol('popup');
+    const token = { trigger: triggerRef };
     stack.push(token);
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;

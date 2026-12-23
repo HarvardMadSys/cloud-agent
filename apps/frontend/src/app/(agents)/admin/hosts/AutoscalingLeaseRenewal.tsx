@@ -1,6 +1,7 @@
 import type { CloudLabAutoscalingPolicy, RenewalPolicy } from '@/lib/api/compute';
+import { Section } from '@/components/ui/Section';
 
-import { NumericField, Section, type AutoscalingProviderId } from './autoscaling-ui';
+import { NumericField, type AutoscalingProviderId } from './autoscaling-ui';
 import { CHECK_ROW, Field, FORM_ROW, inputClass } from './compute-ui';
 
 /** The renewal policy's leads, which the form shows and edits in minutes. */
@@ -28,7 +29,7 @@ export default function AutoscalingLeaseRenewal({
   changeRenewalMinutes: (field: RenewalLeadField, minutes: number) => void;
 }) {
   return (
-    <Section title="Lease renewal">
+    <Section level={3} title="Lease renewal">
       <label className={CHECK_ROW}>
         <input
           className="mt-1 h-4 w-4"

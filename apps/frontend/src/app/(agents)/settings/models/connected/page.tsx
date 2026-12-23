@@ -14,6 +14,8 @@ import {
 import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
 import { finishModelSignIn, type ModelSignInResult } from '@/lib/api/modelConnections';
 import { failure, say, type Message } from '@/lib/i18n/translate';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { ScreenMessage } from '@/components/ui/ScreenMessage';
 
 type CallbackProblem =
   | 'modelSignIn.denied'
@@ -71,46 +73,42 @@ function ConnectedInner() {
 
   if (error) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-4">
-        <h1 className="text-xl font-semibold">{t('modelSignIn.failedTitle')}</h1>
-        <p role="alert" className="max-w-md text-center text-sm text-secondary">
-          {say(t, error)}
-        </p>
-        <Link
-          href={SETTINGS_PATHS.models}
-          className="ui-button ui-button-secondary [@media(pointer:coarse)]:min-h-11"
-        >
-          {t('modelSignIn.back')}
-        </Link>
-      </div>
+      <ScreenMessage
+        title={t('modelSignIn.failedTitle')}
+        alert
+        actions={
+          <Link href={SETTINGS_PATHS.models} className="ui-button ui-button-secondary">
+            {t('modelSignIn.back')}
+          </Link>
+        }
+      >
+        {say(t, error)}
+      </ScreenMessage>
     );
   }
 
   if (saved) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-4">
-        <h1 className="text-xl font-semibold">
-          {t('modelSignIn.savedTitle', { name: saved.connection.name })}
-        </h1>
-        <p className="max-w-md text-center text-sm text-secondary">
-          {t('modelSignIn.skipped', { models: saved.skipped_models.join(', ') })}
-        </p>
-        <button
-          type="button"
-          className="ui-button ui-button-primary [@media(pointer:coarse)]:min-h-11"
-          onClick={() => router.replace(takeReturnPath() ?? SETTINGS_PATHS.models)}
-        >
-          {t('modelSignIn.continue')}
-        </button>
-      </div>
+      <ScreenMessage
+        title={t('modelSignIn.savedTitle', { name: saved.connection.name })}
+        actions={
+          <button
+            type="button"
+            className="ui-button ui-button-primary"
+            onClick={() => router.replace(takeReturnPath() ?? SETTINGS_PATHS.models)}
+          >
+            {t('modelSignIn.continue')}
+          </button>
+        }
+      >
+        {t('modelSignIn.skipped', { models: saved.skipped_models.join(', ') })}
+      </ScreenMessage>
     );
   }
 
   return (
     <div className="flex h-full items-center justify-center p-4">
-      <p role="status" className="text-sm text-secondary">
-        {t('modelSignIn.finishing')}
-      </p>
+      <LoadingLine>{t('modelSignIn.finishing')}</LoadingLine>
     </div>
   );
 }
