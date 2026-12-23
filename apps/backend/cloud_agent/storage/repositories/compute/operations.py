@@ -20,6 +20,7 @@ from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
+from cloud_agent.storage._sql.hosts import cancel_enroll_tokens
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.compute._common import (
     ComputeRepositoryBase,
@@ -496,10 +497,11 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             candidates,
         ):
             raise StorageConflict(ConflictCode.OPERATION_IN_FLIGHT)
-        await conn.execute(
-            "DELETE FROM agent_host_admission_holds WHERE purpose='rotation' AND source_id=$1",
+        lifted = await conn.fetch(
+            "DELETE FROM agent_host_admission_holds WHERE purpose='rotation' AND source_id=$1 RETURNING host",
             row["id"],
         )
+        await cancel_enroll_tokens(conn, [hold["host"] for hold in lifted])
         for candidate in candidates:
             request_id = discard_request_id(candidate)
             # A release already queued goes on.

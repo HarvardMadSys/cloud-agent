@@ -8,6 +8,7 @@ from uuid import uuid4
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
+from cloud_agent.storage._sql.hosts import cancel_enroll_tokens
 from cloud_agent.storage._sql.rotation_candidates import candidate_work_stoppable
 from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase, _json
 
@@ -191,11 +192,14 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
             await lock_compute_entry(conn, exclusive=True)
             await self._fence(conn, operation_id, generation, worker_id)
             if scope is None:
-                await conn.execute(
-                    "DELETE FROM agent_host_admission_holds WHERE host=$1 AND purpose='rotation' AND source_id=$2",
+                lifted = await conn.fetchval(
+                    "DELETE FROM agent_host_admission_holds WHERE host=$1 AND purpose='rotation' AND source_id=$2 RETURNING host",
                     host,
                     source_id,
                 )
+                if lifted is not None:
+                    # From here the Host takes work: the tokens issued to move it end.
+                    await cancel_enroll_tokens(conn, [host])
                 return
             await conn.execute(
                 """INSERT INTO agent_host_admission_holds(host,allocation_id,purpose,source_id,scope)

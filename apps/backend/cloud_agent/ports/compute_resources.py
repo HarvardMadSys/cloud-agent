@@ -739,6 +739,7 @@ class ComputeResourceRepository(Protocol):
         """Pause, or with no scope resume, claims on a Host while it changes machine.
 
         Keyed by the Host name: the hold moves with the Host between allocations.
+        Resuming also ends every enrollment token issued for the Host so far.
         """
         ...
 
