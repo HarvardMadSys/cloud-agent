@@ -1104,12 +1104,12 @@ async def test_worker_suspends_terminals_around_protected_workspace_phases(
             f"/v1/agent/jobs/{job_id}/terminals/term_1/input",
             json={"data": "eA=="},
         )
-        finalizing = await local_client.post(
+        suspended_again = await local_client.post(
             f"/v1/agent/worker/jobs/{job_id}/terminals/suspend",
-            json={"phase": "workspace_finalizing"},
+            json={"phase": "workspace_preparing"},
             headers=auth,
         )
-        input_during_capture = await local_client.post(
+        input_while_suspended = await local_client.post(
             f"/v1/agent/jobs/{job_id}/terminals/term_1/input",
             json={"data": "eA=="},
         )
@@ -1126,8 +1126,8 @@ async def test_worker_suspends_terminals_around_protected_workspace_phases(
     assert preparing.status_code == 200
     assert resumed.status_code == 200
     assert input_during_run.status_code == 200
-    assert finalizing.status_code == 200
-    assert input_during_capture.status_code == 409
+    assert suspended_again.status_code == 200
+    assert input_while_suspended.status_code == 409
     assert finished.status_code == 200
     assert input_after_finish.status_code == 200
     assert sandbox_manager.calls == [
@@ -1226,7 +1226,7 @@ async def test_worker_re_suspends_terminals_if_finish_loses_lease(
         workspace_id = _attach_shared_workspace(store, job_id)
         await local_client.post(
             f"/v1/agent/worker/jobs/{job_id}/terminals/suspend",
-            json={"phase": "workspace_finalizing"},
+            json={"phase": "workspace_preparing"},
             headers=auth,
         )
 

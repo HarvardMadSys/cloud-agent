@@ -32,7 +32,6 @@ export const trajectoryStepsZhCN: Record<keyof typeof trajectoryStepsEn, string>
   'trajectory.setup.checkedOut': '仓库已就绪',
   'trajectory.setup.reused': '沿用此任务的工作区',
   'trajectory.setup.created': '空工作区已就绪',
-  'trajectory.setup.restored': '先前的工作已恢复',
   'trajectory.setup.script': '项目准备脚本',
   'trajectory.setup.environment': '环境脚本',
   'trajectory.setup.ready': '工作区已就绪',

@@ -162,7 +162,6 @@ const FOLLOW_UP_INTERNAL_PHASES = new Set([
   'checked_out',
   'workspace_created',
   'workspace_reused',
-  'context_restored',
   'setup',
   'workspace_preparing',
   'workspace_ready',

@@ -29669,10 +29669,7 @@
         "description": "Protected workspace phase that requires every owner PTY to pause.",
         "properties": {
           "phase": {
-            "enum": [
-              "workspace_preparing",
-              "workspace_finalizing"
-            ],
+            "const": "workspace_preparing",
             "title": "Phase",
             "type": "string"
           }

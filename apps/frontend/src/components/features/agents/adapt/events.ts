@@ -291,17 +291,12 @@ const LIFECYCLE_LABELS: Record<string, string> = {
   checked_out: 'Repository ready',
   workspace_reused: 'Reusing this task\u2019s workspace',
   workspace_created: 'Empty workspace ready',
-  context_restored: 'Previous work restored',
   setup: 'Installing project dependencies',
   workspace_preparing: 'Preparing workspace',
   workspace_ready: 'Workspace ready',
   workspace_finalizing: 'Saving workspace changes',
   compact_boundary: 'Context compacted to keep going',
   result: 'Agent finished',
-  publishing: 'Opening draft pull request',
-  published: 'Draft pull request ready',
-  shared_snapshot_publishing: 'Opening draft pull request',
-  shared_snapshot_published: 'Draft pull request ready',
   cancelled_by_owner: 'Stopped by you',
 };
 

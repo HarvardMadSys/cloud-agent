@@ -435,17 +435,12 @@ describe('lifecycle', () => {
     'checked_out',
     'workspace_reused',
     'workspace_created',
-    'context_restored',
     'setup',
     'workspace_preparing',
     'workspace_ready',
     'workspace_finalizing',
     'compact_boundary',
     'result',
-    'publishing',
-    'published',
-    'shared_snapshot_publishing',
-    'shared_snapshot_published',
     'cancelled_by_owner',
   ])('keeps the known phase %j with its time', (phase) => {
     expectRow(stored('lifecycle', { phase }, AT), {

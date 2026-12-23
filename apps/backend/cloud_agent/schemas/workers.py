@@ -287,7 +287,7 @@ class WorkerHeartbeatResponse(BaseModel):
 class WorkerTerminalSuspendRequest(BaseModel):
     """Protected workspace phase that requires every owner PTY to pause."""
 
-    phase: Literal["workspace_preparing", "workspace_finalizing"]
+    phase: Literal["workspace_preparing"]
 
 
 class WorkerContinuityRequest(BaseModel):

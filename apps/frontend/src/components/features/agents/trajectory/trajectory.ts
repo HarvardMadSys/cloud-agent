@@ -51,8 +51,7 @@ const ACTOR_BY_TYPE: Record<string, TrajectoryRow['actor']> = {
 };
 
 /**
- * Lifecycle phases in which the platform prepares, saves or publishes the container and its
- * workspace.
+ * Lifecycle phases in which the platform prepares or saves the container and its workspace.
  */
 const WORKSPACE_PHASES: ReadonlySet<string> = new Set([
   'started',
@@ -62,7 +61,6 @@ const WORKSPACE_PHASES: ReadonlySet<string> = new Set([
   'workspace_created',
   'checked_out',
   'base_imported',
-  'context_restored',
   'uploads_imported',
   'setup',
   'environment_prepared',
@@ -70,10 +68,6 @@ const WORKSPACE_PHASES: ReadonlySet<string> = new Set([
   'workspace_finalizing',
   'shared_tool_errors_observed',
   'shared_workspace_settled',
-  'publishing',
-  'published',
-  'shared_snapshot_publishing',
-  'shared_snapshot_published',
 ]);
 
 /** Lifecycle phases the agent session reports about itself. */

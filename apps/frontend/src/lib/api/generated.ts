@@ -5169,7 +5169,7 @@ export interface ApiSchemas {
   };
   /** Protected workspace phase that requires every owner PTY to pause. */
   WorkerTerminalSuspendRequest: {
-    phase: 'workspace_preparing' | 'workspace_finalizing';
+    phase: 'workspace_preparing';
   };
   /** The durable same-host container mapping carried with a claimed turn. */
   WorkerThreadSandbox: {

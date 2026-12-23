@@ -1829,7 +1829,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         phase = (payload or {}).get("phase") if event_type == "lifecycle" else None
         if phase == "workspace_ready":
             self.terminal_readiness[attempt_id] = True
-        elif phase in {"workspace_preparing", "workspace_finalizing"}:
+        elif phase == "workspace_preparing":
             self.terminal_readiness[attempt_id] = False
         if event_type == "message" and isinstance((payload or {}).get("text"), str):
             self.messages.append(

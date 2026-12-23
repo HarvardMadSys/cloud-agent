@@ -31,7 +31,7 @@
     },
     {
       "files": ["src/components/features/agents/adapt/adapt.test.ts"],
-      "rules": { "max-lines": ["error", { "max": 1272 }] }
+      "rules": { "max-lines": ["error", { "max": 1267 }] }
     },
     {
       "files": ["src/components/features/agents/useAgentJob.test.tsx"],

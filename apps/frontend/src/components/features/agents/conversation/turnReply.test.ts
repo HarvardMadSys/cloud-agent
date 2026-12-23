@@ -66,10 +66,9 @@ describe('endedWithoutReply', () => {
     expect(endedWithoutReply(turn({ state: 'done', events: [FINISHED] }))).toBe(false);
   });
 
-  it('is not a turn whose log records a pull request it opened, or that the owner stopped', () => {
-    for (const phase of ['published', 'shared_snapshot_published', 'cancelled_by_owner']) {
-      expect(endedWithoutReply(turn({ events: [{ kind: 'lifecycle', text: phase }] }))).toBe(false);
-    }
+  it('is not a turn whose log says that the owner stopped it', () => {
+    const stopped: AgentEvent = { kind: 'lifecycle', text: 'cancelled_by_owner' };
+    expect(endedWithoutReply(turn({ events: [stopped] }))).toBe(false);
   });
 
   it('is never a turn that is still going, failed or was stopped: those have their own card', () => {

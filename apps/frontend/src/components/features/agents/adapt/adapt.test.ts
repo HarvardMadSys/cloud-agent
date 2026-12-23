@@ -253,12 +253,7 @@ describe('toDisplayEvent', () => {
         }),
       ),
     ).toEqual({ kind: 'lifecycle', text: 'Could not open pull request', sourceEventId: 1 });
-    for (const phase of [
-      'result',
-      'shared_snapshot_publishing',
-      'shared_snapshot_published',
-      'cancelled_by_owner',
-    ]) {
+    for (const phase of ['result', 'cancelled_by_owner']) {
       expect(toDisplayEvent(event(1, 'lifecycle', { phase }))).toEqual({
         kind: 'lifecycle',
         text: phase,

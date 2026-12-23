@@ -562,7 +562,7 @@ class ControlPlane:
         return True
 
     def suspend_terminals(self, phase: str) -> None:
-        """Freeze owner PTYs before workspace preparation or group snapshot capture.
+        """Freeze owner PTYs before workspace preparation.
 
         The endpoint writes its own lifecycle event, so earlier events are stored first.
         """
