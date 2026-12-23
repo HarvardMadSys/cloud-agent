@@ -30,6 +30,7 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { FINE_PRINT, Notice } from '../console';
+import { awaitsRead, startRead } from '../pollRead';
 import { accessDenied, BUTTON, dateTime, INPUT, number, timeTitle } from '../shared';
 
 const LIVE_POLL_MS = 5000;
@@ -192,7 +193,7 @@ export function MeasurementControlPanel({
   const load = useCallback(
     async (background: boolean) => {
       readRequest.current?.abort();
-      const controller = new AbortController();
+      const controller = startRead();
       readRequest.current = controller;
       if (!background) setLoading(true);
       setReadError(null);
@@ -218,8 +219,7 @@ export function MeasurementControlPanel({
     void load(hasData.current);
     const timer = setInterval(
       () => {
-        // A tick that replaced a slower read would keep any answer from showing.
-        if (document.hidden || readRequest.current !== null) return;
+        if (document.hidden || awaitsRead(readRequest.current)) return;
         void load(true);
       },
       live ? LIVE_POLL_MS : IDLE_POLL_MS,

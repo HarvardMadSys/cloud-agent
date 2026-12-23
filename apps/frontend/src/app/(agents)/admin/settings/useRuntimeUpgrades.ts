@@ -7,6 +7,7 @@ import { getRuntimeUpgrades, requestRuntimeUpgrade } from '@/lib/api/adminRuntim
 import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { awaitsRead, startRead } from '../pollRead';
 import { accessDenied } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 
@@ -62,7 +63,7 @@ export function useRuntimeUpgrades({
 
   const load = useCallback(async () => {
     request.current?.abort();
-    const controller = new AbortController();
+    const controller = startRead();
     request.current = controller;
     try {
       const next = await getRuntimeUpgrades(controller.signal);
@@ -85,8 +86,7 @@ export function useRuntimeUpgrades({
     if (!enabled) return undefined;
     const timer = setInterval(
       () => {
-        // A tick that replaced a slower read would keep any answer from showing.
-        if (!document.hidden && request.current === null) void load();
+        if (!document.hidden && !awaitsRead(request.current)) void load();
       },
       downloading ? DOWNLOADING_POLL_MS : IDLE_POLL_MS,
     );
