@@ -82,6 +82,7 @@ _SAFE_PROVIDER_REASONS = {
     "allocation_exhausted",
     "allocation_expired",
     "authorization_denied",
+    "boot_timeout",
     "capacity_unavailable",
     "connect_failed",
     "experiment_failed_no_provider_reason",

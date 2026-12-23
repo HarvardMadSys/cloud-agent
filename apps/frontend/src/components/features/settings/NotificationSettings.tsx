@@ -1,7 +1,7 @@
 'use client';
 
 import { Switch } from '@/components/ui/Switch';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth, useT } from '@/components/providers';
 import {
   NOTIFICATION_PERMISSION_EVENT,
@@ -25,7 +25,8 @@ export function NotificationSettings() {
   currentUser.current = userId;
   const mounted = useRef(false);
 
-  useEffect(() => {
+  // Before the page is painted: until then the permission reads as one the browser does not have.
+  useLayoutEffect(() => {
     mounted.current = true;
     const refresh = () => setPermission(supported() ? Notification.permission : null);
     refresh();
